@@ -2131,9 +2131,9 @@ export default function CustomerServiceModal({
 
                   {/* Estado Aliclik */}
                   {(aliclikDispatchStatus || aliclikSyncedAt) && (
-                    <div className="border border-purple-200 dark:border-purple-800 rounded-lg p-4 bg-purple-50/50 dark:bg-purple-950/30">
+                    <div className="border border-primary/20 dark:border-primary/30 rounded-lg p-4 bg-primary/50 dark:bg-primary/15">
                       <div className="flex items-center justify-between mb-3">
-                        <h3 className="font-semibold text-purple-700 dark:text-purple-400 text-sm">
+                        <h3 className="font-semibold text-primary dark:text-primary text-sm">
                           Aliclik — Estado de despacho
                         </h3>
                         <AliclikStatusBadge
@@ -2254,7 +2254,7 @@ export default function CustomerServiceModal({
                                   <span>{formatLogDate(log.timestamp)}</span>
                                   <span
                                     data-testid="historial-actor"
-                                    className={`px-1 py-0.5 rounded text-xs ${historyActor(log) === "Cliente" ? "bg-violet-100 text-violet-700" : historyActor(log) ? "bg-muted" : "bg-primary/20 text-primary"}`}
+                                    className={`px-1 py-0.5 rounded text-xs ${historyActor(log) === "Cliente" ? "bg-primary/10 text-primary" : historyActor(log) ? "bg-muted" : "bg-primary/20 text-primary"}`}
                                   >
                                     {historyActor(log) === "Cliente" ? (
                                       <>
@@ -2889,9 +2889,9 @@ export default function CustomerServiceModal({
                               })()}
                             </>
                           ) : isAliclik ? (
-                            <div className="border border-purple-200 dark:border-purple-800 rounded-lg p-4 bg-purple-50/50 dark:bg-purple-950/30">
+                            <div className="border border-primary/20 dark:border-primary/30 rounded-lg p-4 bg-primary/50 dark:bg-primary/15">
                               <div className="flex items-center justify-between mb-3">
-                                <h3 className="font-semibold text-purple-700 dark:text-purple-400 text-sm">
+                                <h3 className="font-semibold text-primary dark:text-primary text-sm">
                                   Aliclik — Estado de despacho
                                 </h3>
                                 <AliclikStatusBadge

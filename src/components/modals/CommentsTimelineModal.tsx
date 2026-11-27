@@ -185,7 +185,7 @@ export default function CommentsTimelineModal({
                       <div className="flex items-center gap-2">
                         <Clock className="h-3 w-3" />
                         <span>{formatDate(log.timestamp)}</span>
-                        <span data-testid="historial-actor" className={`px-1.5 py-0.5 rounded text-xs font-medium flex items-center gap-1 ${historyActor(log) === 'Cliente' ? 'bg-violet-100 text-violet-700' : log.isSystemGenerated ? 'bg-muted text-muted-foreground' : 'bg-primary/20 text-primary'}`}>
+                        <span data-testid="historial-actor" className={`px-1.5 py-0.5 rounded text-xs font-medium flex items-center gap-1 ${historyActor(log) === 'Cliente' ? 'bg-primary/10 text-primary' : log.isSystemGenerated ? 'bg-muted text-muted-foreground' : 'bg-primary/20 text-primary'}`}>
                           {historyActor(log) === "Cliente" ? (
                             <><User className="h-3 w-3" /> Cliente</>
                           ) : historyActor(log) ? (

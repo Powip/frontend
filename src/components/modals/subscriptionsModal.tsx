@@ -119,7 +119,7 @@ export default function SubscriptionModal({
 
           <div className="pt-2">
             <Button
-              className="w-full h-14 text-lg font-bold shadow-lg hover:shadow-xl transition-all"
+              className="w-full h-14 text-lg font-bold shadow-lg hover:shadow-xl transition"
               size="lg"
               onClick={handlePayWithMercadoPago}
               disabled={isLoading}
