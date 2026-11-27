@@ -19,7 +19,7 @@ const CLUSTER_THUMB_COLORS = [
   "bg-rose-600",
   "bg-amber-600",
   "bg-cyan-600",
-  "bg-fuchsia-600",
+  "bg-primary",
 ];
 
 function getClusterThumbColor(seed: string): string {
