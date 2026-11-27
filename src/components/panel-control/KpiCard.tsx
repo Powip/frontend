@@ -74,8 +74,8 @@ export function KpiCard({
         <>
           <p
             className={cn(
-              "mt-1.5 truncate font-bold tabular-nums tracking-tight text-pc-text",
-              destacado ? "text-3xl" : "text-2xl",
+              "mt-1.5 break-words font-bold leading-tight tabular-nums tracking-tight text-pc-text",
+              destacado ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl",
             )}
           >
             {value}
