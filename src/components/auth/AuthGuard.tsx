@@ -129,7 +129,7 @@ export default function AuthGuard({ children }: AuthGuardProps) {
   if (!hasAccess) {
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center gap-4 px-4 text-center">
-        <div className="text-6xl">🚫</div>
+        <Ban aria-hidden="true" className="h-14 w-14 text-destructive" />
         <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
           Acceso Denegado
         </h1>
