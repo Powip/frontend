@@ -472,7 +472,7 @@ export function CampaignFormDialog({
                                   aria-label={`Precio con promoción de ${product.name} en ${channelLabel(channel)}`}
                                   inputMode="decimal"
                                   placeholder="—"
-                                  className={cn("h-8 text-right text-xs", isManual && "border-[#4C2FB5] bg-[#efecfb] dark:bg-violet-950/40")}
+                                  className={cn("h-8 text-right text-xs", isManual && "border-[#4C2FB5] bg-[#efecfb] dark:bg-primary/20")}
                                   value={isManual ? value.manualText : shown !== null ? shown.toFixed(2) : ""}
                                   onChange={(event) => setManual((current) => ({ ...current, [key]: event.target.value }))}
                                 />
@@ -480,7 +480,7 @@ export function CampaignFormDialog({
                                 {isManual ? (
                                   <button
                                     type="button"
-                                    className="text-[11px] font-semibold text-[#4C2FB5] hover:underline dark:text-violet-300"
+                                    className="text-[11px] font-semibold text-[#4C2FB5] hover:underline dark:text-primary"
                                     onClick={() => setManual((current) => {
                                       const { [key]: _removed, ...rest } = current;
                                       void _removed;

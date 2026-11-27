@@ -37,7 +37,7 @@ type Editing =
 
 const KIND_LABEL: Record<Promotion["type"], string> = { CAMPAIGN: "Precio de campaña", VOLUME: "Volumen", GIFT: "Regalo" };
 const KIND_PILL: Record<Promotion["type"], string> = {
-  CAMPAIGN: "bg-[#efecfb] text-[#4C2FB5] dark:bg-violet-950/50 dark:text-violet-200",
+  CAMPAIGN: "bg-[#efecfb] text-[#4C2FB5] dark:bg-primary/25 dark:text-primary",
   VOLUME: "bg-[#e7f3f3] text-[#015d5e] dark:bg-teal-950/50 dark:text-teal-200",
   GIFT: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200",
 };
