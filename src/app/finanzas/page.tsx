@@ -1233,7 +1233,7 @@ Estado: ${sale.status}
                       No se pudieron cargar los comprobantes del CRM.
                     </p>
                   )}
-                  <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                     Comprueba cada ingreso en la cuenta del negocio. El comprobante queda pendiente hasta que lo valides o rechaces; en POWIP Live el stock sigue reservado mientras tanto.
                   </p>
                   <SalesTableFilters
