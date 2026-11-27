@@ -387,7 +387,7 @@ export default function SuperadminPage() {
 
       {/* Tabbed Content */}
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto p-1 bg-muted/50 border">
+        <TabsList className="grid w-full grid-cols-2 lg:grid-cols-6 h-auto p-1 bg-muted/50 border [&>button]:min-w-0 [&>button]:whitespace-normal [&>button]:text-center">
           <TabsTrigger value="overview" className="gap-2 py-2">
             <TrendingUp className="h-4 w-4" />
             Vista General
