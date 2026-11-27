@@ -159,7 +159,7 @@ export default function PriceListsView() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted-foreground">
-        <b className="text-foreground">Listas de precios:</b> cada variante usa su precio base y, si hace falta, uno distinto por tienda y canal. Vacío = hereda. Las reglas de precio que eliges al activar un canal en la ficha (POWIP CRM y Catálogo web) se ven aquí <span className="rounded bg-[#e7f3f3] px-1 text-[#015d5e] dark:bg-teal-950/50 dark:text-teal-200">en verde agua</span>; un precio escrito a mano es propio de esa variante <span className="rounded bg-[#efecfb] px-1 text-[#4C2FB5] dark:bg-violet-950/50 dark:text-violet-200">(morado)</span> y la regla ya no lo cambia. Shopify sigue siendo dueño de su precio: no se publica nada.
+        <b className="text-foreground">Listas de precios:</b> cada variante usa su precio base y, si hace falta, uno distinto por tienda y canal. Vacío = hereda. Las reglas de precio que eliges al activar un canal en la ficha (POWIP CRM y Catálogo web) se ven aquí <span className="rounded bg-[#e7f3f3] px-1 text-[#015d5e] dark:bg-teal-950/50 dark:text-teal-200">en verde agua</span>; un precio escrito a mano es propio de esa variante <span className="rounded bg-[#efecfb] px-1 text-[#4C2FB5] dark:bg-primary/25 dark:text-primary">(morado)</span> y la regla ya no lo cambia. Shopify sigue siendo dueño de su precio: no se publica nada.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
@@ -256,7 +256,7 @@ export default function PriceListsView() {
                       );
                     }
                     const tone = draftDirty || (ruled && cell?.inList)
-                      ? "bg-[#efecfb] dark:bg-violet-950/40"
+                      ? "bg-[#efecfb] dark:bg-primary/20"
                       : ruled && channel?.rulePrice !== null
                         ? "bg-[#e7f3f3] dark:bg-teal-950/40"
                         : "";
@@ -306,7 +306,7 @@ export default function PriceListsView() {
                           {ruled && cell?.inList && canEdit && !draftDirty ? (
                             <>
                               {" · "}
-                              <button type="button" className="font-semibold text-[#4C2FB5] hover:underline dark:text-violet-300" onClick={() => void removeException(list, row)}>Volver a la regla</button>
+                              <button type="button" className="font-semibold text-[#4C2FB5] hover:underline dark:text-primary" onClick={() => void removeException(list, row)}>Volver a la regla</button>
                             </>
                           ) : null}
                         </p>
