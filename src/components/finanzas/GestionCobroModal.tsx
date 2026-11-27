@@ -218,62 +218,68 @@ export function GestionCobroModal({
               TIPO DE COBRO DE ESTA GUÍA
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div
-                className={`border rounded-xl p-4 relative overflow-hidden cursor-pointer transition-all ${isTipoA ? "border-amber-600 dark:border-amber-500 bg-amber-50/20 dark:bg-amber-950/20 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-amber-300 dark:hover:border-amber-700/50 hover:bg-amber-50/10 dark:hover:bg-amber-900/20"}`}
+              <button
+                type="button"
+                aria-pressed={isTipoA}
+                className={`border rounded-xl p-4 relative overflow-hidden w-full text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${isTipoA ? "border-amber-600 dark:border-amber-500 bg-amber-50/20 dark:bg-amber-950/20 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-amber-300 dark:hover:border-amber-700/50 hover:bg-amber-50/10 dark:hover:bg-amber-900/20"}`}
                 onClick={() => setSelectedTipo("Courier cobra")}
               >
                 {isTipoA && (
-                  <div className="absolute top-0 left-0 w-1.5 h-full bg-amber-500"></div>
+                  <span className="block absolute top-0 left-0 w-1.5 h-full bg-amber-500"></span>
                 )}
-                <div
+                <span
                   className={`font-semibold text-[13px] mb-1.5 flex items-center gap-1.5 ${isTipoA ? "text-amber-900 dark:text-amber-400 ml-1" : "text-slate-700 dark:text-slate-300"}`}
                 >
                   <span className="text-base leading-none">🛵</span> Tipo A —
                   Courier cobra
-                </div>
-                <p
-                  className={`text-[11px] leading-tight ${isTipoA ? "text-amber-800/80 dark:text-amber-400/80 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
+                </span>
+                <span
+                  className={`block text-[11px] leading-tight ${isTipoA ? "text-amber-800/80 dark:text-amber-400/80 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
                 >
                   Shalom/Indriver cobran al cliente y rinden al negocio.
-                </p>
-              </div>
-              <div
-                className={`border rounded-xl p-4 relative overflow-hidden cursor-pointer transition-all ${isTipoB ? "border-blue-600 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-900/20 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-blue-300 dark:hover:border-blue-800 hover:bg-blue-50/10 dark:hover:bg-blue-900/20"}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isTipoB}
+                className={`border rounded-xl p-4 relative overflow-hidden w-full text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${isTipoB ? "border-blue-600 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-900/20 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-blue-300 dark:hover:border-blue-800 hover:bg-blue-50/10 dark:hover:bg-blue-900/20"}`}
                 onClick={() => setSelectedTipo("Negocio cobra")}
               >
                 {isTipoB && (
-                  <div className="absolute top-0 left-0 w-1.5 h-full bg-blue-600 dark:bg-blue-500"></div>
+                  <span className="block absolute top-0 left-0 w-1.5 h-full bg-blue-600 dark:bg-blue-500"></span>
                 )}
-                <div
+                <span
                   className={`font-semibold text-[13px] mb-1.5 flex items-center gap-1.5 ${isTipoB ? "text-blue-700 dark:text-blue-400 ml-1" : "text-slate-700 dark:text-slate-300"}`}
                 >
                   <CreditCard
                     className={`h-4 w-4 ${isTipoB ? "text-blue-700 dark:text-blue-400" : "text-slate-400 dark:text-slate-500"}`}
                   />{" "}
                   Tipo B — Cliente al negocio
-                </div>
-                <p
-                  className={`text-[11px] leading-tight ${isTipoB ? "text-slate-600 dark:text-slate-500 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
+                </span>
+                <span
+                  className={`block text-[11px] leading-tight ${isTipoB ? "text-slate-600 dark:text-slate-500 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
                 >
                   Cliente paga al negocio. Negocio paga el flete al courier.
-                </p>
-              </div>
-              <div
-                className={`border rounded-xl p-4 relative overflow-hidden cursor-pointer transition-all ${isTipoC ? "border-primary/50 dark:border-primary/30 bg-primary/5 dark:bg-primary/15 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-primary/50 dark:hover:border-primary/30 hover:bg-primary/5 dark:hover:bg-primary/15"}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isTipoC}
+                className={`border rounded-xl p-4 relative overflow-hidden w-full text-left cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${isTipoC ? "border-primary/50 dark:border-primary/30 bg-primary/5 dark:bg-primary/15 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-primary/50 dark:hover:border-primary/30 hover:bg-primary/5 dark:hover:bg-primary/15"}`}
                 onClick={() => setSelectedTipo("Prepagado")}
               >
-                <div
+                <span
                   className={`font-semibold text-[13px] mb-1.5 flex items-center gap-1.5 ${isTipoC ? "text-primary dark:text-primary ml-1" : "text-slate-700 dark:text-slate-300"}`}
                 >
                   <span className="text-base leading-none">📋</span> Tipo C —
                   Prepagado (Olva)
-                </div>
-                <p
-                  className={`text-[11px] leading-tight ${isTipoC ? "text-primary/70 dark:text-primary/70 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
+                </span>
+                <span
+                  className={`block text-[11px] leading-tight ${isTipoC ? "text-primary/70 dark:text-primary/70 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
                 >
                   Negocio pagó el envío al registrar.
-                </p>
-              </div>
+                </span>
+              </button>
             </div>
           </div>
 
@@ -284,27 +290,36 @@ export function GestionCobroModal({
               </h3>
               <div className="flex flex-wrap gap-2">
                 <Badge
+                  asChild
                   variant={cobrarOpcion === "todo" ? "secondary" : "outline"}
-                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer transition-colors ${cobrarOpcion === "todo" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
+                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 transition-colors ${cobrarOpcion === "todo" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
                   onClick={() => setCobrarOpcion("todo")}
                 >
-                  Cobra todo (producto + envío)
+                  <button type="button" aria-pressed={cobrarOpcion === "todo"}>
+                    Cobra todo (producto + envío)
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     cobrarOpcion === "solo_envio" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer transition-colors ${cobrarOpcion === "solo_envio" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
+                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 transition-colors ${cobrarOpcion === "solo_envio" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
                   onClick={() => setCobrarOpcion("solo_envio")}
                 >
-                  Solo el envío (cliente pagó producto al negocio)
+                  <button type="button" aria-pressed={cobrarOpcion === "solo_envio"}>
+                    Solo el envío (cliente pagó producto al negocio)
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={cobrarOpcion === "nada" ? "secondary" : "outline"}
-                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer transition-colors ${cobrarOpcion === "nada" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
+                  className={`rounded-full text-xs px-4 py-1.5 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 transition-colors ${cobrarOpcion === "nada" ? "bg-amber-500 hover:bg-amber-600 text-white border-0 shadow-sm" : "border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-400 bg-white dark:bg-slate-900 hover:bg-amber-50 dark:hover:bg-amber-900/20"}`}
                   onClick={() => setCobrarOpcion("nada")}
                 >
-                  No cobra nada (solo custodia)
+                  <button type="button" aria-pressed={cobrarOpcion === "nada"}>
+                    No cobra nada (solo custodia)
+                  </button>
                 </Badge>
               </div>
 
@@ -430,56 +445,74 @@ export function GestionCobroModal({
               </h3>
               <div className="flex gap-1.5">
                 <Badge
+                  asChild
                   variant={pedidosFiltro === "Todos" ? "secondary" : "outline"}
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "Todos" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "Todos" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("Todos")}
                 >
-                  Todos
+                  <button type="button" aria-pressed={pedidosFiltro === "Todos"}>
+                    Todos
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     pedidosFiltro === "En agencia" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "En agencia" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "En agencia" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("En agencia")}
                 >
-                  En agencia
+                  <button type="button" aria-pressed={pedidosFiltro === "En agencia"}>
+                    En agencia
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     pedidosFiltro === "Cobrado" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "Cobrado" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "Cobrado" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("Cobrado")}
                 >
-                  Cobrados
+                  <button type="button" aria-pressed={pedidosFiltro === "Cobrado"}>
+                    Cobrados
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     pedidosFiltro === "Rechazado" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "Rechazado" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "Rechazado" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("Rechazado")}
                 >
-                  Rechazados
+                  <button type="button" aria-pressed={pedidosFiltro === "Rechazado"}>
+                    Rechazados
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     pedidosFiltro === "Retorno" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "Retorno" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "Retorno" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("Retorno")}
                 >
-                  Retorno
+                  <button type="button" aria-pressed={pedidosFiltro === "Retorno"}>
+                    Retorno
+                  </button>
                 </Badge>
                 <Badge
+                  asChild
                   variant={
                     pedidosFiltro === "En envío" ? "secondary" : "outline"
                   }
-                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer ${pedidosFiltro === "En envío" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
+                  className={`rounded-full text-[11px] px-3 py-0.5 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${pedidosFiltro === "En envío" ? "bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-700 text-white border-0 shadow-sm" : "text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                   onClick={() => setPedidosFiltro("En envío")}
                 >
-                  En envío
+                  <button type="button" aria-pressed={pedidosFiltro === "En envío"}>
+                    En envío
+                  </button>
                 </Badge>
               </div>
             </div>
