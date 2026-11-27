@@ -563,7 +563,7 @@ function StatCard({
   return (
     <Card className={className}>
       <CardContent className="py-3 px-3.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1 hyphens-auto">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1">
           {label}
         </p>
         <p className={`text-xl font-extrabold ${valueClass ?? ""}`}>{value}</p>

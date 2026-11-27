@@ -166,7 +166,7 @@ export function GestionCobroModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="min-w-7xl p-0 overflow-y-hidden rounded-xl h-[95vh] flex flex-col shadow-2xl bg-background">
+      <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-7xl p-0 overflow-y-hidden rounded-xl h-[95vh] flex flex-col shadow-2xl bg-background">
         <DialogHeader className="p-4 px-6 border-b bg-background sticky top-0 z-10 flex flex-row items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="bg-amber-100 dark:bg-amber-900/40 p-2.5 rounded-full flex items-center justify-center">
@@ -354,8 +354,8 @@ export function GestionCobroModal({
             </div>
           )}
 
-          <div className="flex border border-border dark:border-slate-800 rounded-xl bg-background divide-x divide-border overflow-hidden shadow-sm">
-            <div className="flex-1 p-4 text-center">
+          <div className="flex border border-border dark:border-slate-800 rounded-xl bg-background divide-x divide-border overflow-x-auto shadow-sm">
+            <div className="min-w-[7.5rem] flex-1 p-4 text-center">
               <div className="font-bold text-[19px] text-slate-800 dark:text-slate-200">
                 S/ 2,748
               </div>
@@ -363,7 +363,7 @@ export function GestionCobroModal({
                 COD BRUTO
               </div>
             </div>
-            <div className="flex-1 p-4 text-center">
+            <div className="min-w-[7.5rem] flex-1 p-4 text-center">
               <div className="font-bold text-[19px] text-emerald-500 dark:text-emerald-400">
                 S/ 309
               </div>
@@ -371,7 +371,7 @@ export function GestionCobroModal({
                 ADELANTOS
               </div>
             </div>
-            <div className="flex-1 p-4 text-center">
+            <div className="min-w-[7.5rem] flex-1 p-4 text-center">
               <div className="font-bold text-[19px] text-amber-500 dark:text-amber-400">
                 S/ 2,439
               </div>
@@ -379,7 +379,7 @@ export function GestionCobroModal({
                 COD NETO COURIER
               </div>
             </div>
-            <div className="flex-1 p-4 text-center">
+            <div className="min-w-[7.5rem] flex-1 p-4 text-center">
               <div className="font-bold text-[19px] text-red-500 dark:text-red-400">
                 S/ 380
               </div>
@@ -387,7 +387,7 @@ export function GestionCobroModal({
                 COSTOS COURIER
               </div>
             </div>
-            <div className="flex-1 p-4 text-center bg-slate-50/50 dark:bg-slate-800/50">
+            <div className="min-w-[7.5rem] flex-1 p-4 text-center bg-slate-50/50 dark:bg-slate-800/50">
               <div className="font-bold text-[19px] text-teal-600 dark:text-teal-400">
                 S/ 2,059
               </div>

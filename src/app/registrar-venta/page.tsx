@@ -2435,8 +2435,10 @@ function RegistrarVentaContent() {
                   {/* Teléfono + buscar */}
                   <div className="space-y-1">
                     <Label>Buscar cliente por teléfono</Label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <PhoneInput
+                        compact
+                        className="min-w-0 flex-1"
                         placeholder="Número de teléfono"
                         value={clientForm.phoneNumber}
                         inputClassName={cn(
@@ -2451,6 +2453,7 @@ function RegistrarVentaContent() {
                         onKeyDown={(e) => e.key === "Enter" && searchClient()}
                       />
                       <Button
+                        className="w-full sm:w-auto"
                         onClick={searchClient}
                         disabled={!clientForm.phoneNumber || loadingClient}
                       >

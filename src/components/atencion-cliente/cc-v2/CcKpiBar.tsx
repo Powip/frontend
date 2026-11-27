@@ -41,7 +41,7 @@ function StatCard({ item, value, loading }: { item: StatItem; value: number; loa
   const display = loading || !Number.isFinite(value) ? "—" : item.isPercent ? `${value}%` : String(value);
   return (
     <div className="min-w-0 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3.5 py-3">
-      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words hyphens-auto">{item.label}</p>
+      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words">{item.label}</p>
       <p className={`text-2xl font-black tracking-tight ${item.valueClass}`}>{display}</p>
       <p className="text-[10px] text-gray-400 mt-0.5">{item.sub}</p>
     </div>
@@ -113,9 +113,9 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
           <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wider mb-2.5">
             Resumen del día · {todayLabel}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-lg px-3 py-2.5">
-              <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 hyphens-auto">
+              <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">
                 {isCarrito ? "Recuperados hoy" : "Confirmados hoy"}
               </p>
               <p className="text-2xl font-black tracking-tight text-green-600">
@@ -134,7 +134,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
           <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-2.5">
             Acumulado del mes · {monthLabel}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {periodMonthStats.map((item) => (
               <StatCard key={item.key} item={item} value={kpis?.[item.key] ?? 0} loading={loading} />
             ))}
