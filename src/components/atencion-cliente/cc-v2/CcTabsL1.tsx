@@ -127,7 +127,7 @@ export function CcTabsL1({
         <span>📅</span>
         <span>Cierre del Día</span>
         {isBadgeActive(CIERRE_DIA_BADGE_UNTIL) && (
-          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+          <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
             NUEVO
           </span>
         )}

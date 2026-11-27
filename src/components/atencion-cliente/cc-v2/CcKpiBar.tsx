@@ -41,7 +41,7 @@ function StatCard({ item, value, loading }: { item: StatItem; value: number; loa
   const display = loading || !Number.isFinite(value) ? "—" : item.isPercent ? `${value}%` : String(value);
   return (
     <div className="min-w-0 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3.5 py-3">
-      <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words">{item.label}</p>
+      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words hyphens-auto">{item.label}</p>
       <p className={`text-2xl font-black tracking-tight ${item.valueClass}`}>{display}</p>
       <p className="text-[10px] text-gray-400 mt-0.5">{item.sub}</p>
     </div>
@@ -115,7 +115,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
           </p>
           <div className="grid grid-cols-3 gap-2">
             <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-lg px-3 py-2.5">
-              <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1">
+              <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 hyphens-auto">
                 {isCarrito ? "Recuperados hoy" : "Confirmados hoy"}
               </p>
               <p className="text-2xl font-black tracking-tight text-green-600">

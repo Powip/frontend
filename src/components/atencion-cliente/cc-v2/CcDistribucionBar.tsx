@@ -191,7 +191,7 @@ function SubBarraConfirmado({
               title={`${label}: ${count} (${pct.toFixed(1)}%)`}
             >
               {pct >= 10 && (
-                <span className={`text-[9px] font-semibold ${text} leading-none px-0.5 truncate`}>
+                <span className={`text-[11px] font-semibold ${text} leading-none px-0.5 truncate`}>
                   {pct.toFixed(0)}%
                 </span>
               )}

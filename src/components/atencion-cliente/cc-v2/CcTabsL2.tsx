@@ -55,7 +55,7 @@ export function CcTabsL2({ tipoGestion, active, onChange, counts }: Props) {
           >
             {tab.label}
             <span
-              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+              className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
                 isActive ? tab.badgeClass : "bg-gray-200 text-gray-500 dark:bg-slate-600 dark:text-slate-300"
               }`}
             >

@@ -62,7 +62,7 @@ export function CcCierreDiaCpvCard({ values, onChange }: Props) {
           </div>
           <div className="flex gap-1.5 flex-wrap">
             {PLATFORMS.map((p) => (
-              <span key={p.key} className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${p.pillClass}`}>
+              <span key={p.key} className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${p.pillClass}`}>
                 {p.label.split(" ")[0]} {total ? Math.round((values[p.key] / total) * 100) : 0}%
               </span>
             ))}

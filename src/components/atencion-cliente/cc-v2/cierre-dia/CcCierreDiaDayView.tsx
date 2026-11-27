@@ -251,7 +251,7 @@ function CcCierreDiaDayContent({
             <p className="text-4xl font-black leading-none">
               {pedidosIngresados}
             </p>
-            <p className="text-[9px] text-white/55 mt-0.5">
+            <p className="text-[11px] text-white/55 mt-0.5">
               Todos los pedidos creados hoy
             </p>
           </div>
@@ -304,7 +304,7 @@ function CcCierreDiaDayContent({
             return (
               <Card key={s.key} className="border shadow-none">
                 <CardContent className="py-2.5 px-2 text-center">
-                  <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground truncate">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground truncate">
                     {s.label}
                   </p>
                   <p
@@ -318,7 +318,7 @@ function CcCierreDiaDayContent({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  <p className="text-[9px] text-muted-foreground mt-1">
+                  <p className="text-[11px] text-muted-foreground mt-1">
                     {formatPct(pct)}
                   </p>
                 </CardContent>
