@@ -99,7 +99,7 @@ export default function FlujoVentas() {
           {steps.map((label, index) => (
             <div key={label} className="flex flex-col items-center flex-1">
               <div
-                className={`w-8 h-8 flex items-center justify-center rounded-full text-sm font-semibold transition-all duration-300 ${
+                className={`w-8 h-8 flex items-center justify-center rounded-full text-sm font-semibold transition duration-300 ${
                   step === index + 1
                     ? "bg-green text-white scale-110"
                     : step > index + 1

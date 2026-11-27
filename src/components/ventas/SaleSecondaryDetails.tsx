@@ -84,7 +84,7 @@ export function SaleSecondaryDetails({
                 <div className="relative flex items-center">
                   <input
                     type="text"
-                    className={`w-full h-8 px-2 text-xs border rounded bg-background transition-all ${
+                    className={`w-full h-8 px-2 text-xs border rounded bg-background transition ${
                       isSaving
                         ? "opacity-50 border-orange-400 pr-6"
                         : "focus:border-orange-500"
@@ -114,7 +114,7 @@ export function SaleSecondaryDetails({
                 </label>
                 <input
                   type="text"
-                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition-all ${
+                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition ${
                     isSaving ? "opacity-50 border-orange-400" : "focus:border-orange-500"
                   }`}
                   placeholder="Código"
@@ -132,7 +132,7 @@ export function SaleSecondaryDetails({
                 </label>
                 <input
                   type="text"
-                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
+                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition disabled:cursor-not-allowed disabled:opacity-60 ${
                     isSaving ? "opacity-50 border-orange-400" : "focus:border-orange-500"
                   }`}
                   placeholder={isDebtFree ? "Clave" : "Bloqueada"}
@@ -155,7 +155,7 @@ export function SaleSecondaryDetails({
                 </label>
                 <input
                   type="text"
-                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition-all ${
+                  className={`w-full h-8 px-2 text-xs border rounded bg-background transition ${
                     isSaving ? "opacity-50 border-orange-400" : "focus:border-orange-500"
                   }`}
                   placeholder="Oficina..."
