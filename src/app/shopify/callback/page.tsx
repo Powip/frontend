@@ -94,7 +94,7 @@ function CallbackContent() {
               <Button
                 onClick={() => setIsModalOpen(true)}
                 disabled={linkedStoreId === null}
-                className="w-full bg-teal-600 hover:bg-teal-700 text-white shadow-md transition-all active:scale-95"
+                className="w-full bg-teal-600 hover:bg-teal-700 text-white shadow-md transition active:scale-95"
               >
                 <Settings2 className="mr-2 h-4 w-4" />
                 Configurar sincronización
