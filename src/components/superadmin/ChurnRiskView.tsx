@@ -200,7 +200,7 @@ export const ChurnRiskView: React.FC<ChurnRiskViewProps> = ({
 // ── Subcomponents ──────────────────────────────────────────────
 
 const KpiItem = ({ title, value, subtitle, color, valueColor }: any) => (
-  <Card className="bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 overflow-hidden group hover:shadow-md hover:border-primary/20 transition-all">
+  <Card className="bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 overflow-hidden group hover:shadow-md hover:border-primary/20 transition">
     <CardContent className="p-6 space-y-2">
       <p className={`text-[10px] font-black uppercase tracking-[0.2em] ${color} opacity-80`}>
         {title}
@@ -254,7 +254,7 @@ const AlertCard = ({
     : null;
 
   return (
-    <div className={`relative flex flex-col md:flex-row md:items-center justify-between p-4 md:p-6 rounded-xl border border-slate-200 dark:border-white/5 ${config.color} transition-all hover:shadow-md dark:hover:border-white/20 group`}>
+    <div className={`relative flex flex-col md:flex-row md:items-center justify-between p-4 md:p-6 rounded-xl border border-slate-200 dark:border-white/5 ${config.color} transition hover:shadow-md dark:hover:border-white/20 group`}>
       {/* Severity Indicator Line */}
       <div className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l-xl ${config.indicator}`} />
       

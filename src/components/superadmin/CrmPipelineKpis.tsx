@@ -234,7 +234,7 @@ interface KpiCardProps {
 function KpiCard({ label, value, sub, icon, highlight, trend }: KpiCardProps) {
   return (
     <div className={cn(
-      "relative rounded-2xl p-4 flex flex-col gap-3 overflow-hidden transition-all hover:shadow-lg group",
+      "relative rounded-2xl p-4 flex flex-col gap-3 overflow-hidden transition hover:shadow-lg group",
       "bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5",
       highlight && "border-primary/20 dark:border-primary/30 shadow-primary/5",
     )}>
@@ -245,7 +245,7 @@ function KpiCard({ label, value, sub, icon, highlight, trend }: KpiCardProps) {
           {label}
         </span>
         <div className={cn(
-          "p-2 rounded-xl transition-all",
+          "p-2 rounded-xl transition",
           highlight ? "bg-primary/10 text-primary" : "bg-slate-100 dark:bg-white/5 text-slate-400 dark:text-gray-500"
         )}>
           {icon}

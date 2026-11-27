@@ -245,7 +245,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
         <button
           onClick={() => { setStatusFilter('all'); setCurrentPage(1); }}
           className={cn(
-            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
             statusFilter === 'all'
               ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
               : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 border-slate-200 dark:border-gray-700'
@@ -258,7 +258,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
             key={state}
             onClick={() => { setStatusFilter(state); setCurrentPage(1); }}
             className={cn(
-              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
               statusFilter === state
                 ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
                 : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 border-slate-200 dark:border-gray-700'

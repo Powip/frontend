@@ -115,7 +115,7 @@ export const ChurnAlertsTable: React.FC<ChurnAlertsTableProps> = ({ alerts, onRe
                 </div>
               </TableCell>
               <TableCell className="max-w-[300px]">
-                <p className="text-xs text-muted-foreground truncate group-hover:whitespace-normal group-hover:text-foreground transition-all">
+                <p className="text-xs text-muted-foreground truncate group-hover:whitespace-normal group-hover:text-foreground transition">
                   {alert.details}
                 </p>
               </TableCell>

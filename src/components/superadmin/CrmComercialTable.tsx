@@ -40,7 +40,7 @@ const SOURCE_COLORS: Record<string, string> = {
   whatsapp: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400',
   landing: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400',
   referido: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400',
-  google_form: 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-400',
+  google_form: 'bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary',
 };
 
 export const CrmComercialTable: React.FC<CrmComercialTableProps> = ({
@@ -199,7 +199,7 @@ export const CrmComercialTable: React.FC<CrmComercialTableProps> = ({
         <button
           onClick={() => { setStageFilter('all'); setCurrentPage(1); }}
           className={cn(
-            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
             stageFilter === 'all'
               ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
               : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-gray-700'
@@ -212,7 +212,7 @@ export const CrmComercialTable: React.FC<CrmComercialTableProps> = ({
             key={state}
             onClick={() => { setStageFilter(state); setCurrentPage(1); }}
             className={cn(
-              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
               stageFilter === state
                 ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
                 : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-gray-700'

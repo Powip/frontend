@@ -60,7 +60,7 @@ const SOURCE_COLORS: Record<string, string> = {
   whatsapp: 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400',
   landing: 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400',
   referido: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400',
-  google_form: 'bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-400',
+  google_form: 'bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary',
 };
 
 export const LeadsTable: React.FC<LeadsTableProps> = ({ leads, token }) => {
@@ -251,7 +251,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({ leads, token }) => {
                       {lead.imported_from_sheet && (
                         <Badge 
                           variant="outline" 
-                          className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0 border-purple-200 bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400 dark:border-purple-800"
+                          className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0 border-primary/20 bg-primary/5 text-primary dark:bg-primary/10 dark:text-primary dark:border-primary/30"
                         >
                           Desde Sheet
                         </Badge>

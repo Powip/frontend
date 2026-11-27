@@ -310,7 +310,7 @@ export function CreateUserModal({
                 <div
                   key={plan.id}
                   onClick={() => setSelectedPlanId(plan.id)}
-                  className={`relative p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                  className={`relative p-4 rounded-xl border-2 transition cursor-pointer ${
                     selectedPlanId === plan.id
                       ? "border-primary bg-primary/10 shadow-[0_0_20px_rgba(var(--primary-rgb),0.2)]"
                       : "border-white/5 bg-white/[0.02] hover:bg-white/[0.05]"

@@ -117,7 +117,7 @@ export const LeadActivitiesDrawer: React.FC<LeadActivitiesDrawerProps> = ({
                   size="sm" 
                   disabled={submitting || !newNote.trim()}
                   onClick={handleAddNote}
-                  className="bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest rounded-xl h-9 px-6 transition-all"
+                  className="bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest rounded-xl h-9 px-6 transition"
                 >
                   {submitting ? <Loader2 className="h-3 w-3 animate-spin mr-2" /> : null}
                   Guardar Nota
@@ -141,7 +141,7 @@ export const LeadActivitiesDrawer: React.FC<LeadActivitiesDrawerProps> = ({
                     <div className="absolute left-0 top-1 h-4 w-4 rounded-full bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 flex items-center justify-center z-10">
                       <div className="h-1.5 w-1.5 rounded-full bg-primary" />
                     </div>
-                    <div className="p-4 rounded-xl border border-slate-50 dark:border-slate-800/50 bg-white dark:bg-slate-900/50 shadow-sm hover:shadow-md transition-all duration-200 group">
+                    <div className="p-4 rounded-xl border border-slate-50 dark:border-slate-800/50 bg-white dark:bg-slate-900/50 shadow-sm hover:shadow-md transition duration-200 group">
                       <div className="flex items-center justify-between mb-1.5">
                         <div className="flex items-center gap-2">
                           {getActivityIcon(activity.activity_type)}
