@@ -36,8 +36,8 @@ export default function ConfiguracionPage() {
             description: "Tu plan, add-ons y próximos cobros",
             icon: CreditCard,
             href: "/configuracion/plan",
-            color: "text-purple-600",
-            bgColor: "bg-purple-50",
+            color: "text-primary",
+            bgColor: "bg-primary/5",
           },
           // FEAT-24 H6: qué almacenes ve y opera cada usuario.
           {
@@ -93,7 +93,7 @@ export default function ConfiguracionPage() {
           const Icon = section.icon;
           return (
             <Link key={section.href} href={section.href}>
-              <Card className="h-full cursor-pointer transition-all hover:shadow-lg hover:border-teal-300">
+              <Card className="h-full cursor-pointer transition hover:shadow-lg hover:border-teal-300">
                 <CardContent className="p-6">
                   <div
                     className={`${section.bgColor} w-fit rounded-lg p-3 mb-4`}

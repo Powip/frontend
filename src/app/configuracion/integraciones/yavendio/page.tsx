@@ -449,7 +449,7 @@ export default function YavendioConfigPage() {
               {(["saving", "testing"] as SaveStep[]).map((step) => (
                 <div
                   key={step}
-                  className={`h-1.5 w-8 rounded-full transition-all ${
+                  className={`h-1.5 w-8 rounded-full transition ${
                     saveStep === step ||
                     (saveStep === "testing" && step === "saving") ||
                     saveStep === "done"
