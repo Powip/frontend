@@ -44,7 +44,7 @@ export function StoreSwitcher() {
             "border border-slate-200 dark:border-slate-700",
             "hover:border-teal-500 dark:hover:border-teal-400",
             "hover:shadow-md hover:shadow-teal-500/10",
-            "transition-all duration-200 ease-out",
+            "transition duration-200 ease-out",
             "focus:outline-none focus:ring-2 focus:ring-teal-500/50"
           )}
         >
