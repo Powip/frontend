@@ -144,7 +144,7 @@ export default function ClientesPage() {
     switch (typeUpper) {
       case "VIP":
         return (
-          <Badge className="bg-purple-100 text-purple-700 hover:bg-purple-100">
+          <Badge className="bg-primary/10 text-primary hover:bg-primary/10">
             VIP
           </Badge>
         );
