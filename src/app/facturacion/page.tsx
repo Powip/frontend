@@ -274,7 +274,7 @@ export default function FacturacionPage() {
       />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-auto w-full max-w-full justify-start gap-1 overflow-x-auto overflow-y-hidden bg-transparent p-0 pb-1">
+        <TabsList className="h-auto w-full max-w-full justify-start gap-1 overflow-x-auto overflow-y-hidden bg-transparent p-0 pb-1 lg:flex-wrap lg:overflow-visible">
           <TabsTrigger
             value="comprobantes"
             className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"

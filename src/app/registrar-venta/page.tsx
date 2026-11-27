@@ -2495,7 +2495,7 @@ function RegistrarVentaContent() {
 
                   {/* Formulario */}
                   <div className="p-4 space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <Label className={clientErrors.fullName ? "text-destructive" : ""}>
                           Nombre completo
@@ -2545,7 +2545,7 @@ function RegistrarVentaContent() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div className="space-y-1">
                         <Label>Numero de Telefono</Label>
                         <PhoneInput
@@ -2669,7 +2669,7 @@ function RegistrarVentaContent() {
                         Dirección
                       </Label>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
                           <Combobox
                             disabled={!formEnabled || isSubmitting}

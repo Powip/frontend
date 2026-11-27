@@ -223,7 +223,7 @@ export default function ClientesPage() {
           </div>
           <Button
             size="sm"
-            className="absolute right-0 top-1/2 -translate-y-1/2 bg-teal-600 hover:bg-teal-700"
+            className="mt-3 w-full bg-teal-600 hover:bg-teal-700 md:absolute md:right-0 md:top-1/2 md:mt-0 md:w-auto md:-translate-y-1/2"
             onClick={() => {
               setSelectedCliente(null);
               setOpenModal(true);
