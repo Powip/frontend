@@ -2787,7 +2787,7 @@ function RegistrarVentaContent() {
                         <button
                           type="button"
                           onClick={() => setSalesRegion("LIMA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition-all ${
+                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
                             salesRegion === "LIMA"
                               ? "border-green-600 bg-green-600 text-white"
                               : "border-border text-muted-foreground hover:border-green-600/40"
@@ -2798,7 +2798,7 @@ function RegistrarVentaContent() {
                         <button
                           type="button"
                           onClick={() => setSalesRegion("PROVINCIA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition-all ${
+                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
                             salesRegion === "PROVINCIA"
                               ? "border-green-600 bg-green-600 text-white"
                               : "border-border text-muted-foreground hover:border-green-600/40"
@@ -3871,7 +3871,7 @@ function RegistrarVentaContent() {
 
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-3">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-primary to-green-500 transition-all"
+                      className="h-full rounded-full bg-gradient-to-r from-primary to-green-500 transition-[width,opacity,transform]"
                       style={{ width: `${checklistPct}%` }}
                     />
                   </div>
@@ -3906,7 +3906,7 @@ function RegistrarVentaContent() {
                   <Button
                     type="button"
                     size="lg"
-                    className={`w-full rounded-xl text-base font-semibold transition-all ${
+                    className={`w-full rounded-xl text-base font-semibold transition ${
                       (pendingProofUpload || canSubmit) && !isSubmitting
                         ? "bg-gradient-to-br from-primary to-green-600 text-white shadow-lg shadow-primary/25 hover:opacity-95"
                         : "bg-muted text-muted-foreground"
