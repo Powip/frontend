@@ -1,5 +1,5 @@
 export const formatSalesMoney = (amount: number, currency?: string | null) =>
-  `${currency === "PEN" ? "S/" : currency || "Moneda no informada"} ${amount.toFixed(2)}`;
+  `${currency === "PEN" ? "S/" : currency || "Moneda no informada"} ${amount.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Group persisted order amounts; missing currency never implies PEN. */
 export function groupSaleBalances(

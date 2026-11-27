@@ -16,4 +16,5 @@ test("sales balance cards preserve PEN, USD and unknown as separate totals", () 
   expect(formatSalesMoney(2, "USD")).toBe("USD 2.00");
   expect(formatSalesMoney(2, "PEN")).toBe("S/ 2.00");
   expect(formatSalesMoney(2, null)).toBe("Moneda no informada 2.00");
+  expect(formatSalesMoney(2080.1, "PEN")).toBe("S/ 2,080.10");
 });
