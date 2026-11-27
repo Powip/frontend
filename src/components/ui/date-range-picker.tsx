@@ -59,7 +59,7 @@ export function DateRangePicker({
             id="date"
             variant={"outline"}
             className={cn(
-              "w-[300px] justify-start text-left font-normal bg-background/50 backdrop-blur-sm border-primary/10 hover:border-primary/30 transition-all",
+              "w-[300px] justify-start text-left font-normal bg-background/50 backdrop-blur-sm border-primary/10 hover:border-primary/30 transition",
               !date && "text-muted-foreground"
             )}
           >
