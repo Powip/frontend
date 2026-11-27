@@ -200,3 +200,11 @@ test("renders actionable errors without echoing provider payloads and retries me
   await userEvent.click(screen.getByRole("button", { name: "Volver a consultar" }));
   await waitFor(() => expect(screen.getByText("Sin cuenta conectada")).toBeInTheDocument());
 });
+
+test("shows only the gateway rate to the business and never a POWIP commission", async () => {
+  render(<MerchantMercadoPagoSettings />);
+  expect(
+    await screen.findByText(/Comisión de pasarela: la tarifa de Mercado Pago/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/comisión (de )?POWIP/i)).not.toBeInTheDocument();
+});
