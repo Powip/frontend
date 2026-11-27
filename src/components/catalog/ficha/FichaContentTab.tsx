@@ -75,7 +75,7 @@ const Pill = ({ tone, children }: { tone: "teal" | "purple" | "gray"; children: 
     className={cn(
       "rounded-full px-2.5 py-0.5 text-xs font-semibold",
       tone === "teal" && "bg-[#e7f3f3] text-[#015d5e] dark:bg-teal-950/50 dark:text-teal-200",
-      tone === "purple" && "bg-[#efecfb] text-[#4C2FB5] dark:bg-violet-950/50 dark:text-violet-200",
+      tone === "purple" && "bg-[#efecfb] text-[#4C2FB5] dark:bg-primary/25 dark:text-primary",
       tone === "gray" && "bg-muted text-muted-foreground",
     )}
   >

@@ -218,7 +218,7 @@ export default function ProductFicha({
               {tracksLots ? <TabsTrigger value="lotes">Lotes y vencimiento</TabsTrigger> : null}
               <TabsTrigger value="contenido" className="gap-1.5">
                 Contenido
-                <span className="rounded-full bg-[#efecfb] px-1.5 text-[10.5px] font-bold text-[#4C2FB5] dark:bg-violet-950/60 dark:text-violet-200">Nuevo</span>
+                <span className="rounded-full bg-[#efecfb] px-1.5 text-[10.5px] font-bold text-[#4C2FB5] dark:bg-primary/30 dark:text-primary">Nuevo</span>
               </TabsTrigger>
               <TabsTrigger value="stock">Stock por almacén</TabsTrigger>
               <TabsTrigger value="canales">Canales</TabsTrigger>
