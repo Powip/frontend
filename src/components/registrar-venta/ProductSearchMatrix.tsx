@@ -190,7 +190,7 @@ function ModelCard({
   return (
     <div
       className={cn(
-        "border rounded-2xl overflow-hidden bg-card transition-all",
+        "border rounded-2xl overflow-hidden bg-card transition",
         open && "border-primary shadow-md shadow-primary/10",
       )}
     >
@@ -413,7 +413,7 @@ function MatrixGrid({
                           title={oos ? "Sin stock · venta bajo pedido" : undefined}
                           onClick={() => onAddVariant(item)}
                           className={cn(
-                            "relative w-16 h-11 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] transition-all",
+                            "relative w-16 h-11 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] transition",
                             oos
                               ? "bg-muted border-dashed border-amber-300 text-amber-700 dark:text-amber-300 hover:border-amber-500"
                               : inCart

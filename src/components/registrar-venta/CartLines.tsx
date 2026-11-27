@@ -674,7 +674,7 @@ function PvsPanel({
         </Badge>
       </div>
       <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-3">
-        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+        <div className="h-full bg-emerald-500 transition-[width,opacity,transform]" style={{ width: `${pct}%` }} />
       </div>
       {loading ? (
         <p className="text-sm text-muted-foreground animate-pulse">Cargando variantes...</p>
