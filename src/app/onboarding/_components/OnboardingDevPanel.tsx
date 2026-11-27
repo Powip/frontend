@@ -96,10 +96,10 @@ export function OnboardingDevPanel({
     <div
       role="toolbar"
       aria-label="Modo desarrollo del onboarding"
-      className="fixed bottom-4 left-16 z-50 flex max-w-[calc(100vw-5rem)] flex-col gap-2 rounded-2xl border border-purple-200 bg-white/95 p-3 shadow-lg backdrop-blur-md"
+      className="fixed bottom-4 left-16 z-50 flex max-w-[calc(100vw-5rem)] flex-col gap-2 rounded-2xl border border-primary/20 bg-white/95 p-3 shadow-lg backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs font-bold text-purple-900">DEV MODE:</span>
+        <span className="mr-1 text-xs font-bold text-primary">DEV MODE:</span>
         {[1, 2, 3, 4].map((step) => (
           <button
             key={step}
@@ -132,7 +132,7 @@ export function OnboardingDevPanel({
 
       {currentStep === 3 && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-medium text-purple-900">Pago:</span>
+          <span className="mr-1 text-xs font-medium text-primary">Pago:</span>
           {PAYMENT_STATES.map(({ step, label }) => (
             <button
               key={step}

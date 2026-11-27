@@ -430,7 +430,7 @@ function Step2({
               key={addon.id}
               type="button"
               onClick={() => onToggleAddon(addon.id)}
-              className="relative text-left rounded-2xl border-2 p-4 transition-all duration-200 cursor-pointer"
+              className="relative text-left rounded-2xl border-2 p-4 transition duration-200 cursor-pointer"
               style={{
                 borderColor: isSelected ? "var(--primary)" : "#e5e7eb",
                 background: isSelected ? "color-mix(in srgb, var(--primary) 6%, #fff)" : "white",
