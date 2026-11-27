@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 export const ALL_ISSUERS = "all";
 
 /** One dot colour per RUC, in order. Cycles when there are more RUC than colours. */
-const ISSUER_COLORS = ["#027778", "#0891B2", "#7C3AED", "#D97706", "#DB2777"];
+const ISSUER_COLORS = ["#027778", "#0891B2", "#4C2FB5", "#D97706", "#DB2777"];
 
 interface IssuerFilterSelectProps {
   profiles: SunatProfile[];
