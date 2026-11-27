@@ -108,7 +108,7 @@ describe("VentasPage — Por cobrar total", () => {
     const card = screen.getByTestId("kpi-por-cobrar-total");
     expect(card).toHaveTextContent("Por cobrar total");
     expect(card).toHaveTextContent("Todas las ventas con saldo, menos anuladas");
-    expect(card).toHaveTextContent("S/ 1250.50");
+    expect(card).toHaveTextContent("S/ 1,250.50");
     expect(card).toHaveTextContent("USD 30.00");
     expect(screen.getByTestId("kpi-por-cobrar-total-count")).toHaveTextContent("8 ventas");
     // Las tarjetas existentes siguen igual
