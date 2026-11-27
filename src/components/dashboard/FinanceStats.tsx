@@ -85,7 +85,7 @@ const StatCard: React.FC<{
   subValue?: string;
   loading?: boolean;
 }> = ({ title, value, subValue, loading }) => (
-  <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition-all duration-300 overflow-hidden">
+  <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition duration-300 overflow-hidden">
     <CardContent className="p-4 flex flex-col h-full justify-between">
       <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-2">
         {title}
@@ -465,7 +465,7 @@ export const FinanceStats: React.FC<FinanceStatsProps> = ({ fromDate, toDate }) 
               .slice(-5)
               .reverse()
               .map((b, i) => {
-                const colors = ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-purple-500", "bg-rose-500"];
+                const colors = ["bg-blue-500", "bg-green-500", "bg-amber-500", "bg-primary", "bg-rose-500"];
                 return (
                   <div
                     key={b.month}
@@ -628,7 +628,7 @@ export const FinanceStats: React.FC<FinanceStatsProps> = ({ fromDate, toDate }) 
               </div>
             ) : (
               courierStats.map((c, i) => {
-                const colors = ["bg-emerald-500", "bg-blue-500", "bg-amber-500", "bg-purple-500"];
+                const colors = ["bg-emerald-500", "bg-blue-500", "bg-amber-500", "bg-primary"];
                 return (
                   <div
                     key={c.courierName}
@@ -696,11 +696,11 @@ export const FinanceStats: React.FC<FinanceStatsProps> = ({ fromDate, toDate }) 
                 {receivables.limaCount}
               </p>
             </div>
-            <div className="text-center p-3 bg-purple-500/10 rounded-lg">
+            <div className="text-center p-3 bg-primary/10 rounded-lg">
               <p className="text-xs text-muted-foreground uppercase">
                 Pedidos Provincia
               </p>
-              <p className="text-lg font-bold text-purple-500">
+              <p className="text-lg font-bold text-primary">
                 {receivables.provinciaCount}
               </p>
             </div>
@@ -754,7 +754,7 @@ export const FinanceStats: React.FC<FinanceStatsProps> = ({ fromDate, toDate }) 
                             (order.district || "").toUpperCase().includes(d),
                           )
                             ? "bg-blue-100 text-blue-700"
-                            : "bg-purple-100 text-purple-700"
+                            : "bg-primary/10 text-primary"
                         }`}
                       >
                         {["LIMA", "CALLAO"].some((d) =>
