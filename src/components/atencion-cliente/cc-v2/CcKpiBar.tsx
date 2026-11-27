@@ -26,7 +26,7 @@ const STATUS_STATS: Record<TipoGestionCC, StatItem[]> = {
     { key: "reprogramado",  label: "Reprogramados",   sub: "Nueva fecha acordada",    valueClass: "text-gray-600" },
   ],
   carrito: [
-    { key: "carrito_sin_contactar", label: "Asignados",   sub: "Sin primer contacto",    valueClass: "text-purple-600" },
+    { key: "carrito_sin_contactar", label: "Asignados",   sub: "Sin primer contacto",    valueClass: "text-primary" },
     { key: "carrito_contactado",    label: "Contactados",  sub: "En proceso de recupero", valueClass: "text-blue-600" },
   ],
 };
@@ -61,7 +61,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       key: "efectividadHoy",
       label: isCarrito ? "Tasa recupero hoy" : "Efectividad hoy",
       sub: isCarrito ? "Recuperados / asignados" : "Confirmados / gestionados",
-      valueClass: "text-purple-600",
+      valueClass: "text-primary",
       isPercent: true,
     },
     {
@@ -83,7 +83,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       key: "efectividadMes",
       label: isCarrito ? "Tasa recupero mes" : "Efectividad mes",
       sub: isCarrito ? "Recuperados / asignados" : "Confirmados / gestionados",
-      valueClass: "text-purple-600",
+      valueClass: "text-primary",
       isPercent: true,
     },
     {

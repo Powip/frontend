@@ -22,7 +22,7 @@ const SUB_TABS: Record<TipoGestionCC, SubTab[]> = {
     { key: "reprogramado",   label: "Reprogramados",      activeClass: "text-gray-500 dark:text-slate-400 border-b-2 border-gray-400 dark:border-slate-500",   badgeClass: "bg-gray-100 text-gray-600 dark:bg-slate-700 dark:text-slate-400" },
   ],
   carrito: [
-    { key: "carrito_sin_contactar", label: "Sin contactar", activeClass: "text-purple-600 dark:text-purple-400 border-b-2 border-purple-500 dark:border-purple-400", badgeClass: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300" },
+    { key: "carrito_sin_contactar", label: "Sin contactar", activeClass: "text-primary dark:text-primary border-b-2 border-primary dark:border-primary/50", badgeClass: "bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary" },
     { key: "carrito_contactado",    label: "Contactados",   activeClass: "text-blue-600 dark:text-blue-400 border-b-2 border-blue-500 dark:border-blue-400",     badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300" },
     { key: "carrito_recuperado",    label: "Recuperados",   activeClass: "text-green-600 dark:text-green-400 border-b-2 border-green-500 dark:border-green-400",   badgeClass: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300" },
   ],
@@ -49,7 +49,7 @@ export function CcTabsL2({ tipoGestion, active, onChange, counts }: Props) {
             onClick={() => onChange(tab.key)}
             className={`
               flex items-center gap-1.5 px-3.5 py-2 text-xs whitespace-nowrap flex-shrink-0
-              transition-all duration-100 -mb-px
+              transition duration-100 -mb-px
               ${isActive ? tab.activeClass : "text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 border-b-2 border-transparent"}
             `}
           >

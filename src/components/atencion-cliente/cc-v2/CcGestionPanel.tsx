@@ -283,8 +283,8 @@ export function CcGestionPanel({
 
       {/* Datetime picker — solo para entrega_lima */}
       {confirmando && subEstadoCc === "entrega_lima" && (
-        <div className="bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded-lg p-3 space-y-2">
-          <p className="text-xs font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1">
+        <div className="bg-primary/5 dark:bg-primary/15 border border-primary/20 dark:border-primary/30 rounded-lg p-3 space-y-2">
+          <p className="text-xs font-bold text-primary dark:text-primary flex items-center gap-1">
             <Clock className="h-3 w-3" />
             Horario de entrega en Lima
           </p>
@@ -292,7 +292,7 @@ export function CcGestionPanel({
             type="datetime-local"
             value={limaDatetime}
             onChange={(e) => setLimaDatetime(e.target.value)}
-            className="w-full text-xs border border-purple-300 dark:border-purple-700 rounded px-2 py-1 bg-white dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-purple-400"
+            className="w-full text-xs border border-primary/30 dark:border-primary rounded px-2 py-1 bg-white dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-primary/50"
           />
           {!limaDatetime && (
             <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
@@ -302,7 +302,7 @@ export function CcGestionPanel({
           <div className="flex gap-2 pt-1">
             <Button
               size="sm"
-              className="flex-1 bg-purple-600 hover:bg-purple-700 text-xs h-7 disabled:opacity-40"
+              className="flex-1 bg-primary hover:bg-primary/90 text-xs h-7 disabled:opacity-40"
               disabled={!limaDatetime || !!loading}
               onClick={handleConfirmarLima}
             >

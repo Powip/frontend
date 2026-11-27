@@ -97,7 +97,7 @@ export function CcStorePerformanceCard({ storeId, range }: Props) {
                   {/* Barra de progreso */}
                   <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700">
                     <div
-                      className="h-2 rounded-full bg-emerald-500 transition-all duration-300"
+                      className="h-2 rounded-full bg-emerald-500 transition-[width,opacity,transform] duration-300"
                       style={{ width: `${pct}%` }}
                     />
                   </div>

@@ -82,7 +82,7 @@ export function CcToolbar({
         value={agenteId}
         onChange={(e) => onAgenteChange(e.target.value)}
         disabled={agentesLoading}
-        className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white outline-none cursor-pointer min-w-[160px] disabled:opacity-50"
+        className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer min-w-[160px] disabled:opacity-50"
       >
         <option value="">Todos los agentes</option>
         <option value={AGENTE_UNASSIGNED}>— Sin asignar (bolsa común)</option>
@@ -98,7 +98,7 @@ export function CcToolbar({
       <select
         value={canalOrigen}
         onChange={(e) => onCanalChange(e.target.value)}
-        className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white outline-none cursor-pointer min-w-[140px]"
+        className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer min-w-[140px]"
       >
         <option value="">Todos los canales</option>
         {canales.map((c) => (

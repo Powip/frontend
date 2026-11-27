@@ -324,7 +324,7 @@ export function DatosIncompletosBlock({ orderId, dniCliente, customer, onDatosCo
           type="button"
           disabled={!todosValidos || saving}
           onClick={handleGuardar}
-          className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all
+          className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition
             ${todosValidos && !saving
               ? isWarning
                 ? "bg-red-600 hover:bg-red-700 text-white cursor-pointer"

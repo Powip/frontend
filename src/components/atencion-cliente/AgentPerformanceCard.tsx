@@ -178,7 +178,7 @@ export function AgentPerformanceCard({
             </span>
             <div className="flex-1 h-4 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
               <div
-                className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-all duration-500"
+                className="h-full bg-slate-400 dark:bg-slate-500 rounded-full transition-[width,opacity,transform] duration-500"
                 style={{ width: `${agente.asignados > 0 ? barWidths.asignados : 0}%` }}
               />
             </div>
@@ -194,7 +194,7 @@ export function AgentPerformanceCard({
             </span>
             <div className="flex-1 h-4 bg-blue-100 dark:bg-blue-900/30 rounded-full overflow-hidden">
               <div
-                className="h-full bg-blue-400 dark:bg-blue-500 rounded-full transition-all duration-500"
+                className="h-full bg-blue-400 dark:bg-blue-500 rounded-full transition-[width,opacity,transform] duration-500"
                 style={{ width: `${agente.asignados > 0 ? barWidths.contactados : 0}%` }}
               />
             </div>
@@ -210,7 +210,7 @@ export function AgentPerformanceCard({
             </span>
             <div className="flex-1 h-4 bg-emerald-100 dark:bg-emerald-900/30 rounded-full overflow-hidden">
               <div
-                className="h-full bg-emerald-400 dark:bg-emerald-500 rounded-full transition-all duration-500"
+                className="h-full bg-emerald-400 dark:bg-emerald-500 rounded-full transition-[width,opacity,transform] duration-500"
                 style={{ width: `${agente.asignados > 0 ? barWidths.confirmados : 0}%` }}
               />
             </div>
@@ -226,7 +226,7 @@ export function AgentPerformanceCard({
             </span>
             <div className="flex-1 h-4 bg-primary/10 dark:bg-primary/30 rounded-full overflow-hidden">
               <div
-                className="h-full bg-primary/80 dark:bg-primary rounded-full transition-all duration-500"
+                className="h-full bg-primary/80 dark:bg-primary rounded-full transition-[width,opacity,transform] duration-500"
                 style={{ width: `${agente.asignados > 0 ? barWidths.entregados : 0}%` }}
               />
             </div>
