@@ -226,7 +226,7 @@ export default function EvaOrderTrackingView() {
                       : [...prev, status],
                   )
                 }
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border transition-all
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border transition
                   ${colorClass}
                   ${statusFilters.includes(status) ? "ring-2 ring-offset-1 ring-current" : "opacity-90 hover:opacity-100"}
                 `}

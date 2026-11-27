@@ -198,7 +198,7 @@ export default function AliclikOrderTrackingView() {
         status,
         label: ALICLIK_STATUS_LABELS[status] ?? status,
         count,
-        colorClass: STATUS_COLORS[status] ?? "bg-purple-100 text-purple-700",
+        colorClass: STATUS_COLORS[status] ?? "bg-primary/10 text-primary",
       }))
       .sort((a, b) => b.count - a.count);
   }, [orders]);
@@ -270,7 +270,7 @@ export default function AliclikOrderTrackingView() {
                       : [...prev, status],
                   )
                 }
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border transition-all
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border transition
                   ${colorClass}
                   ${statusFilters.includes(status) ? "ring-2 ring-offset-1 ring-current" : "opacity-90 hover:opacity-100"}
                 `}
