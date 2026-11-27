@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { KpisCC, TipoGestionCC } from "@/interfaces/IOrder";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -39,8 +40,8 @@ interface Props {
 function StatCard({ item, value, loading }: { item: StatItem; value: number; loading: boolean }) {
   const display = loading || !Number.isFinite(value) ? "—" : item.isPercent ? `${value}%` : String(value);
   return (
-    <div className="bg-white border border-gray-200 rounded-lg px-3.5 py-3">
-      <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1">{item.label}</p>
+    <div className="min-w-0 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3.5 py-3">
+      <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words">{item.label}</p>
       <p className={`text-2xl font-black tracking-tight ${item.valueClass}`}>{display}</p>
       <p className="text-[10px] text-gray-400 mt-0.5">{item.sub}</p>
     </div>
@@ -97,8 +98,8 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
     <div className="space-y-2.5">
       {/* Fila de estados actuales (punto en el tiempo) */}
       <div
-        className="grid gap-2.5"
-        style={{ gridTemplateColumns: `repeat(${statusCards.length}, minmax(0, 1fr))` }}
+        className="grid grid-cols-2 gap-2.5 sm:[grid-template-columns:repeat(var(--cc-cols),minmax(0,1fr))]"
+        style={{ "--cc-cols": statusCards.length } as CSSProperties}
       >
         {statusCards.map((card) => (
           <StatCard key={card.key} item={card} value={kpis?.[card.key] ?? 0} loading={loading} />
@@ -106,7 +107,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       </div>
 
       {/* Fila de KPIs duales: HOY vs MES */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* Panel HOY */}
         <div className="rounded-xl border border-blue-100 bg-blue-50/40 dark:bg-blue-950/20 dark:border-blue-900 p-3">
           <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wider mb-2.5">
