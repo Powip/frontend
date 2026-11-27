@@ -1,5 +1,6 @@
 "use client";
 import { saleSourceKey } from "@/utils/saleLabels";
+import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { commercialLeadHref } from "@/utils/commercialOrders";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { formatSalesMoney } from "@/utils/salesMoney";
@@ -722,6 +723,7 @@ Estado: ${sale.status}
 
   // Tabla para Despachados (con select de estado)
   const renderDespachadosTable = (data: Sale[]) => (
+    <StickyColumnsFrame>
     <Table>
       <TableHeader>
         <TableRow>
@@ -747,10 +749,10 @@ Estado: ${sale.status}
             />
           </TableHead>
           <TableHead className="w-[100px] min-w-[100px]">N° Orden</TableHead>
-          <TableHead className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
+          <TableHead className="lg:sticky w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
             Cliente
           </TableHead>
-          <TableHead className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
+          <TableHead className="lg:sticky w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
             Teléfono
           </TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Fecha</TableHead>
@@ -763,7 +765,7 @@ Estado: ${sale.status}
           <TableHead className="w-[120px] min-w-[120px]">Estado</TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Region</TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Resumen</TableHead>
-          <TableHead className="lg:sticky lg:right-0 w-[100px] min-w-[100px] lg:z-20 bg-background text-right border-l">
+          <TableHead className="lg:sticky w-[100px] min-w-[100px] lg:z-20 bg-background text-right border-l">
             Acciones
           </TableHead>
         </TableRow>
@@ -782,10 +784,10 @@ Estado: ${sale.status}
               {sale.orderNumber}
               {sale.commercialStage === "LEAD" && <Link className="block text-xs underline" href={sale.commercialLeadId ? commercialLeadHref(sale.commercialLeadId) : "/leads-comerciales"}>Lead pendiente de compra</Link>}
             </TableCell>
-            <TableCell className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
+            <TableCell className="lg:sticky w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
               {sale.clientName}
             </TableCell>
-            <TableCell className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
+            <TableCell className="lg:sticky w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
               {sale.phoneNumber}
             </TableCell>
             <TableCell className="w-[100px] min-w-[100px]">
@@ -839,7 +841,7 @@ Estado: ${sale.status}
                 orderNumber={sale.orderNumber}
               />
             </TableCell>
-            <TableCell className="text-right lg:sticky lg:right-0 w-[100px] min-w-[100px] lg:z-10 bg-background border-l">
+            <TableCell className="text-right lg:sticky w-[100px] min-w-[100px] lg:z-10 bg-background border-l">
               <div className="flex gap-1 justify-end">
                 <Button
                   size="icon"
@@ -909,10 +911,12 @@ Estado: ${sale.status}
         )}
       </TableBody>
     </Table>
+    </StickyColumnsFrame>
   );
 
   // Tabla para Entregados (sin select de estado, solo badge)
   const renderEntregadosTable = (data: Sale[]) => (
+    <StickyColumnsFrame>
     <Table>
       <TableHeader>
         <TableRow>
@@ -939,10 +943,10 @@ Estado: ${sale.status}
           </TableHead>
           <TableHead className="w-[100px] min-w-[100px]">N° Orden</TableHead>
           <TableHead className="w-[100px] min-w-[100px]">ID Externo</TableHead>
-          <TableHead className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
+          <TableHead className="lg:sticky w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
             Cliente
           </TableHead>
-          <TableHead className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
+          <TableHead className="lg:sticky w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
             Teléfono
           </TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Fecha</TableHead>
@@ -958,7 +962,7 @@ Estado: ${sale.status}
           <TableHead className="w-[120px] min-w-[120px]">Estado</TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Region</TableHead>
           <TableHead className="w-[100px] min-w-[100px]">Resumen</TableHead>
-          <TableHead className="lg:sticky lg:right-0 w-[100px] min-w-[100px] lg:z-20 bg-background text-right border-l">
+          <TableHead className="lg:sticky w-[100px] min-w-[100px] lg:z-20 bg-background text-right border-l">
             Acciones
           </TableHead>
         </TableRow>
@@ -980,10 +984,10 @@ Estado: ${sale.status}
             <TableCell className="w-[100px] min-w-[100px] text-xs text-muted-foreground truncate max-w-[100px]">
               {sale.externalId || "-"}
             </TableCell>
-            <TableCell className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
+            <TableCell className="lg:sticky w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
               {sale.clientName}
             </TableCell>
-            <TableCell className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
+            <TableCell className="lg:sticky w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
               {sale.phoneNumber}
             </TableCell>
             <TableCell className="w-[100px] min-w-[100px]">
@@ -1030,7 +1034,7 @@ Estado: ${sale.status}
                 orderNumber={sale.orderNumber}
               />
             </TableCell>
-            <TableCell className="text-right lg:sticky lg:right-0 w-[100px] min-w-[100px] lg:z-10 bg-background border-l">
+            <TableCell className="text-right lg:sticky w-[100px] min-w-[100px] lg:z-10 bg-background border-l">
               <div className="flex gap-1 justify-end">
                 <Button
                   size="icon"
@@ -1078,6 +1082,7 @@ Estado: ${sale.status}
         )}
       </TableBody>
     </Table>
+    </StickyColumnsFrame>
   );
 
   /* -----------------------------------------
@@ -1240,6 +1245,7 @@ Estado: ${sale.status}
                     filters={filtersPagosPendientes}
                     onFiltersChange={setFiltersPagosPendientes}
                   />
+                  <StickyColumnsFrame>
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1252,10 +1258,10 @@ Estado: ${sale.status}
                         <TableHead className="w-[110px] min-w-[110px]">
                           Origen
                         </TableHead>
-                        <TableHead className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
+                        <TableHead className="lg:sticky w-[160px] min-w-[160px] lg:z-20 bg-background border-r">
                           Cliente
                         </TableHead>
-                        <TableHead className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
+                        <TableHead className="lg:sticky w-[120px] min-w-[120px] lg:z-20 bg-background border-r">
                           Teléfono
                         </TableHead>
                         <TableHead className="w-[100px] min-w-[100px]">
@@ -1288,7 +1294,7 @@ Estado: ${sale.status}
                         <TableHead className="w-[100px] min-w-[100px]">
                           Resumen
                         </TableHead>
-                        <TableHead className="lg:sticky lg:right-0 w-[140px] min-w-[140px] lg:z-20 bg-background text-right border-l">
+                        <TableHead className="lg:sticky w-[140px] min-w-[140px] lg:z-20 bg-background text-right border-l">
                           Acciones
                         </TableHead>
                       </TableRow>
@@ -1312,13 +1318,13 @@ Estado: ${sale.status}
                               {sale.origin}
                             </Badge>
                           </TableCell>
-                          <TableCell className="lg:sticky lg:left-0 w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
+                          <TableCell className="lg:sticky w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
                             {sale.clientName}
                             {receipts?.[0].pauSale?.items && (
                               <span className="block text-xs text-muted-foreground">{receipts[0].pauSale.items}</span>
                             )}
                           </TableCell>
-                          <TableCell className="lg:sticky lg:left-[160px] w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
+                          <TableCell className="lg:sticky w-[120px] min-w-[120px] lg:z-10 bg-background border-r">
                             {sale.phoneNumber || "-"}
                           </TableCell>
                           <TableCell className="w-[100px] min-w-[100px]">
@@ -1387,7 +1393,7 @@ Estado: ${sale.status}
                               />
                             )}
                           </TableCell>
-                          <TableCell className="text-right lg:sticky lg:right-0 w-[140px] min-w-[140px] lg:z-10 bg-background border-l">
+                          <TableCell className="text-right lg:sticky w-[140px] min-w-[140px] lg:z-10 bg-background border-l">
                             <div className={receipts ? "ml-auto flex max-w-[130px] flex-wrap justify-end gap-1" : "flex gap-1 justify-end"}>
                               {sale.phoneNumber && <Button
                                 size="icon"
@@ -1462,6 +1468,7 @@ Estado: ${sale.status}
                       )}
                     </TableBody>
                   </Table>
+                  </StickyColumnsFrame>
                 </CardContent>
                 <Pagination
                   currentPage={1}
