@@ -458,7 +458,7 @@ export default function AtencionClientePage() {
                     </span>
                   )}
                 </TabsTrigger>
-                <TabsTrigger value="promos" className="text-purple-600">
+                <TabsTrigger value="promos" className="text-primary">
                   <Gift className="h-3.5 w-3.5 mr-1" />
                   Promos
                 </TabsTrigger></> : null}
@@ -640,9 +640,9 @@ export default function AtencionClientePage() {
 
             {/* ── TAB: Promos ─────────────────────────────────── */}
             <TabsContent value="promos" className="p-6">
-              <Card className="border-purple-200 dark:border-purple-800">
-                <CardHeader className="bg-purple-50 dark:bg-purple-950/30">
-                  <CardTitle className="text-purple-700 dark:text-purple-300 flex items-center gap-2">
+              <Card className="border-primary/20 dark:border-primary/30">
+                <CardHeader className="bg-primary/5 dark:bg-primary/15">
+                  <CardTitle className="text-primary dark:text-primary flex items-center gap-2">
                     <Gift className="h-5 w-5" />
                     Promos del Día Vendidas
                   </CardTitle>
