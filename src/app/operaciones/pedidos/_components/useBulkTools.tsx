@@ -145,7 +145,7 @@ export function useBulkTools({
       </span>
       <div className="h-1.5 w-40 overflow-hidden rounded-full bg-primary/20 dark:bg-primary/30">
         <div
-          className="h-full bg-primary transition-all"
+          className="h-full bg-primary transition-[width,opacity,transform]"
           style={{ width: `${loader.progress.total ? Math.round((loader.progress.loaded / loader.progress.total) * 100) : 5}%` }}
         />
       </div>
