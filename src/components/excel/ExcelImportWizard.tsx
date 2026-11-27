@@ -544,7 +544,7 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
               </div>
               <Button
                 variant="outline"
-                className="w-full bg-background hover:bg-primary hover:text-white transition-all duration-300"
+                className="w-full bg-background hover:bg-primary hover:text-white transition duration-300"
                 onClick={() => handleDownloadTemplate(true)}
               >
                 <FileDown className="mr-2 h-4 w-4" />
@@ -637,7 +637,7 @@ export default function ExcelImportWizard({ onBack, inventoryId }: ExcelImportWi
               )}
 
               <Button
-                className="w-full h-11 shadow-md transition-all active:scale-[0.98]"
+                className="w-full h-11 shadow-md transition active:scale-[0.98]"
                 onClick={() => handleDownloadTemplate(false)}
                 disabled={!selectedSubcategoryId || !selectedInventoryId}
               >
