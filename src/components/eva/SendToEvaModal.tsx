@@ -562,7 +562,7 @@ export default function SendToEvaModal({
 
                   <Button
                     onClick={onClose}
-                    className="bg-slate-900 hover:bg-black dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white px-12 h-12 font-bold rounded-2xl shadow-xl shadow-slate-200 transition-all hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
+                    className="bg-slate-900 hover:bg-black dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white px-12 h-12 font-bold rounded-2xl shadow-xl shadow-slate-200 transition hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
                   >
                     Entendido, cerrar
                   </Button>
