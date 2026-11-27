@@ -641,7 +641,7 @@ export function Sidebar({ className }: SidebarProps) {
                                 )}
                               />
                             )}
-                            <span className="text-sm truncate min-w-0">
+                            <span className="text-sm truncate min-w-0" title={child.name}>
                               {child.name}
                             </span>
                             {child.addon && <AddonBadge />}
@@ -722,7 +722,7 @@ export function Sidebar({ className }: SidebarProps) {
                                     )}
                                   />
                                 )}
-                                <span className="truncate min-w-0">
+                                <span className="truncate min-w-0" title={child.name}>
                                   {child.name}
                                 </span>
                                 {child.addon && <AddonBadge />}
