@@ -16,7 +16,7 @@ describe("SaleAmounts", () => {
     );
     expect(screen.getByText("Adel: S/ 0.00")).toBeInTheDocument();
     expect(screen.getByText("Yape por validar: S/ 199.00")).toHaveClass(
-      "text-purple-700",
+      "text-primary",
     );
     expect(screen.getByText("Debe: S/ 199.00")).toBeInTheDocument();
     expect(screen.getByText("Por validar")).toBeInTheDocument();
