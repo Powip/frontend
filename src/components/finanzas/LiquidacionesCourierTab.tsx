@@ -82,8 +82,8 @@ const topMetrics = [
     title: "REASIGNADOS ACTIVOS",
     value: "4",
     subtitle: "En camino nuevo cliente",
-    color: "border-purple-400",
-    valueColor: "text-purple-500",
+    color: "border-primary/50",
+    valueColor: "text-primary",
   },
 ];
 
@@ -233,7 +233,7 @@ const tableData = [
     courier: "Olva Courier",
     score: "Confiable",
     tipo: "Prepagado",
-    tipoColor: "text-purple-600 bg-purple-50",
+    tipoColor: "text-primary bg-primary/5",
     pedidos: "2",
     pedidosExtra: "",
     codBruto: "—",
@@ -271,7 +271,7 @@ const tableData = [
     courier: "Olva Courier",
     score: "Confiable",
     tipo: "Prepagado",
-    tipoColor: "text-purple-600 bg-purple-50",
+    tipoColor: "text-primary bg-primary/5",
     pedidos: "3",
     pedidosExtra: "",
     codBruto: "—",

@@ -259,20 +259,17 @@ export function GestionCobroModal({
                 </p>
               </div>
               <div
-                className={`border rounded-xl p-4 relative overflow-hidden cursor-pointer transition-all ${isTipoC ? "border-purple-400 dark:border-purple-600/50 bg-purple-50/30 dark:bg-purple-900/20 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-purple-300 dark:hover:border-purple-700/50 hover:bg-purple-50/10 dark:hover:bg-purple-900/20"}`}
+                className={`border rounded-xl p-4 relative overflow-hidden cursor-pointer transition-all ${isTipoC ? "border-primary/50 dark:border-primary/30 bg-primary/5 dark:bg-primary/15 shadow-sm" : "border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 hover:border-primary/50 dark:hover:border-primary/30 hover:bg-primary/5 dark:hover:bg-primary/15"}`}
                 onClick={() => setSelectedTipo("Prepagado")}
               >
-                {isTipoC && (
-                  <div className="absolute top-0 left-0 w-1.5 h-full bg-purple-500"></div>
-                )}
                 <div
-                  className={`font-semibold text-[13px] mb-1.5 flex items-center gap-1.5 ${isTipoC ? "text-purple-900 dark:text-purple-400 ml-1" : "text-slate-700 dark:text-slate-300"}`}
+                  className={`font-semibold text-[13px] mb-1.5 flex items-center gap-1.5 ${isTipoC ? "text-primary dark:text-primary ml-1" : "text-slate-700 dark:text-slate-300"}`}
                 >
                   <span className="text-base leading-none">📋</span> Tipo C —
                   Prepagado (Olva)
                 </div>
                 <p
-                  className={`text-[11px] leading-tight ${isTipoC ? "text-purple-800/70 dark:text-purple-400/70 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
+                  className={`text-[11px] leading-tight ${isTipoC ? "text-primary/70 dark:text-primary/70 ml-1" : "text-muted-foreground dark:text-slate-400"}`}
                 >
                   Negocio pagó el envío al registrar.
                 </p>
@@ -594,7 +591,7 @@ export function GestionCobroModal({
                     return (
                       <div
                         key={pedido.id}
-                        className="flex items-center justify-between p-3.5 border border-purple-200 dark:border-purple-800 bg-purple-50/30 dark:bg-purple-900/20 rounded-xl"
+                        className="flex items-center justify-between p-3.5 border border-primary/20 dark:border-primary/30 bg-primary/5 dark:bg-primary/15 rounded-xl"
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-[18px] h-[18px] flex items-center justify-center shrink-0">
@@ -617,7 +614,7 @@ export function GestionCobroModal({
                           <div className="font-bold text-emerald-600 dark:text-emerald-400 text-[14px]">
                             S/ {pedido.monto.toFixed(2)}
                           </div>
-                          <span className="text-[11px] font-bold text-purple-700 dark:text-purple-400 bg-purple-100/50 dark:bg-purple-900/30 px-2.5 py-1 rounded border border-purple-200 dark:border-purple-800/50 flex items-center gap-1">
+                          <span className="text-[11px] font-bold text-primary dark:text-primary bg-primary/10 dark:bg-primary/15 px-2.5 py-1 rounded border border-primary/20 dark:border-primary/30 flex items-center gap-1">
                             <RefreshCcw className="h-3 w-3" /> Reasignado
                           </span>
                         </div>
@@ -793,7 +790,7 @@ export function GestionCobroModal({
               </div>
             )}
             {isTipoC && (
-              <div className="bg-purple-50/80 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/50 rounded-lg p-3 text-[13px] text-purple-800 dark:text-purple-400">
+              <div className="bg-primary/5 dark:bg-primary/15 border border-primary/20 dark:border-primary/30 rounded-lg p-3 text-[13px] text-primary dark:text-primary">
                 <span className="font-bold">Olva prepagado.</span> El envío ya
                 fue pagado al registrar. Solo confirma los costos operativos.
               </div>

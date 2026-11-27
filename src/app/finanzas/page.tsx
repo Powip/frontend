@@ -1308,7 +1308,7 @@ Estado: ${sale.status}
                             {sale.externalId || "-"}
                           </TableCell>
                           <TableCell className="w-[110px] min-w-[110px]">
-                            <Badge variant="outline" className={sale.isLive ? "border-violet-200 bg-violet-50 text-violet-700" : undefined}>
+                            <Badge variant="outline" className={sale.isLive ? "border-primary/20 bg-primary/5 text-primary" : undefined}>
                               {sale.origin}
                             </Badge>
                           </TableCell>
