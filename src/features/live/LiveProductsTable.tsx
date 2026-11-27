@@ -27,7 +27,7 @@ export default function LiveProductsTable({
   const groups = groupLiveProducts(products);
   return (
     <div className="space-y-4">
-      <p className="rounded-xl bg-violet-50 px-4 py-3 text-sm text-violet-900">
+      <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-primary">
         Las variantes sin stock{" "}
         {hideSoldOut ? "se ocultan solas del catálogo del live" : "se muestran como «agotado»"}. El
         stock viene del almacén de la tienda en Inventario.

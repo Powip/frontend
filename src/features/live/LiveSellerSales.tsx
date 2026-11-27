@@ -110,7 +110,7 @@ export default function LiveSellerSalesView({
           <div>
             <h2 className="flex flex-wrap items-center gap-2 text-xl font-bold">
               {seller.name}
-              <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-semibold text-purple-800">
+              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                 Por comisión
               </span>
             </h2>
