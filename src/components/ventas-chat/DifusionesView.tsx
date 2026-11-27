@@ -238,7 +238,7 @@ export default function DifusionesView() {
               <Plus /> Nueva difusión
             </Button>
           ) : (
-            <span className="rounded-full bg-[#4C2FB5]/10 px-2 py-0.5 text-[11px] font-medium text-[#4C2FB5] dark:text-violet-300">
+            <span className="rounded-full bg-[#4C2FB5]/10 px-2 py-0.5 text-[11px] font-medium text-[#4C2FB5] dark:text-primary">
               Solo el administrador crea difusiones
             </span>
           )}

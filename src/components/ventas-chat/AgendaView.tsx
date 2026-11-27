@@ -63,12 +63,12 @@ function TaskRow({ task, now, overdue, canPostpone = true, onDone, onReschedule,
       <div className="flex items-center gap-2">
         <span
           aria-hidden
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4C2FB5]/10 text-xs font-semibold text-[#4C2FB5] dark:text-violet-300"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4C2FB5]/10 text-xs font-semibold text-[#4C2FB5] dark:text-primary"
         >
           {initials(contact || task.title)}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{contact || task.title}</span>
-        <Badge variant="secondary" className={task.type === "call" ? "bg-[#4C2FB5]/10 text-[#4C2FB5] dark:text-violet-300" : undefined}>
+        <Badge variant="secondary" className={task.type === "call" ? "bg-[#4C2FB5]/10 text-[#4C2FB5] dark:text-primary" : undefined}>
           {TASK_TYPE_LABEL[task.type]}
         </Badge>
       </div>
@@ -172,7 +172,7 @@ export default function AgendaView() {
 
   const sections: Array<{ key: keyof typeof groups; title: string; empty: string; tone: string }> = [
     { key: "overdue", title: "Vencidos", empty: "Nada vencido. ¡Bien!", tone: "border-t-destructive text-destructive" },
-    { key: "today", title: "Hoy en tu turno", empty: "Sin pendientes para hoy", tone: "border-t-[#4C2FB5] text-[#4C2FB5] dark:text-violet-300" },
+    { key: "today", title: "Hoy en tu turno", empty: "Sin pendientes para hoy", tone: "border-t-[#4C2FB5] text-[#4C2FB5] dark:text-primary" },
     { key: "upcoming", title: "Próximos días", empty: "Sin pendientes próximos", tone: "border-t-teal-600 text-teal-700 dark:text-teal-400" },
   ];
 
@@ -197,7 +197,7 @@ export default function AgendaView() {
           </select>
         </label>
         {hours && (
-          <span className="rounded-full bg-[#4C2FB5]/10 px-2 py-0.5 text-xs font-medium text-[#4C2FB5] dark:text-violet-300">
+          <span className="rounded-full bg-[#4C2FB5]/10 px-2 py-0.5 text-xs font-medium text-[#4C2FB5] dark:text-primary">
             Turno: {hours.start} – {hours.end}
           </span>
         )}

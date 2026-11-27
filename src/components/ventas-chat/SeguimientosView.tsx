@@ -304,7 +304,7 @@ function ruleCost(rule: FollowupRule, templates: Template[] | undefined): { labe
 const PILL: Record<"ok" | "warn" | "info", string> = {
   ok: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
   warn: "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300",
-  info: "bg-[#4C2FB5]/10 text-[#4C2FB5] dark:text-violet-300",
+  info: "bg-[#4C2FB5]/10 text-[#4C2FB5] dark:text-primary",
 };
 
 function Pill({ tone, children }: { tone: keyof typeof PILL; children: React.ReactNode }) {
