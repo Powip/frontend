@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FileText, Loader2, Paperclip } from "lucide-react";
+import { Check, FileText, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
@@ -38,10 +36,12 @@ import {
   type PaymentMethod,
 } from "@/services/courierLiquidationsService";
 import {
+  agencyCarrier,
   agencyReminderMessage,
   agencyTone,
   amountText,
   BUCKET_INFO,
+  BUSINESS_METHODS,
   CHARGE_KIND_LABEL,
   CHARGE_TYPE_INFO,
   COD_SUBTYPE_LABEL,
@@ -67,6 +67,7 @@ import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { ReassignModal } from "./ReassignModal";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
+// Estructura y estilos del modal «Gestión de Cobro» de liqui.html (700 px, cabecera y pie fijos).
 type OrderTab = "todos" | "en_agencia" | "cobrados" | "rechazados" | "retorno" | "en_envio";
 const ORDER_TABS: Array<{ key: OrderTab; label: string; buckets: OrderBucket[] | null }> = [
   { key: "todos", label: "Todos", buckets: null },
@@ -76,7 +77,8 @@ const ORDER_TABS: Array<{ key: OrderTab; label: string; buckets: OrderBucket[] |
   { key: "retorno", label: "Retorno", buckets: ["retorno"] },
   { key: "en_envio", label: "En envío", buckets: ["en_envio", "pendiente"] },
 ];
-const BAR_COLOR = { green: "bg-emerald-500", amber: "bg-amber-500", red: "bg-red-500" };
+const BAR_COLOR = { green: "bg-[#22c55e]", amber: "bg-[#f59e0b]", red: "bg-[#ef4444]" };
+const BAR_TEXT = { green: "text-[#15803d]", amber: "text-[#d97706]", red: "text-[#dc2626]" };
 const EVENT_LABEL: Record<string, string> = {
   CHARGE_TYPE_CHANGED: "Cambió el tipo de cobro",
   STATUS_INCOBRABLE: "Declarada incobrable",
@@ -97,12 +99,40 @@ const EVENT_LABEL: Record<string, string> = {
   WHATSAPP_RECORDATORIO_AGENCIA: "WhatsApp de recordatorio de agencia",
   WHATSAPP_CLAVE_RECOJO: "Clave de recojo enviada",
 };
+const SECTION = "border-b border-border/60 px-5 py-2.5";
+const FIELD_LABEL = "text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground";
+const FIELD = "h-[34px] rounded-[7px] text-xs";
+const MINI_BTN = "inline-flex items-center gap-1 whitespace-nowrap rounded-[5px] border px-[9px] py-[3px] text-[10px] font-semibold disabled:opacity-50";
 
-function Kpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
+const ALERT_TONE = {
+  warn: { box: "border-[#fde68a] bg-[#fffbeb] dark:border-amber-500/30 dark:bg-amber-500/10", title: "text-[#92400e] dark:text-amber-200", desc: "text-[#b45309] dark:text-amber-300" },
+  teal: { box: "border-[#99f6e4] bg-[#f0fdf4] dark:border-teal-500/30 dark:bg-teal-500/10", title: "text-[#0f766e] dark:text-teal-200", desc: "text-[#0d9488] dark:text-teal-300" },
+  blue: { box: "border-[#bfdbfe] bg-[#eff6ff] dark:border-blue-500/30 dark:bg-blue-500/10", title: "text-[#1e40af] dark:text-blue-200", desc: "text-[#3b82f6] dark:text-blue-300" },
+  green: { box: "border-[#bbf7d0] bg-[#f0fdf4] dark:border-emerald-500/30 dark:bg-emerald-500/10", title: "text-[#15803d] dark:text-emerald-200", desc: "text-[#15803d] dark:text-emerald-300" },
+};
+
+function AlertStrip({ tone, icon, title, children, actions }: { tone: keyof typeof ALERT_TONE; icon: string; title: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+  const t = ALERT_TONE[tone];
   return (
-    <div className="rounded-lg border bg-card p-3">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-lg font-bold tabular-nums ${tone ?? ""}`}>{value}</p>
+    <div className={`flex items-start gap-[9px] rounded-lg border px-[13px] py-2.5 ${t.box}`}>
+      <span className="shrink-0 text-[17px]" aria-hidden>
+        {icon}
+      </span>
+      <div className="flex-1">
+        <p className={`mb-0.5 text-xs font-semibold ${t.title}`}>{title}</p>
+        {children && <div className={`text-[11px] leading-snug ${t.desc}`}>{children}</div>}
+        {actions && <div className="mt-1.5 flex flex-wrap gap-[5px]">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+const STRIP_BTN = "rounded-[5px] px-[11px] py-1 text-[11px] font-semibold text-white disabled:opacity-50";
+
+function MiniKpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex-1 rounded-[7px] border border-border bg-card px-2 py-[7px] text-center">
+      <div className={`text-[13px] font-bold tabular-nums ${tone ?? ""}`}>{value}</div>
+      <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">{label}</div>
     </div>
   );
 }
@@ -115,7 +145,7 @@ export interface LiquidationModalProps {
   onChanged: () => void;
 }
 
-/** FEAT-36 v3 — Gestión de cobro de una guía (spec §11.1, 13 bloques). */
+/** FEAT-36 v3 — Gestión de cobro de una guía (spec §11.1, 13 bloques; diseño de liqui.html). */
 export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged }: LiquidationModalProps) {
   const { auth } = useAuth();
   const business = auth?.company?.name ?? "Tu negocio";
@@ -148,6 +178,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const [file, setFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  const ordersRef = useRef<HTMLDivElement>(null);
   // Cargo manual.
   const [chargeKind, setChargeKind] = useState<ChargeKind>("almacenaje");
   const [chargeAmount, setChargeAmount] = useState("");
@@ -209,6 +240,11 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const close = () => {
     setLoadedFor(null);
     onClose();
+  };
+  const toForm = () => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const showAgency = () => {
+    setTab("en_agencia");
+    ordersRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const changeType = (chargeType: ChargeType, codSubtype?: CodSubtype, collectDifference?: boolean | null) =>
@@ -309,131 +345,167 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
   const keyRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
+  const exportPdf = () => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
 
   const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? z).join(", ");
-  const typeInfo = g ? CHARGE_TYPE_INFO[g.chargeType] : null;
   const closedStatus = g && (g.status === "liquidado" || g.status === "incobrable");
+  const isA = g?.chargeType === "A";
+  const owesFreight = !!g && direction === "negocio" && g.status !== "liquidado" && g.status !== "incobrable" && g.saldo < 0;
+  const agencyWho = agencyOrders.length ? agencyCarrier(agencyOrders[0]) : "";
+  const keyWho = keyOrders.length ? agencyCarrier(keyOrders[0]) : "";
+  const delivered = g ? g.counts.entregado : 0;
+  const approvedPaid = detail ? detail.payments.filter((p) => p.status === "APROBADO").reduce((sum, p) => sum + p.amount, 0) : 0;
+  const businessMethods = methods.filter((m) => BUSINESS_METHODS.includes(m) && m !== "efectivo_oficina");
+  const cashMethods = methods.filter((m) => m === "efectivo_oficina");
+  const courierMethods = methods.filter((m) => !BUSINESS_METHODS.includes(m));
 
   return (
     <>
       <Dialog open={!!guideId} onOpenChange={(value) => !value && close()}>
-        <DialogContent className="flex max-h-[94vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+        <DialogContent showCloseButton={false} className="flex max-h-[94vh] flex-col gap-0 overflow-hidden rounded-[14px] p-0 text-[13px] sm:max-w-[700px]">
           {/* 1. Header */}
-          <DialogHeader className="border-b bg-background p-5 pr-12">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <DialogTitle className="flex items-center gap-2 text-lg">💰 Gestión de Cobro — {g?.guideNumber ?? "…"}</DialogTitle>
-                <DialogDescription className="mt-1">
+          <div className="flex items-start justify-between gap-3 border-b border-border/60 bg-background px-5 pb-2.5 pt-[13px]">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#fff7ed] text-base dark:bg-orange-500/15" aria-hidden>
+                💰
+              </div>
+              <div className="min-w-0">
+                <DialogTitle className="text-sm font-bold">Gestión de Cobro — {g?.guideNumber ?? "…"}</DialogTitle>
+                <DialogDescription className="mt-px text-[11px] text-muted-foreground">
                   {g
                     ? `${g.courierName} · ${zones || "Sin zona"} · ${g.counts.total} pedido${g.counts.total === 1 ? "" : "s"} · ${dayLabel(g.dispatchDate)}`
                     : "Cargando liquidación…"}
                 </DialogDescription>
               </div>
-              {g && (
-                <div className="flex items-center gap-2">
-                  <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_INFO[g.status].pill}`}>
-                    {STATUS_INFO[g.status].label}
-                    {g.sending && " ⚡"}
-                  </span>
-                  <Button size="sm" variant="outline" onClick={() => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"))}>
-                    <FileText className="mr-1 h-4 w-4" /> PDF
-                  </Button>
-                </div>
-              )}
             </div>
-          </DialogHeader>
+            <div className="flex shrink-0 items-center gap-[7px]">
+              {g && (
+                <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_INFO[g.status].pill}`}>
+                  {STATUS_INFO[g.status].label}
+                  {g.sending && " ⚡"}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={!detail}
+                onClick={exportPdf}
+                className="inline-flex items-center gap-1 rounded-[7px] border border-border bg-muted/50 px-2.5 py-[5px] text-[11px] text-foreground/80 hover:text-foreground disabled:opacity-50"
+              >
+                <FileText className="h-3 w-3" /> PDF
+              </button>
+              <button
+                type="button"
+                aria-label="Cerrar"
+                onClick={close}
+                className="flex h-[26px] w-[26px] items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
 
-          <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          <div className="flex-1 overflow-y-auto">
             {query.isLoading && (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <p className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Cargando liquidación…
               </p>
             )}
             {query.isError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              <div className="m-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
                 {liquidationErrorMessage(query.error, "No se pudo cargar la liquidación.")}{" "}
                 <Button size="sm" variant="outline" onClick={() => query.refetch()}>
                   Reintentar
                 </Button>
               </div>
             )}
-            {g && detail && typeInfo && (
+            {g && detail && (
               <>
-                {/* Avisos de configuración */}
-                {(!detail.liquidation.courierRegistered || !detail.liquidation.hasRates) && (
-                  <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-                    {!detail.liquidation.courierRegistered
-                      ? "El courier de esta guía no está registrado en Couriers & Tarifas: no hay tarifas para calcular costos."
-                      : "Este courier no tiene tarifas cargadas: los costos de entrega solo salen del costo de envío de cada pedido. Cárgalas en «⚙ Tarifas»."}
-                  </p>
-                )}
-                {g.status === "incobrable" && (
-                  <p className="rounded-lg border border-zinc-300 bg-zinc-100 px-4 py-3 text-sm dark:bg-zinc-500/10">
-                    Guía declarada <strong>incobrable</strong>
-                    {g.manualStatusNotes ? `: ${g.manualStatusNotes}` : ""}.
-                  </p>
-                )}
-                {/* 2. En envío */}
-                {g.counts.en_envio > 0 && (
-                  <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-900 dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-200">
-                    ⚡ <strong>{g.counts.en_envio}</strong> pedido{g.counts.en_envio === 1 ? "" : "s"} aún en estado EN ENVÍO. Actualiza desde Operaciones antes de liquidar.
-                  </div>
-                )}
-                {/* 3. Flete saliente (B, o A con neto negativo) */}
-                {direction === "negocio" && g.status !== "liquidado" && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-500/30 dark:bg-blue-500/10">
-                    <div>
-                      <p className="text-sm text-blue-800 dark:text-blue-200">💸 El negocio debe al courier</p>
-                      <p className="text-2xl font-bold text-blue-700 dark:text-blue-300">{soles(Math.abs(g.saldo))}</p>
-                    </div>
-                    <Button className="bg-blue-600 text-white hover:bg-blue-700" onClick={() => formRef.current?.scrollIntoView({ behavior: "smooth" })}>
-                      Registrar pago de flete
-                    </Button>
-                  </div>
-                )}
-                {/* 4. Agencia */}
-                {agencyOrders.length > 0 && g.chargeType === "A" && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm dark:border-blue-500/30 dark:bg-blue-500/10">
-                    <p className="text-blue-800 dark:text-blue-200">
-                      🏪 <strong>{agencyOrders.length}</strong> pedido{agencyOrders.length === 1 ? "" : "s"} en agencia esperando recojo
-                      {g.agencyExpiringSoon > 0 && <span className="font-semibold text-red-600"> · {g.agencyExpiringSoon} por vencer</span>}
+                {/* 2–5. Avisos */}
+                <div className="space-y-1.5 px-5 pt-2.5">
+                  {(!detail.liquidation.courierRegistered || !detail.liquidation.hasRates) && (
+                    <p className="rounded-lg border border-dashed px-3 py-2 text-[11px] text-muted-foreground">
+                      {!detail.liquidation.courierRegistered
+                        ? "El courier de esta guía no está registrado en Couriers & Tarifas: no hay tarifas para calcular costos."
+                        : "Este courier no tiene tarifas cargadas: los costos de entrega solo salen del costo de envío de cada pedido. Cárgalas en «Tarifas»."}
                     </p>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => setTab("en_agencia")}>
-                        Ver en agencia
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="bg-emerald-600 text-white hover:bg-emerald-700"
-                        onClick={() => sendWa("recordatorio_agencia", "Recordatorio de agencia", reminderRecipients(agencyOrders))}
-                      >
-                        Enviar WA recordatorio
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                {/* 5. Clave de recojo */}
-                {keyOrders.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm dark:border-emerald-500/30 dark:bg-emerald-500/10">
-                    <p className="text-emerald-800 dark:text-emerald-200">
-                      🔑 {keyOrders.length === 1 ? "El cliente pagó al negocio." : `${keyOrders.length} clientes pagaron al negocio.`} Envíale la clave de recojo.
+                  )}
+                  {g.status === "incobrable" && (
+                    <p className="rounded-lg border border-zinc-300 bg-zinc-100 px-[13px] py-2.5 text-xs dark:bg-zinc-500/10">
+                      Guía declarada <strong>incobrable</strong>
+                      {g.manualStatusNotes ? `: ${g.manualStatusNotes}` : ""}.
                     </p>
-                    <Button
-                      size="sm"
-                      className="bg-emerald-600 text-white hover:bg-emerald-700"
-                      onClick={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients(keyOrders))}
+                  )}
+                  {g.counts.en_envio > 0 && (
+                    <AlertStrip tone="warn" icon="⚡" title={`${g.counts.en_envio} pedido${g.counts.en_envio === 1 ? "" : "s"} aún en estado EN ENVÍO`}>
+                      Actualiza el estado desde <strong>Operaciones → Pedidos</strong> antes de liquidar. Puedes registrar un pago parcial por los ya entregados.
+                    </AlertStrip>
+                  )}
+                  {owesFreight && (
+                    <AlertStrip
+                      tone="teal"
+                      icon="💸"
+                      title="El negocio le debe pagar el flete al courier"
+                      actions={
+                        <button type="button" className={`${STRIP_BTN} bg-[#0f766e]`} onClick={toForm}>
+                          Registrar pago de flete
+                        </button>
+                      }
                     >
-                      Enviar clave por WA
-                    </Button>
-                  </div>
-                )}
+                      <p className="my-[3px] text-base font-extrabold text-[#0369a1] dark:text-sky-300">{soles(Math.abs(g.saldo))}</p>
+                      {delivered} entrega{delivered === 1 ? "" : "s"} exitosa{delivered === 1 ? "" : "s"} · {g.courierName}
+                      {zones ? ` · ${zones}` : ""}
+                    </AlertStrip>
+                  )}
+                  {agencyOrders.length > 0 && isA && (
+                    <AlertStrip
+                      tone="blue"
+                      icon="🏪"
+                      title={
+                        <>
+                          {agencyOrders.length} pedido{agencyOrders.length === 1 ? "" : "s"} en agencia {agencyWho} esperando recojo
+                          {g.agencyExpiringSoon > 0 && <span className="text-[#dc2626]"> · {g.agencyExpiringSoon} por vencer</span>}
+                        </>
+                      }
+                      actions={
+                        <>
+                          <button type="button" className={`${STRIP_BTN} bg-[#1d4ed8]`} onClick={showAgency}>
+                            Ver en agencia
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded-[5px] border border-current bg-card px-[11px] py-1 text-[11px] font-semibold text-[#1d4ed8] dark:text-blue-300"
+                            onClick={() => sendWa("recordatorio_agencia", "Recordatorio de agencia", reminderRecipients(agencyOrders))}
+                          >
+                            Enviar WA recordatorio
+                          </button>
+                        </>
+                      }
+                    >
+                      Hasta 30 días para recoger. Si no recogen: {agencyWho} cobra retorno (tarifa variable por ciudad).
+                    </AlertStrip>
+                  )}
+                  {keyOrders.length > 0 && (
+                    <AlertStrip
+                      tone="green"
+                      icon="🔑"
+                      title={`Clave de recojo ${keyWho}`}
+                      actions={
+                        <button type="button" className={`${STRIP_BTN} bg-[#15803d]`} onClick={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients(keyOrders))}>
+                          {keyOrders.length === 1 ? "Enviar clave al cliente" : `Enviar clave a los ${keyOrders.length} clientes`}
+                        </button>
+                      }
+                    >
+                      {keyOrders.length === 1 ? "El cliente pagó al negocio. Envíale" : `${keyOrders.length} clientes pagaron al negocio. Envíales`} la clave de recojo. Sin esta clave, {keyWho} no entrega el paquete.
+                    </AlertStrip>
+                  )}
+                </div>
 
                 {/* 6. Tipo de cobro */}
-                <section className="space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Tipo de cobro {g.chargeTypeSource === "default" && <span className="normal-case">(por defecto de la guía)</span>}
+                <div className="mt-2 border-y border-border/60 bg-muted/30 px-5 py-[11px]">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.05em] text-muted-foreground">
+                    Tipo de cobro de esta guía {g.chargeTypeSource === "default" && <span className="font-normal normal-case">(por defecto de la guía)</span>}
                   </p>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                     {(["A", "B", "C"] as ChargeType[]).map((t) => {
                       const info = CHARGE_TYPE_INFO[t];
                       const active = g.chargeType === t;
@@ -441,32 +513,45 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         <button
                           key={t}
                           type="button"
+                          aria-pressed={active}
                           disabled={busy === "type" || g.status === "incobrable"}
                           onClick={() => !active && changeType(t)}
-                          className={`rounded-lg border p-3 text-left transition disabled:opacity-60 ${active ? "border-[#027778] bg-teal-50 ring-1 ring-[#027778] dark:bg-teal-500/10" : "hover:bg-muted/40"}`}
+                          className={`rounded-lg border-[1.5px] px-2.5 py-[9px] text-left transition-colors disabled:opacity-60 ${
+                            active ? info.selected : "border-border bg-card hover:border-muted-foreground/40"
+                          }`}
                         >
-                          <p className="text-sm font-semibold">{info.label}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">{info.description}</p>
+                          <div className="mb-0.5 text-sm" aria-hidden>
+                            {info.icon}
+                          </div>
+                          <div className="text-[11px] font-semibold">{info.label}</div>
+                          <div className="mt-px text-[10px] leading-snug text-muted-foreground">{info.description}</div>
                         </button>
                       );
                     })}
                   </div>
-                  {/* 7. Subtipo (A) */}
-                  {g.chargeType === "A" && (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 p-2">
+                </div>
+                {/* 7. Subtipo (A) */}
+                {isA && (
+                  <div className="border-b border-border/60 bg-[#fffbeb] px-5 py-[9px] dark:bg-amber-500/10">
+                    <p className="mb-[5px] text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">¿Qué cobra {g.courierName} al cliente?</p>
+                    <div className="flex flex-wrap items-center gap-[5px]">
                       {(["todo", "envio", "nada"] as CodSubtype[]).map((s) => (
-                        <Button
+                        <button
                           key={s}
-                          size="sm"
-                          variant={g.codSubtype === s ? "default" : "ghost"}
-                          className={`h-7 rounded-full px-3 text-xs ${g.codSubtype === s ? "bg-[#027778] text-white hover:bg-[#026263]" : ""}`}
+                          type="button"
+                          aria-pressed={g.codSubtype === s}
                           disabled={busy === "type"}
                           onClick={() => g.codSubtype !== s && changeType("A", s)}
+                          className={`rounded-full border-[1.5px] px-[11px] py-1 text-[11px] font-medium disabled:opacity-60 ${
+                            g.codSubtype === s
+                              ? "border-[#f59e0b] bg-[#f59e0b] text-white"
+                              : "border-[#fde68a] bg-card text-[#92400e] dark:border-amber-500/30 dark:text-amber-300"
+                          }`}
                         >
                           {COD_SUBTYPE_LABEL[s]}
-                        </Button>
+                        </button>
                       ))}
-                      <label className="ml-auto flex items-center gap-2 text-xs">
+                      <label className="ml-auto flex items-center gap-2 text-[11px] text-[#92400e] dark:text-amber-300">
                         <Switch
                           checked={g.collectDifference}
                           disabled={busy === "type"}
@@ -476,47 +561,53 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         Cobra solo la diferencia (descontando adelantos)
                       </label>
                     </div>
-                  )}
-                </section>
+                  </div>
+                )}
 
                 {/* 8. KPIs */}
-                <section className="grid grid-cols-2 gap-2 md:grid-cols-5">
-                  <Kpi label="COD bruto" value={g.chargeType === "A" ? soles(g.codBruto) : "—"} />
-                  <Kpi label="Adelantos" value={g.chargeType === "A" && g.adelantos ? negSoles(g.adelantos) : "—"} tone="text-emerald-600 dark:text-emerald-400" />
-                  <Kpi label="COD neto courier" value={g.chargeType === "A" ? soles(g.codNeto) : "—"} tone="text-amber-600 dark:text-amber-400" />
-                  <Kpi label="Costos" value={g.costs.total ? negSoles(g.costs.total) : soles(0)} tone="text-red-600 dark:text-red-400" />
-                  <Kpi
-                    label={direction === "negocio" ? "Flete a pagar" : "Neto a cobrar"}
-                    value={g.chargeType === "C" ? "—" : soles(Math.abs(g.saldo))}
-                    tone={g.status === "liquidado" ? "text-emerald-600 dark:text-emerald-400" : direction === "negocio" ? "text-blue-600 dark:text-blue-400" : "text-emerald-600 dark:text-emerald-400"}
-                  />
-                </section>
-                <p className="-mt-3 text-xs text-muted-foreground">
-                  Neto {signedSoles(g.neto)} · Cobrado {signedSoles(g.cobrado)}
-                  {g.pendingPayments !== 0 && ` · Por aprobar ${signedSoles(g.pendingPayments)}`}
-                  {g.dueDate && ` · Vence ${dayLabel(g.dueDate)} (plazo ${detail.liquidation.paymentTermDays} d)`}
-                  {g.overdueDays > 0 && <span className="font-semibold text-red-600"> · {g.overdueDays} d vencida</span>}
-                </p>
+                <div className="border-b border-border/60 bg-muted/30 px-5 py-[11px]">
+                  <div className="flex flex-wrap gap-[7px]">
+                    <MiniKpi label="COD bruto" value={isA ? soles(g.codBruto) : "—"} />
+                    <MiniKpi label="Adelantos" value={isA && g.adelantos ? soles(g.adelantos) : "—"} tone="text-[#15803d] dark:text-emerald-400" />
+                    <MiniKpi label="COD neto courier" value={isA ? soles(g.codNeto) : "—"} tone="text-[#d97706] dark:text-amber-400" />
+                    <MiniKpi label="Costos courier" value={soles(g.costs.total)} tone="text-[#dc2626] dark:text-red-400" />
+                    <MiniKpi
+                      label={direction === "negocio" ? "Flete a pagar" : "Neto a cobrar"}
+                      value={g.chargeType === "C" ? "—" : soles(Math.abs(g.saldo))}
+                      tone={direction === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-muted-foreground">
+                    Neto {signedSoles(g.neto)} · Cobrado {signedSoles(g.cobrado)}
+                    {g.pendingPayments !== 0 && ` · Por aprobar ${signedSoles(g.pendingPayments)}`}
+                    {g.dueDate && ` · Vence ${dayLabel(g.dueDate)} (plazo ${detail.liquidation.paymentTermDays} d)`}
+                    {g.overdueDays > 0 && <span className="font-semibold text-[#dc2626]"> · {g.overdueDays} d vencida</span>}
+                  </p>
+                </div>
 
                 {/* 9. Pedidos */}
-                <section className="space-y-2">
-                  <div className="flex flex-wrap gap-1 border-b pb-2">
-                    {ORDER_TABS.map((t) => {
-                      const count = t.buckets ? orders.filter((o) => t.buckets!.includes(o.bucket)).length : orders.length;
-                      return (
-                        <Button
-                          key={t.key}
-                          size="sm"
-                          variant={tab === t.key ? "default" : "ghost"}
-                          className={`h-7 rounded-full px-3 text-xs ${tab === t.key ? "bg-[#027778] text-white hover:bg-[#026263]" : ""}`}
-                          onClick={() => setTab(t.key)}
-                        >
-                          {t.label} <span className="ml-1 opacity-70">{count}</span>
-                        </Button>
-                      );
-                    })}
+                <div ref={ordersRef} className={`${SECTION} scroll-mt-2`}>
+                  <div className="mb-[7px] flex flex-wrap items-center justify-between gap-[5px]">
+                    <span className="text-[11px] font-semibold">Pedidos de la guía</span>
+                    <div className="flex flex-wrap gap-[3px]">
+                      {ORDER_TABS.map((t) => {
+                        const count = t.buckets ? orders.filter((o) => t.buckets!.includes(o.bucket)).length : orders.length;
+                        return (
+                          <button
+                            key={t.key}
+                            type="button"
+                            className={`rounded-full border px-[9px] py-[3px] text-[10px] ${
+                              tab === t.key ? "border-[#027778] bg-[#027778] text-white" : "border-border bg-card text-muted-foreground hover:text-foreground"
+                            }`}
+                            onClick={() => setTab(t.key)}
+                          >
+                            {t.label} <span className="opacity-70">{count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="divide-y rounded-lg border">
+                  <div className="flex flex-col gap-1">
                     {tabOrders.map((o) => (
                       <OrderRowView
                         key={o.orderId}
@@ -558,79 +649,117 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         onKey={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients([o]))}
                       />
                     ))}
-                    {!tabOrders.length && <p className="p-6 text-center text-sm text-muted-foreground">Sin pedidos en esta pestaña.</p>}
+                    {!tabOrders.length && <p className="py-5 text-center text-xs text-muted-foreground">Sin pedidos en esta pestaña.</p>}
                   </div>
-                </section>
+                </div>
+
+                {/* Flete a pagar (tipo B) */}
+                {g.chargeType === "B" && owesFreight && (
+                  <div className="mx-5 mt-2.5 overflow-hidden rounded-[9px] border border-[#bae6fd] bg-[#f0f9ff] dark:border-sky-500/30 dark:bg-sky-500/10">
+                    <div className="flex items-center gap-1.5 border-b border-[#bae6fd] bg-[#e0f2fe] px-[13px] py-2 text-[11px] font-semibold text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300">
+                      💸 Flete a pagar por el negocio al courier
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-[13px] py-2.5">
+                      <div>
+                        <p className="text-[11px] text-[#0369a1] dark:text-sky-300">
+                          {delivered} entrega{delivered === 1 ? "" : "s"} exitosa{delivered === 1 ? "" : "s"} × tarifa{zones ? ` ${zones}` : ""}
+                        </p>
+                        <p className="text-xl font-extrabold tabular-nums text-[#0369a1] dark:text-sky-300">{soles(Math.abs(g.saldo))}</p>
+                      </div>
+                      <button type="button" className="rounded-md bg-[#0369a1] px-3.5 py-1.5 text-[11px] font-semibold text-white" onClick={toForm}>
+                        Registrar pago de flete
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* 10. Desglose */}
-                <section className="rounded-lg border">
-                  <button type="button" className="flex w-full items-center justify-between p-3 text-sm font-semibold" onClick={() => setShowBreakdown((v) => !v)}>
-                    Desglose del cálculo
-                    <ChevronDown className={`h-4 w-4 transition ${showBreakdown ? "rotate-180" : ""}`} />
+                <div className="mx-5 my-2.5 overflow-hidden rounded-[9px] border border-border">
+                  <button
+                    type="button"
+                    aria-expanded={showBreakdown}
+                    className="flex w-full items-center justify-between border-b border-border bg-muted/30 px-3 py-2 text-[11px] font-semibold"
+                    onClick={() => setShowBreakdown((v) => !v)}
+                  >
+                    📊 Desglose de costos del courier
+                    <span className="text-[11px] text-muted-foreground/70">{showBreakdown ? "▴" : "▾"}</span>
                   </button>
                   {showBreakdown && (
-                    <div className="space-y-1 border-t p-3 text-sm">
-                      {g.chargeType === "A" && (
+                    <div className="px-3 py-2">
+                      {isA && (
                         <>
-                          <Line label="COD bruto (entregados)" value={soles(g.codBruto)} />
-                          {g.adelantos > 0 && <Line label="Adelantos al negocio" value={negSoles(g.adelantos)} tone="text-emerald-600" />}
-                          <Line label="COD neto courier" value={soles(g.codNeto)} strong />
-                          <hr className="my-2" />
+                          <Line label={`COD bruto (${delivered} entregado${delivered === 1 ? "" : "s"} / recogido${delivered === 1 ? "" : "s"})`} value={`+ ${soles(g.codBruto)}`} tone="text-[#15803d]" />
+                          {g.adelantos > 0 && <Line label="Adelantos descontados" value={`− ${soles(g.adelantos)}`} tone="text-[#15803d]" />}
+                          <Line label="COD neto que cobró el courier al cliente" value={`= ${soles(g.codNeto)}`} strong divider />
                         </>
                       )}
                       {detail.liquidation.costLines.map((l, i) => (
                         <Line
                           key={`${l.kind}-${l.orderId}-${i}`}
-                          label={l.label}
-                          value={l.amount < 0 ? `+${soles(-l.amount)}` : negSoles(l.amount)}
-                          tone={l.kind === "entregaReasignada" ? "text-violet-600" : l.amount < 0 ? "text-emerald-600" : "text-red-600"}
+                          label={l.kind === "entregaReasignada" ? `🔄 ${l.label}` : l.label}
+                          value={l.amount < 0 ? `+ ${soles(-l.amount)}` : `− ${soles(l.amount)}`}
+                          tone={l.kind === "entregaReasignada" ? "text-[#7c3aed]" : l.amount < 0 ? "text-[#15803d]" : l.amount === 0 ? "text-muted-foreground/70" : "text-[#dc2626]"}
+                          reassigned={l.kind === "entregaReasignada"}
                           hint={l.source === "sin_tarifa" ? "sin tarifa" : l.source === "pedido" ? "costo del pedido" : undefined}
                         />
                       ))}
-                      {!detail.liquidation.costLines.length && <Line label="Sin costos" value={soles(0)} />}
-                      <hr className="my-2" />
-                      <Line label="NETO" value={signedSoles(g.neto)} tone="text-emerald-600" strong />
-                      <Line label="Cobrado / pagado" value={signedSoles(g.cobrado)} />
-                      <Line label="SALDO" value={signedSoles(g.saldo)} tone="text-amber-600" strong />
+                      {!detail.liquidation.costLines.length && <Line label="Sin costos" value={soles(0)} tone="text-muted-foreground/70" />}
                     </div>
                   )}
-                </section>
+                  <div className="flex justify-between border-t-[1.5px] border-[#bbf7d0] bg-[#f0fdf4] px-3 py-[7px] dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                    <span className="text-xs font-bold text-[#15803d] dark:text-emerald-300">
+                      {g.chargeType === "C" ? "COSTOS DE LA GUÍA (PREPAGADA)" : direction === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
+                    </span>
+                    <span className="text-[13px] font-extrabold tabular-nums text-[#15803d] dark:text-emerald-300">
+                      {g.chargeType === "C" ? soles(g.costs.total) : soles(Math.abs(g.neto))}
+                    </span>
+                  </div>
+                  {g.chargeType !== "C" && (
+                    <div className="flex justify-between border-t border-[#fde68a] bg-[#fffbeb] px-3 py-[5px] dark:border-amber-500/30 dark:bg-amber-500/10">
+                      <span className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
+                        Saldo pendiente{approvedPaid > 0 ? ` (ya ${direction === "negocio" ? "se pagó" : "pagó"} ${soles(approvedPaid)})` : ""}
+                      </span>
+                      <span className="text-xs font-extrabold tabular-nums text-[#d97706] dark:text-amber-300">{soles(Math.abs(g.saldo))}</span>
+                    </div>
+                  )}
+                </div>
 
                 {/* Cargos manuales */}
-                <section className="space-y-2 rounded-lg border p-3">
-                  <p className="text-sm font-semibold">Cargos y descuentos</p>
-                  {detail.charges.map((c) => (
-                    <div key={c.id} className={`flex flex-wrap items-center justify-between gap-2 text-sm ${c.voidedAt ? "opacity-50" : ""}`}>
-                      <span>
-                        <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold">{CHARGE_KIND_LABEL[c.kind]}</span>
-                        {c.concept}
-                        {c.voidedAt && <span className="ml-2 text-xs">· anulado: {c.voidNotes}</span>}
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className={`tabular-nums ${c.amount < 0 ? "text-emerald-600" : "text-red-600"}`}>{c.amount < 0 ? `+${soles(-c.amount)}` : negSoles(c.amount)}</span>
-                        {!c.voidedAt && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-xs text-red-600"
-                            onClick={() =>
-                              setPrompt({
-                                title: "Anular cargo",
-                                confirmLabel: "Anular",
-                                minLength: 5,
-                                destructive: true,
-                                onConfirm: (note) => run("charge", () => voidCharge(companyId, guideId, c.id, note), "Cargo anulado"),
-                              })
-                            }
-                          >
-                            Anular
-                          </Button>
-                        )}
-                      </span>
-                    </div>
-                  ))}
+                <div className={SECTION}>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground">Cargos y descuentos</p>
+                  <div className="space-y-1">
+                    {detail.charges.map((c) => (
+                      <div key={c.id} className={`flex flex-wrap items-center justify-between gap-2 text-xs ${c.voidedAt ? "opacity-50" : ""}`}>
+                        <span>
+                          <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold">{CHARGE_KIND_LABEL[c.kind]}</span>
+                          {c.concept}
+                          {c.voidedAt && <span className="ml-2 text-[11px]">· anulado: {c.voidNotes}</span>}
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <span className={`font-semibold tabular-nums ${c.amount < 0 ? "text-[#15803d]" : "text-[#dc2626]"}`}>{c.amount < 0 ? `+${soles(-c.amount)}` : negSoles(c.amount)}</span>
+                          {!c.voidedAt && (
+                            <button
+                              type="button"
+                              className="text-[11px] text-[#dc2626] hover:underline"
+                              onClick={() =>
+                                setPrompt({
+                                  title: "Anular cargo",
+                                  confirmLabel: "Anular",
+                                  minLength: 5,
+                                  destructive: true,
+                                  onConfirm: (note) => run("charge", () => voidCharge(companyId, guideId, c.id, note), "Cargo anulado"),
+                                })
+                              }
+                            >
+                              Anular
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                   {!closedStatus && (
-                    <div className="grid gap-2 sm:grid-cols-[150px_120px_1fr_auto]">
+                    <div className="mt-1.5 grid gap-1.5 sm:grid-cols-[140px_100px_1fr_auto]">
                       <Select value={chargeKind} onValueChange={(v) => setChargeKind(v as ChargeKind)}>
                         <SelectTrigger className="h-8 text-xs" aria-label="Tipo de cargo">
                           <SelectValue />
@@ -645,174 +774,254 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       </Select>
                       <Input className="h-8 text-xs" inputMode="decimal" placeholder="Monto S/" aria-label="Monto del cargo" value={chargeAmount} onChange={(e) => setChargeAmount(e.target.value)} />
                       <Input className="h-8 text-xs" maxLength={200} placeholder="Concepto (p. ej. almacenaje semana 47)" aria-label="Concepto del cargo" value={chargeConcept} onChange={(e) => setChargeConcept(e.target.value)} />
-                      <Button size="sm" variant="outline" className="h-8" disabled={busy === "charge"} onClick={addCharge}>
+                      <Button size="sm" variant="outline" className="h-8 text-xs" disabled={busy === "charge"} onClick={addCharge}>
                         Agregar
                       </Button>
                     </div>
                   )}
-                </section>
+                </div>
 
-                {/* 11. Historial de pagos */}
-                <section className="space-y-2">
-                  <p className="text-sm font-semibold">Historial de pagos</p>
-                  {detail.payments.map((p) => (
-                    <div key={p.id} className="rounded-lg border p-3 text-sm">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex flex-wrap items-center gap-2">
-                          <strong className="tabular-nums">{soles(p.amount)}</strong>
-                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${METHOD_BADGE[p.method]}`}>{PAYMENT_METHOD_LABEL[p.method]}</span>
-                          <span className="text-xs text-muted-foreground">{dayLabel(p.paymentDate)}</span>
-                          {p.reference && <span className="text-xs text-muted-foreground">Op. {p.reference}</span>}
-                          {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Pago conjunto</span>}
-                        </span>
-                        <span className="flex items-center gap-2">
-                          {p.hasProof && (
-                            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => openProof(p.id)}>
-                              <Paperclip className="mr-1 h-3 w-3" /> Comprobante
-                            </Button>
-                          )}
-                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${PAYMENT_STATUS_INFO[p.status].badge}`}>{PAYMENT_STATUS_INFO[p.status].label}</span>
-                        </span>
-                      </div>
-                      {p.observations && <p className="mt-1 text-xs text-muted-foreground">{p.observations}</p>}
-                      {p.reviewNotes && <p className="mt-1 text-xs text-muted-foreground">Revisión: {p.reviewNotes}</p>}
-                      {canApprove && (p.status === "PENDIENTE" || p.status === "APROBADO") && (
-                        <div className="mt-2 flex justify-end gap-2">
-                          {p.status === "PENDIENTE" ? (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs text-red-600"
+                {/* 11. Pagos registrados */}
+                <div className={SECTION}>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground">
+                    Pagos registrados{" "}
+                    <span className="text-[11px] font-normal normal-case text-muted-foreground/70">
+                      {detail.payments.length} pago{detail.payments.length === 1 ? "" : "s"}
+                    </span>
+                  </p>
+                  {detail.payments.map((p) => {
+                    const st = PAYMENT_STATUS_INFO[p.status];
+                    return (
+                      <div key={p.id} className={`mb-1 rounded-[7px] border px-[11px] py-2 ${st.card}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className={`text-[13px] font-bold tabular-nums ${st.amount}`}>{soles(p.amount)}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-[5px] text-[11px] text-muted-foreground">
+                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${METHOD_BADGE[p.method]}`}>{PAYMENT_METHOD_LABEL[p.method]}</span>
+                              {dayLabel(p.paymentDate)}
+                              {p.reference && <span>Op. {p.reference}</span>}
+                              {p.hasProof && (
+                                <button type="button" className="text-[10px] text-[#027778] hover:underline" onClick={() => openProof(p.id)}>
+                                  🔗 comp.
+                                </button>
+                              )}
+                              {p.batchId && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">Pago conjunto</span>}
+                            </div>
+                          </div>
+                          <span className={`rounded px-[7px] py-0.5 text-[10px] font-semibold ${st.badge}`}>{st.label}</span>
+                        </div>
+                        {p.observations && (
+                          <p className="mt-[5px] border-t border-dashed border-border pt-[5px] text-[10px] italic leading-snug text-muted-foreground">📝 “{p.observations}”</p>
+                        )}
+                        {p.reviewNotes && <p className="mt-1 text-[10px] text-muted-foreground">Revisión: {p.reviewNotes}</p>}
+                        {canApprove && (p.status === "PENDIENTE" || p.status === "APROBADO") && (
+                          <div className="mt-1.5 flex justify-end gap-1.5">
+                            {p.status === "PENDIENTE" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`${MINI_BTN} border-[#fca5a5] bg-card text-[#dc2626]`}
+                                  onClick={() =>
+                                    setPrompt({
+                                      title: "Rechazar pago",
+                                      confirmLabel: "Rechazar",
+                                      minLength: 5,
+                                      destructive: true,
+                                      onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note }), "Pago rechazado"),
+                                    })
+                                  }
+                                >
+                                  Rechazar
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`${MINI_BTN} border-[#15803d] bg-[#15803d] text-white`}
+                                  disabled={busy === "review"}
+                                  onClick={() => quiet("review", () => reviewPayment(companyId, guideId, p.id, { action: "approve" }), "Pago aprobado")}
+                                >
+                                  Aprobar
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`${MINI_BTN} border-transparent bg-transparent text-[#dc2626] hover:underline`}
                                 onClick={() =>
                                   setPrompt({
-                                    title: "Rechazar pago",
-                                    confirmLabel: "Rechazar",
+                                    title: "Anular pago aprobado",
+                                    description: "Úsalo para corregir un error. El pago queda en el historial como anulado.",
+                                    confirmLabel: "Anular pago",
                                     minLength: 5,
                                     destructive: true,
-                                    onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "reject", notes: note }), "Pago rechazado"),
+                                    onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "void", notes: note }), "Pago anulado"),
                                   })
                                 }
                               >
-                                Rechazar
-                              </Button>
-                              <Button
-                                size="sm"
-                                className="h-7 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-                                disabled={busy === "review"}
-                                onClick={() => quiet("review", () => reviewPayment(companyId, guideId, p.id, { action: "approve" }), "Pago aprobado")}
-                              >
-                                Aprobar
-                              </Button>
-                            </>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 text-xs text-red-600"
-                              onClick={() =>
-                                setPrompt({
-                                  title: "Anular pago aprobado",
-                                  description: "Úsalo para corregir un error. El pago queda en el historial como anulado.",
-                                  confirmLabel: "Anular pago",
-                                  minLength: 5,
-                                  destructive: true,
-                                  onConfirm: (note) => run("review", () => reviewPayment(companyId, guideId, p.id, { action: "void", notes: note }), "Pago anulado"),
-                                })
-                              }
-                            >
-                              Anular
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                  {!detail.payments.length && <p className="text-sm text-muted-foreground">Todavía no hay pagos registrados.</p>}
-                </section>
+                                Anular
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {!detail.payments.length && <p className="text-[11px] text-muted-foreground">Todavía no hay pagos registrados.</p>}
+                </div>
 
                 {/* 12. Nuevo pago */}
-                <section ref={formRef} className="scroll-mt-4 space-y-3 rounded-lg border p-4">
+                <div ref={formRef} className="scroll-mt-2 px-5 py-[13px]">
+                  <p className="mb-[9px] text-xs font-semibold">
+                    {g.chargeType === "C" ? "Confirmar costos de la guía" : direction === "negocio" ? "Registrar pago de flete al courier" : "Registrar nuevo pago del courier"}
+                  </p>
                   {g.chargeType === "C" ? (
-                    <div className="rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800 dark:bg-violet-500/10 dark:text-violet-200">
-                      Guía prepagada: el flete se pagó al registrar el envío. Revisa los costos y confírmalos para cerrarla.
+                    <div className="rounded-[7px] border border-[#ddd6fe] bg-[#f5f3ff] px-2.5 py-2 text-[11px] leading-snug text-[#6d28d9] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
+                      <strong>{g.courierName} prepagado.</strong> El envío ya fue pagado al registrar. Solo confirma los costos operativos.
                       {g.costsConfirmedAt && <strong className="ml-1">Costos confirmados el {dateTimeLabel(g.costsConfirmedAt)}.</strong>}
                     </div>
                   ) : (
                     <>
                       <div
-                        className={`rounded-md px-3 py-2 text-sm ${
+                        className={`mb-[9px] rounded-[7px] border px-2.5 py-2 text-[11px] leading-snug ${
                           direction === "courier"
-                            ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"
-                            : "bg-blue-50 text-blue-800 dark:bg-blue-500/10 dark:text-blue-200"
+                            ? "border-[#bae6fd] bg-[#e0f2fe] text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200"
+                            : "border-[#c7d2fe] bg-[#eff6ff] text-[#4338ca] dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200"
                         }`}
                       >
-                        {direction === "courier"
-                          ? `El courier rinde al negocio. Saldo por registrar: ${soles(payable)}.`
-                          : `El negocio le paga el flete al courier. Saldo por registrar: ${soles(payable)}.`}
+                        {direction === "courier" ? (
+                          <>
+                            <strong>Courier cobra al cliente y rinde al negocio.</strong> Métodos: cómo el courier transfiere al negocio. Saldo por registrar: {soles(payable)}.
+                          </>
+                        ) : (
+                          <>
+                            <strong>Negocio paga el flete al courier.</strong>{" "}
+                            {g.chargeType === "B" ? "El cliente pagó al negocio. Registra cuánto le debes al courier por las entregas." : "Los costos superan lo cobrado."} Saldo por
+                            registrar: {soles(payable)}.
+                          </>
+                        )}
                         {!canApprove && " Tu pago queda por aprobar por Finanzas."}
                       </div>
                       {g.status === "incobrable" ? (
-                        <p className="text-sm text-muted-foreground">Reabre la guía para registrar pagos.</p>
+                        <p className="text-[11px] text-muted-foreground">Reabre la guía para registrar pagos.</p>
                       ) : payable <= 0 ? (
-                        <p className="text-sm text-muted-foreground">No hay saldo pendiente para registrar.</p>
+                        <p className="text-[11px] text-muted-foreground">No hay saldo pendiente para registrar.</p>
                       ) : (
-                        <div className="grid gap-3 md:grid-cols-2">
-                          <div className="space-y-1">
-                            <Label htmlFor="liq-amount">Monto (S/)</Label>
-                            <Input id="liq-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                        <div className="space-y-2">
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <div className="flex flex-col gap-[3px]">
+                              <label htmlFor="liq-amount" className={FIELD_LABEL}>
+                                Monto (S/) <span className="text-[#dc2626]">*</span>
+                              </label>
+                              <Input id="liq-amount" className={FIELD} inputMode="decimal" placeholder={`Saldo: ${amountText(payable)}`} value={amount} onChange={(e) => setAmount(e.target.value)} />
+                            </div>
+                            <div className="flex flex-col gap-[3px]">
+                              <span className={FIELD_LABEL}>
+                                Método <span className="text-[#dc2626]">*</span>
+                              </span>
+                              <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
+                                <SelectTrigger className={`${FIELD} w-full`} aria-label="Método de pago">
+                                  <SelectValue placeholder="Seleccionar..." />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {businessMethods.length > 0 && (
+                                    <SelectGroup>
+                                      <SelectLabel className="text-[10px]">Pago al negocio (Courier → Negocio)</SelectLabel>
+                                      {businessMethods.map((m) => (
+                                        <SelectItem key={m} value={m}>
+                                          {PAYMENT_METHOD_LABEL[m]}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  )}
+                                  {cashMethods.length > 0 && (
+                                    <SelectGroup>
+                                      <SelectLabel className="text-[10px]">Efectivo</SelectLabel>
+                                      {cashMethods.map((m) => (
+                                        <SelectItem key={m} value={m}>
+                                          {PAYMENT_METHOD_LABEL[m]}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  )}
+                                  {courierMethods.length > 0 && (
+                                    <SelectGroup>
+                                      <SelectLabel className="text-[10px]">Pago del negocio al courier</SelectLabel>
+                                      {courierMethods.map((m) => (
+                                        <SelectItem key={m} value={m}>
+                                          {PAYMENT_METHOD_LABEL[m]}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectGroup>
+                                  )}
+                                </SelectContent>
+                              </Select>
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <Label>Método</Label>
-                            <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
-                              <SelectTrigger aria-label="Método de pago">
-                                <SelectValue placeholder="Elige el método" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {methods.map((m) => (
-                                  <SelectItem key={m} value={m}>
-                                    {PAYMENT_METHOD_LABEL[m]}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <div className="flex flex-col gap-[3px]">
+                              <label htmlFor="liq-reference" className={FIELD_LABEL}>
+                                Nº de operación
+                              </label>
+                              <Input id="liq-reference" className={FIELD} maxLength={100} placeholder="Ej: Op. 98765432" value={reference} onChange={(e) => setReference(e.target.value)} />
+                            </div>
+                            <div className="flex flex-col gap-[3px]">
+                              <label htmlFor="liq-date" className={FIELD_LABEL}>
+                                Fecha
+                              </label>
+                              <Input id="liq-date" className={FIELD} type="date" max={limaToday()} value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} />
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <Label htmlFor="liq-reference">Nº de operación</Label>
-                            <Input id="liq-reference" maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
-                          </div>
-                          <div className="space-y-1">
-                            <Label htmlFor="liq-date">Fecha</Label>
-                            <Input id="liq-date" type="date" max={limaToday()} value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} />
-                          </div>
-                          <div className="space-y-1 md:col-span-2">
-                            <Label htmlFor="liq-proof">Comprobante (JPG, PNG, WebP o PDF · máx. 10 MB)</Label>
-                            <Input
+                          <div className="flex flex-col gap-[3px]">
+                            <label htmlFor="liq-proof" className={FIELD_LABEL}>
+                              Comprobante <span className="font-normal normal-case text-muted-foreground/70">(JPG, PNG, WebP o PDF · máx. 10 MB)</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => fileRef.current?.click()}
+                              className="flex items-center gap-[5px] rounded-[7px] border border-dashed border-muted-foreground/40 bg-muted/30 px-2.5 py-2 text-left text-[11px] text-muted-foreground hover:border-[#027778] hover:text-[#027778]"
+                            >
+                              <Upload className="h-[13px] w-[13px] shrink-0" />
+                              {file ? `📎 ${file.name}` : "Seleccionar archivo · Sin archivos seleccionados"}
+                            </button>
+                            <input
                               id="liq-proof"
                               ref={fileRef}
                               type="file"
+                              className="sr-only"
                               accept="image/jpeg,image/png,image/webp,application/pdf"
                               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                             />
                           </div>
-                          <div className="space-y-1 md:col-span-2">
-                            <Label htmlFor="liq-observations">Observaciones</Label>
-                            <Textarea id="liq-observations" maxLength={400} rows={2} value={observations} onChange={(e) => setObservations(e.target.value)} />
-                            <p className="text-right text-[11px] text-muted-foreground">{observations.length}/400</p>
+                          <div className="flex flex-col gap-[3px]">
+                            <label htmlFor="liq-observations" className={FIELD_LABEL}>
+                              Observaciones <span className="font-normal normal-case text-muted-foreground/70">(opcional)</span>
+                            </label>
+                            <textarea
+                              id="liq-observations"
+                              maxLength={400}
+                              rows={3}
+                              placeholder="Ej: rindió en 2 partes · Falta confirmar pedidos de provincia · Descuento por almacenaje aplicado..."
+                              value={observations}
+                              onChange={(e) => setObservations(e.target.value)}
+                              className="min-h-16 w-full resize-y rounded-[7px] border border-border bg-card px-2.5 py-2 text-xs leading-normal outline-none focus:border-[#027778]"
+                            />
+                            <p className="text-right text-[10px] text-muted-foreground/70">{observations.length}/400 caracteres</p>
+                          </div>
+                          <div className="rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-2 text-[11px] leading-normal text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                            <strong>Al registrar:</strong> Saldo de la guía se actualiza · Si llega a S/ 0.00 queda liquidada · Observación guardada en el historial del pago
                           </div>
                         </div>
                       )}
                     </>
                   )}
-                </section>
+                </div>
 
                 {/* Más acciones e historial */}
-                <section className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-5 py-2.5">
                   {canApprove && g.chargeType !== "C" && g.status !== "incobrable" && (
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-zinc-700"
+                      className="h-7 text-xs text-zinc-700 dark:text-zinc-300"
                       onClick={() =>
                         setPrompt({
                           title: "Declarar incobrable",
@@ -828,35 +1037,39 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     </Button>
                   )}
                   {canApprove && g.status === "incobrable" && (
-                    <Button size="sm" variant="outline" onClick={() => quiet("status", () => setLiquidationStatus(companyId, guideId, { action: "reabrir" }), "Guía reabierta")}>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => quiet("status", () => setLiquidationStatus(companyId, guideId, { action: "reabrir" }), "Guía reabierta")}>
                       Reabrir guía
                     </Button>
                   )}
                   {g.chargeType === "C" && g.costsConfirmedAt && canApprove && (
-                    <Button size="sm" variant="outline" onClick={() => quiet("status", () => setLiquidationStatus(companyId, guideId, { action: "desconfirmar_costos" }), "Confirmación quitada")}>
-                      Quitar confirmación de costos
-                    </Button>
-                  )}
-                  {direction === "courier" && g.saldo > 0 && (
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-emerald-700"
+                      className="h-7 text-xs"
+                      onClick={() => quiet("status", () => setLiquidationStatus(companyId, guideId, { action: "desconfirmar_costos" }), "Confirmación quitada")}
+                    >
+                      Quitar confirmación de costos
+                    </Button>
+                  )}
+                  {direction === "courier" && g.saldo > 0 && g.status !== "incobrable" && (
+                    <button
+                      type="button"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#a5d6a7] bg-[#e8f5e9] px-2.5 text-xs font-semibold text-[#1e7e45] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
                       onClick={() =>
-                        sendWa("cobro_courier", "Cobro al courier", [
+                        sendWa("cobro_courier", `Cobro al courier — ${g.courierName}`, [
                           { key: g.courierKey, label: g.courierName, phone: g.courierPhone, message: guideChargeMessage(g, business) },
                         ])
                       }
                     >
                       📲 WhatsApp de cobro
-                    </Button>
+                    </button>
                   )}
-                  <Button size="sm" variant="ghost" className="ml-auto text-xs" onClick={() => setShowEvents((v) => !v)}>
+                  <Button size="sm" variant="ghost" className="ml-auto h-7 text-xs" onClick={() => setShowEvents((v) => !v)}>
                     {showEvents ? "Ocultar historial" : `Historial de cambios (${detail.events.length})`}
                   </Button>
-                </section>
+                </div>
                 {showEvents && (
-                  <ul className="space-y-1 rounded-lg border p-3 text-xs">
+                  <ul className="mx-5 mb-3 space-y-1 rounded-lg border p-3 text-[11px]">
                     {detail.events.map((e) => (
                       <li key={e.id} className="flex justify-between gap-2">
                         <span>{EVENT_LABEL[e.eventType] ?? e.eventType}</span>
@@ -871,33 +1084,40 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
           </div>
 
           {/* 13. Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-background p-4">
-            <Button variant="outline" disabled={!detail} onClick={() => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"))}>
-              <FileText className="mr-1 h-4 w-4" /> Exportar PDF
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={close}>
+          <div className="flex flex-wrap items-center justify-between gap-[7px] border-t border-border/60 bg-background px-5 py-2.5">
+            <button
+              type="button"
+              disabled={!detail}
+              onClick={exportPdf}
+              className="inline-flex items-center gap-1 rounded-[7px] border border-border bg-card px-[13px] py-[7px] text-xs text-foreground/80 hover:text-foreground disabled:opacity-50"
+            >
+              <FileText className="h-3 w-3" /> Exportar PDF
+            </button>
+            <div className="flex gap-[7px]">
+              <button type="button" onClick={close} className="rounded-[7px] border border-border bg-card px-[15px] py-[7px] text-xs text-muted-foreground hover:text-foreground">
                 Cancelar
-              </Button>
+              </button>
               {g?.chargeType === "C" ? (
                 !g.costsConfirmedAt && (
-                  <Button
-                    className="bg-violet-600 text-white hover:bg-violet-700"
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-[5px] rounded-[7px] bg-[#7c3aed] px-4 py-[7px] text-xs font-semibold text-white hover:bg-[#6d28d9] disabled:opacity-50"
                     disabled={busy === "status"}
                     onClick={() => quiet("status", () => setLiquidationStatus(companyId, guideId, { action: "confirmar_costos" }), "Costos confirmados")}
                   >
-                    Confirmar costos
-                  </Button>
+                    <Check className="h-3 w-3" /> Confirmar costos
+                  </button>
                 )
               ) : (
-                <Button
-                  className="bg-[#027778] text-white hover:bg-[#026263]"
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-[5px] rounded-[7px] bg-[#027778] px-4 py-[7px] text-xs font-semibold text-white hover:bg-[#026263] disabled:opacity-50"
                   disabled={!g || !method || payable <= 0 || g.status === "incobrable" || busy === "payment"}
                   onClick={submitPayment}
                 >
-                  {busy === "payment" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-                  {direction === "negocio" ? "Registrar pago de flete" : "Registrar pago"}
-                </Button>
+                  {busy === "payment" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+                  {direction === "negocio" ? "Registrar pago de flete" : "Registrar Pago"}
+                </button>
               )}
             </div>
           </div>
@@ -918,7 +1138,13 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       <WhatsAppMessageModal
         open={!!wa}
         title={wa?.title ?? ""}
-        description={wa?.kind === "cobro_courier" ? "Revisa el monto antes de enviarlo." : "Se abre un chat por cliente. Queda registrado en el historial de la guía."}
+        note={
+          wa?.kind === "cobro_courier"
+            ? "Revisa el monto antes de enviarlo. Queda registrado en el historial de la guía."
+            : wa && wa.recipients.length > 1
+              ? `Se abre un chat por cliente (${wa.recipients.length}). Cada mensaje lleva el detalle de su pedido. Queda registrado en el historial de la guía.`
+              : "Queda registrado en el historial de la guía."
+        }
         recipients={wa?.recipients ?? []}
         onClose={() => setWa(null)}
         onSent={logWa}
@@ -927,14 +1153,34 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   );
 }
 
-function Line({ label, value, tone, strong, hint }: { label: string; value: string; tone?: string; strong?: boolean; hint?: string }) {
+function Line({
+  label,
+  value,
+  tone,
+  strong,
+  hint,
+  divider,
+  reassigned,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  strong?: boolean;
+  hint?: string;
+  divider?: boolean;
+  reassigned?: boolean;
+}) {
   return (
-    <div className={`flex justify-between gap-2 ${strong ? "font-semibold" : ""}`}>
-      <span>
+    <div
+      className={`flex justify-between gap-2 py-1 text-[11px] ${
+        divider ? "mb-0.5 border-b-[1.5px] border-border pb-[5px]" : "border-b border-border/30 last:border-b-0"
+      } ${reassigned ? "-mx-[7px] my-0.5 rounded border-l-[3px] border-l-[#8b5cf6] bg-[#faf5ff] px-[7px] dark:bg-violet-500/10" : ""}`}
+    >
+      <span className={strong ? "font-semibold" : reassigned ? "font-medium text-[#7c3aed]" : "text-foreground/75"}>
         {label}
-        {hint && <span className="ml-1 text-[11px] text-muted-foreground">({hint})</span>}
+        {hint && <span className="ml-1 text-[10px] text-muted-foreground">({hint})</span>}
       </span>
-      <span className={`tabular-nums ${tone ?? ""}`}>{value}</span>
+      <span className={`whitespace-nowrap font-semibold tabular-nums ${strong ? "font-bold" : ""} ${tone ?? ""}`}>{value}</span>
     </div>
   );
 }
@@ -961,87 +1207,96 @@ function OrderRowView({
   onKey: () => void;
 }) {
   const bucket = BUCKET_INFO[o.bucket];
-  const check = o.bucket === "entregado" ? "bg-emerald-500 text-white" : o.bucket === "reasignado" ? "bg-violet-500 text-white" : "border bg-background";
   const agencyDays = o.agency?.days ?? null;
   const tone = agencyTone(agencyDays);
   const disabled = busy === "order";
+  const city = o.province || o.district || orderPlace(o);
+  const costs = o.deliveryCost + o.failedCost + o.returnCost + o.commission;
+  const paid = o.bucket === "entregado" || o.cobrar <= 0;
   return (
-    <div className="flex flex-wrap items-center gap-3 p-3 text-sm">
-      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] ${check}`} aria-hidden>
+    <div className={`flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-[7px] ${bucket.row}`}>
+      <span
+        className={`flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] text-[10px] font-bold ${
+          o.bucket === "entregado" ? "border-[#22c55e] bg-[#22c55e] text-white" : "border-muted-foreground/30"
+        }`}
+        aria-hidden
+      >
         {o.bucket === "entregado" ? "✓" : o.bucket === "reasignado" ? "🔄" : ""}
       </span>
-      <div className="min-w-[180px] flex-1">
-        <p className="font-semibold">
-          {o.orderNumber} <span className="font-normal text-muted-foreground">· {o.customerName ?? "—"}</span>
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {orderPlace(o)}
-          {o.agencyName && ` · Agencia ${o.agencyName}`}
-          {o.reassignedTo && <span className="text-violet-600"> · 🔄 Reasignado → {o.reassignedTo.orderNumber}</span>}
-          {o.reassignedFrom && <span className="text-violet-600"> · 🔄 Reemplaza a {o.reassignedFrom.orderNumber}</span>}
-          {o.pickupKeySentAt && <span className="text-emerald-600"> · 🔑 Clave enviada</span>}
+      <span className="w-[78px] shrink-0 text-[11px] font-bold">{o.orderNumber}</span>
+      <div className="min-w-[140px] flex-1 text-[11px] text-foreground/70">
+        <p>
+          {o.customerName ?? "—"} · {city}
+          {o.agencyName && <span className="text-muted-foreground"> · Agencia {o.agencyName}</span>}
+          {o.pickupKeySentAt && <span className="text-[#15803d]"> · 🔑 Clave enviada</span>}
         </p>
         {o.agency && (
-          <div className="mt-1 flex items-center gap-2">
-            <div className="h-1.5 w-32 overflow-hidden rounded-full bg-muted">
-              <div className={`h-full ${BAR_COLOR[tone]}`} style={{ width: `${Math.min(100, ((agencyDays ?? 0) / 30) * 100)}%` }} />
+          <div className="mt-0.5 flex items-center gap-[3px]">
+            <div className="h-1 max-w-[65px] flex-1 overflow-hidden rounded-sm bg-muted">
+              <div className={`h-full rounded-sm ${BAR_COLOR[tone]}`} style={{ width: `${Math.min(100, ((agencyDays ?? 0) / 30) * 100)}%` }} />
             </div>
-            <span className={`text-[11px] font-semibold ${tone === "red" ? "text-red-600" : tone === "amber" ? "text-amber-600" : "text-emerald-600"}`}>
-              {agencyDays ?? 0}d/30d{o.agency.expired ? " · vencido en agencia" : o.agency.deadline ? ` · vence ${dayLabel(o.agency.deadline)}` : ""}
+            <span className={`text-[10px] font-semibold ${BAR_TEXT[tone]}`}>
+              {agencyDays ?? 0}/30d{o.agency.expired ? " · vencido en agencia" : o.agency.deadline ? ` · vence ${dayLabel(o.agency.deadline)}` : ""}
             </span>
           </div>
         )}
+        {o.bucket === "retorno" && (
+          <p className="mt-0.5 text-[10px] font-medium text-[#dc2626]">
+            ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}` : "El courier cobra retorno (tarifa variable por ciudad)"}
+            {o.returnStatus === "EN_RETORNO" && " · en camino al almacén"}
+            {o.returnStatus === "DEVUELTO" && " · recibido"}
+          </p>
+        )}
+        {o.reassignedFrom && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 desde {o.reassignedFrom.orderNumber}</p>}
+        {o.reassignedTo && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 reasignado a {o.reassignedTo.orderNumber}</p>}
+        {(o.bucket === "en_envio" || o.bucket === "pendiente") && <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ Actualizar estado desde Operaciones</p>}
+        {o.deliveryCostSource === "sin_tarifa" && <p className="mt-0.5 text-[10px] text-[#d97706]">Sin tarifa para esta entrega</p>}
       </div>
-      <div className="text-right text-xs">
-        {o.paidToBusiness > 0 && <p className="text-emerald-600">Adelanto {soles(o.paidToBusiness)}</p>}
-        {chargeType === "A" && o.cobrar > 0 ? (
-          <p className="text-sm font-semibold tabular-nums">A cobrar {soles(o.cobrar)}</p>
+      {o.paidToBusiness > 0 && <span className="w-[72px] shrink-0 text-right text-[10px] font-semibold text-[#15803d]">Adel: {soles(o.paidToBusiness)}</span>}
+      <span className="flex w-[78px] shrink-0 flex-col items-end text-right">
+        {chargeType === "A" && !paid ? (
+          <span className="text-[11px] font-bold tabular-nums text-[#d97706]">{soles(o.cobrar)}</span>
+        ) : chargeType === "A" ? (
+          <span className="text-[10px] font-bold text-[#15803d]">Pagado ✓</span>
         ) : (
-          <p className="text-sm tabular-nums text-muted-foreground">Total {soles(o.total)}</p>
+          <span className="text-[11px] tabular-nums text-muted-foreground">{soles(o.total)}</span>
         )}
-        {(o.deliveryCost > 0 || o.failedCost > 0 || o.returnCost > 0) && (
-          <p className="text-red-600">Costo {negSoles(o.deliveryCost + o.failedCost + o.returnCost + o.commission)}</p>
-        )}
-        {o.deliveryCostSource === "sin_tarifa" && <p className="text-amber-600">Sin tarifa</p>}
-      </div>
-      <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${bucket.tag}`}>
-        {bucket.label}
-        {o.returnStatus === "EN_RETORNO" && " · en camino"}
-        {o.returnStatus === "DEVUELTO" && " · recibido"}
+        {costs > 0 && <span className="text-[10px] tabular-nums text-[#dc2626]">{negSoles(costs)}</span>}
       </span>
-      <div className="flex flex-wrap justify-end gap-1">
+      <span className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold ${bucket.tag}`}>{bucket.label}</span>
+      <div className="flex w-full flex-wrap justify-end gap-1 sm:ml-auto sm:w-auto">
         {o.bucket === "fallido" && (
-          <Button size="sm" variant="outline" className="h-7 border-violet-200 px-2 text-xs text-violet-700" onClick={onReassign}>
+          <button type="button" className={`${MINI_BTN} border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300`} onClick={onReassign}>
             🔄 Reasignar
-          </Button>
+          </button>
         )}
         {o.bucket === "en_agencia" && (
           <>
-            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled} onClick={onPickedUp}>
+            <button type="button" className={`${MINI_BTN} border-[#bbf7d0] bg-card text-[#15803d]`} disabled={disabled} onClick={onPickedUp}>
               Recogido
-            </Button>
-            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled} onClick={onReturn}>
+            </button>
+            <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturn}>
               Iniciar retorno
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-emerald-700" onClick={onRemind}>
+            </button>
+            <button type="button" className={`${MINI_BTN} border-[#a5d6a7] bg-[#e8f5e9] text-[#1e7e45]`} onClick={onRemind} aria-label={`WhatsApp a ${o.customerName ?? "cliente"} (${o.orderNumber})`}>
               WA
-            </Button>
+            </button>
           </>
         )}
         {o.bucket === "fallido" && !o.returnStatus && (
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={disabled} onClick={onReturn}>
+          <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturn}>
             Iniciar retorno
-          </Button>
+          </button>
         )}
         {o.returnStatus === "EN_RETORNO" && (
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled} onClick={onReturned}>
+          <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturned}>
             Llegó al almacén
-          </Button>
+          </button>
         )}
         {o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-emerald-700" onClick={onKey}>
+          <button type="button" className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`} onClick={onKey}>
             🔑 Clave
-          </Button>
+          </button>
         )}
       </div>
     </div>

@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, Loader2, RefreshCcw, Search, Settings2 } from "lucide-react";
+import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,27 +22,34 @@ import { CourierProCard } from "./CourierProCard";
 import { GuidesTable } from "./GuidesTable";
 import { LiquidationModal } from "./LiquidationModal";
 import { guidesSummaryPdfSpec, guidesWorkbookSpec } from "./liquidationExports";
-import { addDays, CHARGE_TYPE_INFO, courierChargeMessage, dayLabel, guideChargeMessage, limaToday, soles } from "./liquidationFormat";
+import { addDays, CHARGE_TYPE_INFO, courierChargeMessage, dayLabel, guideChargeMessage, limaToday, paymentDirection, soles } from "./liquidationFormat";
 import { RatesDialog } from "./RatesDialog";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
-type Preset = "semana" | "mes" | "ultimo_mes" | "60d" | "custom";
+// Estructura y estilos de liqui.html: KPIs, barra de tipo, filtros, cards por courier y tabla con pestañas.
+export type Preset = "semana" | "mes" | "ultimo_mes" | "custom";
 const PRESETS: Array<{ key: Preset; label: string }> = [
   { key: "semana", label: "Esta semana" },
   { key: "mes", label: "Este mes" },
   { key: "ultimo_mes", label: "Último mes" },
-  { key: "60d", label: "60 días" },
   { key: "custom", label: "Personalizado" },
 ];
 type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables";
 const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidation) => boolean }> = [
   { key: "todas", label: "Todas", match: () => true },
   { key: "agencia", label: "En agencia", match: (g) => g.counts.en_agencia > 0 },
-  { key: "pendientes", label: "Pendientes", match: (g) => g.status === "pendiente" || g.status === "pago_parcial" || g.status === "en_agencia" },
+  { key: "pendientes", label: "Pendientes", match: (g) => ["pendiente", "pago_parcial", "en_agencia", "vencido"].includes(g.status) },
   { key: "vencidas", label: "Vencidas", match: (g) => g.status === "vencido" },
   { key: "liquidadas", label: "Liquidadas", match: (g) => g.status === "liquidado" || g.status === "sin_cod" },
   { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
 ];
+const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const BOX = "rounded-[9px] border border-border bg-card";
+const PILL = "whitespace-nowrap rounded-full border-[1.5px] px-3 py-[5px] text-[11px] font-medium transition-colors";
+const PILL_ON = "border-[#027778] bg-[#027778] text-white";
+const PILL_OFF = "border-border bg-card text-muted-foreground hover:text-foreground";
+const BTN_EXPORT =
+  "inline-flex items-center gap-1.5 rounded-[7px] border border-border bg-card px-3 py-1.5 text-xs text-foreground/80 transition-colors hover:border-[#027778] hover:text-[#027778] disabled:opacity-50";
 
 /** Rango de fechas (días Lima) del período elegido. */
 export function presetRange(preset: Preset, today: string, custom: { from: string; to: string }): { from: string; to: string } {
@@ -53,29 +59,20 @@ export function presetRange(preset: Preset, today: string, custom: { from: strin
     return { from: addDays(today, -((dow + 6) % 7)), to: today };
   }
   if (preset === "mes") return { from: `${today.slice(0, 7)}-01`, to: today };
-  if (preset === "ultimo_mes") {
-    const firstThis = `${today.slice(0, 7)}-01`;
-    const lastPrev = addDays(firstThis, -1);
-    return { from: `${lastPrev.slice(0, 7)}-01`, to: lastPrev };
-  }
-  return { from: addDays(today, -59), to: today };
+  const firstThis = `${today.slice(0, 7)}-01`;
+  const lastPrev = addDays(firstThis, -1);
+  return { from: `${lastPrev.slice(0, 7)}-01`, to: lastPrev };
 }
 
-function Metric({ title, value, subtitle, border, tone }: { title: string; value: string; subtitle: string; border: string; tone: string }) {
+function Kpi({ label, value, sub, accent, tone }: { label: string; value: string; sub: string; accent: string; tone: string }) {
   return (
-    <Card className={`border-t-4 shadow-sm ${border} dark:bg-card/50`}>
-      <CardHeader className="p-4 pb-2">
-        <CardTitle className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-xs">{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="p-4 pt-0">
-        <div className={`text-2xl font-bold ${tone}`}>{value}</div>
-        <p className="mt-1 text-xs font-medium text-muted-foreground">{subtitle}</p>
-      </CardContent>
-    </Card>
+    <div className={`rounded-[10px] border border-t-[3px] border-border bg-card px-3.5 py-3 ${accent}`}>
+      <div className="mb-[3px] text-[10px] uppercase tracking-[.04em] text-muted-foreground">{label}</div>
+      <div className={`text-lg font-bold tabular-nums ${tone}`}>{value}</div>
+      <div className="mt-0.5 text-[10px] text-muted-foreground">{sub}</div>
+    </div>
   );
 }
-
-const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 /** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones y /finanzas. */
 export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
@@ -86,7 +83,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const queryClient = useQueryClient();
   const today = limaToday();
 
-  const [preset, setPreset] = useState<Preset>("60d");
+  const [preset, setPreset] = useState<Preset>("semana");
   const [custom, setCustom] = useState({ from: addDays(today, -29), to: today });
   const period = presetRange(preset, today, custom);
   const [type, setType] = useState<ChargeType | "all">("all");
@@ -100,9 +97,8 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const [batchOpen, setBatchOpen] = useState(false);
 
   const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
-  const queryKey = ["courier-liquidations", companyId, "overview", period.from, period.to];
   const query = useQuery({
-    queryKey,
+    queryKey: ["courier-liquidations", companyId, "overview", period.from, period.to],
     queryFn: ({ signal }) => getLiquidationOverview(companyId, { from: period.from, to: period.to }, signal),
     enabled: validCustom,
     placeholderData: (previous) => previous,
@@ -127,6 +123,14 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
     for (const c of data?.couriers ?? []) map.set(c.courierKey, c.courierName);
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [data]);
+  let pendingTotal = 0;
+  let freightTotal = 0;
+  for (const g of tabGuides) {
+    if (g.status === "incobrable") continue;
+    const direction = paymentDirection(g);
+    if (direction === "courier" && g.saldo > 0) pendingTotal += g.saldo;
+    if (direction === "negocio" && g.saldo < 0) freightTotal -= g.saldo;
+  }
 
   const toggle = (guideId: string) =>
     setSelected((current) => {
@@ -136,26 +140,30 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       return next;
     });
   const toggleAll = (checked: boolean) =>
-    setSelected(checked ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && g.status !== "incobrable" && g.status !== "liquidado").map((g) => g.guideId)) : new Set());
+    setSelected(
+      checked
+        ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && !["incobrable", "liquidado", "sin_cod"].includes(g.status)).map((g) => g.guideId))
+        : new Set(),
+    );
 
   const chargeCourier = (c: CourierSummary) =>
     setWa({
-      title: `Cobro a ${c.courierName}`,
+      title: `Cobro al courier — ${c.courierName}`,
       courierKey: c.courierKey,
       recipients: [{ key: c.courierKey, label: c.courierName, phone: c.phone, message: courierChargeMessage(c, business) }],
     });
-  const waGuide = (g: GuideLiquidation) =>
+  const chargeGuide = (g: GuideLiquidation) =>
     setWa({
-      title: `Mensaje a ${g.courierName}`,
+      title: `Cobro al courier — ${g.courierName}`,
       courierKey: g.courierKey,
       guideId: g.guideId,
       recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideChargeMessage(g, business) }],
     });
 
   const filterRows = (): Array<[string, string]> => [
-    ["Período", `${dayLabel(period.from)} al ${dayLabel(period.to)}`],
+    ["Período", `${dayLabel(period.from)} al ${dayLabel(period.to)} (más las guías abiertas de antes)`],
     ["Tipo", type === "all" ? "Todos" : CHARGE_TYPE_INFO[type].short],
-    ["Courier", courier === "all" ? "Todos" : (courierOptions.find(([k]) => k === courier)?.[1] ?? courier)],
+    ["Courier", courier === "all" ? "Todos" : (courierOptions.find(([key]) => key === courier)?.[1] ?? courier)],
     ["Pestaña", TABLE_TABS.find((t) => t.key === tab)!.label],
     ["Búsqueda", search.trim() || "—"],
   ];
@@ -172,137 +180,135 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
 
   const k = data?.kpis;
   const monthLabel = k ? `${MONTHS[Number(k.liquidadoMes.month.slice(5, 7)) - 1] ?? ""} ${k.liquidadoMes.month.slice(0, 4)}` : "";
+  const overdueCouriers = (data?.couriers ?? []).filter((c) => c.estadoGeneral === "vencido");
+  const overdueSub = !k
+    ? ""
+    : !k.vencido.guides
+      ? "Nada vencido"
+      : overdueCouriers.length === 1
+        ? `${overdueCouriers[0].courierName} · ${overdueCouriers[0].maxOverdueDays} días sin rendir`
+        : `${k.vencido.guides} guía(s) · hasta ${k.vencido.maxDays} días sin rendir`;
+  const activeReassigned = k ? Math.max(0, k.reasignados.count - k.reasignados.delivered) : 0;
 
   return (
-    <div className="animate-in fade-in space-y-6 pb-12 duration-300">
+    <div className="animate-in fade-in pb-12 text-[13px] duration-300">
       {query.isError && !data && (
-        <Card className="border-red-200">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-red-700">
-            {liquidationErrorMessage(query.error, "No se pudieron cargar las liquidaciones.")}
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
-              Reintentar
-            </Button>
-          </CardContent>
-        </Card>
+        <div className={`${BOX} mb-3 flex flex-wrap items-center justify-between gap-3 border-red-200 p-4 text-sm text-red-700`}>
+          {liquidationErrorMessage(query.error, "No se pudieron cargar las liquidaciones.")}
+          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            Reintentar
+          </Button>
+        </div>
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
-        <Metric
-          title="COD pendiente"
+      <div className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <Kpi
+          label="COD pendiente"
           value={k ? soles(k.codPendiente.amount) : "…"}
-          subtitle={k ? `${k.codPendiente.couriers} courier(s) · ${k.codPendiente.guides} guía(s)${k.fletePorPagar.amount ? ` · flete por pagar ${soles(k.fletePorPagar.amount)}` : ""}` : ""}
-          border="border-amber-400"
-          tone="text-amber-500"
+          sub={k ? `${k.codPendiente.couriers} courier(s) · ${k.codPendiente.guides} guía(s)${k.fletePorPagar.amount ? ` · flete ${soles(k.fletePorPagar.amount)}` : ""}` : ""}
+          accent="border-t-[#f59e0b]"
+          tone="text-[#d97706] dark:text-amber-400"
         />
-        <Metric
-          title="En agencia (recojo)"
-          value={k ? `${k.enAgencia.orders} pedido${k.enAgencia.orders === 1 ? "" : "s"}` : "…"}
-          subtitle={k ? `${soles(k.enAgencia.amount)} por cobrar${k.enAgencia.expiringSoon ? ` · ${k.enAgencia.expiringSoon} por vencer` : " · ≤30 días"}` : ""}
-          border="border-blue-400"
-          tone="text-blue-600"
+        <Kpi
+          label="En agencia (recojo)"
+          value={k ? soles(k.enAgencia.amount) : "…"}
+          sub={k ? `${k.enAgencia.orders} pedido(s) ≤30d${k.enAgencia.expiringSoon ? ` · ${k.enAgencia.expiringSoon} por vencer` : ""}` : ""}
+          accent="border-t-[#3b82f6]"
+          tone="text-[#3b82f6]"
         />
-        <Metric
-          title="Vencido"
-          value={k ? soles(k.vencido.amount) : "…"}
-          subtitle={k ? (k.vencido.guides ? `${k.vencido.guides} guía(s) · hasta ${k.vencido.maxDays} días sin rendir` : "Nada vencido") : ""}
-          border="border-red-500"
-          tone="text-red-600"
-        />
-        <Metric
-          title="Liquidado este mes"
+        <Kpi label="Vencido" value={k ? soles(k.vencido.amount) : "…"} sub={overdueSub} accent="border-t-[#ef4444]" tone="text-[#dc2626] dark:text-red-400" />
+        <Kpi
+          label="Liquidado este mes"
           value={k ? soles(k.liquidadoMes.amount) : "…"}
-          subtitle={k ? `Rendido por couriers · ${monthLabel}` : ""}
-          border="border-emerald-500"
-          tone="text-emerald-600"
+          sub={k ? `${k.liquidadoMes.guides !== undefined ? `${k.liquidadoMes.guides} guía(s) · ` : ""}${monthLabel}` : ""}
+          accent="border-t-[#22c55e]"
+          tone="text-[#15803d] dark:text-emerald-400"
         />
-        <Metric
-          title="Reasignados"
-          value={k ? String(k.reasignados.count) : "…"}
-          subtitle={k ? `${k.reasignados.delivered} entregado(s) al nuevo cliente` : ""}
-          border="border-violet-400"
-          tone="text-violet-600"
+        <Kpi
+          label="Reasignados activos"
+          value={k ? String(activeReassigned) : "…"}
+          sub={k ? `En camino al nuevo cliente${k.reasignados.delivered ? ` · ${k.reasignados.delivered} entregado(s)` : ""}` : ""}
+          accent="border-t-[#8b5cf6]"
+          tone="text-[#7c3aed] dark:text-violet-400"
         />
       </div>
 
-      {/* Filtros */}
-      <Card className="overflow-hidden border-border shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 p-2 px-4 text-sm">
-          <span className="mr-2 font-medium text-muted-foreground">TIPO:</span>
-          {(["all", "A", "B", "C"] as const).map((t) => (
-            <Button
-              key={t}
-              variant={type === t ? "default" : "ghost"}
-              size="sm"
-              className={`h-7 rounded-full px-4 ${type === t ? "bg-[#027778] text-white hover:bg-[#026263]" : ""}`}
-              onClick={() => setType(t)}
-            >
-              {t === "all" ? "Todos" : CHARGE_TYPE_INFO[t].label}
-            </Button>
-          ))}
-          <div className="ml-auto flex gap-2">
-            <Button size="sm" variant="outline" className="h-7" onClick={() => setRatesOpen(true)}>
-              <Settings2 className="mr-1 h-3.5 w-3.5" /> Tarifas
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7" onClick={refresh} disabled={query.isFetching} aria-label="Actualizar">
-              <RefreshCcw className={`h-3.5 w-3.5 ${query.isFetching ? "animate-spin" : ""}`} />
-            </Button>
-          </div>
-        </div>
-        <div className="flex flex-col items-center justify-between gap-4 p-4 md:flex-row">
-          <div className="relative w-full md:max-w-[360px]">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Buscar por N° Guía, courier..." className="bg-background pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
-            <Select value={courier} onValueChange={setCourier}>
-              <SelectTrigger className="w-[190px] bg-background" aria-label="Courier">
-                <SelectValue placeholder="Todos los couriers" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los couriers</SelectItem>
-                {courierOptions.map(([key, name]) => (
-                  <SelectItem key={key} value={key}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="flex flex-wrap items-center rounded-md border border-input bg-muted/10 p-1">
-              {PRESETS.map((p) => (
-                <Button
-                  key={p.key}
-                  variant={preset === p.key ? "secondary" : "ghost"}
-                  size="sm"
-                  className={`h-8 ${preset === p.key ? "shadow-sm" : ""}`}
-                  onClick={() => setPreset(p.key)}
-                >
-                  {p.label}
-                </Button>
-              ))}
-            </div>
-            {preset === "custom" && (
-              <div className="flex items-center gap-1">
-                <Input type="date" aria-label="Desde" className="h-9 w-[150px]" max={today} value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
-                <span className="text-muted-foreground">–</span>
-                <Input type="date" aria-label="Hasta" className="h-9 w-[150px]" max={today} value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
-              </div>
-            )}
-            <Button variant="outline" className="h-10 bg-background" onClick={exportExcel} disabled={!tabGuides.length}>
-              <Download className="mr-2 h-4 w-4" /> Exportar Excel
-            </Button>
-          </div>
-        </div>
-      </Card>
+      {/* Tipo */}
+      <div className={`${BOX} mb-[11px] flex flex-wrap items-center gap-1.5 px-3.5 py-[9px]`}>
+        <span className="text-[10px] font-semibold uppercase tracking-[.05em] text-muted-foreground/70">Tipo:</span>
+        {(["all", "A", "B", "C"] as const).map((t) => (
+          <button key={t} type="button" className={`${PILL} ${type === t ? PILL_ON : PILL_OFF}`} onClick={() => setType(t)}>
+            {t === "all" ? "Todos" : CHARGE_TYPE_INFO[t].label}
+          </button>
+        ))}
+      </div>
 
-      {/* Cards PRO */}
+      {/* Filtros */}
+      <div className={`${BOX} mb-[13px] flex flex-wrap items-center gap-[7px] px-[13px] py-[9px]`}>
+        <div className="flex min-w-[150px] flex-1 items-center gap-1.5 rounded-[7px] border border-border bg-muted/40 px-2.5 py-1.5">
+          <Search className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+          <input
+            className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground/70"
+            placeholder="Buscar por Nº Guía, courier..."
+            aria-label="Buscar guía o courier"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={courier} onValueChange={setCourier}>
+          <SelectTrigger className="h-8 w-[180px] rounded-[7px] text-xs" aria-label="Courier">
+            <SelectValue placeholder="Todos los couriers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los couriers</SelectItem>
+            {courierOptions.map(([key, name]) => (
+              <SelectItem key={key} value={key}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex overflow-hidden rounded-[7px] border border-border bg-muted/40">
+          {PRESETS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`border-r border-border px-[11px] py-1.5 text-[11px] font-medium last:border-r-0 ${
+                preset === p.key ? "bg-[#027778] text-white" : "text-muted-foreground hover:text-foreground"
+              }`}
+              onClick={() => setPreset(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {preset === "custom" && (
+          <div className="flex items-center gap-1">
+            <Input type="date" aria-label="Desde" className="h-8 w-[140px] text-xs" max={today} value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+            <span className="text-muted-foreground">–</span>
+            <Input type="date" aria-label="Hasta" className="h-8 w-[140px] text-xs" max={today} value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+          </div>
+        )}
+        <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!tabGuides.length}>
+          <Download className="h-3 w-3" /> Exportar Excel
+        </button>
+        <button type="button" className={BTN_EXPORT} onClick={() => setRatesOpen(true)}>
+          <Settings2 className="h-3 w-3" /> Tarifas
+        </button>
+        <button type="button" className={BTN_EXPORT} onClick={refresh} disabled={query.isFetching} aria-label="Actualizar">
+          <RefreshCcw className={`h-3 w-3 ${query.isFetching ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      {/* Cards PRO por courier */}
       {query.isLoading ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p className="mb-3.5 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Cargando liquidaciones…
         </p>
       ) : (
         !!data?.couriers.length && (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mb-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
             {data.couriers.map((c) => (
               <CourierProCard
                 key={c.courierKey}
@@ -317,36 +323,41 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       )}
 
       {/* Tabla */}
-      <Card className="overflow-hidden shadow-sm">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b p-4">
-          <CardTitle className="text-base">Guías con liquidación</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
-            {selectedGuides.length > 0 && (
-              <Button size="sm" className="h-8 bg-[#027778] text-white hover:bg-[#026263]" onClick={() => setBatchOpen(true)}>
-                💵 Pago conjunto ({selectedGuides.length})
-              </Button>
-            )}
-            <Button size="sm" variant="outline" className="h-8" onClick={exportPdf} disabled={!tabGuides.length}>
-              <FileText className="mr-1 h-4 w-4" /> PDF
-            </Button>
+      <div className="overflow-hidden rounded-[10px] border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/60 px-4 py-[11px]">
+          <div className="flex items-center gap-1.5 text-[13px] font-semibold">
+            <Truck className="h-[13px] w-[13px]" /> Guías con liquidación
           </div>
-        </CardHeader>
-        <div className="flex flex-wrap gap-1 border-b px-4 py-2">
-          {TABLE_TABS.map((t) => {
-            const count = filtered.filter(t.match).length;
-            if (t.key === "incobrables" && !count) return null;
-            return (
-              <Button
-                key={t.key}
-                variant={tab === t.key ? "default" : "ghost"}
-                size="sm"
-                className={`h-7 rounded-full px-4 ${tab === t.key ? "bg-[#027778] text-white hover:bg-[#026263]" : ""}`}
-                onClick={() => setTab(t.key)}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap gap-[3px]">
+              {TABLE_TABS.map((t) => {
+                const count = filtered.filter(t.match).length;
+                if (t.key === "incobrables" && !count) return null;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${tab === t.key ? PILL_ON : PILL_OFF}`}
+                    onClick={() => setTab(t.key)}
+                  >
+                    {t.label} <span className="opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {selectedGuides.length > 0 && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-[7px] bg-[#027778] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#026263]"
+                onClick={() => setBatchOpen(true)}
               >
-                {t.label} <span className="ml-1 opacity-70">{count}</span>
-              </Button>
-            );
-          })}
+                💵 Pago conjunto ({selectedGuides.length})
+              </button>
+            )}
+            <button type="button" className={BTN_EXPORT} onClick={exportPdf} disabled={!tabGuides.length}>
+              <FileText className="h-3 w-3" /> PDF
+            </button>
+          </div>
         </div>
         <GuidesTable
           guides={tabGuides}
@@ -354,15 +365,19 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
           onToggle={toggle}
           onToggleAll={toggleAll}
           onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })}
-          onWhatsApp={waGuide}
+          onCharge={chargeGuide}
+          onWhatsApp={chargeGuide}
         />
-        <div className="flex flex-wrap justify-between gap-2 border-t p-4 text-xs text-muted-foreground">
+        <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 px-3.5 py-[9px] text-[11px] text-muted-foreground">
           <span>
-            {tabGuides.length} guía(s) · {dayLabel(period.from)} al {dayLabel(period.to)}
+            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} · {dayLabel(period.from)} al {dayLabel(period.to)} + abiertas de antes
           </span>
-          <span>Saldo positivo: el courier debe rendir · Flete: el negocio le debe al courier</span>
+          <span className="flex flex-wrap gap-3">
+            {freightTotal > 0 && <span className="font-semibold text-[#0369a1] dark:text-sky-300">Flete por pagar: {soles(freightTotal)}</span>}
+            <span className="font-semibold text-[#d97706] dark:text-amber-400">Total neto pendiente: {soles(pendingTotal)}</span>
+          </span>
         </div>
-      </Card>
+      </div>
 
       <LiquidationModal
         companyId={companyId}
@@ -374,7 +389,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       <WhatsAppMessageModal
         open={!!wa}
         title={wa?.title ?? ""}
-        description="Revisa el monto antes de enviarlo. Queda registrado en el historial."
+        note="Revisa el monto antes de enviarlo. Queda registrado en el historial de la guía."
         recipients={wa?.recipients ?? []}
         onClose={() => setWa(null)}
         onSent={() => {

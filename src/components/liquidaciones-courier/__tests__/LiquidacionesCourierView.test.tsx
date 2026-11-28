@@ -69,6 +69,25 @@ it("muestra KPIs, cards por courier y filtra la tabla por pestaña", async () =>
   expect(screen.getByRole("button", { name: "💵 Pago conjunto (1)" })).toBeInTheDocument();
 });
 
+it("«📲 Cobrar» de una guía vencida abre el WhatsApp de cobro con la guía y lo registra", async () => {
+  service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue], [courier({ overdueAmount: 40, maxOverdueDays: 4, estadoGeneral: "vencido" })]));
+  service.logWhatsapp.mockResolvedValue(undefined);
+  const open = jest.spyOn(window, "open").mockReturnValue(null);
+  const user = userEvent.setup();
+  renderView();
+
+  await user.click(await screen.findByRole("button", { name: "📲 Cobrar" }));
+  const dialog = await screen.findByRole("dialog");
+  const message = within(dialog).getByRole("textbox", { name: /^Mensaje para/ });
+  expect((message as HTMLTextAreaElement).value).toContain("📋 Guía GU-002");
+  expect((message as HTMLTextAreaElement).value).toContain(`💰 Monto pendiente: ${soles(40)}`);
+  expect(within(dialog).getByRole("textbox", { name: /^Teléfono de/ })).toHaveValue("987654321");
+  await user.click(within(dialog).getByRole("button", { name: "Abrir WhatsApp" }));
+  expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/wa\.me\/51987654321\?text=/), "_blank", "noopener,noreferrer");
+  await waitFor(() => expect(service.logWhatsapp).toHaveBeenCalledWith("company-1", expect.objectContaining({ kind: "cobro_courier", guideId: "g2" })));
+  open.mockRestore();
+});
+
 it("abre la guía, prellena el saldo y registra el pago con el método del negocio", async () => {
   service.getLiquidationOverview.mockResolvedValue(overview([pending]));
   service.getLiquidationDetail.mockResolvedValue(detail(pending));
@@ -76,13 +95,13 @@ it("abre la guía, prellena el saldo y registra el pago con el método del negoc
   const user = userEvent.setup();
   renderView();
 
-  await user.click(await screen.findByRole("button", { name: "Gestionar" }));
+  await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText(/Gestión de Cobro — GU-001/)).toBeInTheDocument();
-  expect(within(dialog).getByLabelText("Monto (S/)")).toHaveValue("92.00");
+  expect(within(dialog).getByLabelText(/^Monto \(S\/\)/)).toHaveValue("92.00");
 
   await user.type(within(dialog).getByLabelText("Nº de operación"), "OP-123");
-  await user.click(within(dialog).getByRole("button", { name: "Registrar pago" }));
+  await user.click(within(dialog).getByRole("button", { name: "Registrar Pago" }));
 
   await waitFor(() =>
     expect(service.createPayment).toHaveBeenCalledWith(
@@ -103,12 +122,12 @@ it("no deja registrar más que el saldo", async () => {
   const user = userEvent.setup();
   renderView();
 
-  await user.click(await screen.findByRole("button", { name: "Gestionar" }));
+  await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
   const dialog = await screen.findByRole("dialog");
-  const amount = await within(dialog).findByLabelText("Monto (S/)");
+  const amount = await within(dialog).findByLabelText(/^Monto \(S\/\)/);
   await user.clear(amount);
   await user.type(amount, "100");
-  await user.click(within(dialog).getByRole("button", { name: "Registrar pago" }));
+  await user.click(within(dialog).getByRole("button", { name: "Registrar Pago" }));
   expect(toast.error).toHaveBeenCalledWith(`El monto supera el saldo pendiente (${soles(92)}).`);
   expect(service.createPayment).not.toHaveBeenCalled();
 });
@@ -142,7 +161,7 @@ it("Finanzas aprueba un pago por aprobar; sin permiso no ve los botones", async 
   const user = userEvent.setup();
   const view = renderView();
 
-  await user.click(await screen.findByRole("button", { name: "Gestionar" }));
+  await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
   const dialog = await screen.findByRole("dialog");
   await user.click(await within(dialog).findByRole("button", { name: "Aprobar" }));
   await waitFor(() => expect(service.reviewPayment).toHaveBeenCalledWith("company-1", "g1", "p1", { action: "approve" }));
@@ -150,9 +169,9 @@ it("Finanzas aprueba un pago por aprobar; sin permiso no ve los botones", async 
 
   service.getLiquidationDetail.mockResolvedValue({ ...withPayment, capabilities: { canApprove: false, canManageRates: false } });
   renderView();
-  await user.click(await screen.findByRole("button", { name: "Gestionar" }));
+  await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
   const second = await screen.findByRole("dialog");
-  expect(await within(second).findByText("Por aprobar")).toBeInTheDocument();
+  expect(await within(second).findByText("⏳ Por aprobar")).toBeInTheDocument();
   expect(within(second).queryByRole("button", { name: "Aprobar" })).not.toBeInTheDocument();
   expect(within(second).getByText(/Tu pago queda por aprobar por Finanzas/)).toBeInTheDocument();
 });
@@ -165,10 +184,10 @@ it("tipo C: sin formulario de pago, se cierran confirmando costos", async () => 
   const user = userEvent.setup();
   renderView();
 
-  await user.click(await screen.findByRole("button", { name: "Gestionar" }));
+  await user.click(await screen.findByRole("button", { name: /Gestionar/ }));
   const dialog = await screen.findByRole("dialog");
-  expect(await within(dialog).findByText(/Guía prepagada/)).toBeInTheDocument();
-  expect(within(dialog).queryByLabelText("Monto (S/)")).not.toBeInTheDocument();
+  expect(await within(dialog).findByText(/El envío ya fue pagado al registrar/)).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText(/^Monto \(S\/\)/)).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Confirmar costos" }));
   await waitFor(() => expect(service.setLiquidationStatus).toHaveBeenCalledWith("company-1", "g1", { action: "confirmar_costos" }));
 });

@@ -1168,7 +1168,7 @@ Estado: ${sale.status}
                 Entregados ({entregados.length})
               </TabsTrigger>
               <TabsTrigger value="liquidacionesCourier">
-                Liquidaciones Courier
+                💰 Liquidaciones Courier
               </TabsTrigger>
             </TabsList>
 

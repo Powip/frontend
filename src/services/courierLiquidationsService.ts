@@ -123,7 +123,7 @@ export interface LiquidationKpis {
   codPendiente: { amount: number; guides: number; couriers: number };
   enAgencia: { orders: number; amount: number; expiringSoon: number; guides: number };
   vencido: { amount: number; guides: number; maxDays: number };
-  liquidadoMes: { amount: number; month: string };
+  liquidadoMes: { amount: number; month: string; guides?: number };
   fletePorPagar: { amount: number; guides: number };
   reasignados: { count: number; delivered: number };
 }
@@ -178,6 +178,8 @@ export interface LiquidationOrder {
   hasShippingKey: boolean;
   shippingKey: string | null;
   pickupKeySentAt: string | null;
+  /** Productos del pedido (solo en el detalle). */
+  items?: Array<{ name: string | null; quantity: number }>;
 }
 export interface LiquidationPayment {
   id: string;

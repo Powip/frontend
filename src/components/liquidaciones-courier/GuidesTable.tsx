@@ -1,44 +1,46 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { GuideLiquidation } from "@/services/courierLiquidationsService";
 import {
   CHARGE_TYPE_INFO,
   dayLabel,
   daysBadge,
-  negSoles,
+  paymentDirection,
   SCORE_INFO,
   signedSoles,
   soles,
-  paymentDirection,
   STATUS_INFO,
   TONE_CLASS,
 } from "./liquidationFormat";
 
+// Tabla de 13 columnas de liqui.html (+ selección para el pago conjunto).
+const COLUMNS = ["Nº Guía", "Courier", "Score", "Tipo", "Pedidos", "COD bruto", "Adelantos", "COD neto", "Costos", "Neto", "Estado", "Días", "Acciones"];
+const CLOSED = new Set(["liquidado", "sin_cod", "incobrable"]);
+const BTN = "inline-flex items-center gap-1 whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[11px] font-semibold";
+
 function NetoCell({ g }: { g: GuideLiquidation }) {
-  if (g.status === "liquidado") return <span className="font-bold text-emerald-600 dark:text-emerald-400">✓ {signedSoles(g.neto)}</span>;
+  if (g.status === "liquidado") return <span className="font-bold text-[#15803d] dark:text-emerald-400">✓ {signedSoles(g.neto)}</span>;
   if (g.chargeType === "C") return <span className="text-muted-foreground">—</span>;
-  if (g.chargeType === "B" || g.neto < 0)
+  if (paymentDirection(g) === "negocio")
     return (
-      <span className="font-bold text-blue-600 dark:text-blue-400" title="El negocio le debe el flete al courier">
+      <span className="font-bold text-[#0369a1] dark:text-sky-300" title="El negocio le debe el flete al courier">
         Flete: {soles(Math.abs(g.saldo))}
       </span>
     );
-  return <span className="font-bold text-amber-600 dark:text-amber-400">{soles(g.saldo)}</span>;
+  return <span className="font-bold text-[#d97706] dark:text-amber-400">{soles(Math.max(0, g.saldo))}</span>;
 }
 
 function OrdersCell({ g }: { g: GuideLiquidation }) {
   const c = g.counts;
   return (
-    <span className="whitespace-nowrap">
-      <span className="font-semibold">{c.total}</span>
-      {c.en_agencia > 0 && <span className="ml-1 text-xs font-semibold text-blue-600">({c.en_agencia}ag)</span>}
-      {c.fallido > 0 && <span className="ml-1 text-xs font-semibold text-amber-600">⚠{c.fallido}</span>}
-      {c.reasignado > 0 && <span className="ml-1 text-xs font-semibold text-violet-600">🔄{c.reasignado}</span>}
-      {c.en_envio > 0 && <span className="ml-1 text-xs font-semibold text-orange-600">⚡{c.en_envio}</span>}
+    <span className="whitespace-nowrap font-semibold">
+      {c.total}
+      {c.en_agencia > 0 && <span className="ml-1 text-[10px] font-normal text-[#3b82f6]">({c.en_agencia}ag)</span>}
+      {c.fallido > 0 && <span className="ml-1 text-[10px] font-normal text-[#d97706]">⚠{c.fallido}</span>}
+      {c.reasignado > 0 && <span className="ml-1 text-[10px] font-normal text-[#7c3aed]">🔄{c.reasignado}</span>}
+      {c.en_envio > 0 && <span className="ml-1 text-[10px] font-normal text-[#ea580c]">⚡{c.en_envio}</span>}
     </span>
   );
 }
@@ -49,6 +51,7 @@ export function GuidesTable({
   onToggle,
   onToggleAll,
   onOpen,
+  onCharge,
   onWhatsApp,
 }: {
   guides: GuideLiquidation[];
@@ -56,136 +59,148 @@ export function GuidesTable({
   onToggle: (guideId: string) => void;
   onToggleAll: (checked: boolean) => void;
   onOpen: (guide: GuideLiquidation, focus?: "agency" | "payment") => void;
+  /** «📲 Cobrar» de una guía vencida: WhatsApp de cobro al courier. */
+  onCharge: (guide: GuideLiquidation) => void;
   onWhatsApp: (guide: GuideLiquidation) => void;
 }) {
-  const selectable = guides.filter((g) => g.chargeType !== "C" && g.status !== "incobrable" && g.status !== "liquidado");
+  const selectable = guides.filter((g) => g.chargeType !== "C" && !CLOSED.has(g.status));
   const allSelected = selectable.length > 0 && selectable.every((g) => selected.has(g.guideId));
   return (
     <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-muted/30">
-            <TableHead className="w-8">
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr>
+            <th className="w-8 border-b bg-muted/40 px-[11px] py-1.5">
               <Checkbox
                 aria-label="Seleccionar todas las guías"
                 checked={allSelected}
                 disabled={!selectable.length}
                 onCheckedChange={(value) => onToggleAll(value === true)}
               />
-            </TableHead>
-            {["Nº Guía", "Courier", "Score", "Tipo cobro", "Pedidos", "COD bruto", "Adelantos", "COD neto courier", "Costos", "Neto", "Estado", "Días"].map(
-              (h) => (
-                <TableHead key={h} className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider">
-                  {h}
-                </TableHead>
-              ),
-            )}
-            <TableHead className="text-right text-xs font-semibold uppercase tracking-wider">Acciones</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+            </th>
+            {COLUMNS.map((h) => (
+              <th
+                key={h}
+                className={`whitespace-nowrap border-b bg-muted/40 px-[11px] py-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground/70 ${
+                  h === "Acciones" ? "text-right" : "text-left"
+                }`}
+              >
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
           {guides.map((g) => {
             const status = STATUS_INFO[g.status];
             const days = daysBadge(g);
-            const canSelect = selectable.includes(g);
             const isA = g.chargeType === "A";
+            const courierOwes = paymentDirection(g) === "courier" && g.saldo > 0 && g.status !== "incobrable";
             return (
-              <TableRow key={g.guideId} className="cursor-pointer hover:bg-muted/20" onClick={() => onOpen(g)}>
-                <TableCell onClick={(e) => e.stopPropagation()}>
+              <tr key={g.guideId} className="cursor-pointer border-b border-border/50 last:border-b-0 hover:bg-muted/30" onClick={() => onOpen(g)}>
+                <td className="px-[11px] py-[9px]" onClick={(e) => e.stopPropagation()}>
                   <Checkbox
                     aria-label={`Seleccionar ${g.guideNumber}`}
                     checked={selected.has(g.guideId)}
-                    disabled={!canSelect}
+                    disabled={!selectable.includes(g)}
                     onCheckedChange={() => onToggle(g.guideId)}
                   />
-                </TableCell>
-                <TableCell>
-                  <p className="font-bold">{g.guideNumber}</p>
-                  <p className="text-xs text-muted-foreground">{dayLabel(g.dispatchDate)}</p>
-                </TableCell>
-                <TableCell className="whitespace-nowrap">{g.courierName}</TableCell>
-                <TableCell>
+                </td>
+                <td className="px-[11px] py-[9px]">
+                  <div className="text-xs font-bold">{g.guideNumber}</div>
+                  <div className="mt-px text-[10px] text-muted-foreground/70">{dayLabel(g.dispatchDate)}</div>
+                </td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] font-medium">{g.courierName}</td>
+                <td className="px-[11px] py-[9px]">
                   {g.score ? (
-                    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${SCORE_INFO[g.score].badge}`}>
+                    <span className={`whitespace-nowrap rounded-full px-[7px] py-0.5 text-[10px] font-bold ${SCORE_INFO[g.score].badge}`}>
                       {SCORE_INFO[g.score].label}
                     </span>
                   ) : (
                     "—"
                   )}
-                </TableCell>
-                <TableCell>
-                  <span className={`whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold ${CHARGE_TYPE_INFO[g.chargeType].tag}`}>
+                </td>
+                <td className="px-[11px] py-[9px]">
+                  <span className={`whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[10px] font-semibold ${CHARGE_TYPE_INFO[g.chargeType].tag}`}>
                     {CHARGE_TYPE_INFO[g.chargeType].short}
                   </span>
-                </TableCell>
-                <TableCell>
+                </td>
+                <td className="px-[11px] py-[9px]">
                   <OrdersCell g={g} />
-                </TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{isA && g.codBruto ? soles(g.codBruto) : "—"}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {isA && g.adelantos ? negSoles(g.adelantos) : "—"}
-                </TableCell>
-                <TableCell className="whitespace-nowrap font-semibold tabular-nums">{isA ? soles(g.codNeto) : "—"}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums text-red-600 dark:text-red-400">{g.costs.total ? negSoles(g.costs.total) : "—"}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">
+                </td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums">{isA && g.codBruto ? soles(g.codBruto) : "—"}</td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums text-[#15803d] dark:text-emerald-400">
+                  {isA && g.adelantos ? `−${soles(g.adelantos)}` : "—"}
+                </td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] font-bold tabular-nums">{isA && g.codNeto ? soles(g.codNeto) : "—"}</td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums text-[#dc2626] dark:text-red-400">
+                  {g.costs.total ? `−${soles(g.costs.total)}` : "—"}
+                </td>
+                <td className="whitespace-nowrap px-[11px] py-[9px] tabular-nums">
                   <NetoCell g={g} />
-                </TableCell>
-                <TableCell>
-                  <span className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${status.pill}`}>
+                </td>
+                <td className="px-[11px] py-[9px]">
+                  <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.pill}`}>
                     {status.label}
                     {g.sending && " ⚡"}
                   </span>
-                  {g.pendingPayments !== 0 && <p className="mt-0.5 text-[10px] text-amber-700">Pago por aprobar</p>}
-                </TableCell>
-                <TableCell>
-                  <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${TONE_CLASS[days.tone]}`}>{days.text}</span>
-                </TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  <div className="flex items-center justify-end gap-1">
-                    {g.counts.en_agencia > 0 && (
-                      <Button size="sm" variant="outline" className="h-7 border-blue-200 px-2 text-xs text-blue-700" onClick={() => onOpen(g, "agency")}>
-                        Agencia {g.counts.en_agencia}
-                      </Button>
-                    )}
-                    {g.status === "liquidado" || g.status === "sin_cod" || g.status === "incobrable" ? (
-                      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onOpen(g)}>
+                  {g.pendingPayments !== 0 && <p className="mt-0.5 text-[10px] text-[#92400e] dark:text-amber-300">Pago por aprobar</p>}
+                </td>
+                <td className="px-[11px] py-[9px]">
+                  <span className={`whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[days.tone]}`}>{days.text}</span>
+                </td>
+                <td className="px-[11px] py-[9px]" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-end gap-[3px]">
+                    {CLOSED.has(g.status) ? (
+                      <button type="button" className={`${BTN} border bg-background font-normal text-foreground/80`} onClick={() => onOpen(g)}>
                         Ver
-                      </Button>
-                    ) : g.status === "vencido" ? (
-                      <Button size="sm" className="h-7 bg-red-600 px-2 text-xs text-white hover:bg-red-700" onClick={() => onOpen(g, "payment")}>
-                        Cobrar
-                      </Button>
+                      </button>
+                    ) : g.counts.en_agencia > 0 ? (
+                      <button
+                        type="button"
+                        className={`${BTN} border border-[#bfdbfe] bg-[#eff6ff] font-normal text-[#1d4ed8] dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300`}
+                        onClick={() => onOpen(g, "agency")}
+                        aria-label={`Agencia ${g.counts.en_agencia} de ${g.guideNumber}`}
+                      >
+                        🏪({g.counts.en_agencia})
+                      </button>
+                    ) : g.status === "vencido" && courierOwes ? (
+                      <button
+                        type="button"
+                        className={`${BTN} border border-[#fca5a5] bg-[#fee2e2] text-[#dc2626] hover:bg-[#dc2626] hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300`}
+                        onClick={() => onCharge(g)}
+                      >
+                        📲 Cobrar
+                      </button>
                     ) : (
-                      <Button size="sm" className="h-7 bg-amber-500 px-2 text-xs text-white hover:bg-amber-600" onClick={() => onOpen(g, "payment")}>
-                        Gestionar
-                      </Button>
+                      <button type="button" className={`${BTN} bg-[#f59e0b] text-white hover:bg-[#d97706]`} onClick={() => onOpen(g, "payment")}>
+                        $ Gestionar
+                      </button>
                     )}
-                    {/* El mensaje de cobro solo tiene sentido cuando el courier le debe al negocio. */}
-                    {paymentDirection(g) === "courier" && g.saldo > 0 && g.status !== "incobrable" && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-emerald-600"
+                    {courierOwes && (
+                      <button
+                        type="button"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-[#a5d6a7] bg-[#e8f5e9] text-[#27ae60] dark:border-emerald-500/30 dark:bg-emerald-500/10"
                         aria-label={`WhatsApp al courier de ${g.guideNumber}`}
                         onClick={() => onWhatsApp(g)}
                       >
-                        <WhatsAppIcon className="h-4 w-4" />
-                      </Button>
+                        <WhatsAppIcon className="h-3 w-3" />
+                      </button>
                     )}
                   </div>
-                </TableCell>
-              </TableRow>
+                </td>
+              </tr>
             );
           })}
           {!guides.length && (
-            <TableRow>
-              <TableCell colSpan={14} className="py-12 text-center text-muted-foreground">
+            <tr>
+              <td colSpan={COLUMNS.length + 1} className="py-12 text-center text-sm text-muted-foreground">
                 No hay guías con esos filtros.
-              </TableCell>
-            </TableRow>
+              </td>
+            </tr>
           )}
-        </TableBody>
-      </Table>
+        </tbody>
+      </table>
     </div>
   );
 }

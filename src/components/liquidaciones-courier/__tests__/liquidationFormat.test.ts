@@ -5,6 +5,7 @@ import {
   daysBadge,
   distributeBatch,
   guideChargeMessage,
+  itemsLabel,
   methodsFor,
   miniChartBars,
   payableAmount,
@@ -90,19 +91,72 @@ it("mini gráfico: altura relativa a la semana más alta y marca las semanas con
   expect(bars[2].tooltip).toBe("S3: S/20/50");
 });
 
-describe("mensajes de WhatsApp (spec §11.3)", () => {
+describe("mensajes de WhatsApp (spec §11.3, formato de liqui.html)", () => {
   it("cobro al courier con el monto vencido y los días", () => {
     const text = courierChargeMessage(courier({ courierName: "Shalom", overdueAmount: 340, maxOverdueDays: 5 }), "Mi Tienda");
-    expect(text).toBe(`Hola equipo Shalom. Tienen un saldo de ${soles(340)} pendiente desde hace 5 días. Por favor rindan el cobro a la brevedad. — Mi Tienda`);
+    expect(text).toBe(
+      [
+        "Hola equipo Shalom 👋",
+        "",
+        "Tienen un saldo pendiente de rendición con nosotros:",
+        "",
+        `💰 Monto pendiente: ${soles(340)}`,
+        "📋 Detalles en el sistema Powip",
+        "",
+        "Por favor rindan el cobro a la brevedad. Ya llevan 5 días sin rendir este monto.",
+        "",
+        "Gracias — Mi Tienda",
+      ].join("\n"),
+    );
   });
-  it("cobro de una guía usa el saldo en positivo", () => {
-    expect(guideChargeMessage(guide({ saldo: 92, overdueDays: 1 }), "Mi Tienda")).toContain(`${soles(92)} pendiente desde hace 1 día por la guía GU-001`);
+  it("cobro de una guía usa el saldo en positivo y nombra la guía", () => {
+    const text = guideChargeMessage(guide({ saldo: 92, overdueDays: 1 }), "Mi Tienda");
+    expect(text).toContain(`💰 Monto pendiente: ${soles(92)}`);
+    expect(text).toContain("📋 Guía GU-001");
+    expect(text).toContain("Ya llevan 1 día sin rendir este monto.");
+    expect(guideChargeMessage(guide({ saldo: 92, overdueDays: 0 }), "Mi Tienda")).toContain("Por favor rindan el cobro a la brevedad.\n");
   });
-  it("recordatorio de agencia y clave de recojo con el primer nombre", () => {
-    const o = order({ agencyName: "Shalom Arequipa", shippingKey: "4821", agency: { arrivedAt: null, days: 20, daysLeft: 10, deadline: "2026-12-07", expired: false } });
-    expect(agencyReminderMessage(o, "Mi Tienda")).toMatch(/^Hola Ana\. Tu pedido ORD-1 en agencia Shalom Arequipa vence el .+\. Recógelo antes de esa fecha\. — Mi Tienda$/);
-    expect(pickupKeyMessage(o, "Mi Tienda")).toBe("Hola Ana. Tu pedido está listo para recoger en Shalom Arequipa. Tu clave de recojo es: 4821. — Mi Tienda");
-    expect(pickupKeyMessage({ ...o, agencyName: "Arequipa Centro" }, "Mi Tienda")).toContain("recoger en Shalom Arequipa Centro.");
+  it("recordatorio de agencia con productos, monto, fecha límite y días restantes", () => {
+    const o = order({
+      agencyName: "Shalom Arequipa",
+      cobrar: 125.3,
+      items: [{ name: "Crema ACLARI", quantity: 1 }],
+      agency: { arrivedAt: null, days: 20, daysLeft: 10, deadline: "2026-12-07", expired: false },
+    });
+    expect(agencyReminderMessage(o, "Mi Tienda")).toBe(
+      [
+        "Hola Ana 👋",
+        "",
+        "Tu pedido ORD-1 está en la agencia Shalom Arequipa.",
+        "",
+        "📦 Producto: Crema ACLARI ×1",
+        `💰 A pagar al recoger: ${soles(125.3)}`,
+        "📅 Fecha límite: 07/12/2026 (10 días restantes)",
+        "",
+        "Por favor recógelo antes de esa fecha. Si no lo retiras, el pedido regresa y se generan costos adicionales.",
+        "",
+        "¿Dudas? Escríbenos. — Mi Tienda",
+      ].join("\n"),
+    );
+    // Sin productos ni saldo: no inventa líneas.
+    const paid = agencyReminderMessage({ ...o, items: undefined, cobrar: 0, agencyName: "Arequipa Centro" }, "Mi Tienda");
+    expect(paid).not.toContain("📦");
+    expect(paid).toContain("✅ Tu pedido ya está pagado");
+    expect(paid).toContain("agencia Shalom Arequipa Centro.");
+  });
+  it("clave de recojo con el primer nombre y sin repetir el courier", () => {
+    const o = order({ agencyName: "Shalom Arequipa", shippingKey: "4821" });
+    const text = pickupKeyMessage(o, "Mi Tienda");
+    expect(text.startsWith("Hola Ana 👋")).toBe(true);
+    expect(text).toContain("listo para recoger en Shalom Arequipa.");
+    expect(text).toContain("🔑 Clave de recojo: 4821");
+    expect(text).toContain("Sin esta clave Shalom no entrega el paquete. — Mi Tienda");
+    expect(pickupKeyMessage({ ...o, agencyName: null, province: null, district: null, olvaStatus: "EN_AGENCIA" }, "Mi Tienda")).toContain("recoger en Olva.");
+  });
+  it("itemsLabel resume hasta 3 productos", () => {
+    expect(itemsLabel([{ name: "A", quantity: 1 }, { name: null, quantity: 2 }])).toBe("A ×1, Producto ×2");
+    expect(itemsLabel([1, 2, 3, 4, 5].map((n) => ({ name: `P${n}`, quantity: 1 })))).toBe("P1 ×1, P2 ×1, P3 ×1 y 2 más");
+    expect(itemsLabel(undefined)).toBe("");
   });
 });
 
@@ -117,10 +171,9 @@ describe("presetRange (período de la vista)", () => {
     expect(presetRange("semana", "2026-11-27", custom)).toEqual({ from: "2026-11-23", to: "2026-11-27" });
     expect(presetRange("semana", "2026-11-23", custom)).toEqual({ from: "2026-11-23", to: "2026-11-23" });
   });
-  it("este mes, último mes, 60 días y personalizado", () => {
+  it("este mes, último mes y personalizado", () => {
     expect(presetRange("mes", "2026-11-27", custom)).toEqual({ from: "2026-11-01", to: "2026-11-27" });
     expect(presetRange("ultimo_mes", "2026-03-15", custom)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
-    expect(presetRange("60d", "2026-11-27", custom)).toEqual({ from: "2026-09-29", to: "2026-11-27" });
     expect(presetRange("custom", "2026-11-27", custom)).toBe(custom);
   });
 });

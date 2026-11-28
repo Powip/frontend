@@ -1,58 +1,63 @@
 "use client";
 
-import { Clock, Truck } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import type { CourierSummary } from "@/services/courierLiquidationsService";
-import { miniChartBars, renditionTone, SCORE_INFO, soles, STATUS_INFO } from "./liquidationFormat";
+import { miniChartBars, SCORE_INFO, soles } from "./liquidationFormat";
 
+// Estructura y colores de liqui.html (.cc): cabecera con avatar, score y estado; 3 métricas; mini gráfico; pie con acciones.
 const GENERAL_STATUS: Record<CourierSummary["estadoGeneral"], { label: string; pill: string }> = {
-  vencido: { label: "⚠ Vencido", pill: STATUS_INFO.vencido.pill },
-  pendiente: { label: "Pendiente", pill: STATUS_INFO.pendiente.pill },
-  sin_cod: { label: "Sin COD", pill: STATUS_INFO.sin_cod.pill },
-  al_dia: { label: "✓ Al día", pill: STATUS_INFO.liquidado.pill },
+  vencido: { label: "⚠ Vencido", pill: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300" },
+  pendiente: { label: "Pendiente", pill: "bg-[#fff7ed] text-[#c2410c] dark:bg-orange-500/15 dark:text-orange-300" },
+  sin_cod: { label: "Sin COD", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
+  al_dia: { label: "✓ Al día", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
 };
+const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclik|eva\b|dinet|serpost|99 ?minutos/i;
 
-/** Mini gráfico de 8 semanas en CSS (spec §9.3): teal lo rendido, rojo lo pendiente. */
+/** Empresa courier (🚛) o motorizado independiente (🏍️), por el nombre. */
+export function courierKind(name: string): { icon: string; label: string } {
+  return COMPANY.test(name) ? { icon: "🚛", label: "Empresa courier" } : { icon: "🏍️", label: "Independiente" };
+}
+function renditionClass(avg: number | null) {
+  if (avg === null) return "text-muted-foreground";
+  if (avg <= 2) return "text-[#15803d] dark:text-emerald-400";
+  if (avg <= 4) return "text-[#d97706] dark:text-amber-400";
+  return "text-[#dc2626] dark:text-red-400";
+}
+
+/** Mini gráfico de 8 semanas (spec §9.3): teal lo rendido sobre #C0DDDE; rojo cuando la semana quedó con deuda. */
 export function MiniChart({ history }: { history: CourierSummary["historialSemanal"] }) {
-  const bars = miniChartBars(history);
+  const bars = miniChartBars(history, 34);
   return (
-    <div>
-      <div className="mb-1 flex justify-between px-1 text-[10px] font-semibold uppercase text-muted-foreground">
+    <div className="border-t border-border/60 px-3.5 py-2.5">
+      <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold text-muted-foreground">
         <span>Rendición últimas 8 semanas</span>
-        <span className="flex gap-2">
-          <span className="flex items-center">
-            <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#027778]" /> Rendido
+        <span className="flex items-center gap-1.5 text-[9px] font-normal">
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-[7px] w-[7px] rounded-[2px] bg-[#027778]" /> Rendido
           </span>
-          <span className="flex items-center">
-            <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-red-400" /> Pendiente
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-[7px] w-[7px] rounded-[2px] bg-[#ef4444]" /> Pendiente
           </span>
         </span>
       </div>
-      <div className="flex h-[40px] items-end gap-1.5 px-1" role="img" aria-label="Historial de rendición de 8 semanas">
-        {bars.map((bar) => (
-          <div key={bar.label} className="group relative flex flex-1 flex-col items-center justify-end">
+      <div className="flex h-9 items-end gap-[3px]" role="img" aria-label="Historial de rendición de 8 semanas">
+        {bars.map((bar, i) => (
+          <div key={`${bar.label}-${i}`} className="flex flex-1 flex-col items-center gap-0.5">
             <div
-              className={`relative w-full rounded-t-sm ${bar.late ? "bg-red-200 dark:bg-red-500/30" : "bg-[#C0DDDE] dark:bg-teal-500/25"}`}
+              className={`group relative w-full rounded-t-[2px] ${bar.late ? "bg-[#fca5a5] dark:bg-red-500/40" : "bg-[#C0DDDE] dark:bg-teal-500/30"}`}
               style={{ height: `${bar.heightPx}px` }}
-              title={bar.tooltip}
             >
-              <div
-                className={`absolute inset-x-0 bottom-0 rounded-t-sm ${bar.late ? "bg-red-500" : "bg-[#027778]"}`}
-                style={{ height: `${bar.paidPct}%` }}
-              />
-              <span className="pointer-events-none absolute -top-6 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] text-background group-hover:block">
+              {bar.paidPct > 0 && (
+                <div
+                  className={`absolute inset-x-0 bottom-0 rounded-t-[2px] ${bar.late ? "bg-[#ef4444]" : "bg-[#027778]"}`}
+                  style={{ height: `${bar.paidPct}%` }}
+                />
+              )}
+              <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-[3px] hidden -translate-x-1/2 whitespace-nowrap rounded bg-[#111] px-1.5 py-0.5 text-[9px] text-white group-hover:block">
                 {bar.tooltip}
               </span>
             </div>
+            <span className="text-[8px] text-muted-foreground/60">S{i + 1}</span>
           </div>
-        ))}
-      </div>
-      <div className="mt-1 flex gap-1.5 px-1 text-[9px] text-muted-foreground/70">
-        {bars.map((bar) => (
-          <span key={bar.label} className="flex-1 text-center">
-            {bar.label}
-          </span>
         ))}
       </div>
     </div>
@@ -72,90 +77,90 @@ export function CourierProCard({
 }) {
   const score = SCORE_INFO[courier.score];
   const status = GENERAL_STATUS[courier.estadoGeneral];
+  const kind = courierKind(courier.courierName);
   const overdue = courier.estadoGeneral === "vencido";
   const showCharge = overdue && courier.codPendiente > 0;
+  const codTone =
+    courier.codPendiente <= 0 ? "text-[#15803d] dark:text-emerald-400" : overdue ? "text-[#dc2626] dark:text-red-400" : "text-[#d97706] dark:text-amber-400";
   return (
-    <Card className={`border-border/50 shadow-md transition-all duration-200 hover:shadow-lg ${active ? "ring-2 ring-[#027778]" : ""}`}>
-      <CardHeader className="p-5 pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-secondary">
-              <Truck className="h-5 w-5 text-muted-foreground" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="truncate text-lg font-bold">{courier.courierName}</h3>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${score.badge}`}
-                  title={
-                    courier.sample < 3
-                      ? "Menos de 3 liquidaciones en 60 días: sin datos suficientes"
-                      : `${courier.pctLiquidacionesOk ?? 0}% a tiempo · ${courier.vecesVencido} vencidas (60 días)`
-                  }
-                >
-                  {score.label}
-                </span>
-              </div>
-              <p className={`mt-0.5 flex items-center text-xs font-medium ${renditionTone(courier.avgDiasRendicion)}`}>
-                <Clock className="mr-1 h-3 w-3" />
-                {courier.avgDiasRendicion === null ? "Sin rendiciones aún" : `${courier.avgDiasRendicion}d prom. rendición`}
-              </p>
-            </div>
+    <div
+      className={`overflow-hidden rounded-[11px] border bg-card transition-shadow hover:shadow-[0_4px_18px_rgba(0,0,0,.08)] ${
+        active ? "border-[#027778] ring-1 ring-[#027778]" : "border-border"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2 border-b border-border/60 px-3.5 py-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-muted text-lg" aria-hidden>
+            {kind.icon}
           </div>
-          <span className={`shrink-0 rounded-md border px-2.5 py-1 text-xs font-semibold ${status.pill}`}>{status.label}</span>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4 p-5 pt-2">
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <div>
-            <div
-              className={`text-lg font-bold ${
-                courier.codPendiente <= 0
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : overdue
-                    ? "text-red-600 dark:text-red-400"
-                    : "text-amber-600 dark:text-amber-400"
-              }`}
-            >
-              {soles(courier.codPendiente)}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
+              <span className="truncate">{courier.courierName}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${score.badge}`}
+                title={
+                  courier.sample < 3
+                    ? "Menos de 3 liquidaciones en 60 días: sin datos suficientes"
+                    : `${courier.pctLiquidacionesOk ?? 0}% a tiempo · ${courier.vecesVencido} vencidas (60 días)`
+                }
+              >
+                {score.label}
+              </span>
             </div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">COD pend.</div>
-          </div>
-          <div>
-            <div className={`text-lg font-bold ${courier.enAgencia > 0 ? "text-blue-600 dark:text-blue-400" : ""}`}>{courier.enAgencia}</div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">En agencia</div>
-          </div>
-          <div>
-            <div className="text-lg font-bold">{courier.guiasMes}</div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Guías del mes</div>
+            <p className="mt-px text-[10px] text-muted-foreground">
+              {kind.label} · {courier.guiasMes} guía{courier.guiasMes === 1 ? "" : "s"} este mes
+            </p>
           </div>
         </div>
-        {courier.fletePorPagar > 0 && (
-          <p className="rounded-md bg-blue-50 px-2 py-1 text-center text-xs text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-            💸 Flete por pagar al courier: <strong>{soles(courier.fletePorPagar)}</strong>
-          </p>
-        )}
-        <MiniChart history={courier.historialSemanal} />
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-emerald-200 bg-background text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/30 dark:text-emerald-300"
-            onClick={onFilter}
+        <div className="flex flex-col items-end gap-1">
+          <span className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${status.pill}`}>{status.label}</span>
+          <span className={`text-[10px] ${renditionClass(courier.avgDiasRendicion)}`}>
+            ⏱ {courier.avgDiasRendicion === null ? "Sin rendiciones aún" : `${courier.avgDiasRendicion}d prom. rendición`}
+          </span>
+        </div>
+      </div>
+      <div className="grid grid-cols-3 border-t border-border/40">
+        <div className="border-r border-border/40 px-2.5 py-2 text-center">
+          <div className={`text-xs font-bold tabular-nums ${codTone}`}>{soles(courier.codPendiente)}</div>
+          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">COD pend.</div>
+        </div>
+        <div className="border-r border-border/40 px-2.5 py-2 text-center">
+          <div className={`text-xs font-bold ${courier.enAgencia > 0 ? "text-[#3b82f6]" : ""}`}>{courier.enAgencia > 0 ? courier.enAgencia : "—"}</div>
+          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">En agencia</div>
+        </div>
+        <div className="px-2.5 py-2 text-center">
+          <div className="text-xs font-bold">{courier.guiasMes}</div>
+          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">Guías</div>
+        </div>
+      </div>
+      {courier.fletePorPagar > 0 && (
+        <p className="border-t border-border/40 bg-[#f0f9ff] px-3.5 py-1.5 text-center text-[11px] text-[#0369a1] dark:bg-sky-500/10 dark:text-sky-300">
+          💸 Flete por pagar al courier: <strong>{soles(courier.fletePorPagar)}</strong>
+        </p>
+      )}
+      <MiniChart history={courier.historialSemanal} />
+      <div className="flex items-center justify-between gap-2 border-t border-border/40 px-3.5 py-2">
+        <button
+          type="button"
+          onClick={onFilter}
+          className="inline-flex items-center gap-1 rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-1 text-[11px] font-semibold text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+        >
+          {active ? "Ver todas" : "Ver guías →"}
+        </button>
+        {showCharge ? (
+          <button
+            type="button"
+            onClick={onCharge}
+            className="inline-flex items-center gap-1 rounded-md bg-[#dc2626] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
           >
-            {active ? "Ver todas" : "Ver guías →"}
-          </Button>
-          {showCharge ? (
-            <Button size="sm" className="bg-red-600 text-white hover:bg-red-700" onClick={onCharge}>
-              📲 Cobrar {soles(courier.overdueAmount || courier.codPendiente)}
-            </Button>
-          ) : (
-            <span className="text-xs font-medium text-muted-foreground">
-              {courier.codPendiente > 0 ? `${courier.guiasActivas} guía(s) abiertas` : "Sin deuda pendiente"}
-            </span>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+            📲 Cobrar {soles(courier.overdueAmount || courier.codPendiente)}
+          </button>
+        ) : (
+          <span className="text-[10px] text-muted-foreground">
+            {courier.codPendiente > 0 ? `${courier.guiasActivas} guía(s) abiertas` : "Sin deuda pendiente"}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

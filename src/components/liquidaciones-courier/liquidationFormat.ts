@@ -46,57 +46,93 @@ export function addDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-export const CHARGE_TYPE_INFO: Record<ChargeType, { label: string; short: string; description: string; tag: string }> = {
+// Colores y textos de liqui.html (tipo A naranja, B celeste, C violeta).
+export const CHARGE_TYPE_INFO: Record<
+  ChargeType,
+  { label: string; short: string; icon: string; description: string; tag: string; selected: string }
+> = {
   A: {
     label: "Tipo A — Courier cobra",
     short: "Courier cobra",
-    description: "El courier cobra el COD al cliente y le rinde al negocio (menos sus costos).",
-    tag: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30",
+    icon: "🚛",
+    description: "El courier cobra al cliente y rinde al negocio.",
+    tag: "bg-[#fff7ed] text-[#c2410c] dark:bg-orange-500/15 dark:text-orange-300",
+    selected: "border-[#c2410c] bg-[#fff7ed] dark:border-orange-400 dark:bg-orange-500/10",
   },
   B: {
-    label: "Tipo B — Negocio cobra",
+    label: "Tipo B — Cliente al negocio",
     short: "Negocio cobra",
-    description: "El cliente le pagó al negocio (Yape, transferencia). El negocio le paga el flete al courier.",
-    tag: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
+    icon: "💳",
+    description: "Cliente paga al negocio. Negocio paga el flete al courier.",
+    tag: "bg-[#e0f2fe] text-[#0369a1] dark:bg-sky-500/15 dark:text-sky-300",
+    selected: "border-[#0369a1] bg-[#eff6ff] dark:border-sky-400 dark:bg-sky-500/10",
   },
   C: {
     label: "Tipo C — Prepagado",
     short: "Prepagado",
-    description: "Flete pagado al registrar el envío (p. ej. Olva/Shalom prepago). No hay movimiento de dinero al liquidar.",
-    tag: "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30",
+    icon: "📋",
+    description: "Negocio pagó el envío al registrar.",
+    tag: "bg-[#f3e8ff] text-[#6b21a8] dark:bg-violet-500/15 dark:text-violet-300",
+    selected: "border-[#7c3aed] bg-[#f5f3ff] dark:border-violet-400 dark:bg-violet-500/10",
   },
 };
 export const COD_SUBTYPE_LABEL: Record<CodSubtype, string> = {
-  todo: "Cobra todo",
-  envio: "Solo el envío",
-  nada: "No cobra nada",
+  todo: "Cobra todo (producto + envío)",
+  envio: "Solo el envío (cliente pagó producto al negocio)",
+  nada: "No cobra nada (solo custodia)",
 };
 
+// Píldoras de liqui.html (.pv .pp .pa .pl .pprc .pm).
 export const STATUS_INFO: Record<LiquidationStatus, { label: string; pill: string }> = {
-  vencido: { label: "Vencido", pill: "bg-red-100 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30" },
-  en_agencia: { label: "En agencia", pill: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30" },
-  pendiente: { label: "Pendiente", pill: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30" },
-  pago_parcial: { label: "Pago parcial", pill: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30" },
-  liquidado: { label: "Liquidado", pill: "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30" },
-  sin_cod: { label: "Sin COD", pill: "bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30" },
-  incobrable: { label: "Incobrable", pill: "bg-zinc-200 text-zinc-700 border-zinc-300 dark:bg-zinc-500/20 dark:text-zinc-300 dark:border-zinc-500/40" },
+  vencido: { label: "Vencido", pill: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300" },
+  en_agencia: { label: "En agencia", pill: "bg-[#dbeafe] text-[#1e40af] dark:bg-blue-500/15 dark:text-blue-300" },
+  pendiente: { label: "Pendiente", pill: "bg-[#fff7ed] text-[#c2410c] dark:bg-orange-500/15 dark:text-orange-300" },
+  pago_parcial: { label: "Pago parcial", pill: "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300" },
+  liquidado: { label: "Liquidado", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
+  sin_cod: { label: "Sin COD", pill: "bg-[#f3e8ff] text-[#6b21a8] dark:bg-violet-500/15 dark:text-violet-300" },
+  incobrable: { label: "Incobrable", pill: "bg-zinc-200 text-zinc-700 dark:bg-zinc-500/20 dark:text-zinc-300" },
 };
 
 export const SCORE_INFO: Record<CourierScore, { label: string; badge: string }> = {
-  ok: { label: "⭐ Confiable", badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
-  var: { label: "⚠ Variable", badge: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" },
-  bad: { label: "🔴 Problemático", badge: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300" },
+  ok: { label: "⭐ Confiable", badge: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
+  var: { label: "⚠ Variable", badge: "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300" },
+  bad: { label: "🔴 Problemático", badge: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300" },
 };
 
-export const BUCKET_INFO: Record<OrderBucket, { label: string; tag: string }> = {
-  entregado: { label: "✓ Entregado", tag: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" },
-  en_agencia: { label: "🏪 En agencia", tag: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
-  en_envio: { label: "⚡ En envío", tag: "bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300" },
-  fallido: { label: "⚠ Rechazado", tag: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" },
-  reasignado: { label: "🔄 Reasignado", tag: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
-  retorno: { label: "↩ Retorno", tag: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300" },
-  anulado: { label: "Anulado", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300" },
-  pendiente: { label: "Por despachar", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300" },
+/** Etiqueta y colores de cada pedido en el modal (liqui.html: tarjeta de color según el estado). */
+export const BUCKET_INFO: Record<OrderBucket, { label: string; tag: string; row: string }> = {
+  entregado: {
+    label: "✓ Entregado",
+    tag: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300",
+    row: "border-[#bbf7d0] bg-[#f0fdf4] dark:border-emerald-500/30 dark:bg-emerald-500/10",
+  },
+  en_agencia: {
+    label: "En agencia",
+    tag: "bg-[#dbeafe] text-[#1e40af] dark:bg-blue-500/15 dark:text-blue-300",
+    row: "border-[#bfdbfe] bg-[#eff6ff] dark:border-blue-500/30 dark:bg-blue-500/10",
+  },
+  en_envio: {
+    label: "⚡ En envío",
+    tag: "bg-[#fed7aa] text-[#c2410c] dark:bg-orange-500/15 dark:text-orange-300",
+    row: "border-[#fed7aa] bg-[#fff7ed] dark:border-orange-500/30 dark:bg-orange-500/10",
+  },
+  fallido: {
+    label: "⚠ Rechazado",
+    tag: "bg-[#fef3c7] text-[#d97706] dark:bg-amber-500/15 dark:text-amber-300",
+    row: "border-[#fde68a] bg-[#fffbeb] dark:border-amber-500/30 dark:bg-amber-500/10",
+  },
+  reasignado: {
+    label: "🔄 Reasignado",
+    tag: "bg-[#ede9fe] text-[#6d28d9] dark:bg-violet-500/15 dark:text-violet-300",
+    row: "border-[#ddd6fe] bg-[#f5f3ff] dark:border-violet-500/30 dark:bg-violet-500/10",
+  },
+  retorno: {
+    label: "Retornando",
+    tag: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300",
+    row: "border-[#fca5a5] bg-[#fff5f5] dark:border-red-500/30 dark:bg-red-500/10",
+  },
+  anulado: { label: "Anulado", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300", row: "border-border bg-card" },
+  pendiente: { label: "Por despachar", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300", row: "border-border bg-card" },
 };
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
@@ -109,24 +145,47 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   efectivo_courier: "Efectivo al courier",
   transferencia_courier: "Transferencia al courier",
 };
+// liqui.html: celeste = a cuentas del negocio, ámbar = al courier.
+const TO_BUSINESS = "bg-[#e0f2fe] text-[#0369a1] dark:bg-sky-500/15 dark:text-sky-300";
+const TO_COURIER = "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300";
 export const METHOD_BADGE: Record<PaymentMethod, string> = {
-  yape_negocio: "bg-violet-100 text-violet-700",
-  plin_negocio: "bg-cyan-100 text-cyan-700",
-  transferencia_negocio: "bg-blue-100 text-blue-700",
-  deposito_negocio: "bg-indigo-100 text-indigo-700",
-  efectivo_oficina: "bg-emerald-100 text-emerald-700",
-  yape_courier: "bg-violet-100 text-violet-700",
-  efectivo_courier: "bg-emerald-100 text-emerald-700",
-  transferencia_courier: "bg-blue-100 text-blue-700",
+  yape_negocio: TO_BUSINESS,
+  plin_negocio: TO_BUSINESS,
+  transferencia_negocio: TO_BUSINESS,
+  deposito_negocio: TO_BUSINESS,
+  efectivo_oficina: TO_BUSINESS,
+  yape_courier: TO_COURIER,
+  efectivo_courier: TO_COURIER,
+  transferencia_courier: TO_COURIER,
 };
 export const BUSINESS_METHODS: PaymentMethod[] = ["yape_negocio", "plin_negocio", "transferencia_negocio", "deposito_negocio", "efectivo_oficina"];
 export const COURIER_METHODS: PaymentMethod[] = ["yape_courier", "efectivo_courier", "transferencia_courier"];
 
-export const PAYMENT_STATUS_INFO: Record<PaymentStatus, { label: string; badge: string }> = {
-  APROBADO: { label: "Aprobado", badge: "bg-emerald-100 text-emerald-700" },
-  PENDIENTE: { label: "Por aprobar", badge: "bg-amber-100 text-amber-800" },
-  RECHAZADO: { label: "Rechazado", badge: "bg-red-100 text-red-700" },
-  ANULADO: { label: "Anulado", badge: "bg-zinc-200 text-zinc-600" },
+export const PAYMENT_STATUS_INFO: Record<PaymentStatus, { label: string; badge: string; card: string; amount: string }> = {
+  APROBADO: {
+    label: "✓ Aprobado",
+    badge: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300",
+    card: "border-[#bbf7d0] bg-[#f0fdf4] dark:border-emerald-500/30 dark:bg-emerald-500/10",
+    amount: "text-[#15803d] dark:text-emerald-400",
+  },
+  PENDIENTE: {
+    label: "⏳ Por aprobar",
+    badge: "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300",
+    card: "border-[#fde68a] bg-[#fffbeb] dark:border-amber-500/30 dark:bg-amber-500/10",
+    amount: "text-[#d97706] dark:text-amber-400",
+  },
+  RECHAZADO: {
+    label: "✕ Rechazado",
+    badge: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300",
+    card: "border-border bg-muted/40 opacity-70",
+    amount: "text-muted-foreground line-through",
+  },
+  ANULADO: {
+    label: "Anulado",
+    badge: "bg-zinc-200 text-zinc-600 dark:bg-zinc-500/20 dark:text-zinc-300",
+    card: "border-border bg-muted/40 opacity-70",
+    amount: "text-muted-foreground line-through",
+  },
 };
 export const CHARGE_KIND_LABEL: Record<ChargeKind, string> = {
   almacenaje: "Almacenaje",
@@ -164,11 +223,11 @@ export function daysBadge(g: GuideLiquidation): { text: string; tone: "red" | "a
   return { text, tone: "plain" };
 }
 export const TONE_CLASS: Record<"red" | "amber" | "blue" | "muted" | "plain" | "green", string> = {
-  red: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300",
-  amber: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  blue: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
-  green: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-  muted: "text-muted-foreground",
+  red: "bg-[#fee2e2] text-[#dc2626] dark:bg-red-500/15 dark:text-red-300",
+  amber: "bg-[#fef3c7] text-[#d97706] dark:bg-amber-500/15 dark:text-amber-300",
+  blue: "bg-[#dbeafe] text-[#1e40af] dark:bg-blue-500/15 dark:text-blue-300",
+  green: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300",
+  muted: "text-muted-foreground/70",
   plain: "bg-muted text-foreground",
 };
 
@@ -237,26 +296,94 @@ export function orderPlace(o: Pick<LiquidationOrder, "district" | "province" | "
   return [o.district, o.province && o.province !== o.district ? o.province : null].filter(Boolean).join(", ") || o.department || "—";
 }
 
-// ───────────── WhatsApp (spec §11.3) ─────────────
+// ───────────── WhatsApp (spec §11.3, formato de liqui.html) ─────────────
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || "";
+/** «Crema ACLARI ×1, Polo ×2» (máximo 3 líneas de producto). */
+export function itemsLabel(items: Array<{ name: string | null; quantity: number }> | undefined): string {
+  const list = (items ?? []).filter((i) => i.quantity > 0);
+  if (!list.length) return "";
+  const shown = list.slice(0, 3).map((i) => `${i.name ?? "Producto"} ×${i.quantity}`);
+  return list.length > 3 ? `${shown.join(", ")} y ${list.length - 3} más` : shown.join(", ");
+}
+/** Courier de la agencia del pedido: Olva si tiene estado de Olva, si no Shalom (la que usa agencia hoy). */
+export function agencyCarrier(o: Pick<LiquidationOrder, "olvaStatus">): string {
+  return o.olvaStatus ? "Olva" : "Shalom";
+}
+/** «Shalom Chiclayo» sin repetir el courier si la agencia ya lo nombra. */
+export function agencyPlace(o: Pick<LiquidationOrder, "agencyName" | "province" | "district" | "olvaStatus">): string {
+  const carrier = agencyCarrier(o);
+  const place = o.agencyName || o.province || o.district || "";
+  if (!place) return carrier;
+  return new RegExp(`^${carrier}\\b`, "i").test(place) ? place : `${carrier} ${place}`;
+}
 
 export function courierChargeMessage(c: Pick<CourierSummary, "courierName" | "overdueAmount" | "codPendiente" | "maxOverdueDays">, business: string) {
   const amount = c.overdueAmount > 0 ? c.overdueAmount : c.codPendiente;
-  const days = c.maxOverdueDays > 0 ? ` desde hace ${c.maxOverdueDays} día${c.maxOverdueDays === 1 ? "" : "s"}` : "";
-  return `Hola equipo ${c.courierName}. Tienen un saldo de ${soles(amount)} pendiente${days}. Por favor rindan el cobro a la brevedad. — ${business}`;
+  const late = c.maxOverdueDays > 0 ? ` Ya llevan ${plural(c.maxOverdueDays, "día", "días")} sin rendir este monto.` : "";
+  return [
+    `Hola equipo ${c.courierName} 👋`,
+    "",
+    "Tienen un saldo pendiente de rendición con nosotros:",
+    "",
+    `💰 Monto pendiente: ${soles(amount)}`,
+    "📋 Detalles en el sistema Powip",
+    "",
+    `Por favor rindan el cobro a la brevedad.${late}`,
+    "",
+    `Gracias — ${business}`,
+  ].join("\n");
 }
 export function guideChargeMessage(g: Pick<GuideLiquidation, "courierName" | "saldo" | "overdueDays" | "guideNumber">, business: string) {
-  const days = g.overdueDays > 0 ? ` desde hace ${g.overdueDays} día${g.overdueDays === 1 ? "" : "s"}` : "";
-  return `Hola equipo ${g.courierName}. Tienen un saldo de ${soles(Math.abs(g.saldo))} pendiente${days} por la guía ${g.guideNumber}. Por favor rindan el cobro a la brevedad. — ${business}`;
+  const late = g.overdueDays > 0 ? ` Ya llevan ${plural(g.overdueDays, "día", "días")} sin rendir este monto.` : "";
+  return [
+    `Hola equipo ${g.courierName} 👋`,
+    "",
+    "Tienen un saldo pendiente de rendición con nosotros:",
+    "",
+    `💰 Monto pendiente: ${soles(Math.abs(g.saldo))}`,
+    `📋 Guía ${g.guideNumber}`,
+    "",
+    `Por favor rindan el cobro a la brevedad.${late}`,
+    "",
+    `Gracias — ${business}`,
+  ].join("\n");
 }
-export function agencyReminderMessage(o: Pick<LiquidationOrder, "customerName" | "orderNumber" | "agencyName" | "district" | "province" | "agency">, business: string) {
-  const name = o.customerName?.split(" ")[0] || "";
-  const place = o.agencyName || o.province || o.district || "";
-  const deadline = o.agency?.deadline ? dayLabel(o.agency.deadline) : "pronto";
-  return `Hola ${name}. Tu pedido ${o.orderNumber} en agencia${place ? ` ${place}` : ""} vence el ${deadline}. Recógelo antes de esa fecha. — ${business}`;
+export function agencyReminderMessage(
+  o: Pick<LiquidationOrder, "customerName" | "orderNumber" | "agencyName" | "district" | "province" | "olvaStatus" | "agency" | "cobrar" | "items">,
+  business: string,
+) {
+  const products = itemsLabel(o.items);
+  const left = o.agency?.daysLeft;
+  const deadline = o.agency?.deadline
+    ? `📅 Fecha límite: ${dayLabel(o.agency.deadline)}${left !== null && left !== undefined && left >= 0 ? ` (${plural(left, "día restante", "días restantes")})` : ""}`
+    : null;
+  return [
+    `Hola ${firstName(o.customerName)} 👋`.replace("Hola  👋", "Hola 👋"),
+    "",
+    `Tu pedido ${o.orderNumber} está en la agencia ${agencyPlace(o)}.`,
+    "",
+    ...(products ? [`📦 Producto: ${products}`] : []),
+    o.cobrar > 0 ? `💰 A pagar al recoger: ${soles(o.cobrar)}` : "✅ Tu pedido ya está pagado",
+    ...(deadline ? [deadline] : []),
+    "",
+    "Por favor recógelo antes de esa fecha. Si no lo retiras, el pedido regresa y se generan costos adicionales.",
+    "",
+    `¿Dudas? Escríbenos. — ${business}`,
+  ].join("\n");
 }
-export function pickupKeyMessage(o: Pick<LiquidationOrder, "customerName" | "agencyName" | "province" | "district" | "shippingKey">, business: string) {
-  const name = o.customerName?.split(" ")[0] || "";
-  const place = o.agencyName || o.province || o.district || "";
-  const where = !place ? "Shalom" : /^shalom\b/i.test(place) ? place : `Shalom ${place}`;
-  return `Hola ${name}. Tu pedido está listo para recoger en ${where}. Tu clave de recojo es: ${o.shippingKey ?? "—"}. — ${business}`;
+export function pickupKeyMessage(
+  o: Pick<LiquidationOrder, "customerName" | "orderNumber" | "agencyName" | "province" | "district" | "olvaStatus" | "shippingKey">,
+  business: string,
+) {
+  return [
+    `Hola ${firstName(o.customerName)} 👋`.replace("Hola  👋", "Hola 👋"),
+    "",
+    `Tu pedido ${o.orderNumber} está listo para recoger en ${agencyPlace(o)}.`,
+    "",
+    `🔑 Clave de recojo: ${o.shippingKey ?? "—"}`,
+    "",
+    `Sin esta clave ${agencyCarrier(o)} no entrega el paquete. — ${business}`,
+  ].join("\n");
 }
