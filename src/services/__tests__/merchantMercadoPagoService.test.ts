@@ -2,6 +2,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import {
   connectMerchantMercadoPago,
   disconnectMerchantMercadoPago,
+  getMerchantMercadoPagoAvailability,
   getMerchantMercadoPagoConnection,
 } from "../merchantMercadoPagoService";
 
@@ -98,4 +99,18 @@ test("disconnect stays on the administrative route and invalid store IDs never r
     "tienda válida",
   );
   expect(post).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [{ available: true }, true],
+  [{ available: "true" }, false],
+  [{}, false],
+  [null, false],
+])("treats only an explicit available=true as enabled: %j", async (data, expected) => {
+  get.mockResolvedValue({ data });
+  await expect(getMerchantMercadoPagoAvailability("synthetic-bearer", signal)).resolves.toBe(expected);
+  expect(get).toHaveBeenCalledWith(
+    expect.stringMatching(/\/merchant-payments\/mercadopago\/availability$/),
+    expect.objectContaining({ headers: { Authorization: "Bearer synthetic-bearer" }, signal }),
+  );
 });

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
+import { useMerchantMercadoPagoAvailability } from "@/hooks/useMerchantMercadoPagoAvailability";
 import { MERCHANT_MP_UUID } from "@/lib/merchantMercadoPago";
 import {
   connectMerchantMercadoPago,
@@ -328,6 +329,7 @@ export default function MerchantMercadoPagoSettings() {
   const { auth, loading, selectedStoreId } = useAuth();
   const search = useSearchParams();
   const stores = (auth?.company?.stores || []).filter((store) => MERCHANT_MP_UUID.test(store.id));
+  const availability = useMerchantMercadoPagoAvailability(auth?.accessToken, auth?.company?.id);
   return (
     <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-8">
       <Link
@@ -347,6 +349,12 @@ export default function MerchantMercadoPagoSettings() {
         <p role="status">Cargando tu empresa…</p>
       ) : !auth?.company?.id || !auth.accessToken ? (
         <p role="alert">Inicia sesión con una empresa para configurar Mercado Pago.</p>
+      ) : availability === "loading" ? (
+        <p role="status">Cargando Mercado Pago…</p>
+      ) : availability !== "available" ? (
+        <p role="status" className="rounded-xl border p-5 text-sm">
+          Mercado Pago aún no está disponible para tu empresa.
+        </p>
       ) : (
         <StoreSelector
           key={`${auth.user.id}:${auth.company.id}`}

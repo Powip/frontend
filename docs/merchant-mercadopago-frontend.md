@@ -7,6 +7,11 @@ parámetros de retorno OAuth son únicamente avisos visuales.
 
 ## Contrato de Ventas
 
+- `GET /merchant-payments/mercadopago/availability` devuelve `{ "available" }`.
+  Ventas decide con `MERCHANT_MERCADOPAGO_ENABLED_COMPANY_IDS` qué empresas ven
+  Mercado Pago. Si responde `false`, falla o no hay sesión, el hub de
+  integraciones oculta la tarjeta y la página muestra «Mercado Pago aún no está
+  disponible para tu empresa.» sin consultar la conexión.
 - `GET /merchant-payments/stores/:storeId/mercadopago/connection` devuelve
   `connected`, `mode`, `collectorId`, `accountLabel`, `canManage`, `oauthReady`,
   `revocationRequired` y `connectionType` (`oauth`). Los datos opcionales ausentes

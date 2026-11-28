@@ -24,6 +24,18 @@ const options = (token: string, signal: AbortSignal) => ({
   timeout: 12_000,
 });
 
+/** True only when Ventas lists the session company for Mercado Pago. */
+export async function getMerchantMercadoPagoAvailability(
+  token: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const { data } = await axiosAuth.get<{ available?: unknown }>(
+    `${salesBase()}/merchant-payments/mercadopago/availability`,
+    options(token, signal),
+  );
+  return data?.available === true;
+}
+
 export async function getMerchantMercadoPagoConnection(
   storeId: string,
   token: string,

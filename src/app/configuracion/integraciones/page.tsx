@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { getOlvaSenderProfiles } from "@/features/olva/olva-sender-profile/services/olva-sender-profile.service";
 import { useAdvertisingSnapshot } from "@/hooks/useAdvertisingSnapshot";
+import { useMerchantMercadoPagoAvailability } from "@/hooks/useMerchantMercadoPagoAvailability";
 import type { AdvertisingProviderWire } from "@/services/advertisingService";
 import { getAliclikCredentials } from "@/services/aliclikService";
 import { getEvaCredentials } from "@/services/evaService";
@@ -289,6 +290,15 @@ export default function IntegracionesHubPage() {
     to: format(today, "yyyy-MM-dd"),
   });
 
+  // Mercado Pago se muestra solo a las empresas que Ventas habilita.
+  const mercadoPago = useMerchantMercadoPagoAvailability(token, companyId);
+  const integrations = useMemo(
+    () =>
+      INTEGRATIONS.filter(
+        (integration) => integration.id !== "mercadopago" || mercadoPago === "available",
+      ),
+    [mercadoPago],
+  );
   const [statusMap, setStatusMap] = useState<Record<string, boolean>>({});
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [manualStatus, setManualStatus] = useState<Record<string, boolean>>({});
@@ -372,12 +382,12 @@ export default function IntegracionesHubPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return INTEGRATIONS.filter((i) => {
+    return integrations.filter((i) => {
       if (category !== "all" && i.category !== category) return false;
       if (q && !(i.title + " " + i.description).toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [category, query]);
+  }, [category, query, integrations]);
 
   const sections = useMemo(
     () =>
@@ -391,7 +401,7 @@ export default function IntegracionesHubPage() {
   const connectedCount =
     Object.values(statusMap).filter(Boolean).length +
     MANUAL_PARTNER_IDS.filter((id) => manualStatus[id]).length;
-  const totalCount = INTEGRATIONS.filter((integration) => !integration.upcoming).length;
+  const totalCount = integrations.filter((integration) => !integration.upcoming).length;
 
   return (
     <main className="flex-1 p-8">
@@ -435,8 +445,8 @@ export default function IntegracionesHubPage() {
             {CATEGORY_CHIPS.map((chip) => {
               const count =
                 chip.value === "all"
-                  ? INTEGRATIONS.length
-                  : INTEGRATIONS.filter((i) => i.category === chip.value).length;
+                  ? integrations.length
+                  : integrations.filter((i) => i.category === chip.value).length;
               const active = category === chip.value;
               return (
                 <button
