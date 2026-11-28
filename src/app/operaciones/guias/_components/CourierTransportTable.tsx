@@ -4,7 +4,7 @@ import { OperationsDataError } from "../../_shared/OperationsDataError";
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, Lock, Pencil, Plus, Save, X } from "lucide-react";
+import { Loader2, Lock, Pencil, Plus, Save, Settings2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,33 +13,64 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useOperationsRole, OPS_PERMISSIONS } from "@/contexts/OperationsRoleContext";
 import { DELIVERY_ZONES, TRANSPORT_COURIERS } from "@/constants/operationsDomain";
 import { Courier, createCourier, fetchCouriers, updateCourier } from "@/services/courierService";
+import {
+  createCourierRate,
+  getCourierRates,
+  liquidationErrorMessage,
+  saveCourierSettings,
+  updateCourierRate,
+  type RatesResponse,
+} from "@/services/courierLiquidationsService";
+import { RatesDialog } from "@/components/liquidaciones-courier/RatesDialog";
 
 /* -----------------------------------------------------------------------
    Couriers de transporte — tabla editable de los couriers reales de la
    empresa (fetchCouriers/createCourier/updateCourier de courierService).
 
-   BACKEND GAP: el modelo `Courier` de ms-courier hoy solo tiene
-   { id, name, phone, email, companyId, isActive, created_at }. NO tiene
-   zonas cubiertas, tarifa base, SLA prometido ni comisión COD — los campos
-   que este tarifario necesita. Se construye la UI completa igual (así el
-   diseño queda validado), pero esos 4 campos se guardan únicamente en
-   estado local de React (`localTariffs`, keyed por courier.id) y se
-   pierden al recargar la página. Nombre/teléfono/email/activo sí son
-   reales y sí persisten via updateCourier. Falta:
-     1. Migración en ms-courier agregando esos 4 campos a la entidad Courier.
-     2. Endpoint (o extensión de PATCH /couriers/:id) para persistirlos.
+   FEAT-36 v3: la tarifa base (entrega general), la comisión COD y el plazo de
+   rendición se guardan en ms-courier (`/courier-liquidations/.../rates` y
+   `/settings`), los mismos que usa Liquidaciones para calcular costos. Las
+   tarifas por zona, distrito, fallo y retorno se editan en Liquidaciones →
+   «⚙ Tarifas» o con el botón «Tarifas por zona» de esta tabla (mismo diálogo).
 ------------------------------------------------------------------------ */
 
-interface LocalTariff {
-  zones: string[];
+interface Tariff {
   tarifaBase: string;
-  sla: string;
+  plazo: string;
   comisionCod: string;
 }
+interface Draft {
+  name: string;
+  phone: string;
+  email: string;
+  isActive: boolean;
+  tariff: Tariff;
+}
 
-const EMPTY_TARIFF: LocalTariff = { zones: [], tarifaBase: "", sla: "", comisionCod: "" };
-
+const EMPTY_TARIFF: Tariff = { tarifaBase: "", plazo: "", comisionCod: "" };
 const ZONE_MAP = new Map(DELIVERY_ZONES.map((z) => [z.value, z]));
+const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
+const PCT = /^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/;
+
+function todayLima() {
+  return new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
+}
+/** Tarifa general vigente (sin zona ni distrito) del courier. */
+function generalRate(rates: RatesResponse | null, courierId: string) {
+  const today = todayLima();
+  return (rates?.rates ?? [])
+    .filter((r) => r.courierId === courierId && r.isActive && !r.zone && !r.district && r.validFrom <= today)
+    .sort((a, b) => b.validFrom.localeCompare(a.validFrom))[0];
+}
+function tariffOf(rates: RatesResponse | null, courierId: string): Tariff {
+  const rate = generalRate(rates, courierId);
+  const settings = rates?.couriers.find((c) => c.id === courierId)?.settings;
+  return {
+    tarifaBase: rate ? String(rate.deliveryFee) : "",
+    comisionCod: rate ? String(rate.codCommissionPct) : "",
+    plazo: settings ? String(settings.paymentTermDays) : "",
+  };
+}
 
 export default function CourierTransportTable() {
   const { auth } = useAuth();
@@ -48,27 +79,23 @@ export default function CourierTransportTable() {
   const canEdit = can(OPS_PERMISSIONS.MANAGE_TARIFARIO);
 
   const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [rates, setRates] = useState<RatesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [localTariffs, setLocalTariffs] = useState<Record<string, LocalTariff>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{
-    name: string;
-    phone: string;
-    email: string;
-    isActive: boolean;
-    tariff: LocalTariff;
-  } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [ratesOpen, setRatesOpen] = useState(false);
 
   const load = async () => {
     if (!companyId) return;
     setLoading(true);
     setLoadError(false);
     try {
-      const data = await fetchCouriers(companyId);
+      const [data, tariffs] = await Promise.all([fetchCouriers(companyId), getCourierRates(companyId).catch(() => null)]);
       setCouriers(data);
+      setRates(tariffs);
     } catch {
       setLoadError(true);
       toast.error("No se pudieron cargar los couriers de transporte");
@@ -82,6 +109,8 @@ export default function CourierTransportTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId]);
 
+  const canEditTariffs = canEdit && !!rates?.capabilities.canManageRates;
+
   const startEdit = (courier: Courier) => {
     setEditingId(courier.id);
     setDraft({
@@ -89,7 +118,7 @@ export default function CourierTransportTable() {
       phone: courier.phone || "",
       email: courier.email || "",
       isActive: courier.isActive,
-      tariff: localTariffs[courier.id] ?? EMPTY_TARIFF,
+      tariff: tariffOf(rates, courier.id),
     });
   };
 
@@ -105,12 +134,29 @@ export default function CourierTransportTable() {
     setDraft(null);
   };
 
-  const toggleZone = (zone: string) => {
-    if (!draft) return;
-    const zones = draft.tariff.zones.includes(zone)
-      ? draft.tariff.zones.filter((z) => z !== zone)
-      : [...draft.tariff.zones, zone];
-    setDraft({ ...draft, tariff: { ...draft.tariff, zones } });
+  /** Guarda tarifa base, comisión y plazo si cambiaron. Devuelve las tarifas nuevas (o las de antes). */
+  const saveTariff = async (courierId: string, next: Tariff): Promise<RatesResponse | null> => {
+    if (!companyId || !canEditTariffs) return rates;
+    const before = tariffOf(rates, courierId);
+    let current = rates;
+    const base = next.tarifaBase.trim();
+    const pct = next.comisionCod.trim() || "0";
+    // Vaciar el campo no borra ni pone en 0 la tarifa: para desactivarla está «Tarifas por zona».
+    if (base && (base !== before.tarifaBase || pct !== (before.comisionCod || "0"))) {
+      const rate = generalRate(rates, courierId);
+      if (rate) current = await updateCourierRate(companyId, rate.id, { deliveryFee: base, codCommissionPct: pct });
+      else current = await createCourierRate(companyId, { courierId, deliveryFee: base, failedFee: "0", returnFee: "0", codCommissionPct: pct, validFrom: todayLima() });
+    }
+    const plazo = next.plazo.trim();
+    if (plazo && plazo !== before.plazo) {
+      const settings = current?.couriers.find((c) => c.id === courierId)?.settings;
+      current = await saveCourierSettings(companyId, {
+        courierId,
+        collectDifference: settings?.collectDifference ?? true,
+        paymentTermDays: Number(plazo),
+      });
+    }
+    return current;
   };
 
   const saveDraft = async () => {
@@ -119,8 +165,18 @@ export default function CourierTransportTable() {
       toast.error("El nombre del courier es obligatorio");
       return;
     }
+    const t = draft.tariff;
+    if ((t.tarifaBase.trim() && !MONEY.test(t.tarifaBase.trim())) || (t.comisionCod.trim() && !PCT.test(t.comisionCod.trim()))) {
+      toast.error("Tarifa base: hasta 2 decimales. Comisión COD: de 0 a 100 %.");
+      return;
+    }
+    if (t.plazo.trim() && !(Number.isInteger(Number(t.plazo)) && Number(t.plazo) >= 0 && Number(t.plazo) <= 90)) {
+      toast.error("El plazo de rendición va de 0 a 90 días.");
+      return;
+    }
     setSaving(true);
     try {
+      let courierId = editingId;
       if (creating) {
         const created = await createCourier({
           name: draft.name,
@@ -130,8 +186,7 @@ export default function CourierTransportTable() {
           isActive: draft.isActive,
         });
         setCouriers((prev) => [...prev, created]);
-        setLocalTariffs((prev) => ({ ...prev, [created.id]: draft.tariff }));
-        toast.success("Courier creado. Tarifa/zonas/SLA guardados solo en esta sesión (ver nota de brecha de backend).");
+        courierId = created.id;
       } else if (editingId) {
         const updated = await updateCourier(editingId, {
           name: draft.name,
@@ -140,9 +195,16 @@ export default function CourierTransportTable() {
           isActive: draft.isActive,
         });
         setCouriers((prev) => prev.map((c) => (c.id === editingId ? updated : c)));
-        setLocalTariffs((prev) => ({ ...prev, [editingId]: draft.tariff }));
-        toast.success("Courier actualizado. Tarifa/zonas/SLA guardados solo en esta sesión.");
       }
+      if (courierId && courierId !== "__new__") {
+        try {
+          setRates(await saveTariff(courierId, t));
+        } catch (error) {
+          toast.error(liquidationErrorMessage(error, "Se guardó el courier, pero no la tarifa."));
+          return;
+        }
+      }
+      toast.success(creating ? "Courier creado" : "Courier actualizado");
       cancelEdit();
     } catch (error: unknown) {
       const axiosError = error as { response?: { data?: { message?: string } } };
@@ -164,12 +226,11 @@ export default function CourierTransportTable() {
 
   // Shalom se cotiza por envío vía su propia API (quoteShalom), no con una
   // tarifa base fija — se excluye de esta tabla igual que EVA/Aliclik (ver
-  // TRANSPORT_COURIERS en operationsDomain.ts). Su registro de Courier
-  // sigue existiendo en ms-courier para poder asignarla a guías.
-  const rows = useMemo(
-    () => couriers.filter((c) => !c.name.toLowerCase().includes("shalom")),
-    [couriers],
-  );
+  // TRANSPORT_COURIERS en operationsDomain.ts). Sus tarifas de liquidación
+  // (entrega, fallo, retorno) se cargan en «Tarifas por zona» (aquí o en Liquidaciones).
+  const rows = useMemo(() => couriers.filter((c) => !c.name.toLowerCase().includes("shalom")), [couriers]);
+  const zonesOf = (courierId: string) =>
+    [...new Set((rates?.rates ?? []).filter((r) => r.courierId === courierId && r.isActive && r.zone).map((r) => r.zone!))];
 
   if (loadError) return <OperationsDataError retry={load} message="No se pudieron cargar los couriers de transporte." />;
 
@@ -179,18 +240,26 @@ export default function CourierTransportTable() {
         <div>
           <h3 className="font-bold">Couriers de transporte</h3>
           <p className="text-xs text-muted-foreground">
-            Motorizados y agencias que efectivamente entregan (Shalom, Olva, Marvisur, Flores, motorizado propio…).
+            Motorizados y agencias que efectivamente entregan (Shalom, Olva, Marvisur, Flores, motorizado propio…). La tarifa base, la
+            comisión COD y el plazo de rendición son los que usa Liquidaciones.
           </p>
         </div>
-        {canEdit ? (
-          <Button size="sm" className="gap-1.5" onClick={startCreate} disabled={editingId !== null}>
-            <Plus className="h-4 w-4" /> Nuevo courier
-          </Button>
-        ) : (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Lock className="h-3.5 w-3.5" /> Solo lectura
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {rates && (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setRatesOpen(true)}>
+              <Settings2 className="h-4 w-4" /> Tarifas por zona
+            </Button>
+          )}
+          {canEdit ? (
+            <Button size="sm" className="gap-1.5" onClick={startCreate} disabled={editingId !== null}>
+              <Plus className="h-4 w-4" /> Nuevo courier
+            </Button>
+          ) : (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Lock className="h-3.5 w-3.5" /> Solo lectura
+            </span>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -204,9 +273,9 @@ export default function CourierTransportTable() {
               <thead className="bg-muted/50">
                 <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="px-3 py-2">Nombre</th>
-                  <th className="px-3 py-2">Zonas que cubre</th>
+                  <th className="px-3 py-2">Zonas con tarifa</th>
                   <th className="px-3 py-2">Tarifa base</th>
-                  <th className="px-3 py-2">SLA prometido</th>
+                  <th className="px-3 py-2">Plazo de rendición</th>
                   <th className="px-3 py-2">Comisión COD</th>
                   <th className="px-3 py-2">Estado</th>
                   <th className="px-3 py-2 text-right">Acciones</th>
@@ -214,33 +283,28 @@ export default function CourierTransportTable() {
               </thead>
               <tbody>
                 {creating && draft && (
-                  <EditRow
-                    draft={draft}
-                    setDraft={setDraft}
-                    toggleZone={toggleZone}
-                    onSave={saveDraft}
-                    onCancel={cancelEdit}
-                    saving={saving}
-                  />
+                  <EditRow draft={draft} setDraft={setDraft} onSave={saveDraft} onCancel={cancelEdit} saving={saving} tariffsEditable={canEditTariffs} zones={[]} />
                 )}
                 {rows.length === 0 && !creating ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-muted-foreground">
-                      No hay couriers de transporte registrados.{" "}
-                      {canEdit && "Usa \"Nuevo courier\" para agregar uno."}
+                      No hay couriers de transporte registrados. {canEdit && 'Usa "Nuevo courier" para agregar uno.'}
                     </td>
                   </tr>
                 ) : (
-                  rows.map((courier) =>
-                    editingId === courier.id && draft ? (
+                  rows.map((courier) => {
+                    const tariff = tariffOf(rates, courier.id);
+                    const zones = zonesOf(courier.id);
+                    return editingId === courier.id && draft ? (
                       <EditRow
                         key={courier.id}
                         draft={draft}
                         setDraft={setDraft}
-                        toggleZone={toggleZone}
                         onSave={saveDraft}
                         onCancel={cancelEdit}
                         saving={saving}
+                        tariffsEditable={canEditTariffs}
+                        zones={zones}
                       />
                     ) : (
                       <tr key={courier.id} className="border-t hover:bg-muted/30">
@@ -251,61 +315,59 @@ export default function CourierTransportTable() {
                           </p>
                         </td>
                         <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1">
-                            {(localTariffs[courier.id]?.zones ?? []).length === 0 ? (
-                              <span className="text-xs text-muted-foreground">Sin definir</span>
-                            ) : (
-                              localTariffs[courier.id]?.zones.map((z) => (
-                                <Badge key={z} variant="outline" className="text-[10px]">
-                                  {ZONE_MAP.get(z)?.emoji} {ZONE_MAP.get(z)?.label}
-                                </Badge>
-                              ))
-                            )}
-                          </div>
+                          <ZoneBadges zones={zones} />
                         </td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {localTariffs[courier.id]?.tarifaBase
-                            ? `S/ ${localTariffs[courier.id]?.tarifaBase}`
-                            : "-"}
-                        </td>
-                        <td className="px-3 py-2">{localTariffs[courier.id]?.sla || "-"}</td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {localTariffs[courier.id]?.comisionCod
-                            ? `${localTariffs[courier.id]?.comisionCod}%`
-                            : "-"}
-                        </td>
+                        <td className="px-3 py-2 tabular-nums">{tariff.tarifaBase ? `S/ ${Number(tariff.tarifaBase).toFixed(2)}` : "-"}</td>
+                        <td className="px-3 py-2">{tariff.plazo ? `${tariff.plazo} día${tariff.plazo === "1" ? "" : "s"}` : `${rates?.defaultPaymentTermDays ?? 3} días (por defecto)`}</td>
+                        <td className="px-3 py-2 tabular-nums">{tariff.comisionCod ? `${tariff.comisionCod}%` : "-"}</td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
-                            <Switch
-                              checked={courier.isActive}
-                              onCheckedChange={() => toggleActiveQuick(courier)}
-                              disabled={!canEdit}
-                            />
-                            <span className="text-xs text-muted-foreground">
-                              {courier.isActive ? "Activo" : "Inactivo"}
-                            </span>
+                            <Switch checked={courier.isActive} onCheckedChange={() => toggleActiveQuick(courier)} disabled={!canEdit} />
+                            <span className="text-xs text-muted-foreground">{courier.isActive ? "Activo" : "Inactivo"}</span>
                           </div>
                         </td>
                         <td className="px-3 py-2 text-right">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="gap-1.5"
-                            disabled={!canEdit || editingId !== null}
-                            onClick={() => startEdit(courier)}
-                          >
+                          <Button size="sm" variant="ghost" className="gap-1.5" disabled={!canEdit || editingId !== null} onClick={() => startEdit(courier)}>
                             <Pencil className="h-3.5 w-3.5" /> Editar
                           </Button>
                         </td>
                       </tr>
-                    ),
-                  )
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         </div>
       )}
+      {!loading && !rates && (
+        <p className="text-xs text-muted-foreground">No se pudieron leer las tarifas de liquidación: se muestran solo los datos del courier.</p>
+      )}
+      {companyId && (
+        <RatesDialog
+          companyId={companyId}
+          open={ratesOpen}
+          onClose={() => setRatesOpen(false)}
+          onChanged={() => {
+            void getCourierRates(companyId)
+              .then(setRates)
+              .catch(() => undefined);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ZoneBadges({ zones }: { zones: string[] }) {
+  if (!zones.length) return <span className="text-xs text-muted-foreground">Tarifa general</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {zones.map((z) => (
+        <Badge key={z} variant="outline" className="text-[10px]">
+          {ZONE_MAP.get(z)?.emoji} {ZONE_MAP.get(z)?.label ?? z}
+        </Badge>
+      ))}
     </div>
   );
 }
@@ -313,30 +375,21 @@ export default function CourierTransportTable() {
 function EditRow({
   draft,
   setDraft,
-  toggleZone,
   onSave,
   onCancel,
   saving,
+  tariffsEditable,
+  zones,
 }: {
-  draft: {
-    name: string;
-    phone: string;
-    email: string;
-    isActive: boolean;
-    tariff: LocalTariff;
-  };
-  setDraft: (d: {
-    name: string;
-    phone: string;
-    email: string;
-    isActive: boolean;
-    tariff: LocalTariff;
-  }) => void;
-  toggleZone: (zone: string) => void;
+  draft: Draft;
+  setDraft: (d: Draft) => void;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
+  tariffsEditable: boolean;
+  zones: string[];
 }) {
+  const setTariff = (patch: Partial<Tariff>) => setDraft({ ...draft, tariff: { ...draft.tariff, ...patch } });
   return (
     <tr className="border-t bg-teal-50/40 dark:bg-teal-500/5">
       <td className="px-3 py-2 align-top">
@@ -352,79 +405,57 @@ function EditRow({
             <option key={c} value={c} />
           ))}
         </datalist>
-        <Input
-          placeholder="Teléfono"
-          value={draft.phone}
-          onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-          className="mt-1 h-8 text-xs"
-        />
-        <Input
-          placeholder="Email"
-          value={draft.email}
-          onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-          className="mt-1 h-8 text-xs"
-        />
+        <Input placeholder="Teléfono" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} className="mt-1 h-8 text-xs" />
+        <Input placeholder="Email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} className="mt-1 h-8 text-xs" />
       </td>
       <td className="px-3 py-2 align-top">
-        <div className="flex max-w-[180px] flex-wrap gap-1">
-          {DELIVERY_ZONES.map((z) => (
-            <button
-              key={z.value}
-              type="button"
-              onClick={() => toggleZone(z.value)}
-              className={`rounded-full border px-1.5 py-0.5 text-[10px] ${
-                draft.tariff.zones.includes(z.value)
-                  ? "border-teal-400 bg-teal-100 text-teal-800 dark:bg-teal-500/20 dark:text-teal-200"
-                  : "border-border bg-background text-muted-foreground"
-              }`}
-            >
-              {z.emoji} {z.label}
-            </button>
-          ))}
-        </div>
+        <ZoneBadges zones={zones} />
+        <p className="mt-1 max-w-[180px] text-[10px] text-muted-foreground">Por zona, distrito, fallo y retorno: «Tarifas por zona».</p>
       </td>
       <td className="px-3 py-2 align-top">
         <Input
-          type="number"
+          inputMode="decimal"
           placeholder="0.00"
+          aria-label="Tarifa base"
+          disabled={!tariffsEditable}
           value={draft.tariff.tarifaBase}
-          onChange={(e) =>
-            setDraft({ ...draft, tariff: { ...draft.tariff, tarifaBase: e.target.value } })
-          }
+          onChange={(e) => setTariff({ tarifaBase: e.target.value })}
           className="h-8 w-24 text-xs"
         />
       </td>
       <td className="px-3 py-2 align-top">
         <Input
-          placeholder="ej. 24-48h"
-          value={draft.tariff.sla}
-          onChange={(e) => setDraft({ ...draft, tariff: { ...draft.tariff, sla: e.target.value } })}
-          className="h-8 w-28 text-xs"
-        />
-      </td>
-      <td className="px-3 py-2 align-top">
-        <Input
           type="number"
-          placeholder="0"
-          value={draft.tariff.comisionCod}
-          onChange={(e) =>
-            setDraft({ ...draft, tariff: { ...draft.tariff, comisionCod: e.target.value } })
-          }
+          min={0}
+          max={90}
+          placeholder="días"
+          aria-label="Plazo de rendición"
+          disabled={!tariffsEditable}
+          value={draft.tariff.plazo}
+          onChange={(e) => setTariff({ plazo: e.target.value })}
           className="h-8 w-20 text-xs"
         />
       </td>
       <td className="px-3 py-2 align-top">
-        <Switch
-          checked={draft.isActive}
-          onCheckedChange={(checked) => setDraft({ ...draft, isActive: checked })}
+        <Input
+          inputMode="decimal"
+          placeholder="0"
+          aria-label="Comisión COD"
+          disabled={!tariffsEditable}
+          value={draft.tariff.comisionCod}
+          onChange={(e) => setTariff({ comisionCod: e.target.value })}
+          className="h-8 w-20 text-xs"
         />
+      </td>
+      <td className="px-3 py-2 align-top">
+        <Switch checked={draft.isActive} onCheckedChange={(checked) => setDraft({ ...draft, isActive: checked })} />
       </td>
       <td className="px-3 py-2 text-right align-top">
         <div className="flex justify-end gap-1">
-          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onSave} disabled={saving}>
+          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onSave} disabled={saving} aria-label="Guardar">
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
           </Button>
-          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onCancel} disabled={saving}>
+          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onCancel} disabled={saving} aria-label="Cancelar">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
