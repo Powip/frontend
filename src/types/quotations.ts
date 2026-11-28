@@ -23,7 +23,49 @@ export interface QuotationLine {
   addedBy?: "VENDEDOR" | "CLIENTE";
   attributes?: Record<string, unknown>;
   imageUrl?: string | null;
+  /** COMBO = un pack BUNDLE en una sola línea con la variante elegida de cada producto. */
+  kind?: "PRODUCT" | "COMBO";
+  components?: QuotationLineComponent[];
 }
+
+export interface QuotationLineComponent {
+  productVariantId: string;
+  productId?: string | null;
+  name: string;
+  variant?: string | null;
+  quantity: number;
+  unitPrice?: number;
+}
+
+/** Descuento de pack por volumen, guardado como línea aparte (el precio de línea no cambia). */
+export interface QuotationDiscount {
+  promoId: string;
+  label: string;
+  amount: number;
+  lineIds: string[];
+}
+
+export interface QuotationHistoryEntry {
+  at: string;
+  by: "VENDEDOR" | "CLIENTE" | "SISTEMA";
+  author?: string;
+  kind: "EVENTO" | "COMENTARIO";
+  text: string;
+}
+
+export interface QuotationReceipt {
+  type: "BOLETA" | "FACTURA";
+  ruc?: string;
+  businessName?: string;
+}
+
+export interface QuotationIssuer {
+  businessName: string | null;
+  ruc: string | null;
+  address: string | null;
+}
+
+export type QuotationTab = "PENDIENTES" | "POR_CONVERTIR" | "CONVERTIDAS" | "VENCIDAS";
 
 export interface QuotationCatalogItem {
   productVariantId: string;
@@ -119,6 +161,14 @@ export interface Quotation {
   publicToken: string;
   publicUrl: string;
   customerConfirmed: boolean;
+  confirmedAt?: string | null;
+  sent?: boolean;
+  sentAt?: string | null;
+  receipt?: QuotationReceipt | null;
+  discounts?: QuotationDiscount[];
+  subtotal?: number;
+  discountTotal?: number;
+  history?: QuotationHistoryEntry[];
   address?: QuotationAddress | null;
   internalNote?: string | null;
   sellerName?: string | null;
@@ -148,7 +198,8 @@ export interface ConvertQuotationInput extends QuotationAddress {
   documentNumber?: string;
   clientType?: string;
   salesChannel: string;
-  closingChannel: string;
+  /** Ignorado por el backend: siempre «Cotización · POWIP Link». */
+  closingChannel?: string;
   deliveryType: string;
   courierId?: string;
   courier?: string;
@@ -160,6 +211,7 @@ export interface ConvertQuotationInput extends QuotationAddress {
 export interface QuotationListParams {
   storeId: string;
   status?: QuotationStatus;
+  tab?: QuotationTab;
   page?: number;
   limit?: number;
   search?: string;
@@ -170,7 +222,21 @@ export interface QuotationListResponse {
   total: number;
   page: number;
   limit: number;
-  summary: Record<QuotationStatus, number> & { totalAmount: number };
+  summary: Record<QuotationStatus, number> & {
+    totalAmount: number;
+    pendientes?: number;
+    porConvertir?: number;
+    convertidas?: number;
+    vencidas?: number;
+    /** Pendientes + por convertir. */
+    montoEnJuego?: number;
+  };
+}
+
+export interface PublicConfirmQuotationInput {
+  address?: QuotationAddress;
+  receipt?: QuotationReceipt;
+  note?: string;
 }
 
 export interface QuotationPaymentInput {
@@ -257,6 +323,15 @@ export interface PublicQuotation {
   depositAmount?: number;
   verifiedBalance?: number | null;
   customerConfirmed: boolean;
+  confirmedAt?: string | null;
+  sent?: boolean;
+  sentAt?: string | null;
+  receipt?: QuotationReceipt | null;
+  discounts?: QuotationDiscount[];
+  subtotal?: number;
+  discountTotal?: number;
+  issuer?: QuotationIssuer;
+  createdAt?: string;
   address?: QuotationAddress | null;
   orderNumber?: string | null;
   trackingStatus?: string | null;

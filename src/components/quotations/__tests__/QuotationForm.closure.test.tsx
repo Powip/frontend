@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import QuotationForm from "../QuotationForm";
 import {
   createQuotation,
@@ -112,7 +114,7 @@ it("links only the selected manual line to a real SKU, retaining IDs, quantity, 
   );
   await screen.findByRole("button", { name: /^Crema catálogo/ });
   fireEvent.click(screen.getByRole("button", { name: "Vincular con catálogo" }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Crema catálogo/ }));
+  await pickProduct(/^Crema catálogo/);
   fireEvent.click(screen.getByRole("button", { name: "Guardar cotización" }));
   await waitFor(() => expect(updateQuotation).toHaveBeenCalled());
   const payload = jest.mocked(updateQuotation).mock.calls[0][1];
@@ -165,7 +167,7 @@ it("searches the authenticated company customer directory by phone and carries t
   );
   expect(screen.getByLabelText("Nombre completo *")).toHaveValue("María Quispe");
   expect(screen.getByLabelText("Teléfono *")).toHaveValue("987654321");
-  fireEvent.click(await screen.findByRole("button", { name: /^Crema catálogo/ }));
+  await pickProduct(/^Crema catálogo/);
   fireEvent.click(screen.getByRole("button", { name: "Guardar cotización" }));
   await waitFor(() =>
     expect(createQuotation).toHaveBeenCalledWith(
@@ -225,7 +227,7 @@ it("returns from the real product creation flow with the draft intact, refreshes
       { ...product, name: "Crema negociada creada", productVariantId: "new-variant" },
     ]);
   fireEvent.click(screen.getByRole("button", { name: "Ya creé el producto: actualizar catálogo" }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Crema negociada creada/ }));
+  await pickProduct(/^Crema negociada creada/);
   fireEvent.click(screen.getByRole("button", { name: "Guardar cotización" }));
   await waitFor(() =>
     expect(updateQuotation).toHaveBeenCalledWith(
@@ -370,3 +372,17 @@ it("discards an older warehouse promotion response without adding its variant to
   expect(screen.queryByText("Promo antigua")).not.toBeInTheDocument();
   expect(createQuotation).not.toHaveBeenCalled();
 });
+
+// QuotationForm reads the gift promotions with React Query.
+jest.mock("@/services/promotionsService", () => ({ listPromotions: async () => [] }));
+/** The search groups variants: open the product, then add it. */
+async function pickProduct(name: RegExp) {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agregar" }));
+}
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}

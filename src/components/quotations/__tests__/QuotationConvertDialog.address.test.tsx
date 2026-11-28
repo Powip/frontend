@@ -31,7 +31,7 @@ it("preserves the saved DNI, reference and geographic selection when converting"
   expect(screen.getByLabelText("Zona")).toHaveValue("PROVINCIAS");
   expect(screen.getByLabelText("DNI (opcional)")).toHaveValue("12345678");
   for (const [label, value] of [
-    ["Moneda (PEN, USD…) *", "PEN"], ["Canal de venta", "WHATSAPP"],
+    ["Canal de venta", "WHATSAPP"],
     ["Canal de cierre", "LLAMADA"], ["Tipo de pago", "CONTRAENTREGA"],
   ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar y crear venta" }));
@@ -76,7 +76,7 @@ it.each([
   render(<QuotationConvertDialog quotation={quotation} onClose={jest.fn()} onSaved={jest.fn()} />);
   expect(screen.getByLabelText("Zona")).toHaveValue(zone);
   for (const [label, value] of [
-    ["Moneda (PEN, USD…) *", "PEN"], ["Canal de venta", "WHATSAPP"],
+    ["Canal de venta", "WHATSAPP"],
     ["Canal de cierre", "LLAMADA"], ["Tipo de pago", "CONTRAENTREGA"],
   ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar y crear venta" }));

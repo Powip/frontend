@@ -93,7 +93,6 @@ it.each([
     ["Departamento *", "Lima"],
     ["Provincia *", "Lima"],
     ["Distrito *", "Breña"],
-    ["Moneda (PEN, USD…) *", "PEN"],
     ["Canal de venta", "WHATSAPP"],
     ["Canal de cierre", "LLAMADA"],
     ["Tipo de pago", "CONTRAENTREGA"],

@@ -258,3 +258,22 @@ describe("buildSunatDocumentFromSale — descuentos", () => {
     expect(document.totals.grandTotal).toBe(106.2);
   });
 });
+
+describe("buildSunatDocumentFromSale — receptor de una venta desde cotización", () => {
+  it("emite a nombre de la ficha del cliente aunque el pedido muestre el nombre de la cotización", () => {
+    const order = sale({ items: [{ sku: "A", quantity: 1, unitPrice: 100 }] });
+    order.customer.fullName = "María Quispe";
+    order.customer.registeredFullName = "Cliente Prueba";
+
+    const doc = buildSunatDocumentFromSale(order);
+
+    expect(doc.customer.name).toBe("Cliente Prueba");
+    expect(doc.customer.identityDocumentNumber).toBe("12345678");
+  });
+
+  it("sin nombre de ficha aparte (pedidos de antes) usa el nombre del cliente", () => {
+    const doc = buildSunatDocumentFromSale(sale({ items: [{ sku: "A", quantity: 1, unitPrice: 100 }] }));
+
+    expect(doc.customer.name).toBe("Cliente Prueba");
+  });
+});

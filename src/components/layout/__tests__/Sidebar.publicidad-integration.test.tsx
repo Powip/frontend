@@ -7,6 +7,10 @@ let mockPermissions: string[] = [];
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { capabilities: { view: mockView } }, isError: false }),
 }));
+// The quotations badge polls its own count; not part of this navigation test.
+jest.mock("@/components/quotations/QuotationsToConvertBadge", () => ({
+  QuotationsToConvertBadge: () => null,
+}));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: {

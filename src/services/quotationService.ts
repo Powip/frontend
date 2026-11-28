@@ -4,6 +4,7 @@ import { GATEWAY } from "@/lib/gateway";
 import type {
   ConvertQuotationInput,
   CreateQuotationInput,
+  PublicConfirmQuotationInput,
   PublicQuotation,
   Quotation,
   QuotationAddress,
@@ -15,8 +16,8 @@ import type {
   QuotationListResponse,
   QuotationPaymentInput,
   QuotationPaymentStatus,
-  ReconcileQuotationLeadPaymentInput,
   ReconciledQuotationLeadPayment,
+  ReconcileQuotationLeadPaymentInput,
 } from "@/types/quotations";
 
 const BASE = `${GATEWAY.ventas}/quotations`;
@@ -172,14 +173,27 @@ export async function getPublicQuotationCatalog(
     })
   ).data;
 }
-export async function confirmPublicQuotation(token: string) {
+export async function confirmPublicQuotation(
+  token: string,
+  input: PublicConfirmQuotationInput = {},
+) {
   return (
-    await axios.post<PublicQuotation>(
-      `${publicPath(token)}/confirm`,
-      {},
-      { withCredentials: false },
-    )
+    await axios.post<PublicQuotation>(`${publicPath(token)}/confirm`, input, {
+      withCredentials: false,
+    })
   ).data;
+}
+/** Marca la cotización como enviada (el vendedor abrió WhatsApp con el mensaje editado). */
+export async function sendQuotation(id: string, message?: string) {
+  return (
+    await axiosAuth.post<Quotation>(`${BASE}/${encodeURIComponent(id)}/send`, {
+      ...(message ? { message } : {}),
+    })
+  ).data;
+}
+export async function commentQuotation(id: string, text: string) {
+  return (await axiosAuth.post<Quotation>(`${BASE}/${encodeURIComponent(id)}/comments`, { text }))
+    .data;
 }
 export async function savePublicQuotationAddress(token: string, input: QuotationAddress) {
   return (
