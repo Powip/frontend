@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload, useReportAuthor } from "@/hooks/usePdfDownload";
 import {
+  getLiquidationDetail,
   getLiquidationOverview,
   liquidationErrorMessage,
   logWhatsapp,
@@ -22,7 +23,19 @@ import { CourierProCard } from "./CourierProCard";
 import { GuidesTable } from "./GuidesTable";
 import { LiquidationModal } from "./LiquidationModal";
 import { guidesSummaryPdfSpec, guidesWorkbookSpec } from "./liquidationExports";
-import { addDays, CHARGE_TYPE_INFO, courierChargeMessage, dayLabel, guideChargeMessage, limaToday, paymentDirection, soles } from "./liquidationFormat";
+import {
+  addDays,
+  agencyReminderMessage,
+  CHARGE_TYPE_INFO,
+  courierChargeMessage,
+  courierOwed,
+  dayLabel,
+  guideChargeMessage,
+  guideContactMessage,
+  limaToday,
+  paymentDirection,
+  soles,
+} from "./liquidationFormat";
 import { RatesDialog } from "./RatesDialog";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
@@ -43,6 +56,7 @@ const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidat
   { key: "liquidadas", label: "Liquidadas", match: (g) => g.status === "liquidado" || g.status === "sin_cod" },
   { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
 ];
+const CLOSED_STATUSES = ["liquidado", "sin_cod", "incobrable"];
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const BOX = "rounded-[9px] border border-border bg-card";
 const PILL = "whitespace-nowrap rounded-full border-[1.5px] px-3 py-[5px] text-[11px] font-medium transition-colors";
@@ -74,6 +88,54 @@ function Kpi({ label, value, sub, accent, tone }: { label: string; value: string
   );
 }
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Alertas internas de la spec (§3 y §5.1): rechazados para reasignar y pedidos por vencer en agencia, con acceso a su guía. */
+function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected") => void }) {
+  const open = guides.filter((g) => !CLOSED_STATUSES.includes(g.status));
+  const rejected = open.filter((g) => g.counts.fallido > 0);
+  const expiring = guides.filter((g) => g.agencyExpiringSoon > 0 && g.status !== "incobrable").sort((a, b) => (b.maxAgencyDays ?? 0) - (a.maxAgencyDays ?? 0));
+  const rows = [
+    {
+      key: "rejected" as const,
+      icon: "⚠",
+      tone: "border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
+      guides: rejected,
+      count: (g: GuideLiquidation) => g.counts.fallido,
+      text: (n: number) => plural(n, "pedido rechazado disponible para reasignar", "pedidos rechazados disponibles para reasignar"),
+    },
+    {
+      key: "agency" as const,
+      icon: "🏪",
+      tone: "border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af] dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200",
+      guides: expiring,
+      count: (g: GuideLiquidation) => g.agencyExpiringSoon,
+      text: (n: number) => `${plural(n, "pedido en agencia por vencer o ya vencido", "pedidos en agencia por vencer o ya vencidos")} (desde el día 25)`,
+    },
+  ].filter((r) => r.guides.length);
+  if (!rows.length) return null;
+  return (
+    <div role="status" aria-label="Alertas de liquidaciones" className="mb-3.5 space-y-1.5">
+      {rows.map((r) => (
+        <div key={r.key} className={`flex flex-wrap items-center gap-1.5 rounded-[9px] border px-3.5 py-2 text-[12px] ${r.tone}`}>
+          <span aria-hidden>{r.icon}</span>
+          <span className="mr-1 font-semibold">{r.text(r.guides.reduce((s, g) => s + r.count(g), 0))}</span>
+          {r.guides.slice(0, 4).map((g) => (
+            <button
+              key={g.guideId}
+              type="button"
+              className="rounded-full border border-current bg-card px-2 py-0.5 text-[11px] font-medium hover:opacity-80"
+              onClick={() => onOpen(g, r.key)}
+            >
+              {g.guideNumber} · {r.count(g)}
+            </button>
+          ))}
+          {r.guides.length > 4 && <span className="text-[11px]">y {plural(r.guides.length - 4, "guía más", "guías más")}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones y /finanzas. */
 export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const { auth } = useAuth();
@@ -91,8 +153,14 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<TableTab>("todas");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<{ guideId: string; focus?: "agency" | "payment" } | null>(null);
-  const [wa, setWa] = useState<{ title: string; courierKey: string; guideId?: string; recipients: WhatsAppRecipient[] } | null>(null);
+  const [open, setOpen] = useState<{ guideId: string; focus?: "agency" | "rejected" } | null>(null);
+  const [wa, setWa] = useState<{
+    kind: "cobro_courier" | "recordatorio_agencia";
+    title: string;
+    courierKey: string;
+    guideId?: string;
+    recipients: WhatsAppRecipient[];
+  } | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
 
@@ -116,7 +184,8 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
     );
   }, [data, type, courier, search]);
   const tabGuides = filtered.filter(TABLE_TABS.find((t) => t.key === tab)!.match);
-  const selectedGuides = (data?.guides ?? []).filter((g) => selected.has(g.guideId));
+  // Una guía que se cerró o salió de la lista deja de contar para el pago conjunto.
+  const selectedGuides = (data?.guides ?? []).filter((g) => selected.has(g.guideId) && g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status));
   const courierOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const g of data?.guides ?? []) map.set(g.courierKey, g.courierName);
@@ -142,26 +211,55 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const toggleAll = (checked: boolean) =>
     setSelected(
       checked
-        ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && !["incobrable", "liquidado", "sin_cod"].includes(g.status)).map((g) => g.guideId))
+        ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status)).map((g) => g.guideId))
         : new Set(),
     );
 
   const chargeCourier = (c: CourierSummary) =>
     setWa({
+      kind: "cobro_courier",
       title: `Cobro al courier — ${c.courierName}`,
       courierKey: c.courierKey,
       recipients: [{ key: c.courierKey, label: c.courierName, phone: c.phone, message: courierChargeMessage(c, business) }],
     });
   const chargeGuide = (g: GuideLiquidation) =>
     setWa({
+      kind: "cobro_courier",
       title: `Cobro al courier — ${g.courierName}`,
       courierKey: g.courierKey,
       guideId: g.guideId,
       recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideChargeMessage(g, business) }],
     });
 
+  const whatsappGuide = async (g: GuideLiquidation) => {
+    if (g.counts.en_agencia > 0) {
+      try {
+        const detail = await queryClient.fetchQuery({
+          queryKey: ["courier-liquidations", companyId, "detail", g.guideId],
+          queryFn: ({ signal }) => getLiquidationDetail(companyId, g.guideId, signal),
+        });
+        const recipients = detail.orders
+          .filter((o) => o.bucket === "en_agencia")
+          .map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
+        if (recipients.length)
+          return setWa({ kind: "recordatorio_agencia", title: `Recordatorio de agencia — ${g.guideNumber}`, courierKey: g.courierKey, guideId: g.guideId, recipients });
+      } catch (error) {
+        toast.error(liquidationErrorMessage(error, "No se pudieron cargar los pedidos de la guía."));
+        return;
+      }
+    }
+    if (courierOwed(g) > 0) return chargeGuide(g);
+    setWa({
+      kind: "cobro_courier",
+      title: `Mensaje al courier — ${g.courierName}`,
+      courierKey: g.courierKey,
+      guideId: g.guideId,
+      recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideContactMessage(g, business) }],
+    });
+  };
+
   const filterRows = (): Array<[string, string]> => [
-    ["Período", `${dayLabel(period.from)} al ${dayLabel(period.to)} (más las guías abiertas de antes)`],
+    ["Período", `${dayLabel(period.from)} al ${dayLabel(period.to)} (más las abiertas de los últimos 60 días)`],
     ["Tipo", type === "all" ? "Todos" : CHARGE_TYPE_INFO[type].short],
     ["Courier", courier === "all" ? "Todos" : (courierOptions.find(([key]) => key === courier)?.[1] ?? courier)],
     ["Pestaña", TABLE_TABS.find((t) => t.key === tab)!.label],
@@ -188,7 +286,6 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       : overdueCouriers.length === 1
         ? `${overdueCouriers[0].courierName} · ${overdueCouriers[0].maxOverdueDays} días sin rendir`
         : `${k.vencido.guides} guía(s) · hasta ${k.vencido.maxDays} días sin rendir`;
-  const activeReassigned = k ? Math.max(0, k.reasignados.count - k.reasignados.delivered) : 0;
 
   return (
     <div className="animate-in fade-in pb-12 text-[13px] duration-300">
@@ -227,12 +324,14 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
         />
         <Kpi
           label="Reasignados activos"
-          value={k ? String(activeReassigned) : "…"}
+          value={k ? String(k.reasignados.active) : "…"}
           sub={k ? `En camino al nuevo cliente${k.reasignados.delivered ? ` · ${k.reasignados.delivered} entregado(s)` : ""}` : ""}
           accent="border-t-[#8b5cf6]"
           tone="text-[#7c3aed] dark:text-violet-400"
         />
       </div>
+
+      <Alerts guides={filtered} onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })} />
 
       {/* Tipo */}
       <div className={`${BOX} mb-[11px] flex flex-wrap items-center gap-1.5 px-3.5 py-[9px]`}>
@@ -366,11 +465,11 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
           onToggleAll={toggleAll}
           onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })}
           onCharge={chargeGuide}
-          onWhatsApp={chargeGuide}
+          onWhatsApp={whatsappGuide}
         />
         <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 px-3.5 py-[9px] text-[11px] text-muted-foreground">
           <span>
-            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} · {dayLabel(period.from)} al {dayLabel(period.to)} + abiertas de antes
+            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} · {dayLabel(period.from)} al {dayLabel(period.to)} + abiertas de los últimos 60 días
           </span>
           <span className="flex flex-wrap gap-3">
             {freightTotal > 0 && <span className="font-semibold text-[#0369a1] dark:text-sky-300">Flete por pagar: {soles(freightTotal)}</span>}
@@ -389,11 +488,17 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       <WhatsAppMessageModal
         open={!!wa}
         title={wa?.title ?? ""}
-        note="Revisa el monto antes de enviarlo. Queda registrado en el historial de la guía."
+        note={
+          wa?.kind === "recordatorio_agencia"
+            ? "Se abre un chat por cliente. Cada mensaje lleva el detalle de su pedido. Queda registrado en el historial de la guía."
+            : `Revisa el mensaje antes de enviarlo.${wa?.guideId ? " Queda registrado en el historial de la guía." : ""}`
+        }
         recipients={wa?.recipients ?? []}
         onClose={() => setWa(null)}
-        onSent={() => {
-          if (wa) void logWhatsapp(companyId, { kind: "cobro_courier", courierKey: wa.courierKey, guideId: wa.guideId }).catch(() => undefined);
+        onSent={(keys) => {
+          if (!wa) return;
+          const orderIds = wa.kind === "recordatorio_agencia" ? keys : undefined;
+          void logWhatsapp(companyId, { kind: wa.kind, courierKey: wa.courierKey, guideId: wa.guideId, orderIds }).catch(() => undefined);
         }}
       />
       <RatesDialog companyId={companyId} open={ratesOpen} onClose={() => setRatesOpen(false)} onChanged={refresh} />

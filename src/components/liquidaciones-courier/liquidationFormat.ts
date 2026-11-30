@@ -36,6 +36,10 @@ export function dateTimeLabel(iso: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return "—";
   return date.toLocaleString("es-PE", { timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+/** Día de Lima (YYYY-MM-DD) de un ISO UTC. */
+export function limaDay(iso: string): string {
+  return new Date(Date.parse(iso) - 5 * 3600_000).toISOString().slice(0, 10);
+}
 /** Día de hoy en Lima (YYYY-MM-DD). */
 export function limaToday(now = new Date()): string {
   return new Date(now.getTime() - 5 * 3600_000).toISOString().slice(0, 10);
@@ -132,8 +136,14 @@ export const BUCKET_INFO: Record<OrderBucket, { label: string; tag: string; row:
     row: "border-[#fca5a5] bg-[#fff5f5] dark:border-red-500/30 dark:bg-red-500/10",
   },
   anulado: { label: "Anulado", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300", row: "border-border bg-card" },
+  otra_guia: { label: "En otra guía", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300", row: "border-dashed border-border bg-muted/30 opacity-70" },
   pendiente: { label: "Por despachar", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300", row: "border-border bg-card" },
 };
+/** Etiqueta del pedido: uno que ya volvió al almacén no sigue «Retornando». */
+export function orderBucketInfo(o: Pick<LiquidationOrder, "bucket" | "returnStatus">) {
+  const info = BUCKET_INFO[o.bucket];
+  return o.bucket === "retorno" && o.returnStatus === "DEVUELTO" ? { ...info, label: "Devuelto" } : info;
+}
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   yape_negocio: "Yape del negocio",
@@ -195,12 +205,23 @@ export const CHARGE_KIND_LABEL: Record<ChargeKind, string> = {
 };
 
 /** Quién le paga a quién en esta guía (spec §11.2). null = tipo C (no hay pago). */
-export function paymentDirection(g: Pick<GuideLiquidation, "chargeType" | "neto">): "courier" | "negocio" | null {
+type DirectionInput = Pick<GuideLiquidation, "chargeType" | "neto" | "saldo">;
+/** Hacia dónde va el dinero que la guía espera por su neto: el courier rinde o el negocio paga el flete. */
+export function netDirection(g: Pick<GuideLiquidation, "chargeType" | "neto">): "courier" | "negocio" | null {
   if (g.chargeType === "C") return null;
-  if (g.chargeType === "B") return "negocio";
-  return g.neto < 0 ? "negocio" : "courier";
+  return g.chargeType === "B" || g.neto < 0 ? "negocio" : "courier";
 }
-export function methodsFor(g: Pick<GuideLiquidation, "chargeType" | "neto">): PaymentMethod[] {
+/** Dirección del próximo pago: la del saldo (una diferencia de más se devuelve) y, saldada, la del neto. */
+export function paymentDirection(g: DirectionInput): "courier" | "negocio" | null {
+  const cents = toCents(g.saldo);
+  if (g.chargeType !== "C" && cents !== 0) return cents > 0 ? "courier" : "negocio";
+  return netDirection(g);
+}
+/** Se rindió (o se pagó de flete) más de lo que correspondía: el saldo quedó al revés del neto. */
+export function isOverpaid(g: DirectionInput): boolean {
+  return g.chargeType !== "C" && toCents(g.saldo) !== 0 && paymentDirection(g) !== netDirection(g);
+}
+export function methodsFor(g: DirectionInput): PaymentMethod[] {
   const direction = paymentDirection(g);
   return direction === "courier" ? BUSINESS_METHODS : direction === "negocio" ? COURIER_METHODS : [];
 }
@@ -335,14 +356,31 @@ export function courierChargeMessage(c: Pick<CourierSummary, "courierName" | "ov
     `Gracias — ${business}`,
   ].join("\n");
 }
-export function guideChargeMessage(g: Pick<GuideLiquidation, "courierName" | "saldo" | "overdueDays" | "guideNumber">, business: string) {
+/** Mensaje al courier de una guía sin saldo por rendir (en envío, o flete que paga el negocio). */
+export function guideContactMessage(g: Pick<GuideLiquidation, "courierName" | "guideNumber" | "counts">, business: string) {
+  return [
+    `Hola equipo ${g.courierName} 👋`,
+    "",
+    `Les escribimos por la guía ${g.guideNumber} (${plural(g.counts.total, "pedido", "pedidos")}).`,
+    ...(g.counts.en_envio > 0 ? ["", `¿Nos confirman el estado de ${plural(g.counts.en_envio, "pedido que sigue", "pedidos que siguen")} en envío?`] : []),
+    "",
+    `Gracias — ${business}`,
+  ].join("\n");
+}
+/** «Op. 98765432» sin repetir el prefijo si ya lo escribieron. */
+export const operationLabel = (reference: string) => (/^\s*op(\b|\d)/i.test(reference) ? reference : `Op. ${reference}`);
+/** Lo que el courier todavía debe rendir de la guía, sin los pagos que esperan aprobación. */
+export function courierOwed(g: Pick<GuideLiquidation, "chargeType" | "neto" | "saldo" | "pendingPayments" | "status">): number {
+  return g.status !== "incobrable" && paymentDirection(g) === "courier" ? payableAmount(g) : 0;
+}
+export function guideChargeMessage(g: Pick<GuideLiquidation, "courierName" | "saldo" | "neto" | "pendingPayments" | "overdueDays" | "guideNumber" | "chargeType">, business: string) {
   const late = g.overdueDays > 0 ? ` Ya llevan ${plural(g.overdueDays, "día", "días")} sin rendir este monto.` : "";
   return [
     `Hola equipo ${g.courierName} 👋`,
     "",
     "Tienen un saldo pendiente de rendición con nosotros:",
     "",
-    `💰 Monto pendiente: ${soles(Math.abs(g.saldo))}`,
+    `💰 Monto pendiente: ${soles(payableAmount(g))}`,
     `📋 Guía ${g.guideNumber}`,
     "",
     `Por favor rindan el cobro a la brevedad.${late}`,
@@ -351,9 +389,19 @@ export function guideChargeMessage(g: Pick<GuideLiquidation, "courierName" | "sa
   ].join("\n");
 }
 export function agencyReminderMessage(
-  o: Pick<LiquidationOrder, "customerName" | "orderNumber" | "agencyName" | "district" | "province" | "olvaStatus" | "agency" | "cobrar" | "items">,
+  o: Pick<
+    LiquidationOrder,
+    "customerName" | "orderNumber" | "agencyName" | "district" | "province" | "olvaStatus" | "agency" | "porCobrar" | "total" | "paidToBusiness" | "items"
+  >,
   business: string,
 ) {
+  // «Ya está pagado» solo si los pagos registrados cubren el total: en una guía prepagada sin pagos cargados no se afirma nada.
+  const money =
+    o.porCobrar > 0
+      ? [`💰 A pagar al recoger: ${soles(o.porCobrar)}`]
+      : toCents(o.total) - toCents(o.paidToBusiness) <= 0
+        ? ["✅ Tu pedido ya está pagado"]
+        : [];
   const products = itemsLabel(o.items);
   const left = o.agency?.daysLeft;
   const deadline = o.agency?.deadline
@@ -365,13 +413,24 @@ export function agencyReminderMessage(
     `Tu pedido ${o.orderNumber} está en la agencia ${agencyPlace(o)}.`,
     "",
     ...(products ? [`📦 Producto: ${products}`] : []),
-    o.cobrar > 0 ? `💰 A pagar al recoger: ${soles(o.cobrar)}` : "✅ Tu pedido ya está pagado",
+    ...money,
     ...(deadline ? [deadline] : []),
     "",
     "Por favor recógelo antes de esa fecha. Si no lo retiras, el pedido regresa y se generan costos adicionales.",
     "",
     `¿Dudas? Escríbenos. — ${business}`,
   ].join("\n");
+}
+/**
+ * El cliente ya le pagó al negocio lo que le tocaba (todo, o todo menos el envío si ese lo cobra el courier). Con la clave
+ * la agencia entrega el paquete: antes de eso no se ofrece mandarla.
+ */
+export function pickupKeyReady(
+  o: Pick<LiquidationOrder, "total" | "paidToBusiness" | "porCobrar">,
+  g: Pick<GuideLiquidation, "chargeType" | "codSubtype">,
+): boolean {
+  const byCourier = g.chargeType === "A" && g.codSubtype === "envio" ? toCents(o.porCobrar) : 0;
+  return toCents(o.total) - toCents(o.paidToBusiness) - byCourier <= 0;
 }
 export function pickupKeyMessage(
   o: Pick<LiquidationOrder, "customerName" | "orderNumber" | "agencyName" | "province" | "district" | "olvaStatus" | "shippingKey">,

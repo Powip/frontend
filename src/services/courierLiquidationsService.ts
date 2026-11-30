@@ -22,6 +22,7 @@ export type OrderBucket =
   | "reasignado"
   | "retorno"
   | "anulado"
+  | "otra_guia"
   | "pendiente";
 export type CourierScore = "ok" | "var" | "bad";
 export type PaymentDirection = "COURIER_TO_BUSINESS" | "BUSINESS_TO_COURIER";
@@ -110,6 +111,7 @@ export interface CourierSummary {
   sample: number;
   codPendiente: number;
   fletePorPagar: number;
+  /** Vencido por reclamar: sin los pagos que esperan aprobación. */
   overdueAmount: number;
   maxOverdueDays: number;
   guiasActivas: number;
@@ -125,7 +127,8 @@ export interface LiquidationKpis {
   vencido: { amount: number; guides: number; maxDays: number };
   liquidadoMes: { amount: number; month: string; guides?: number };
   fletePorPagar: { amount: number; guides: number };
-  reasignados: { count: number; delivered: number };
+  /** Pedidos nuevos de una reasignación: total, entregados y todavía en camino. */
+  reasignados: { count: number; delivered: number; active: number };
 }
 export interface LiquidationOverview {
   capabilities: LiquidationCapabilities;
@@ -158,7 +161,12 @@ export interface LiquidationOrder {
   total: number;
   shippingTotal: number;
   paidToBusiness: number;
+  /** Lo que el courier ya cobró (pedido entregado): suma a la liquidación. */
   cobrar: number;
+  /** Lo que todavía tiene que cobrarle al cliente (en camino o en agencia). */
+  porCobrar: number;
+  /** N.º de la guía que liquida este pedido, si no es esta (bucket `otra_guia`). */
+  otherGuide: string | null;
   bruto: number;
   adelanto: number;
   deliveryCost: number;

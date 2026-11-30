@@ -10,7 +10,7 @@ const GENERAL_STATUS: Record<CourierSummary["estadoGeneral"], { label: string; p
   sin_cod: { label: "Sin COD", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
   al_dia: { label: "✓ Al día", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
 };
-const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclik|eva\b|dinet|serpost|99 ?minutos/i;
+const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclic?k|eva\b|dinet|serpost|99 ?minutos/i;
 
 /** Empresa courier (🚛) o motorizado independiente (🏍️), por el nombre. */
 export function courierKind(name: string): { icon: string; label: string } {
@@ -39,7 +39,7 @@ export function MiniChart({ history }: { history: CourierSummary["historialSeman
           </span>
         </span>
       </div>
-      <div className="flex h-9 items-end gap-[3px]" role="img" aria-label="Historial de rendición de 8 semanas">
+      <div className="flex h-[50px] items-end gap-[3px]" role="img" aria-label="Historial de rendición de 8 semanas">
         {bars.map((bar, i) => (
           <div key={`${bar.label}-${i}`} className="flex flex-1 flex-col items-center gap-0.5">
             <div
@@ -79,7 +79,7 @@ export function CourierProCard({
   const status = GENERAL_STATUS[courier.estadoGeneral];
   const kind = courierKind(courier.courierName);
   const overdue = courier.estadoGeneral === "vencido";
-  const showCharge = overdue && courier.codPendiente > 0;
+  const showCharge = overdue && courier.overdueAmount > 0;
   const codTone =
     courier.codPendiente <= 0 ? "text-[#15803d] dark:text-emerald-400" : overdue ? "text-[#dc2626] dark:text-red-400" : "text-[#d97706] dark:text-amber-400";
   return (
@@ -153,11 +153,11 @@ export function CourierProCard({
             onClick={onCharge}
             className="inline-flex items-center gap-1 rounded-md bg-[#dc2626] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
           >
-            📲 Cobrar {soles(courier.overdueAmount || courier.codPendiente)}
+            📲 Cobrar {soles(courier.overdueAmount)}
           </button>
         ) : (
-          <span className="text-[10px] text-muted-foreground">
-            {courier.codPendiente > 0 ? `${courier.guiasActivas} guía(s) abiertas` : "Sin deuda pendiente"}
+          <span data-card-note className="text-[10px] text-muted-foreground">
+            {overdue ? "Pago por aprobar" : courier.codPendiente > 0 ? `${courier.guiasActivas} guía(s) abiertas` : "Sin deuda pendiente"}
           </span>
         )}
       </div>

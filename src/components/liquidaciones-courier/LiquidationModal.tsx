@@ -40,24 +40,29 @@ import {
   agencyReminderMessage,
   agencyTone,
   amountText,
-  BUCKET_INFO,
+  orderBucketInfo,
   BUSINESS_METHODS,
   CHARGE_KIND_LABEL,
   CHARGE_TYPE_INFO,
   COD_SUBTYPE_LABEL,
+  courierOwed,
   dateTimeLabel,
   dayLabel,
   guideChargeMessage,
+  isOverpaid,
   limaToday,
   METHOD_BADGE,
   methodsFor,
   negSoles,
+  netDirection,
+  operationLabel,
   orderPlace,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_INFO,
   payableAmount,
   paymentDirection,
   pickupKeyMessage,
+  pickupKeyReady,
   signedSoles,
   soles,
   STATUS_INFO,
@@ -78,7 +83,7 @@ const ORDER_TABS: Array<{ key: OrderTab; label: string; buckets: OrderBucket[] |
   { key: "en_envio", label: "En envío", buckets: ["en_envio", "pendiente"] },
 ];
 const BAR_COLOR = { green: "bg-[#22c55e]", amber: "bg-[#f59e0b]", red: "bg-[#ef4444]" };
-const BAR_TEXT = { green: "text-[#15803d]", amber: "text-[#d97706]", red: "text-[#dc2626]" };
+const BAR_TEXT = { green: "text-[#15803d] dark:text-emerald-400", amber: "text-[#d97706] dark:text-amber-400", red: "text-[#dc2626] dark:text-red-400" };
 const EVENT_LABEL: Record<string, string> = {
   CHARGE_TYPE_CHANGED: "Cambió el tipo de cobro",
   STATUS_INCOBRABLE: "Declarada incobrable",
@@ -140,7 +145,7 @@ function MiniKpi({ label, value, tone }: { label: string; value: string; tone?: 
 export interface LiquidationModalProps {
   companyId: string;
   guideId: string | null;
-  focus?: "agency" | "payment";
+  focus?: "agency" | "rejected";
   onClose: () => void;
   onChanged: () => void;
 }
@@ -171,6 +176,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   // Formulario de pago.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [amount, setAmount] = useState("");
+  const [syncedAmount, setSyncedAmount] = useState("");
   const [method, setMethod] = useState<PaymentMethod | "">("");
   const [reference, setReference] = useState("");
   const [paymentDate, setPaymentDate] = useState(limaToday());
@@ -187,13 +193,15 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const methods = useMemo(() => (g ? methodsFor(g) : []), [g]);
   const payable = g ? payableAmount(g) : 0;
   const direction = g ? paymentDirection(g) : null;
+  const autoAmount = payable ? amountText(payable) : "";
 
   // Al abrir otra guía: pestaña, formulario y foco.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   if (g && loadedFor !== g.guideId) {
     setLoadedFor(g.guideId);
-    setTab(focus === "agency" ? "en_agencia" : "todos");
-    setAmount(payable ? amountText(payable) : "");
+    setTab(focus === "agency" ? "en_agencia" : focus === "rejected" ? "rechazados" : "todos");
+    setAmount(autoAmount);
+    setSyncedAmount(autoAmount);
     setMethod(methods[0] ?? "");
     setReference("");
     setObservations("");
@@ -201,9 +209,11 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     setPaymentDate(limaToday());
     setRequestId(crypto.randomUUID());
   }
-  useEffect(() => {
-    if (focus === "payment" && loadedFor) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [focus, loadedFor]);
+  // El monto acompaña al saldo (cargo nuevo, otro tipo de cobro, otro pago) salvo que lo hayan editado a mano.
+  if (g && loadedFor === g.guideId && syncedAmount !== autoAmount) {
+    setSyncedAmount(autoAmount);
+    if (amount === syncedAmount) setAmount(autoAmount);
+  }
   // Si cambia la dirección del pago (otro tipo de cobro), el método elegido deja de valer.
   useEffect(() => {
     if (method && !methods.includes(method)) setMethod(methods[0] ?? "");
@@ -234,7 +244,9 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     return buckets ? orders.filter((o) => buckets.includes(o.bucket)) : orders;
   }, [orders, tab]);
   const agencyOrders = orders.filter((o) => o.bucket === "en_agencia");
-  const keyOrders = orders.filter((o) => o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio"));
+  const withKey = orders.filter((o) => o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio"));
+  const keyOrders = g ? withKey.filter((o) => pickupKeyReady(o, g)) : [];
+  const keyUnpaid = withKey.length - keyOrders.length;
 
   if (!guideId) return null;
   const close = () => {
@@ -295,6 +307,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
         if (fileRef.current) fileRef.current.value = "";
         const left = payableAmount(nextG);
         setAmount(left ? amountText(left) : "");
+        setSyncedAmount(left ? amountText(left) : "");
         return next;
       },
       canApprove ? "Pago registrado y aprobado" : "Pago registrado: queda por aprobar por Finanzas",
@@ -347,14 +360,17 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
   const exportPdf = () => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
 
-  const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? z).join(", ");
+  const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? (z === "SIN_ZONA" ? "Sin zona" : z)).join(", ");
   const closedStatus = g && (g.status === "liquidado" || g.status === "incobrable");
   const isA = g?.chargeType === "A";
-  const owesFreight = !!g && direction === "negocio" && g.status !== "liquidado" && g.status !== "incobrable" && g.saldo < 0;
+  const overpaid = !!g && isOverpaid(g) && g.status !== "incobrable";
+  const net = g ? netDirection(g) : null;
+  // Con pagos vivos el tipo no se cambia: quedarían registrados en una dirección que la guía ya no usa (ms-courier da 409).
+  const livePayments = !!detail?.payments.some((p) => p.status === "APROBADO" || p.status === "PENDIENTE");
+  const owesFreight = !!g && net === "negocio" && direction === "negocio" && g.status !== "liquidado" && g.status !== "incobrable" && g.saldo < 0;
   const agencyWho = agencyOrders.length ? agencyCarrier(agencyOrders[0]) : "";
-  const keyWho = keyOrders.length ? agencyCarrier(keyOrders[0]) : "";
+  const keyWho = withKey.length ? agencyCarrier(withKey[0]) : "";
   const delivered = g ? g.counts.entregado : 0;
-  const approvedPaid = detail ? detail.payments.filter((p) => p.status === "APROBADO").reduce((sum, p) => sum + p.amount, 0) : 0;
   const businessMethods = methods.filter((m) => BUSINESS_METHODS.includes(m) && m !== "efectivo_oficina");
   const cashMethods = methods.filter((m) => m === "efectivo_oficina");
   const courierMethods = methods.filter((m) => !BUSINESS_METHODS.includes(m));
@@ -389,7 +405,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 type="button"
                 disabled={!detail}
                 onClick={exportPdf}
-                className="inline-flex items-center gap-1 rounded-[7px] border border-border bg-muted/50 px-2.5 py-[5px] text-[11px] text-foreground/80 hover:text-foreground disabled:opacity-50"
+                className="hidden items-center gap-1 rounded-[7px] border border-border bg-muted/50 px-2.5 py-[5px] text-[11px] text-foreground/80 hover:text-foreground disabled:opacity-50 sm:inline-flex"
               >
                 <FileText className="h-3 w-3" /> PDF
               </button>
@@ -404,7 +420,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          {/* relative: si no, el input oculto del comprobante se posiciona contra el diálogo y lo deja desplazado. */}
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
             {query.isLoading && (
               <p className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Cargando liquidación…
@@ -456,6 +473,15 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       {zones ? ` · ${zones}` : ""}
                     </AlertStrip>
                   )}
+                  {overpaid && (
+                    <AlertStrip
+                      tone="warn"
+                      icon="⚖️"
+                      title={net === "courier" ? `El courier rindió ${soles(Math.abs(g.saldo))} de más` : `Se le pagó al courier ${soles(Math.abs(g.saldo))} de más`}
+                    >
+                      Pasa cuando el neto cambia después de un pago (cargo, tarifa o adelanto). Registra la devolución abajo o anula el pago y cárgalo por el monto correcto.
+                    </AlertStrip>
+                  )}
                   {agencyOrders.length > 0 && isA && (
                     <AlertStrip
                       tone="blue"
@@ -484,18 +510,23 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       Hasta 30 días para recoger. Si no recogen: {agencyWho} cobra retorno (tarifa variable por ciudad).
                     </AlertStrip>
                   )}
-                  {keyOrders.length > 0 && (
+                  {withKey.length > 0 && (
                     <AlertStrip
                       tone="green"
                       icon="🔑"
                       title={`Clave de recojo ${keyWho}`}
                       actions={
-                        <button type="button" className={`${STRIP_BTN} bg-[#15803d]`} onClick={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients(keyOrders))}>
-                          {keyOrders.length === 1 ? "Enviar clave al cliente" : `Enviar clave a los ${keyOrders.length} clientes`}
-                        </button>
+                        keyOrders.length > 0 && (
+                          <button type="button" className={`${STRIP_BTN} bg-[#15803d]`} onClick={() => sendWa("clave_recojo", "Clave de recojo", keyRecipients(keyOrders))}>
+                            {keyOrders.length === 1 ? "Enviar clave al cliente" : `Enviar clave a los ${keyOrders.length} clientes`}
+                          </button>
+                        )
                       }
                     >
-                      {keyOrders.length === 1 ? "El cliente pagó al negocio. Envíale" : `${keyOrders.length} clientes pagaron al negocio. Envíales`} la clave de recojo. Sin esta clave, {keyWho} no entrega el paquete.
+                      {keyOrders.length > 0 &&
+                        `${keyOrders.length === 1 ? "El cliente pagó al negocio. Envíale" : `${keyOrders.length} clientes pagaron al negocio. Envíales`} la clave de recojo. Sin esta clave, ${keyWho} no entrega el paquete. `}
+                      {keyUnpaid > 0 &&
+                        `${keyUnpaid === 1 ? "1 pedido con clave todavía tiene" : `${keyUnpaid} pedidos con clave todavía tienen`} saldo por pagar: su clave se envía cuando el cliente pague.`}
                     </AlertStrip>
                   )}
                 </div>
@@ -514,7 +545,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                           key={t}
                           type="button"
                           aria-pressed={active}
-                          disabled={busy === "type" || g.status === "incobrable"}
+                          disabled={busy === "type" || g.status === "incobrable" || (livePayments && !active)}
                           onClick={() => !active && changeType(t)}
                           className={`rounded-lg border-[1.5px] px-2.5 py-[9px] text-left transition-colors disabled:opacity-60 ${
                             active ? info.selected : "border-border bg-card hover:border-muted-foreground/40"
@@ -529,6 +560,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       );
                     })}
                   </div>
+                  {livePayments && <p className="mt-1.5 text-[10px] text-muted-foreground">Para cambiar el tipo, primero anula o rechaza los pagos registrados.</p>}
                 </div>
                 {/* 7. Subtipo (A) */}
                 {isA && (
@@ -572,9 +604,9 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     <MiniKpi label="COD neto courier" value={isA ? soles(g.codNeto) : "—"} tone="text-[#d97706] dark:text-amber-400" />
                     <MiniKpi label="Costos courier" value={soles(g.costs.total)} tone="text-[#dc2626] dark:text-red-400" />
                     <MiniKpi
-                      label={direction === "negocio" ? "Flete a pagar" : "Neto a cobrar"}
+                      label={overpaid ? (net === "courier" ? "A favor del courier" : "A favor del negocio") : net === "negocio" ? "Flete a pagar" : "Neto a cobrar"}
                       value={g.chargeType === "C" ? "—" : soles(Math.abs(g.saldo))}
-                      tone={direction === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
+                      tone={net === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
                     />
                   </div>
                   <p className="mt-1.5 text-[10px] text-muted-foreground">
@@ -613,6 +645,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         key={o.orderId}
                         o={o}
                         chargeType={g.chargeType}
+                        keyReady={pickupKeyReady(o, g)}
                         busy={busy}
                         onReassign={() => setReassigning(o)}
                         onPickedUp={() =>
@@ -630,7 +663,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                             description: "Registra el costo del retorno (por defecto, la tarifa de retorno del courier). El paquete vuelve al almacén.",
                             confirmLabel: "Iniciar retorno",
                             minLength: 0,
-                            amount: { label: "Costo del retorno (S/)", initial: "" },
+                            amount: { label: "Costo del retorno (S/) · vacío = la tarifa del courier", initial: "", optional: true },
                             onConfirm: (note, cost) =>
                               run("order", () => startAgencyReturn(companyId, guideId, o.orderId, { cost: cost || undefined, notes: note || undefined }), "Retorno iniciado"),
                           })
@@ -696,7 +729,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       {detail.liquidation.costLines.map((l, i) => (
                         <Line
                           key={`${l.kind}-${l.orderId}-${i}`}
-                          label={l.kind === "entregaReasignada" ? `🔄 ${l.label}` : l.label}
+                          label={l.label}
                           value={l.amount < 0 ? `+ ${soles(-l.amount)}` : `− ${soles(l.amount)}`}
                           tone={l.kind === "entregaReasignada" ? "text-[#7c3aed]" : l.amount < 0 ? "text-[#15803d]" : l.amount === 0 ? "text-muted-foreground/70" : "text-[#dc2626]"}
                           reassigned={l.kind === "entregaReasignada"}
@@ -708,7 +741,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   )}
                   <div className="flex justify-between border-t-[1.5px] border-[#bbf7d0] bg-[#f0fdf4] px-3 py-[7px] dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <span className="text-xs font-bold text-[#15803d] dark:text-emerald-300">
-                      {g.chargeType === "C" ? "COSTOS DE LA GUÍA (PREPAGADA)" : direction === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
+                      {g.chargeType === "C" ? "COSTOS DE LA GUÍA (PREPAGADA)" : net === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
                     </span>
                     <span className="text-[13px] font-extrabold tabular-nums text-[#15803d] dark:text-emerald-300">
                       {g.chargeType === "C" ? soles(g.costs.total) : soles(Math.abs(g.neto))}
@@ -717,7 +750,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   {g.chargeType !== "C" && (
                     <div className="flex justify-between border-t border-[#fde68a] bg-[#fffbeb] px-3 py-[5px] dark:border-amber-500/30 dark:bg-amber-500/10">
                       <span className="text-[11px] font-semibold text-[#d97706] dark:text-amber-300">
-                        Saldo pendiente{approvedPaid > 0 ? ` (ya ${direction === "negocio" ? "se pagó" : "pagó"} ${soles(approvedPaid)})` : ""}
+                        {overpaid ? (net === "courier" ? "Saldo a favor del courier" : "Saldo a favor del negocio") : "Saldo pendiente"}
+                        {g.cobrado !== 0 ? ` (ya ${net === "negocio" ? "se pagó" : "pagó"} ${soles(Math.abs(g.cobrado))})` : ""}
                       </span>
                       <span className="text-xs font-extrabold tabular-nums text-[#d97706] dark:text-amber-300">{soles(Math.abs(g.saldo))}</span>
                     </div>
@@ -799,7 +833,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                             <div className="mt-0.5 flex flex-wrap items-center gap-[5px] text-[11px] text-muted-foreground">
                               <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${METHOD_BADGE[p.method]}`}>{PAYMENT_METHOD_LABEL[p.method]}</span>
                               {dayLabel(p.paymentDate)}
-                              {p.reference && <span>Op. {p.reference}</span>}
+                              {p.reference && <span>{operationLabel(p.reference)}</span>}
                               {p.hasProof && (
                                 <button type="button" className="text-[10px] text-[#027778] hover:underline" onClick={() => openProof(p.id)}>
                                   🔗 comp.
@@ -871,7 +905,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 {/* 12. Nuevo pago */}
                 <div ref={formRef} className="scroll-mt-2 px-5 py-[13px]">
                   <p className="mb-[9px] text-xs font-semibold">
-                    {g.chargeType === "C" ? "Confirmar costos de la guía" : direction === "negocio" ? "Registrar pago de flete al courier" : "Registrar nuevo pago del courier"}
+                    {g.chargeType === "C" ? "Confirmar costos de la guía" : direction === "negocio" ? (overpaid ? "Registrar devolución al courier" : "Registrar pago de flete al courier") : overpaid ? "Registrar devolución del courier" : "Registrar nuevo pago del courier"}
                   </p>
                   {g.chargeType === "C" ? (
                     <div className="rounded-[7px] border border-[#ddd6fe] bg-[#f5f3ff] px-2.5 py-2 text-[11px] leading-snug text-[#6d28d9] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
@@ -887,7 +921,11 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                             : "border-[#c7d2fe] bg-[#eff6ff] text-[#4338ca] dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200"
                         }`}
                       >
-                        {direction === "courier" ? (
+                        {overpaid ? (
+                          <>
+                            <strong>Devolución de la diferencia.</strong> Saldo por registrar: {soles(payable)}.
+                          </>
+                        ) : direction === "courier" ? (
                           <>
                             <strong>Courier cobra al cliente y rinde al negocio.</strong> Métodos: cómo el courier transfiere al negocio. Saldo por registrar: {soles(payable)}.
                           </>
@@ -1017,7 +1055,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
 
                 {/* Más acciones e historial */}
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-5 py-2.5">
-                  {canApprove && g.chargeType !== "C" && g.status !== "incobrable" && (
+                  {canApprove && g.chargeType !== "C" && g.saldo > 0 && g.status !== "incobrable" && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -1051,7 +1089,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       Quitar confirmación de costos
                     </Button>
                   )}
-                  {direction === "courier" && g.saldo > 0 && g.status !== "incobrable" && (
+                  {!overpaid && courierOwed(g) > 0 && (
                     <button
                       type="button"
                       className="inline-flex h-7 items-center gap-1 rounded-md border border-[#a5d6a7] bg-[#e8f5e9] px-2.5 text-xs font-semibold text-[#1e7e45] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
@@ -1116,7 +1154,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   onClick={submitPayment}
                 >
                   {busy === "payment" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-                  {direction === "negocio" ? "Registrar pago de flete" : "Registrar Pago"}
+                  {overpaid ? "Registrar devolución" : direction === "negocio" ? "Registrar pago de flete" : "Registrar Pago"}
                 </button>
               )}
             </div>
@@ -1188,6 +1226,7 @@ function Line({
 function OrderRowView({
   o,
   chargeType,
+  keyReady,
   busy,
   onReassign,
   onPickedUp,
@@ -1198,6 +1237,7 @@ function OrderRowView({
 }: {
   o: LiquidationOrder;
   chargeType: ChargeType;
+  keyReady: boolean;
   busy: string | null;
   onReassign: () => void;
   onPickedUp: () => void;
@@ -1206,15 +1246,17 @@ function OrderRowView({
   onRemind: () => void;
   onKey: () => void;
 }) {
-  const bucket = BUCKET_INFO[o.bucket];
+  const bucket = orderBucketInfo(o);
   const agencyDays = o.agency?.days ?? null;
   const tone = agencyTone(agencyDays);
   const disabled = busy === "order";
   const city = o.province || o.district || orderPlace(o);
   const costs = o.deliveryCost + o.failedCost + o.returnCost + o.commission;
-  const paid = o.bucket === "entregado" || o.cobrar <= 0;
+  const onTheWay = o.bucket === "en_agencia" || o.bucket === "en_envio" || o.bucket === "pendiente";
+  // «Pagado ✓» solo si se entregó o si el cliente ya le pagó todo al negocio; un rechazado o anulado no cobra nada.
+  const paid = o.bucket === "entregado" || (onTheWay && o.porCobrar <= 0 && o.paidToBusiness >= o.total);
   return (
-    <div className={`flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-[7px] ${bucket.row}`}>
+    <div role="group" aria-label={o.orderNumber} className={`flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-[7px] ${bucket.row}`}>
       <span
         className={`flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] text-[10px] font-bold ${
           o.bucket === "entregado" ? "border-[#22c55e] bg-[#22c55e] text-white" : "border-muted-foreground/30"
@@ -1228,11 +1270,11 @@ function OrderRowView({
         <p>
           {o.customerName ?? "—"} · {city}
           {o.agencyName && <span className="text-muted-foreground"> · Agencia {o.agencyName}</span>}
-          {o.pickupKeySentAt && <span className="text-[#15803d]"> · 🔑 Clave enviada</span>}
+          {o.pickupKeySentAt && <span className="text-[#15803d] dark:text-emerald-400"> · 🔑 Clave enviada</span>}
         </p>
         {o.agency && (
           <div className="mt-0.5 flex items-center gap-[3px]">
-            <div className="h-1 max-w-[65px] flex-1 overflow-hidden rounded-sm bg-muted">
+            <div className="h-1 w-[65px] shrink-0 overflow-hidden rounded-sm bg-foreground/10">
               <div className={`h-full rounded-sm ${BAR_COLOR[tone]}`} style={{ width: `${Math.min(100, ((agencyDays ?? 0) / 30) * 100)}%` }} />
             </div>
             <span className={`text-[10px] font-semibold ${BAR_TEXT[tone]}`}>
@@ -1245,19 +1287,26 @@ function OrderRowView({
             ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}` : "El courier cobra retorno (tarifa variable por ciudad)"}
             {o.returnStatus === "EN_RETORNO" && " · en camino al almacén"}
             {o.returnStatus === "DEVUELTO" && " · recibido"}
+            {o.returnStatus === "TRACKING_DEVUELTO" && " · el courier lo marca devuelto: registra el retorno"}
           </p>
         )}
         {o.reassignedFrom && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 desde {o.reassignedFrom.orderNumber}</p>}
+        {o.otherGuide && <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">↪ Se liquida en la guía {o.otherGuide}</p>}
         {o.reassignedTo && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 reasignado a {o.reassignedTo.orderNumber}</p>}
         {(o.bucket === "en_envio" || o.bucket === "pendiente") && <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ Actualizar estado desde Operaciones</p>}
         {o.deliveryCostSource === "sin_tarifa" && <p className="mt-0.5 text-[10px] text-[#d97706]">Sin tarifa para esta entrega</p>}
       </div>
-      {o.paidToBusiness > 0 && <span className="w-[72px] shrink-0 text-right text-[10px] font-semibold text-[#15803d]">Adel: {soles(o.paidToBusiness)}</span>}
+      {o.paidToBusiness > 0 && <span className="w-[72px] shrink-0 text-right text-[10px] font-semibold text-[#15803d] dark:text-emerald-400">Adel: {soles(o.paidToBusiness)}</span>}
       <span className="flex w-[78px] shrink-0 flex-col items-end text-right">
-        {chargeType === "A" && !paid ? (
-          <span className="text-[11px] font-bold tabular-nums text-[#d97706]">{soles(o.cobrar)}</span>
+        {chargeType === "A" && o.porCobrar > 0 ? (
+          <span className="text-[11px] font-bold tabular-nums text-[#d97706]">{soles(o.porCobrar)}</span>
+        ) : chargeType === "A" && paid ? (
+          <>
+            <span className="text-[10px] font-bold text-[#15803d] dark:text-emerald-400">Pagado ✓</span>
+            {o.cobrar > 0 && <span className="text-[10px] tabular-nums text-muted-foreground">{soles(o.cobrar)}</span>}
+          </>
         ) : chargeType === "A" ? (
-          <span className="text-[10px] font-bold text-[#15803d]">Pagado ✓</span>
+          <span className="text-[11px] text-muted-foreground">—</span>
         ) : (
           <span className="text-[11px] tabular-nums text-muted-foreground">{soles(o.total)}</span>
         )}
@@ -1283,17 +1332,17 @@ function OrderRowView({
             </button>
           </>
         )}
-        {o.bucket === "fallido" && !o.returnStatus && (
+        {((o.bucket === "fallido" && !o.returnStatus) || (o.bucket === "retorno" && o.returnStatus === "TRACKING_DEVUELTO")) && (
           <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturn}>
             Iniciar retorno
           </button>
         )}
-        {o.returnStatus === "EN_RETORNO" && (
+        {o.bucket === "retorno" && o.returnStatus === "EN_RETORNO" && (
           <button type="button" className={`${MINI_BTN} border-border bg-card text-foreground/80`} disabled={disabled} onClick={onReturned}>
             Llegó al almacén
           </button>
         )}
-        {o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
+        {keyReady && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
           <button type="button" className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`} onClick={onKey}>
             🔑 Clave
           </button>

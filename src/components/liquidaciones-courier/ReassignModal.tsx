@@ -98,7 +98,7 @@ export function ReassignModal({
             El pedido nuevo se agrega a la guía {guideNumber} y pasa a EN ENVÍO con el mismo courier.
           </DialogDescription>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-3.5">
+        <div className="relative min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
           <p className="mb-[7px] text-[10px] font-semibold uppercase tracking-[.05em] text-[#dc2626]">Pedido rechazado — producto actualmente con el courier</p>
           <div className="mb-2.5 space-y-0.5 rounded-lg border border-[#fca5a5] bg-[#fff5f5] px-3 py-[9px] text-xs dark:border-red-500/30 dark:bg-red-500/10">
             {[
@@ -155,7 +155,7 @@ export function ReassignModal({
                 return (
                   <div
                     key={c.orderId}
-                    className={`overflow-hidden rounded-[9px] border-[1.5px] bg-card transition-colors ${isChosen ? "border-[#027778]" : "border-border hover:border-muted-foreground/40"}`}
+                    className={`shrink-0 overflow-hidden rounded-[9px] border-[1.5px] bg-card transition-colors ${isChosen ? "border-[#027778]" : "border-border hover:border-muted-foreground/40"}`}
                   >
                     <div
                       role="button"

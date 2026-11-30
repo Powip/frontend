@@ -5,6 +5,7 @@ import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { GuideLiquidation } from "@/services/courierLiquidationsService";
 import {
   CHARGE_TYPE_INFO,
+  courierOwed,
   dayLabel,
   daysBadge,
   paymentDirection,
@@ -18,6 +19,8 @@ import {
 // Tabla de 13 columnas de liqui.html (+ selección para el pago conjunto).
 const COLUMNS = ["Nº Guía", "Courier", "Score", "Tipo", "Pedidos", "COD bruto", "Adelantos", "COD neto", "Costos", "Neto", "Estado", "Días", "Acciones"];
 const CLOSED = new Set(["liquidado", "sin_cod", "incobrable"]);
+// Con el menú abierto la tabla no entra en una laptop: «Acciones» queda fija a la derecha.
+const STICKY = "lg:sticky lg:right-0 lg:z-[1] lg:bg-card lg:shadow-[-6px_0_8px_-6px_rgba(0,0,0,.12)]";
 const BTN = "inline-flex items-center gap-1 whitespace-nowrap rounded-[5px] px-2.5 py-1 text-[11px] font-semibold";
 
 function NetoCell({ g }: { g: GuideLiquidation }) {
@@ -41,6 +44,11 @@ function OrdersCell({ g }: { g: GuideLiquidation }) {
       {c.fallido > 0 && <span className="ml-1 text-[10px] font-normal text-[#d97706]">⚠{c.fallido}</span>}
       {c.reasignado > 0 && <span className="ml-1 text-[10px] font-normal text-[#7c3aed]">🔄{c.reasignado}</span>}
       {c.en_envio > 0 && <span className="ml-1 text-[10px] font-normal text-[#ea580c]">⚡{c.en_envio}</span>}
+      {c.otra_guia > 0 && (
+        <span className="ml-1 text-[10px] font-normal text-muted-foreground" title="Pedidos que se liquidan en otra guía">
+          ↪{c.otra_guia}
+        </span>
+      )}
     </span>
   );
 }
@@ -58,9 +66,10 @@ export function GuidesTable({
   selected: Set<string>;
   onToggle: (guideId: string) => void;
   onToggleAll: (checked: boolean) => void;
-  onOpen: (guide: GuideLiquidation, focus?: "agency" | "payment") => void;
+  onOpen: (guide: GuideLiquidation, focus?: "agency" | "rejected") => void;
   /** «📲 Cobrar» de una guía vencida: WhatsApp de cobro al courier. */
   onCharge: (guide: GuideLiquidation) => void;
+  /** Botón WA: recordatorio a los clientes si hay pedidos en agencia; si no, mensaje al courier. */
   onWhatsApp: (guide: GuideLiquidation) => void;
 }) {
   const selectable = guides.filter((g) => g.chargeType !== "C" && !CLOSED.has(g.status));
@@ -70,7 +79,7 @@ export function GuidesTable({
       <table className="w-full border-collapse text-[13px]">
         <thead>
           <tr>
-            <th className="w-8 border-b bg-muted/40 px-[11px] py-1.5">
+            <th className="w-8 border-b bg-muted/40 px-2 py-1.5">
               <Checkbox
                 aria-label="Seleccionar todas las guías"
                 checked={allSelected}
@@ -81,8 +90,8 @@ export function GuidesTable({
             {COLUMNS.map((h) => (
               <th
                 key={h}
-                className={`whitespace-nowrap border-b bg-muted/40 px-[11px] py-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground/70 ${
-                  h === "Acciones" ? "text-right" : "text-left"
+                className={`whitespace-nowrap border-b bg-muted/40 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground/70 ${
+                  h === "Acciones" ? `${STICKY} text-right` : "text-left"
                 }`}
               >
                 {h}
@@ -95,10 +104,10 @@ export function GuidesTable({
             const status = STATUS_INFO[g.status];
             const days = daysBadge(g);
             const isA = g.chargeType === "A";
-            const courierOwes = paymentDirection(g) === "courier" && g.saldo > 0 && g.status !== "incobrable";
+            const courierOwes = courierOwed(g) > 0;
             return (
               <tr key={g.guideId} className="cursor-pointer border-b border-border/50 last:border-b-0 hover:bg-muted/30" onClick={() => onOpen(g)}>
-                <td className="px-[11px] py-[9px]" onClick={(e) => e.stopPropagation()}>
+                <td className="px-2 py-[9px]" onClick={(e) => e.stopPropagation()}>
                   <Checkbox
                     aria-label={`Seleccionar ${g.guideNumber}`}
                     checked={selected.has(g.guideId)}
@@ -106,12 +115,16 @@ export function GuidesTable({
                     onCheckedChange={() => onToggle(g.guideId)}
                   />
                 </td>
-                <td className="px-[11px] py-[9px]">
-                  <div className="text-xs font-bold">{g.guideNumber}</div>
+                <td className="px-2 py-[9px]">
+                  <div className="whitespace-nowrap text-xs font-bold">{g.guideNumber}</div>
                   <div className="mt-px text-[10px] text-muted-foreground/70">{dayLabel(g.dispatchDate)}</div>
                 </td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] font-medium">{g.courierName}</td>
-                <td className="px-[11px] py-[9px]">
+                <td className="px-2 py-[9px] font-medium">
+                  <span className="line-clamp-2 min-w-[90px] max-w-[130px]" title={g.courierName}>
+                    {g.courierName}
+                  </span>
+                </td>
+                <td className="px-2 py-[9px]">
                   {g.score ? (
                     <span className={`whitespace-nowrap rounded-full px-[7px] py-0.5 text-[10px] font-bold ${SCORE_INFO[g.score].badge}`}>
                       {SCORE_INFO[g.score].label}
@@ -120,36 +133,36 @@ export function GuidesTable({
                     "—"
                   )}
                 </td>
-                <td className="px-[11px] py-[9px]">
+                <td className="px-2 py-[9px]">
                   <span className={`whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[10px] font-semibold ${CHARGE_TYPE_INFO[g.chargeType].tag}`}>
                     {CHARGE_TYPE_INFO[g.chargeType].short}
                   </span>
                 </td>
-                <td className="px-[11px] py-[9px]">
+                <td className="px-2 py-[9px]">
                   <OrdersCell g={g} />
                 </td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums">{isA && g.codBruto ? soles(g.codBruto) : "—"}</td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums text-[#15803d] dark:text-emerald-400">
+                <td className="whitespace-nowrap px-2 py-[9px] font-semibold tabular-nums">{isA && g.codBruto ? soles(g.codBruto) : "—"}</td>
+                <td className="whitespace-nowrap px-2 py-[9px] font-semibold tabular-nums text-[#15803d] dark:text-emerald-400">
                   {isA && g.adelantos ? `−${soles(g.adelantos)}` : "—"}
                 </td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] font-bold tabular-nums">{isA && g.codNeto ? soles(g.codNeto) : "—"}</td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] font-semibold tabular-nums text-[#dc2626] dark:text-red-400">
+                <td className="whitespace-nowrap px-2 py-[9px] font-bold tabular-nums">{isA && g.codNeto ? soles(g.codNeto) : "—"}</td>
+                <td className="whitespace-nowrap px-2 py-[9px] font-semibold tabular-nums text-[#dc2626] dark:text-red-400">
                   {g.costs.total ? `−${soles(g.costs.total)}` : "—"}
                 </td>
-                <td className="whitespace-nowrap px-[11px] py-[9px] tabular-nums">
+                <td className="whitespace-nowrap px-2 py-[9px] tabular-nums">
                   <NetoCell g={g} />
                 </td>
-                <td className="px-[11px] py-[9px]">
+                <td className="px-2 py-[9px]">
                   <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.pill}`}>
                     {status.label}
                     {g.sending && " ⚡"}
                   </span>
                   {g.pendingPayments !== 0 && <p className="mt-0.5 text-[10px] text-[#92400e] dark:text-amber-300">Pago por aprobar</p>}
                 </td>
-                <td className="px-[11px] py-[9px]">
+                <td className="px-2 py-[9px]">
                   <span className={`whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[days.tone]}`}>{days.text}</span>
                 </td>
-                <td className="px-[11px] py-[9px]" onClick={(e) => e.stopPropagation()}>
+                <td className={`${STICKY} px-2 py-[9px]`} onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-[3px]">
                     {CLOSED.has(g.status) ? (
                       <button type="button" className={`${BTN} border bg-background font-normal text-foreground/80`} onClick={() => onOpen(g)}>
@@ -173,15 +186,16 @@ export function GuidesTable({
                         📲 Cobrar
                       </button>
                     ) : (
-                      <button type="button" className={`${BTN} bg-[#f59e0b] text-white hover:bg-[#d97706]`} onClick={() => onOpen(g, "payment")}>
+                      <button type="button" className={`${BTN} bg-[#f59e0b] text-white hover:bg-[#d97706]`} onClick={() => onOpen(g)}>
                         $ Gestionar
                       </button>
                     )}
-                    {courierOwes && (
+                    {!CLOSED.has(g.status) && (
                       <button
                         type="button"
                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-[#a5d6a7] bg-[#e8f5e9] text-[#27ae60] dark:border-emerald-500/30 dark:bg-emerald-500/10"
-                        aria-label={`WhatsApp al courier de ${g.guideNumber}`}
+                        aria-label={`WhatsApp de ${g.guideNumber}`}
+                        title={g.counts.en_agencia > 0 ? "Recordatorio a los clientes con pedidos en agencia" : `Escribir a ${g.courierName}`}
                         onClick={() => onWhatsApp(g)}
                       >
                         <WhatsAppIcon className="h-3 w-3" />

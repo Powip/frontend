@@ -30,6 +30,7 @@ jest.mock("@/contexts/OperationsRoleContext", () => ({
   OPS_PERMISSIONS: { MANAGE_TARIFARIO: "OPS_MANAGE_TARIFARIO" },
 }));
 jest.mock("@/components/liquidaciones-courier/RatesDialog", () => ({
+  defaultValidFrom: (hasRates: boolean) => new Date(Date.now() - 5 * 3600_000 - (hasRates ? 0 : 60) * 86400_000).toISOString().slice(0, 10),
   RatesDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog">Tarifas por zona abiertas</div> : null),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -56,7 +57,44 @@ const rates = (list: RatesResponse["rates"], paymentTermDays = 2): RatesResponse
   rates: list,
 });
 
+const daysAgo = (days: number) => new Date(Date.now() - 5 * 3600_000 - days * 86400_000).toISOString().slice(0, 10);
+const today = daysAgo(0);
+
 beforeEach(() => jest.clearAllMocks());
+
+it("una tarifa creada hoy se corrige en el lugar", async () => {
+  api.fetchCouriers.mockResolvedValue([juan]);
+  api.getCourierRates.mockResolvedValue(rates([rate({ validFrom: today })]));
+  api.updateCourier.mockResolvedValue(juan);
+  api.updateCourierRate.mockResolvedValue(rates([rate({ validFrom: today, deliveryFee: 9 })]));
+  const user = userEvent.setup();
+  render(<CourierTransportTable />);
+  await user.click(await screen.findByRole("button", { name: /Editar/ }));
+  await user.clear(screen.getByLabelText("Tarifa base"));
+  await user.type(screen.getByLabelText("Tarifa base"), "9");
+  await user.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.updateCourierRate).toHaveBeenCalledWith("company-1", "r1", { deliveryFee: "9", codCommissionPct: "2" }));
+  expect(api.createCourierRate).not.toHaveBeenCalled();
+});
+
+it("si falla la tarifa de un courier nuevo, reintentar no crea otro courier", async () => {
+  api.fetchCouriers.mockResolvedValue([]);
+  api.getCourierRates.mockResolvedValue(rates([]));
+  api.createCourier.mockResolvedValue({ ...juan, id: "c2", name: "Nuevo" });
+  api.updateCourier.mockResolvedValue({ ...juan, id: "c2", name: "Nuevo" });
+  api.createCourierRate.mockRejectedValueOnce(new Error("x")).mockResolvedValueOnce(rates([rate({ courierId: "c2" })]));
+  const user = userEvent.setup();
+  render(<CourierTransportTable />);
+  await user.click(await screen.findByRole("button", { name: /Nuevo courier/ }));
+  await user.type(screen.getByPlaceholderText(/nombre/i), "Nuevo");
+  await user.type(screen.getByLabelText("Tarifa base"), "7");
+  await user.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.createCourierRate).toHaveBeenCalledTimes(1));
+  expect(api.createCourierRate).toHaveBeenCalledWith("company-1", expect.objectContaining({ courierId: "c2", validFrom: today }));
+  await user.click(await screen.findByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.createCourierRate).toHaveBeenCalledTimes(2));
+  expect(api.createCourier).toHaveBeenCalledTimes(1);
+});
 
 it("muestra la tarifa general, la comisión, el plazo y las zonas con tarifa propia de Liquidaciones", async () => {
   api.fetchCouriers.mockResolvedValue([juan]);
@@ -77,8 +115,8 @@ it("al editar guarda la tarifa base y el plazo en ms-courier", async () => {
   api.fetchCouriers.mockResolvedValue([juan]);
   api.getCourierRates.mockResolvedValue(rates([rate()]));
   api.updateCourier.mockResolvedValue(juan);
-  api.updateCourierRate.mockResolvedValue(rates([rate({ deliveryFee: 9.5 })]));
-  api.saveCourierSettings.mockResolvedValue(rates([rate({ deliveryFee: 9.5 })], 5));
+  api.createCourierRate.mockResolvedValue(rates([rate(), rate({ id: "r9", deliveryFee: 9.5, validFrom: today })]));
+  api.saveCourierSettings.mockResolvedValue(rates([rate(), rate({ id: "r9", deliveryFee: 9.5, validFrom: today })], 5));
   const user = userEvent.setup();
   render(<CourierTransportTable />);
 
@@ -92,8 +130,11 @@ it("al editar guarda la tarifa base y el plazo en ms-courier", async () => {
   await user.click(screen.getByRole("button", { name: "Guardar" }));
 
   await waitFor(() => expect(api.saveCourierSettings).toHaveBeenCalledWith("company-1", { courierId: "c1", collectDifference: true, paymentTermDays: 5 }));
-  expect(api.updateCourierRate).toHaveBeenCalledWith("company-1", "r1", { deliveryFee: "9.5", codCommissionPct: "2" });
-  expect(api.createCourierRate).not.toHaveBeenCalled();
+  // Una tarifa de antes no se pisa (recalcularía lo ya liquidado): se agrega otra desde hoy con los mismos fallo y retorno.
+  expect(api.updateCourierRate).not.toHaveBeenCalled();
+  expect(api.createCourierRate).toHaveBeenCalledWith("company-1", {
+    courierId: "c1", deliveryFee: "9.5", failedFee: "4", returnFee: "6", codCommissionPct: "2", validFrom: today,
+  });
   expect(await screen.findByText("5 días")).toBeInTheDocument();
   expect(screen.getByText("S/ 9.50")).toBeInTheDocument();
 });
@@ -112,7 +153,7 @@ it("sin tarifa general la crea al guardar una tarifa base", async () => {
   await waitFor(() =>
     expect(api.createCourierRate).toHaveBeenCalledWith(
       "company-1",
-      expect.objectContaining({ courierId: "c1", deliveryFee: "7", failedFee: "0", returnFee: "0", codCommissionPct: "0" }),
+      expect.objectContaining({ courierId: "c1", deliveryFee: "7", failedFee: "0", returnFee: "0", codCommissionPct: "0", validFrom: daysAgo(60) }),
     ),
   );
 });

@@ -21,7 +21,7 @@ import {
   updateCourierRate,
   type RatesResponse,
 } from "@/services/courierLiquidationsService";
-import { RatesDialog } from "@/components/liquidaciones-courier/RatesDialog";
+import { defaultValidFrom, RatesDialog } from "@/components/liquidaciones-courier/RatesDialog";
 
 /* -----------------------------------------------------------------------
    Couriers de transporte — tabla editable de los couriers reales de la
@@ -135,7 +135,7 @@ export default function CourierTransportTable() {
   };
 
   /** Guarda tarifa base, comisión y plazo si cambiaron. Devuelve las tarifas nuevas (o las de antes). */
-  const saveTariff = async (courierId: string, next: Tariff): Promise<RatesResponse | null> => {
+  const saveTariff = async (courierId: string, next: Tariff, isNew: boolean): Promise<RatesResponse | null> => {
     if (!companyId || !canEditTariffs) return rates;
     const before = tariffOf(rates, courierId);
     let current = rates;
@@ -144,8 +144,17 @@ export default function CourierTransportTable() {
     // Vaciar el campo no borra ni pone en 0 la tarifa: para desactivarla está «Tarifas por zona».
     if (base && (base !== before.tarifaBase || pct !== (before.comisionCod || "0"))) {
       const rate = generalRate(rates, courierId);
-      if (rate) current = await updateCourierRate(companyId, rate.id, { deliveryFee: base, codCommissionPct: pct });
-      else current = await createCourierRate(companyId, { courierId, deliveryFee: base, failedFee: "0", returnFee: "0", codCommissionPct: pct, validFrom: todayLima() });
+      // Cambiarla en el lugar recalcularía las entregas anteriores (también las ya liquidadas): rige desde hoy.
+      if (rate && rate.validFrom === todayLima()) current = await updateCourierRate(companyId, rate.id, { deliveryFee: base, codCommissionPct: pct });
+      else
+        current = await createCourierRate(companyId, {
+          courierId,
+          deliveryFee: base,
+          failedFee: rate ? String(rate.failedFee) : "0",
+          returnFee: rate ? String(rate.returnFee) : "0",
+          codCommissionPct: pct,
+          validFrom: rate ? todayLima() : defaultValidFrom(isNew || (rates?.rates ?? []).some((r) => r.courierId === courierId)),
+        });
     }
     const plazo = next.plazo.trim();
     if (plazo && plazo !== before.plazo) {
@@ -187,6 +196,9 @@ export default function CourierTransportTable() {
         });
         setCouriers((prev) => [...prev, created]);
         courierId = created.id;
+        // Si la tarifa falla, «Guardar» reintenta sobre este courier en vez de crear otro.
+        setCreating(false);
+        setEditingId(created.id);
       } else if (editingId) {
         const updated = await updateCourier(editingId, {
           name: draft.name,
@@ -198,7 +210,7 @@ export default function CourierTransportTable() {
       }
       if (courierId && courierId !== "__new__") {
         try {
-          setRates(await saveTariff(courierId, t));
+          setRates(await saveTariff(courierId, t, creating));
         } catch (error) {
           toast.error(liquidationErrorMessage(error, "Se guardó el courier, pero no la tarifa."));
           return;

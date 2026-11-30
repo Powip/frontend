@@ -21,7 +21,7 @@ import {
   type CourierRate,
   type RatesResponse,
 } from "@/services/courierLiquidationsService";
-import { dayLabel, limaToday, soles } from "./liquidationFormat";
+import { addDays, dayLabel, limaToday, soles } from "./liquidationFormat";
 
 const MONEY = /^\d{1,8}(\.\d{1,2})?$/;
 const PCT = /^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/;
@@ -35,7 +35,19 @@ interface Draft {
   codCommissionPct: string;
   validFrom: string;
 }
-const emptyDraft = (): Draft => ({ zone: ALL_ZONES, district: "", deliveryFee: "", failedFee: "", returnFee: "", codCommissionPct: "0", validFrom: limaToday() });
+/** La vista muestra las guías abiertas de los últimos 60 días: la primera tarifa de un courier las cubre. */
+export const FIRST_RATE_DAYS = 60;
+/** «Rige desde» por defecto: hoy, o hace 60 días si el courier todavía no tiene ninguna tarifa (sin esto, lo ya entregado queda sin costo). */
+export const defaultValidFrom = (hasRates: boolean, today = limaToday()) => (hasRates ? today : addDays(today, -FIRST_RATE_DAYS));
+const emptyDraft = (hasRates: boolean): Draft => ({
+  zone: ALL_ZONES,
+  district: "",
+  deliveryFee: "",
+  failedFee: "",
+  returnFee: "",
+  codCommissionPct: "0",
+  validFrom: defaultValidFrom(hasRates),
+});
 
 export const ratesQueryKey = (companyId: string) => ["courier-liquidations", companyId, "rates"];
 
@@ -46,7 +58,7 @@ export function RatesDialog({ companyId, open, onClose, onChanged }: { companyId
   const data = query.data;
   const canEdit = !!data?.capabilities.canManageRates;
   const [courierId, setCourierId] = useState<string>("");
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(true));
   const [editing, setEditing] = useState<{ id: string; values: Draft } | null>(null);
   const [saving, setSaving] = useState(false);
   const [term, setTerm] = useState<string>("");
@@ -58,7 +70,7 @@ export function RatesDialog({ companyId, open, onClose, onChanged }: { companyId
     setSettingsFor(activeCourier.id);
     setTerm(String(activeCourier.settings?.paymentTermDays ?? data?.defaultPaymentTermDays ?? 3));
     setCollect(activeCourier.settings?.collectDifference ?? true);
-    setDraft(emptyDraft());
+    setDraft(emptyDraft((data?.rates ?? []).some((r) => r.courierId === activeCourier.id)));
     setEditing(null);
   }
   const rates = (data?.rates ?? []).filter((r) => r.courierId === activeCourier?.id);
@@ -102,7 +114,7 @@ export function RatesDialog({ companyId, open, onClose, onChanged }: { companyId
         }),
       "Tarifa agregada",
     );
-    if (ok) setDraft(emptyDraft());
+    if (ok) setDraft(emptyDraft(true));
   };
   const saveEdit = async () => {
     if (!editing) return;
@@ -160,7 +172,7 @@ export function RatesDialog({ companyId, open, onClose, onChanged }: { companyId
             El costo de cada entrega sale del costo de envío del pedido o, si no tiene, de la tarifa más específica: distrito → zona → general.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {query.isLoading && (
             <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Cargando tarifas…
@@ -350,8 +362,13 @@ export function RatesDialog({ companyId, open, onClose, onChanged }: { companyId
                       </Button>
                     </div>
                   </div>
+                  {!rates.length && (
+                    <p className="text-xs font-medium text-[#92400e] dark:text-amber-300">
+                      Es la primera tarifa de este courier: rige desde hace {FIRST_RATE_DAYS} días para que las guías abiertas tengan costo. Cambia la fecha si no corresponde.
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    Para cambiar una tarifa desde una fecha, agrega una nueva con «Rige desde»: las guías anteriores siguen con la vieja.
+                    Editar una tarifa recalcula también las guías ya entregadas desde su fecha, incluso las liquidadas. Para cambiarla desde hoy, agrega una nueva con «Rige desde»: las entregas anteriores siguen con la vieja.
                   </p>
                 </section>
               )}

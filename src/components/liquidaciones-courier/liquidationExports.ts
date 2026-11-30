@@ -2,12 +2,13 @@ import type { PdfDocSpec } from "@/lib/pdf/document";
 import type { SheetSpec, WorkbookSpec } from "@/lib/reports/excel";
 import type { CourierSummary, GuideLiquidation, LiquidationDetail } from "@/services/courierLiquidationsService";
 import {
-  BUCKET_INFO,
   CHARGE_KIND_LABEL,
   CHARGE_TYPE_INFO,
   COD_SUBTYPE_LABEL,
   dayLabel,
   daysBadge,
+  limaDay,
+  orderBucketInfo,
   PAYMENT_METHOD_LABEL,
   PAYMENT_STATUS_INFO,
   signedSoles,
@@ -141,10 +142,14 @@ export function guidesSummaryPdfSpec(guides: GuideLiquidation[], couriers: Couri
         align: ["left", "left", "left", "left", "right", "right", "right", "right", "right", "left"],
       },
     ],
+    note: "Incluye las guías abiertas de los últimos 60 días anteriores al período y las que se liquidaron en él.",
     landscape: true,
     fileName: `liquidaciones-courier-${period.from}-${period.to}`,
   };
 }
+
+/** Sin el emoji del comienzo: la fuente del PDF no lo dibuja. */
+const plain = (label: string) => label.replace(/^[^\p{L}]+/u, "");
 
 /** PDF «estado de cuenta» de una guía para mandarle al courier (spec §10.2). */
 export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
@@ -156,7 +161,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
     date: dayLabel(g.dispatchDate),
     meta: [
       ["Courier", g.courierName],
-      ["Tipo de cobro", `${CHARGE_TYPE_INFO[g.chargeType].short}${g.chargeType === "A" ? ` · ${COD_SUBTYPE_LABEL[g.codSubtype]}` : ""}`],
+      ["Tipo de cobro", `${CHARGE_TYPE_INFO[g.chargeType].short}${g.chargeType === "A" ? ` · ${COD_SUBTYPE_LABEL[g.codSubtype].replace(/ \(.*/, "")}` : ""}`],
       ["Pedidos", String(g.counts.total)],
       ["Estado", STATUS_INFO[g.status].label],
       ["Vence", dayLabel(g.dueDate)],
@@ -170,10 +175,10 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
           o.orderNumber,
           o.customerName ?? "—",
           [o.district, o.province].filter(Boolean).join(", ") || "—",
-          BUCKET_INFO[o.bucket].label.replace(/^[^\p{L}]+/u, ""),
+          o.otherGuide ? `En la guía ${o.otherGuide}` : plain(orderBucketInfo(o).label),
           soles(o.total),
           o.paidToBusiness ? soles(o.paidToBusiness) : "—",
-          o.cobrar ? soles(o.cobrar) : "—",
+          o.cobrar || o.porCobrar ? soles(o.cobrar || o.porCobrar) : "—",
           soles(o.deliveryCost + o.failedCost + o.returnCost + o.commission),
         ]),
         align: ["left", "left", "left", "left", "right", "right", "right", "right"],
@@ -181,7 +186,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
       {
         title: "Desglose de costos",
         head: ["Concepto", "Monto"],
-        rows: g.costLines.length ? g.costLines.map((l) => [l.label.replace(/^[^\p{L}]+/u, ""), signedSoles(l.amount)]) : [["Sin costos", soles(0)]],
+        rows: g.costLines.length ? g.costLines.map((l) => [plain(l.label), signedSoles(l.amount)]) : [["Sin costos", soles(0)]],
         align: ["left", "right"],
       },
       {
@@ -193,7 +198,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
               PAYMENT_METHOD_LABEL[p.method],
               p.reference ?? "—",
               soles(p.amount),
-              PAYMENT_STATUS_INFO[p.status].label,
+              plain(PAYMENT_STATUS_INFO[p.status].label),
               p.observations ?? (p.hasProof ? "Con comprobante" : ""),
             ])
           : [["—", "Sin pagos registrados", "", "", "", ""]],
@@ -205,7 +210,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
               title: "Cargos manuales",
               head: ["Fecha", "Tipo", "Concepto", "Monto", "Estado"],
               rows: detail.charges.map((c) => [
-                dayLabel(c.createdAt.slice(0, 10)),
+                dayLabel(limaDay(c.createdAt)),
                 CHARGE_KIND_LABEL[c.kind],
                 c.concept,
                 signedSoles(c.amount),

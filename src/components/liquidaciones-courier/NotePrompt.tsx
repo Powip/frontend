@@ -16,7 +16,7 @@ export interface NotePromptConfig {
   minLength: number;
   destructive?: boolean;
   /** Pide además un monto (p. ej. el costo del retorno), con su valor inicial. */
-  amount?: { label: string; initial: string };
+  amount?: { label: string; initial: string; optional?: boolean };
   onConfirm: (note: string, amount?: string) => Promise<void>;
 }
 
@@ -32,7 +32,7 @@ export function NotePrompt({ config, onClose }: { config: NotePromptConfig | nul
     setAmount(config?.amount?.initial ?? "");
   }
   const tooShort = !!config && note.trim().length < config.minLength;
-  const badAmount = !!config?.amount && !/^\d{1,8}(\.\d{1,2})?$/.test(amount.trim());
+  const badAmount = !!config?.amount && !(config.amount.optional && !amount.trim()) && !/^\d{1,8}(\.\d{1,2})?$/.test(amount.trim());
   const submit = async () => {
     if (!config || tooShort || badAmount) return;
     setSaving(true);
