@@ -29,8 +29,10 @@ export interface BusinessProduct {
   imageUrl?: string | null;
   skuConflict?: boolean;
 }
+/** `summary`: el listado no usa la descripción ni las fotos de cada variante, que eran más de la mitad de la respuesta. */
 export async function fetchBusinessProducts({ companyId, accessToken, signal }: { companyId: string; accessToken: string; signal?: AbortSignal }): Promise<BusinessProduct[]> {
   const { data } = await axiosAuth.get(`${process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products}/products/report`, {
+    params: { summary: true },
     headers: { Authorization: `Bearer ${accessToken}` }, signal,
   });
   if (!Array.isArray(data?.data) || data.data.some((product: BusinessProduct) => !product?.id || product.companyId !== companyId || typeof product.name !== "string")) {

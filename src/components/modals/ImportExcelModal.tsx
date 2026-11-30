@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   Dialog,
   DialogContent,
@@ -7,7 +8,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import ExcelImportWizard from "@/components/excel/ExcelImportWizard";
+import LazyFallback from "@/components/shared/LazyFallback";
+
+// El asistente trae la librería de Excel (~250 kB): solo se descarga al abrir el modal.
+const ExcelImportWizard = dynamic(() => import("@/components/excel/ExcelImportWizard"), { loading: LazyFallback });
 
 interface ImportExcelModalProps {
   open: boolean;

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
+import { thumbUrl } from "@/lib/images/thumbUrl";
 import { CHANNEL_LABEL, KIND_LABEL, productChannel, type ProductKind } from "@/lib/catalog/catalogProducts";
 import { cn } from "@/lib/utils";
 
@@ -36,7 +37,7 @@ export function ProductThumb({ src, name, size = 40, className }: { src?: string
   const initials = name.trim().slice(0, 2).toUpperCase() || "—";
   return (
     <div className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted text-xs font-medium text-muted-foreground", className)} style={{ width: size, height: size }}>
-      {src ? <Image src={src} alt={name} width={size} height={size} unoptimized className="h-full w-full object-cover" /> : <span aria-hidden>{initials}</span>}
+      {src ? <Image src={thumbUrl(src, size)} alt={name} width={size} height={size} unoptimized className="h-full w-full object-cover" /> : <span aria-hidden>{initials}</span>}
     </div>
   );
 }
