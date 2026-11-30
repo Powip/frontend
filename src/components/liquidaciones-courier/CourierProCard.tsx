@@ -69,11 +69,14 @@ export function CourierProCard({
   active,
   onFilter,
   onCharge,
+  onRegister,
 }: {
   courier: CourierSummary;
   active: boolean;
   onFilter: () => void;
   onCharge: () => void;
+  /** Registrar lo que el courier ya pagó de sus guías vencidas. */
+  onRegister?: () => void;
 }) {
   const score = SCORE_INFO[courier.score];
   const status = GENERAL_STATUS[courier.estadoGeneral];
@@ -139,7 +142,7 @@ export function CourierProCard({
         </p>
       )}
       <MiniChart history={courier.historialSemanal} />
-      <div className="flex items-center justify-between gap-2 border-t border-border/40 px-3.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-border/40 px-3.5 py-2">
         <button
           type="button"
           onClick={onFilter}
@@ -148,13 +151,25 @@ export function CourierProCard({
           {active ? "Ver todas" : "Ver guías →"}
         </button>
         {showCharge ? (
-          <button
-            type="button"
-            onClick={onCharge}
-            className="inline-flex items-center gap-1 rounded-md bg-[#dc2626] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
-          >
-            📲 Cobrar {soles(courier.overdueAmount)}
-          </button>
+          <div className="ml-auto flex flex-wrap justify-end gap-1.5">
+            {onRegister && (
+              <button
+                type="button"
+                onClick={onRegister}
+                aria-label={`Registrar pago de ${courier.courierName}`}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#027778] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#026263]"
+              >
+                💵 Registrar pago
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCharge}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#dc2626] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+            >
+              📲 Cobrar {soles(courier.overdueAmount)}
+            </button>
+          </div>
         ) : (
           <span data-card-note className="text-[10px] text-muted-foreground">
             {overdue ? "Pago por aprobar" : courier.codPendiente > 0 ? `${courier.guiasActivas} guía(s) abiertas` : "Sin deuda pendiente"}
