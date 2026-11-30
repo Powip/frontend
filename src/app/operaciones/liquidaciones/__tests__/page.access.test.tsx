@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import LiquidacionesPage from "../page";
+
 let finance = true;
+let ops = false;
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: { company: { id: "company" }, user: { id: "finance-user", role: "CONTADOR" } },
@@ -8,21 +10,28 @@ jest.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 jest.mock("@/contexts/OperationsRoleContext", () => ({
-  useOperationsRole: () => ({ can: () => false }),
+  useOperationsRole: () => ({ can: (permission: string) => ops && permission === "OPS_MANAGE_LIQUIDACIONES" }),
   OPS_PERMISSIONS: { MANAGE_LIQUIDACIONES: "OPS_MANAGE_LIQUIDACIONES" },
 }));
-jest.mock("../_components/CourierSettlementWorkspace", () => ({
-  CourierSettlementWorkspace: ({ companyId }: { companyId: string }) => (
-    <div>Liquidaciones de {companyId}</div>
-  ),
+jest.mock("@/components/liquidaciones-courier/LiquidacionesCourierView", () => ({
+  LiquidacionesCourierView: ({ companyId }: { companyId: string }) => <div>Liquidaciones de {companyId}</div>,
 }));
-it("allows a finance user without an operations admin role to reach server capabilities", () => {
+
+it("Finanzas entra a las liquidaciones de su empresa", () => {
   finance = true;
+  ops = false;
   render(<LiquidacionesPage />);
   expect(screen.getByText("Liquidaciones de company")).toBeInTheDocument();
 });
-it("does not request financial data without finance or operations access", () => {
+it("Operaciones con «Gestionar liquidaciones» también entra", () => {
   finance = false;
+  ops = true;
+  render(<LiquidacionesPage />);
+  expect(screen.getByText("Liquidaciones de company")).toBeInTheDocument();
+});
+it("sin Finanzas ni Operaciones no pide datos", () => {
+  finance = false;
+  ops = false;
   render(<LiquidacionesPage />);
   expect(screen.getByText("No tienes acceso a Liquidaciones")).toBeInTheDocument();
 });
