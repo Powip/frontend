@@ -1,0 +1,482 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
+import { toOlvaHeadquarter } from "@/features/olva/olva-catalog/mappers/to-olva-headquarter";
+import { toOlvaStandardSize } from "@/features/olva/olva-catalog/mappers/to-olva-standard-size";
+import {
+  buildOlvaHeadquarterResponse,
+  buildOlvaStandardSizesResponse,
+} from "@/features/olva/olva-catalog/test-utils/olva-catalog.fixtures";
+import SendGuidesToOlvaModal from "../SendGuidesToOlvaModal";
+import {
+  buildAgency,
+  buildBulkResult,
+  buildGuide,
+  buildHeadquarter,
+  buildOrderDetail,
+  buildSenderProfile,
+  buildShipmentSummary,
+  COMPANY_ID,
+} from "../test-utils/send-to-olva.fixtures";
+
+const services = vi.hoisted(() => ({
+  getOlvaShipments: vi.fn(),
+  bulkCreateOlvaShipments: vi.fn(),
+  getOlvaHeadquarters: vi.fn(),
+  getOlvaStandardSizes: vi.fn(),
+  getOlvaArticleCategories: vi.fn(),
+  getOlvaAgencyDepartments: vi.fn(),
+  getOlvaAgencyProvinces: vi.fn(),
+  getOlvaAgencyDistricts: vi.fn(),
+  getOlvaAgencies: vi.fn(),
+  getOlvaAgency: vi.fn(),
+  getOlvaSenderProfiles: vi.fn(),
+  calculateOlvaQuote: vi.fn(),
+  getReceipt: vi.fn(),
+}));
+
+vi.mock("@/features/olva/olva-shipment/services/olva-shipment.service", () => ({
+  getOlvaShipments: services.getOlvaShipments,
+  getOlvaShipment: vi.fn(),
+  regenerateOlvaShipmentPaymentLink: vi.fn(),
+  bulkCreateOlvaShipments: services.bulkCreateOlvaShipments,
+  getOlvaShipmentLabel: vi.fn(),
+  retryOlvaShipment: vi.fn(),
+  discardOlvaShipment: vi.fn(),
+}));
+vi.mock("@/features/olva/olva-catalog/services/olva-catalog.service", () => ({
+  getOlvaHeadquarters: services.getOlvaHeadquarters,
+  getOlvaStandardSizes: services.getOlvaStandardSizes,
+  getOlvaArticleCategories: services.getOlvaArticleCategories,
+  getOlvaUbigeos: vi.fn(),
+}));
+vi.mock("@/features/olva/olva-agency/services/olva-agency.service", () => ({
+  getOlvaAgencyDepartments: services.getOlvaAgencyDepartments,
+  getOlvaAgencyProvinces: services.getOlvaAgencyProvinces,
+  getOlvaAgencyDistricts: services.getOlvaAgencyDistricts,
+  getOlvaAgencies: services.getOlvaAgencies,
+  getOlvaAgency: services.getOlvaAgency,
+}));
+vi.mock("@/features/olva/olva-sender-profile/services/olva-sender-profile.service", () => ({
+  getOlvaSenderProfiles: services.getOlvaSenderProfiles,
+}));
+vi.mock("@/features/olva/olva-quote/services/olva-quote.service", () => ({
+  calculateOlvaQuote: services.calculateOlvaQuote,
+}));
+vi.mock("@/features/olva/olva-person/services/olva-person.service", () => ({
+  getOlvaPerson: vi.fn(),
+}));
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({
+    auth: { accessToken: "token", user: { id: "user-1" }, company: { id: "company-1", name: "X" } },
+  }),
+}));
+vi.mock("@/lib/axiosAuth", () => ({ default: { get: services.getReceipt } }));
+vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
+vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+
+type BulkInput = { items: { itemKey: string }[] };
+
+// The shared fixture has no payment on delivery, which is the only one the bulk modal uses
+const headquarterWithDestination = () => {
+  const headquarter = toOlvaHeadquarter(buildOlvaHeadquarterResponse());
+
+  return {
+    ...headquarter,
+    paymentModalities: [
+      ...headquarter.paymentModalities,
+      {
+        ...headquarter.paymentModalities[0],
+        code: "DESTINATION" as const,
+        title: "Pago en destino",
+      },
+    ],
+  };
+};
+
+const EMPTY_PAGE = { items: [], page: 1, limit: 100, total: 0, totalPages: 1 };
+const receipt = (id: string, overrides: Partial<OrderDetail> = {}) => ({
+  ...buildOrderDetail({ orderNumber: `PED-${id}`, status: "EN_ENVIO", ...overrides }),
+  id: undefined,
+  orderId: id,
+});
+
+let receipts: Record<string, ReturnType<typeof receipt>>;
+
+function renderModal(guides = [buildGuide({ id: "guide-1", orderIds: Object.keys(receipts) })]) {
+  const onClose = vi.fn();
+  const onSuccess = vi.fn();
+
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({
+          defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+        })
+      }
+    >
+      <SendGuidesToOlvaModal
+        open
+        guides={guides}
+        companyId={COMPANY_ID}
+        onClose={onClose}
+        onSuccess={onSuccess}
+      />
+    </QueryClientProvider>,
+  );
+
+  return { onClose, onSuccess, user: userEvent.setup({ delay: null }) };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function chooseCommonCategory(user: User) {
+  await user.click(await screen.findByRole("combobox", { name: "Categoría para todos" }));
+  await user.click(await screen.findByRole("option", { name: "Ropa" }));
+}
+
+const submitButton = (count: number) =>
+  screen.findByRole(
+    "button",
+    { name: `Registrar ${count} ${count === 1 ? "envío" : "envíos"} en Olva` },
+    { timeout: 5000 },
+  );
+
+const manyReceipts = (count: number) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`o${i}`, receipt(`o${i}`)]));
+
+describe("SendGuidesToOlvaModal", () => {
+  beforeEach(() => {
+    receipts = { "order-1": receipt("order-1"), "order-2": receipt("order-2") };
+    services.getReceipt.mockImplementation(async (url: string) => ({
+      data: receipts[url.split("/").at(-2) ?? ""],
+    }));
+    services.getOlvaShipments.mockResolvedValue(EMPTY_PAGE);
+    services.getOlvaHeadquarters.mockResolvedValue([headquarterWithDestination()]);
+    services.getOlvaStandardSizes.mockResolvedValue(
+      buildOlvaStandardSizesResponse().map(toOlvaStandardSize),
+    );
+    services.getOlvaArticleCategories.mockResolvedValue([
+      { id: 396, name: "Documentos", code: "DOC", groupCode: null },
+      { id: 12, name: "Ropa", code: "ROP", groupCode: null },
+    ]);
+    services.getOlvaSenderProfiles.mockResolvedValue([buildSenderProfile()]);
+    services.getOlvaAgencyDepartments.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyProvinces.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyDistricts.mockResolvedValue([{ name: "MIRAFLORES", agencyCount: 1 }]);
+    services.getOlvaAgencies.mockResolvedValue([buildAgency()]);
+    services.getOlvaAgency.mockResolvedValue(buildAgency());
+    services.calculateOlvaQuote.mockResolvedValue({
+      amount: 12.5,
+      currency: "PEN",
+      excessWeightKg: 0,
+      deliveryType: "O",
+    });
+    services.bulkCreateOlvaShipments.mockImplementation(async ({ items }: BulkInput) =>
+      buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "created" as const }))),
+    );
+  });
+
+  it("suggests the only agency of the district and registers with one category for all", async () => {
+    const { user, onSuccess } = renderModal([
+      buildGuide({ id: "guide-1", orderIds: ["order-1"] }),
+      buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
+    ]);
+
+    expect(await screen.findAllByText("(sugerida)", {}, { timeout: 5000 })).toHaveLength(2);
+    expect(screen.getAllByText("Falta la categoría")).toHaveLength(2);
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+
+    await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));
+    expect(services.bulkCreateOlvaShipments.mock.calls[0][0].items).toEqual([
+      expect.objectContaining({
+        itemKey: "order-1",
+        origin: { headquarterId: "12" },
+        destination: expect.objectContaining({ agencyCode: "LIM01" }),
+        package: expect.objectContaining({ weightKg: 1, articleId: 12 }),
+        whoPays: "DESTINATION",
+        externalRef: { orderId: "order-1", guideId: "guide-1" },
+      }),
+      expect.objectContaining({
+        whoPays: "DESTINATION",
+        externalRef: { orderId: "order-2", guideId: "guide-2" },
+      }),
+    ]);
+    expect(await screen.findAllByRole("button", { name: /Rótulo Olva/ })).not.toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /guía de salida/ })).not.toBeInTheDocument();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves out what was already sent, delivered or given a courier guide", async () => {
+    receipts = {
+      "order-1": receipt("order-1"),
+      "order-2": receipt("order-2", { status: "ENTREGADO" }),
+      "order-3": receipt("order-3", { externalTrackingNumber: "3223015-26" }),
+      "order-4": receipt("order-4"),
+    };
+    services.getOlvaShipments.mockResolvedValue({
+      ...EMPTY_PAGE,
+      items: [buildShipmentSummary("order-4")],
+      total: 1,
+    });
+
+    renderModal();
+
+    expect(await screen.findByText("Pedido PED-order-1")).toBeInTheDocument();
+    expect(screen.queryByText("Pedido PED-order-2")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pedido PED-order-3")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pedido PED-order-4")).not.toBeInTheDocument();
+    expect(screen.getByText(/No se incluyen.*PED-order-2, PED-order-3/)).toBeInTheDocument();
+    expect(screen.getByText("1 pedido ya tiene envío en Olva")).toBeInTheDocument();
+  });
+
+  it("says so when nothing is left to register", async () => {
+    receipts = { "order-1": receipt("order-1", { status: "DESPACHADO" }) };
+    renderModal();
+
+    expect(await screen.findByText(/No hay pedidos por registrar/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Registrar/ })).not.toBeInTheDocument();
+  });
+
+  it("registers only the complete orders and keeps the others out of the request", async () => {
+    receipts["order-2"] = receipt("order-2", {
+      customer: { ...buildOrderDetail().customer, district: "Otro distrito" },
+    } as Partial<OrderDetail>);
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(1));
+
+    await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));
+    expect(
+      services.bulkCreateOlvaShipments.mock.calls[0][0].items.map(
+        ({ itemKey }: { itemKey: string }) => itemKey,
+      ),
+    ).toEqual(["order-1"]);
+    // The incomplete one is still there to be finished
+    await user.click(await screen.findByRole("button", { name: "Seguir con los que faltan (1)" }));
+    expect(await screen.findByText("Pedido PED-order-2")).toBeInTheDocument();
+    expect(screen.queryByText("Pedido PED-order-1")).not.toBeInTheDocument();
+    expect(screen.getByText("Falta la agencia")).toBeInTheDocument();
+  });
+
+  it("does not overwrite the weight of an order edited by hand", async () => {
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("button", { name: "Editar el pedido PED-order-1" }));
+    const own = await screen.findByLabelText("Peso (kg)");
+    await user.clear(own);
+    // «2» is a step on the way to typing «2.5» in the common weight
+    await user.type(own, "2");
+
+    const common = screen.getByLabelText("Peso para todos (kg)");
+    await user.clear(common);
+    await user.type(common, "2.5");
+    await user.tab();
+
+    expect(screen.getByText(/^2 kg/)).toBeInTheDocument();
+    expect(screen.getByText(/^2\.5 kg/)).toBeInTheDocument();
+  });
+
+  it("applies the common weight before sending even if the field was never left", async () => {
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    const common = screen.getByLabelText("Peso para todos (kg)");
+    await user.clear(common);
+    await user.type(common, "2.5");
+    await user.click(await submitButton(2));
+
+    await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));
+    for (const item of services.bulkCreateOlvaShipments.mock.calls[0][0].items) {
+      expect(item.package.weightKg).toBe(2.5);
+    }
+  });
+
+  it("keeps the common category and weight when the rejected orders come back", async () => {
+    services.bulkCreateOlvaShipments.mockImplementationOnce(async ({ items }: BulkInput) =>
+      buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "failed" as const }))),
+    );
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    const common = screen.getByLabelText("Peso para todos (kg)");
+    await user.clear(common);
+    await user.type(common, "3");
+    await user.click(await submitButton(2));
+    await user.click(await screen.findByRole("button", { name: "Seguir con los que faltan (2)" }));
+
+    expect(await screen.findByLabelText("Peso para todos (kg)")).toHaveValue("3");
+    expect(screen.getByRole("combobox", { name: "Categoría para todos" })).toHaveTextContent(
+      "Ropa",
+    );
+    // Changing it now still reaches every row
+    const again = screen.getByLabelText("Peso para todos (kg)");
+    await user.clear(again);
+    await user.type(again, "4{Enter}");
+    expect(screen.getAllByText(/^4 kg/)).toHaveLength(2);
+  });
+
+  it("does not let the lot go from an origin that refuses payment on delivery", async () => {
+    services.getOlvaHeadquarters.mockResolvedValue([buildHeadquarter()]);
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+
+    expect(await screen.findByText(/no acepta que pague el destinatario/)).toBeInTheDocument();
+    expect(await submitButton(2)).toBeDisabled();
+  });
+
+  it("sends in groups of five and cannot be closed meanwhile", async () => {
+    receipts = manyReceipts(7);
+    let release: (() => void) | undefined;
+
+    services.bulkCreateOlvaShipments.mockImplementation(async ({ items }: BulkInput) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return buildBulkResult(
+        items.map(({ itemKey }) => ({ key: itemKey, status: "created" as const })),
+      );
+    });
+    const { user, onClose } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(7));
+    await screen.findByText(/Registrando 0 de 7/);
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+
+    release?.();
+    await screen.findByText(/Registrando 5 de 7/);
+    release?.();
+
+    await screen.findAllByRole("button", { name: /Rótulo Olva/ });
+    expect(services.bulkCreateOlvaShipments.mock.calls.map(([{ items }]) => items.length)).toEqual([
+      5, 2,
+    ]);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what was registered when the lot is cut, and offers only the rest", async () => {
+    receipts = manyReceipts(7);
+    services.bulkCreateOlvaShipments.mockImplementationOnce(async ({ items }: BulkInput) =>
+      buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "created" as const }))),
+    );
+    services.bulkCreateOlvaShipments.mockRejectedValueOnce(new Error("timeout"));
+    const { user, onSuccess } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(7));
+
+    expect(await screen.findByText(/El envío se cortó\. Quedaron 2 pedidos/)).toBeInTheDocument();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Seguir con los que faltan (2)" }));
+    expect(await screen.findByText("Pedido PED-o5")).toBeInTheDocument();
+    expect(screen.queryByText("Pedido PED-o4")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form when the first group gets no answer", async () => {
+    services.bulkCreateOlvaShipments.mockRejectedValueOnce(new Error("timeout"));
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+
+    expect(await screen.findByText(/El envío se cortó/)).toBeInTheDocument();
+    expect(await submitButton(2)).toBeEnabled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("never offers to resend an order Olva has not confirmed", async () => {
+    services.bulkCreateOlvaShipments.mockImplementationOnce(async ({ items }: BulkInput) =>
+      buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "unknown" as const }))),
+    );
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+
+    expect((await screen.findAllByText(/No lo registres de nuevo/)).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: /Seguir con los que faltan/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("points at the wrong field when an incomplete order is opened, until it is fixed", async () => {
+    receipts["order-1"] = receipt("order-1", {
+      customer: { ...buildOrderDetail().customer, dni: "123" },
+    } as Partial<OrderDetail>);
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    expect(await screen.findByText("Revisa los datos del cliente")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Editar el pedido PED-order-1" }));
+
+    const number = await screen.findByLabelText("Número");
+    await waitFor(() => expect(number).toHaveAttribute("aria-invalid", "true"));
+
+    await user.clear(number);
+    await user.type(number, "12345678");
+    await waitFor(() => expect(number).not.toHaveAttribute("aria-invalid", "true"));
+    expect(screen.queryByText("Revisa los datos del cliente")).not.toBeInTheDocument();
+  });
+
+  it("drops a field error solved from «Para todos»", async () => {
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("button", { name: "Editar el pedido PED-order-1" }));
+    expect(await screen.findByText(/Elige la categoría del artículo/)).toBeInTheDocument();
+
+    await chooseCommonCategory(user);
+    await waitFor(() =>
+      expect(screen.queryByText(/Elige la categoría del artículo/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("has a single place to choose the category of the whole lot", async () => {
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("button", { name: "Editar el pedido PED-order-1" }));
+    await user.click(await screen.findByRole("combobox", { name: /Categoría del artículo/ }));
+    await user.click(await screen.findByRole("option", { name: "Ropa" }));
+
+    expect(
+      screen.queryByRole("button", { name: /Usar esta categoría en todos/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("removes an order from the lot", async () => {
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await screen.findByRole("button", { name: "Quitar el pedido PED-order-1" }));
+
+    expect(screen.queryByText("Pedido PED-order-1")).not.toBeInTheDocument();
+    expect(await submitButton(1)).toBeEnabled();
+  });
+
+  it("lets the user try again when the orders could not be read", async () => {
+    services.getReceipt.mockRejectedValueOnce(new Error("network"));
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("button", { name: "Reintentar" }));
+
+    expect(await screen.findByText("Pedido PED-order-1")).toBeInTheDocument();
+  });
+
+  it("does not trust a receipt of another company", async () => {
+    receipts["order-2"] = receipt("order-2", { companyId: "other" } as Partial<OrderDetail>);
+    renderModal();
+
+    expect(await screen.findByText(/No se pudieron cargar los pedidos/)).toBeInTheDocument();
+  });
+});
