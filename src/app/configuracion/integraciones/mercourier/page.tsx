@@ -212,7 +212,9 @@ export default function MercourierPage() {
                   <dt className="text-gray-500 dark:text-slate-400">Servicios habilitados</dt>
                   <dd>
                     {connection.allowedServices.length
-                      ? connection.allowedServices.map((service) => MERCOURIER_SERVICE_LABELS[service] ?? service).join(", ")
+                      ? connection.allowedServices
+                          .map((service) => catalog?.services.find((option) => option.value === service)?.label ?? MERCOURIER_SERVICE_LABELS[service] ?? service)
+                          .join(", ")
                       : "—"}
                   </dd>
                 </div>

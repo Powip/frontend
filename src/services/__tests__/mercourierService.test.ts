@@ -64,6 +64,20 @@ describe("mercourierService · seguimiento y errores", () => {
     expect(normalizeMercourierTimeline(undefined)).toEqual([]);
   });
 
+  it("muestra en español la línea de tiempo real de MERCourier, sin el nombre de la clave", () => {
+    expect(
+      normalizeMercourierTimeline([
+        { at: "30/11/2026 17:50", event: "STATUS_CHANGE", event_label: "Cambio de estado", status: "ANULADO", remarks: "Anulado por la tienda vía API (clave: Powip (conexión)): el cliente canceló" },
+        { at: "30/11/2026 17:50", event: "CREATED", event_label: "Pedido registrado", status: "PENDIENTE", remarks: "Envío registrado por API (clave: Powip (conexión))." },
+        { status: "EN_RUTA" },
+      ]),
+    ).toEqual([
+      { label: "Anulado", at: "30/11/2026 17:50", note: "Anulado por la tienda vía API: el cliente canceló" },
+      { label: "Pedido registrado", at: "30/11/2026 17:50", note: "Envío registrado por API." },
+      { label: "En ruta", at: null, note: null },
+    ]);
+  });
+
   it("traduce los errores del servidor", () => {
     const fail = (status: number, data: unknown, headers = {}) =>
       Object.assign(new Error("x"), { isAxiosError: true, response: { status, data, headers } });

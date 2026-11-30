@@ -3,7 +3,7 @@
 import type { ComponentProps } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { MercourierUiError } from "@/services/mercourierService";
+import { MERCOURIER_STATUS_LABELS, type MercourierUiError } from "@/services/mercourierService";
 
 /** Lista desplegable con el mismo borde y foco que los campos de texto de Powip. */
 export function FieldSelect({ className, children, ...props }: ComponentProps<"select">) {
@@ -69,8 +69,16 @@ export const formatSoles = (value: number | string | null | undefined): string =
   return Number.isFinite(parsed) ? `S/ ${parsed.toFixed(2)}` : "—";
 };
 
+/** `2026-12-01` → `01/12/2026`, sin pasar por zonas horarias. */
+export const formatDay = (value: string | null | undefined): string => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "—";
+};
+
 export const formatDateTime = (value: string | null | undefined): string => {
   if (!value) return "—";
+  // MERCourier ya manda día/mes/año; `new Date` lo leería como mes/día/año.
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(value)) return value;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("es-PE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -100,5 +108,5 @@ const STATUS_VARIANTS: Record<string, "success" | "warning" | "error" | "info" |
 
 export function ShipmentStatusBadge({ status, label }: { status: string | null | undefined; label?: string | null }) {
   const key = String(status ?? "").toUpperCase();
-  return <Badge variant={STATUS_VARIANTS[key] ?? "tag"}>{label || key || "Sin estado"}</Badge>;
+  return <Badge variant={STATUS_VARIANTS[key] ?? "tag"}>{label || MERCOURIER_STATUS_LABELS[key] || key || "Sin estado"}</Badge>;
 }

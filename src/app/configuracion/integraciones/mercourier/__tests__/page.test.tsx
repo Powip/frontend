@@ -306,6 +306,27 @@ describe("MERCourier · pedidos registrados", () => {
     expect(panel).toHaveTextContent("Salió a reparto");
     expect(panel).toHaveTextContent("S/ 95.00 · Efectivo");
   });
+
+  it("muestra las fechas como día/mes/año y oculta la barra del rótulo que no funciona", async () => {
+    api.listMercourierShipments.mockResolvedValue({ items: [pendingRow], total: 1, page: 1, perPage: 10 });
+    api.getMercourierShipment.mockResolvedValue({
+      tracking_code: "MERC-9000001",
+      status: "PENDIENTE",
+      scheduled_date: "2026-12-01",
+      timeline: [{ event: "CREATED", event_label: "Pedido registrado", status: "PENDIENTE", at: "01/12/2026 09:30" }],
+    });
+    api.getMercourierLabel.mockResolvedValue('<div class="bar"><button>Imprimir</button></div>');
+    await renderActive();
+    await userEvent.click(await screen.findByRole("button", { name: "Seguimiento" }));
+    const panel = await screen.findByTestId("merc-tracking");
+    expect(panel).toHaveTextContent("01/12/2026");
+    expect(panel).toHaveTextContent("01/12/2026 09:30");
+    expect(panel).not.toHaveTextContent("2026-12-01");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Rótulo" }));
+    const frame = await screen.findByTitle("Rótulo MERC-9000001");
+    expect(frame.getAttribute("srcdoc")).toContain(".bar{display:none!important}");
+  });
 });
 
 describe("MERCourier · finanzas", () => {

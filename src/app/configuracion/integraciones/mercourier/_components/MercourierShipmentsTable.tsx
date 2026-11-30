@@ -23,6 +23,7 @@ import {
   CardTitle,
   ErrorNotice,
   formatDateTime,
+  formatDay,
   formatSoles,
   PAYMENT_MODE_LABELS,
   ShipmentStatusBadge,
@@ -32,6 +33,9 @@ import {
 const CELL = "block whitespace-normal break-words md:table-cell";
 
 const PER_PAGE = 10;
+
+// El rótulo trae su propio botón «Imprimir», que necesita scripts y aquí no funciona: se oculta esa barra.
+const HIDE_LABEL_TOOLBAR = "<style>.bar{display:none!important}</style>";
 
 interface Props {
   /** Cambia cuando se registra un pedido, para volver a cargar la lista. */
@@ -224,7 +228,7 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
                 <dt className="text-gray-500 dark:text-slate-400">Dirección</dt>
                 <dd>{[detail.recipient?.address, detail.recipient?.district].filter(Boolean).join(", ") || "—"}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Fecha de entrega</dt>
-                <dd>{detail.scheduled_date ?? "—"}</dd>
+                <dd>{formatDay(detail.scheduled_date)}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Costo del envío</dt>
                 <dd>{formatSoles(detail.payment?.shipping_cost)}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Cobro al entregar</dt>
@@ -274,7 +278,7 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
               ref={labelFrame}
               title={`Rótulo ${label.code}`}
               sandbox="allow-same-origin allow-modals"
-              srcDoc={label.html}
+              srcDoc={label.html + HIDE_LABEL_TOOLBAR}
               className="h-[420px] w-full rounded-lg border bg-white"
             />
           )}

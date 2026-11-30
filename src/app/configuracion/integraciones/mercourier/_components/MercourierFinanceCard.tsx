@@ -17,7 +17,7 @@ import {
   type MercourierPayout,
   type MercourierUiError,
 } from "@/services/mercourierService";
-import { Card, CardTitle, ErrorNotice, formatSoles, ShipmentStatusBadge } from "./mercourierUi";
+import { Card, CardTitle, ErrorNotice, formatDay, formatSoles, ShipmentStatusBadge } from "./mercourierUi";
 
 /** MERCourier acepta como máximo 31 días por consulta. */
 const MAX_DAYS = 31;
@@ -30,12 +30,6 @@ const isoDate = (date: Date): string => {
 const shiftDays = (days: number): string => isoDate(new Date(Date.now() + days * DAY_MS));
 const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
-
-/** `2026-12-01` → `01/12/2026`, sin pasar por zonas horarias. */
-export const formatDay = (value: string | null | undefined): string => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? "");
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "—";
-};
 
 const PAYMENT_STATUS: Record<string, { label: string; variant: "success" | "warning" | "info" | "tag" }> = {
   pagado: { label: "Pagado", variant: "success" },

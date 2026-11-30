@@ -222,14 +222,46 @@ export function normalizeMercourierCatalog(raw: unknown): MercourierCatalog {
   };
 }
 
+/** Nombre en español de cada estado, para cuando MERCourier manda solo el código. */
+export const MERCOURIER_STATUS_LABELS: Record<string, string> = {
+  PENDIENTE: "Pendiente de recojo",
+  RECOGIDO: "Recogido",
+  EN_BASE: "En base",
+  RECEPCIONADO: "Recepcionado",
+  EN_RUTA: "En ruta",
+  REPROGRAMADO: "Reprogramado",
+  NO_CONTESTA: "No contesta",
+  NO_RECOGIDO: "No recogido",
+  ENTREGADO: "Entregado",
+  NO_RECIBIDO: "No recibido",
+  ANULADO: "Anulado",
+  DEVUELTO: "Devuelto",
+};
+
+const timelineLabel = (step: Json): string => {
+  const explicit = firstText(step, ["label", "status_label", "title", "description"]);
+  if (explicit) return explicit;
+  const status = text(step.status);
+  const statusLabel = status ? MERCOURIER_STATUS_LABELS[status.toUpperCase()] : undefined;
+  // «Cambio de estado» no dice nada: en ese caso vale más el nombre del estado nuevo.
+  if (step.event === "STATUS_CHANGE" && statusLabel) return statusLabel;
+  return text(step.event_label) ?? statusLabel ?? firstText(step, ["status", "event", "key"]) ?? "Movimiento";
+};
+
+/** Quita de la observación el nombre interno de la clave de API: «(clave: Powip (conexión))». */
+const timelineNote = (step: Json): string | null =>
+  firstText(step, ["note", "notes", "remarks", "detail", "comment", "message"])
+    ?.replace(/\s*\(clave:(?:[^()]|\([^()]*\))*\)/g, "")
+    .trim() || null;
+
 /** Línea de tiempo del seguimiento, sin depender de los nombres exactos de cada campo. */
 export function normalizeMercourierTimeline(raw: unknown): MercourierTimelineStep[] {
   return asList(raw)
     .filter(isRecord)
     .map((step) => ({
-      label: firstText(step, ["label", "status_label", "title", "description", "status", "event", "key"]) ?? "Movimiento",
+      label: timelineLabel(step),
       at: firstText(step, ["at", "occurred_at", "date", "datetime", "timestamp", "created_at", "time"]),
-      note: firstText(step, ["note", "notes", "detail", "comment", "message"]),
+      note: timelineNote(step),
     }));
 }
 
