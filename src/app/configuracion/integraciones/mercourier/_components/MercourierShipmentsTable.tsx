@@ -28,6 +28,9 @@ import {
   ShipmentStatusBadge,
 } from "./mercourierUi";
 
+// En celular cada pedido se ve como un bloque apilado; desde md es una fila normal de tabla.
+const CELL = "block whitespace-normal break-words md:table-cell";
+
 const PER_PAGE = 10;
 
 interface Props {
@@ -136,12 +139,10 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
       {!error && (
         <div className="overflow-x-auto">
           <Table>
-            <TableHeader>
+            <TableHeader className="hidden md:table-header-group">
               <TableRow>
-                <TableHead>Guía</TableHead>
-                <TableHead>Pedido</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Distrito</TableHead>
+                <TableHead>Guía y pedido</TableHead>
+                <TableHead>Cliente y distrito</TableHead>
                 <TableHead>Cobro al entregar</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
@@ -150,30 +151,34 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
             <TableBody>
               {loading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-sm text-gray-500 dark:text-slate-400">Cargando pedidos…</TableCell>
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500 dark:text-slate-400">Cargando pedidos…</TableCell>
                 </TableRow>
               )}
               {!loading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-sm text-gray-500 dark:text-slate-400">
+                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500 dark:text-slate-400">
                     {appliedSearch ? "No hay pedidos con esa búsqueda." : "Aún no registras pedidos con MERCourier."}
                   </TableCell>
                 </TableRow>
               )}
               {rows.map((row) => (
-                <TableRow key={row.trackingCode}>
-                  <TableCell className="font-semibold">{row.trackingCode}</TableCell>
-                  <TableCell>{row.externalReference ?? "—"}</TableCell>
-                  <TableCell>{row.recipientName ?? "—"}</TableCell>
-                  <TableCell>{row.recipientDistrict ?? "—"}</TableCell>
-                  <TableCell>
+                <TableRow key={row.trackingCode} className="block py-2 md:table-row md:py-0">
+                  <TableCell className={`${CELL} md:max-w-[220px]`}>
+                    <span className="block font-semibold">{row.trackingCode}</span>
+                    <span className="block text-xs text-gray-500 dark:text-slate-400">Pedido {row.externalReference ?? "—"}</span>
+                  </TableCell>
+                  <TableCell className={`${CELL} md:max-w-[220px]`}>
+                    <span className="block">{row.recipientName ?? "—"}</span>
+                    <span className="block text-xs text-gray-500 dark:text-slate-400">{row.recipientDistrict ?? "—"}</span>
+                  </TableCell>
+                  <TableCell className={CELL}>
                     {row.paymentMode && row.paymentMode !== "NO_COBRAR"
                       ? `${formatSoles(row.operationAmount)} · ${PAYMENT_MODE_LABELS[row.paymentMode] ?? row.paymentMode}`
                       : "No se cobra"}
                   </TableCell>
-                  <TableCell><ShipmentStatusBadge status={row.status} label={row.statusLabel} /></TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
+                  <TableCell className={CELL}><ShipmentStatusBadge status={row.status} label={row.statusLabel} /></TableCell>
+                  <TableCell className={CELL}>
+                    <div className="flex flex-wrap justify-start gap-2 md:flex-nowrap md:justify-end">
                       <Button size="sm" variant="outline" onClick={() => openTracking(row.trackingCode)}>Seguimiento</Button>
                       <Button size="sm" variant="outline" onClick={() => openLabel(row.trackingCode)}>Rótulo</Button>
                       {row.status === "PENDIENTE" && (
