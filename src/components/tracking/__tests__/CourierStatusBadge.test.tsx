@@ -26,9 +26,12 @@ describe("CourierStatusBadge — Olva (FEAT-35)", () => {
     });
   });
 
-  it("acepta la grafía del courier en cualquier caso", () => {
-    expect(getOrderCourierStatus(olvaOrder({ courier: "OLVA COURIER " }))?.source).toBe("olva");
-  });
+  it.each(["OLVA COURIER ", "Olva", "OLVA_COURIER", "OLVA CURRIER"])(
+    "lee el estado aunque el courier esté escrito «%s»",
+    (courier) => {
+      expect(getOrderCourierStatus(olvaOrder({ courier }))?.source).toBe("olva");
+    },
+  );
 
   it("un pedido de Olva todavía sin envío no tiene estado de integración", () => {
     expect(getOrderCourierStatus(olvaOrder({ olvaStatus: null, olvaShipmentId: null }))).toBeNull();

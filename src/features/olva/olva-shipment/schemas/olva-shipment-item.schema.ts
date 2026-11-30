@@ -10,13 +10,17 @@ import {
 import {
   OLVA_EXTERNAL_REF_MAX_LENGTH,
   OLVA_HOME_DELIVERY_MIN_REFERENCE_LENGTH,
-  OLVA_MAX_DECLARED_VALUE_WHEN_DESTINATION_PAYS,
+  OLVA_MAX_DECLARED_VALUE,
   OLVA_MIN_DECLARED_VALUE,
   OLVA_PACKAGE_SHIPMENT_TYPE,
   OLVA_SHIPMENT_PIN_LENGTH,
   OLVA_UBIGEO_CODE_LENGTH,
 } from "../constants/olva-shipment.constants";
 import type { OlvaShipmentDeliveryInput } from "../models/create-olva-shipment-input";
+import {
+  needsOlvaPackageCategory,
+  OLVA_PACKAGE_CATEGORY_REQUIRED_MESSAGE,
+} from "../utils/olva-package-category.util";
 
 // Same rules as shipment-item.schema.ts on the backend (shared by POST /shipments and /bulk).
 // User-facing messages are in Spanish like the rest of the UI.
@@ -271,14 +275,17 @@ export function getOlvaShipmentItemIssues(item: OlvaShipmentItemValues): OlvaShi
 
   const declaredValue = item.package.declaredValue;
 
-  if (
-    item.whoPays === OLVA_WHO_PAYS_OPTIONS.DESTINATION &&
-    typeof declaredValue === "number" &&
-    declaredValue > OLVA_MAX_DECLARED_VALUE_WHEN_DESTINATION_PAYS
-  ) {
+  if (typeof declaredValue === "number" && declaredValue > OLVA_MAX_DECLARED_VALUE) {
     issues.push({
       path: ["package", "declaredValue"],
-      message: `El valor declarado no puede superar ${OLVA_MAX_DECLARED_VALUE_WHEN_DESTINATION_PAYS} cuando paga el destinatario`,
+      message: `El valor declarado no puede superar S/ ${OLVA_MAX_DECLARED_VALUE}`,
+    });
+  }
+
+  if (needsOlvaPackageCategory(item.package)) {
+    issues.push({
+      path: ["package", "articleId"],
+      message: OLVA_PACKAGE_CATEGORY_REQUIRED_MESSAGE,
     });
   }
 

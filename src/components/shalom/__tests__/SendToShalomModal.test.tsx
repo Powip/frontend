@@ -1893,3 +1893,158 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
     expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('DNI no válido'));
   });
 });
+
+// ── Envío en grupos y sin guías duplicadas (incidente 30-11-2026) ────────────────
+describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', () => {
+  const buildOrders = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...MOCK_ORDER,
+      id: `order-${i + 1}`,
+      orderNumber: `ORD-${i + 1}`,
+      customer: { ...MOCK_ORDER.customer, fullName: `Cliente ${i + 1}` },
+    }));
+
+  type Payload = {
+    onlyOrderIds?: string[];
+    reRegisterOrderIds?: string[];
+    orderDestinations: Record<string, string>;
+    packageDetails: Record<string, unknown>;
+  };
+  const sendPayloads = () =>
+    mockAxiosPost.mock.calls
+      .filter(([url]) => String(url).includes('send-to-shalom'))
+      .map(([, body]) => body as Payload);
+
+  /** Responde como ms-courier; `already` son los pedidos que ya tenían guía. */
+  const mockCourier = (already: Record<string, object> = {}) =>
+    mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
+      if (String(url).includes('shalom/quote')) return { data: { success: true, data: { total_amount: 120 } } };
+      const payload = body as Payload;
+      const ids = Object.keys(payload.orderDestinations);
+      const isAlready = (id: string) => already[id] && !payload.reRegisterOrderIds?.includes(id);
+      const alreadyIds = ids.filter(isAlready);
+      return {
+        data: {
+          success: true,
+          summary: { total: ids.length, successful: ids.length, failed: 0, alreadyRegistered: alreadyIds.length },
+          errors: [],
+          data: ids.map((id) =>
+            isAlready(id)
+              ? { orderId: id, success: true, alreadyRegistered: true, ...already[id] }
+              : { orderId: id, success: true },
+          ),
+          trackingData: Object.fromEntries(ids.map((id) => [id, { orderNumber: `N-${id}` }])),
+        },
+      };
+    });
+
+  async function openWith(count: number) {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+    mockAuthPatch.mockResolvedValue({ data: {} });
+    const user = userEvent.setup();
+    await renderModal({ orders: buildOrders(count) });
+    await waitFor(() => {
+      const withLima = (screen.getAllByRole('combobox') as HTMLSelectElement[]).filter((s) =>
+        Array.from(s.options).some((o) => o.value === 'LIMA'),
+      );
+      expect(withLima).toHaveLength(count + 1);
+    });
+    for (const select of screen.getAllByRole('combobox') as HTMLSelectElement[]) {
+      if (Array.from(select.options).some((o) => o.value === 'LIMA')) await user.selectOptions(select, 'LIMA');
+    }
+    await user.type((screen.getAllByPlaceholderText('Ej: 1357') as HTMLInputElement[])[0], '1357');
+    const button = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+    await waitFor(() => expect(button).not.toBeDisabled());
+    return { user, send: () => user.click(button) };
+  }
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthPatch.mockReset();
+  });
+
+  it('con más de 5 pedidos manda grupos con solo sus pedidos y muestra el avance', async () => {
+    mockCourier();
+    const { send } = await openWith(7);
+    await send();
+
+    expect(await screen.findByText('¡Registro Exitoso!')).toBeInTheDocument();
+    const payloads = sendPayloads();
+    expect(payloads.map((p) => p.onlyOrderIds)).toEqual([
+      ['order-1', 'order-2', 'order-3', 'order-4', 'order-5'],
+      ['order-6', 'order-7'],
+    ]);
+    expect(Object.keys(payloads[1].packageDetails)).toEqual(['order-6', 'order-7']);
+    expect(screen.getByText('N-order-7')).toBeInTheDocument();
+  });
+
+  it('muestra cuántos pedidos van mientras envía', async () => {
+    mockCourier();
+    const respond = mockAxiosPost.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
+      if ((body as Payload)?.onlyOrderIds?.includes('order-6')) await new Promise<void>((r) => (release = r));
+      return respond(url, body);
+    });
+    const { send } = await openWith(7);
+    await send();
+
+    expect(await screen.findByText(/Enviando 5 de 7/)).toBeInTheDocument();
+    await act(async () => release());
+    expect(await screen.findByText('¡Registro Exitoso!')).toBeInTheDocument();
+  });
+
+  it('avisa los pedidos que ya tenían guía y no les pisa el costo', async () => {
+    mockCourier({ 'order-1': { orderNumber: '105935474', pickupKeyUnknown: true } });
+    const { send } = await openWith(2);
+    await send();
+
+    const panel = await screen.findByTestId('shalom-already-registered');
+    expect(panel).toHaveTextContent('ORD-1');
+    expect(panel).toHaveTextContent('105935474');
+    expect(panel).toHaveTextContent('clave de recojo');
+    expect(panel).not.toHaveTextContent('ORD-2');
+    // 120 cotizados para 2 pedidos = 60 cada uno; el que ya tenía guía conserva su costo.
+    await waitFor(() =>
+      expect(mockAuthPatch).toHaveBeenCalledWith('http://ventas/order-header/order-2', { carrierShippingCost: 60 }),
+    );
+    expect(mockAuthPatch).not.toHaveBeenCalledWith('http://ventas/order-header/order-1', expect.anything());
+  });
+
+  it('si todos ya tenían guía no dice que se generaron guías nuevas', async () => {
+    mockCourier({ 'order-1': { orderNumber: '105935474' } });
+    const { send } = await openWith(1);
+    await send();
+
+    expect(await screen.findByText('Estos pedidos ya tenían guía')).toBeInTheDocument();
+    expect(screen.queryByText('¡Registro Exitoso!')).not.toBeInTheDocument();
+    expect(mockToast.success).not.toHaveBeenCalledWith(expect.stringContaining('han sido generadas'));
+  });
+
+  it('registrar otra guía pide confirmación y manda reRegisterOrderIds solo de ese pedido', async () => {
+    mockCourier({ 'order-1': { orderNumber: '105935474' } });
+    const { user, send } = await openWith(2);
+    await send();
+
+    await user.click(await screen.findByRole('button', { name: /registrar otra guía/i }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('105935474');
+    expect(sendPayloads()).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: /sí, registrar otra/i }));
+    await waitFor(() => expect(sendPayloads()).toHaveLength(2));
+    expect(sendPayloads()[1]).toMatchObject({ onlyOrderIds: ['order-1'], reRegisterOrderIds: ['order-1'] });
+    expect(Object.keys(sendPayloads()[1].packageDetails)).toEqual(['order-1']);
+    await waitFor(() => expect(screen.queryByTestId('shalom-already-registered')).not.toBeInTheDocument());
+  });
+
+  it('cancelar la confirmación no manda nada', async () => {
+    mockCourier({ 'order-1': { orderNumber: '105935474' } });
+    const { user, send } = await openWith(2);
+    await send();
+
+    await user.click(await screen.findByRole('button', { name: /registrar otra guía/i }));
+    await user.click(await screen.findByRole('button', { name: /cancelar/i }));
+    expect(sendPayloads()).toHaveLength(1);
+  });
+});

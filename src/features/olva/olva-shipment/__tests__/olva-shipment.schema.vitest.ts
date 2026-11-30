@@ -12,7 +12,7 @@ const valid = {
   },
   origin: { headquarterId: "12", address: "" },
   destination: { agencyCode: "LIM01", address: "", reference: "" },
-  package: { weightKg: "1.5", declaredValue: "80", lengthCm: "" },
+  package: { weightKg: "1.5", declaredValue: "80", lengthCm: "", articleId: "12" },
   pin: "",
 };
 
@@ -33,7 +33,7 @@ describe("createOlvaShipmentSchema", () => {
 
     const dto = toCreateOlvaShipmentRequestDto(data as NonNullable<typeof data>);
 
-    expect(dto.package).toEqual({ weightKg: 1.5, declaredValue: 80 });
+    expect(dto.package).toEqual({ weightKg: 1.5, declaredValue: 80, articleId: 12 });
     expect(dto.destination).toEqual({ agencyCode: "LIM01" });
   });
 

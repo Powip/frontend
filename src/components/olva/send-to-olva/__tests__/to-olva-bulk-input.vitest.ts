@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bulkCreateOlvaShipmentsSchema } from "@/features/olva/olva-shipment/schemas/olva-bulk-shipments.schema";
 import { OLVA_DELIVERY_TYPES } from "@/features/olva/shared/constants/olva-enums.constants";
-import { buildOrderDetail } from "../test-utils/send-to-olva.fixtures";
-import { buildOlvaFormDefaults } from "../utils/build-olva-form-defaults";
+import { buildBoxFormItem, buildOrderDetail } from "../test-utils/send-to-olva.fixtures";
 import { toOlvaBulkInput } from "../utils/to-olva-bulk-input";
 
 const SENDER_ID = "0b8f3d2a-5c1e-4f6a-9d3b-7e2a1c4b8f90";
@@ -12,7 +11,7 @@ const parseLot = (overrides: Record<string, unknown>, senderProfileId?: string) 
     ...(senderProfileId ? { senderProfileId } : {}),
     items: [
       {
-        ...buildOlvaFormDefaults([buildOrderDetail()]).items[0],
+        ...buildBoxFormItem(buildOrderDetail()),
         origin: { headquarterId: "12" },
         ...overrides,
       },
@@ -65,7 +64,7 @@ describe("toOlvaBulkInput delivery type", () => {
     const result = bulkCreateOlvaShipmentsSchema.safeParse({
       items: [
         {
-          ...buildOlvaFormDefaults([buildOrderDetail()]).items[0],
+          ...buildBoxFormItem(buildOrderDetail()),
           origin: { headquarterId: "12" },
           deliveryType: OLVA_DELIVERY_TYPES.HOME_DELIVERY,
           whoPays: "ONLINE",
