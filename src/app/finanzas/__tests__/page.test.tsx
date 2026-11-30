@@ -84,10 +84,11 @@ jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
+let mockSearch = '';
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/finanzas',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 
 jest.mock('@/components/modals/CustomerServiceModal', () => ({
@@ -225,6 +226,7 @@ function mockFetchOrdersEndpoints({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSearch = '';
   scopedStoreIds = ['store-1'];
   mockUseAuth.mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
 });
@@ -773,5 +775,23 @@ describe('Finanzas — lectura segura de comprobantes para lotes', () => {
     await act(async () => { resolveReceipt({ data: { orderId: 'order-1', customer: { fullName: 'Private' } } }); });
     expect(printWindow.close).toHaveBeenCalled();
     expect(printReceipts).not.toHaveBeenCalled();
+  });
+});
+
+describe('FinanzasPage — las liquidaciones solo están en /operaciones/liquidaciones', () => {
+  it.each(['', 'tab=liquidacionesCourier'])('con «?%s» no hay pestaña de liquidaciones y se abre Pagos por validar', async (search) => {
+    mockSearch = search;
+    mockFetchOrdersEndpoints({});
+    render(<FinanzasPage />);
+    expect(await screen.findByRole('tab', { name: /Pagos por validar/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.queryByText(/liquidaciones/i)).not.toBeInTheDocument();
+  });
+
+  it('«?tab=entregados» sigue abriendo Entregados', async () => {
+    mockSearch = 'tab=entregados';
+    mockFetchOrdersEndpoints({});
+    render(<FinanzasPage />);
+    expect(await screen.findByRole('tab', { name: /Entregados/ })).toHaveAttribute('aria-selected', 'true');
   });
 });
