@@ -1,0 +1,351 @@
+import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
+
+const API_INTEGRATIONS = (
+  process.env.NEXT_PUBLIC_API_INTEGRATIONS || "http://localhost:3004"
+).replace(/\/$/, "");
+
+const BASE = `${API_INTEGRATIONS}/mercourier`;
+
+// ─── TIPOS ──────────────────────────────────────────────
+
+export type MercourierConnectionStatus =
+  | "activa"
+  | "pendiente_aprobacion"
+  | "rechazada"
+  | "desconectada";
+
+export interface MercourierConnection {
+  connected: boolean;
+  status: MercourierConnectionStatus;
+  statusReason: string | null;
+  storeId: string | null;
+  brandName: string | null;
+  contactName: string | null;
+  email: string | null;
+  allowedServices: string[];
+  connectedAt: string | null;
+  activatedAt: string | null;
+}
+
+export type MercourierPaymentMode = "EFECTIVO" | "YAPE_PLIN" | "POS" | "NO_COBRAR";
+
+export interface MercourierOption {
+  value: string;
+  label: string;
+}
+
+export interface MercourierBranch {
+  id: number;
+  name: string;
+  detail: string | null;
+}
+
+export interface MercourierDistrict {
+  name: string;
+  /** Flete por servicio. `null` = ese servicio no llega a este distrito. */
+  rates: Record<string, number | null>;
+}
+
+export interface MercourierCatalog {
+  services: MercourierOption[];
+  branches: MercourierBranch[];
+  districts: MercourierDistrict[];
+  nextServiceDate: string | null;
+}
+
+export interface MercourierQuote {
+  district: string;
+  serviceType: string;
+  shippingCost: number | null;
+}
+
+export interface MercourierShipmentInput {
+  recipientName: string;
+  recipientPhone: string;
+  recipientAddress: string;
+  recipientDistrict: string;
+  paymentMode: MercourierPaymentMode;
+  operationAmount?: number;
+  externalReference?: string;
+  serviceType?: string;
+  scheduledDeliveryDate?: string;
+  pickupBranchId?: number;
+  recipientReference?: string;
+  packageNotes?: string;
+}
+
+/** Ficha de un pedido tal como la devuelve MERCourier (solo los campos que usa la pantalla). */
+export interface MercourierShipmentData {
+  tracking_code?: string;
+  tracking_url?: string | null;
+  external_reference?: string | null;
+  status?: string;
+  status_label?: string | null;
+  service_label?: string | null;
+  scheduled_date?: string | null;
+  recipient?: { name?: string; phone?: string; address?: string; district?: string; reference?: string | null };
+  pickup?: { branch_name?: string; address?: string; district?: string } | null;
+  payment?: { mode?: string; operation_amount?: number | null; shipping_cost?: number | null; product_amount?: number | null };
+  timeline?: unknown;
+  eta?: unknown;
+  [key: string]: unknown;
+}
+
+export interface MercourierCreateResult {
+  dryRun: boolean;
+  replayed: boolean;
+  shipment: MercourierShipmentData;
+}
+
+export interface MercourierShipmentRow {
+  trackingCode: string;
+  trackingUrl: string | null;
+  externalReference: string | null;
+  status: string;
+  statusLabel: string | null;
+  statusAt: string | null;
+  serviceLabel: string | null;
+  scheduledDate: string | null;
+  recipientName: string | null;
+  recipientPhone: string | null;
+  recipientDistrict: string | null;
+  paymentMode: string | null;
+  operationAmount: number | string | null;
+  shippingCost: number | string | null;
+  cancelReason: string | null;
+  createdAt: string | null;
+}
+
+export interface MercourierShipmentList {
+  items: MercourierShipmentRow[];
+  total: number;
+  page: number;
+  perPage: number;
+}
+
+export interface MercourierTimelineStep {
+  label: string;
+  at: string | null;
+  note: string | null;
+}
+
+// ─── NORMALIZADORES ─────────────────────────────────────
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const text = (value: unknown): string | null =>
+  value === null || value === undefined || value === "" ? null : String(value);
+const amount = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+const firstText = (source: Json, keys: string[]): string | null => {
+  for (const key of keys) {
+    const found = text(source[key]);
+    if (found) return found;
+  }
+  return null;
+};
+const asList = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  // Mapa `{ clave: valor }` → lista de `{ key, value }` para tratarlo igual que un arreglo.
+  if (isRecord(value)) return Object.entries(value).map(([key, entry]) => (isRecord(entry) ? { key, ...entry } : { key, value: entry }));
+  return [];
+};
+
+export const MERCOURIER_SERVICE_LABELS: Record<string, string> = {
+  normal: "Normal",
+  express: "Express",
+  full_fitment: "Full Fitment",
+};
+
+const toOption = (entry: unknown): MercourierOption | null => {
+  if (typeof entry === "string") return { value: entry, label: MERCOURIER_SERVICE_LABELS[entry] ?? entry };
+  if (!isRecord(entry)) return null;
+  const value = firstText(entry, ["code", "service_type", "type", "key", "id", "slug"]);
+  if (!value) return null;
+  const label =
+    firstText(entry, ["label", "name", "title"]) ??
+    (typeof entry.value === "string" ? entry.value : null) ??
+    MERCOURIER_SERVICE_LABELS[value] ??
+    value;
+  return { value, label };
+};
+
+const toRates = (entry: Json): Record<string, number | null> => {
+  const source = [entry.rates, entry.prices, entry.shipping_costs, entry.costs, entry.services].find(isRecord) ?? entry;
+  const rates: Record<string, number | null> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (key === "name" || key === "district" || key === "key" || key === "id") continue;
+    if (value === null) rates[key] = null;
+    else if (isRecord(value)) rates[key] = amount(value.shipping_cost ?? value.cost ?? value.price);
+    else if (typeof value === "number" || (typeof value === "string" && value.trim() !== "" && !Number.isNaN(Number(value)))) {
+      rates[key] = Number(value);
+    }
+  }
+  return rates;
+};
+
+/** El catálogo de MERCourier llega tal cual; aquí se deja en una forma fija para la pantalla. */
+export function normalizeMercourierCatalog(raw: unknown): MercourierCatalog {
+  const data = isRecord(raw) ? raw : {};
+  const services = asList(data.services ?? data.service_types)
+    .map(toOption)
+    .filter((option): option is MercourierOption => option !== null);
+  const branches = asList(data.branches ?? data.pickup_branches ?? data.sedes)
+    .filter(isRecord)
+    .map((branch) => {
+      const id = amount(branch.id ?? branch.branch_id);
+      const name = firstText(branch, ["name", "branch_name", "label"]);
+      if (id === null || !name) return null;
+      const detail = [text(branch.address), text(branch.district)].filter(Boolean).join(", ") || null;
+      return { id, name, detail };
+    })
+    .filter((branch): branch is MercourierBranch => branch !== null);
+  const districts = asList(data.districts)
+    .map((entry) => {
+      if (typeof entry === "string") return { name: entry, rates: {} };
+      if (!isRecord(entry)) return null;
+      const name = firstText(entry, ["name", "district", "label", "key"]);
+      return name ? { name, rates: toRates(entry) } : null;
+    })
+    .filter((district): district is MercourierDistrict => district !== null)
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  return {
+    services,
+    branches,
+    districts,
+    nextServiceDate: firstText(data, ["next_service_date", "next_service_day", "next_delivery_date"]),
+  };
+}
+
+/** Línea de tiempo del seguimiento, sin depender de los nombres exactos de cada campo. */
+export function normalizeMercourierTimeline(raw: unknown): MercourierTimelineStep[] {
+  return asList(raw)
+    .filter(isRecord)
+    .map((step) => ({
+      label: firstText(step, ["label", "status_label", "title", "description", "status", "event", "key"]) ?? "Movimiento",
+      at: firstText(step, ["at", "occurred_at", "date", "datetime", "timestamp", "created_at", "time"]),
+      note: firstText(step, ["note", "notes", "detail", "comment", "message"]),
+    }));
+}
+
+// ─── ERRORES ────────────────────────────────────────────
+
+export interface MercourierUiError {
+  code: string | null;
+  message: string;
+  /** Errores por campo (nombres de MERCourier, p. ej. `recipient_phone`). */
+  fields: Record<string, string[]>;
+  retryAfterSeconds: number | null;
+  existingTrackingCode: string | null;
+}
+
+/** Convierte cualquier fallo en un mensaje simple para mostrar. */
+export function toMercourierUiError(error: unknown, fallback: string): MercourierUiError {
+  const empty: MercourierUiError = { code: null, message: fallback, fields: {}, retryAfterSeconds: null, existingTrackingCode: null };
+  if (!axios.isAxiosError(error)) return empty;
+  if (!error.response) {
+    return { ...empty, message: "No pudimos conectar con Powip. Revisa tu internet y vuelve a intentar." };
+  }
+  const body: Json = isRecord(error.response.data) ? error.response.data : {};
+  const rawMessage = body.message;
+  const message = Array.isArray(rawMessage)
+    ? rawMessage.map(String).join(" ")
+    : typeof rawMessage === "string" && rawMessage.trim()
+      ? rawMessage
+      : fallback;
+  const fields: Record<string, string[]> = {};
+  if (isRecord(body.fields)) {
+    for (const [key, value] of Object.entries(body.fields)) {
+      fields[key] = Array.isArray(value) ? value.map(String) : [String(value)];
+    }
+  }
+  const headerRetry = amount((error.response.headers as Json | undefined)?.["retry-after"]);
+  return {
+    code: text(body.code),
+    message,
+    fields,
+    retryAfterSeconds: amount(body.retryAfterSeconds) ?? headerRetry,
+    existingTrackingCode: text(body.existingTrackingCode),
+  };
+}
+
+// ─── LLAMADAS ───────────────────────────────────────────
+
+export async function getMercourierConnection(): Promise<MercourierConnection> {
+  return (await axiosAuth.get<MercourierConnection>(`${BASE}/connection`)).data;
+}
+
+export async function refreshMercourierConnection(): Promise<MercourierConnection> {
+  return (await axiosAuth.post<MercourierConnection>(`${BASE}/connection/refresh`)).data;
+}
+
+/** Devuelve la dirección de MERCourier donde la tienda inicia sesión y da el permiso. */
+export async function startMercourierConnect(): Promise<{ authorizeUrl: string; expiresAt: string }> {
+  return (await axiosAuth.post<{ authorizeUrl: string; expiresAt: string }>(`${BASE}/connect/start`)).data;
+}
+
+export async function disconnectMercourier(): Promise<MercourierConnection> {
+  return (await axiosAuth.post<MercourierConnection>(`${BASE}/disconnect`)).data;
+}
+
+export async function getMercourierCatalog(): Promise<MercourierCatalog> {
+  return normalizeMercourierCatalog((await axiosAuth.get<unknown>(`${BASE}/catalog`)).data);
+}
+
+export async function quoteMercourier(serviceType: string, recipientDistrict: string): Promise<MercourierQuote> {
+  const data = (await axiosAuth.post<Json>(`${BASE}/quote`, { serviceType, recipientDistrict })).data ?? {};
+  return {
+    district: text(data.district) ?? recipientDistrict,
+    serviceType: text(data.service_type) ?? serviceType,
+    shippingCost: amount(data.shipping_cost),
+  };
+}
+
+/** Revisa el pedido en MERCourier sin crearlo (no genera guía). */
+export async function validateMercourierShipment(input: MercourierShipmentInput): Promise<MercourierCreateResult> {
+  return (await axiosAuth.post<MercourierCreateResult>(`${BASE}/shipments`, { ...input, dryRun: true })).data;
+}
+
+/** Registra el pedido. La misma `idempotencyKey` nunca crea dos guías. */
+export async function createMercourierShipment(
+  input: MercourierShipmentInput,
+  idempotencyKey: string,
+): Promise<MercourierCreateResult> {
+  return (
+    await axiosAuth.post<MercourierCreateResult>(`${BASE}/shipments`, input, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    })
+  ).data;
+}
+
+export async function listMercourierShipments(params: {
+  search?: string;
+  page?: number;
+  perPage?: number;
+}): Promise<MercourierShipmentList> {
+  return (await axiosAuth.get<MercourierShipmentList>(`${BASE}/shipments`, { params })).data;
+}
+
+export async function getMercourierShipment(trackingCode: string): Promise<MercourierShipmentData> {
+  return (await axiosAuth.get<MercourierShipmentData>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}`)).data;
+}
+
+/** Rótulo en HTML (50 × 75 mm) listo para imprimir. */
+export async function getMercourierLabel(trackingCode: string): Promise<string> {
+  const response = await axiosAuth.get<string>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/label`, {
+    responseType: "text",
+    transformResponse: (data: unknown) => data,
+  });
+  return String(response.data ?? "");
+}
+
+export async function cancelMercourierShipment(trackingCode: string, reason: string): Promise<MercourierShipmentData> {
+  return (
+    await axiosAuth.post<MercourierShipmentData>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancel`, { reason })
+  ).data;
+}
