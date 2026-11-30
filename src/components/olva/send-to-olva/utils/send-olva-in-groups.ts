@@ -10,7 +10,10 @@ export const OLVA_BULK_GROUP_SIZE = 5;
 export interface OlvaBulkInterruption {
   /** Why the group that was cut got no answer; null when it was Olva asking to slow down. */
   error: Error | null;
-  /** Shipments without a result: the cut group (its outcome is not known) and the ones after it. */
+  /**
+   * Shipments left to register: the ones after the group where it stopped, plus those of that
+   * group that got no answer (their outcome is not known) or that Olva refused for being busy.
+   */
   notSent: number;
 }
 
@@ -50,8 +53,10 @@ export async function sendOlvaInGroups<Item>({
       results.push(...response.results);
       onProgress?.(done, items.length);
 
-      if (response.results.some(isBusy) && done < items.length) {
-        return { results, interrupted: { error: null, notSent: items.length - done } };
+      const refused = response.results.filter(isBusy).length;
+
+      if (refused > 0 && done < items.length) {
+        return { results, interrupted: { error: null, notSent: items.length - done + refused } };
       }
     } catch (error) {
       return {

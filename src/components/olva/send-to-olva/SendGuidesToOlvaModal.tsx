@@ -101,6 +101,27 @@ function Content({
   onSuccess,
   onBusyChange,
 }: ContentProps) {
+  // Latched: later refetches (they follow every registration) must not unmount the form or the
+  // results, whatever they answer
+  const [loaded, setLoaded] = useState<LoadedData | null>(null);
+
+  if (!loaded && orders.data && isSettled) {
+    setLoaded({ orders: orders.data, active: activeByOrder });
+  }
+
+  if (loaded) {
+    return (
+      <LoadedContent
+        loaded={loaded}
+        guideIdByOrder={guideIdByOrder}
+        companyId={companyId}
+        onClose={onClose}
+        onSuccess={onSuccess}
+        onBusyChange={onBusyChange}
+      />
+    );
+  }
+
   if (orders.isError) {
     return (
       <div className="grid gap-4">
@@ -114,49 +135,38 @@ function Content({
     );
   }
 
-  if (!orders.data || !isSettled) return <Skeleton className="h-64 w-full" />;
+  return <Skeleton className="h-64 w-full" />;
+}
 
-  return (
-    <LoadedContent
-      loadedOrders={orders.data}
-      loadedActive={activeByOrder}
-      guideIdByOrder={guideIdByOrder}
-      companyId={companyId}
-      onClose={onClose}
-      onSuccess={onSuccess}
-      onBusyChange={onBusyChange}
-    />
-  );
+interface LoadedData {
+  orders: NonNullable<ContentProps["orders"]["data"]>;
+  active: ContentProps["activeByOrder"];
 }
 
 interface LoadedContentProps extends Omit<ContentProps, "orders" | "isSettled" | "activeByOrder"> {
-  loadedOrders: NonNullable<ContentProps["orders"]["data"]>;
-  loadedActive: ContentProps["activeByOrder"];
+  loaded: LoadedData;
 }
 
 function LoadedContent({
-  loadedOrders,
-  loadedActive,
+  loaded: { orders, active },
   guideIdByOrder,
   companyId,
   onClose,
   onSuccess,
   onBusyChange,
 }: LoadedContentProps) {
-  // Frozen at mount: the shipments refetch after sending and must not empty the results on screen
-  const [{ sendable, shipped, left }] = useState(() => {
-    const pending = loadedOrders.filter((order) => !loadedActive.has(order.id));
+  const { sendable, left } = useMemo(() => {
+    const pending = orders.filter((order) => !active.has(order.id));
 
     return {
       sendable: pending.filter(isOlvaBulkEligibleOrder),
-      shipped: loadedActive,
       left: pending.filter((order) => !isOlvaBulkEligibleOrder(order)),
     };
-  });
+  }, [orders, active]);
 
   return (
     <div className="grid gap-4">
-      <OlvaAlreadyShippedNotice orders={loadedOrders} shipments={shipped} />
+      <OlvaAlreadyShippedNotice orders={orders} shipments={active} />
       {left.length > 0 ? (
         <Alert>
           <AlertDescription>

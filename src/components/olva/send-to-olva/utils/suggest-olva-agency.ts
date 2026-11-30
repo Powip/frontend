@@ -30,11 +30,15 @@ export function suggestOlvaAgency({
 }: SuggestOlvaAgencyParams): OlvaAgency | undefined {
   if (!customer || agencies.length !== 1) return undefined;
 
-  const cityOrProvince = [customer.city, customer.province];
+  // Which field holds the department and which the province varies by sales channel, so they are
+  // compared as a pair. Both are needed: with the department alone, the capital's province
+  // («Lima», «Arequipa») would pass for any other province of it.
+  const { city, province, district } = customer;
   const isExact =
-    isSamePlace(place.department, cityOrProvince) &&
-    isSamePlace(place.province, cityOrProvince) &&
-    isSamePlace(place.district, [customer.district]);
+    isSamePlace(place.department, [city, province]) &&
+    isSamePlace(place.province, [city, province]) &&
+    [city, province].every((name) => isSamePlace(name ?? "", [place.department, place.province])) &&
+    isSamePlace(place.district, [district]);
 
   return isExact ? agencies[0] : undefined;
 }

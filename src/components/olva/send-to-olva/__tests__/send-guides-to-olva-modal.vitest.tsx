@@ -36,6 +36,7 @@ const services = vi.hoisted(() => ({
   getOlvaSenderProfiles: vi.fn(),
   calculateOlvaQuote: vi.fn(),
   getReceipt: vi.fn(),
+  getOlvaPerson: vi.fn(),
 }));
 
 vi.mock("@/features/olva/olva-shipment/services/olva-shipment.service", () => ({
@@ -67,7 +68,7 @@ vi.mock("@/features/olva/olva-quote/services/olva-quote.service", () => ({
   calculateOlvaQuote: services.calculateOlvaQuote,
 }));
 vi.mock("@/features/olva/olva-person/services/olva-person.service", () => ({
-  getOlvaPerson: vi.fn(),
+  getOlvaPerson: services.getOlvaPerson,
 }));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
@@ -103,6 +104,9 @@ const receipt = (id: string, overrides: Partial<OrderDetail> = {}) => ({
   ...buildOrderDetail({ orderNumber: `PED-${id}`, status: "EN_ENVIO", ...overrides }),
   id: undefined,
   orderId: id,
+  // ms-ventas only sends the total inside `totals`
+  grandTotal: undefined,
+  totals: { grandTotal: 120.5, totalPaid: 0, pendingAmount: 120.5 },
 });
 
 let receipts: Record<string, ReturnType<typeof receipt>>;
@@ -199,7 +203,7 @@ describe("SendGuidesToOlvaModal", () => {
         itemKey: "order-1",
         origin: { headquarterId: "12" },
         destination: expect.objectContaining({ agencyCode: "LIM01" }),
-        package: expect.objectContaining({ weightKg: 1, articleId: 12 }),
+        package: expect.objectContaining({ weightKg: 1, articleId: 12, declaredValue: 120.5 }),
         whoPays: "DESTINATION",
         externalRef: { orderId: "order-1", guideId: "guide-1" },
       }),
@@ -452,6 +456,36 @@ describe("SendGuidesToOlvaModal", () => {
     expect(
       screen.queryByRole("button", { name: /Usar esta categoría en todos/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps the results on screen even if the previous shipments could not be read", async () => {
+    services.getOlvaShipments.mockRejectedValue(new Error("network"));
+    const { user } = renderModal();
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+    expect(await screen.findAllByRole("button", { name: /Rótulo Olva/ })).not.toHaveLength(0);
+
+    // Sending refreshes the shipments: that lookup fails again behind the results
+    await waitFor(() => expect(services.getOlvaShipments.mock.calls.length).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getAllByRole("button", { name: /Rótulo Olva/ })).not.toHaveLength(0);
+  });
+
+  it("does not let a phone corrected by hand come back when another row is removed", async () => {
+    services.getOlvaPerson.mockResolvedValue({ fullName: "Juan Olva", phone: "911111111" });
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("button", { name: "Editar el pedido PED-order-2" }));
+    await user.click(screen.getByRole("button", { name: /Buscar/ }));
+    const phone = await screen.findByLabelText("Teléfono");
+    await waitFor(() => expect(phone).toHaveValue("911111111"));
+    await user.clear(phone);
+    await user.type(phone, "922222222");
+    await user.click(screen.getByRole("button", { name: "Quitar el pedido PED-order-1" }));
+
+    await waitFor(() => expect(screen.queryByText("Pedido PED-order-1")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Teléfono")).toHaveValue("922222222");
   });
 
   it("removes an order from the lot", async () => {

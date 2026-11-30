@@ -15,6 +15,8 @@ export function useOlvaBulkActiveShipments(guideIds: readonly string[], enabled:
   return {
     activeByOrder: getOlvaActiveShipmentsByOrder(queries.flatMap(({ data }) => data?.items ?? [])),
     // A failed lookup does not block sending: the backend still refuses duplicate orders
-    isSettled: queries.every(({ isSuccess, isError }) => isSuccess || isError),
+    isSettled: queries.every(
+      ({ isSuccess, isFetching, isError }) => (isSuccess && !isFetching) || isError,
+    ),
   };
 }

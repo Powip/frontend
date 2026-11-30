@@ -205,6 +205,20 @@ describe("suggestOlvaAgency", () => {
     expect(suggestOlvaAgency({ place, customer, agencies: [agency] })).toBe(agency);
   });
 
+  // Some orders carry the department in `city` and the province in `province`, others the opposite
+  it.each([
+    { city: "La Libertad", province: "Trujillo" },
+    { city: "Trujillo", province: "La Libertad" },
+  ])("takes the department and the province in any order: $city / $province", (names) => {
+    expect(
+      suggestOlvaAgency({
+        place: { department: "LA LIBERTAD", province: "TRUJILLO", district: "MOCHE" },
+        customer: { ...names, district: "Moche" },
+        agencies: [agency],
+      }),
+    ).toBe(agency);
+  });
+
   it("ignores accents and case", () => {
     expect(
       suggestOlvaAgency({
@@ -223,6 +237,14 @@ describe("suggestOlvaAgency", () => {
     [
       "the province is another one",
       { customer: { city: "Arequipa", province: "Arequipa", district: customer.district } },
+    ],
+    [
+      "the customer lives in another province of that department",
+      { customer: { city: "Yauyos", province: "Lima", district: customer.district } },
+    ],
+    [
+      "the customer's province is unknown",
+      { customer: { city: "", province: "Lima", district: customer.district } },
     ],
     ["the customer has no address", { customer: undefined }],
   ])("suggests nothing when %s", (_label, overrides) => {
@@ -283,7 +305,7 @@ describe("sendOlvaInGroups", () => {
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(results).toHaveLength(5);
-    expect(interrupted).toEqual({ error: null, notSent: 7 });
+    expect(interrupted).toEqual({ error: null, notSent: 8 });
   });
 
   it("being busy in the last group interrupts nothing", async () => {
