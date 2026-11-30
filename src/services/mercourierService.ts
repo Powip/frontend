@@ -218,7 +218,7 @@ export function normalizeMercourierCatalog(raw: unknown): MercourierCatalog {
     services,
     branches,
     districts,
-    nextServiceDate: firstText(data, ["next_service_date", "next_service_day", "next_delivery_date"]),
+    nextServiceDate: firstText(data, ["next_operating_date", "next_service_date", "next_service_day", "next_delivery_date"]),
   };
 }
 
@@ -348,4 +348,154 @@ export async function cancelMercourierShipment(trackingCode: string, reason: str
   return (
     await axiosAuth.post<MercourierShipmentData>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancel`, { reason })
   ).data;
+}
+
+// ─── FINANZAS (solo lectura) ────────────────────────────
+
+/** Caja de un día en MERCourier. Los montos van en soles. */
+export interface MercourierFinanceDay {
+  date: string;
+  orders: { total: number; delivered: number; onRoute: number; pending: number; incidents: number };
+  /** Todo lo que pagaron los clientes al recibir. */
+  collectedTotal: number;
+  /** De lo cobrado, lo que tiene MERCourier (efectivo, transferencias a MERCourier y tarjeta). */
+  collectedByMerc: number;
+  /** De lo cobrado, lo que el cliente pagó directo a la tienda. */
+  paidDirectlyToBrand: number;
+  posCommission: number;
+  /** Costo de los envíos: MERCourier lo descuenta de lo cobrado. */
+  serviceCost: number;
+  /** Parte de `serviceCost` de pedidos aún sin terminar: puede cambiar. */
+  serviceCostInProgress: number;
+  /** Positivo: MERCourier le debe a la tienda. Negativo: la tienda le debe a MERCourier. */
+  balance: number;
+  balanceType: string | null;
+  dayClosed: boolean;
+  /** Lo que MERCourier ya depositó a la tienda por este día. */
+  paidByMerc: number;
+  /** Lo que la tienda ya pagó a MERCourier por este día. */
+  paidByStore: number;
+  underReview: number;
+  pending: number;
+  paymentStatus: string | null;
+}
+
+export interface MercourierFinanceShipment {
+  trackingCode: string;
+  recipientName: string | null;
+  recipientDistrict: string | null;
+  status: string | null;
+  collectedTotal: number;
+  paidToBrand: number;
+  serviceCost: number;
+  /** El pedido aún no termina: el costo puede cambiar. */
+  costInProgress: boolean;
+}
+
+export interface MercourierFinanceDayDetail extends MercourierFinanceDay {
+  shipments: MercourierFinanceShipment[];
+}
+
+export interface MercourierPayout {
+  id: string;
+  date: string | null;
+  action: string | null;
+  amount: number | null;
+  note: string | null;
+}
+
+export interface MercourierPayoutList {
+  items: MercourierPayout[];
+  total: number;
+  page: number;
+  perPage: number;
+}
+
+const money = (value: unknown): number => amount(value) ?? 0;
+
+export function normalizeMercourierFinanceDay(raw: unknown): MercourierFinanceDay | null {
+  if (!isRecord(raw)) return null;
+  const date = text(raw.date);
+  if (!date) return null;
+  const counts = isRecord(raw.shipment_counts) ? raw.shipment_counts : {};
+  return {
+    date,
+    orders: {
+      total: money(counts.total),
+      delivered: money(counts.delivered),
+      onRoute: money(counts.on_route),
+      pending: money(counts.pending),
+      incidents: money(counts.incidents),
+    },
+    collectedTotal: money(raw.collected_total),
+    collectedByMerc: money(raw.collected_by_merc),
+    paidDirectlyToBrand: money(raw.paid_directly_to_brand),
+    posCommission: money(raw.pos_commission),
+    serviceCost: money(raw.service_cost),
+    serviceCostInProgress: money(raw.service_cost_in_progress),
+    balance: money(raw.balance),
+    balanceType: text(raw.balance_type),
+    dayClosed: raw.day_closed === true,
+    paidByMerc: money(raw.paid_by_merc),
+    paidByStore: money(raw.paid_by_store),
+    underReview: money(raw.under_review),
+    pending: money(raw.pending),
+    paymentStatus: text(raw.payment_status),
+  };
+}
+
+export function normalizeMercourierFinanceDayDetail(raw: unknown): MercourierFinanceDayDetail | null {
+  const day = normalizeMercourierFinanceDay(raw);
+  if (!day || !isRecord(raw)) return null;
+  const shipments = asList(raw.shipments)
+    .filter(isRecord)
+    .map((row) => {
+      const trackingCode = text(row.tracking_code);
+      if (!trackingCode) return null;
+      const collected = isRecord(row.collected) ? row.collected : {};
+      return {
+        trackingCode,
+        recipientName: text(row.recipient_name),
+        recipientDistrict: text(row.recipient_district),
+        status: text(row.status),
+        collectedTotal: money(collected.total),
+        paidToBrand: money(collected.paid_to_brand),
+        serviceCost: money(row.service_cost),
+        costInProgress: row.service_cost_in_progress === true,
+      };
+    })
+    .filter((row): row is MercourierFinanceShipment => row !== null);
+  return { ...day, shipments };
+}
+
+/** Liquidación: se leen los nombres de campo que lleguen (el sandbox aún no devuelve ninguna). */
+export function normalizeMercourierPayout(raw: unknown, index = 0): MercourierPayout | null {
+  if (!isRecord(raw)) return null;
+  return {
+    id: firstText(raw, ["id", "payout_id", "code", "reference"]) ?? `fila-${index}`,
+    date: firstText(raw, ["date", "paid_at", "registered_at", "created_at", "day"]),
+    action: firstText(raw, ["action", "type"]),
+    amount: amount(raw.amount ?? raw.total ?? raw.monto),
+    note: firstText(raw, ["note", "notes", "comment", "description", "observation"]),
+  };
+}
+
+export async function getMercourierFinanceDays(from: string, to: string): Promise<MercourierFinanceDay[]> {
+  const data = (await axiosAuth.get<{ days?: unknown }>(`${BASE}/finance/days`, { params: { from, to } })).data;
+  return asList(data?.days)
+    .map(normalizeMercourierFinanceDay)
+    .filter((day): day is MercourierFinanceDay => day !== null)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export async function getMercourierFinanceDay(date: string): Promise<MercourierFinanceDayDetail | null> {
+  return normalizeMercourierFinanceDayDetail((await axiosAuth.get<unknown>(`${BASE}/finance/days/${encodeURIComponent(date)}`)).data);
+}
+
+export async function getMercourierPayouts(params: { from?: string; to?: string; page?: number; perPage?: number }): Promise<MercourierPayoutList> {
+  const data = (await axiosAuth.get<Json>(`${BASE}/finance/payouts`, { params })).data ?? {};
+  const items = (Array.isArray(data.items) ? data.items : [])
+    .map((row, index) => normalizeMercourierPayout(row, index))
+    .filter((row): row is MercourierPayout => row !== null);
+  return { items, total: amount(data.total) ?? items.length, page: amount(data.page) ?? 1, perPage: amount(data.perPage) ?? items.length };
 }

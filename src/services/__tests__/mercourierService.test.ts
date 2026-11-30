@@ -1,5 +1,8 @@
 import {
   normalizeMercourierCatalog,
+  normalizeMercourierFinanceDay,
+  normalizeMercourierFinanceDayDetail,
+  normalizeMercourierPayout,
   normalizeMercourierTimeline,
   toMercourierUiError,
 } from "@/services/mercourierService";
@@ -73,5 +76,59 @@ describe("mercourierService · seguimiento y errores", () => {
     expect(toMercourierUiError(fail(422, { message: "m", fields: { recipient_phone: ["malo"], x: "y" } }), "f").fields).toEqual({ recipient_phone: ["malo"], x: ["y"] });
     expect(toMercourierUiError(Object.assign(new Error("net"), { isAxiosError: true }), "f").message).toMatch(/No pudimos conectar/);
     expect(toMercourierUiError(new Error("otro"), "Mensaje base").message).toBe("Mensaje base");
+  });
+});
+
+describe("mercourierService · finanzas", () => {
+  const rawDay = {
+    date: "2026-12-01",
+    shipment_counts: { total: 2, delivered: 1, on_route: 0, pending: 1, incidents: 0 },
+    collected_total: 85.5,
+    collected_by_merc: 85.5,
+    pos_commission: 0,
+    paid_directly_to_brand: 0,
+    service_cost: 10,
+    service_cost_in_progress: 10,
+    balance: 65.5,
+    balance_type: "MERC_DEBE",
+    day_closed: false,
+    paid_by_merc: 0,
+    paid_by_store: 0,
+    under_review: 0,
+    pending: 65.5,
+    payment_status: "en_proceso",
+  };
+
+  it("deja la caja del día en una forma fija y no suma dos veces el costo en curso", () => {
+    const day = normalizeMercourierFinanceDay(rawDay);
+    expect(day).toMatchObject({ date: "2026-12-01", collectedTotal: 85.5, serviceCost: 10, serviceCostInProgress: 10, balance: 65.5, paymentStatus: "en_proceso", dayClosed: false });
+    expect(day?.orders).toEqual({ total: 2, delivered: 1, onRoute: 0, pending: 1, incidents: 0 });
+    expect(normalizeMercourierFinanceDay(null)).toBeNull();
+    expect(normalizeMercourierFinanceDay({ collected_total: 5 })).toBeNull();
+  });
+
+  it("lee los pedidos del detalle del día", () => {
+    const detail = normalizeMercourierFinanceDayDetail({
+      ...rawDay,
+      shipments: [
+        { tracking_code: "MERC-9000002", recipient_name: "Ana", recipient_district: "Barranco", status: "ENTREGADO", collected: { total: 85.5, paid_to_brand: 0 }, service_cost: 10, service_cost_in_progress: true },
+        { recipient_name: "sin guía" },
+      ],
+    });
+    expect(detail?.shipments).toEqual([
+      { trackingCode: "MERC-9000002", recipientName: "Ana", recipientDistrict: "Barranco", status: "ENTREGADO", collectedTotal: 85.5, paidToBrand: 0, serviceCost: 10, costInProgress: true },
+    ]);
+  });
+
+  it("lee una liquidación con los nombres de campo que lleguen", () => {
+    expect(normalizeMercourierPayout({ id: 7, action: "pagar_a_cliente", amount: "120.50", paid_at: "2026-12-02", notes: "Depósito BCP" })).toEqual({
+      id: "7",
+      date: "2026-12-02",
+      action: "pagar_a_cliente",
+      amount: 120.5,
+      note: "Depósito BCP",
+    });
+    expect(normalizeMercourierPayout({}, 3)).toEqual({ id: "fila-3", date: null, action: null, amount: null, note: null });
+    expect(normalizeMercourierPayout("basura")).toBeNull();
   });
 });

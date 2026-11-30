@@ -10,6 +10,7 @@
  * 7. Error por campo y límite de solicitudes (espera N segundos).
  * 8. Lista: «Anular» solo en pedidos pendientes; anula con motivo.
  * 9. Desconectar pide confirmación.
+ * 10. Finanzas (solo administrador): totales, caja por día, liquidaciones y detalle; máximo 31 días.
  */
 import type React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -32,6 +33,9 @@ jest.mock("@/services/mercourierService", () => {
     getMercourierShipment: jest.fn(),
     getMercourierLabel: jest.fn(),
     cancelMercourierShipment: jest.fn(),
+    getMercourierFinanceDays: jest.fn(),
+    getMercourierFinanceDay: jest.fn(),
+    getMercourierPayouts: jest.fn(),
   };
 });
 jest.mock("next/link", () => ({
@@ -119,6 +123,8 @@ beforeEach(() => {
   api.getMercourierConnection.mockResolvedValue(disconnected);
   api.getMercourierCatalog.mockResolvedValue(catalog);
   api.listMercourierShipments.mockResolvedValue({ items: [], total: 0, page: 1, perPage: 10 });
+  api.getMercourierFinanceDays.mockResolvedValue([]);
+  api.getMercourierPayouts.mockResolvedValue({ items: [], total: 0, page: 1, perPage: 50 });
 });
 
 describe("MERCourier · conexión", () => {
@@ -299,5 +305,74 @@ describe("MERCourier · pedidos registrados", () => {
     expect(panel).toHaveTextContent("En ruta");
     expect(panel).toHaveTextContent("Salió a reparto");
     expect(panel).toHaveTextContent("S/ 95.00 · Efectivo");
+  });
+});
+
+describe("MERCourier · finanzas", () => {
+  const day: service.MercourierFinanceDay = {
+    date: "2026-12-01",
+    orders: { total: 2, delivered: 1, onRoute: 0, pending: 1, incidents: 0 },
+    collectedTotal: 85.5,
+    collectedByMerc: 85.5,
+    paidDirectlyToBrand: 0,
+    posCommission: 0,
+    serviceCost: 20,
+    serviceCostInProgress: 0,
+    balance: 65.5,
+    balanceType: null,
+    dayClosed: false,
+    paidByMerc: 30,
+    paidByStore: 0,
+    underReview: 0,
+    pending: 35.5,
+    paymentStatus: "en_proceso",
+  };
+
+  it("muestra lo cobrado, lo descontado, lo depositado, el saldo y el detalle del día", async () => {
+    api.getMercourierFinanceDays.mockResolvedValue([day]);
+    api.getMercourierPayouts.mockResolvedValue({
+      items: [{ id: "7", date: "2026-12-02", action: "pagar_a_cliente", amount: 30, note: null }],
+      total: 1,
+      page: 1,
+      perPage: 50,
+    });
+    api.getMercourierFinanceDay.mockResolvedValue({
+      ...day,
+      shipments: [{ trackingCode: "MERC-9000002", recipientName: "Ana", recipientDistrict: "Barranco", status: "ENTREGADO", collectedTotal: 85.5, paidToBrand: 0, serviceCost: 10, costInProgress: true }],
+    });
+    await renderActive();
+    const card = await screen.findByTestId("merc-finance");
+    await waitFor(() => expect(within(card).getByTestId("merc-finance-collected")).toHaveTextContent("S/ 85.50"));
+    expect(within(card).getByTestId("merc-finance-cost")).toHaveTextContent("S/ 20.00");
+    expect(within(card).getByTestId("merc-finance-paid")).toHaveTextContent("S/ 30.00");
+    expect(within(card).getByTestId("merc-finance-balance")).toHaveTextContent("A tu favor S/ 65.50");
+    expect(within(card).getByText("01/12/2026")).toBeInTheDocument();
+    expect(within(card).getByText("MERCourier te depositó")).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole("button", { name: "Ver pedidos" }));
+    const detail = await screen.findByTestId("merc-finance-detail");
+    expect(api.getMercourierFinanceDay).toHaveBeenCalledWith("2026-12-01");
+    expect(within(detail).getByText("MERC-9000002")).toBeInTheDocument();
+  });
+
+  it("sin movimientos lo dice claro, y no deja pedir más de 31 días", async () => {
+    await renderActive();
+    const card = await screen.findByTestId("merc-finance");
+    expect(await within(card).findByText("No hay movimientos en estas fechas.")).toBeInTheDocument();
+    expect(within(card).getByText("Aún no hay liquidaciones en estas fechas.")).toBeInTheDocument();
+    api.getMercourierFinanceDays.mockClear();
+    const from = within(card).getByLabelText("Desde");
+    await userEvent.clear(from);
+    await userEvent.type(from, "2026-01-01");
+    await userEvent.click(within(card).getByRole("button", { name: "Ver fechas" }));
+    expect(await within(card).findByText("Elige como máximo 31 días.")).toBeInTheDocument();
+    expect(api.getMercourierFinanceDays).not.toHaveBeenCalled();
+  });
+
+  it("quien no es administrador no ve las finanzas", async () => {
+    signIn("VENDEDOR");
+    await renderActive();
+    expect(screen.queryByTestId("merc-finance")).not.toBeInTheDocument();
+    expect(api.getMercourierFinanceDays).not.toHaveBeenCalled();
   });
 });

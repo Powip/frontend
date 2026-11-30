@@ -20,6 +20,7 @@ import {
   type MercourierConnection,
   type MercourierUiError,
 } from "@/services/mercourierService";
+import { MercourierFinanceCard } from "./_components/MercourierFinanceCard";
 import { MercourierQuoteCard } from "./_components/MercourierQuoteCard";
 import { MercourierShipmentForm } from "./_components/MercourierShipmentForm";
 import { MercourierShipmentsTable } from "./_components/MercourierShipmentsTable";
@@ -276,6 +277,7 @@ export default function MercourierPage() {
             </>
           )}
           <MercourierShipmentsTable reloadKey={reloadKey} />
+          {isAdmin && <MercourierFinanceCard />}
         </>
       )}
 

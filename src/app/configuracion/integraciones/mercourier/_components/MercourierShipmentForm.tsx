@@ -200,7 +200,7 @@ export function MercourierShipmentForm({ catalog, onCreated }: Props) {
           <div>
             <Label htmlFor="merc-branch" className="mb-2 block">Sede donde recogen el paquete</Label>
             <FieldSelect id="merc-branch" value={form.pickupBranchId} onChange={(e) => set("pickupBranchId", e.target.value)} aria-invalid={!!fieldErrors.pickup_branch_id}>
-              <option value="">Sede principal</option>
+              <option value="">La que MERCourier tenga por defecto</option>
               {catalog.branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>{branch.name}</option>
               ))}
