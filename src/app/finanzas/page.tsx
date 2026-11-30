@@ -51,7 +51,6 @@ import {
   emptySalesFilters,
   applyFilters,
 } from "@/components/ventas/SalesTableFilters";
-import { LiquidacionesCourierView } from "@/components/liquidaciones-courier/LiquidacionesCourierView";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { Copy, Printer, MessageSquare, DollarSign } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -345,8 +344,7 @@ function FinanzasContent() {
   const [leadPaymentsOpen, setLeadPaymentsOpen] = useState(searchParams.get("tab") === "anticiposLeads");
   // FEAT-33 B1: la consola de Live abre `?tab=pagos&origen=live`, ya filtrado.
   const [activeTab, setActiveTab] = useState(() => {
-    const requested = searchParams.get("tab");
-    return requested === "entregados" || requested === "liquidacionesCourier" ? requested : "pagosPendientes";
+    return searchParams.get("tab") === "entregados" ? "entregados" : "pagosPendientes";
   });
   const [paymentOrigin, setPaymentOrigin] = useState<PaymentOrigin>(() => {
     const requested = searchParams.get("origen");
@@ -1148,7 +1146,7 @@ Estado: ${sale.status}
             <Button variant="outline" onClick={() => setLeadPaymentsOpen((open) => !open)}>Anticipos de Leads</Button>
             <HeaderConfig
               title="Finanzas"
-              description="Pagos de ventas, anticipos de Leads y liquidaciones"
+              description="Pagos de ventas y anticipos de Leads"
             />
           </div>
 
@@ -1166,9 +1164,6 @@ Estado: ${sale.status}
               </TabsTrigger>
               <TabsTrigger value="entregados">
                 Entregados ({entregados.length})
-              </TabsTrigger>
-              <TabsTrigger value="liquidacionesCourier">
-                💰 Liquidaciones Courier
               </TabsTrigger>
             </TabsList>
 
@@ -1551,15 +1546,6 @@ Estado: ${sale.status}
                   itemName="pedidos"
                 />
               </Card>
-            </TabsContent>
-
-            {/* Tab Liquidaciones Courier */}
-            <TabsContent value="liquidacionesCourier">
-              {auth?.company?.id ? (
-                <LiquidacionesCourierView key={auth.company.id} companyId={auth.company.id} />
-              ) : (
-                <p role="status">Selecciona una empresa para consultar sus liquidaciones.</p>
-              )}
             </TabsContent>
           </Tabs>
           )}
