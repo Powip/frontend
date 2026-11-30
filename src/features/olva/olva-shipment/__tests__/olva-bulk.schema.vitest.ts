@@ -6,7 +6,7 @@ const item = (itemKey: string, orderId?: string) => ({
   recipient: { documentType: "dni", documentNumber: "12345678", fullName: "Juan", phone: "999" },
   origin: { headquarterId: "12" },
   destination: { agencyCode: "LIM01" },
-  package: { weightKg: "1", declaredValue: "50" },
+  package: { weightKg: "1", declaredValue: "50", articleId: "12" },
   whoPays: "STORE",
   externalRef: orderId ? { orderId } : undefined,
 });

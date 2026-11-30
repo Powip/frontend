@@ -74,8 +74,15 @@ export const OLVA_PACKAGE_SHIPMENT_TYPE = 2;
 /** Olva rejects a declared value of 0 or less. */
 export const OLVA_MIN_DECLARED_VALUE = 0.0101;
 
-/** Olva caps the declared value when the destination pays. */
-export const OLVA_MAX_DECLARED_VALUE_WHEN_DESTINATION_PAYS = 1500;
+/** Olva caps the declared value of every shipment, whoever pays. */
+export const OLVA_MAX_DECLARED_VALUE = 1500;
+
+/** Category Olva uses when none is sent (DOCUMENTOS). Only an envelope may carry it. */
+export const OLVA_DOCUMENTS_ARTICLE_ID = 396;
+
+/** The envelope: the only size that may carry documents, up to this weight. */
+export const OLVA_ENVELOPE_SIZE_ID = "letter";
+export const OLVA_ENVELOPE_MAX_WEIGHT_KG = 0.2;
 
 /**
  * Statuses of a shipment that no longer holds its order, so the order can be shipped again:

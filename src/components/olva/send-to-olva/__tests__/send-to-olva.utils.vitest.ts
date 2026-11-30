@@ -5,6 +5,7 @@ import { buildOlvaStandardSizesResponse } from "@/features/olva/olva-catalog/tes
 import { bulkCreateOlvaShipmentsSchema } from "@/features/olva/olva-shipment/schemas/olva-bulk-shipments.schema";
 import { isOlvaCourier } from "@/utils/courierNormalizer";
 import {
+  buildBoxFormItem,
   buildBulkResult,
   buildOrderDetail,
   buildShipmentSummary,
@@ -85,6 +86,7 @@ describe("buildOlvaFormDefaults", () => {
           ...item,
           origin: { headquarterId: "12" },
           destination: { ...item.destination, agencyCode: "LIM01" },
+          package: { ...item.package, articleId: "12" },
           whoPays: "STORE",
         },
       ],
@@ -338,7 +340,7 @@ describe("buildSendToOlvaSchema", () => {
   const sizes = buildOlvaStandardSizesResponse().map(toOlvaStandardSize);
 
   const lotWith = (pkg: { sizeId?: string; weightKg: string }) => {
-    const [item] = buildOlvaFormDefaults([buildOrderDetail()], { guideId: "g-1" }).items;
+    const item = buildBoxFormItem(buildOrderDetail(), { guideId: "g-1" });
 
     return {
       items: [
@@ -430,7 +432,7 @@ describe("lot results", () => {
     const parsed = bulkCreateOlvaShipmentsSchema.parse({
       items: [
         {
-          ...buildOlvaFormDefaults([buildOrderDetail()]).items[0],
+          ...buildBoxFormItem(buildOrderDetail()),
           origin: { headquarterId: "12" },
           destination: { agencyCode: "LIM01", address: "" },
         },
@@ -479,9 +481,12 @@ describe("tracking message", () => {
 });
 
 describe("isOlvaCourier", () => {
-  it.each(["Olva Courier", "olva courier", " OLVA courier"])("recognizes %s", (name) => {
-    expect(isOlvaCourier(name)).toBe(true);
-  });
+  it.each(["Olva Courier", "olva courier", " OLVA courier", "Olva", "OLVA CURRIER"])(
+    "recognizes %s",
+    (name) => {
+      expect(isOlvaCourier(name)).toBe(true);
+    },
+  );
 
   it.each(["Shalom", "", null, undefined])("does not take %s for Olva", (name) => {
     expect(isOlvaCourier(name)).toBe(false);

@@ -35,6 +35,13 @@ describe('normalizeCourier', () => {
     expect(normalizeCourier('')).toBeNull();
   });
 
+  it.each(['Olva', 'OLVA', 'OLVA CURRIER'])(
+    'no reescribe %p: es el nombre que la empresa le puso a su courier',
+    (input) => {
+      expect(normalizeCourier(input)).toBe(input);
+    },
+  );
+
   it('devuelve el valor original si no tiene mapeo definido', () => {
     expect(normalizeCourier('OtraCourier')).toBe('OtraCourier');
   });
@@ -163,17 +170,59 @@ describe('isEvaCourier', () => {
 });
 
 describe('isOlvaCourier', () => {
-  it.each(['Olva Courier', 'olva courier', '   OLVA courier  ', '  olva CouRIer  '])(
-    'devuelve true para %p',
-    (input) => {
-      expect(isOlvaCourier(input)).toBe(true);
-    },
-  );
+  // El nombre es texto libre: estas son las grafías que hay en producción (30-11-2026).
+  it.each([
+    'Olva Courier',
+    'OLVA',
+    'Olva',
+    'OLVA COURIER',
+    'Olva ',
+    'OLVA CURRIER',
+    'OLVA CURIER ',
+    'olva',
+    'Olva Currier',
+    'OLVA COURIER S.A.C',
+    'OLVA_COURIER',
+  ])('reconoce la grafía de producción %p', (input) => {
+    expect(isOlvaCourier(input)).toBe(true);
+  });
 
-  it.each(['Shalom', 'Aliclik', 'Olvera Express', '', null, undefined])(
-    'devuelve false para %p',
-    (input) => {
-      expect(isOlvaCourier(input)).toBe(false);
-    },
-  );
+  it.each([
+    'olva courier',
+    '   OLVA courier  ',
+    '  olva CouRIer  ',
+    'OlvaCourier',
+    'OLVACURRIER',
+    'Olva-Courier',
+    'Olva/Provincia',
+    'Olva (agencia)',
+    'Olva 2',
+    'Olva2',
+    'Courier Olva',
+    'Envíos Olva',
+    'Ólva',
+    'Olva Express',
+    'Olba Courier',
+    'Holva',
+  ])('reconoce %p aunque esté escrito distinto', (input) => {
+    expect(isOlvaCourier(input)).toBe(true);
+  });
+
+  it.each([
+    'Shalom',
+    'Aliclik',
+    'Courier',
+    'Olvera Express',
+    'Olvaldo',
+    'Solva',
+    'Oliva',
+    'Carlos Oliva',
+    'Resolva Courier',
+    '',
+    '   ',
+    null,
+    undefined,
+  ])('no toma %p por Olva', (input) => {
+    expect(isOlvaCourier(input)).toBe(false);
+  });
 });

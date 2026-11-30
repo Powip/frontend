@@ -1,15 +1,18 @@
 "use client";
 
-import { useFormContext } from "react-hook-form";
+import { useEffect } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
 import { FormField, FormItem, FormLabel } from "@/components/ui/form";
 import { Switch } from "@/components/ui/switch";
 import { useOlvaArticleCategories } from "@/features/olva/olva-catalog/hooks/use-olva-article-categories";
 import { useOlvaStandardSizes } from "@/features/olva/olva-catalog/hooks/use-olva-standard-sizes";
 import type { OlvaHeadquarter } from "@/features/olva/olva-catalog/models/olva-headquarter";
 import type { OlvaStandardSize } from "@/features/olva/olva-catalog/models/olva-standard-size";
+import { mayBeOlvaEnvelope } from "@/features/olva/olva-shipment/utils/olva-package-category.util";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
 import { OlvaTextField } from "./fields/olva-text-field";
+import { OlvaCategoryForAllButton } from "./OlvaCategoryForAllButton";
 
 interface OlvaPackageFieldsProps {
   index: number;
@@ -37,10 +40,17 @@ const formatOlvaSizeLabel = (size: OlvaStandardSize) => {
 
 /** What goes in the box: weight, size, declared value and content. */
 export function OlvaPackageFields({ index, headquarter }: OlvaPackageFieldsProps) {
-  const { control, trigger } = useFormContext<SendToOlvaFormValues>();
+  const { clearErrors, control, trigger } = useFormContext<SendToOlvaFormValues>();
   const sizes = useOlvaStandardSizes();
   const categories = useOlvaArticleCategories();
   const base = `items.${index}.package` as const;
+  const [weightKg, sizeId] = useWatch({ control, name: [`${base}.weightKg`, `${base}.sizeId`] });
+  const isEnvelope = mayBeOlvaEnvelope({ sizeId, weightKg: Number(weightKg) });
+
+  // A category asked for before may not be needed anymore once the weight or the size changes
+  useEffect(() => {
+    if (isEnvelope) clearErrors(`${base}.articleId`);
+  }, [isEnvelope, base, clearErrors]);
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -68,17 +78,21 @@ export function OlvaPackageFields({ index, headquarter }: OlvaPackageFieldsProps
         inputMode="decimal"
         transform={toDecimalText}
       />
-      <OlvaSelectField
-        name={`${base}.articleId`}
-        label="Categoría del artículo"
-        emptyLabel="Sin categoría"
-        placeholder="Seleccionar"
-        hint="Si no eliges una categoría, Olva usa «Documentos» por defecto. Esa categoría solo es válida con la talla Sobre (hasta 0.2 kg): con una caja, Olva rechaza el envío. Para cajas elige otra categoría."
-        options={(categories.data ?? []).map((category) => ({
-          value: String(category.id),
-          label: category.name,
-        }))}
-      />
+      <div className="grid min-w-0 content-start gap-1">
+        <OlvaSelectField
+          name={`${base}.articleId`}
+          label="Categoría del artículo"
+          // Only an envelope can go without one: Olva files it as «Documentos»
+          emptyLabel={isEnvelope ? "Sin categoría" : undefined}
+          placeholder="Elige una categoría"
+          hint="Es obligatoria para cajas. «Documentos» (la que Olva usa si no eliges ninguna) solo es válida con la talla Sobre, hasta 0.2 kg."
+          options={(categories.data ?? []).map((category) => ({
+            value: String(category.id),
+            label: category.name,
+          }))}
+        />
+        <OlvaCategoryForAllButton index={index} />
+      </div>
       <div className="sm:col-span-2 lg:col-span-3">
         <OlvaTextField name={`${base}.description`} label="Contenido" />
       </div>
