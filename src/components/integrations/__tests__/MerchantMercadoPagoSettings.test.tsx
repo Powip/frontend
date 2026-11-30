@@ -222,10 +222,18 @@ test("renders actionable errors without echoing provider payloads and retries me
   await waitFor(() => expect(screen.getByText("Sin cuenta conectada")).toBeInTheDocument());
 });
 
-test("shows only the gateway rate to the business and never a POWIP commission", async () => {
+test("shows the gateway rate and the Powip commission to the business", async () => {
+  getConnection.mockResolvedValue({ ...disconnected, powipFeePercent: 0.5 });
   await renderSettings();
   expect(
     await screen.findByText(/Comisión de pasarela: la tarifa de Mercado Pago/),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/comisión (de )?POWIP/i)).not.toBeInTheDocument();
+  expect(await screen.findByText(/Comisión Powip 0\.5%/)).toBeInTheDocument();
+});
+
+test("hides the Powip commission when it is turned off", async () => {
+  getConnection.mockResolvedValue(disconnected);
+  await renderSettings();
+  expect(await screen.findByText(/Comisión de pasarela/)).toBeInTheDocument();
+  expect(screen.queryByText(/Comisión Powip/)).not.toBeInTheDocument();
 });

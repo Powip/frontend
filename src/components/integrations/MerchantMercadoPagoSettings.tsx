@@ -251,11 +251,17 @@ function StoreConnection({
           )}
         </>
       )}
-      {/* Solo para el negocio: la tarifa de la pasarela. El cliente nunca la ve. */}
+      {/* Solo para el negocio: tarifa de la pasarela y de Powip. El cliente nunca las ve. */}
       <p className="text-sm text-muted-foreground">
         Comisión de pasarela: la tarifa de Mercado Pago por cada pago online, según tu cuenta.
         Mercado Pago la descuenta del cobro antes de depositarte.
       </p>
+      {connection?.powipFeePercent && (
+        <p className="text-sm text-muted-foreground">
+          Comisión Powip {connection.powipFeePercent}%: se descuenta de tu cobro, además de la
+          tarifa de Mercado Pago. Tu cliente paga el mismo monto.
+        </p>
+      )}
       <p className="border-t pt-4 text-sm text-muted-foreground">
         Inicia sesión y autoriza a POWIP directamente en Mercado Pago. Tu contraseña se ingresa
         únicamente allí.

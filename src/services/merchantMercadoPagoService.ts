@@ -11,6 +11,7 @@ export interface MerchantMercadoPagoConnection {
   oauthReady: boolean;
   revocationRequired?: boolean;
   connectionType?: "oauth";
+  powipFeePercent?: number;
 }
 
 const salesBase = () => (process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas).replace(/\/+$/, "");
@@ -67,6 +68,12 @@ export async function getMerchantMercadoPagoConnection(
     accountLabel: data.accountLabel,
     revocationRequired: data.revocationRequired === true,
     connectionType: data.connectionType === "oauth" ? "oauth" : undefined,
+    powipFeePercent:
+      typeof data.powipFeePercent === "number" &&
+      data.powipFeePercent > 0 &&
+      data.powipFeePercent < 100
+        ? data.powipFeePercent
+        : undefined,
   };
 }
 
