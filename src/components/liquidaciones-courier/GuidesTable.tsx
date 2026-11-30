@@ -106,7 +106,18 @@ export function GuidesTable({
             const days = daysBadge(g);
             const isA = g.chargeType === "A";
             // Vencida: se puede reclamar por WhatsApp o registrar lo que el courier ya pagó.
-            const chargeable = g.status === "vencido" && g.counts.en_agencia === 0 && courierOwed(g) > 0;
+            const overdueDebt = g.status === "vencido" && courierOwed(g) > 0;
+            const chargeable = overdueDebt && g.counts.en_agencia === 0;
+            const registerPayment = overdueDebt && (
+              <button
+                type="button"
+                className={`${BTN} bg-[#027778] text-white hover:bg-[#026263]`}
+                aria-label={`Registrar pago de ${g.guideNumber}`}
+                onClick={() => onOpen(g, "payment")}
+              >
+                💵 Registrar pago
+              </button>
+            );
             return (
               <tr key={g.guideId} className="cursor-pointer border-b border-border/50 last:border-b-0 hover:bg-muted/30" onClick={() => onOpen(g)}>
                 <td className="px-2 py-[9px]" onClick={(e) => e.stopPropagation()}>
@@ -171,14 +182,17 @@ export function GuidesTable({
                         Ver
                       </button>
                     ) : g.counts.en_agencia > 0 ? (
-                      <button
-                        type="button"
-                        className={`${BTN} border border-[#bfdbfe] bg-[#eff6ff] font-normal text-[#1d4ed8] dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300`}
-                        onClick={() => onOpen(g, "agency")}
-                        aria-label={`Agencia ${g.counts.en_agencia} de ${g.guideNumber}`}
-                      >
-                        🏪({g.counts.en_agencia})
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className={`${BTN} border border-[#bfdbfe] bg-[#eff6ff] font-normal text-[#1d4ed8] dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300`}
+                          onClick={() => onOpen(g, "agency")}
+                          aria-label={`Agencia ${g.counts.en_agencia} de ${g.guideNumber}`}
+                        >
+                          🏪({g.counts.en_agencia})
+                        </button>
+                        {registerPayment}
+                      </>
                     ) : chargeable ? (
                       <>
                         <button
@@ -188,14 +202,7 @@ export function GuidesTable({
                         >
                           📲 Cobrar
                         </button>
-                        <button
-                          type="button"
-                          className={`${BTN} bg-[#027778] text-white hover:bg-[#026263]`}
-                          aria-label={`Registrar pago de ${g.guideNumber}`}
-                          onClick={() => onOpen(g, "payment")}
-                        >
-                          💵 Registrar pago
-                        </button>
+                        {registerPayment}
                       </>
                     ) : (
                       <button type="button" className={`${BTN} bg-[#f59e0b] text-white hover:bg-[#d97706]`} onClick={() => onOpen(g)}>

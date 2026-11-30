@@ -491,14 +491,37 @@ describe("ver el pedido y registrar el pago (30-11)", () => {
     expect(service.logWhatsapp).not.toHaveBeenCalled();
   });
 
-  it("una vencida con pedidos en agencia conserva su botón de agencia y su WhatsApp", async () => {
+  it("una vencida con pedidos en agencia suma «Registrar pago» y conserva su botón de agencia y el WhatsApp a los clientes", async () => {
     const atAgency = guide({ ...overdue, counts: { ...overdue.counts, en_agencia: 2 } });
     service.getLiquidationOverview.mockResolvedValue(overview([atAgency]));
+    service.getLiquidationDetail.mockResolvedValue(detail(atAgency));
+    const user = userEvent.setup();
     renderView();
     const row = (await screen.findByText("GU-002")).closest("tr")!;
-    expect(within(row).getByRole("button", { name: "WhatsApp de GU-002" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Agencia 2 de GU-002" })).toBeInTheDocument();
-    expect(within(row).queryByRole("button", { name: /Registrar pago|📲 Cobrar/ })).not.toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "WhatsApp de GU-002" })).toHaveAttribute("title", "Recordatorio a los clientes con pedidos en agencia");
+    expect(within(row).queryByRole("button", { name: /📲 Cobrar|Gestionar/ })).not.toBeInTheDocument();
+
+    await user.click(within(row).getByRole("button", { name: "Registrar pago de GU-002" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/Gestión de Cobro — GU-002/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/^Monto \(S\/\)/)).toHaveValue("40.00");
+    expect(scrolledToForm()).toBe(true);
+    expect(service.createPayment).not.toHaveBeenCalled();
+    expect(service.logWhatsapp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no está vencida", { status: "en_agencia" as const }],
+    ["su pago ya espera aprobación", { pendingPayments: 40 }],
+    ["el negocio le debe al courier", { saldo: -8, neto: -8 }],
+    ["está liquidada", { status: "liquidado" as const, saldo: 0 }],
+    ["es incobrable", { status: "incobrable" as const }],
+  ])("una guía con pedidos en agencia no ofrece «Registrar pago» si %s", async (_, over) => {
+    service.getLiquidationOverview.mockResolvedValue(overview([guide({ ...overdue, counts: { ...overdue.counts, en_agencia: 2 }, ...over })]));
+    renderView();
+    const row = (await screen.findByText("GU-002")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: /Registrar pago/ })).not.toBeInTheDocument();
   });
 
   it("«Gestionar» sigue abriendo la guía desde arriba y no ofrece «Registrar pago» en la fila", async () => {
