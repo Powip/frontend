@@ -4,7 +4,6 @@ import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import ExcelJS from "exceljs";
 import {
   Select,
   SelectContent,
@@ -32,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { useEffect, useState, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -53,39 +53,42 @@ import { formatVariantLabel } from "@/lib/variantAttributes";
 import EditProductImageModal from "@/components/modals/EditProductImageModal";
 import ImportExcelModal from "@/components/modals/ImportExcelModal";
 import { Pagination } from "@/components/ui/pagination";
-import ShopifySyncWizard from "@/app/productos/shopify-sync-wizard";
+import LazyFallback from "@/components/shared/LazyFallback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { MovementHistoryTable } from "@/components/inventory/MovementHistoryTable";
-import { ReconciliationTab } from "@/components/inventory/ReconciliationTab";
-import ReceptionsTab from "@/components/inventory/receptions/ReceptionsTab";
-import OutOfStockTab from "@/components/inventory/out-of-stock/OutOfStockTab";
 import { orderStockAccess } from "@/lib/orderStock";
-import SkuConflictsPanel from "@/components/catalog/SkuConflictsPanel";
 import { StockByProduct, StockByWarehouse, StockKpis, type StockBoardActions } from "@/components/inventory/StockBoard";
 // FEAT-24 RMV: «Quitar del almacén» (baja lógica por almacén, con doble confirmación).
 import { RemoveFromWarehouseDialog, type RemoveFromWarehouseItem } from "@/components/inventory/RemoveFromWarehouseDialog";
 import type { BusinessInventory } from "@/services/inventoryCatalogService";
-// FEAT-24 H10: Reporte general, Alertas y Cierre mensual.
-import StockReportTab from "@/components/inventory/reports/StockReportTab";
-import AlertsTab from "@/components/inventory/reports/AlertsTab";
-import PeriodCloseTab from "@/components/inventory/reports/PeriodCloseTab";
+// FEAT-24 H10: contador de Alertas.
 import { useInventoryAlerts } from "@/hooks/useInventoryAlerts";
 import { alertBadgeText } from "@/lib/reports/alerts";
 // FEAT-24 H5-C: operación de almacén (traslados, conteos, ajustes y mermas) y alcance de almacenes del usuario (H6).
 import { ArrowLeftRight, ClipboardCheck, SlidersHorizontal } from "lucide-react";
-import TransfersTab from "@/components/warehouse-ops/transfers/TransfersTab";
-import CountsTab from "@/components/warehouse-ops/counts/CountsTab";
-import AdjustmentsTab from "@/components/warehouse-ops/adjustments/AdjustmentsTab";
 import { useMyWarehouses } from "@/hooks/useMyWarehouses";
 // FEAT-24 H8: Couriers (stock POWIP contra courier, conciliación y reclamos).
 import { Truck } from "lucide-react";
-import CouriersTab from "@/components/inventory/couriers/CouriersTab";
 import { courierAccess } from "@/lib/courier";
 import { filterStockVariants, groupByProduct, packExcelRows, packStockRows, stockTotals, storesOf, variantPositionsFlat, visibleInventories, STOCK_STATUS_LABEL, type StockMode, type StockStatusFilter } from "@/components/inventory/stockView";
 // FEAT-24 H9: los packs se listan en Stock (por producto y por almacén) y en su Excel con el disponible de sus componentes.
 import { listAllPacks } from "@/services/packsService";
 // FEAT-24 H13-D2: columna «Cobertura» de Stock.
 import { useStockCoverage } from "@/hooks/useStockCoverage";
+
+// Cada pestaña (y el asistente de Shopify) baja su código al abrirse: entrar a Stock no carga las otras once.
+const ShopifySyncWizard = dynamic(() => import("@/app/productos/shopify-sync-wizard"), { loading: LazyFallback });
+const StockReportTab = dynamic(() => import("@/components/inventory/reports/StockReportTab"), { loading: LazyFallback });
+const MovementHistoryTable = dynamic(() => import("@/components/inventory/MovementHistoryTable").then((module) => module.MovementHistoryTable), { loading: LazyFallback });
+const TransfersTab = dynamic(() => import("@/components/warehouse-ops/transfers/TransfersTab"), { loading: LazyFallback });
+const ReceptionsTab = dynamic(() => import("@/components/inventory/receptions/ReceptionsTab"), { loading: LazyFallback });
+const CountsTab = dynamic(() => import("@/components/warehouse-ops/counts/CountsTab"), { loading: LazyFallback });
+const AdjustmentsTab = dynamic(() => import("@/components/warehouse-ops/adjustments/AdjustmentsTab"), { loading: LazyFallback });
+const OutOfStockTab = dynamic(() => import("@/components/inventory/out-of-stock/OutOfStockTab"), { loading: LazyFallback });
+const CouriersTab = dynamic(() => import("@/components/inventory/couriers/CouriersTab"), { loading: LazyFallback });
+const AlertsTab = dynamic(() => import("@/components/inventory/reports/AlertsTab"), { loading: LazyFallback });
+const SkuConflictsPanel = dynamic(() => import("@/components/catalog/SkuConflictsPanel"), { loading: LazyFallback });
+const ReconciliationTab = dynamic(() => import("@/components/inventory/ReconciliationTab").then((module) => module.ReconciliationTab), { loading: LazyFallback });
+const PeriodCloseTab = dynamic(() => import("@/components/inventory/reports/PeriodCloseTab"), { loading: LazyFallback });
 
 const ITEMS_PER_PAGE = 10;
 // FEAT-24 H11: las variantes con SKU repetido salen agrupadas en «Por unificar»; arriba queda solo el SKU base.
@@ -157,14 +160,15 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
     queryKey: ["business-inventory-items", companyId, auth?.user?.id, scope, storeIds, storeInventories.map((inv) => inv.id).sort(), includeInactive],
     // FEAT-24 RMV: lo quitado de un almacén no se lista aquí (vuelve a aparecer cuando entra stock).
     queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: storeInventories, companyId, accessToken: auth?.accessToken ?? "", signal, includeInactive, excludeRemoved: true }),
-    enabled: canFetch && warehouses.isSuccess && !myWarehouses.isLoading,
+    // Solo Stock lo muestra: las demás pestañas no descargan el inventario entero para no usarlo.
+    enabled: activeTab === "stock" && canFetch && warehouses.isSuccess && !myWarehouses.isLoading,
     retry: false,
   });
   // Tipo y «Principal» de cada almacén (pantalla de almacenes de la empresa). Es un adorno: si falla, no se muestra.
   const warehouseMetaQuery = useQuery({
     queryKey: ["company-warehouses", companyId],
     queryFn: () => listWarehouses(),
-    enabled: Boolean(companyId && auth?.accessToken),
+    enabled: Boolean(companyId && auth?.accessToken) && activeTab === "stock",
     retry: false,
     staleTime: 60_000,
   });
@@ -283,6 +287,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
         return;
       }
 
+      const { default: ExcelJS } = await import("exceljs");
       const workbook = new ExcelJS.Workbook();
       const worksheet = workbook.addWorksheet("Almacén");
 

@@ -25,6 +25,12 @@ describe("Business stock positions", () => {
     }
     expect(rows.find((item) => item.inventoryItemId === "item-c")).toMatchObject({ inventoryId: "warehouse-b", inventoryName: "Segundo", storeId: "store-b" });
   });
+  it("pide el almacén completo en una sola llamada (all=true) en vez de páginas en serie", async () => {
+    get.mockResolvedValue(response([row("item-a"), row("item-b")]));
+    expect(await fetchBusinessInventoryItems({ ...request, inventories: [warehouse] })).toHaveLength(2);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][1]?.params).toMatchObject({ inventoryId: "warehouse-a", companyId: "company-a", all: true });
+  });
   it("continues across an empty enrichment page rather than omitting later stock", async () => {
     get.mockImplementation(async (_, config) => config?.params.page === 1 ? response([], 1, 2) : response([row("late")], 2, 2));
     expect(await fetchBusinessInventoryItems({ ...request, inventories: [warehouse] })).toHaveLength(1);

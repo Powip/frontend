@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
@@ -233,6 +233,17 @@ describe("rutas del módulo de inventario (FEAT-24 F1)", () => {
       expect(args.inventories.map((inv: { id: string }) => inv.id)).toEqual(["w-2"]);
     }
   });
+
+  it.each(["reporte", "movimientos", "traslados", "recepciones", "conteos", "ajustes", "pedidos-sin-stock", "couriers", "alertas", "unificacion", "cierre"] as const)(
+    "la pestaña %s no descarga el stock completo: solo lo usa Stock",
+    async (tab) => {
+      loginAs("ADMINISTRADOR");
+      renderTab(tab);
+      await waitFor(() => expect(getMyWarehouses).toHaveBeenCalled());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(fetchBusinessInventoryItems).not.toHaveBeenCalled();
+    },
+  );
 
   it("el menú lateral mantiene Inventario activo en sus subrutas y no cambia las demás entradas", () => {
     expect(isChildActive("/inventario/movimientos", "/inventario")).toBe(true);

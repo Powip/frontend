@@ -2,17 +2,21 @@
 
 import BusinessProductCatalog from "@/components/products/BusinessProductCatalog";
 import { Button } from "@/components/ui/button";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import ProductCreateForm from "./create-product/create-product";
-import ExcelImportWizard from "@/components/excel/ExcelImportWizard";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Card, CardContent } from "@/components/ui/card";
 import { FileSpreadsheet, PenLine, ShoppingBag } from "lucide-react";
-import ShopifySyncWizard from "./shopify-sync-wizard";
+import LazyFallback from "@/components/shared/LazyFallback";
 import { useAuth } from "@/contexts/AuthContext";
 import { hasAdminAccess } from "@/config/permissions.config";
+
+// El listado no necesita el alta ni los asistentes (Excel trae ~250 kB de librería): cada uno baja al elegirlo.
+const ProductCreateForm = dynamic(() => import("./create-product/create-product"), { loading: LazyFallback });
+const ExcelImportWizard = dynamic(() => import("@/components/excel/ExcelImportWizard"), { loading: LazyFallback });
+const ShopifySyncWizard = dynamic(() => import("./shopify-sync-wizard"), { loading: LazyFallback });
 
 function ProductosContent() {
   const searchParams = useSearchParams();

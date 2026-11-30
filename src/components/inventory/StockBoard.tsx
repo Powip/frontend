@@ -379,8 +379,12 @@ interface WarehouseViewProps {
   packs?: PackStockRow[];
 }
 
+/** Filas que se dibujan de entrada por almacén: hay almacenes con casi 3.000 SKU. */
+const WAREHOUSE_ROWS = 100;
+
 /** Vista «Por almacén»: una tarjeta por almacén con sus posiciones (y, al final, sus packs). */
 export function StockByWarehouse({ variants, inventories, isLoading, meta = NO_META, packs = [] }: WarehouseViewProps) {
+  const [limits, setLimits] = useState<Record<string, number>>({});
   if (isLoading) return <div className="space-y-3"><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>;
   if (inventories.length === 0) return <p className="rounded-md border py-6 text-center text-muted-foreground">No hay almacenes en este alcance</p>;
   return (
@@ -392,6 +396,8 @@ export function StockByWarehouse({ variants, inventories, isLoading, meta = NO_M
         const available = rows.reduce((sum, row) => sum + row.availableStock, 0);
         // Los packs no suman al resumen del almacén: su stock es el de sus componentes, que ya está en las filas.
         const packRows = packsInInventory(packs, inv.id);
+        const limit = limits[inv.id] ?? WAREHOUSE_ROWS;
+        const hidden = Math.max(rows.length - limit, 0);
         return (
           <section key={inv.id} className="rounded-md border" aria-label={`Almacén ${inv.name}`}>
             <header className="flex flex-wrap items-center gap-3 border-b p-4">
@@ -422,7 +428,7 @@ export function StockByWarehouse({ variants, inventories, isLoading, meta = NO_M
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow><TableCell colSpan={5} className="py-4 text-center text-muted-foreground">Sin stock en este almacén.</TableCell></TableRow>
-                ) : rows.map((item) => {
+                ) : rows.slice(0, limit).map((item) => {
                   const label = formatVariantLabel(item.attributes);
                   return (
                     <TableRow key={item.inventoryItemId}>
@@ -434,6 +440,15 @@ export function StockByWarehouse({ variants, inventories, isLoading, meta = NO_M
                     </TableRow>
                   );
                 })}
+                {hidden > 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={5} className="py-2 text-center">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setLimits((current) => ({ ...current, [inv.id]: limit + WAREHOUSE_ROWS }))}>
+                        {`Mostrar ${Math.min(hidden, WAREHOUSE_ROWS)} más (quedan ${hidden})`}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
                 {packRows.length > 0 ? (
                   <>
                     <TableRow className="bg-muted/30 hover:bg-muted/30">
