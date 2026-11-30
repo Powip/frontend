@@ -4,12 +4,13 @@ import { OperationsDataError } from "@/app/operaciones/_shared/OperationsDataErr
 import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import { useBusinessGuides } from "@/hooks/useBusinessGuides";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
-import { AlertTriangle, Eye, Loader2, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Eye, Loader2, RefreshCw, Search, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import {
@@ -20,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
+import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useOperationsRole, OPS_PERMISSIONS } from "@/contexts/OperationsRoleContext";
 import {
   GUIDE_STATUS_LABEL,
@@ -27,6 +29,13 @@ import {
   GuideStatus,
 } from "@/constants/operationsDomain";
 import GuideDetailsModal, { ShippingGuide } from "@/components/modals/GuideDetailsModal";
+import SendGuidesToOlvaModal from "@/components/olva/send-to-olva/SendGuidesToOlvaModal";
+import {
+  getOlvaBulkEligibleOrderIds,
+  toOlvaBulkGuideByOrder,
+} from "@/components/olva/send-to-olva/utils/olva-bulk-eligibility";
+import { OLVA_BULK_SHIPMENTS_MAX_SIZE } from "@/features/olva/olva-shipment/constants/olva-shipment.constants";
+import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { guideShippingCost } from "./guideShippingCost";
 
 /* -----------------------------------------------------------------------
@@ -51,7 +60,57 @@ function hoursSince(dateStr: string): number {
   return (Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60);
 }
 
+type OlvaBulkGuide = { id: string; orderIds: string[] };
+
+const NO_GUIDES: OlvaBulkGuide[] = [];
+const NOTHING_SELECTED: ReadonlySet<string> = new Set();
+
+/**
+ * La ventana de registro masivo vive fuera de la tabla: si la lista se recarga o
+ * falla mientras está abierta, no se pierden los resultados del envío.
+ */
 export default function GuiasActivasTab() {
+  const { auth } = useAuth();
+  const invalidateBusinessData = useInvalidateBusinessData();
+  const [selectedIds, setSelectedIds] = useState(NOTHING_SELECTED);
+  const [olvaGuides, setOlvaGuides] = useState<OlvaBulkGuide[] | null>(null);
+  const [olvaRegistered, setOlvaRegistered] = useState(false);
+
+  const closeOlva = () => {
+    setOlvaGuides(null);
+    if (!olvaRegistered) return;
+    setOlvaRegistered(false);
+    setSelectedIds(NOTHING_SELECTED);
+    void invalidateBusinessData();
+  };
+
+  return (
+    <>
+      <GuiasActivasContent
+        selectedIds={selectedIds}
+        onSelectedChange={setSelectedIds}
+        onSendToOlva={setOlvaGuides}
+      />
+      <SendGuidesToOlvaModal
+        open={olvaGuides !== null}
+        guides={olvaGuides ?? NO_GUIDES}
+        companyId={auth?.company?.id}
+        onClose={closeOlva}
+        onSuccess={() => setOlvaRegistered(true)}
+      />
+    </>
+  );
+}
+
+interface GuiasActivasContentProps {
+  selectedIds: ReadonlySet<string>;
+  onSelectedChange: (ids: ReadonlySet<string>) => void;
+  onSendToOlva: (guides: OlvaBulkGuide[]) => void;
+}
+
+function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: GuiasActivasContentProps) {
+  const { storeIds } = useBusinessScope();
+  const storeKey = storeIds.join(",");
   const { can } = useOperationsRole();
   const canManageGuides = can(OPS_PERMISSIONS.MANAGE_GUIDES);
 
@@ -105,9 +164,36 @@ export default function GuiasActivasTab() {
     });
   }, [guides, search, statusFilter, courierFilter]);
 
+  // Los pedidos de cada guía que aún se pueden registrar en Olva (FEAT-35).
+  const olvaOrderIds = useMemo(() => {
+    const byGuide = new Map<string, string[]>();
+    if (!canManageGuides) return byGuide;
+    for (const guide of filtered) {
+      const ids = getOlvaBulkEligibleOrderIds(guide, ordersById);
+      if (ids.length > 0) byGuide.set(guide.id, ids);
+    }
+    return byGuide;
+  }, [filtered, ordersById, canManageGuides]);
+  const showOlvaColumn = olvaOrderIds.size > 0;
+  const selectedOlvaGuides: OlvaBulkGuide[] = filtered.flatMap((guide) => {
+    const orderIds = selectedIds.has(guide.id) ? olvaOrderIds.get(guide.id) : undefined;
+    return orderIds ? [{ id: guide.id, orderIds }] : [];
+  });
+  const olvaOrderCount = toOlvaBulkGuideByOrder(selectedOlvaGuides).size;
+  const tooManyOlvaOrders = olvaOrderCount > OLVA_BULK_SHIPMENTS_MAX_SIZE;
+
+  const clearSelection = useCallback(() => onSelectedChange(NOTHING_SELECTED), [onSelectedChange]);
+  const toggleGuide = (id: string, checked: boolean) => {
+    const next = new Set(selectedIds);
+    if (checked) next.add(id);
+    else next.delete(id);
+    onSelectedChange(next);
+  };
+
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, courierFilter]);
+    clearSelection();
+  }, [search, statusFilter, courierFilter, storeKey, clearSelection]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const pagedGuides = filtered.slice(
@@ -187,6 +273,21 @@ export default function GuiasActivasTab() {
         <Button variant="outline" size="sm" className="gap-2" onClick={load}>
           <RefreshCw className="h-4 w-4" /> Actualizar
         </Button>
+        {olvaOrderCount > 0 && (
+          <Button
+            size="sm"
+            className="gap-2"
+            disabled={tooManyOlvaOrders}
+            onClick={() => onSendToOlva(selectedOlvaGuides)}
+          >
+            <Truck className="h-4 w-4" /> Registrar en Olva ({olvaOrderCount})
+          </Button>
+        )}
+        {tooManyOlvaOrders && (
+          <p className="text-xs text-destructive">
+            Puedes registrar hasta {OLVA_BULK_SHIPMENTS_MAX_SIZE} pedidos por vez: quita alguna guía.
+          </p>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-xl border">
@@ -194,6 +295,11 @@ export default function GuiasActivasTab() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50">
               <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                {showOlvaColumn && (
+                  <th className="w-8 py-2 pl-3">
+                    <span className="sr-only">Elegir</span>
+                  </th>
+                )}
                 <th className="px-3 py-2">N° Guía</th>
                 <th className="px-3 py-2">Estado</th>
                 <th className="px-3 py-2">Courier</th>
@@ -209,7 +315,7 @@ export default function GuiasActivasTab() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-10 text-center text-muted-foreground">
+                  <td colSpan={showOlvaColumn ? 11 : 10} className="py-10 text-center text-muted-foreground">
                     No hay guías para los filtros seleccionados.
                   </td>
                 </tr>
@@ -218,6 +324,17 @@ export default function GuiasActivasTab() {
                   const isStale = g.status === "CREADA" && hoursSince(g.created_at) > STALE_CREADA_HOURS;
                   return (
                     <tr key={g.id} className={`border-t hover:bg-muted/30 ${isStale ? "bg-amber-50/60 dark:bg-amber-500/5" : ""}`}>
+                      {showOlvaColumn && (
+                        <td className="w-8 py-2 pl-3">
+                          {olvaOrderIds.has(g.id) && (
+                            <Checkbox
+                              aria-label={`Elegir la guía ${g.guideNumber}`}
+                              checked={selectedIds.has(g.id)}
+                              onCheckedChange={(checked) => toggleGuide(g.id, checked === true)}
+                            />
+                          )}
+                        </td>
+                      )}
                       <td className="px-3 py-2 font-semibold">
                         {g.guideNumber}
                         {isStale && (

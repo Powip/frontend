@@ -19,7 +19,9 @@ interface OlvaResultsPanelProps {
   onRetry: () => void;
   onClose: () => void;
   onPrintLabels: (orders: OrderDetail[]) => void;
-  onPrintGuide: (orders: OrderDetail[]) => void;
+  /** Omitted in bulk: the departure guide is printed for ONE guide. */
+  onPrintGuide?: (orders: OrderDetail[]) => void;
+  retryLabel?: string;
   onPrintOlvaLabels: () => void;
   onShareWhatsApp: (order: OrderDetail, trackingNumber: string | null) => void;
 }
@@ -29,6 +31,7 @@ export function OlvaResultsPanel({
   results,
   ordersById,
   retryableCount,
+  retryLabel = "Corregir y reintentar",
   isPrinting,
   isPrintingOlvaLabels,
   onRetry,
@@ -84,15 +87,17 @@ export function OlvaResultsPanel({
             )}
             Imprimir etiquetas
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isPrinting || createdOrders.length === 0}
-            onClick={() => onPrintGuide(createdOrders)}
-          >
-            <Printer className="mr-2 size-4" />
-            Imprimir guía de salida
-          </Button>
+          {onPrintGuide ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isPrinting || createdOrders.length === 0}
+              onClick={() => onPrintGuide(createdOrders)}
+            >
+              <Printer className="mr-2 size-4" />
+              Imprimir guía de salida
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -110,7 +115,7 @@ export function OlvaResultsPanel({
         <div className="flex gap-2">
           {retryableCount > 0 ? (
             <Button type="button" variant="outline" onClick={onRetry}>
-              Corregir y reintentar ({retryableCount})
+              {retryLabel} ({retryableCount})
             </Button>
           ) : null}
           <Button type="button" onClick={onClose}>

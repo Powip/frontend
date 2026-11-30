@@ -9,6 +9,7 @@ import { useOlvaStandardSizes } from "@/features/olva/olva-catalog/hooks/use-olv
 import type { OlvaHeadquarter } from "@/features/olva/olva-catalog/models/olva-headquarter";
 import type { OlvaStandardSize } from "@/features/olva/olva-catalog/models/olva-standard-size";
 import { mayBeOlvaEnvelope } from "@/features/olva/olva-shipment/utils/olva-package-category.util";
+import { toDecimalText } from "../utils/to-decimal-text";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
 import { OlvaTextField } from "./fields/olva-text-field";
@@ -17,15 +18,9 @@ import { OlvaCategoryForAllButton } from "./OlvaCategoryForAllButton";
 interface OlvaPackageFieldsProps {
   index: number;
   headquarter: OlvaHeadquarter | undefined;
+  /** Off where the lot already has its own field for the category of every order. */
+  showCategoryForAll?: boolean;
 }
-
-/** Normalizes "1,5" / "1.5" typed by the user: digits and a single decimal point. */
-const toDecimalText = (value: string) => {
-  const cleaned = value.replace(",", ".").replace(/[^\d.]/g, "");
-  const [whole, ...decimals] = cleaned.split(".");
-
-  return decimals.length > 0 ? `${whole}.${decimals.join("")}` : whole;
-};
 
 /** "M · 40×30×20 cm · hasta 5 kg": what the user needs to pick a size without a tape measure. */
 const formatOlvaSizeLabel = (size: OlvaStandardSize) => {
@@ -39,7 +34,11 @@ const formatOlvaSizeLabel = (size: OlvaStandardSize) => {
 };
 
 /** What goes in the box: weight, size, declared value and content. */
-export function OlvaPackageFields({ index, headquarter }: OlvaPackageFieldsProps) {
+export function OlvaPackageFields({
+  index,
+  headquarter,
+  showCategoryForAll = true,
+}: OlvaPackageFieldsProps) {
   const { clearErrors, control, trigger } = useFormContext<SendToOlvaFormValues>();
   const sizes = useOlvaStandardSizes();
   const categories = useOlvaArticleCategories();
@@ -91,7 +90,7 @@ export function OlvaPackageFields({ index, headquarter }: OlvaPackageFieldsProps
             label: category.name,
           }))}
         />
-        <OlvaCategoryForAllButton index={index} />
+        {showCategoryForAll ? <OlvaCategoryForAllButton index={index} /> : null}
       </div>
       <div className="sm:col-span-2 lg:col-span-3">
         <OlvaTextField name={`${base}.description`} label="Contenido" />
