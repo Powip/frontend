@@ -51,7 +51,7 @@ import {
   emptySalesFilters,
   applyFilters,
 } from "@/components/ventas/SalesTableFilters";
-import { LiquidacionesCourierTab } from "@/components/finanzas/LiquidacionesCourierTab";
+import { LiquidacionesCourierView } from "@/components/liquidaciones-courier/LiquidacionesCourierView";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { Copy, Printer, MessageSquare, DollarSign } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -1168,7 +1168,7 @@ Estado: ${sale.status}
                 Entregados ({entregados.length})
               </TabsTrigger>
               <TabsTrigger value="liquidacionesCourier">
-                Liquidaciones Courier
+                💰 Liquidaciones Courier
               </TabsTrigger>
             </TabsList>
 
@@ -1555,7 +1555,11 @@ Estado: ${sale.status}
 
             {/* Tab Liquidaciones Courier */}
             <TabsContent value="liquidacionesCourier">
-              <LiquidacionesCourierTab />
+              {auth?.company?.id ? (
+                <LiquidacionesCourierView key={auth.company.id} companyId={auth.company.id} />
+              ) : (
+                <p role="status">Selecciona una empresa para consultar sus liquidaciones.</p>
+              )}
             </TabsContent>
           </Tabs>
           )}
