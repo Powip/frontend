@@ -21,7 +21,7 @@ import {
 import { BatchPaymentDialog } from "./BatchPaymentDialog";
 import { CourierProCard } from "./CourierProCard";
 import { GuidesTable } from "./GuidesTable";
-import { LiquidationModal } from "./LiquidationModal";
+import { LiquidationModal, type LiquidationFocus } from "./LiquidationModal";
 import { guidesSummaryPdfSpec, guidesWorkbookSpec } from "./liquidationExports";
 import {
   addDays,
@@ -57,6 +57,8 @@ const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidat
   { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
 ];
 const CLOSED_STATUSES = ["liquidado", "sin_cod", "incobrable"];
+/** Máximo de guías por pago conjunto que acepta ms-courier. */
+const MAX_BATCH_GUIDES = 100;
 const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const BOX = "rounded-[9px] border border-border bg-card";
 const PILL = "whitespace-nowrap rounded-full border-[1.5px] px-3 py-[5px] text-[11px] font-medium transition-colors";
@@ -153,7 +155,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<TableTab>("todas");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<{ guideId: string; focus?: "agency" | "rejected" } | null>(null);
+  const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);
   const [wa, setWa] = useState<{
     kind: "cobro_courier" | "recordatorio_agencia";
     title: string;
@@ -163,6 +165,8 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   } | null>(null);
   const [ratesOpen, setRatesOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
+  // Pago conjunto desde la tarjeta de un courier: sus guías vencidas, sin tocar lo marcado en la tabla.
+  const [batchCourier, setBatchCourier] = useState<string | null>(null);
 
   const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
   const query = useQuery({
@@ -186,6 +190,11 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const tabGuides = filtered.filter(TABLE_TABS.find((t) => t.key === tab)!.match);
   // Una guía que se cerró o salió de la lista deja de contar para el pago conjunto.
   const selectedGuides = (data?.guides ?? []).filter((g) => selected.has(g.guideId) && g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status));
+  const overdueOf = (courierKey: string) =>
+    (data?.guides ?? [])
+      .filter((g) => g.courierKey === courierKey && g.status === "vencido" && courierOwed(g) > 0)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, MAX_BATCH_GUIDES);
   const courierOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const g of data?.guides ?? []) map.set(g.courierKey, g.courierName);
@@ -230,6 +239,13 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       guideId: g.guideId,
       recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideChargeMessage(g, business) }],
     });
+
+  const registerCourier = (courierKey: string) => {
+    const list = overdueOf(courierKey);
+    if (list.length === 1) return setOpen({ guideId: list[0].guideId, focus: "payment" });
+    setBatchCourier(courierKey);
+    setBatchOpen(true);
+  };
 
   const whatsappGuide = async (g: GuideLiquidation) => {
     if (g.counts.en_agencia > 0) {
@@ -415,6 +431,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
                 active={courier === c.courierKey}
                 onFilter={() => setCourier(courier === c.courierKey ? "all" : c.courierKey)}
                 onCharge={() => chargeCourier(c)}
+                onRegister={overdueOf(c.courierKey).length ? () => registerCourier(c.courierKey) : undefined}
               />
             ))}
           </div>
@@ -448,7 +465,10 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
               <button
                 type="button"
                 className="inline-flex items-center gap-1 rounded-[7px] bg-[#027778] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#026263]"
-                onClick={() => setBatchOpen(true)}
+                onClick={() => {
+                  setBatchCourier(null);
+                  setBatchOpen(true);
+                }}
               >
                 💵 Pago conjunto ({selectedGuides.length})
               </button>
@@ -504,12 +524,12 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       <RatesDialog companyId={companyId} open={ratesOpen} onClose={() => setRatesOpen(false)} onChanged={refresh} />
       <BatchPaymentDialog
         companyId={companyId}
-        guides={selectedGuides}
+        guides={batchCourier ? overdueOf(batchCourier) : selectedGuides}
         canApprove={!!data?.capabilities.canApprove}
         open={batchOpen}
         onClose={() => setBatchOpen(false)}
         onDone={() => {
-          setSelected(new Set());
+          if (!batchCourier) setSelected(new Set());
           refresh();
           queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "detail"] });
         }}

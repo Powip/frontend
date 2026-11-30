@@ -3,6 +3,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { GuideLiquidation } from "@/services/courierLiquidationsService";
+import type { LiquidationFocus } from "./LiquidationModal";
 import {
   CHARGE_TYPE_INFO,
   courierOwed,
@@ -66,7 +67,7 @@ export function GuidesTable({
   selected: Set<string>;
   onToggle: (guideId: string) => void;
   onToggleAll: (checked: boolean) => void;
-  onOpen: (guide: GuideLiquidation, focus?: "agency" | "rejected") => void;
+  onOpen: (guide: GuideLiquidation, focus?: LiquidationFocus) => void;
   /** «📲 Cobrar» de una guía vencida: WhatsApp de cobro al courier. */
   onCharge: (guide: GuideLiquidation) => void;
   /** Botón WA: recordatorio a los clientes si hay pedidos en agencia; si no, mensaje al courier. */
@@ -104,7 +105,8 @@ export function GuidesTable({
             const status = STATUS_INFO[g.status];
             const days = daysBadge(g);
             const isA = g.chargeType === "A";
-            const courierOwes = courierOwed(g) > 0;
+            // Vencida: se puede reclamar por WhatsApp o registrar lo que el courier ya pagó.
+            const chargeable = g.status === "vencido" && g.counts.en_agencia === 0 && courierOwed(g) > 0;
             return (
               <tr key={g.guideId} className="cursor-pointer border-b border-border/50 last:border-b-0 hover:bg-muted/30" onClick={() => onOpen(g)}>
                 <td className="px-2 py-[9px]" onClick={(e) => e.stopPropagation()}>
@@ -177,20 +179,31 @@ export function GuidesTable({
                       >
                         🏪({g.counts.en_agencia})
                       </button>
-                    ) : g.status === "vencido" && courierOwes ? (
-                      <button
-                        type="button"
-                        className={`${BTN} border border-[#fca5a5] bg-[#fee2e2] text-[#dc2626] hover:bg-[#dc2626] hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300`}
-                        onClick={() => onCharge(g)}
-                      >
-                        📲 Cobrar
-                      </button>
+                    ) : chargeable ? (
+                      <>
+                        <button
+                          type="button"
+                          className={`${BTN} border border-[#fca5a5] bg-[#fee2e2] text-[#dc2626] hover:bg-[#dc2626] hover:text-white dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300`}
+                          onClick={() => onCharge(g)}
+                        >
+                          📲 Cobrar
+                        </button>
+                        <button
+                          type="button"
+                          className={`${BTN} bg-[#027778] text-white hover:bg-[#026263]`}
+                          aria-label={`Registrar pago de ${g.guideNumber}`}
+                          onClick={() => onOpen(g, "payment")}
+                        >
+                          💵 Registrar pago
+                        </button>
+                      </>
                     ) : (
                       <button type="button" className={`${BTN} bg-[#f59e0b] text-white hover:bg-[#d97706]`} onClick={() => onOpen(g)}>
                         $ Gestionar
                       </button>
                     )}
-                    {!CLOSED.has(g.status) && (
+                    {/* En una vencida «📲 Cobrar» ya es este mismo WhatsApp. */}
+                    {!CLOSED.has(g.status) && !chargeable && (
                       <button
                         type="button"
                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] border border-[#a5d6a7] bg-[#e8f5e9] text-[#27ae60] dark:border-emerald-500/30 dark:bg-emerald-500/10"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, FileText, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -69,6 +69,7 @@ import {
 } from "./liquidationFormat";
 import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
+import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
@@ -104,6 +105,7 @@ const EVENT_LABEL: Record<string, string> = {
   WHATSAPP_RECORDATORIO_AGENCIA: "WhatsApp de recordatorio de agencia",
   WHATSAPP_CLAVE_RECOJO: "Clave de recojo enviada",
 };
+export type LiquidationFocus = "agency" | "rejected" | "payment";
 const SECTION = "border-b border-border/60 px-5 py-2.5";
 const FIELD_LABEL = "text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground";
 const FIELD = "h-[34px] rounded-[7px] text-xs";
@@ -145,7 +147,7 @@ function MiniKpi({ label, value, tone }: { label: string; value: string; tone?: 
 export interface LiquidationModalProps {
   companyId: string;
   guideId: string | null;
-  focus?: "agency" | "rejected";
+  focus?: LiquidationFocus;
   onClose: () => void;
   onChanged: () => void;
 }
@@ -172,6 +174,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const [busy, setBusy] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<NotePromptConfig | null>(null);
   const [reassigning, setReassigning] = useState<LiquidationOrder | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const [wa, setWa] = useState<{ title: string; kind: "cobro_courier" | "recordatorio_agencia" | "clave_recojo"; recipients: WhatsAppRecipient[] } | null>(null);
   // Formulario de pago.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -183,7 +186,15 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const [observations, setObservations] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement | null>(null);
+  // «Registrar pago» abre la guía ya en el formulario. Al montarse, no en un efecto: el portal del diálogo monta después.
+  const attachForm = useCallback(
+    (el: HTMLDivElement | null) => {
+      formRef.current = el;
+      if (el && focus === "payment") el.scrollIntoView({ block: "start" });
+    },
+    [focus],
+  );
   const ordersRef = useRef<HTMLDivElement>(null);
   // Cargo manual.
   const [chargeKind, setChargeKind] = useState<ChargeKind>("almacenaje");
@@ -199,6 +210,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   if (g && loadedFor !== g.guideId) {
     setLoadedFor(g.guideId);
+    setViewing(null);
     setTab(focus === "agency" ? "en_agencia" : focus === "rejected" ? "rechazados" : "todos");
     setAmount(autoAmount);
     setSyncedAmount(autoAmount);
@@ -647,6 +659,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         chargeType={g.chargeType}
                         keyReady={pickupKeyReady(o, g)}
                         busy={busy}
+                        viewing={viewing === o.orderId}
+                        onView={() => setViewing(viewing === o.orderId ? null : o.orderId)}
                         onReassign={() => setReassigning(o)}
                         onPickedUp={() =>
                           setPrompt({
@@ -903,7 +917,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 </div>
 
                 {/* 12. Nuevo pago */}
-                <div ref={formRef} className="scroll-mt-2 px-5 py-[13px]">
+                <div ref={attachForm} className="scroll-mt-2 px-5 py-[13px]">
                   <p className="mb-[9px] text-xs font-semibold">
                     {g.chargeType === "C" ? "Confirmar costos de la guía" : direction === "negocio" ? (overpaid ? "Registrar devolución al courier" : "Registrar pago de flete al courier") : overpaid ? "Registrar devolución del courier" : "Registrar nuevo pago del courier"}
                   </p>
@@ -1228,6 +1242,8 @@ function OrderRowView({
   chargeType,
   keyReady,
   busy,
+  viewing,
+  onView,
   onReassign,
   onPickedUp,
   onReturn,
@@ -1239,6 +1255,8 @@ function OrderRowView({
   chargeType: ChargeType;
   keyReady: boolean;
   busy: string | null;
+  viewing: boolean;
+  onView: () => void;
   onReassign: () => void;
   onPickedUp: () => void;
   onReturn: () => void;
@@ -1314,6 +1332,15 @@ function OrderRowView({
       </span>
       <span className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold ${bucket.tag}`}>{bucket.label}</span>
       <div className="flex w-full flex-wrap justify-end gap-1 sm:ml-auto sm:w-auto">
+        <button
+          type="button"
+          className={`${MINI_BTN} border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300`}
+          aria-expanded={viewing}
+          aria-label={viewing ? `Cerrar detalle de ${o.orderNumber}` : `Ver pedido ${o.orderNumber}`}
+          onClick={onView}
+        >
+          {viewing ? "▴ Cerrar" : "👁 Ver"}
+        </button>
         {o.bucket === "fallido" && (
           <button type="button" className={`${MINI_BTN} border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300`} onClick={onReassign}>
             🔄 Reasignar
@@ -1348,6 +1375,7 @@ function OrderRowView({
           </button>
         )}
       </div>
+      {viewing && <OrderSummary o={o} />}
     </div>
   );
 }

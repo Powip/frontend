@@ -10,6 +10,7 @@ const service = {
   getLiquidationOverview: jest.fn(),
   getLiquidationDetail: jest.fn(),
   createPayment: jest.fn(),
+  createBatchPayment: jest.fn(),
   reviewPayment: jest.fn(),
   setLiquidationStatus: jest.fn(),
   logWhatsapp: jest.fn(),
@@ -25,6 +26,7 @@ jest.mock("@/services/courierLiquidationsService", () => {
     getLiquidationOverview: (...args: unknown[]) => service.getLiquidationOverview(...args),
     getLiquidationDetail: (...args: unknown[]) => service.getLiquidationDetail(...args),
     createPayment: (...args: unknown[]) => service.createPayment(...args),
+    createBatchPayment: (...args: unknown[]) => service.createBatchPayment(...args),
     reviewPayment: (...args: unknown[]) => service.reviewPayment(...args),
     setLiquidationStatus: (...args: unknown[]) => service.setLiquidationStatus(...args),
     logWhatsapp: (...args: unknown[]) => service.logWhatsapp(...args),
@@ -231,7 +233,8 @@ describe("auditoría 30-11", () => {
     expect(within(rowOf(dialog, "ORD-C")).queryByText("Pagado ✓")).not.toBeInTheDocument();
     expect(within(rowOf(dialog, "ORD-D")).getByText("Pagado ✓")).toBeInTheDocument();
     expect(within(rowOf(dialog, "ORD-E")).getByText(/Se liquida en la guía GE-9/)).toBeInTheDocument();
-    expect(within(rowOf(dialog, "ORD-E")).queryByRole("button")).not.toBeInTheDocument();
+    // Se liquida en otra guía: la única acción es ver el pedido.
+    expect(within(rowOf(dialog, "ORD-E")).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Ver pedido ORD-E"]);
   });
 
   it("«Iniciar retorno» acepta el costo vacío (usa la tarifa) y también sirve si Shalom ya lo marcó devuelto", async () => {
@@ -383,5 +386,227 @@ describe("auditoría 30-11", () => {
   it("con saldo por cobrar sí ofrece «Declarar incobrable»", async () => {
     const { dialog } = await openGuide();
     expect(within(dialog).getByRole("button", { name: "Declarar incobrable" })).toBeInTheDocument();
+  });
+});
+
+describe("ver el pedido y registrar el pago (30-11)", () => {
+  const openGuide = async (d = detail(pending)) => {
+    service.getLiquidationOverview.mockResolvedValue(overview([d.liquidation]));
+    service.getLiquidationDetail.mockResolvedValue(d);
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByText(d.liquidation.guideNumber));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/Gestión de Cobro/);
+    return { user, dialog };
+  };
+  const rowOf = (dialog: HTMLElement, number: string) => within(dialog).getByRole("group", { name: number });
+  const scrolledToForm = () =>
+    (Element.prototype.scrollIntoView as jest.Mock).mock.contexts.some((el) => /^Registrar nuevo pago del courier/.test((el as HTMLElement).textContent ?? ""));
+
+  it.each(["entregado", "en_agencia", "en_envio", "fallido", "reasignado", "retorno", "anulado", "otra_guia", "pendiente"] as const)(
+    "un pedido «%s» tiene «Ver» y muestra su resumen",
+    async (bucket) => {
+      const { user, dialog } = await openGuide(
+        detail(pending, { orders: [order({ bucket, items: [{ name: "Crema ACLARI", quantity: 2 }], address: "Av. Larco 123" })] }),
+      );
+      const row = rowOf(dialog, "ORD-1");
+      expect(within(row).queryByText("Crema ACLARI")).not.toBeInTheDocument();
+      await user.click(within(row).getByRole("button", { name: "Ver pedido ORD-1" }));
+      const summary = within(row).getByRole("region", { name: "Detalle del pedido ORD-1" });
+      expect(within(summary).getByText("Crema ACLARI")).toBeInTheDocument();
+      expect(within(summary).getByText("×2")).toBeInTheDocument();
+      expect(within(summary).getByText("Av. Larco 123")).toBeInTheDocument();
+      await user.click(within(row).getByRole("button", { name: "Cerrar detalle de ORD-1" }));
+      expect(within(row).queryByRole("region")).not.toBeInTheDocument();
+    },
+  );
+
+  it("el resumen trae cliente, cobro, costos y seguimiento, pero nunca la clave de recojo", async () => {
+    const { user, dialog } = await openGuide(
+      detail(pending, {
+        orders: [
+          order({
+            bucket: "en_agencia", status: "EN_ENVIO", agencyName: "Shalom Cusco", total: 120, shippingTotal: 15, paidToBusiness: 30, cobrar: 0, porCobrar: 90,
+            deliveryCost: 8, returnCost: 5, shalomStatus: "EN_AGENCIA", deliveredAt: null, hasShippingKey: true, shippingKey: "4821", pickupKeySentAt: null,
+          }),
+        ],
+      }),
+    );
+    const row = rowOf(dialog, "ORD-1");
+    await user.click(within(row).getByRole("button", { name: "Ver pedido ORD-1" }));
+    const summary = within(row).getByRole("region", { name: "Detalle del pedido ORD-1" });
+    const value = (label: string) => within(summary).getByText(label).nextElementSibling?.textContent;
+    expect(value("Teléfono")).toBe("912345678");
+    expect(value("Agencia")).toBe("Shalom Cusco");
+    expect(value("Total del pedido")).toBe(soles(120));
+    expect(value("Envío")).toBe(soles(15));
+    expect(value("Pagado al negocio")).toBe(soles(30));
+    expect(value("Falta cobrar")).toBe(soles(90));
+    expect(value("Costo de entrega")).toBe(soles(8));
+    expect(value("Costo de retorno")).toBe(soles(5));
+    expect(value("Estado")).toBe("EN ENVIO");
+    expect(value("Shalom")).toBe("EN AGENCIA");
+    expect(value("Clave de recojo")).toBe("No enviada");
+    expect(within(summary).queryByText("Cobró el courier")).not.toBeInTheDocument();
+    expect(dialog.textContent).not.toContain("4821");
+  });
+
+  it("un rechazado dice cuándo y por qué; uno entregado, cuándo y cuánto cobró el courier", async () => {
+    const { user, dialog } = await openGuide(
+      detail(pending, {
+        orders: [
+          order({ orderId: "a", orderNumber: "ORD-A", bucket: "fallido", status: "ANULADO", cobrar: 0, deliveredAt: null, rejectedAt: "2026-11-22T03:30:00.000Z", cancellationReason: "No quiso recibir" }),
+          order({ orderId: "b", orderNumber: "ORD-B" }),
+        ],
+      }),
+    );
+    await user.click(within(rowOf(dialog, "ORD-A")).getByRole("button", { name: "Ver pedido ORD-A" }));
+    expect(within(rowOf(dialog, "ORD-A")).getByText(/^21\/11\/2026/)).toBeInTheDocument(); // 22:30 de Lima
+    expect(within(rowOf(dialog, "ORD-A")).getByText("No quiso recibir")).toBeInTheDocument();
+    // De a uno: abrir otro cierra el anterior.
+    await user.click(within(rowOf(dialog, "ORD-B")).getByRole("button", { name: "Ver pedido ORD-B" }));
+    expect(within(rowOf(dialog, "ORD-A")).queryByRole("region")).not.toBeInTheDocument();
+    expect(within(rowOf(dialog, "ORD-B")).getByText("Cobró el courier").nextElementSibling).toHaveTextContent(soles(50));
+    expect(within(rowOf(dialog, "ORD-B")).getByText("Entregado el").nextElementSibling).toHaveTextContent("21/11/2026");
+    expect(service.createPayment).not.toHaveBeenCalled();
+  });
+
+  it("una guía vencida ofrece «Cobrar» y «Registrar pago», sin el WhatsApp repetido", async () => {
+    service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue]));
+    service.getLiquidationDetail.mockResolvedValue(detail(overdue));
+    const user = userEvent.setup();
+    renderView();
+    const row = (await screen.findByText("GU-002")).closest("tr")!;
+    expect(within(row).getByRole("button", { name: "📲 Cobrar" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "WhatsApp de GU-002" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "WhatsApp de GU-001" })).toBeInTheDocument();
+
+    await user.click(within(row).getByRole("button", { name: "Registrar pago de GU-002" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/Gestión de Cobro — GU-002/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/^Monto \(S\/\)/)).toHaveValue("40.00");
+    expect(scrolledToForm()).toBe(true);
+    expect(service.createPayment).not.toHaveBeenCalled();
+    expect(service.logWhatsapp).not.toHaveBeenCalled();
+  });
+
+  it("una vencida con pedidos en agencia conserva su botón de agencia y su WhatsApp", async () => {
+    const atAgency = guide({ ...overdue, counts: { ...overdue.counts, en_agencia: 2 } });
+    service.getLiquidationOverview.mockResolvedValue(overview([atAgency]));
+    renderView();
+    const row = (await screen.findByText("GU-002")).closest("tr")!;
+    expect(within(row).getByRole("button", { name: "WhatsApp de GU-002" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Agencia 2 de GU-002" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Registrar pago|📲 Cobrar/ })).not.toBeInTheDocument();
+  });
+
+  it("«Gestionar» sigue abriendo la guía desde arriba y no ofrece «Registrar pago» en la fila", async () => {
+    service.getLiquidationOverview.mockResolvedValue(overview([pending]));
+    service.getLiquidationDetail.mockResolvedValue(detail(pending));
+    const user = userEvent.setup();
+    renderView();
+    const row = (await screen.findByText("GU-001")).closest("tr")!;
+    expect(within(row).queryByRole("button", { name: /Registrar pago/ })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /Gestionar/ }));
+    await within(await screen.findByRole("dialog")).findByLabelText(/^Monto \(S\/\)/);
+    expect(scrolledToForm()).toBe(false);
+  });
+
+  const late = courier({ overdueAmount: 40, maxOverdueDays: 4, estadoGeneral: "vencido" });
+
+  it("la tarjeta con una sola guía vencida abre esa guía en el formulario de pago", async () => {
+    service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue], [late]));
+    service.getLiquidationDetail.mockResolvedValue(detail(overdue));
+    const user = userEvent.setup();
+    renderView();
+    expect(await screen.findByRole("button", { name: `📲 Cobrar ${soles(40)}` })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar pago de Motorizado Juan" }));
+    expect(await screen.findByText(/Gestión de Cobro — GU-002/)).toBeInTheDocument();
+    expect(scrolledToForm()).toBe(true);
+    expect(service.createPayment).not.toHaveBeenCalled();
+  });
+
+  it("la tarjeta con varias vencidas abre el pago conjunto solo con esas y no cambia lo marcado en la tabla", async () => {
+    const overdue3 = guide({ ...overdue, guideId: "g3", guideNumber: "GU-003", saldo: 60, neto: 60 });
+    const other = guide({ ...overdue, guideId: "g4", guideNumber: "GU-004", courierKey: "c2", courierName: "Otro" });
+    const waiting = guide({ ...overdue, guideId: "g5", guideNumber: "GU-005", pendingPayments: 40 });
+    service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue, overdue3, other, waiting], [{ ...late, overdueAmount: 100 }]));
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByRole("checkbox", { name: "Seleccionar GU-001" }));
+    await user.click(screen.getByRole("button", { name: "Registrar pago de Motorizado Juan" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(/Total/)).toHaveValue("100.00");
+    expect(within(dialog).getByText(/GU-002/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/GU-003/)).toBeInTheDocument();
+    for (const n of [/GU-001/, /GU-004/, /GU-005/]) expect(within(dialog).queryByText(n)).not.toBeInTheDocument();
+    expect(service.createBatchPayment).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: "Seleccionar GU-001" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Seleccionar GU-002" })).not.toBeChecked();
+    // El pago conjunto de la tabla sigue siendo el de lo marcado.
+    await user.click(screen.getByRole("button", { name: "💵 Pago conjunto (1)" }));
+    expect(within(await screen.findByRole("dialog")).getByLabelText(/Total/)).toHaveValue("92.00");
+  });
+
+  it("registrar desde la tarjeta conserva lo marcado; desde la tabla lo limpia", async () => {
+    const overdue3 = guide({ ...overdue, guideId: "g3", guideNumber: "GU-003", saldo: 60, neto: 60 });
+    service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue, overdue3], [{ ...late, overdueAmount: 100 }]));
+    service.createBatchPayment.mockResolvedValue({ batchId: "b1", guides: 2 });
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByRole("checkbox", { name: "Seleccionar GU-001" }));
+    await user.click(screen.getByRole("button", { name: "Registrar pago de Motorizado Juan" }));
+    await user.click(await screen.findByRole("button", { name: "Registrar pago conjunto" }));
+    await waitFor(() => expect(service.createBatchPayment).toHaveBeenCalledTimes(1));
+    expect(service.createBatchPayment.mock.calls[0][1].allocations).toEqual([
+      { guideId: "g2", amount: "40.00" },
+      { guideId: "g3", amount: "60.00" },
+    ]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: "Seleccionar GU-001" })).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "💵 Pago conjunto (1)" }));
+    await user.click(await screen.findByRole("button", { name: "Registrar pago conjunto" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Seleccionar GU-001" })).not.toBeChecked());
+  });
+
+  it("con más de 100 vencidas carga las 100 más antiguas (máximo del pago conjunto)", async () => {
+    // Llegan de la más nueva a la más vieja, como las manda el backend.
+    const many = Array.from({ length: 101 }, (_, i) =>
+      guide({ ...overdue, guideId: `m${i}`, guideNumber: `GM-${i}`, createdAt: new Date(Date.UTC(2026, 10, 20, 15) - i * 60_000).toISOString() }),
+    );
+    service.getLiquidationOverview.mockResolvedValue(overview(many, [{ ...late, overdueAmount: 4040 }]));
+    service.createBatchPayment.mockResolvedValue({ batchId: "b1", guides: 100 });
+    const user = userEvent.setup();
+    renderView();
+    await user.click(await screen.findByRole("button", { name: "Registrar pago de Motorizado Juan" }));
+    await user.click(await screen.findByRole("button", { name: "Registrar pago conjunto" }));
+    await waitFor(() => expect(service.createBatchPayment).toHaveBeenCalledTimes(1));
+    const ids = service.createBatchPayment.mock.calls[0][1].allocations.map((a: { guideId: string }) => a.guideId);
+    expect(ids).toHaveLength(100);
+    expect(ids).toContain("m100");
+    expect(ids).not.toContain("m0");
+  });
+
+  it("al cerrar y volver a abrir la guía, el detalle del pedido no queda abierto", async () => {
+    const { user, dialog } = await openGuide();
+    await user.click(within(rowOf(dialog, "ORD-1")).getByRole("button", { name: "Ver pedido ORD-1" }));
+    await user.click(within(dialog).getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(screen.getByText("GU-001"));
+    const again = await screen.findByRole("dialog");
+    expect(await within(again).findByRole("button", { name: "Ver pedido ORD-1" })).toBeInTheDocument();
+    expect(within(again).queryByRole("region")).not.toBeInTheDocument();
+  });
+
+  it("sin deuda vencida la tarjeta no ofrece ninguna de las dos", async () => {
+    service.getLiquidationOverview.mockResolvedValue(overview([pending], [courier()]));
+    renderView();
+    await screen.findByText("GU-001");
+    expect(screen.queryByRole("button", { name: /Registrar pago/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /📲 Cobrar/ })).not.toBeInTheDocument();
   });
 });
