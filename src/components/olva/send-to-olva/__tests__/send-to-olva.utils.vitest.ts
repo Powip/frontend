@@ -58,6 +58,26 @@ describe("orderToOlvaFormItem", () => {
     });
   });
 
+  // The receipt ms-ventas sends carries the total only inside `totals`
+  it("declares the total of the receipt", () => {
+    const item = orderToOlvaFormItem(
+      buildOrderDetail({
+        grandTotal: undefined as never,
+        totals: { grandTotal: 89.9, totalPaid: 0, pendingAmount: 89.9 },
+      }),
+    );
+
+    expect(item.package.declaredValue).toBe("89.9");
+  });
+
+  it("declares nothing for an order without a total", () => {
+    const item = orderToOlvaFormItem(
+      buildOrderDetail({ totals: { grandTotal: 0, totalPaid: 0, pendingAmount: 0 } }),
+    );
+
+    expect(item.package.declaredValue).toBe("");
+  });
+
   it("leaves blanks as empty text so the inputs stay controlled", () => {
     const item = orderToOlvaFormItem(
       buildOrderDetail({ grandTotal: 0, customer: { fullName: "Ana", phoneNumber: "" } as never }),

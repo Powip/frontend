@@ -41,8 +41,7 @@ export function useOlvaBulkOrders({ open, companyId, orderIds }: UseOlvaBulkOrde
           throw new Error(MISMATCH_MESSAGE);
         }
 
-        // The receipt has the total only inside `totals`; the declared value starts from it
-        return { ...data, id, grandTotal: data.totals?.grandTotal ?? data.grandTotal };
+        return { ...data, id };
       };
 
       const orders: OrderDetail[] = [];
