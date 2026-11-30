@@ -53,7 +53,7 @@ export function orderToOlvaFormItem(
     package: {
       weightKg: String(SEND_TO_OLVA_DEFAULT_WEIGHT_KG),
       sizeId: "",
-      declaredValue: toDeclaredValue(order.grandTotal),
+      declaredValue: toDeclaredValue(order.totals?.grandTotal ?? order.grandTotal),
       description: buildOlvaPackageDescription(order.items),
       articleId: "",
     },
