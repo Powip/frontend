@@ -70,7 +70,6 @@ import {
   hasRouteAccess,
   isAccessGatedRoute,
   isCourierRole,
-  canSeeWhatsAppTab,
 } from "@/config/permissions.config";
 import {
   DropdownMenu,
@@ -81,7 +80,6 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
-import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import PowipLogoMini from "./logo-mini";
@@ -477,11 +475,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
 
   // FEAT-24 H8-D5: al rol COURIER solo le queda su portal (Modo almacén); el resto del menú se le cierra.
   const courierOnly = isCourierRole(auth?.user.role);
-  // Campanita de alertas de WhatsApp (X5): solo administradores mientras C-28 no defina otro permiso.
-  // Además es un acceso a la pestaña de WhatsApp: solo para quien puede abrirla.
-  // La campanita también es del dueño del negocio: ahí le llega el aviso de quién abrió una clave secreta.
-  const showWhatsAppBell =
-    isCompanyAdminRole(auth?.user.role) && (canSeeWhatsAppTab(auth?.user.email) || isCompanyOwnerAuth(auth));
+  // Campanita de alertas (WhatsApp, Shalom caído, clave secreta vista): todo administrador de empresa.
+  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp siguen con canSeeWhatsAppTab.
+  const showWhatsAppBell = isCompanyAdminRole(auth?.user.role);
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation

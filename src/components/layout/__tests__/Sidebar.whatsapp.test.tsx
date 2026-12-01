@@ -5,6 +5,7 @@ import { Sidebar } from "../Sidebar";
 
 let mockEmail = "joel@aranni.com.pe";
 let mockCompanyOwner = "otro-dueno";
+let mockRole = "ADMINISTRADOR";
 jest.mock("@/lib/liveAvailability", () => ({
   getLiveAvailability: async () => ({ available: false }),
 }));
@@ -23,7 +24,7 @@ jest.mock("@/contexts/AuthContext", () => ({
     auth: {
       accessToken: "fixture",
       company: { id: "company", userId: mockCompanyOwner },
-      user: { id: "user", email: mockEmail, role: "ADMINISTRADOR", permissions: [] },
+      user: { id: "user", email: mockEmail, role: mockRole, permissions: [] },
     },
     selectedStoreId: "store",
     logout: jest.fn(),
@@ -66,20 +67,22 @@ it("Joel ve el enlace de WhatsApp y la campanita", () => {
   expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
 });
 
-it.each(["demo@tienda.pe", "cuentaprueba@gmail.com"])("%s no ve enlace ni campanita", (email) => {
+it.each(["demo@tienda.pe", "cuentaprueba@gmail.com"])("%s (admin sin WhatsApp) no ve enlace, pero sí la campanita", (email) => {
   mount(email);
   expect(screen.getByRole("link", { name: "Usuarios y roles" })).toBeInTheDocument();
   expect(whatsappLinks()).toHaveLength(0);
-  expect(screen.queryByTestId("wa-bell")).not.toBeInTheDocument();
+  expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
 });
 
-it("el dueño del negocio ve la campanita aunque no tenga acceso a WhatsApp (ahí llega el aviso de la clave)", () => {
-  mockCompanyOwner = "user";
+it("un no administrador no ve la campanita ni el enlace de WhatsApp", () => {
+  mockRole = "VENDEDOR";
   try {
-    mount("dueno@negocio.pe");
-    expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
+    mount("vendedor@tienda.pe");
     expect(whatsappLinks()).toHaveLength(0);
+    expect(screen.queryByTestId("wa-bell")).not.toBeInTheDocument();
   } finally {
-    mockCompanyOwner = "otro-dueno";
+    mockRole = "ADMINISTRADOR";
   }
 });
+
+
