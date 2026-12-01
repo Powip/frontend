@@ -180,28 +180,22 @@ const TRACKING_FIELDS = [
 ] as const;
 
 /**
- * Columnas congeladas de las tablas de Rastreo Courier ("Todos" y por
- * courier específico): N° Pedido/Fecha de venta/Despacho/Cliente/Teléfono/
- * Ciudad a la izquierda, Clave/Acciones a la derecha — el resto scrollea.
- * z-20/bg-muted para el header, z-10/bg-background para el body.
+ * Columnas congeladas de las tablas de Rastreo Courier ("Todos" y por courier específico):
+ * solo N° Pedido a la izquierda y Clave/Acciones a la derecha. Todo lo demás se mueve con el
+ * scroll horizontal. z-20/bg-muted para el header, z-10/bg-background para el body (fondo opaco:
+ * nada se ve a través de una columna fija).
  *
  * Los offsets (left/right) NO van en clases fijas: los calcula StickyColumnsFrame con el ancho
- * real de cada columna (con offsets fijos, una columna más ancha que su w-* tapaba a la
- * siguiente al hacer scroll). Y no se congela todo en cualquier ancho: N° Pedido desde sm;
- * N° Externo y Clave/Acciones desde lg; Fecha…Ciudad solo desde 2xl, como en Ventas. Si se congelan
- * las 8 en una pantalla angosta, no queda espacio para las columnas del medio.
+ * real de cada columna. N° Pedido fija en todo ancho; Clave/Acciones desde sm (en un móvil de
+ * 390 px no caben las tres fijas y el scroll sin espacio).
  */
 /** Tabla con scroll propio (alto limitado): la barra horizontal queda a la vista y el encabezado fijo arriba. */
 const TRACKING_TABLE_FRAME =
   "border-t border-border [&_[data-slot=table-container]]:max-h-[calc(100dvh-14rem)] [&_[data-slot=table-container]]:min-h-48 [&_[data-slot=table-container]]:overflow-auto";
-const STICKY_FIRST_HEAD = "sm:sticky z-20 bg-muted";
-const STICKY_FIRST_BODY = "sm:sticky z-10 bg-background";
-const STICKY_EXTERNAL_HEAD = "lg:sticky z-20 bg-muted";
-const STICKY_EXTERNAL_BODY = "lg:sticky z-10 bg-background";
-const STICKY_LEFT_HEAD = "2xl:sticky z-20 bg-muted";
-const STICKY_LEFT_BODY = "2xl:sticky z-10 bg-background";
-const STICKY_RIGHT_HEAD = "lg:sticky z-20 bg-muted";
-const STICKY_RIGHT_BODY = "lg:sticky z-10 bg-background";
+const STICKY_FIRST_HEAD = "sticky z-20 bg-muted";
+const STICKY_FIRST_BODY = "sticky z-10 bg-background";
+const STICKY_RIGHT_HEAD = "sm:sticky z-20 bg-muted";
+const STICKY_RIGHT_BODY = "sm:sticky z-10 bg-background";
 
 type TrackingFieldKey = (typeof TRACKING_FIELDS)[number]["key"];
 
@@ -1130,17 +1124,17 @@ export default function CourierTrackingView() {
               <CardContent className="p-0">
                  <StickyColumnsFrame className={TRACKING_TABLE_FRAME}>
                   <Table>
-                    <TableHeader className="sticky top-0 z-30 bg-muted/30">
+                    <TableHeader className="sticky top-0 z-30 bg-muted">
                       <TableRow>
                         <TableHead className={`${STICKY_FIRST_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>N° Pedido</TableHead>
                 {showExternalCol && (
-                  <ExternalOrderNumberHead className={`${STICKY_EXTERNAL_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`} />
+                  <ExternalOrderNumberHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`} />
                 )}
-                        <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Fecha de venta</TableHead>
-                        <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Despacho</TableHead>
-                        <TableHead className={`${STICKY_LEFT_HEAD} w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
-                        <TableHead className={`${STICKY_LEFT_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
-                        <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
+                        <TableHead className={`w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Fecha de venta</TableHead>
+                        <TableHead className={`w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Despacho</TableHead>
+                        <TableHead className={`w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
+                        <TableHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
+                        <TableHead className={`w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Saldo de deuda</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs text-center whitespace-nowrap">Courier</TableHead>
@@ -1213,22 +1207,22 @@ export default function CourierTrackingView() {
                               {showExternalCol && (
                                 <ExternalOrderNumberCell
                                   value={order.externalOrderNumber}
-                                  className={`${STICKY_EXTERNAL_BODY} w-28 min-w-28 max-w-28 px-4 py-3 truncate`}
+                                  className={`w-28 min-w-28 max-w-28 px-4 py-3 truncate`}
                                 />
                               )}
-                              <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
+                              <TableCell className={`w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
                                 {new Date(order.created_at).toLocaleDateString("es-PE")}
                               </TableCell>
-                              <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
+                              <TableCell className={`w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
                                 {despachoAt ? new Date(despachoAt).toLocaleDateString("es-PE") : "-"}
                               </TableCell>
-                              <TableCell className={`${STICKY_LEFT_BODY} w-36 min-w-36 px-4 py-3 text-xs`}>
+                              <TableCell className={`w-36 min-w-36 px-4 py-3 text-xs`}>
                                 {order.customer?.fullName || "-"}
                               </TableCell>
-                              <TableCell className={`${STICKY_LEFT_BODY} w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap`}>
+                              <TableCell className={`w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap`}>
                                 {order.customer?.phoneNumber || "-"}
                               </TableCell>
-                              <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
+                              <TableCell className={`w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
                                 {order.customer?.city || "-"}
                               </TableCell>
                               <TableCell className="px-4 py-3 text-xs whitespace-nowrap">
@@ -1684,17 +1678,17 @@ function CourierOrdersTab({
       <CardContent className="p-0">
         <StickyColumnsFrame className={TRACKING_TABLE_FRAME}>
           <Table>
-            <TableHeader className="sticky top-0 z-30 bg-muted/30">
+            <TableHeader className="sticky top-0 z-30 bg-muted">
               <TableRow>
                 <TableHead className={`${STICKY_FIRST_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>N° Pedido</TableHead>
                 {showExternalCol && (
-                  <ExternalOrderNumberHead className={`${STICKY_EXTERNAL_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`} />
+                  <ExternalOrderNumberHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`} />
                 )}
-                <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Fecha de venta</TableHead>
-                <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Despacho</TableHead>
-                <TableHead className={`${STICKY_LEFT_HEAD} w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
-                <TableHead className={`${STICKY_LEFT_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
-                <TableHead className={`${STICKY_LEFT_HEAD} w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
+                <TableHead className={`w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Fecha de venta</TableHead>
+                <TableHead className={`w-24 min-w-24 font-semibold px-4 h-10 text-xs text-center whitespace-nowrap`}>Despacho</TableHead>
+                <TableHead className={`w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
+                <TableHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
+                <TableHead className={`w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
                 <TableHead className="font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
                 <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Saldo de deuda</TableHead>
                 <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Costo de envío</TableHead>
@@ -1739,22 +1733,22 @@ function CourierOrdersTab({
                       {showExternalCol && (
                         <ExternalOrderNumberCell
                           value={order.externalOrderNumber}
-                          className={`${STICKY_EXTERNAL_BODY} w-28 min-w-28 max-w-28 px-4 py-3 truncate`}
+                          className={`w-28 min-w-28 max-w-28 px-4 py-3 truncate`}
                         />
                       )}
-                      <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
+                      <TableCell className={`w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
                         {new Date(order.created_at).toLocaleDateString("es-PE")}
                       </TableCell>
-                      <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
+                      <TableCell className={`w-24 min-w-24 px-4 py-3 text-[10px] text-center whitespace-nowrap`}>
                         {despachoAt ? new Date(despachoAt).toLocaleDateString("es-PE") : "-"}
                       </TableCell>
-                      <TableCell className={`${STICKY_LEFT_BODY} w-36 min-w-36 px-4 py-3 text-xs`}>
+                      <TableCell className={`w-36 min-w-36 px-4 py-3 text-xs`}>
                         {order.customer?.fullName || "-"}
                       </TableCell>
-                      <TableCell className={`${STICKY_LEFT_BODY} w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap`}>
+                      <TableCell className={`w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap`}>
                         {order.customer?.phoneNumber || "-"}
                       </TableCell>
-                      <TableCell className={`${STICKY_LEFT_BODY} w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
+                      <TableCell className={`w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
                         {order.customer?.city || "-"}
                       </TableCell>
                       <TableCell className="px-4 py-3 text-xs whitespace-nowrap">
