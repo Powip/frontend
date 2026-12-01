@@ -422,7 +422,7 @@ export default function QuotationForm({
   const appliedPacks = useMemo(
     () => ({
       ...Object.fromEntries(cart.filter((line) => line.packId).map((line) => [line.packId!, {}])),
-      ...Object.fromEntries(combos.map((combo) => [combo.packId!, {}])),
+      ...Object.fromEntries(combos.flatMap((combo) => (combo.packId ? [[combo.packId, {}]] : []))),
       ...engine.appliedPacks,
     }),
     [cart, combos, engine.appliedPacks],
@@ -1350,7 +1350,7 @@ export default function QuotationForm({
                     </div>
                     <div className="space-y-1.5">
                       {combo.components?.map((component, index) => {
-                        const options = comboOptions[combo.id!]?.[index] ?? [];
+                        const options = comboOptions[combo.id ?? ""]?.[index] ?? [];
                         return (
                           <div
                             // biome-ignore lint/suspicious/noArrayIndexKey: pack components keep the order of the pack definition; the same product can repeat
@@ -1369,7 +1369,7 @@ export default function QuotationForm({
                                   const variant = options.find(
                                     (option) => option.variantId === event.target.value,
                                   );
-                                  if (variant) chooseComboVariant(combo.id!, index, variant);
+                                  if (variant) chooseComboVariant(combo.id ?? "", index, variant);
                                 }}
                               >
                                 {options.map((option) => (
