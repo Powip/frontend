@@ -102,7 +102,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { lookupModeFor, matchClientsByNameOrDocument } from "./clientLookup";
+import { matchClientsByNameOrDocument } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -1099,20 +1099,6 @@ function RegistrarVentaContent() {
     setSearchState("idle");
 
     try {
-      if (lookupModeFor(phone) === "nameOrDocument") {
-        const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), phone);
-        if (matches.length === 1) {
-          setClientFound(matches[0]);
-          setSearchState("found");
-          setOriginalClient(matches[0]);
-        } else {
-          setClientFound(null);
-          setSearchState("not_found");
-          if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
-        }
-        return;
-      }
-
       const client = await fetchClientByPhone(companyId, phone);
 
       if (client) {
