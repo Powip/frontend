@@ -260,6 +260,12 @@ export default function EmitirComprobanteModal({
 
   const isPrepaymentMode = mode === "prepayment";
   const currency = totals?.currency ?? "PEN";
+  // totals.subtotal is already net of discounts (it is what SUNAT receives).
+  // The summary lists the discount on its own line, so it shows the amount
+  // before discount: Subtotal - Descuento + IGV = Total.
+  const subtotalBeforeDiscount = round2(
+    Number(totals?.subtotal ?? 0) + Number(totals?.discountTotal ?? 0),
+  );
   const prepaidAmount = prepaidAmountOf(orderPrepayments.ready);
   const pendingAmount = round2(grandTotal - prepaidAmount);
   const prepaymentAmount = round2(Number(prepaymentAmountInput.replace(",", ".")) || 0);
@@ -851,7 +857,7 @@ export default function EmitirComprobanteModal({
                             <span>Subtotal</span>
 
                             <span>
-                              {totals?.currency ?? "PEN"} {Number(totals?.subtotal ?? 0).toFixed(2)}
+                              {totals?.currency ?? "PEN"} {subtotalBeforeDiscount.toFixed(2)}
                             </span>
                           </div>
 
