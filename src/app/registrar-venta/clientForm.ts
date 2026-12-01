@@ -1,3 +1,6 @@
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
+import { isJunkDni } from "@/utils/junk-document.util";
+import { validateClientDocument } from "./clientDocumentValidation";
 import type { Client } from "@/interfaces/ICliente";
 import type { OrderDeliveryPatch } from "@/interfaces/IOrder";
 import type { UpdateClientPayload } from "@/services/clients.service";
@@ -114,5 +117,79 @@ export function splitOrderClientChanges(
   return {
     sharedClientChanges,
     deliveryChanges: Object.keys(deliveryChanges).length ? deliveryChanges : undefined,
+  };
+}
+
+export type IncompleteClientField = "department" | "province" | "district" | "address";
+
+export const INCOMPLETE_FIELD_LABELS: Record<IncompleteClientField, string> = {
+  department: "departamento",
+  province: "provincia",
+  district: "distrito",
+  address: "dirección",
+};
+
+/**
+ * Cuando el loader de Verach encuentra un celular que ya tiene otro cliente, guarda el cliente sin
+ * celular y pone este marcador en `reference`. Así no hace falta migración: el número queda en el
+ * marcador y el dueño se busca por ese número. Al escribir un celular propio, el marcador deja de bloquear.
+ */
+const DUPLICATE_PHONE_TAG = /\[celular-repetido:(\d{9})\]/;
+
+export function duplicatePhoneTag(phone: string): string {
+  return `[celular-repetido:${phone}]`;
+}
+
+export function duplicatePhoneOf(reference?: string | null): string | null {
+  return reference?.match(DUPLICATE_PHONE_TAG)?.[1] ?? null;
+}
+
+/**
+ * Cuando el loader de Verach encuentra un celular que no se puede cargar tal cual (dos números o
+ * formato no válido), guarda el cliente sin celular y pone este marcador con el texto original en
+ * `reference`. Al escribir un celular propio, el marcador deja de bloquear.
+ */
+const INVALID_PHONE_TAG = /\[celular-invalido(?::[^\]]*)?\]/;
+
+export function hasInvalidPhoneTag(reference?: string | null): boolean {
+  return INVALID_PHONE_TAG.test(reference ?? "");
+}
+
+export type ClientDataIssues = {
+  /** Número que ya tiene otro cliente (el cliente quedó sin celular). */
+  duplicatePhone: string | null;
+  invalidPhone: boolean;
+  invalidDocument: boolean;
+  /** Ubicación con POR COMPLETAR o similar. */
+  incompleteFields: IncompleteClientField[];
+};
+
+/**
+ * Datos que impiden avanzar en Registrar venta con un cliente encontrado. Cada caso tiene su
+ * mensaje en la pantalla: duplicado, celular no válido, documento inválido y ubicación.
+ */
+export function getClientDataIssues(
+  form: Pick<
+    ReturnType<typeof clientToFormFields>,
+    "phoneNumber" | "reference" | "documentType" | "documentNumber" | "department" | "province" | "district" | "address"
+  >,
+): ClientDataIssues {
+  const phone = form.phoneNumber.trim();
+  const doc = form.documentNumber.trim();
+  const invalidDocument =
+    !!doc &&
+    !!form.documentType &&
+    ((form.documentType === "DNI" && isJunkDni(doc)) ||
+      Object.keys(validateClientDocument(form.documentType, doc, false)).length > 0);
+  const incompleteFields: IncompleteClientField[] = [];
+  if (isJunkLocationValue(form.department)) incompleteFields.push("department");
+  if (isJunkLocationValue(form.province)) incompleteFields.push("province");
+  if (isJunkLocationValue(form.district)) incompleteFields.push("district");
+  if (isJunkLocationValue(form.address)) incompleteFields.push("address");
+  return {
+    duplicatePhone: phone ? null : duplicatePhoneOf(form.reference),
+    invalidPhone: !phone && hasInvalidPhoneTag(form.reference),
+    invalidDocument,
+    incompleteFields,
   };
 }

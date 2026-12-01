@@ -53,6 +53,12 @@ export async function fetchClientByPhone(
   }
 }
 
+/** Todos los clientes de la empresa; la búsqueda por nombre o documento se filtra en el frontend. */
+export async function fetchClientsByCompany(companyId: string): Promise<Client[]> {
+  const res = await axiosAuth.get<Client[]>(`${API_VENTAS}/clients/company/${companyId}`);
+  return res.data ?? [];
+}
+
 export async function createClient(payload: {
   companyId: string;
   fullName: string;

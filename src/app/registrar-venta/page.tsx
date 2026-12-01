@@ -101,10 +101,12 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
-import { createClient, fetchClientByPhone, updateClient } from "@/services/clients.service";
+import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
+import { matchClientsByNameOrDocument } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import ubigeos from "@/utils/json/ubigeos.json";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
@@ -121,6 +123,8 @@ import {
   buildClientUpdatePayload,
   clientToFormFields,
   INVALID_GOOGLE_MAPS_LINK,
+  getClientDataIssues,
+  INCOMPLETE_FIELD_LABELS,
   normalizeGoogleMapsUrl,
   splitOrderClientChanges,
 } from "./clientForm";
@@ -294,6 +298,7 @@ function RegistrarVentaContent() {
   const [clientFound, setClientFound] = useState<Client | null>(null);
   const [searchState, setSearchState] = useState<ClientSearchState>("idle");
   const [loadingClient, setLoadingClient] = useState(false);
+  const [nameSearch, setNameSearch] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
@@ -1113,6 +1118,34 @@ function RegistrarVentaContent() {
     }
   }, [clientForm.phoneNumber, companyId]);
 
+  const searchByNameOrDocument = useCallback(async () => {
+    const query = nameSearch.trim();
+    if (!query || !companyId) return;
+
+    setLoadingClient(true);
+    setSearchState("idle");
+
+    try {
+      const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), query);
+      if (matches.length === 1) {
+        setClientFound(matches[0]);
+        setSearchState("found");
+        setOriginalClient(matches[0]);
+      } else {
+        setClientFound(null);
+        setSearchState("not_found");
+        if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
+        else toast.error("No hay ningún cliente con ese nombre o DNI.");
+      }
+    } catch {
+      setClientFound(null);
+      setSearchState("error");
+      toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
+    } finally {
+      setLoadingClient(false);
+    }
+  }, [nameSearch, companyId]);
+
   const clearClient = () => {
     setClientFound(null);
     setSearchState("idle");
@@ -1221,7 +1254,27 @@ function RegistrarVentaContent() {
     isDocumentRequired,
   );
   const clientEmailError = validateClientEmail(clientForm.email);
-  const hasValidClientDistrict = !!clientForm.district.trim();
+  const hasValidClientDistrict = !isJunkLocationValue(clientForm.district);
+  // Datos del cliente encontrado que bloquean la venta: cada caso tiene su alerta.
+  const clientDataIssues = getClientDataIssues(clientForm);
+  const clientDataBlocked =
+    isFound &&
+    (!!clientDataIssues.duplicatePhone || clientDataIssues.invalidPhone || clientDataIssues.invalidDocument);
+  const duplicatePhone = isFound ? clientDataIssues.duplicatePhone : null;
+  const [duplicatePhoneOwnerName, setDuplicatePhoneOwnerName] = useState<string | null>(null);
+  useEffect(() => {
+    setDuplicatePhoneOwnerName(null);
+    if (!duplicatePhone || !companyId) return;
+    let cancelled = false;
+    fetchClientByPhone(companyId, duplicatePhone)
+      .then((owner) => {
+        if (!cancelled) setDuplicatePhoneOwnerName(owner?.fullName ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [duplicatePhone, companyId]);
   const districtError = clientErrors.district ?? (
     isFound && !hasValidClientDistrict ? "Selecciona el distrito para continuar." : undefined
   );
@@ -2174,7 +2227,7 @@ function RegistrarVentaContent() {
     !!clientForm.department.trim() &&
     hasValidClientDistrict &&
     !!clientForm.address.trim();
-  const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict;
+  const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict && !clientDataBlocked;
 
   const canSubmit =
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
@@ -2212,6 +2265,7 @@ function RegistrarVentaContent() {
         ? "Selecciona el distrito del cliente"
         : "Completa los datos del cliente (nombre, dirección y distrito)",
     },
+    ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular o el documento del cliente antes de continuar" }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -2469,6 +2523,25 @@ function RegistrarVentaContent() {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                      <Input
+                        className="min-w-0 flex-1"
+                        placeholder="Nombre o DNI del cliente"
+                        aria-label="Buscar cliente por nombre o DNI"
+                        value={nameSearch}
+                        onChange={(e) => setNameSearch(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && searchByNameOrDocument()}
+                      />
+                      <Button
+                        variant="outline"
+                        className="w-full sm:w-auto"
+                        onClick={searchByNameOrDocument}
+                        disabled={!nameSearch.trim() || loadingClient}
+                      >
+                        Buscar por nombre o DNI
+                      </Button>
                     </div>
 
                     {loadingClient && (
@@ -2957,6 +3030,34 @@ function RegistrarVentaContent() {
                       <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-500/10 dark:text-blue-300">
                         <span>ℹ️</span>
                         <span>Se creará un nuevo cliente al confirmar la venta.</span>
+                      </div>
+                    )}
+
+                    {isFound && duplicatePhone && (
+                      <div data-testid="client-duplicate-phone-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar edita el número de celular: solo es un número por cliente. Este número pertenece a {duplicatePhoneOwnerName ?? "otro cliente"}.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.invalidPhone && (
+                      <div data-testid="client-invalid-phone-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar: este número de celular no es válido, valídalo por favor.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.invalidDocument && (
+                      <div data-testid="client-invalid-document-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar corrige el documento del cliente.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.incompleteFields.length > 0 && (
+                      <div data-testid="client-incomplete-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>
+                          <strong>Datos incompletos — corregir antes de continuar.</strong> Falta:{" "}
+                          {clientDataIssues.incompleteFields.map((f) => INCOMPLETE_FIELD_LABELS[f]).join(", ")}.
+                        </span>
                       </div>
                     )}
 
