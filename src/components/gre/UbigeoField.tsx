@@ -35,7 +35,7 @@ export function UbigeoField({ id, label, value, onChange, names, error }: Props)
   const [province, setProvince] = useState("");
   const [badCode, setBadCode] = useState<string | null>(null);
   /** El código salió de cruzar la dirección (una sola vez): `alias` si fue por una grafía alternativa. */
-  const [autoApplied, setAutoApplied] = useState<{ alias: boolean } | null>(null);
+  const [autoApplied, setAutoApplied] = useState<{ alias: boolean; fromText: boolean } | null>(null);
   const [presetApplied, setPresetApplied] = useState(false);
   const [provincePresetApplied, setProvincePresetApplied] = useState(false);
 
@@ -57,10 +57,10 @@ export function UbigeoField({ id, label, value, onChange, names, error }: Props)
   useEffect(() => {
     const result = resolve.data;
     if (!value && !autoApplied && result?.resolved && result.ubigeo) {
-      setAutoApplied({ alias: Boolean(result.matchedByAlias) });
+      setAutoApplied({ alias: Boolean(result.matchedByAlias), fromText: Boolean(names?.fromText) });
       onChange(result.ubigeo);
     }
-  }, [resolve.data, value, autoApplied, onChange]);
+  }, [resolve.data, value, autoApplied, onChange, names]);
 
   const unresolved = !value && resolve.data && !resolve.data.resolved;
   const showPicker = picking || Boolean(unresolved) || (!value && !hasNames) || (!value && resolve.isError);
@@ -116,7 +116,11 @@ export function UbigeoField({ id, label, value, onChange, names, error }: Props)
             Cambiar
           </Button>
         </div>
-        {autoApplied?.alias ? <p className="text-xs text-muted-foreground">Se reconoció la dirección por una grafía alternativa: confírmala.</p> : null}
+        {autoApplied?.fromText ? (
+          <p className="text-xs text-muted-foreground">El distrito se reconoció del texto del pedido: confírmalo.</p>
+        ) : autoApplied?.alias ? (
+          <p className="text-xs text-muted-foreground">Se reconoció la dirección por una grafía alternativa: confírmala.</p>
+        ) : null}
       </div>
     );
   }
