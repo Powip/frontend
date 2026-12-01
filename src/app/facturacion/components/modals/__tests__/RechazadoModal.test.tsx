@@ -11,6 +11,11 @@ jest.mock("@/features/sunat/sunat-issuer-access/hooks/use-sunat-issuer-access-bl
 jest.mock("@/features/sunat/sunat-issuer-access/hooks/use-release-sunat-issuer-access-block");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-sunat-profiles");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-update-sunat-profile-establishment-code");
+// La consulta a SUNAT del aviso RETRY_EXCEEDED: por defecto «no se pudo saber».
+const mockCheckResult = jest.fn();
+jest.mock("@/features/sunat/sunat-document/hooks/use-check-sunat-document-registered", () => ({
+  useCheckSunatDocumentRegistered: () => mockCheckResult(),
+}));
 
 const releaseMutate = jest.fn();
 const updateMutate = jest.fn();
@@ -29,6 +34,17 @@ beforeEach(() => {
   (useUpdateSunatProfileEstablishmentCode as jest.Mock).mockReturnValue({
     mutate: updateMutate,
     isPending: false,
+  });
+  mockCheckResult.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      documentId: "doc-1",
+      documentNumber: "B001-00001501",
+      status: "UNKNOWN",
+      sunatState: null,
+      detail: "sin credenciales de Consulta Integrada",
+    },
   });
 });
 
@@ -255,7 +271,9 @@ describe("RechazadoModal: reintentos agotados (RETRY_EXCEEDED)", () => {
 
     const emitir = screen.getByRole("button", { name: /emitir con número nuevo/i });
     expect(emitir).toBeDisabled();
-    expect(screen.queryByRole("button", { name: /corregir y reintentar/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /corregir y reintentar/i }),
+    ).not.toBeInTheDocument();
 
     await userEvent.click(emitir);
     expect(onReintentar).not.toHaveBeenCalled();

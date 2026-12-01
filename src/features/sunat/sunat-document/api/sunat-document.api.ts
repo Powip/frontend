@@ -3,6 +3,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import type { DownloadFileResult } from "@/types/download-file.types";
 import { extractFilename } from "@/utils/http/extract-filename";
 import type { BulkPdfRequestDto } from "../dto/bulk-pdf-request.dto";
+import type { CheckSunatDocumentRegisteredResponseDto } from "../dto/check-sunat-document-registered-response.dto";
 import type { CreateSunatDocumentsRequestDto } from "../dto/create-sunat-documents-request.dto";
 import type { ListSunatDocumentsQueryDto } from "../dto/list-sunat-documents-query.dto";
 import type { ListSunatDocumentsResponseDto } from "../dto/list-sunat-documents-response.dto";
@@ -101,6 +102,16 @@ export async function voidSunatDocumentsApi(
   const { data } = await axiosAuth.post<SunatDocumentResponseDto[]>(
     `${API.sunat}/api/v1/sunat-documents/void`,
     requestDto,
+  );
+
+  return data;
+}
+
+export async function checkSunatDocumentRegisteredApi(
+  id: string,
+): Promise<CheckSunatDocumentRegisteredResponseDto> {
+  const { data } = await axiosAuth.post<CheckSunatDocumentRegisteredResponseDto>(
+    `${API.sunat}/api/v1/sunat-documents/${id}/check-registered`,
   );
 
   return data;

@@ -25,6 +25,10 @@ jest.mock("@/app/facturacion/components/modals/RechazadoModal", () => ({
   __esModule: true,
   default: () => null,
 }));
+const mockCheckResult = jest.fn();
+jest.mock("@/features/sunat/sunat-document/hooks/use-check-sunat-document-registered", () => ({
+  useCheckSunatDocumentRegistered: () => mockCheckResult(),
+}));
 jest.mock("@/components/pdf/PdfPreviewDialog", () => ({ PdfPreviewDialog: () => null }));
 const downloadPdfMock = jest.fn();
 jest.mock("@/features/sunat/sunat-document/hooks/use-sunat-document-pdf", () => ({
@@ -124,6 +128,65 @@ describe("TaxDocumentsTab: anticipos en la lista", () => {
     expect(screen.getByRole("button", { name: /PDF del anticipo/ })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Volver a emitir" }));
+    expect(emitirProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isOpen: true, initialPrepaymentAmount: 95 }),
+    );
+  });
+
+  it("un anticipo RETRY_EXCEEDED pregunta a SUNAT: si ya figura, no deja volver a emitir", async () => {
+    mockCheckResult.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        documentId: "ant-retry",
+        documentNumber: "B003-00000017",
+        status: "REGISTERED",
+        sunatState: "1",
+        detail: "ACEPTADO",
+      },
+    });
+    renderTab(
+      anticipo("ant-retry", "00000017", {
+        cdrStatus: "RETRY_EXCEEDED",
+        sunatCode: "soap-env:Client.0130",
+        sunatDescription: "no se pudo obtener ticket",
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Volver a emitir" }));
+
+    expect(screen.getByText("SUNAT no respondió")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-exceeded-registered")).toHaveTextContent("B003-00000017");
+    expect(
+      screen.queryByRole("button", { name: "Emitir con número nuevo" }),
+    ).not.toBeInTheDocument();
+    expect(emitirProps).not.toHaveBeenCalledWith(expect.objectContaining({ isOpen: true }));
+  });
+
+  it("un anticipo RETRY_EXCEEDED que SUNAT no tiene se vuelve a emitir con su monto tras la casilla", async () => {
+    mockCheckResult.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        documentId: "ant-retry",
+        documentNumber: "B003-00000017",
+        status: "NOT_REGISTERED",
+        sunatState: "0",
+        detail: "NO EXISTE",
+      },
+    });
+    renderTab(
+      anticipo("ant-retry", "00000017", {
+        cdrStatus: "RETRY_EXCEEDED",
+        sunatCode: "soap-env:Client.0130",
+        sunatDescription: "no se pudo obtener ticket",
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Volver a emitir" }));
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: "Emitir con número nuevo" }));
+
     expect(emitirProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ isOpen: true, initialPrepaymentAmount: 95 }),
     );

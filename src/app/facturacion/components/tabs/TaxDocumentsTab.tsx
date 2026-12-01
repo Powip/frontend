@@ -23,6 +23,7 @@ import DetalleComprobanteModal from "@/app/facturacion/components/modals/Detalle
 import EmitirComprobanteModal from "@/app/facturacion/components/modals/EmitirComprobanteModal";
 import LoteEmisionModal from "@/app/facturacion/components/modals/LoteEmisionModal";
 import RechazadoModal from "@/app/facturacion/components/modals/RechazadoModal";
+import { RetryExceededDialog } from "@/app/facturacion/components/modals/RetryExceededDialog";
 import { PrepaymentEntry } from "@/app/facturacion/components/PrepaymentEntry";
 import {
   descargarPdfYAbrirChat,
@@ -72,6 +73,7 @@ import {
 import type { SunatDocument } from "@/features/sunat/sunat-document/models/sunat-document.model";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
 import { countsAsIssued } from "@/features/sunat/sunat-document/utils/counts-as-issued";
+import { decodeHtmlEntities } from "@/features/sunat/sunat-document/utils/decode-html-entities";
 import { documentNumberOf, grandTotalOf } from "@/features/sunat/sunat-document/utils/prepayments";
 import {
   computeTaxDocumentKpis,
@@ -287,6 +289,11 @@ export function TaxDocumentsTab({
   const [emitirRow, setEmitirRow] = useState<TaxDocumentRow | null>(null);
   // Rejected anticipo being issued again: preloads its amount and RUC.
   const [reissue, setReissue] = useState<SunatDocument | null>(null);
+  // Anticipo RETRY_EXCEEDED: antes de volver a emitirlo, aviso con consulta a SUNAT.
+  const [retryPrepayment, setRetryPrepayment] = useState<{
+    row: TaxDocumentRow;
+    prepayment: SunatDocument;
+  } | null>(null);
   const [detalleRow, setDetalleRow] = useState<TaxDocumentRow | null>(null);
   const [rechazadoRow, setRechazadoRow] = useState<TaxDocumentRow | null>(null);
   const [bajaDocument, setBajaDocument] = useState<SunatDocument | null>(null);
@@ -984,6 +991,10 @@ export function TaxDocumentsTab({
                                   prepayment.id,
                                 )
                                   ? () => {
+                                      if (prepayment.cdrStatus === "RETRY_EXCEEDED") {
+                                        setRetryPrepayment({ row, prepayment });
+                                        return;
+                                      }
                                       setReissue(prepayment);
                                       setEmitirRow(row);
                                     }
@@ -1111,6 +1122,27 @@ export function TaxDocumentsTab({
         row={rechazadoRow}
         onReintentar={(row) => setEmitirRow(row)}
       />
+
+      {/* Anticipo RETRY_EXCEEDED: pregunta a SUNAT antes de volver a emitir */}
+      {retryPrepayment && (
+        <RetryExceededDialog
+          isOpen
+          onClose={() => setRetryPrepayment(null)}
+          documentId={retryPrepayment.prepayment.id}
+          documentNumber={documentNumberOf(retryPrepayment.prepayment)}
+          orderNumber={retryPrepayment.row.sale.orderNumber}
+          grandTotal={grandTotalOf(retryPrepayment.prepayment)}
+          detail={decodeHtmlEntities(
+            retryPrepayment.prepayment.observations ||
+              retryPrepayment.prepayment.sunatDescription ||
+              "",
+          )}
+          onEmitir={() => {
+            setReissue(retryPrepayment.prepayment);
+            setEmitirRow(retryPrepayment.row);
+          }}
+        />
+      )}
 
       {/* Comunicación de baja */}
       {bajaDocument && (
