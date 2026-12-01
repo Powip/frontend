@@ -534,7 +534,7 @@ describe("CourierTrackingView — Olva integrado (FEAT-35)", () => {
     expect(row && within(row).getByText("En tránsito")).toBeInTheDocument();
   });
 
-  it("la pestaña de Olva Courier suma el panel de Olva con sus pedidos; la de un Olva manual no", async () => {
+  it("cada pestaña de Olva, como sea que la escriba la empresa, suma el panel con sus pedidos", async () => {
     const user = userEvent.setup();
     render(<CourierTrackingView />);
 
@@ -543,7 +543,22 @@ describe("CourierTrackingView — Olva integrado (FEAT-35)", () => {
 
     await user.click(screen.getByRole("tab", { name: "Olva" }));
     await waitFor(() =>
-      expect(screen.getByRole("tabpanel")).toHaveTextContent("PED-VENTA-RECIENTE"),
+      expect(screen.getByTestId("olva-tracking-panel")).toHaveTextContent("PED-VENTA-RECIENTE"),
+    );
+    expect(screen.getByTestId("olva-tracking-panel")).not.toHaveTextContent("PED-OLVA-1");
+  });
+
+  it("la pestaña de otro courier no lleva el panel de Olva", async () => {
+    (fetchCouriers as jest.Mock).mockResolvedValue([{ name: "Olva" }, { name: "Olvera Express" }]);
+    const user = userEvent.setup();
+    render(<CourierTrackingView />);
+
+    await user.click(await screen.findByRole("tab", { name: "Olvera Express" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Olvera Express" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
     );
     expect(screen.queryByTestId("olva-tracking-panel")).not.toBeInTheDocument();
   });

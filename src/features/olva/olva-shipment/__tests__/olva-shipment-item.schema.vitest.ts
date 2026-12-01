@@ -10,7 +10,7 @@ const valid = {
   },
   origin: { headquarterId: "12" },
   destination: { agencyCode: "LIM01" },
-  package: { weightKg: "1.5", declaredValue: "80" },
+  package: { weightKg: "1.5", declaredValue: "80", articleId: "12" },
   whoPays: "STORE",
   externalRef: { orderId: " PED-1 ", guideId: "" },
 };
@@ -167,21 +167,45 @@ describe("shipment item rules (mirror of the backend)", () => {
     });
   });
 
-  it("caps the declared value when the destination pays", () => {
-    const over = {
+  it.each([
+    ["the destination", { whoPays: "DESTINATION" }],
+    ["a payment link", { whoPays: "ONLINE", paymentMethod: "pagoefectivo" }],
+    ["the store", { whoPays: "STORE" }],
+  ])("caps the declared value at 1500, paid by %s", (_label, payment) => {
+    const withValue = (declaredValue: string) => ({
       ...valid,
-      whoPays: "DESTINATION",
-      package: { weightKg: "1", declaredValue: "1501" },
-    };
+      ...payment,
+      package: { weightKg: "1", declaredValue, articleId: "12" },
+    });
 
-    expect(messagesOf(over)).toEqual([
-      "El valor declarado no puede superar 1500 cuando paga el destinatario",
+    expect(messagesOf(withValue("1500.01"))).toEqual([
+      "El valor declarado no puede superar S/ 1500",
     ]);
-    expect(
-      createOlvaShipmentSchema.safeParse({
-        ...over,
-        package: { weightKg: "1", declaredValue: "1500" },
-      }).success,
-    ).toBe(true);
+    expect(messagesOf(withValue("1500"))).toEqual([]);
+  });
+
+  // Olva files a package without category as DOCUMENTOS and answers 422 unless it is an envelope
+  describe("article category", () => {
+    const issuesOf = (pkg: object) =>
+      createOlvaShipmentSchema
+        .safeParse({ ...valid, package: { declaredValue: "80", ...pkg } })
+        .error?.issues.map((issue) => issue.path.join(".")) ?? [];
+
+    it.each([
+      ["a box without category", { weightKg: "1", sizeId: "small" }],
+      ["a box with DOCUMENTOS", { weightKg: "1", sizeId: "small", articleId: "396" }],
+      ["an automatic size over the envelope weight", { weightKg: "0.21", sizeId: "" }],
+    ])("is required for %s", (_label, pkg) => {
+      expect(issuesOf(pkg)).toEqual(["package.articleId"]);
+    });
+
+    it.each([
+      ["a box with another category", { weightKg: "1", sizeId: "small", articleId: "12" }],
+      ["an envelope without category", { weightKg: "0.2", sizeId: "letter" }],
+      ["an envelope with DOCUMENTOS", { weightKg: "0.2", sizeId: "letter", articleId: "396" }],
+      ["an automatic size that fits the envelope", { weightKg: "0.2", sizeId: "" }],
+    ])("is not asked for %s", (_label, pkg) => {
+      expect(issuesOf(pkg)).toEqual([]);
+    });
   });
 });

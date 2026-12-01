@@ -106,8 +106,15 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
   const togglePage = () => setSelected((current) => allPageSelected
     ? current.filter((id) => !pageProducts.some((product) => product.id === id))
     : [...new Set([...current, ...pageProducts.map((product) => product.id)])]);
-  const error = products.error || warehouses.error || stock.error;
-  const loading = products.isPending || warehouses.isPending || (warehouses.isSuccess && stock.isPending);
+  const stockError = warehouses.error || stock.error;
+  const stockLoading = warehouses.isPending || (warehouses.isSuccess && stock.isPending);
+  const availableState = stock.data ? "ready" : stockError ? "error" : stockLoading ? "loading" : "ready";
+  // La lista no espera al stock (tarda más que los productos), salvo que decida qué se muestra: en una tienda, los
+  // productos son los que tienen posición en sus almacenes; y con el filtro «Stock», los que tienen o no disponible.
+  const needsStock = scope === "store" || filters.stock !== "all";
+  const error = products.error || (needsStock ? stockError : null);
+  const loading = products.isPending || (needsStock && stockLoading);
+  const retryStock = () => { void warehouses.refetch(); if (warehouses.isSuccess) void stock.refetch(); };
   return <div className="space-y-4 p-6">
     <HeaderConfig title="Productos" description="Catálogo y stock del alcance seleccionado" />
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -118,7 +125,13 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
         <Button onClick={onCreate}>Crear producto</Button>
       </div>
     </div>
-    {error ? <div role="alert">No se pudo cargar el catálogo. {error instanceof Error ? error.message : "Verifica la sesión."} <Button variant="outline" onClick={() => { void products.refetch(); void warehouses.refetch(); if (warehouses.isSuccess) void stock.refetch(); }}>Reintentar</Button></div> : loading ? <p role="status">Cargando productos y almacenes...</p> : <>
+    {error ? <div role="alert">No se pudo cargar el catálogo. {error instanceof Error ? error.message : "Verifica la sesión."} <Button variant="outline" onClick={() => { void products.refetch(); retryStock(); }}>Reintentar</Button></div> : loading ? <p role="status">Cargando productos y almacenes...</p> : <>
+      {stockError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          No se pudo cargar el stock{stockError instanceof Error ? `: ${stockError.message}` : "."}
+          <Button variant="outline" size="sm" onClick={retryStock}>Reintentar</Button>
+        </div>
+      ) : null}
       {selected.length ? (
         <div role="region" aria-label="Productos seleccionados" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
           <span className="font-medium">{selected.length} producto{selected.length === 1 ? "" : "s"} seleccionado{selected.length === 1 ? "" : "s"}</span>
@@ -145,6 +158,7 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
         brandNames={brandNames}
         categoryTree={categories.tree}
         availableByProduct={availableByProduct}
+        availableState={availableState}
         leadingHead={<input type="checkbox" aria-label="Seleccionar los productos de la página" checked={allPageSelected} onChange={togglePage} />}
         leadingCell={(product) => <input type="checkbox" aria-label={`Seleccionar ${product.name}`} checked={selected.includes(product.id)} onChange={() => toggle(product.id)} />}
         channelStates={channelStates}

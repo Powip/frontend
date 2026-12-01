@@ -83,6 +83,11 @@ vi.mock("@/lib/axiosAuth", () => ({ default: {} }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+const CATEGORY_FOR_ALL = "Usar esta categoría en todos los pedidos";
+const CATEGORIES = [
+  { id: 396, name: "Documentos", code: "DOC", groupCode: null },
+  { id: 12, name: "Ropa", code: "ROP", groupCode: null },
+];
 const AGENCY_OPTION = "Agencia Lima Centro — Jr. de la Unión 100";
 const firstOrder = buildOrderDetail();
 const secondOrder = buildOrderDetail({
@@ -133,6 +138,13 @@ async function chooseAgency(user: ReturnType<typeof userEvent.setup>, position: 
   await user.click(options[options.length - 1]);
 }
 
+async function chooseCategory(user: ReturnType<typeof userEvent.setup>, position = 0) {
+  const selects = await screen.findAllByRole("combobox", { name: /Categoría del artículo/ });
+
+  await user.click(selects[position]);
+  await user.click(await screen.findByRole("option", { name: "Ropa" }));
+}
+
 describe("SendToOlvaModal", () => {
   beforeEach(() => {
     const division = (name: string) => [{ name, agencyCount: 5 }];
@@ -148,7 +160,7 @@ describe("SendToOlvaModal", () => {
     services.getOlvaStandardSizes.mockResolvedValue(
       buildOlvaStandardSizesResponse().map(toOlvaStandardSize),
     );
-    services.getOlvaArticleCategories.mockResolvedValue([]);
+    services.getOlvaArticleCategories.mockResolvedValue(CATEGORIES);
     services.getOlvaUbigeos.mockResolvedValue(buildUbigeos());
     services.getOlvaSenderProfiles.mockResolvedValue([buildSenderProfile()]);
     services.getOlvaAgencyDepartments.mockResolvedValue(division("LIMA"));
@@ -264,11 +276,73 @@ describe("SendToOlvaModal", () => {
     expect(services.bulkCreateOlvaShipments).not.toHaveBeenCalled();
   });
 
+  it("asks for the category of a box instead of letting Olva reject it (422)", async () => {
+    const { user } = renderModal();
+
+    await choosePayer(user);
+    await chooseAgency(user, 0);
+    await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+
+    expect(await screen.findByText(/Elige la categoría del artículo/)).toBeInTheDocument();
+    expect(services.bulkCreateOlvaShipments).not.toHaveBeenCalled();
+
+    await chooseCategory(user);
+
+    await waitFor(() =>
+      expect(screen.queryByText(/Elige la categoría del artículo/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("stops asking for the category once the package is an envelope", async () => {
+    const { user } = renderModal();
+
+    await choosePayer(user);
+    await chooseAgency(user, 0);
+    await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+    await screen.findByText(/Elige la categoría del artículo/);
+
+    const weight = screen.getByLabelText("Peso (kg)");
+
+    await user.clear(weight);
+    await user.type(weight, "0.2");
+    await user.tab();
+
+    await waitFor(() =>
+      expect(screen.queryByText(/Elige la categoría del artículo/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("does not offer «Sin categoría» for a box", async () => {
+    const { user } = renderModal();
+
+    await user.click(await screen.findByRole("combobox", { name: /Categoría del artículo/ }));
+
+    expect(await screen.findByRole("option", { name: "Ropa" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Sin categoría" })).not.toBeInTheDocument();
+  });
+
+  it("uses the category of one order in the whole lot", async () => {
+    const { user } = renderModal([firstOrder, secondOrder]);
+
+    await screen.findByText("Pedido PED-1002");
+    expect(screen.queryByRole("button", { name: CATEGORY_FOR_ALL })).not.toBeInTheDocument();
+
+    await chooseCategory(user);
+    await user.click(screen.getByRole("button", { name: CATEGORY_FOR_ALL }));
+
+    for (const select of screen.getAllByRole("combobox", { name: /Categoría del artículo/ })) {
+      expect(select).toHaveTextContent("Ropa");
+    }
+    // Nothing left to copy: every order has it
+    expect(screen.queryByRole("button", { name: CATEGORY_FOR_ALL })).not.toBeInTheDocument();
+  });
+
   it("registers the lot and shows what Olva answered for each order", async () => {
     const { user, onSuccess } = renderModal();
 
     await choosePayer(user);
     await chooseAgency(user, 0);
+    await chooseCategory(user);
     await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
 
     await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));
@@ -303,6 +377,8 @@ describe("SendToOlvaModal", () => {
     await choosePayer(user);
     await chooseAgency(user, 0);
     await chooseAgency(user, 0); // the first trigger now shows the choice, so the next one is first again
+    await chooseCategory(user);
+    await user.click(screen.getByRole("button", { name: CATEGORY_FOR_ALL }));
     await user.click(screen.getByRole("button", { name: "Registrar 2 envíos en Olva" }));
 
     await user.click(await screen.findByRole("button", { name: "Corregir y reintentar (1)" }));
@@ -323,6 +399,7 @@ describe("SendToOlvaModal", () => {
 
     await choosePayer(user);
     await chooseAgency(user, 0);
+    await chooseCategory(user);
     await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
 
     expect(await screen.findByText(/No lo registres de nuevo/)).toBeInTheDocument();
@@ -336,6 +413,7 @@ describe("SendToOlvaModal", () => {
 
     await choosePayer(user);
     await chooseAgency(user, 0);
+    await chooseCategory(user);
     await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
 
     await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalled());
@@ -372,7 +450,7 @@ describe("SendToOlvaModal home delivery", () => {
     services.getOlvaStandardSizes.mockResolvedValue(
       buildOlvaStandardSizesResponse().map(toOlvaStandardSize),
     );
-    services.getOlvaArticleCategories.mockResolvedValue([]);
+    services.getOlvaArticleCategories.mockResolvedValue(CATEGORIES);
     services.getOlvaUbigeos.mockResolvedValue(buildUbigeos());
     services.getOlvaSenderProfiles.mockResolvedValue([buildSenderProfile()]);
     services.getOlvaAgencyDepartments.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
@@ -443,6 +521,7 @@ describe("SendToOlvaModal home delivery", () => {
     await chooseHomeDelivery(user);
     await screen.findByText("SAN ISIDRO");
     await user.type(screen.getByLabelText(/Referencia/), "Frente al parque");
+    await chooseCategory(user);
     await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
 
     await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));
@@ -470,6 +549,8 @@ describe("SendToOlvaModal home delivery", () => {
     await choosePayer(user);
     await chooseAgency(user, 0);
     await user.type(await screen.findByLabelText(/Referencia/), "Frente al parque");
+    await chooseCategory(user, 0);
+    await chooseCategory(user, 1);
     await user.click(screen.getByRole("button", { name: "Registrar 2 envíos en Olva" }));
 
     await waitFor(() => expect(services.bulkCreateOlvaShipments).toHaveBeenCalledTimes(1));

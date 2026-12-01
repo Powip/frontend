@@ -1,0 +1,539 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAuth } from "@/contexts/AuthContext";
+import { usePdfDownload, useReportAuthor } from "@/hooks/usePdfDownload";
+import {
+  getLiquidationDetail,
+  getLiquidationOverview,
+  liquidationErrorMessage,
+  logWhatsapp,
+  type ChargeType,
+  type CourierSummary,
+  type GuideLiquidation,
+} from "@/services/courierLiquidationsService";
+import { BatchPaymentDialog } from "./BatchPaymentDialog";
+import { CourierProCard } from "./CourierProCard";
+import { GuidesTable } from "./GuidesTable";
+import { LiquidationModal, type LiquidationFocus } from "./LiquidationModal";
+import { guidesSummaryPdfSpec, guidesWorkbookSpec } from "./liquidationExports";
+import {
+  addDays,
+  agencyReminderMessage,
+  CHARGE_TYPE_INFO,
+  courierChargeMessage,
+  courierOwed,
+  dayLabel,
+  guideChargeMessage,
+  guideContactMessage,
+  limaToday,
+  paymentDirection,
+  soles,
+} from "./liquidationFormat";
+import { RatesDialog } from "./RatesDialog";
+import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
+
+// Estructura y estilos de liqui.html: KPIs, barra de tipo, filtros, cards por courier y tabla con pestañas.
+export type Preset = "semana" | "mes" | "ultimo_mes" | "custom";
+const PRESETS: Array<{ key: Preset; label: string }> = [
+  { key: "semana", label: "Esta semana" },
+  { key: "mes", label: "Este mes" },
+  { key: "ultimo_mes", label: "Último mes" },
+  { key: "custom", label: "Personalizado" },
+];
+type TableTab = "todas" | "agencia" | "pendientes" | "vencidas" | "liquidadas" | "incobrables";
+const TABLE_TABS: Array<{ key: TableTab; label: string; match: (g: GuideLiquidation) => boolean }> = [
+  { key: "todas", label: "Todas", match: () => true },
+  { key: "agencia", label: "En agencia", match: (g) => g.counts.en_agencia > 0 },
+  { key: "pendientes", label: "Pendientes", match: (g) => ["pendiente", "pago_parcial", "en_agencia", "vencido"].includes(g.status) },
+  { key: "vencidas", label: "Vencidas", match: (g) => g.status === "vencido" },
+  { key: "liquidadas", label: "Liquidadas", match: (g) => g.status === "liquidado" || g.status === "sin_cod" },
+  { key: "incobrables", label: "Incobrables", match: (g) => g.status === "incobrable" },
+];
+const CLOSED_STATUSES = ["liquidado", "sin_cod", "incobrable"];
+/** Máximo de guías por pago conjunto que acepta ms-courier. */
+const MAX_BATCH_GUIDES = 100;
+const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const BOX = "rounded-[9px] border border-border bg-card";
+const PILL = "whitespace-nowrap rounded-full border-[1.5px] px-3 py-[5px] text-[11px] font-medium transition-colors";
+const PILL_ON = "border-[#027778] bg-[#027778] text-white";
+const PILL_OFF = "border-border bg-card text-muted-foreground hover:text-foreground";
+const BTN_EXPORT =
+  "inline-flex items-center gap-1.5 rounded-[7px] border border-border bg-card px-3 py-1.5 text-xs text-foreground/80 transition-colors hover:border-[#027778] hover:text-[#027778] disabled:opacity-50";
+
+/** Rango de fechas (días Lima) del período elegido. */
+export function presetRange(preset: Preset, today: string, custom: { from: string; to: string }): { from: string; to: string } {
+  if (preset === "custom") return custom;
+  if (preset === "semana") {
+    const dow = new Date(`${today}T00:00:00.000Z`).getUTCDay();
+    return { from: addDays(today, -((dow + 6) % 7)), to: today };
+  }
+  if (preset === "mes") return { from: `${today.slice(0, 7)}-01`, to: today };
+  const firstThis = `${today.slice(0, 7)}-01`;
+  const lastPrev = addDays(firstThis, -1);
+  return { from: `${lastPrev.slice(0, 7)}-01`, to: lastPrev };
+}
+
+function Kpi({ label, value, sub, accent, tone }: { label: string; value: string; sub: string; accent: string; tone: string }) {
+  return (
+    <div className={`rounded-[10px] border border-t-[3px] border-border bg-card px-3.5 py-3 ${accent}`}>
+      <div className="mb-[3px] text-[10px] uppercase tracking-[.04em] text-muted-foreground">{label}</div>
+      <div className={`text-lg font-bold tabular-nums ${tone}`}>{value}</div>
+      <div className="mt-0.5 text-[10px] text-muted-foreground">{sub}</div>
+    </div>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Alertas internas de la spec (§3 y §5.1): rechazados para reasignar y pedidos por vencer en agencia, con acceso a su guía. */
+function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected") => void }) {
+  const open = guides.filter((g) => !CLOSED_STATUSES.includes(g.status));
+  const rejected = open.filter((g) => g.counts.fallido > 0);
+  const expiring = guides.filter((g) => g.agencyExpiringSoon > 0 && g.status !== "incobrable").sort((a, b) => (b.maxAgencyDays ?? 0) - (a.maxAgencyDays ?? 0));
+  const rows = [
+    {
+      key: "rejected" as const,
+      icon: "⚠",
+      tone: "border-[#fde68a] bg-[#fffbeb] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200",
+      guides: rejected,
+      count: (g: GuideLiquidation) => g.counts.fallido,
+      text: (n: number) => plural(n, "pedido rechazado disponible para reasignar", "pedidos rechazados disponibles para reasignar"),
+    },
+    {
+      key: "agency" as const,
+      icon: "🏪",
+      tone: "border-[#bfdbfe] bg-[#eff6ff] text-[#1e40af] dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-200",
+      guides: expiring,
+      count: (g: GuideLiquidation) => g.agencyExpiringSoon,
+      text: (n: number) => `${plural(n, "pedido en agencia por vencer o ya vencido", "pedidos en agencia por vencer o ya vencidos")} (desde el día 25)`,
+    },
+  ].filter((r) => r.guides.length);
+  if (!rows.length) return null;
+  return (
+    <div role="status" aria-label="Alertas de liquidaciones" className="mb-3.5 space-y-1.5">
+      {rows.map((r) => (
+        <div key={r.key} className={`flex flex-wrap items-center gap-1.5 rounded-[9px] border px-3.5 py-2 text-[12px] ${r.tone}`}>
+          <span aria-hidden>{r.icon}</span>
+          <span className="mr-1 font-semibold">{r.text(r.guides.reduce((s, g) => s + r.count(g), 0))}</span>
+          {r.guides.slice(0, 4).map((g) => (
+            <button
+              key={g.guideId}
+              type="button"
+              className="rounded-full border border-current bg-card px-2 py-0.5 text-[11px] font-medium hover:opacity-80"
+              onClick={() => onOpen(g, r.key)}
+            >
+              {g.guideNumber} · {r.count(g)}
+            </button>
+          ))}
+          {r.guides.length > 4 && <span className="text-[11px]">y {plural(r.guides.length - 4, "guía más", "guías más")}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones y /finanzas. */
+export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
+  const { auth } = useAuth();
+  const business = auth?.company?.name ?? "Tu negocio";
+  const author = useReportAuthor();
+  const downloadPdf = usePdfDownload();
+  const queryClient = useQueryClient();
+  const today = limaToday();
+
+  const [preset, setPreset] = useState<Preset>("semana");
+  const [custom, setCustom] = useState({ from: addDays(today, -29), to: today });
+  const period = presetRange(preset, today, custom);
+  const [type, setType] = useState<ChargeType | "all">("all");
+  const [courier, setCourier] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<TableTab>("todas");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);
+  const [wa, setWa] = useState<{
+    kind: "cobro_courier" | "recordatorio_agencia";
+    title: string;
+    courierKey: string;
+    guideId?: string;
+    recipients: WhatsAppRecipient[];
+  } | null>(null);
+  const [ratesOpen, setRatesOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  // Pago conjunto desde la tarjeta de un courier: sus guías vencidas, sin tocar lo marcado en la tabla.
+  const [batchCourier, setBatchCourier] = useState<string | null>(null);
+
+  const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
+  const query = useQuery({
+    queryKey: ["courier-liquidations", companyId, "overview", period.from, period.to],
+    queryFn: ({ signal }) => getLiquidationOverview(companyId, { from: period.from, to: period.to }, signal),
+    enabled: validCustom,
+    placeholderData: (previous) => previous,
+  });
+  const data = query.data;
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return (data?.guides ?? []).filter(
+      (g) =>
+        (type === "all" || g.chargeType === type) &&
+        (courier === "all" || g.courierKey === courier) &&
+        (!needle || g.guideNumber.toLowerCase().includes(needle) || g.courierName.toLowerCase().includes(needle)),
+    );
+  }, [data, type, courier, search]);
+  const tabGuides = filtered.filter(TABLE_TABS.find((t) => t.key === tab)!.match);
+  // Una guía que se cerró o salió de la lista deja de contar para el pago conjunto.
+  const selectedGuides = (data?.guides ?? []).filter((g) => selected.has(g.guideId) && g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status));
+  const overdueOf = (courierKey: string) =>
+    (data?.guides ?? [])
+      .filter((g) => g.courierKey === courierKey && g.status === "vencido" && courierOwed(g) > 0)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, MAX_BATCH_GUIDES);
+  const courierOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of data?.guides ?? []) map.set(g.courierKey, g.courierName);
+    for (const c of data?.couriers ?? []) map.set(c.courierKey, c.courierName);
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [data]);
+  let pendingTotal = 0;
+  let freightTotal = 0;
+  for (const g of tabGuides) {
+    if (g.status === "incobrable") continue;
+    const direction = paymentDirection(g);
+    if (direction === "courier" && g.saldo > 0) pendingTotal += g.saldo;
+    if (direction === "negocio" && g.saldo < 0) freightTotal -= g.saldo;
+  }
+
+  const toggle = (guideId: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(guideId)) next.delete(guideId);
+      else next.add(guideId);
+      return next;
+    });
+  const toggleAll = (checked: boolean) =>
+    setSelected(
+      checked
+        ? new Set(tabGuides.filter((g) => g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status)).map((g) => g.guideId))
+        : new Set(),
+    );
+
+  const chargeCourier = (c: CourierSummary) =>
+    setWa({
+      kind: "cobro_courier",
+      title: `Cobro al courier — ${c.courierName}`,
+      courierKey: c.courierKey,
+      recipients: [{ key: c.courierKey, label: c.courierName, phone: c.phone, message: courierChargeMessage(c, business) }],
+    });
+  const chargeGuide = (g: GuideLiquidation) =>
+    setWa({
+      kind: "cobro_courier",
+      title: `Cobro al courier — ${g.courierName}`,
+      courierKey: g.courierKey,
+      guideId: g.guideId,
+      recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideChargeMessage(g, business) }],
+    });
+
+  const registerCourier = (courierKey: string) => {
+    const list = overdueOf(courierKey);
+    if (list.length === 1) return setOpen({ guideId: list[0].guideId, focus: "payment" });
+    setBatchCourier(courierKey);
+    setBatchOpen(true);
+  };
+
+  const whatsappGuide = async (g: GuideLiquidation) => {
+    if (g.counts.en_agencia > 0) {
+      try {
+        const detail = await queryClient.fetchQuery({
+          queryKey: ["courier-liquidations", companyId, "detail", g.guideId],
+          queryFn: ({ signal }) => getLiquidationDetail(companyId, g.guideId, signal),
+        });
+        const recipients = detail.orders
+          .filter((o) => o.bucket === "en_agencia")
+          .map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
+        if (recipients.length)
+          return setWa({ kind: "recordatorio_agencia", title: `Recordatorio de agencia — ${g.guideNumber}`, courierKey: g.courierKey, guideId: g.guideId, recipients });
+      } catch (error) {
+        toast.error(liquidationErrorMessage(error, "No se pudieron cargar los pedidos de la guía."));
+        return;
+      }
+    }
+    if (courierOwed(g) > 0) return chargeGuide(g);
+    setWa({
+      kind: "cobro_courier",
+      title: `Mensaje al courier — ${g.courierName}`,
+      courierKey: g.courierKey,
+      guideId: g.guideId,
+      recipients: [{ key: g.courierKey, label: `${g.courierName} · ${g.guideNumber}`, phone: g.courierPhone, message: guideContactMessage(g, business) }],
+    });
+  };
+
+  const filterRows = (): Array<[string, string]> => [
+    ["Período", `${dayLabel(period.from)} al ${dayLabel(period.to)} (más las abiertas de los últimos 60 días)`],
+    ["Tipo", type === "all" ? "Todos" : CHARGE_TYPE_INFO[type].short],
+    ["Courier", courier === "all" ? "Todos" : (courierOptions.find(([key]) => key === courier)?.[1] ?? courier)],
+    ["Pestaña", TABLE_TABS.find((t) => t.key === tab)!.label],
+    ["Búsqueda", search.trim() || "—"],
+  ];
+  const exportExcel = async () => {
+    try {
+      const { buildReportWorkbook, downloadWorkbook } = await import("@/lib/reports/excel");
+      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author)), `liquidaciones-courier-${period.from}-${period.to}`);
+    } catch {
+      toast.error("No se pudo generar el Excel");
+    }
+  };
+  const exportPdf = () =>
+    downloadPdf(guidesSummaryPdfSpec(tabGuides, data?.couriers ?? [], period)).catch(() => toast.error("No se pudo generar el PDF"));
+
+  const k = data?.kpis;
+  const monthLabel = k ? `${MONTHS[Number(k.liquidadoMes.month.slice(5, 7)) - 1] ?? ""} ${k.liquidadoMes.month.slice(0, 4)}` : "";
+  const overdueCouriers = (data?.couriers ?? []).filter((c) => c.estadoGeneral === "vencido");
+  const overdueSub = !k
+    ? ""
+    : !k.vencido.guides
+      ? "Nada vencido"
+      : overdueCouriers.length === 1
+        ? `${overdueCouriers[0].courierName} · ${overdueCouriers[0].maxOverdueDays} días sin rendir`
+        : `${k.vencido.guides} guía(s) · hasta ${k.vencido.maxDays} días sin rendir`;
+
+  return (
+    <div className="animate-in fade-in pb-12 text-[13px] duration-300">
+      {query.isError && !data && (
+        <div className={`${BOX} mb-3 flex flex-wrap items-center justify-between gap-3 border-red-200 p-4 text-sm text-red-700`}>
+          {liquidationErrorMessage(query.error, "No se pudieron cargar las liquidaciones.")}
+          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+
+      {/* KPIs */}
+      <div className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+        <Kpi
+          label="COD pendiente"
+          value={k ? soles(k.codPendiente.amount) : "…"}
+          sub={k ? `${k.codPendiente.couriers} courier(s) · ${k.codPendiente.guides} guía(s)${k.fletePorPagar.amount ? ` · flete ${soles(k.fletePorPagar.amount)}` : ""}` : ""}
+          accent="border-t-[#f59e0b]"
+          tone="text-[#d97706] dark:text-amber-400"
+        />
+        <Kpi
+          label="En agencia (recojo)"
+          value={k ? soles(k.enAgencia.amount) : "…"}
+          sub={k ? `${k.enAgencia.orders} pedido(s) ≤30d${k.enAgencia.expiringSoon ? ` · ${k.enAgencia.expiringSoon} por vencer` : ""}` : ""}
+          accent="border-t-[#3b82f6]"
+          tone="text-[#3b82f6]"
+        />
+        <Kpi label="Vencido" value={k ? soles(k.vencido.amount) : "…"} sub={overdueSub} accent="border-t-[#ef4444]" tone="text-[#dc2626] dark:text-red-400" />
+        <Kpi
+          label="Liquidado este mes"
+          value={k ? soles(k.liquidadoMes.amount) : "…"}
+          sub={k ? `${k.liquidadoMes.guides !== undefined ? `${k.liquidadoMes.guides} guía(s) · ` : ""}${monthLabel}` : ""}
+          accent="border-t-[#22c55e]"
+          tone="text-[#15803d] dark:text-emerald-400"
+        />
+        <Kpi
+          label="Reasignados activos"
+          value={k ? String(k.reasignados.active) : "…"}
+          sub={k ? `En camino al nuevo cliente${k.reasignados.delivered ? ` · ${k.reasignados.delivered} entregado(s)` : ""}` : ""}
+          accent="border-t-[#8b5cf6]"
+          tone="text-[#7c3aed] dark:text-violet-400"
+        />
+      </div>
+
+      <Alerts guides={filtered} onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })} />
+
+      {/* Tipo */}
+      <div className={`${BOX} mb-[11px] flex flex-wrap items-center gap-1.5 px-3.5 py-[9px]`}>
+        <span className="text-[10px] font-semibold uppercase tracking-[.05em] text-muted-foreground/70">Tipo:</span>
+        {(["all", "A", "B", "C"] as const).map((t) => (
+          <button key={t} type="button" className={`${PILL} ${type === t ? PILL_ON : PILL_OFF}`} onClick={() => setType(t)}>
+            {t === "all" ? "Todos" : CHARGE_TYPE_INFO[t].label}
+          </button>
+        ))}
+      </div>
+
+      {/* Filtros */}
+      <div className={`${BOX} mb-[13px] flex flex-wrap items-center gap-[7px] px-[13px] py-[9px]`}>
+        <div className="flex min-w-[150px] flex-1 items-center gap-1.5 rounded-[7px] border border-border bg-muted/40 px-2.5 py-1.5">
+          <Search className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+          <input
+            className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground/70"
+            placeholder="Buscar por Nº Guía, courier..."
+            aria-label="Buscar guía o courier"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={courier} onValueChange={setCourier}>
+          <SelectTrigger className="h-8 w-[180px] rounded-[7px] text-xs" aria-label="Courier">
+            <SelectValue placeholder="Todos los couriers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos los couriers</SelectItem>
+            {courierOptions.map(([key, name]) => (
+              <SelectItem key={key} value={key}>
+                {name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex overflow-hidden rounded-[7px] border border-border bg-muted/40">
+          {PRESETS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={`border-r border-border px-[11px] py-1.5 text-[11px] font-medium last:border-r-0 ${
+                preset === p.key ? "bg-[#027778] text-white" : "text-muted-foreground hover:text-foreground"
+              }`}
+              onClick={() => setPreset(p.key)}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {preset === "custom" && (
+          <div className="flex items-center gap-1">
+            <Input type="date" aria-label="Desde" className="h-8 w-[140px] text-xs" max={today} value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+            <span className="text-muted-foreground">–</span>
+            <Input type="date" aria-label="Hasta" className="h-8 w-[140px] text-xs" max={today} value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+          </div>
+        )}
+        <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!tabGuides.length}>
+          <Download className="h-3 w-3" /> Exportar Excel
+        </button>
+        <button type="button" className={BTN_EXPORT} onClick={() => setRatesOpen(true)}>
+          <Settings2 className="h-3 w-3" /> Tarifas
+        </button>
+        <button type="button" className={BTN_EXPORT} onClick={refresh} disabled={query.isFetching} aria-label="Actualizar">
+          <RefreshCcw className={`h-3 w-3 ${query.isFetching ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      {/* Cards PRO por courier */}
+      {query.isLoading ? (
+        <p className="mb-3.5 flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Cargando liquidaciones…
+        </p>
+      ) : (
+        !!data?.couriers.length && (
+          <div className="mb-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {data.couriers.map((c) => (
+              <CourierProCard
+                key={c.courierKey}
+                courier={c}
+                active={courier === c.courierKey}
+                onFilter={() => setCourier(courier === c.courierKey ? "all" : c.courierKey)}
+                onCharge={() => chargeCourier(c)}
+                onRegister={overdueOf(c.courierKey).length ? () => registerCourier(c.courierKey) : undefined}
+              />
+            ))}
+          </div>
+        )
+      )}
+
+      {/* Tabla */}
+      <div className="overflow-hidden rounded-[10px] border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/60 px-4 py-[11px]">
+          <div className="flex items-center gap-1.5 text-[13px] font-semibold">
+            <Truck className="h-[13px] w-[13px]" /> Guías con liquidación
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap gap-[3px]">
+              {TABLE_TABS.map((t) => {
+                const count = filtered.filter(t.match).length;
+                if (t.key === "incobrables" && !count) return null;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${tab === t.key ? PILL_ON : PILL_OFF}`}
+                    onClick={() => setTab(t.key)}
+                  >
+                    {t.label} <span className="opacity-70">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {selectedGuides.length > 0 && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded-[7px] bg-[#027778] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#026263]"
+                onClick={() => {
+                  setBatchCourier(null);
+                  setBatchOpen(true);
+                }}
+              >
+                💵 Pago conjunto ({selectedGuides.length})
+              </button>
+            )}
+            <button type="button" className={BTN_EXPORT} onClick={exportPdf} disabled={!tabGuides.length}>
+              <FileText className="h-3 w-3" /> PDF
+            </button>
+          </div>
+        </div>
+        <GuidesTable
+          guides={tabGuides}
+          selected={selected}
+          onToggle={toggle}
+          onToggleAll={toggleAll}
+          onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })}
+          onCharge={chargeGuide}
+          onWhatsApp={whatsappGuide}
+        />
+        <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 px-3.5 py-[9px] text-[11px] text-muted-foreground">
+          <span>
+            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} · {dayLabel(period.from)} al {dayLabel(period.to)} + abiertas de los últimos 60 días
+          </span>
+          <span className="flex flex-wrap gap-3">
+            {freightTotal > 0 && <span className="font-semibold text-[#0369a1] dark:text-sky-300">Flete por pagar: {soles(freightTotal)}</span>}
+            <span className="font-semibold text-[#d97706] dark:text-amber-400">Total neto pendiente: {soles(pendingTotal)}</span>
+          </span>
+        </div>
+      </div>
+
+      <LiquidationModal
+        companyId={companyId}
+        guideId={open?.guideId ?? null}
+        focus={open?.focus}
+        onClose={() => setOpen(null)}
+        onChanged={refresh}
+      />
+      <WhatsAppMessageModal
+        open={!!wa}
+        title={wa?.title ?? ""}
+        note={
+          wa?.kind === "recordatorio_agencia"
+            ? "Se abre un chat por cliente. Cada mensaje lleva el detalle de su pedido. Queda registrado en el historial de la guía."
+            : `Revisa el mensaje antes de enviarlo.${wa?.guideId ? " Queda registrado en el historial de la guía." : ""}`
+        }
+        recipients={wa?.recipients ?? []}
+        onClose={() => setWa(null)}
+        onSent={(keys) => {
+          if (!wa) return;
+          const orderIds = wa.kind === "recordatorio_agencia" ? keys : undefined;
+          void logWhatsapp(companyId, { kind: wa.kind, courierKey: wa.courierKey, guideId: wa.guideId, orderIds }).catch(() => undefined);
+        }}
+      />
+      <RatesDialog companyId={companyId} open={ratesOpen} onClose={() => setRatesOpen(false)} onChanged={refresh} />
+      <BatchPaymentDialog
+        companyId={companyId}
+        guides={batchCourier ? overdueOf(batchCourier) : selectedGuides}
+        canApprove={!!data?.capabilities.canApprove}
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        onDone={() => {
+          if (!batchCourier) setSelected(new Set());
+          refresh();
+          queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "detail"] });
+        }}
+      />
+    </div>
+  );
+}

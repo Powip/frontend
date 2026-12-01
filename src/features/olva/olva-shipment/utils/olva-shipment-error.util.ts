@@ -1,5 +1,6 @@
 import { getOlvaErrorMessage } from "../../shared/utils/olva-error.util";
 import { OLVA_SHIPMENT_ERROR_CODES } from "../constants/olva-shipment-error-codes.constants";
+import { OLVA_PACKAGE_CATEGORY_REQUIRED_MESSAGE } from "./olva-package-category.util";
 
 export const OLVA_SHIPMENT_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   [OLVA_SHIPMENT_ERROR_CODES.ALREADY_EXISTS]: "Este pedido ya tiene un envío de Olva activo.",
@@ -11,6 +12,7 @@ export const OLVA_SHIPMENT_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     "El ubigeo de destino no existe en Olva. Elige otro distrito e intenta de nuevo.",
   [OLVA_SHIPMENT_ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE]:
     "PagoEfectivo no está disponible en este momento. Intenta de nuevo en unos minutos; si es recojo en agencia, también puedes elegir otra forma de pago.",
+  [OLVA_SHIPMENT_ERROR_CODES.PACKAGE_CATEGORY_REQUIRED]: `${OLVA_PACKAGE_CATEGORY_REQUIRED_MESSAGE}.`,
   [OLVA_SHIPMENT_ERROR_CODES.ORDER_NOT_FOUND]: "El pedido no existe en Powip.",
   [OLVA_SHIPMENT_ERROR_CODES.ORDER_NOT_DISPATCHABLE]:
     "El pedido no se puede despachar en su estado actual.",

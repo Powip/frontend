@@ -21,6 +21,8 @@ export const OLVA_SHIPMENT_ERROR_CODES = {
   PAYMENT_PROVIDER_UNAVAILABLE: "PAYMENT_PROVIDER_UNAVAILABLE",
   /** Olva refused this item of a bulk request. */
   REJECTED_BY_OLVA: "SHIPMENT_REJECTED_BY_OLVA",
+  /** A box needs a category other than DOCUMENTOS, which Olva uses when none is sent. */
+  PACKAGE_CATEGORY_REQUIRED: "SHIPMENT_PACKAGE_CATEGORY_REQUIRED",
   /** The Powip order does not exist in this company (FEAT-35). */
   ORDER_NOT_FOUND: "SHIPMENT_ORDER_NOT_FOUND",
   /** The order cannot be dispatched (cancelled, not paid, ...) (FEAT-35). */

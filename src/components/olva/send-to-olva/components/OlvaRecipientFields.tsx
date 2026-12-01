@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { useOlvaPerson } from "@/features/olva/olva-person/hooks/use-olva-person";
@@ -36,6 +36,7 @@ export function OlvaRecipientFields({ index }: OlvaRecipientFieldsProps) {
   const documentNumber = useWatch({ control, name: `${base}.documentNumber` });
   const [lookup, setLookup] = useState<OlvaPersonLookup | null>(null);
   const person = useOlvaPerson(lookup);
+  const appliedPerson = useRef<typeof person.data>(undefined);
 
   const type: OlvaIdentityDocumentType = documentType ?? OLVA_IDENTITY_DOCUMENT_TYPES.DNI;
   const number = typeof documentNumber === "string" ? documentNumber : "";
@@ -45,7 +46,10 @@ export function OlvaRecipientFields({ index }: OlvaRecipientFieldsProps) {
   useEffect(() => {
     const found = person.data;
 
-    if (!found) return;
+    // Once per lookup: the row's position changes when another one is removed, and running again
+    // would undo what the user corrected by hand since
+    if (!found || appliedPerson.current === found) return;
+    appliedPerson.current = found;
     if (found.fullName) setValue(`${base}.fullName`, found.fullName, { shouldValidate: true });
     if (found.phone) setValue(`${base}.phone`, found.phone, { shouldValidate: true });
   }, [person.data, base, setValue]);
