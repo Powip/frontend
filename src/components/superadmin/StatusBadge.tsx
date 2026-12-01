@@ -12,7 +12,7 @@ const STATUS_STYLES: Record<string, { bg: string; text: string; dot: string; lab
   respondio:          { bg: 'bg-blue-100 dark:bg-blue-500/20',        text: 'text-blue-700 dark:text-blue-400',       dot: 'bg-blue-500',     label: 'Respondió' },
   demo_pendiente:     { bg: 'bg-amber-100 dark:bg-amber-500/20',      text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    label: 'Demo pendiente' },
   demo_agendada:      { bg: 'bg-indigo-100 dark:bg-indigo-500/20',    text: 'text-indigo-700 dark:text-indigo-400',   dot: 'bg-indigo-500',   label: 'Demo agendada' },
-  demo_realizada:     { bg: 'bg-purple-100 dark:bg-purple-500/20',    text: 'text-purple-700 dark:text-purple-400',   dot: 'bg-purple-500',   label: 'Demo realizada' },
+  demo_realizada:     { bg: 'bg-primary/10 dark:bg-primary/20',    text: 'text-primary dark:text-primary',   dot: 'bg-primary',   label: 'Demo realizada' },
   evaluacion:         { bg: 'bg-amber-100 dark:bg-amber-500/20',      text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    label: 'Evaluación' },
   pendiente_decision: { bg: 'bg-amber-100 dark:bg-amber-500/20',      text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    label: 'Pendiente decisión' },
   pendiente_pago:     { bg: 'bg-amber-100 dark:bg-amber-500/20',      text: 'text-amber-700 dark:text-amber-400',     dot: 'bg-amber-500',    label: 'Pendiente pago' },

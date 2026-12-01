@@ -143,7 +143,7 @@ const StatCard: React.FC<StatCardProps> = ({
   subValueColor = "text-muted-foreground",
 }) => {
   return (
-    <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition-all duration-300 group overflow-hidden">
+    <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition duration-300 group overflow-hidden">
       <CardContent className="p-4 flex flex-col h-full justify-between">
         <div className="flex justify-between items-start mb-2">
           <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
@@ -209,7 +209,7 @@ const FunnelStage: React.FC<FunnelStageProps> = ({
       
       <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden mx-4">
         <div 
-          className="h-full rounded-full transition-all duration-1000 ease-out"
+          className="h-full rounded-full transition-[width,opacity,transform] duration-1000 ease-out"
           style={{ 
             width: `${percentage}%`, 
             backgroundColor: color,

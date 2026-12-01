@@ -65,7 +65,7 @@ export function PeriodControl() {
             value={rango.desde}
             max={hoy}
             onChange={(event) => cambiarFecha("desde", event.target.value)}
-            className="bg-transparent text-xs text-pc-text outline-none"
+            className="bg-transparent text-xs text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
           <label
             htmlFor={hastaId}
@@ -79,7 +79,7 @@ export function PeriodControl() {
             value={rango.hasta}
             max={hoy}
             onChange={(event) => cambiarFecha("hasta", event.target.value)}
-            className="bg-transparent text-xs text-pc-text outline-none"
+            className="bg-transparent text-xs text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-primary"
           />
         </div>
       )}

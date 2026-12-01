@@ -88,7 +88,7 @@ const StatCard: React.FC<{
   clickable?: boolean;
 }> = ({ title, value, subValue, loading, onClick, clickable }) => (
   <Card
-    className={`bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition-all duration-300 group overflow-hidden ${clickable ? "cursor-pointer hover:shadow-md" : ""}`}
+    className={`bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition duration-300 group overflow-hidden ${clickable ? "cursor-pointer hover:shadow-md" : ""}`}
     onClick={clickable ? onClick : undefined}
   >
     <CardContent className="p-4 flex flex-col h-full justify-between">

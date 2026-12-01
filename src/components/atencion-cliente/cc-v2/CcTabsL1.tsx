@@ -22,8 +22,8 @@ const TABS: TabL1Config[] = [
     icon: "🎯",
     label: "Gestión COD",
     color: "var(--purple-600, #4C2FB5)",
-    activeClass: "border-b-2 border-purple-600 text-purple-700 dark:text-purple-400 dark:border-purple-400 font-bold",
-    countClass: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
+    activeClass: "border-b-2 border-primary text-primary dark:text-primary dark:border-primary/50 font-bold",
+    countClass: "bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary",
   },
   {
     key: "lima",
@@ -39,8 +39,8 @@ const TABS: TabL1Config[] = [
   //   icon: "🛒",
   //   label: "Carritos Abandonados",
   //   color: "var(--purple-600, #4C2FB5)",
-  //   activeClass: "border-b-2 border-purple-600 text-purple-700 dark:text-purple-400 dark:border-purple-400 font-bold",
-  //   countClass: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
+  //   activeClass: "border-b-2 border-primary text-primary dark:text-primary dark:border-primary/50 font-bold",
+  //   countClass: "bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary",
   // },
 ];
 
@@ -78,7 +78,7 @@ export function CcTabsL1({
             onClick={() => onChange(tab.key)}
             className={`
               flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap flex-shrink-0
-              transition-all duration-100 -mb-0.5
+              transition duration-100 -mb-0.5
               ${isActive ? tab.activeClass : "text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-100 hover:bg-gray-50 dark:hover:bg-slate-800 border-b-2 border-transparent"}
             `}
           >
@@ -100,7 +100,7 @@ export function CcTabsL1({
           onClick={onMovimientosClick}
           className={`
             flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap flex-shrink-0
-            transition-all duration-100 -mb-0.5
+            transition duration-100 -mb-0.5
             ${isMovimientos
               ? "border-b-2 border-emerald-600 text-emerald-700 dark:text-emerald-400 dark:border-emerald-400 font-bold"
               : "text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-100 hover:bg-gray-50 dark:hover:bg-slate-800 border-b-2 border-transparent"
@@ -117,7 +117,7 @@ export function CcTabsL1({
         onClick={onCierreDiaClick}
         className={`
           flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap flex-shrink-0
-          transition-all duration-100 -mb-0.5
+          transition duration-100 -mb-0.5
           ${isCierreDia
             ? "border-b-2 border-teal-600 text-teal-700 dark:text-teal-400 dark:border-teal-400 font-bold"
             : "text-gray-500 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-100 hover:bg-gray-50 dark:hover:bg-slate-800 border-b-2 border-transparent"
@@ -127,7 +127,7 @@ export function CcTabsL1({
         <span>📅</span>
         <span>Cierre del Día</span>
         {isBadgeActive(CIERRE_DIA_BADGE_UNTIL) && (
-          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
+          <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
             NUEVO
           </span>
         )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Ban } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect, ReactNode } from "react";
@@ -127,8 +128,8 @@ export default function AuthGuard({ children }: AuthGuardProps) {
   // Si está autenticado pero no tiene permisos para esta ruta
   if (!hasAccess) {
     return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center gap-4">
-        <div className="text-6xl">🚫</div>
+      <div className="h-screen w-full flex flex-col items-center justify-center gap-4 px-4 text-center">
+        <Ban aria-hidden="true" className="h-14 w-14 text-destructive" />
         <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
           Acceso Denegado
         </h1>
@@ -137,7 +138,8 @@ export default function AuthGuard({ children }: AuthGuardProps) {
         </p>
         <button
           onClick={() => router.push("/dashboard")}
-          className="mt-4 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
+          type="button"
+          className="mt-4 min-h-11 px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           Ir al Dashboard
         </button>

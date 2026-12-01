@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { KpisCC, TipoGestionCC } from "@/interfaces/IOrder";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -25,7 +26,7 @@ const STATUS_STATS: Record<TipoGestionCC, StatItem[]> = {
     { key: "reprogramado",  label: "Reprogramados",   sub: "Nueva fecha acordada",    valueClass: "text-gray-600" },
   ],
   carrito: [
-    { key: "carrito_sin_contactar", label: "Asignados",   sub: "Sin primer contacto",    valueClass: "text-purple-600" },
+    { key: "carrito_sin_contactar", label: "Asignados",   sub: "Sin primer contacto",    valueClass: "text-primary" },
     { key: "carrito_contactado",    label: "Contactados",  sub: "En proceso de recupero", valueClass: "text-blue-600" },
   ],
 };
@@ -39,8 +40,8 @@ interface Props {
 function StatCard({ item, value, loading }: { item: StatItem; value: number; loading: boolean }) {
   const display = loading || !Number.isFinite(value) ? "—" : item.isPercent ? `${value}%` : String(value);
   return (
-    <div className="bg-white border border-gray-200 rounded-lg px-3.5 py-3">
-      <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1">{item.label}</p>
+    <div className="min-w-0 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg px-3.5 py-3">
+      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1 break-words">{item.label}</p>
       <p className={`text-2xl font-black tracking-tight ${item.valueClass}`}>{display}</p>
       <p className="text-[10px] text-gray-400 mt-0.5">{item.sub}</p>
     </div>
@@ -60,7 +61,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       key: "efectividadHoy",
       label: isCarrito ? "Tasa recupero hoy" : "Efectividad hoy",
       sub: isCarrito ? "Recuperados / asignados" : "Confirmados / gestionados",
-      valueClass: "text-purple-600",
+      valueClass: "text-primary",
       isPercent: true,
     },
     {
@@ -82,7 +83,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       key: "efectividadMes",
       label: isCarrito ? "Tasa recupero mes" : "Efectividad mes",
       sub: isCarrito ? "Recuperados / asignados" : "Confirmados / gestionados",
-      valueClass: "text-purple-600",
+      valueClass: "text-primary",
       isPercent: true,
     },
     {
@@ -97,8 +98,8 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
     <div className="space-y-2.5">
       {/* Fila de estados actuales (punto en el tiempo) */}
       <div
-        className="grid gap-2.5"
-        style={{ gridTemplateColumns: `repeat(${statusCards.length}, minmax(0, 1fr))` }}
+        className="grid grid-cols-2 gap-2.5 sm:[grid-template-columns:repeat(var(--cc-cols),minmax(0,1fr))]"
+        style={{ "--cc-cols": statusCards.length } as CSSProperties}
       >
         {statusCards.map((card) => (
           <StatCard key={card.key} item={card} value={kpis?.[card.key] ?? 0} loading={loading} />
@@ -106,15 +107,15 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
       </div>
 
       {/* Fila de KPIs duales: HOY vs MES */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* Panel HOY */}
         <div className="rounded-xl border border-blue-100 bg-blue-50/40 dark:bg-blue-950/20 dark:border-blue-900 p-3">
           <p className="text-[10px] font-bold text-blue-500 uppercase tracking-wider mb-2.5">
             Resumen del día · {todayLabel}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 rounded-lg px-3 py-2.5">
-              <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wide mb-1">
+              <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-1">
                 {isCarrito ? "Recuperados hoy" : "Confirmados hoy"}
               </p>
               <p className="text-2xl font-black tracking-tight text-green-600">
@@ -133,7 +134,7 @@ export function CcKpiBar({ tipoGestion, kpis, loading }: Props) {
           <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-2.5">
             Acumulado del mes · {monthLabel}
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {periodMonthStats.map((item) => (
               <StatCard key={item.key} item={item} value={kpis?.[item.key] ?? 0} loading={loading} />
             ))}

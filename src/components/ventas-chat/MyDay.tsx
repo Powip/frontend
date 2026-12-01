@@ -170,7 +170,7 @@ export default function MyDay({ onOpenChat, compact = false }: Props) {
               >
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{c.label}</span>
                 <b className={cn("whitespace-nowrap text-[21px] leading-tight", c.tone)}>{c.value}</b>
-                <small className="truncate text-[11.5px] text-muted-foreground">{c.detail}</small>
+                <small title={c.detail} className="line-clamp-2 break-words text-[11.5px] leading-snug text-muted-foreground">{c.detail}</small>
               </button>
             ))}
           </div>

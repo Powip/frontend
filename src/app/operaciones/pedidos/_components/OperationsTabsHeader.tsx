@@ -39,7 +39,7 @@ export function OperationsTabCards({
         const isActive = tab.key === active;
         const isAlert = !!tab.alerta;
         const hasAlerts = isAlert && (count ?? 0) > 0;
-        const base = "flex min-w-0 items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition";
+        const base = "flex min-w-0 items-center gap-3 rounded-xl border p-3 text-left shadow-sm transition-colors";
         const tone = hasAlerts
           ? `border-red-200 bg-red-50 hover:bg-red-100 dark:border-red-500/30 dark:bg-red-500/10 ${isActive ? "ring-2 ring-red-400" : ""}`
           : isActive
@@ -61,7 +61,8 @@ export function OperationsTabCards({
             />
             <span className="min-w-0">
               <span
-                className={`block truncate text-xs font-semibold ${hasAlerts ? "text-red-700 dark:text-red-300" : isActive ? "text-primary" : "text-foreground"}`}
+                title={tab.label}
+                className={`block line-clamp-2 break-words text-xs font-semibold leading-tight ${hasAlerts ? "text-red-700 dark:text-red-300" : isActive ? "text-primary" : "text-foreground"}`}
               >
                 {tab.label}
               </span>

@@ -2435,8 +2435,10 @@ function RegistrarVentaContent() {
                   {/* Teléfono + buscar */}
                   <div className="space-y-1">
                     <Label>Buscar cliente por teléfono</Label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <PhoneInput
+                        compact
+                        className="min-w-0 flex-1"
                         placeholder="Número de teléfono"
                         value={clientForm.phoneNumber}
                         inputClassName={cn(
@@ -2451,6 +2453,7 @@ function RegistrarVentaContent() {
                         onKeyDown={(e) => e.key === "Enter" && searchClient()}
                       />
                       <Button
+                        className="w-full sm:w-auto"
                         onClick={searchClient}
                         disabled={!clientForm.phoneNumber || loadingClient}
                       >
@@ -2495,7 +2498,7 @@ function RegistrarVentaContent() {
 
                   {/* Formulario */}
                   <div className="p-4 space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="space-y-1">
                         <Label className={clientErrors.fullName ? "text-destructive" : ""}>
                           Nombre completo
@@ -2545,7 +2548,7 @@ function RegistrarVentaContent() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div className="space-y-1">
                         <Label>Numero de Telefono</Label>
                         <PhoneInput
@@ -2669,7 +2672,7 @@ function RegistrarVentaContent() {
                         Dirección
                       </Label>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <div>
                           <Combobox
                             disabled={!formEnabled || isSubmitting}
@@ -2787,7 +2790,7 @@ function RegistrarVentaContent() {
                         <button
                           type="button"
                           onClick={() => setSalesRegion("LIMA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition-all ${
+                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
                             salesRegion === "LIMA"
                               ? "border-green-600 bg-green-600 text-white"
                               : "border-border text-muted-foreground hover:border-green-600/40"
@@ -2798,7 +2801,7 @@ function RegistrarVentaContent() {
                         <button
                           type="button"
                           onClick={() => setSalesRegion("PROVINCIA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition-all ${
+                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
                             salesRegion === "PROVINCIA"
                               ? "border-green-600 bg-green-600 text-white"
                               : "border-border text-muted-foreground hover:border-green-600/40"
@@ -3871,7 +3874,7 @@ function RegistrarVentaContent() {
 
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-3">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-primary to-green-500 transition-all"
+                      className="h-full rounded-full bg-gradient-to-r from-primary to-green-500 transition-[width,opacity,transform]"
                       style={{ width: `${checklistPct}%` }}
                     />
                   </div>
@@ -3906,7 +3909,7 @@ function RegistrarVentaContent() {
                   <Button
                     type="button"
                     size="lg"
-                    className={`w-full rounded-xl text-base font-semibold transition-all ${
+                    className={`w-full rounded-xl text-base font-semibold transition ${
                       (pendingProofUpload || canSubmit) && !isSubmitting
                         ? "bg-gradient-to-br from-primary to-green-600 text-white shadow-lg shadow-primary/25 hover:opacity-95"
                         : "bg-muted text-muted-foreground"

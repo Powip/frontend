@@ -274,59 +274,59 @@ export default function FacturacionPage() {
       />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-auto flex-wrap gap-1 bg-transparent p-0">
+        <TabsList className="h-auto w-full max-w-full justify-start gap-1 overflow-x-auto overflow-y-hidden bg-transparent p-0 pb-1 lg:flex-wrap lg:overflow-visible">
           <TabsTrigger
             value="comprobantes"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Comprobantes
           </TabsTrigger>
 
           <TabsTrigger
             value="guias"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Guías de Remisión
           </TabsTrigger>
 
           <TabsTrigger
             value="nc"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Notas de Crédito / Débito
           </TabsTrigger>
 
           <TabsTrigger
             value="reportes"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Reportes
           </TabsTrigger>
 
           <TabsTrigger
             value="emisores"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Emisores (RUC)
           </TabsTrigger>
 
           <TabsTrigger
             value="cert"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Certificado Digital
           </TabsTrigger>
 
           <TabsTrigger
             value="series"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Series y Correlativos
           </TabsTrigger>
 
           <TabsTrigger
             value="ayuda"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+            className="flex-none data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
           >
             Ayuda
           </TabsTrigger>

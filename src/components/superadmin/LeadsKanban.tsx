@@ -33,9 +33,9 @@ const STAGES = [
   {
     id: 'demo_agendada',
     title: 'Demo Agendada',
-    color: 'text-purple-400',
-    accentBg: 'bg-purple-500/10',
-    accentBorder: 'border-purple-500/20',
+    color: 'text-primary',
+    accentBg: 'bg-primary/10',
+    accentBorder: 'border-primary/20',
     showPotential: true,
   },
   {
@@ -142,7 +142,7 @@ export const LeadsKanban: React.FC<LeadsKanbanProps> = ({ initialLeads, token })
               <div key={stage.id} className="w-[230px] flex flex-col group/col shrink-0">
                 {/* Column header */}
                 <div className={cn(
-                  "mb-3 px-3 py-2.5 rounded-xl border transition-all",
+                  "mb-3 px-3 py-2.5 rounded-xl border transition",
                   "bg-white dark:bg-[#1a1f2e]",
                   stage.accentBorder,
                   "shadow-sm group-hover/col:shadow-md"
@@ -179,7 +179,7 @@ export const LeadsKanban: React.FC<LeadsKanbanProps> = ({ initialLeads, token })
                       {...provided.droppableProps}
                       ref={provided.innerRef}
                       className={cn(
-                        "flex-1 min-h-[500px] max-h-[calc(100vh-280px)] overflow-y-auto overflow-x-hidden rounded-xl transition-all duration-200 p-1 custom-scrollbar",
+                        "flex-1 min-h-[500px] max-h-[calc(100vh-280px)] overflow-y-auto overflow-x-hidden rounded-xl transition-[height,max-height,grid-template-rows,opacity,transform] duration-200 p-1 custom-scrollbar",
                         snapshot.isDraggingOver
                           ? cn("border-2", stage.accentBorder, stage.accentBg)
                           : "border-2 border-transparent"
@@ -195,7 +195,7 @@ export const LeadsKanban: React.FC<LeadsKanbanProps> = ({ initialLeads, token })
                                   {...provided.draggableProps}
                                   {...provided.dragHandleProps}
                                   className={cn(
-                                    "transition-all duration-150",
+                                    "transition duration-150",
                                     snapshot.isDragging && "scale-[1.03] rotate-1 z-50 shadow-2xl opacity-90"
                                   )}
                                 >
@@ -224,7 +224,7 @@ export const LeadsKanban: React.FC<LeadsKanbanProps> = ({ initialLeads, token })
                           <div className="text-center">
                             <div className={cn(
                               "w-7 h-7 rounded-full flex items-center justify-center mx-auto mb-1.5",
-                              "bg-slate-50 dark:bg-white/5 transition-all duration-200",
+                              "bg-slate-50 dark:bg-white/5 transition duration-200",
                               snapshot.isDraggingOver && cn(stage.accentBg)
                             )}>
                               <Plus className={cn("h-3.5 w-3.5", snapshot.isDraggingOver ? stage.color : "text-slate-400 dark:text-gray-600")} />

@@ -100,7 +100,7 @@ function BarraPrincipal({ dist }: { dist: CcKpisFunnelDistribucion }) {
           return (
             <div
               key={key}
-              className={`${bg} flex items-center justify-center overflow-hidden transition-all`}
+              className={`${bg} flex items-center justify-center overflow-hidden transition-[width,opacity,transform]`}
               style={{ width: `${pct}%`, minWidth: pct > 0 ? "2px" : 0 }}
               title={`${label}: ${bucket.count} (${pct.toFixed(1)}%)`}
             >
@@ -186,12 +186,12 @@ function SubBarraConfirmado({
           return (
             <div
               key={key}
-              className={`${bg} flex items-center justify-center overflow-hidden transition-all`}
+              className={`${bg} flex items-center justify-center overflow-hidden transition-[width,opacity,transform]`}
               style={{ width: `${pct}%`, minWidth: pct > 0 ? "2px" : 0 }}
               title={`${label}: ${count} (${pct.toFixed(1)}%)`}
             >
               {pct >= 10 && (
-                <span className={`text-[9px] font-semibold ${text} leading-none px-0.5 truncate`}>
+                <span className={`text-[11px] font-semibold ${text} leading-none px-0.5 truncate`}>
                   {pct.toFixed(0)}%
                 </span>
               )}

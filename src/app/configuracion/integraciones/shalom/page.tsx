@@ -249,7 +249,7 @@ export default function ShalomConfigPage() {
                   (step) => (
                     <div
                       key={step}
-                      className={`h-1.5 w-8 rounded-full transition-all ${
+                      className={`h-1.5 w-8 rounded-full transition ${
                         connectStep === step ||
                         (connectStep === "logging_in" &&
                           step !== "logging_in") ||

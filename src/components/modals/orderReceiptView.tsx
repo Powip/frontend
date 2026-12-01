@@ -44,7 +44,7 @@ const STATUS_STYLES: Record<
     label: "En Guía",
   },
   EN_ENVIO: {
-    bg: "bg-purple-500",
+    bg: "bg-primary",
     text: "text-white",
     label: "En Envío",
   },

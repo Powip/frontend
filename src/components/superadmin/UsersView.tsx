@@ -322,7 +322,7 @@ export function UsersView({
 
 function KpiCard({ label, value, sub, trend, trendUp }: any) {
   return (
-    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition-all hover:shadow-md hover:border-primary/20 group">
+    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition hover:shadow-md hover:border-primary/20 group">
       <div className="flex items-center justify-between">
         <span className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 dark:text-gray-500 group-hover:text-primary transition-colors">{label}</span>
         {trend && (
@@ -344,7 +344,7 @@ function RoleBadge({ role }: { role: string }) {
   const styles: any = {
     SUPERADMIN: "bg-amber-500/10 text-amber-500 border-amber-500/20",
     ADMINISTRADOR: "bg-blue-500/10 text-blue-500 border-blue-500/20",
-    EDITOR: "bg-purple-500/10 text-purple-500 border-purple-500/20",
+    EDITOR: "bg-primary/10 text-primary border-primary/20",
     USER: "bg-gray-500/10 text-gray-500 border-gray-500/20",
   };
 

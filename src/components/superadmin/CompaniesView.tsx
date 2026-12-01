@@ -87,12 +87,12 @@ interface KpiCardProps {
 
 function KpiCard({ label, value, sub, trend, trendUp }: KpiCardProps) {
   return (
-    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition-all hover:shadow-md hover:border-primary/20 group">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 dark:text-gray-500">{label}</span>
+    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition hover:shadow-md hover:border-primary/20 group">
+      <div className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-[10px] font-black uppercase tracking-[0.15em] text-slate-500 dark:text-gray-500">{label}</span>
         {trend && (
           <span className={cn(
-            'text-[10px] font-black px-2 py-0.5 rounded-full',
+            'shrink-0 text-[10px] font-black px-2 py-0.5 rounded-full',
             trendUp ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
           )}>
             {trend}

@@ -247,7 +247,7 @@ export const CrmPipelineView: React.FC<CrmPipelineViewProps> = ({
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={cn(
-                  'relative flex items-center gap-2.5 px-5 py-3.5 text-sm font-bold transition-all border-b-2',
+                  'relative flex items-center gap-2.5 px-5 py-3.5 text-sm font-bold transition border-b-2',
                   isActive
                     ? 'border-primary text-primary bg-primary/5'
                     : 'border-transparent text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-300'

@@ -181,7 +181,7 @@ export default function LiveReservationsPanel({
                         serverNow={data.serverNow}
                       />
                     ) : tab === "TRUSTED" ? (
-                      <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-semibold text-violet-800">
+                      <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                         ⭐ Acumula
                       </span>
                     ) : tab === "REVIEW" ? (

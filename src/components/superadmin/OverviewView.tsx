@@ -34,7 +34,7 @@ interface KpiCardProps {
 
 function KpiCard({ label, value, sub, icon: Icon, trend, trendUp }: KpiCardProps) {
   return (
-    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition-all hover:shadow-md hover:border-primary/20">
+    <div className="relative bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-4 flex flex-col gap-2 overflow-hidden transition hover:shadow-md hover:border-primary/20">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-primary/5 dark:bg-primary/10">
@@ -255,7 +255,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Charts Section */}
       <div className="grid gap-6 md:grid-cols-12">
-        <div className="md:col-span-4 transition-all flex flex-col">
+        <div className="md:col-span-4 transition flex flex-col">
           {isLoadingFunnel ? (
             <div className="h-[400px] w-full bg-slate-100 dark:bg-white/5 animate-pulse rounded-2xl border border-slate-200 dark:border-white/5" />
           ) : funnelData ? (
@@ -271,14 +271,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           ) : null}
         </div>
 
-        <div className="md:col-span-4 transition-all flex flex-col">
+        <div className="md:col-span-4 transition flex flex-col">
           <SaasDistributionCharts 
             data={saasMetrics?.paymentDistribution} 
             isLoading={isLoadingMetrics} 
           />
         </div>
 
-        <div className="md:col-span-4 transition-all flex flex-col">
+        <div className="md:col-span-4 transition flex flex-col">
           <div className="flex-1 bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-white/5 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow min-h-[300px]">
             <StatsChart
               title="Rendimiento de Ventas Globales (S/)"

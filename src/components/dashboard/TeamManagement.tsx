@@ -53,7 +53,7 @@ const StatCard: React.FC<{
   subValue?: string;
   loading?: boolean;
 }> = ({ title, value, subValue, loading }) => (
-  <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition-all duration-300 overflow-hidden">
+  <Card className="bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition duration-300 overflow-hidden">
     <CardContent className="p-4 flex flex-col h-full justify-between">
       <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-2">
         {title}

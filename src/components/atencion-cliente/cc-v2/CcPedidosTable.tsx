@@ -45,7 +45,7 @@ const SUB_ESTADO_STYLES: Record<SubEstadoCc, { label: string; cls: string }> = {
   confirmado:           { label: "Confirmado",     cls: "bg-green-100 text-green-700 border border-green-200" },
   reprogramado:         { label: "Reprogramado",   cls: "bg-primary/10 text-primary border border-primary/25" },
   entrega_lima:         { label: "Entrega Lima",   cls: "bg-teal-100 text-teal-700 border border-teal-200" },
-  carrito_sin_contactar:{ label: "Sin contactar",  cls: "bg-purple-100 text-purple-700 border border-purple-200" },
+  carrito_sin_contactar:{ label: "Sin contactar",  cls: "bg-primary/10 text-primary border border-primary/20" },
   carrito_contactado:   { label: "Contactado",     cls: "bg-blue-100 text-blue-700 border border-blue-200" },
   carrito_recuperado:   { label: "Recuperado ✓",   cls: "bg-green-100 text-green-700 border border-green-200" },
 };
@@ -59,7 +59,7 @@ const CANAL_COLORS: Record<string, string> = {
   catalogo_cod:       "bg-indigo-100 text-indigo-700",
   google_sheets:      "bg-yellow-100 text-yellow-700",
   whatsapp_manual:    "bg-green-100 text-green-700",
-  carrito_abandonado: "bg-purple-100 text-purple-700",
+  carrito_abandonado: "bg-primary/10 text-primary",
 };
 
 function IntentoDots({ intentos, max = 3 }: { intentos: number; max?: number }) {

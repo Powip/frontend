@@ -147,7 +147,7 @@ export default function CourierAssignmentModal({
                   type="button"
                   onClick={() => setSelectedCourierId(courier.id)}
                   className={`
-                    p-3 rounded-lg border text-sm font-medium transition-all
+                    p-3 rounded-lg border text-sm font-medium transition
                     ${
                       selectedCourierId === courier.id
                         ? "border-primary bg-primary/10 text-primary"
@@ -162,7 +162,7 @@ export default function CourierAssignmentModal({
                 type="button"
                 onClick={() => setSelectedCourierId("MOTORIZADO_PROPIO")}
                 className={`
-                  p-3 rounded-lg border text-sm font-medium transition-all
+                  p-3 rounded-lg border text-sm font-medium transition
                   ${
                     selectedCourierId === "MOTORIZADO_PROPIO"
                       ? "border-primary bg-primary/10 text-primary"
@@ -176,7 +176,7 @@ export default function CourierAssignmentModal({
                 type="button"
                 onClick={() => setSelectedCourierId("OTROS")}
                 className={`
-                  p-3 rounded-lg border text-sm font-medium transition-all
+                  p-3 rounded-lg border text-sm font-medium transition
                   ${
                     selectedCourierId === "OTROS"
                       ? "border-primary bg-primary/10 text-primary"

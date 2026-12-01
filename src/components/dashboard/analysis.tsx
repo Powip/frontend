@@ -96,7 +96,7 @@ const StatCard: React.FC<{
   clickable?: boolean;
 }> = ({ title, value, subValue, loading, onClick, clickable }) => (
   <Card
-    className={`bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition-all duration-300 group overflow-hidden ${clickable ? "cursor-pointer hover:shadow-md" : ""}`}
+    className={`bg-card border border-border shadow-sm hover:ring-1 hover:ring-primary/20 transition duration-300 group overflow-hidden ${clickable ? "cursor-pointer hover:shadow-md" : ""}`}
     onClick={clickable ? onClick : undefined}
   >
     <CardContent className="p-4 flex flex-col h-full justify-between">
@@ -627,11 +627,11 @@ export const Analysis: React.FC<AnalysisProps> = ({ fromDate, toDate }) => {
                 {categoryTotals.totalOrders.toLocaleString()}
               </p>
             </div>
-            <div className="text-center p-3 bg-purple-500/10 rounded-lg">
+            <div className="text-center p-3 bg-primary/10 rounded-lg">
               <p className="text-xs text-muted-foreground uppercase">
                 Nro. Productos
               </p>
-              <p className="text-lg font-bold text-purple-500">
+              <p className="text-lg font-bold text-primary">
                 {categoryTotals.totalProducts.toLocaleString()}
               </p>
             </div>

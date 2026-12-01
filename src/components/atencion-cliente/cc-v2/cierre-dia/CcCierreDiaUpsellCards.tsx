@@ -15,7 +15,7 @@ function Tile({
   return (
     <Card className={highlight ? "border-primary/25 dark:border-primary/40 bg-primary/60 dark:bg-primary/20" : ""}>
       <CardContent className="py-3 px-3.5">
-        <p className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground mb-1">{label}</p>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1">{label}</p>
         <p className={`text-xl font-extrabold ${highlight ? "text-primary" : ""}`}>{value}</p>
         <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>
       </CardContent>

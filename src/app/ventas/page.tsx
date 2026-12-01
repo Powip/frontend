@@ -1,5 +1,6 @@
 "use client";
 import { ExchangeOrderTag } from "@/components/orders/exchange/ExchangeOrderTag";
+import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from "@/components/orders/ExternalOrderNumberColumn";
 import { hasExternalOrderNumbers } from "@/lib/externalOrderNumber";
 import { expiredLotDispatchMessage } from "@/lib/lots";
@@ -1459,9 +1460,9 @@ Estado: ${sale.status}
   };
 
   // FEAT-31: la columna «N° Externo» solo se dibuja si algún pedido de la página lo trae.
-  // Va sticky junto a «N° Orden»; «Cliente» se corre 110px a la derecha cuando está.
+  // Va sticky junto a «N° Orden»; StickyColumnsFrame corre «Cliente» con el ancho real.
   const showExternalCol = hasExternalOrderNumbers(sales);
-  const EXTERNAL_COL_CLASS = "2xl:sticky 2xl:left-[181px] w-[110px] min-w-[110px] max-w-[110px]";
+  const EXTERNAL_COL_CLASS = "2xl:sticky w-[110px] min-w-[110px] max-w-[110px]";
 
   // Tabla para Pendientes (sin delete)
   const PENDIENTES_COLSPAN = 13 + (showExternalCol ? 1 : 0);
@@ -1472,13 +1473,13 @@ Estado: ${sale.status}
     // status: carga o error de la consulta, como primera fila de la tabla
     extra: { status?: ReactNode; showDaysWithoutMovement?: boolean } = {},
   ) => (
-    <div className="overflow-x-auto rounded-xl border border-border/70">
+    <StickyColumnsFrame className="overflow-x-auto rounded-xl border border-border/70">
       <Table className="min-w-[1200px]">
         <TableHeader>
           <TableRow className="bg-muted hover:bg-muted [&>th]:text-[11px] [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
             {/* Columnas fijas izquierda */}
-            <TableHead className="w-9 min-w-9 2xl:sticky 2xl:left-0 2xl:z-20 bg-muted" />
-            <TableHead className="w-[45px] min-w-[45px] 2xl:sticky 2xl:left-9 2xl:z-20 bg-muted">
+            <TableHead className="w-9 min-w-9 2xl:sticky 2xl:z-20 bg-muted" />
+            <TableHead className="w-[45px] min-w-[45px] 2xl:sticky 2xl:z-20 bg-muted">
               <Checkbox
                 disabled={!queryReady || data.length === 0}
                 checked={
@@ -1499,7 +1500,7 @@ Estado: ${sale.status}
                 }}
               />
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:left-[81px] w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
+            <TableHead className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
               N° Orden
             </TableHead>
             {showExternalCol && (
@@ -1508,8 +1509,8 @@ Estado: ${sale.status}
             <TableHead
               className={
                 showExternalCol
-                  ? "2xl:sticky 2xl:left-[291px] w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
-                  : "2xl:sticky 2xl:left-[181px] w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
+                  ? "2xl:sticky w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
+                  : "2xl:sticky w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
               }
             >
               Cliente
@@ -1524,13 +1525,13 @@ Estado: ${sale.status}
             <TableHead>Vendedor</TableHead>
             <TableHead>Origen</TableHead>
             {/* Columnas fijas derecha (Estado siempre visible para poder cambiarlo) */}
-            <TableHead className="2xl:sticky 2xl:right-[240px] w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-20 bg-muted border-l">
+            <TableHead className="2xl:sticky w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-20 bg-muted border-l">
               Estado
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:right-[140px] w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
+            <TableHead className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
               Resumen
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:right-0 w-[140px] min-w-[140px] 2xl:z-20 bg-muted text-right">
+            <TableHead className="2xl:sticky w-[140px] min-w-[140px] 2xl:z-20 bg-muted text-right">
               Acciones
             </TableHead>
           </TableRow>
@@ -1547,7 +1548,7 @@ Estado: ${sale.status}
               <Fragment key={sale.id}>
                 <TableRow className="[&>td]:align-top [&>td]:py-3">
                   {/* Columnas fijas izquierda */}
-                  <TableCell className="2xl:sticky 2xl:left-0 w-9 min-w-9 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-9 min-w-9 2xl:z-10 bg-background">
                     <button
                       type="button"
                       onClick={() => toggleRowExpand(sale.id)}
@@ -1563,14 +1564,14 @@ Estado: ${sale.status}
                       )}
                     </button>
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:left-9 w-[45px] min-w-[45px] 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-[45px] min-w-[45px] 2xl:z-10 bg-background">
                     <Checkbox
                       disabled={!queryReady}
                       checked={selectedSaleIds.has(sale.id)}
                       onCheckedChange={() => toggleSale(sale.id)}
                     />
                   </TableCell>
-                  <TableCell className="font-medium 2xl:sticky 2xl:left-[81px] w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
+                  <TableCell className="font-medium 2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
                     <div className="flex items-center gap-1">
                       {hasUnitAssignment(sale) && <span className="text-xs text-amber-700">{unitAssignmentLabel(sale)}</span>}
                       {sale.hasStockIssue && (
@@ -1591,8 +1592,8 @@ Estado: ${sale.status}
                   <TableCell
                     className={
                       showExternalCol
-                        ? "2xl:sticky 2xl:left-[291px] w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
-                        : "2xl:sticky 2xl:left-[181px] w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
+                        ? "2xl:sticky w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
+                        : "2xl:sticky w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
                     }
                   >
                     <div className="font-medium truncate">
@@ -1705,7 +1706,7 @@ Estado: ${sale.status}
                     </span>
                   </TableCell>
                   {/* Columnas fijas derecha (Estado siempre visible para poder cambiarlo) */}
-                  <TableCell className="2xl:sticky 2xl:right-[240px] w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-10 bg-background border-l">
+                  <TableCell className="2xl:sticky w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-10 bg-background border-l">
                     <StatusSelect
                       status={sale.status}
                       options={getAvailableStatuses(
@@ -1725,7 +1726,7 @@ Estado: ${sale.status}
                     <ReprogramadoChip sale={sale} />
                     <StockStateBadge state={sale.stockState} className="mt-1" />
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:right-[140px] w-[100px] min-w-[100px] 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background">
                       <Button
                         type="button"
                         variant="outline"
@@ -1737,7 +1738,7 @@ Estado: ${sale.status}
                         Ver
                       </Button>
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:right-0 w-[140px] min-w-[140px] 2xl:z-10 bg-background text-right">
+                  <TableCell className="2xl:sticky w-[140px] min-w-[140px] 2xl:z-10 bg-background text-right">
                     <div className="flex gap-1 justify-end">
                       <Button
                         size="icon"
@@ -1838,20 +1839,20 @@ Estado: ${sale.status}
           )}
         </TableBody>
       </Table>
-    </div>
+    </StickyColumnsFrame>
   );
 
   // Tabla para Anulados (con delete)
   const ANULADOS_COLSPAN = 12 + (showExternalCol ? 1 : 0);
 
   const renderAnuladosTable = (data: Sale[], showTracking: boolean = false, status?: ReactNode) => (
-    <div className="overflow-x-auto rounded-xl border border-border/70">
+    <StickyColumnsFrame className="overflow-x-auto rounded-xl border border-border/70">
       <Table className="min-w-[1050px]">
         <TableHeader>
           <TableRow className="bg-muted hover:bg-muted [&>th]:text-[11px] [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
             {/* Columnas fijas izquierda */}
-            <TableHead className="w-9 min-w-9 2xl:sticky 2xl:left-0 2xl:z-20 bg-muted" />
-            <TableHead className="w-[45px] min-w-[45px] 2xl:sticky 2xl:left-9 2xl:z-20 bg-muted">
+            <TableHead className="w-9 min-w-9 2xl:sticky 2xl:z-20 bg-muted" />
+            <TableHead className="w-[45px] min-w-[45px] 2xl:sticky 2xl:z-20 bg-muted">
               <Checkbox
                 disabled={!queryReady || data.length === 0}
                 checked={
@@ -1872,7 +1873,7 @@ Estado: ${sale.status}
                 }}
               />
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:left-[81px] w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
+            <TableHead className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
               N° Orden
             </TableHead>
             {showExternalCol && (
@@ -1881,8 +1882,8 @@ Estado: ${sale.status}
             <TableHead
               className={
                 showExternalCol
-                  ? "2xl:sticky 2xl:left-[291px] w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
-                  : "2xl:sticky 2xl:left-[181px] w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
+                  ? "2xl:sticky w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
+                  : "2xl:sticky w-[170px] min-w-[170px] 2xl:z-20 bg-muted border-r"
               }
             >
               Cliente
@@ -1894,13 +1895,13 @@ Estado: ${sale.status}
             <TableHead>Vendedor</TableHead>
             <TableHead>Origen</TableHead>
             {/* Columnas fijas derecha (Estado siempre visible para poder cambiarlo) */}
-            <TableHead className="2xl:sticky 2xl:right-[240px] w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-20 bg-muted border-l">
+            <TableHead className="2xl:sticky w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-20 bg-muted border-l">
               Estado
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:right-[140px] w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
+            <TableHead className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-20 bg-muted">
               Resumen
             </TableHead>
-            <TableHead className="2xl:sticky 2xl:right-0 w-[140px] min-w-[140px] 2xl:z-20 bg-muted text-right">
+            <TableHead className="2xl:sticky w-[140px] min-w-[140px] 2xl:z-20 bg-muted text-right">
               Acciones
             </TableHead>
           </TableRow>
@@ -1917,7 +1918,7 @@ Estado: ${sale.status}
               <Fragment key={sale.id}>
                 <TableRow className="[&>td]:align-top [&>td]:py-3">
                   {/* Columnas fijas izquierda */}
-                  <TableCell className="2xl:sticky 2xl:left-0 w-9 min-w-9 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-9 min-w-9 2xl:z-10 bg-background">
                     <button
                       type="button"
                       onClick={() => toggleRowExpand(sale.id)}
@@ -1933,14 +1934,14 @@ Estado: ${sale.status}
                       )}
                     </button>
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:left-9 w-[45px] min-w-[45px] 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-[45px] min-w-[45px] 2xl:z-10 bg-background">
                     <Checkbox
                       disabled={!queryReady}
                       checked={selectedSaleIds.has(sale.id)}
                       onCheckedChange={() => toggleSale(sale.id)}
                     />
                   </TableCell>
-                  <TableCell className="font-medium 2xl:sticky 2xl:left-[81px] w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
+                  <TableCell className="font-medium 2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background text-xs">
                     {sale.orderNumber}
                     <ExchangeOrderTag order={sale} className="mt-0.5 whitespace-normal" />
                   </TableCell>
@@ -1953,8 +1954,8 @@ Estado: ${sale.status}
                   <TableCell
                     className={
                       showExternalCol
-                        ? "2xl:sticky 2xl:left-[291px] w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
-                        : "2xl:sticky 2xl:left-[181px] w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
+                        ? "2xl:sticky w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
+                        : "2xl:sticky w-[170px] min-w-[170px] 2xl:z-10 bg-background text-xs truncate max-w-[170px] border-r"
                     }
                   >
                     <div className="font-medium truncate">
@@ -2005,7 +2006,7 @@ Estado: ${sale.status}
                     </span>
                   </TableCell>
                   {/* Columnas fijas derecha (Estado siempre visible para poder cambiarlo) */}
-                  <TableCell className="2xl:sticky 2xl:right-[240px] w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-10 bg-background border-l">
+                  <TableCell className="2xl:sticky w-[68px] min-w-[68px] 2xl:w-[150px] 2xl:min-w-[150px] 2xl:z-10 bg-background border-l">
                     <StatusSelect
                       status={sale.status}
                       options={[sale.status]}
@@ -2019,7 +2020,7 @@ Estado: ${sale.status}
                       }
                     />
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:right-[140px] w-[100px] min-w-[100px] 2xl:z-10 bg-background">
+                  <TableCell className="2xl:sticky w-[100px] min-w-[100px] 2xl:z-10 bg-background">
                       <Button
                         type="button"
                         variant="outline"
@@ -2031,7 +2032,7 @@ Estado: ${sale.status}
                         Ver
                       </Button>
                   </TableCell>
-                  <TableCell className="2xl:sticky 2xl:right-0 w-[140px] min-w-[140px] 2xl:z-10 bg-background text-right">
+                  <TableCell className="2xl:sticky w-[140px] min-w-[140px] 2xl:z-10 bg-background text-right">
                     <div className="flex gap-1 justify-end">
                       <Button
                         size="icon"
@@ -2095,7 +2096,7 @@ Estado: ${sale.status}
           )}
         </TableBody>
       </Table>
-    </div>
+    </StickyColumnsFrame>
   );
 
   /* -----------------------------------------

@@ -65,7 +65,7 @@ export function AdminPeriodControl() {
             value={fromDate}
             max={hoy}
             onChange={(event) => cambiarFecha("desde", event.target.value)}
-            className="bg-transparent text-xs text-pc-text outline-none dark:[color-scheme:dark]"
+            className="bg-transparent text-xs text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-primary dark:[color-scheme:dark]"
           />
           <label htmlFor={hastaId} className="text-[10px] font-semibold uppercase text-pc-text-soft">
             Hasta
@@ -75,7 +75,7 @@ export function AdminPeriodControl() {
             type="date"
             value={toDate}
             onChange={(event) => cambiarFecha("hasta", event.target.value)}
-            className="bg-transparent text-xs text-pc-text outline-none dark:[color-scheme:dark]"
+            className="bg-transparent text-xs text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-primary dark:[color-scheme:dark]"
           />
         </div>
       )}

@@ -68,7 +68,7 @@ function ProductosContent() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-2xl w-full mt-4">
         {/* Manual */}
         <Card
-          className="cursor-pointer hover:border-primary hover:shadow-lg transition-all group"
+          className="cursor-pointer hover:border-primary hover:shadow-lg transition group"
           onClick={() => setMode("manual")}
         >
           <CardContent className="flex flex-col items-center justify-center gap-4 py-10">
@@ -86,7 +86,7 @@ function ProductosContent() {
 
         {/* Excel */}
         <Card
-          className="cursor-pointer hover:border-primary hover:shadow-lg transition-all group"
+          className="cursor-pointer hover:border-primary hover:shadow-lg transition group"
           onClick={() => setMode("excel")}
         >
           <CardContent className="flex flex-col items-center justify-center gap-4 py-10">
@@ -105,7 +105,7 @@ function ProductosContent() {
         {/* Shopify */}
         {canSyncShopify && (
           <Card
-            className="cursor-pointer hover:border-primary hover:shadow-lg transition-all group border-teal-100 dark:border-teal-900/30"
+            className="cursor-pointer hover:border-primary hover:shadow-lg transition group border-teal-100 dark:border-teal-900/30"
             onClick={() => setMode("shopify")}
           >
             <CardContent className="flex flex-col items-center justify-center gap-4 py-10">

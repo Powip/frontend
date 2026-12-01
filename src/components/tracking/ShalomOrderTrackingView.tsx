@@ -947,7 +947,7 @@ export default function ShalomOrderTrackingView() {
                           >
                             {copiedOrderId === order.id
                               ? <Check className="h-4 w-4 text-green-500" />
-                              : <Link2 className="h-4 w-4 text-purple-500" />
+                              : <Link2 className="h-4 w-4 text-primary" />
                             }
                           </Button>
                           <OrderDetailButton

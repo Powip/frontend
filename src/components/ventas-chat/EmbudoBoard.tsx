@@ -52,7 +52,7 @@ function CardBody({ conversation: c, stage, stages, onOpen, onMove }: CardProps)
         <span className="flex items-center gap-2">
           <span
             aria-hidden
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#4C2FB5]/10 text-[11px] font-semibold text-[#4C2FB5] dark:text-violet-300"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#4C2FB5]/10 text-[11px] font-semibold text-[#4C2FB5] dark:text-primary"
           >
             {initials(name)}
           </span>

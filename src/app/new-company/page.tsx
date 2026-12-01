@@ -62,7 +62,7 @@ function CompanyProgress({ currentStep }: { currentStep: number }) {
           >
             <div className="flex flex-col items-center gap-1.5">
               <div
-                className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition duration-300"
                 style={{
                   background: isCompleted
                     ? "#e9f5f3"
@@ -97,7 +97,7 @@ function CompanyProgress({ currentStep }: { currentStep: number }) {
 
             {idx < STEPS.length - 1 && (
               <div
-                className="flex-1 h-0.5 mb-5 mx-1 transition-all duration-300"
+                className="flex-1 h-0.5 mb-5 mx-1 transition duration-300"
                 style={{
                   background:
                     step.num < currentStep

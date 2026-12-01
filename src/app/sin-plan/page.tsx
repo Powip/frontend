@@ -95,7 +95,7 @@ export default function SinPlanPage() {
             {plans.map((plan) => (
               <Card
                 key={plan.id}
-                className={`relative shadow-sm transition-all hover:shadow-lg flex flex-col ${
+                className={`relative shadow-sm transition hover:shadow-lg flex flex-col ${
                   plan.popular ? "border-2 border-primary shadow-md lg:scale-105 z-10" : ""
                 }`}
               >

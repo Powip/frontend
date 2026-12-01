@@ -362,3 +362,15 @@ body:has([data-session-expired]) [data-sonner-toaster] {
   --color-pc-demo-soft: var(--pc-demo-soft);
   --color-pc-on-fill: var(--pc-on-fill);
 }
+
+/* Respeta "reducir movimiento" del sistema: sin animaciones largas ni bucles */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -121,8 +121,8 @@ const INTEGRATIONS: IntegrationDef[] = [
       "Despacha pedidos y recibí actualizaciones de estado automáticas por webhook en tiempo real.",
     icon: Package,
     href: "/configuracion/integraciones/aliclik",
-    color: "text-purple-600 dark:text-purple-400",
-    bgColor: "bg-purple-50 dark:bg-purple-950/40",
+    color: "text-primary dark:text-primary",
+    bgColor: "bg-primary/5 dark:bg-primary/20",
     logo: "/integrations/aliclik.png",
     // El logo es blanco sobre transparente (pensado para fondo oscuro) — con el
     // chip claro por defecto se vuelve invisible, así que necesita este fondo.
@@ -255,7 +255,7 @@ const METHOD_TAG_STYLES: Record<string, string> = {
   Cuenta: "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400",
   "API Key": "bg-gray-100 dark:bg-slate-700 text-gray-500 dark:text-slate-400",
   OAuth: "bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400",
-  Referido: "bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400",
+  Referido: "bg-primary/5 dark:bg-primary/20 text-primary dark:text-primary",
 };
 
 const CATEGORY_CHIPS: { value: CategoryFilter; label: string }[] = [
@@ -669,7 +669,7 @@ export default function IntegracionesHubPage() {
                 );
 
                 const cardClass =
-                  "h-full transition-all hover:shadow-lg hover:border-teal-300 dark:hover:border-teal-700 relative group";
+                  "h-full transition hover:shadow-lg hover:border-teal-300 dark:hover:border-teal-700 relative group";
 
                 return isManual ? (
                   <Card key={integration.id} className={cardClass}>

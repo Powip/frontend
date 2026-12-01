@@ -355,10 +355,10 @@ export default function MetricasSeguimientosPage() {
               </span>
             )}
           </div>
-          <p className="text-2xl font-black text-emerald-500">
+          <p className={`text-2xl font-black ${entregaPrimerIntento >= 85 ? "text-emerald-500" : "text-amber-500"}`}>
             {loading ? "—" : `${entregaPrimerIntento}%`}
           </p>
-          <p className="text-xs text-emerald-500 font-semibold mt-0.5">
+          <p className="text-xs text-muted-foreground font-semibold mt-0.5">
             Meta: &gt;85%
           </p>
         </div>

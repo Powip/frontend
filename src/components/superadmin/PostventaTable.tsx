@@ -261,7 +261,7 @@ export const PostventaTable: React.FC<PostventaTableProps> = ({
       <div 
         title={`${label}: ${isCompleted ? 'Completado' : 'Pendiente'}`}
         className={cn(
-          "w-3 h-3 rounded-full border transition-all cursor-help",
+          "w-3 h-3 rounded-full border transition cursor-help",
           isCompleted 
             ? "bg-emerald-500 border-emerald-600 shadow-sm" 
             : "bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:border-emerald-300"
@@ -277,7 +277,7 @@ export const PostventaTable: React.FC<PostventaTableProps> = ({
         <button
           onClick={() => { setStatusFilter('all'); setCurrentPage(1); }}
           className={cn(
-            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+            'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
             statusFilter === 'all'
               ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
               : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 border-slate-200 dark:border-gray-700'
@@ -290,7 +290,7 @@ export const PostventaTable: React.FC<PostventaTableProps> = ({
             key={state}
             onClick={() => { setStatusFilter(state); setCurrentPage(1); }}
             className={cn(
-              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all border',
+              'shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition border',
               statusFilter === state
                 ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
                 : 'bg-white dark:bg-gray-900 text-slate-500 dark:text-gray-400 border-slate-200 dark:border-gray-700'

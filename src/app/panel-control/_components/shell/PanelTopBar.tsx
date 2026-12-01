@@ -1,7 +1,8 @@
 "use client";
 
-import { Download, Share2 } from "lucide-react";
+import { Download, Menu, Share2 } from "lucide-react";
 import { useState } from "react";
+import { OPEN_NAV_EVENT } from "@/components/layout/Sidebar";
 import { Button } from "@/components/ui/button";
 import { isAccionOculta } from "@/features/panel-control/shared/config/panel-entrega.config";
 import { rolPuedeUsarContrato } from "@/features/panel-control/shared/data/panel-autorizacion";
@@ -39,6 +40,17 @@ export function PanelTopBar() {
   return (
     <header className="border-b border-pc-border bg-pc-card px-4 py-3 sm:px-6">
       <div className="flex flex-wrap items-center gap-2 min-[1100px]:flex-nowrap">
+        {/* Móvil: la barra lateral está oculta (hay barra inferior); ≡ abre el menú completo. */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Abrir menú"
+          className="-ml-2 size-9 sm:hidden"
+          onClick={() => window.dispatchEvent(new Event(OPEN_NAV_EVENT))}
+        >
+          <Menu className="size-5 text-primary" />
+        </Button>
         <div className="mr-auto min-w-0 shrink-0">
           <h1 className="whitespace-nowrap text-lg font-extrabold tracking-wide text-pc-text sm:text-xl">
             PANEL DE CONTROL

@@ -38,7 +38,7 @@ export default function AliclikStatusBadge({
     : null;
 
   const label = mapped?.label ?? aliclikDispatchStatus ?? "En Aliclik";
-  const cls = mapped?.cls ?? "bg-purple-100 text-purple-700 border-purple-200";
+  const cls = mapped?.cls ?? "bg-primary/10 text-primary border-primary/20";
   const title = aliclikSyncedAt
     ? `Sync: ${formatSyncedAt(aliclikSyncedAt)}`
     : "Enviado a Aliclik";

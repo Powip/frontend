@@ -223,7 +223,7 @@ const ORDER_STATUS_COLORS: Record<string, string> = {
   PENDIENTE: "bg-gray-100 text-gray-800",
   PREPARADO: "bg-yellow-100 text-yellow-800",
   LLAMADO: "bg-blue-100 text-blue-800",
-  ASIGNADO_A_GUIA: "bg-purple-100 text-purple-800",
+  ASIGNADO_A_GUIA: "bg-primary/10 text-primary",
   EN_ENVIO: "bg-amber-100 text-amber-800",
   DESPACHADO: "bg-amber-100 text-amber-800",
   ENTREGADO: "bg-green-100 text-green-800",

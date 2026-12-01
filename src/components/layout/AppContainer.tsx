@@ -70,10 +70,13 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     noSidebarRoutes.some((r) => pathname.startsWith(r)) ||
     (!auth && pathname === "/partners/solicitud");
 
+  const hasBottomNav = pathname === "/panel-control" || pathname.startsWith("/panel-control/");
+
   return (
     <AuthGuard>
       <div className="flex h-screen overflow-hidden">
-        {!hideSidebar && <Sidebar />}
+        {/* En /panel-control el móvil ya tiene barra inferior: la lateral se oculta bajo sm y se abre desde ≡. */}
+        {!hideSidebar && <Sidebar mobileHidden={hasBottomNav} />}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-gray-light">
           {!hideSidebar && <FlowMigrationBanner />}
           {!hideSidebar && <GreCredentialsNotice />}

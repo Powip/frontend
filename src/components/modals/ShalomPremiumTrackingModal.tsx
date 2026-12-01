@@ -171,7 +171,7 @@ export default function ShalomPremiumTrackingModal({
             <div className="relative flex justify-between">
               <div className="absolute top-1/2 left-0 w-full h-0.5 bg-slate-200 dark:bg-slate-800 -translate-y-1/2 z-0" />
               <div
-                className="absolute top-1/2 left-0 h-0.5 bg-green-500 -translate-y-1/2 z-0 transition-all"
+                className="absolute top-1/2 left-0 h-0.5 bg-green-500 -translate-y-1/2 z-0 transition-[width,opacity,transform]"
                 style={{
                   width:
                     order.shalomStatus === "ENTREGADO"

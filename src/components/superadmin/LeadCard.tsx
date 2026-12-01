@@ -18,7 +18,7 @@ const SOURCE_COLORS: Record<string, string> = {
   referido:  'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30',
   landing:   'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
   whatsapp:  'bg-green-100 text-green-700 border-green-200 dark:bg-green-500/20 dark:text-green-300 dark:border-green-500/30',
-  google_form: 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-500/30',
+  google_form: 'bg-primary/10 text-primary border-primary/20 dark:bg-primary/20 dark:text-primary dark:border-primary/30',
   ig:        'bg-pink-100 text-pink-700 border-pink-200 dark:bg-pink-500/20 dark:text-pink-300 dark:border-pink-500/30',
   otro:      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/20 dark:text-slate-300 dark:border-slate-500/30',
 };
@@ -65,10 +65,10 @@ function getStatusConfig(lead: any, hoursSinceCreation: number, daysInStage: num
       const demo = new Date(lead.next_demo_date);
       const daysToDemo = differenceInDays(demo, new Date());
       if (daysToDemo === 0) return { label: `HOY ${demo.getHours()}HS`, color: 'bg-orange-500/20', textColor: 'text-orange-400' };
-      if (daysToDemo === 1) return { label: `MAÑANA ${demo.getHours()}HS`, color: 'bg-purple-500/20', textColor: 'text-purple-400' };
-      return { label: `EN ${daysToDemo}D`, color: 'bg-purple-500/20', textColor: 'text-purple-400' };
+      if (daysToDemo === 1) return { label: `MAÑANA ${demo.getHours()}HS`, color: 'bg-primary/20', textColor: 'text-primary' };
+      return { label: `EN ${daysToDemo}D`, color: 'bg-primary/20', textColor: 'text-primary' };
     }
-    return { label: 'AGENDADA', color: 'bg-purple-500/20', textColor: 'text-purple-400' };
+    return { label: 'AGENDADA', color: 'bg-primary/20', textColor: 'text-primary' };
   }
 
   if (stage === 'demo_realizada') {
@@ -126,7 +126,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, token }) => {
     <>
       <Card
         className={cn(
-          "mb-3 cursor-grab active:cursor-grabbing transition-all duration-200",
+          "mb-3 cursor-grab active:cursor-grabbing transition duration-200",
           "bg-white dark:bg-[#1e2436] border border-slate-200 dark:border-white/5 hover:shadow-lg dark:hover:shadow-black/30",
           "group relative overflow-hidden rounded-xl shadow-sm hover:border-primary/20",
           isSlaAlert && "ring-1 ring-red-500/50 ring-offset-1 ring-offset-transparent"
@@ -189,7 +189,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, token }) => {
                 {lead.source || 'otro'}
               </span>
               {lead.imported_from_sheet && (
-                <span className="text-[8px] font-black uppercase tracking-wider px-1 py-0 rounded border border-purple-200 bg-purple-50 text-purple-600 dark:bg-purple-900/20 dark:text-purple-400 dark:border-purple-800">
+                <span className="text-[8px] font-black uppercase tracking-wider px-1 py-0 rounded border border-primary/20 bg-primary/5 text-primary dark:bg-primary/10 dark:text-primary dark:border-primary/30">
                   SHEET
                 </span>
               )}
@@ -201,7 +201,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, token }) => {
             <div className="pt-2 border-t border-slate-100 dark:border-white/5">
               <Button
                 size="sm"
-                className="w-full h-7 gap-1.5 bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-600 text-emerald-600 dark:text-emerald-400 hover:text-white border border-emerald-200 dark:border-emerald-500/30 hover:border-transparent font-bold shadow-none transition-all text-[10px] uppercase tracking-widest rounded-lg"
+                className="w-full h-7 gap-1.5 bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-600 text-emerald-600 dark:text-emerald-400 hover:text-white border border-emerald-200 dark:border-emerald-500/30 hover:border-transparent font-bold shadow-none transition text-[10px] uppercase tracking-widest rounded-lg"
                 onClick={(e) => { e.stopPropagation(); setIsActivationOpen(true); }}
               >
                 <Rocket className="h-3 w-3" />

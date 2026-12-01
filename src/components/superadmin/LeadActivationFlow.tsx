@@ -396,7 +396,7 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
                       key={plan.id}
                       onClick={() => setFormData(prev => ({ ...prev, planId: plan.id }))}
                       className={cn(
-                        "p-3 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between",
+                        "p-3 rounded-xl border-2 cursor-pointer transition flex items-center justify-between",
                         formData.planId === plan.id 
                           ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-900/10" 
                           : "border-gray-100 dark:border-gray-800 hover:border-emerald-200"
@@ -428,14 +428,14 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
           <Button 
             variant="ghost" 
             onClick={step === 1 ? onClose : () => setStep(s => s - 1)}
-            className="flex-[1] h-12 font-bold uppercase tracking-widest text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition-all border-none"
+            className="flex-[1] h-12 font-bold uppercase tracking-widest text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition border-none"
           >
             {step === 1 ? "Cancelar" : "Atrás"}
           </Button>
           <Button 
             onClick={step === 3 ? executeActivation : () => setStep(s => s + 1)}
             disabled={isLoading}
-            className="flex-[2] h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-widest text-xs shadow-lg shadow-emerald-600/20 transition-all active:scale-[0.98]"
+            className="flex-[2] h-12 bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-widest text-xs shadow-lg shadow-emerald-600/20 transition active:scale-[0.98]"
           >
             {isLoading || isPending ? (
               <Loader2 className="h-4 w-4 animate-spin mr-2" />

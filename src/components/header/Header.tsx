@@ -21,7 +21,7 @@ export default function Header() {
         <Button
           variant="outline"
           size="sm"
-          className="gap-2 border-primary/20 hover:bg-primary/5 hover:border-primary/50 transition-all font-medium"
+          className="gap-2 border-primary/20 hover:bg-primary/5 hover:border-primary/50 transition font-medium"
           onClick={() => router.push("/configuracion/tiendas")}
         >
           <Settings className="h-4 w-4" />

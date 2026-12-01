@@ -152,7 +152,7 @@ export const SaasMetrics: React.FC<SaasMetricsProps> = ({ metrics }) => {
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
       {cards.map((card) => (
-        <Card key={card.title} className="overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm bg-white dark:bg-[#1a1f2e] transition-all hover:shadow-md rounded-2xl group">
+        <Card key={card.title} className="overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm bg-white dark:bg-[#1a1f2e] transition hover:shadow-md rounded-2xl group">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-xs font-black text-slate-500 dark:text-gray-400 uppercase tracking-widest group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
               {card.title}

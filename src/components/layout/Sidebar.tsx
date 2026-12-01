@@ -87,7 +87,12 @@ import PowipLogo from "./logo";
 
 interface SidebarProps {
   className?: string;
+  /** Oculta la barra bajo sm (la pantalla ya trae barra inferior); se abre como panel con el evento OPEN_NAV_EVENT. */
+  mobileHidden?: boolean;
 }
+
+/** Evento de window que abre el menú completo en móvil cuando la barra lateral está oculta. */
+export const OPEN_NAV_EVENT = "powip:open-nav";
 
 interface NavigationItem {
   name: string;
@@ -158,8 +163,9 @@ export function isChildActive(pathname: string, href: string) {
   return raizAdmin !== undefined && raizAdmin === href;
 }
 
-export function Sidebar({ className }: SidebarProps) {
+export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
   const { auth, logout, hasPermission, selectedStoreId } = useAuth();
   const liveAccess = useQuery({
@@ -417,6 +423,30 @@ export function Sidebar({ className }: SidebarProps) {
     };
   }, []);
 
+  // Menú completo en móvil cuando la barra lateral está oculta (pantallas con barra inferior).
+  useEffect(() => {
+    if (!mobileHidden) return;
+    const open = () => {
+      setMobileOpen(true);
+      setIsCollapsed(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener(OPEN_NAV_EVENT, open);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener(OPEN_NAV_EVENT, open);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileHidden]);
+
+  // Al navegar desde el menú abierto en móvil, se cierra.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: solo reacciona al cambio de ruta
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
   // Mantener submenú abierto si el path actual es hijo
   useEffect(() => {
     const activeSubmenu = navigation.find((item) =>
@@ -503,11 +533,26 @@ export function Sidebar({ className }: SidebarProps) {
       return item;
     });
 
+  const toggleMenu = () => {
+    if (mobileOpen) setMobileOpen(false);
+    else setIsCollapsed(!isCollapsed);
+  };
+
   return (
+    <>
+    {mobileHidden && mobileOpen && (
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-40 bg-black/40 sm:hidden"
+        onClick={() => setMobileOpen(false)}
+      />
+    )}
     <div
       className={cn(
-        "flex shrink-0 flex-col px-3 pt-6 pb-6 h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-all duration-300",
+        "flex shrink-0 flex-col px-3 pt-6 pb-6 h-full bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-[width,opacity,transform] duration-300",
         isCollapsed ? "w-16 px-1" : "w-64 px-3",
+        mobileHidden && !mobileOpen && "max-sm:hidden",
+        mobileHidden && mobileOpen && "max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:shadow-xl",
         className,
       )}
     >
@@ -525,7 +570,7 @@ export function Sidebar({ className }: SidebarProps) {
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => setIsCollapsed(!isCollapsed)}
+              onClick={toggleMenu}
               className="h-8 w-8"
             >
               <Menu className="h-5 w-5 text-primary" />
@@ -541,7 +586,7 @@ export function Sidebar({ className }: SidebarProps) {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setIsCollapsed(!isCollapsed)}
+                onClick={toggleMenu}
                 className="h-7 w-7"
               >
                 <Menu className="h-4 w-4 text-primary" />
@@ -583,7 +628,7 @@ export function Sidebar({ className }: SidebarProps) {
                       <Button
                         variant="ghost"
                         className={cn(
-                          "flex items-center justify-center h-10 w-10 p-0 rounded-lg transition-all duration-200",
+                          "flex items-center justify-center h-10 w-10 p-0 rounded-lg transition duration-200",
                           isActive
                             ? "bg-primary/10 text-primary shadow-sm"
                             : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100",
@@ -641,7 +686,7 @@ export function Sidebar({ className }: SidebarProps) {
                                 )}
                               />
                             )}
-                            <span className="text-sm truncate min-w-0">
+                            <span className="text-sm truncate min-w-0" title={child.name}>
                               {child.name}
                             </span>
                             {child.addon && <AddonBadge />}
@@ -661,7 +706,7 @@ export function Sidebar({ className }: SidebarProps) {
                       variant="ghost"
                       onClick={() => toggleSubmenu(item.name)}
                       className={cn(
-                        "flex items-center justify-between h-10 w-full gap-2 px-3 rounded-lg transition-all duration-200",
+                        "flex items-center justify-between h-10 w-full gap-2 px-3 rounded-lg transition duration-200",
                         isActive
                           ? "bg-primary/5 text-primary font-semibold shadow-sm"
                           : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100",
@@ -697,7 +742,7 @@ export function Sidebar({ className }: SidebarProps) {
                               <Button
                                 variant="ghost"
                                 className={cn(
-                                  "flex items-center gap-2.5 h-9 w-full justify-start text-[13px] rounded-md transition-all",
+                                  "flex items-center gap-2.5 h-9 w-full justify-start text-[13px] rounded-md transition",
                                   isChildActive(pathname, child.href)
                                     ? "text-primary font-semibold bg-primary/5 shadow-sm"
                                     : "text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-transparent",
@@ -715,14 +760,14 @@ export function Sidebar({ className }: SidebarProps) {
                                 ) : (
                                   <div
                                     className={cn(
-                                      "w-1.5 h-1.5 rounded-full shrink-0 transition-all",
+                                      "w-1.5 h-1.5 rounded-full shrink-0 transition",
                                       isChildActive(pathname, child.href)
                                         ? "bg-primary scale-125"
                                         : "bg-gray-300 dark:bg-gray-600 group-hover:bg-gray-400",
                                     )}
                                   />
                                 )}
-                                <span className="truncate min-w-0">
+                                <span className="truncate min-w-0" title={child.name}>
                                   {child.name}
                                 </span>
                                 {child.addon && <AddonBadge />}
@@ -746,7 +791,7 @@ export function Sidebar({ className }: SidebarProps) {
                     <Button
                       variant="ghost"
                       className={cn(
-                        "flex items-center gap-2.5 h-10 px-3 rounded-lg transition-all duration-200",
+                        "flex items-center gap-2.5 h-10 px-3 rounded-lg transition duration-200",
                         isCollapsed
                           ? "justify-center w-10 h-10 p-0"
                           : "justify-start w-full",
@@ -812,7 +857,7 @@ export function Sidebar({ className }: SidebarProps) {
               >
                 <div
                   className={cn(
-                    "w-4 h-4 bg-white rounded-full absolute top-1 transition-all",
+                    "w-4 h-4 bg-white rounded-full absolute top-1 transition",
                     theme === "dark" ? "right-1" : "left-1",
                   )}
                 />
@@ -879,5 +924,6 @@ export function Sidebar({ className }: SidebarProps) {
         </div>
       </div>
     </div>
+    </>
   );
 }

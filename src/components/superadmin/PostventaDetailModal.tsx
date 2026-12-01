@@ -144,7 +144,7 @@ export const PostventaDetailModal: React.FC<PostventaDetailModalProps> = ({
                 </div>
                 
                 <div className="grid grid-cols-1 gap-3">
-                  <div className="bg-slate-50 dark:bg-slate-800/10 border border-slate-100 dark:border-slate-800 p-4 rounded-2xl group transition-all hover:border-primary/20">
+                  <div className="bg-slate-50 dark:bg-slate-800/10 border border-slate-100 dark:border-slate-800 p-4 rounded-2xl group transition hover:border-primary/20">
                     <div className="grid grid-cols-1 sm:grid-cols-[1fr,auto] items-center gap-4">
                       <div className="space-y-1 min-w-0">
                         <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400 block">URL de Acceso</label>
@@ -209,7 +209,7 @@ export const PostventaDetailModal: React.FC<PostventaDetailModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="bg-blue-50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/20 p-4 rounded-2xl flex items-center gap-4 transition-all hover:bg-blue-100/50 dark:hover:bg-blue-900/20">
+                  <div className="bg-blue-50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/20 p-4 rounded-2xl flex items-center gap-4 transition hover:bg-blue-100/50 dark:hover:bg-blue-900/20">
                     <div className="flex items-center justify-center p-2 bg-blue-100 dark:bg-blue-800 rounded-lg">
                       <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-300" />
                     </div>
@@ -266,12 +266,12 @@ export const PostventaDetailModal: React.FC<PostventaDetailModalProps> = ({
                   <Button 
                     onClick={onClose} 
                     variant="outline" 
-                    className="h-10 px-6 text-[10px] font-black uppercase tracking-widest border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:scale-95"
+                    className="h-10 px-6 text-[10px] font-black uppercase tracking-widest border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-95"
                   >
                     Cerrar Detalle
                   </Button>
                   <Button 
-                    className="h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-widest gap-2 shadow-lg shadow-emerald-600/20 transition-all active:scale-95"
+                    className="h-10 px-6 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-widest gap-2 shadow-lg shadow-emerald-600/20 transition active:scale-95"
                     onClick={() => {
                       const name = data.contact_name?.split(' ')[0] || 'Cliente';
                       const message = `¡Hola ${name}! Bienvenido a Powip. Aquí tienes tus credenciales de acceso:\n\nEmail: ${data.email}\nContraseña: ${tempPassword}\n\nPuedes ingresar aquí: https://www.powip.tech`;
@@ -282,7 +282,7 @@ export const PostventaDetailModal: React.FC<PostventaDetailModalProps> = ({
                     WhatsApp
                   </Button>
                   <Button 
-                    className="h-10 px-6 bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-widest gap-2 shadow-lg shadow-primary/20 transition-all active:scale-95"
+                    className="h-10 px-6 bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-widest gap-2 shadow-lg shadow-primary/20 transition active:scale-95"
                     onClick={() => window.open("https://www.powip.tech", "_blank")}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />

@@ -9,7 +9,7 @@ interface ReferralOriginBadgeProps {
 const ORIGIN_MAP: Record<ReferralOrigin, { label: string; icon: typeof Link2; className: string }> = {
   link: { label: "Link", icon: Link2, className: "bg-primary/10 text-primary" },
   codigo: { label: "Código", icon: Hash, className: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300" },
-  manual: { label: "Manual", icon: Pencil, className: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300" },
+  manual: { label: "Manual", icon: Pencil, className: "bg-primary/10 text-primary dark:bg-primary/10 dark:text-primary" },
 };
 
 export function ReferralOriginBadge({ origin }: ReferralOriginBadgeProps) {

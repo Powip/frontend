@@ -12,7 +12,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import axios from "axios";
 import { Check, Building2 } from "lucide-react";
-import Image from "next/image";
+import PowipLogoMini from "@/components/layout/logo-mini";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -157,20 +157,16 @@ export default function SubscriptionsPage() {
               Elige el plan que mejor se adapte a tu negocio
             </p>
           </div>
-          <Image
-            src="/logo_mini.jpeg"
-            alt="Powip"
-            width={48}
-            height={48}
-            className="rounded-lg"
-          />
+          <span role="img" aria-label="Powip" className="shrink-0">
+            <PowipLogoMini className="size-10 text-primary" />
+          </span>
         </div>
 
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {plans.map((plan) => (
             <Card
               key={plan.name}
-              className={`relative shadow-sm transition-all hover:shadow-lg flex flex-col ${
+              className={`relative shadow-sm transition hover:shadow-lg flex flex-col ${
                 plan.popular
                   ? "border-2 border-primary shadow-md lg:scale-105 z-10"
                   : ""
