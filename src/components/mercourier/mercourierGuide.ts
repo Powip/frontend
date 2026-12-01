@@ -1,0 +1,124 @@
+import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
+import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
+import type {
+  MercourierCatalog,
+  MercourierPaymentMode,
+  MercourierShipmentInput,
+  MercourierShipmentRow,
+} from "@/services/mercourierService";
+
+/** Lista de pedidos de MERCourier de una guía: una sola consulta por guía, compartida por todas sus filas. */
+export const mercourierGuideShipmentsKey = (orderIds: string[]) => ["mercourier", "guide-shipments", [...orderIds].sort().join(",")];
+
+const plain = (value: string | null | undefined) =>
+  (value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .trim()
+    .toLowerCase();
+
+/** Distrito del cliente tal como lo nombra el catálogo de MERCourier (sin tildes ni mayúsculas), o "" si no llega. */
+export function matchMercourierDistrict(catalog: MercourierCatalog | null | undefined, district: string | null | undefined): string {
+  const wanted = plain(district);
+  if (!wanted || !catalog) return "";
+  return catalog.districts.find((item) => plain(item.name) === wanted)?.name ?? "";
+}
+
+/** Celular de 9 dígitos: quita espacios, «+51» y otros signos. */
+export function mercourierPhone(phone: string | null | undefined): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  return digits.length > 9 && digits.startsWith("51") ? digits.slice(-9) : digits;
+}
+
+/** Lo que falta cobrar de la venta: el mismo cálculo que muestra la guía («Pendiente»). `null` = no se sabe. */
+export function pendingAmount(order: OrderDetail): number | null {
+  const financial = order.totals
+    ? receiptFinancialState({ totals: order.totals, payments: order.payments })
+    : orderFinancialState(order);
+  const pending = Number(financial.pendingAmount);
+  return Number.isFinite(pending) ? Math.max(0, Math.round(pending * 100) / 100) : null;
+}
+
+export interface MercourierDraft {
+  recipientName: string;
+  recipientPhone: string;
+  recipientAddress: string;
+  recipientDistrict: string;
+  serviceType: string;
+  paymentMode: MercourierPaymentMode;
+  operationAmount: string;
+  packageNotes: string;
+}
+
+/**
+ * Datos del pedido de MERCourier a partir de la venta. Criterio conservador: si a la venta le falta pagar algo,
+ * MERCourier lo cobra en efectivo al entregar (la tienda puede cambiarlo a Yape/Plin o POS); si está pagada, no cobra.
+ * Si no se sabe cuánto falta, queda en efectivo sin monto: la tienda debe escribirlo antes de registrar.
+ */
+export function buildMercourierDraft(order: OrderDetail, catalog: MercourierCatalog | null | undefined): MercourierDraft {
+  const pending = pendingAmount(order);
+  const services = catalog?.services.map((service) => service.value) ?? [];
+  return {
+    recipientName: order.customer?.fullName?.trim() ?? "",
+    recipientPhone: mercourierPhone(order.customer?.phoneNumber),
+    recipientAddress: order.customer?.address?.trim() ?? "",
+    recipientDistrict: matchMercourierDistrict(catalog, order.customer?.district),
+    serviceType: services.includes("normal") ? "normal" : (services[0] ?? "normal"),
+    paymentMode: pending === 0 ? "NO_COBRAR" : "EFECTIVO",
+    operationAmount: pending !== null && pending > 0 ? pending.toFixed(2) : "",
+    packageNotes: "",
+  };
+}
+
+export function toMercourierInput(order: OrderDetail, draft: MercourierDraft): MercourierShipmentInput {
+  const charges = draft.paymentMode !== "NO_COBRAR";
+  return {
+    recipientName: draft.recipientName.trim(),
+    recipientPhone: draft.recipientPhone.trim(),
+    recipientAddress: draft.recipientAddress.trim(),
+    recipientDistrict: draft.recipientDistrict,
+    serviceType: draft.serviceType,
+    paymentMode: draft.paymentMode,
+    ...(charges ? { operationAmount: Number(draft.operationAmount) } : {}),
+    externalReference: order.orderNumber,
+    ...(draft.packageNotes.trim() ? { packageNotes: draft.packageNotes.trim() } : {}),
+    orderId: order.id,
+  };
+}
+
+/** Qué falta para poder registrar, en palabras simples. `null` = listo. */
+export function draftProblem(draft: MercourierDraft): string | null {
+  if (!draft.recipientName.trim()) return "Falta el nombre de quien recibe.";
+  if (!/^9\d{8}$/.test(draft.recipientPhone.trim())) return "El celular debe tener 9 dígitos y empezar con 9.";
+  if (!draft.recipientAddress.trim()) return "Falta la dirección.";
+  if (!draft.recipientDistrict) return "Elige el distrito de entrega.";
+  if (draft.paymentMode !== "NO_COBRAR" && !(Number(draft.operationAmount) > 0)) return "Escribe cuánto debe cobrar MERCourier.";
+  return null;
+}
+
+/** Pedido vigente de cada venta (el anulado solo se muestra si no hay otro). */
+export function shipmentsByOrder(rows: MercourierShipmentRow[]): Map<string, MercourierShipmentRow> {
+  const byOrder = new Map<string, MercourierShipmentRow>();
+  for (const row of rows) {
+    if (!row.orderId) continue;
+    const current = byOrder.get(row.orderId);
+    if (!current || (current.status === "ANULADO" && row.status !== "ANULADO")) byOrder.set(row.orderId, row);
+  }
+  return byOrder;
+}
+
+/**
+ * Ventas de la guía que todavía se pueden registrar en MERCourier: sin pedido o con el último anulado.
+ * Las que tienen un pedido vigente (pendiente, en camino o entregado) no cuentan: registrarlas sería un envío duplicado.
+ * `null` = aún no se sabe (la lista de MERCourier no llegó).
+ */
+export function registrableOrderIds(
+  orderIds: string[],
+  shipments: Map<string, MercourierShipmentRow> | undefined,
+): string[] | null {
+  if (!shipments) return null;
+  return orderIds.filter((orderId) => {
+    const row = shipments.get(orderId);
+    return !row || row.status === "ANULADO";
+  });
+}

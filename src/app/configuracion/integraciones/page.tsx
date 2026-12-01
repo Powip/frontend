@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { getMercourierConnection } from "@/services/mercourierService";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -144,6 +145,21 @@ const INTEGRATIONS: IntegrationDef[] = [
     category: "courier",
     categoryLabel: "Courier · Fly Express",
     methodTag: "API Key",
+  },
+  {
+    id: "mercourier",
+    title: "MERCourier",
+    description:
+      "Conecta la cuenta de tu tienda para cotizar, registrar pedidos, imprimir rótulos y ver el seguimiento.",
+    icon: Truck,
+    href: "/configuracion/integraciones/mercourier",
+    color: "text-red-700 dark:text-red-400",
+    bgColor: "bg-red-50 dark:bg-red-950/40",
+    // Letras azules oscuras: el chip blanco por defecto lo mantiene legible en tema oscuro.
+    logo: "/integrations/mercourier.png",
+    category: "courier",
+    categoryLabel: "Courier",
+    methodTag: "OAuth",
   },
   {
     id: "yavendio",
@@ -358,7 +374,7 @@ export default function IntegracionesHubPage() {
     let cancelled = false;
 
     (async () => {
-      const [shalom, olvaSenderProfiles, aliclik, eva, yavendio, shopify] =
+      const [shalom, olvaSenderProfiles, aliclik, eva, yavendio, shopify, mercourier] =
         await Promise.allSettled([
           getShalomConfig(token, companyId),
           getOlvaSenderProfiles(),
@@ -370,6 +386,7 @@ export default function IntegracionesHubPage() {
               headers: { Authorization: `Bearer ${token}` },
             })
             .then((res) => res.data),
+          getMercourierConnection(),
         ]);
       if (cancelled) return;
 
@@ -384,6 +401,7 @@ export default function IntegracionesHubPage() {
         aliclik: aliclik.status === "fulfilled" && !!aliclik.value?.isActive,
         olva: hasOlvaConfigured,
         eva: eva.status === "fulfilled" && !!eva.value?.isActive,
+        mercourier: mercourier.status === "fulfilled" && mercourier.value?.connected === true,
         yavendio: yavendio.status === "fulfilled" && !!yavendio.value?.isActive,
         shopify:
           shopify.status === "fulfilled" &&
