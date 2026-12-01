@@ -11,7 +11,8 @@ import { useMyWarehouses } from "@/hooks/useMyWarehouses";
 import { useCompanyBrands } from "@/hooks/useCompanyBrands";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
 import { getCatalogProduct, getProductVariants } from "@/services/catalogProductService";
-import { fetchBusinessInventoryItems } from "@/services/businessInventoryItemsService";
+import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
+import { catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
 import { getVariantCosts } from "@/services/purchasesService";
 import { canManagePacks, canSeeProductCosts } from "@/config/permissions.config";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
@@ -91,11 +92,14 @@ export default function ProductFicha({
     queryFn: ({ signal }) => getProductVariants(productId, signal),
     enabled: enabled && productQuery.isSuccess, retry: false,
   });
-  // Misma consulta (y misma caché) que el listado del catálogo.
-  const stockQuery = useQuery({
-    queryKey: ["business-inventory-items", companyId, auth?.user?.id, scope, storeIds, myInventories.map((inv) => inv.id).sort()],
+  const queryClient = useQueryClient();
+  const stockScope = { companyId, userId: auth?.user?.id, scope, storeIds, inventories: myInventories };
+  // Misma consulta (y misma caché) que el listado del catálogo. Viniendo de /inventario, su stock se ve mientras llega este.
+  const stockQuery = useQuery<BusinessInventoryItem[]>({
+    queryKey: catalogStockKey(stockScope),
     queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: myInventories, companyId, accessToken, signal }),
     enabled: canFetch && scopeReady, retry: false,
+    placeholderData: () => (canFetch && scopeReady ? reusableStock<BusinessInventoryItem[]>(queryClient, inventoryStockKey(stockScope, false)) : undefined),
   });
 
   const product = productQuery.data;
@@ -124,7 +128,6 @@ export default function ProductFicha({
     enabled: canSeeCosts && !isPack && variantIds.length > 0,
     retry: false,
   });
-  const queryClient = useQueryClient();
   // Un pack no tiene costo propio: es la suma del de sus componentes.
   const costs: FichaCosts | undefined = canSeeCosts && !isPack
     ? {

@@ -14,6 +14,7 @@ import ProductFicha from "@/components/catalog/ficha/ProductFicha";
 import PackFichaTab, { PackStockTab, visiblePackAvailability } from "@/components/packs/PackFichaTab";
 import { getCatalogProduct, getProductVariants, type CatalogProductDetail, type CatalogVariantDetail } from "@/services/catalogProductService";
 import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
+import { inventoryStockKey } from "@/lib/inventory/stockCache";
 import { getPack, type PackView } from "@/services/packsService";
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }), usePathname: () => "/productos/p1" }));
@@ -59,8 +60,7 @@ const item = (inventoryId: string, inventoryName: string, physical: number): Bus
   physicalStock: physical, reservedStock: 0, availableStock: physical, inventoryId, inventoryName, storeId: "s1",
 });
 
-function wrap(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrap(ui: React.ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
@@ -83,6 +83,21 @@ describe("Ficha del producto por almacenes del usuario (FEAT-24 H6)", () => {
     const table = await screen.findByRole("table");
     expect(within(table).getByText("Principal")).toBeInTheDocument();
     expect(within(table).queryByText("Surco")).not.toBeInTheDocument();
+  });
+
+  it("llegando desde /inventario, muestra ese stock al instante y lo actualiza al llegar lo propio", async () => {
+    let deliver: (rows: BusinessInventoryItem[]) => void = () => undefined;
+    jest.mocked(fetchBusinessInventoryItems).mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(inventoryStockKey({ companyId: "c1", userId: "u1", scope: "business", storeIds: ["s1"], inventories: [{ id: "inv-1" }] }, false), [item("inv-1", "Principal", 8)]);
+    const user = userEvent.setup();
+    wrap(<ProductFicha productId="p1" />, client);
+    await user.click(await screen.findByRole("tab", { name: "Stock por almacén" }));
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByText("8").length).toBeGreaterThan(0);
+    deliver([item("inv-1", "Principal", 6)]);
+    await waitFor(() => expect(within(table).queryByText("8")).not.toBeInTheDocument());
+    expect(within(table).getAllByText("6").length).toBeGreaterThan(0);
   });
 
   it("el historial (kardex) ofrece solo esos almacenes", async () => {
