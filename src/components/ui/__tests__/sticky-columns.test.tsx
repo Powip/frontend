@@ -27,7 +27,7 @@ function buildTable(cols: Array<{ w: number; s?: boolean }>, rows = 2) {
 }
 
 describe("syncStickyColumns", () => {
-  it("suma el ancho real de las columnas fijas a la izquierda y a la derecha", () => {
+  it("suma el ancho real de las columnas fijas, solapando 1px, a la izquierda y a la derecha", () => {
     const table = buildTable([
       { w: 130, s: true },
       { w: 96, s: true },
@@ -40,9 +40,9 @@ describe("syncStickyColumns", () => {
     for (const row of Array.from(table.rows).slice(0, 3)) {
       const c = row.cells;
       expect(c[0].style.left).toBe("0px");
-      expect(c[1].style.left).toBe("130px");
+      expect(c[1].style.left).toBe("129px");
       expect(c[2].style.left).toBe("");
-      expect(c[4].style.right).toBe("150px");
+      expect(c[4].style.right).toBe("149px");
       expect(c[5].style.right).toBe("0px");
     }
     const loading = table.rows[table.rows.length - 1].cells[0];
@@ -52,7 +52,7 @@ describe("syncStickyColumns", () => {
   it("una columna que deja de ser sticky (variante responsiva) no suma y pierde su offset", () => {
     const table = buildTable([{ w: 130, s: true }, { w: 96, s: true }, { w: 200 }]);
     syncStickyColumns(table);
-    expect(table.rows[1].cells[1].style.left).toBe("130px");
+    expect(table.rows[1].cells[1].style.left).toBe("129px");
 
     table.rows[0].cells[0].style.position = "";
     table.rows[1].cells[0].style.position = "";

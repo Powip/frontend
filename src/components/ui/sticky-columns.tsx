@@ -2,6 +2,10 @@
 
 import * as React from "react";
 
+// Solape entre columnas fijas vecinas. Con `border-collapse` el borde no viaja con la celda
+// sticky y deja una rendija de 1px por la que se ve el contenido que pasa por debajo.
+const SEAM = 1;
+
 /**
  * Calcula el `left`/`right` de las columnas congeladas (`position: sticky`) con el ancho REAL
  * de cada columna, en vez de offsets fijos en clases (`left-28`, `right-[240px]`…).
@@ -30,12 +34,12 @@ export function syncStickyColumns(table: HTMLTableElement) {
     for (let i = 0; i < last; i++) {
       if (!sticky[i]) continue;
       left.set(i, acc);
-      acc += heads[i].getBoundingClientRect().width;
+      acc += heads[i].getBoundingClientRect().width - SEAM;
     }
     acc = 0;
     for (let i = heads.length - 1; i > last; i--) {
       right.set(i, acc);
-      acc += heads[i].getBoundingClientRect().width;
+      acc += heads[i].getBoundingClientRect().width - SEAM;
     }
   }
 
@@ -72,7 +76,9 @@ export function useStickyColumns(ref: React.RefObject<HTMLElement | null>) {
       if (!resize) return;
       resize.disconnect();
       resize.observe(root);
-      root.querySelectorAll("thead tr:first-child > *").forEach((c) => resize.observe(c));
+      root.querySelectorAll("thead tr:first-child > *").forEach((c) => {
+        resize.observe(c);
+      });
     };
     observeHeads();
     // Filas nuevas (cambio de página, filtros) o columnas que aparecen/desaparecen.
