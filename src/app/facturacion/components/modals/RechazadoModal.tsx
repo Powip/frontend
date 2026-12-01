@@ -3,6 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { IssuerAccessExplanation } from "@/app/facturacion/components/IssuerAccessExplanation";
+import { RetryExceededDialog } from "@/app/facturacion/components/modals/RetryExceededDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -207,6 +208,21 @@ export default function RechazadoModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    );
+  }
+
+  if (taxDocument?.cdrStatus === "RETRY_EXCEEDED") {
+    return (
+      <RetryExceededDialog
+        isOpen={isOpen}
+        onClose={onClose}
+        documentId={taxDocument.id}
+        documentNumber={`${taxDocument.series}-${taxDocument.correlative}`}
+        orderNumber={row.sale.orderNumber}
+        grandTotal={Number(row.sale.grandTotal)}
+        detail={decodeHtmlEntities(taxDocument.observations || taxDocument.sunatDescription || "")}
+        onEmitir={() => onReintentar(row)}
+      />
     );
   }
 

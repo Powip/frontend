@@ -11,6 +11,11 @@ jest.mock("@/features/sunat/sunat-issuer-access/hooks/use-sunat-issuer-access-bl
 jest.mock("@/features/sunat/sunat-issuer-access/hooks/use-release-sunat-issuer-access-block");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-sunat-profiles");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-update-sunat-profile-establishment-code");
+// La consulta a SUNAT del aviso RETRY_EXCEEDED: por defecto «no se pudo saber».
+const mockCheckResult = jest.fn();
+jest.mock("@/features/sunat/sunat-document/hooks/use-check-sunat-document-registered", () => ({
+  useCheckSunatDocumentRegistered: () => mockCheckResult(),
+}));
 
 const releaseMutate = jest.fn();
 const updateMutate = jest.fn();
@@ -29,6 +34,17 @@ beforeEach(() => {
   (useUpdateSunatProfileEstablishmentCode as jest.Mock).mockReturnValue({
     mutate: updateMutate,
     isPending: false,
+  });
+  mockCheckResult.mockReturnValue({
+    isPending: false,
+    isError: false,
+    data: {
+      documentId: "doc-1",
+      documentNumber: "B001-00001501",
+      status: "UNKNOWN",
+      sunatState: null,
+      detail: "sin credenciales de Consulta Integrada",
+    },
   });
 });
 
@@ -226,5 +242,62 @@ describe("RechazadoModal: SUNAT no autorizó al emisor", () => {
     renderModal(receipt);
 
     expect(screen.queryByText("SUNAT no autorizó el envío")).not.toBeInTheDocument();
+  });
+});
+
+describe("RechazadoModal: reintentos agotados (RETRY_EXCEEDED)", () => {
+  const MENSAJE_0130 =
+    "SUNAT no pudo procesar el envío en 5 intentos (0130). Es una falla del sistema de SUNAT, no un error del comprobante.";
+
+  function buildRetryExceededRow(sunatCode: string | null = "soap-env:Client.0130") {
+    const row = buildRow({ sunatCode, sunatDescription: MENSAJE_0130 });
+    (row.taxDocument as { cdrStatus: string }).cdrStatus = "RETRY_EXCEEDED";
+    return row;
+  }
+
+  it("usa un título propio, no «Comprobante Rechazado», y explica que pudo quedar registrado", () => {
+    renderModal(buildRetryExceededRow());
+
+    expect(screen.getByText("SUNAT no respondió")).toBeInTheDocument();
+    expect(screen.queryByText("Comprobante Rechazado")).not.toBeInTheDocument();
+    expect(screen.getByText(/sí lo haya registrado/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/B001-00001501/).length).toBeGreaterThan(0);
+  });
+
+  it("bloquea «Emitir con número nuevo» hasta marcar que se revisó en SOL", async () => {
+    const onReintentar = jest.fn();
+    const row = buildRetryExceededRow();
+    render(<RechazadoModal isOpen onClose={jest.fn()} row={row} onReintentar={onReintentar} />);
+
+    const emitir = screen.getByRole("button", { name: /emitir con número nuevo/i });
+    expect(emitir).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: /corregir y reintentar/i }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(emitir);
+    expect(onReintentar).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: /revisé en sol que este comprobante no figura/i }),
+    );
+    expect(emitir).toBeEnabled();
+
+    await userEvent.click(emitir);
+    expect(onReintentar).toHaveBeenCalledWith(row);
+  });
+
+  it("un REJECTED de verdad no cambia: «Comprobante Rechazado» y «Corregir y reintentar» sin casilla", () => {
+    renderModal(buildRow({ sunatCode: "2335", sunatDescription: "El RUC del receptor no existe" }));
+
+    expect(screen.getByText("Comprobante Rechazado")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /corregir y reintentar/i })).toBeEnabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("si SUNAT negó el acceso al emisor (RETRY_EXCEEDED con código de acceso) sigue su flujo propio", () => {
+    renderModal(buildRetryExceededRow("soap-env:Client.0111"));
+
+    expect(screen.queryByText("SUNAT no respondió")).not.toBeInTheDocument();
   });
 });
