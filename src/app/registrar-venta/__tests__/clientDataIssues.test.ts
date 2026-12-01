@@ -1,9 +1,4 @@
-import {
-  duplicatePhoneOf,
-  duplicatePhoneTag,
-  getClientDataIssues,
-  isValidMobilePhone,
-} from "../clientForm";
+import { duplicatePhoneOf, duplicatePhoneTag, getClientDataIssues } from "../clientForm";
 
 const complete = {
   phoneNumber: "987654321",
@@ -45,10 +40,19 @@ describe("getClientDataIssues", () => {
     expect(issues.invalidPhone).toBe(false);
   });
 
-  it("celular no válido: 8 dígitos, dos números o no empieza con 9", () => {
-    expect(getClientDataIssues({ ...complete, phoneNumber: "99709855" }).invalidPhone).toBe(true);
-    expect(getClientDataIssues({ ...complete, phoneNumber: "923513266/987654321" }).invalidPhone).toBe(true);
-    expect(getClientDataIssues({ ...complete, phoneNumber: "07290672" }).invalidPhone).toBe(true);
+  it("celular no válido: solo si el loader dejó la marca; cliente existente con 8 o 10 dígitos no bloquea", () => {
+    expect(getClientDataIssues({ ...complete, phoneNumber: "", reference: "[celular-invalido:99709855]" }).invalidPhone).toBe(true);
+    expect(getClientDataIssues({ ...complete, phoneNumber: "99709855" }).invalidPhone).toBe(false);
+    expect(getClientDataIssues({ ...complete, phoneNumber: "1234567890" }).invalidPhone).toBe(false);
+  });
+
+  it("celular no válido deja de bloquear cuando el usuario escribe un celular", () => {
+    const issues = getClientDataIssues({
+      ...complete,
+      phoneNumber: "988111222",
+      reference: "[celular-invalido:923513266/987654321]",
+    });
+    expect(issues.invalidPhone).toBe(false);
   });
 
   it("documento inválido: DNI basura o con formato malo", () => {
@@ -64,12 +68,6 @@ describe("getClientDataIssues", () => {
 });
 
 describe("helpers de celular", () => {
-  it("acepta celular de 9 dígitos que empieza con 9, con o sin +51", () => {
-    expect(isValidMobilePhone("987654321")).toBe(true);
-    expect(isValidMobilePhone("+51 987654321")).toBe(true);
-    expect(isValidMobilePhone("12345678")).toBe(false);
-  });
-
   it("lee el marcador de celular repetido de la referencia", () => {
     expect(duplicatePhoneOf("[celular-repetido:912345678]")).toBe("912345678");
     expect(duplicatePhoneOf("Av. Larco 123")).toBeNull();

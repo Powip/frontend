@@ -144,9 +144,15 @@ export function duplicatePhoneOf(reference?: string | null): string | null {
   return reference?.match(DUPLICATE_PHONE_TAG)?.[1] ?? null;
 }
 
-/** Celular peruano de móvil: 9 dígitos que empiezan con 9, con +51 opcional. */
-export function isValidMobilePhone(phone?: string | null): boolean {
-  return /^(\+?51)?9\d{8}$/.test((phone ?? "").replace(/\s+/g, ""));
+/**
+ * Cuando el loader de Verach encuentra un celular que no se puede cargar tal cual (dos números o
+ * formato no válido), guarda el cliente sin celular y pone este marcador con el texto original en
+ * `reference`. Al escribir un celular propio, el marcador deja de bloquear.
+ */
+const INVALID_PHONE_TAG = /\[celular-invalido(?::[^\]]*)?\]/;
+
+export function hasInvalidPhoneTag(reference?: string | null): boolean {
+  return INVALID_PHONE_TAG.test(reference ?? "");
 }
 
 export type ClientDataIssues = {
@@ -182,7 +188,7 @@ export function getClientDataIssues(
   if (isJunkLocationValue(form.address)) incompleteFields.push("address");
   return {
     duplicatePhone: phone ? null : duplicatePhoneOf(form.reference),
-    invalidPhone: !!phone && !isValidMobilePhone(phone),
+    invalidPhone: !phone && hasInvalidPhoneTag(form.reference),
     invalidDocument,
     incompleteFields,
   };
