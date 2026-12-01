@@ -179,4 +179,49 @@ describe("EmitirComprobanteModal — anticipos", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Emitir a SUNAT/i })).toBeDisabled();
   });
+
+  it.each([
+    ["PENDING", true],
+    ["ACCEPTED", false],
+    ["REJECTED", false],
+  ])("anticipo %s: bloquea emitir otro anticipo = %s", async (cdrStatus, blocked) => {
+    const existing = anticipo({ cdrStatus: cdrStatus as SunatDocument["cdrStatus"] });
+    // Same filter as the real hook: only open anticipos (PENDING/ACCEPTED) are returned.
+    (useOrderPrepayments as jest.Mock).mockReturnValue({
+      ready: cdrStatus === "ACCEPTED" ? [existing] : [],
+      waiting: cdrStatus === "PENDING" ? [existing] : [],
+      isLoading: false,
+    });
+    renderModal();
+    await screen.findByText("B001-00000008");
+
+    await userEvent.click(screen.getByRole("tab", { name: /Anticipo/i }));
+    await userEvent.type(screen.getByLabelText(/Monto recibido/i), "100");
+
+    const button = screen.getByRole("button", { name: /Emitir anticipo/i });
+    if (blocked) {
+      expect(button).toBeDisabled();
+      expect(
+        screen.getByText(/Hay un anticipo en proceso en SUNAT; espera su respuesta/i),
+      ).toBeInTheDocument();
+    } else {
+      expect(button).toBeEnabled();
+      expect(screen.queryByText(/Hay un anticipo en proceso en SUNAT/i)).not.toBeInTheDocument();
+    }
+  });
+
+  it("doble clic rápido en «Emitir anticipo» envía una sola vez", async () => {
+    let resolve: (value: unknown) => void = () => {};
+    mutateAsync.mockReturnValue(new Promise((r) => (resolve = r)));
+    renderModal();
+    await screen.findByText("B001-00000008");
+
+    await userEvent.click(screen.getByRole("tab", { name: /Anticipo/i }));
+    await userEvent.type(screen.getByLabelText(/Monto recibido/i), "100");
+    await userEvent.dblClick(screen.getByRole("button", { name: /Emitir anticipo/i }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    resolve({ documents: [{ id: "doc-1" }], errors: [] });
+  });
 });
