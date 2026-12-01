@@ -44,6 +44,9 @@ jest.mock("@/services/advertisingService", () => ({
   ...jest.requireActual("@/services/advertisingService"),
   getAdvertisingSnapshot: jest.fn(),
 }));
+jest.mock("@/services/mercourierService", () => ({
+  getMercourierConnection: jest.fn().mockResolvedValue({ connected: false }),
+}));
 jest.mock("@/services/merchantMercadoPagoService", () => ({
   getMerchantMercadoPagoAvailability: jest.fn(),
   getMerchantMercadoPagoConnection: jest.fn(),
@@ -152,8 +155,8 @@ describe("Centro de Integraciones: publicidad", () => {
 
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
     await waitFor(() => expect(counter("Conectadas")).toBe("1"));
-    // 10 integrations plus Meta Ads; TikTok is not offered yet.
-    expect(counter("Partners")).toBe("11");
+    // 11 integrations (MERCourier included) plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("12");
     expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
   });
 
@@ -177,5 +180,17 @@ describe("Centro de Integraciones: publicidad", () => {
     await waitFor(() => expect(snapshot).toHaveBeenCalled());
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Consultar disponibilidad"));
     expect(card("Meta Ads")).not.toHaveTextContent("Conectado");
+  });
+});
+
+describe("Centro de Integraciones: MERCourier", () => {
+  it("shows the official logo on the card", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "MERCourier" });
+
+    expect(card("MERCourier").querySelector("img")).toHaveAttribute(
+      "src",
+      "/integrations/mercourier.png",
+    );
   });
 });

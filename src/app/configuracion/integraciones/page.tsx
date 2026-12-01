@@ -155,6 +155,8 @@ const INTEGRATIONS: IntegrationDef[] = [
     href: "/configuracion/integraciones/mercourier",
     color: "text-red-700 dark:text-red-400",
     bgColor: "bg-red-50 dark:bg-red-950/40",
+    // Letras azules oscuras: el chip blanco por defecto lo mantiene legible en tema oscuro.
+    logo: "/integrations/mercourier.png",
     category: "courier",
     categoryLabel: "Courier",
     methodTag: "OAuth",

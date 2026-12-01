@@ -164,6 +164,11 @@ export default function MercourierPage() {
           Volver a Integraciones
         </Link>
         <div className="mt-3 flex flex-wrap items-center gap-3">
+          {/* Fondo blanco también en tema oscuro: las letras del logo son azul oscuro. */}
+          <div className="flex h-12 items-center justify-center rounded-lg border border-gray-100 bg-white px-2.5 dark:border-slate-300 dark:bg-slate-100">
+            {/* eslint-disable-next-line @next/next/no-img-element -- logo estático de partner, mismo patrón que la tarjeta de Integraciones */}
+            <img src="/integrations/mercourier.png" alt="Logo de MERCourier" className="h-8 w-auto object-contain" />
+          </div>
           <h1 className="text-2xl font-bold dark:text-slate-100">MERCourier</h1>
           {!loading && connection && (
             <>
