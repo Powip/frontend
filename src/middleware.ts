@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { SUPERADMIN_EMAILS } from "@/config/permissions.config";
+import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
@@ -30,7 +31,21 @@ function isSuperadminApi(pathname: string): boolean {
   return [pathname, decoded].some((path) => path.toLowerCase().startsWith("/api/superadmin"));
 }
 
-export async function middleware(request: NextRequest) {
+/** FEAT-23 T9: deja el acceso registrado sin demorar la respuesta (`waitUntil`). */
+function recordAccess(request: NextRequest, event: NextFetchEvent | undefined, userId: string | null, status: number) {
+  const pending = logSuperadminAccess({
+    userId,
+    method: request.method,
+    path: request.nextUrl.pathname,
+    outcome: userId ? "allowed" : "denied",
+    status,
+    ip: request.headers.get("x-forwarded-for")?.split(",")[0].trim() || null,
+    userAgent: request.headers.get("user-agent"),
+  });
+  event?.waitUntil(pending);
+}
+
+export async function middleware(request: NextRequest, event?: NextFetchEvent) {
   const hostname = request.nextUrl.hostname.toLowerCase();
   const match = /^([a-z0-9][a-z0-9-]{1,48}[a-z0-9])\.powip\.lat$/.exec(hostname);
   if (match && !["www", "app", "api", "admin"].includes(match[1]) && ["/live", "/catalogo", "/vendedor"].includes(request.nextUrl.pathname)) {
@@ -67,6 +82,7 @@ export async function middleware(request: NextRequest) {
 
     // La sesión la confirma ms-auth
     const session = await resolveSuperadminSession(authHeader);
+    recordAccess(request, event, session.ok ? session.userId : null, session.ok ? 200 : session.status);
     if (!session.ok) {
       const error =
         session.status === 401
