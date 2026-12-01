@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SUPERADMIN_EMAILS } from "@/config/permissions.config";
+import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
- * Decodifica el payload de un JWT sin verificar firma (solo para leer el email).
- * La verificación real de la firma ocurre en el apigateway (ms-auth).
+ * Decodifica el payload de un JWT (solo para leer el email y filtrar antes de llamar a ms-auth).
+ * La sesión la valida ms-auth en `resolveSuperadminSession`.
  */
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -18,6 +19,17 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
+/** Rutas API del panel, con la ruta normalizada igual que el `matcher` de Next. */
+function isSuperadminApi(pathname: string): boolean {
+  let decoded = pathname;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    // Ruta mal codificada: se evalúa la cruda.
+  }
+  return [pathname, decoded].some((path) => path.toLowerCase().startsWith("/api/superadmin"));
+}
+
 export async function middleware(request: NextRequest) {
   const hostname = request.nextUrl.hostname.toLowerCase();
   const match = /^([a-z0-9][a-z0-9-]{1,48}[a-z0-9])\.powip\.lat$/.exec(hostname);
@@ -26,7 +38,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
   // Protect /api/superadmin routes using the custom JWT from the backend
-  if (request.nextUrl.pathname.startsWith("/api/superadmin")) {
+  if (isSuperadminApi(request.nextUrl.pathname)) {
     const authHeader = request.headers.get("Authorization");
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -48,9 +60,21 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized: token expired" }, { status: 401 });
     }
 
-    // Verify email is in the superadmin whitelist
+    // Filtro previo
     if (!email || !SUPERADMIN_EMAILS.includes(email)) {
       return NextResponse.json({ error: "Forbidden: Superadmin access required" }, { status: 403 });
+    }
+
+    // La sesión la confirma ms-auth
+    const session = await resolveSuperadminSession(authHeader);
+    if (!session.ok) {
+      const error =
+        session.status === 401
+          ? "Unauthorized"
+          : session.status === 403
+            ? "Forbidden: Superadmin access required"
+            : "No se pudo verificar la sesión";
+      return NextResponse.json({ error }, { status: session.status });
     }
   }
 
