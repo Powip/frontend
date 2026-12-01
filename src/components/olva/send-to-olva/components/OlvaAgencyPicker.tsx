@@ -7,6 +7,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { olvaAgencyQueries } from "@/features/olva/olva-agency/queries/olva-agency.queries";
 import { useOlvaAgencyCascade } from "../hooks/use-olva-agency-cascade";
+import { toOlvaAgencyLabel } from "../utils/to-olva-agency-label";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { PlaceSelect, toPlaceOptions } from "./PlaceSelect";
 
@@ -20,9 +21,6 @@ interface OlvaAgencyPickerProps {
  * department/province/district are screen state only (they are not sent); the form keeps just
  * the agency code and its name. A home delivery has no agency: see `OlvaUbigeoPicker`.
  */
-const toAgencyOptionLabel = (agency: { name: string; address: string }) =>
-  `${agency.name} — ${agency.address}`;
-
 export function OlvaAgencyPicker({ index, customer }: OlvaAgencyPickerProps) {
   const { control, setValue } = useFormContext<SendToOlvaFormValues>();
   const queryClient = useQueryClient();
@@ -68,7 +66,7 @@ export function OlvaAgencyPicker({ index, customer }: OlvaAgencyPickerProps) {
                 value={typeof field.value === "string" ? field.value : ""}
                 options={agencies.map((agency) => ({
                   value: agency.code,
-                  label: toAgencyOptionLabel(agency),
+                  label: toOlvaAgencyLabel(agency),
                 }))}
                 placeholder={
                   cascade.province ? "Elige una agencia" : "Elige departamento y provincia"
@@ -87,7 +85,7 @@ export function OlvaAgencyPicker({ index, customer }: OlvaAgencyPickerProps) {
                   // Its name as shown here travels with the shipment: the order's tracking shows it
                   setValue(
                     `items.${index}.destination.agencyLabel`,
-                    agency ? toAgencyOptionLabel(agency) : "",
+                    agency ? toOlvaAgencyLabel(agency) : "",
                   );
                   field.onChange(code);
                 }}

@@ -18,6 +18,7 @@ import {
   buildOlvaShipmentListItemResponse,
 } from "@/features/olva/olva-shipment/test-utils/olva-shipment.fixtures";
 import type { OlvaShipmentStatus } from "@/features/olva/shared/constants/olva-enums.constants";
+import { orderToOlvaFormItem } from "../utils/order-to-olva-form-item";
 
 export const GUIDE_ID = "guide-1";
 export const COMPANY_ID = "company-1";
@@ -46,6 +47,13 @@ export function buildOrderDetail(overrides: Partial<OrderDetail> = {}): OrderDet
     ],
     ...overrides,
   } as unknown as OrderDetail;
+}
+
+/** The form row of one order with the category a box needs, which the user has to choose. */
+export function buildBoxFormItem(...args: Parameters<typeof orderToOlvaFormItem>) {
+  const item = orderToOlvaFormItem(...args);
+
+  return { ...item, package: { ...item.package, articleId: "12" } };
 }
 
 export function buildGuide(overrides: Partial<ShippingGuide> = {}): ShippingGuide {

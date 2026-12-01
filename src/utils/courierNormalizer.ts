@@ -19,8 +19,24 @@ export const isShalomCourier = (courier?: string | null): boolean => {
   return normalizeCourier(courier) === "Shalom";
 };
 
+// «olva» como palabra entera, con o sin «courier» pegado (courier, currier, curier…) y con las faltas
+// comunes «olba» / «holva». La palabra entera evita tomar «Olvera Express» u «Oliva» por Olva.
+const OLVA_WORD = /^h?ol[vb]a(?:c(?:ou?|u)rr?ier)?\d*$/;
+
+/**
+ * ¿Es Olva Courier? Cada empresa escribe a mano el nombre de su courier («Olva», «OLVA CURRIER»,
+ * «OLVA COURIER S.A.C»…), y de esto depende que pueda registrar sus envíos en Olva y ver su estado.
+ */
 export const isOlvaCourier = (courier?: string | null): boolean => {
-  return normalizeCourier(courier) === "Olva Courier";
+  if (!courier) return false;
+
+  const words = courier
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/);
+
+  return words.some((word) => OLVA_WORD.test(word));
 };
 
 export function isAliclikCourier(courierName?: string | null): boolean {

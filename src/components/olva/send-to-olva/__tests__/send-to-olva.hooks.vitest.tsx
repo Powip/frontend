@@ -7,11 +7,11 @@ import { useOlvaActiveShipmentsByOrder } from "../hooks/use-olva-active-shipment
 import { useSendToOlvaPhase } from "../hooks/use-send-to-olva-phase";
 import { useSendToOlvaSubmit } from "../hooks/use-send-to-olva-submit";
 import {
+  buildBoxFormItem,
   buildBulkResult,
   buildOrderDetail,
   buildShipmentSummary,
 } from "../test-utils/send-to-olva.fixtures";
-import { buildOlvaFormDefaults } from "../utils/build-olva-form-defaults";
 
 const { bulkCreateOlvaShipments, getOlvaShipments } = vi.hoisted(() => ({
   bulkCreateOlvaShipments: vi.fn(),
@@ -108,7 +108,7 @@ describe("useSendToOlvaSubmit", () => {
   const values = bulkCreateOlvaShipmentsSchema.parse({
     items: [
       {
-        ...buildOlvaFormDefaults([buildOrderDetail()]).items[0],
+        ...buildBoxFormItem(buildOrderDetail()),
         origin: { headquarterId: "12" },
         destination: { agencyCode: "LIM01", address: "" },
       },

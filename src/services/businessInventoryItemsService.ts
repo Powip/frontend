@@ -16,6 +16,9 @@ export interface BusinessInventoryItem extends InventoryItemForSale {
 
 /**
  * Read every backend page before paginating the union. Never merge physical rows by SKU or variant.
+ * `all` pide el almacén completo en una sola llamada (las páginas de 100 en serie tardaban 8–14 s en las cuentas
+ * grandes); el bucle queda por si el servidor responde paginado. Con `all` el servidor no repara ítems faltantes al
+ * leer: de eso se encarga su barrido horario.
  * FEAT-24 RMV: `excludeRemoved` oculta lo que se quitó de cada almacén. Es opcional a propósito: solo lo pide
  * /inventario; el catálogo y la ficha siguen viendo esas filas.
  */
@@ -30,7 +33,7 @@ export async function fetchBusinessInventoryItems({ inventories, companyId, acce
     let totalPages = 1;
     do {
       const { data } = await axiosAuth.get(`${process.env.NEXT_PUBLIC_API_INVENTORY || GATEWAY.logistics}/inventory-item/search`, {
-        params: { inventoryId: inv.id, companyId, page, limit: 100, ...(includeInactive ? { includeInactive: true } : {}), ...(excludeRemoved ? { excludeRemoved: true } : {}) },
+        params: { inventoryId: inv.id, companyId, page, limit: 100, all: true, ...(includeInactive ? { includeInactive: true } : {}), ...(excludeRemoved ? { excludeRemoved: true } : {}) },
         headers: { Authorization: `Bearer ${accessToken}` }, signal,
       });
       totalPages = Number(data?.meta?.totalPages);

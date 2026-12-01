@@ -16,7 +16,7 @@ describe("Business product catalog", () => {
     const products = await fetchBusinessProducts({ companyId: "company-a", accessToken: "test-token", signal });
     expect(products).toHaveLength(2);
     expect(scopeBusinessProducts(products, rows, "business", "")).toHaveLength(2);
-    expect(get).toHaveBeenCalledWith(expect.stringContaining("/products/report"), { headers: { Authorization: "Bearer test-token" }, signal });
+    expect(get).toHaveBeenCalledWith(expect.stringContaining("/products/report"), { params: { summary: true }, headers: { Authorization: "Bearer test-token" }, signal });
   });
   it("restricts store catalog by actual warehouse product positions, with name and SKU search", () => {
     expect(scopeBusinessProducts([stocked, noStock], rows, "store", "")).toEqual([stocked]);

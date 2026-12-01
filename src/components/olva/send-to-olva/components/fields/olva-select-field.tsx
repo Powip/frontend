@@ -62,7 +62,10 @@ export function OlvaSelectField({
             {hint ? <OlvaFieldHint>{hint}</OlvaFieldHint> : null}
           </FormLabel>
           <Select
-            value={typeof field.value === "string" && field.value ? field.value : EMPTY}
+            // Without an empty option, "" makes Radix show the placeholder
+            value={
+              typeof field.value === "string" && field.value ? field.value : emptyLabel ? EMPTY : ""
+            }
             onValueChange={(value) => {
               const next = value === EMPTY ? "" : value;
 

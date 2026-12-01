@@ -53,6 +53,14 @@ import {
 } from "@/components/shalom/useShalomAgencySearch";
 import ShalomDniRetryForm from "@/components/shalom/ShalomDniRetryForm";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
+import ShalomAlreadyRegisteredPanel from "@/components/shalom/ShalomAlreadyRegisteredPanel";
+import {
+  sendShalomInGroups,
+  type ShalomRegisteredShipment,
+  type ShalomSendResponse,
+  type ShalomShipmentError,
+  type ShalomShipmentTracking,
+} from "@/components/shalom/shalomBatchSend";
 
 // Sentinel para representar el valor vacío "" que exige la API de Shalom.
 // Radix Select no admite value="" en SelectItem — usar este sentinel y mapear al enviar.
@@ -115,31 +123,6 @@ interface ShipmentEntry {
     width: number;
     length: number;
   };
-}
-
-interface ShalomRegisteredShipment {
-  orderId?: string;
-  success?: boolean;
-  trackingNumber?: string;
-  guideNumber?: string;
-  numero_guia?: string;
-  recipientName?: string;
-  shalomChangedToAereo?: boolean;
-  aereoVerificado?: boolean;
-}
-
-interface ShalomShipmentTracking {
-  orderNumber?: string;
-  orderCode?: string;
-}
-
-interface ShalomShipmentError {
-  error: string;
-  index?: number;
-  shipmentInfo?: { recipientDoc?: string; recipientName?: string };
-  orderNumber?: string | null;
-  /** Pedido de Powip al que pertenece el error (ms-courier lo envía; si no, se deduce). */
-  orderId?: string | null;
 }
 
 interface SendToShalomModalProps {
@@ -248,6 +231,8 @@ export default function SendToShalomModal({
   const [loadingOrigins, setLoadingOrigins] = useState(false);
   const [quoting, setQuoting] = useState(false);
   const [sending, setSending] = useState(false);
+  // Avance del envío por grupos (solo con lotes grandes).
+  const [sendProgress, setSendProgress] = useState<{ done: number; total: number } | null>(null);
   const {
     guard: guardAdvance,
     dismiss: dismissAdvanceWarning,
@@ -551,6 +536,56 @@ export default function SendToShalomModal({
     }
   };
 
+  /** Manda a Shalom (vía ms-courier) solo los pedidos indicados, con los datos del formulario. */
+  const postToShalom = async (
+    orderIds: string[],
+    extra: { quotedAmount?: number; onlyOrderIds?: string[]; reRegisterOrderIds?: string[] },
+    docByOrder: Record<string, string> = {},
+  ): Promise<ShalomSendResponse> => {
+    const originAgencyObj = originAgencies.find((a) => a.api_name === originAgency);
+    const orderDestinations: Record<string, string> = {};
+    const orderDestinationNames: Record<string, string> = {};
+    const packageDetails: Record<string, ShipmentEntry["packageDetails"] & { content: string; recipientDoc: string; recipientPhone: string; securityCode: string; aereo: boolean }> = {};
+
+    orderIds.forEach((orderId) => {
+      const data = shipmentsData[orderId];
+      orderDestinations[orderId] = data.destinationAgencyId;
+
+      const destAgencyObj = data.destinationAgencies?.find(
+        (a: Agency) => a.api_name === data.destinationAgencyId,
+      );
+      orderDestinationNames[orderId] = destAgencyObj?.api_name || data.destinationAgencyId;
+
+      packageDetails[orderId] = {
+        weight: data.packageDetails.weight,
+        height: data.packageDetails.height,
+        width: data.packageDetails.width,
+        length: data.packageDetails.length,
+        content: data.content,
+        recipientDoc: docByOrder[orderId] ?? data.recipientDoc,
+        recipientPhone: data.recipientPhone,
+        quantity: data.packageDetails.quantity,
+        securityCode: data.securityCode,
+        aereo: data.aereo ?? false,
+      };
+    });
+
+    const res = await axios.post(`${API.courier}/shipping-guides/${guideId}/send-to-shalom`, {
+      companyId: auth?.company?.id,
+      id: guideId,
+      originAgencyId: originAgency,
+      originAgencyName: originAgencyObj?.api_name || originAgency,
+      orderDestinations,
+      orderDestinationNames,
+      packageDetails,
+      securityCode: orderIds[0] ? shipmentsData[orderIds[0]]?.securityCode : "",
+      quotedCurrency: "PEN",
+      declaracionJurada: declaracionJurada === DECLARACION_JURADA_NINGUNA ? "" : declaracionJurada,
+      ...extra,
+    });
+    return res.data;
+  };
+
   const handleSend = async () => {
     try {
       setSending(true);
@@ -565,64 +600,22 @@ export default function SendToShalomModal({
       const quotedTotal =
         totalQuoted ?? (await handleQuote({ silent: true }));
 
-      const originAgencyObj = originAgencies.find(
-        (a) => a.api_name === originAgency,
-      );
-
-      const orderDestinations: Record<string, string> = {};
-      const orderDestinationNames: Record<string, string> = {};
-      const packageDetails: Record<string, ShipmentEntry["packageDetails"] & { content: string; recipientDoc: string; recipientPhone: string; securityCode: string; aereo: boolean }> = {};
-
-      orders.forEach((order) => {
-        const data = shipmentsData[order.id];
-        orderDestinations[order.id] = data.destinationAgencyId;
-
-        const destAgencyObj = data.destinationAgencies?.find(
-          (a: Agency) => a.api_name === data.destinationAgencyId,
-        );
-        orderDestinationNames[order.id] =
-          destAgencyObj?.api_name || data.destinationAgencyId;
-
-        packageDetails[order.id] = {
-          weight: data.packageDetails.weight,
-          height: data.packageDetails.height,
-          width: data.packageDetails.width,
-          length: data.packageDetails.length,
-          content: data.content,
-          recipientDoc: data.recipientDoc,
-          recipientPhone: data.recipientPhone,
-          quantity: data.packageDetails.quantity,
-          securityCode: data.securityCode,
-          aereo: data.aereo ?? false,
-        };
+      const orderIds: string[] = orders.map((order) => order.id);
+      const { summary, data: rawResults, errors: rawErrors, trackingData } = await sendShalomInGroups({
+        orderIds,
+        send: (onlyOrderIds) =>
+          postToShalom(onlyOrderIds ?? orderIds, {
+            quotedAmount: quotedTotal || undefined,
+            ...(onlyOrderIds ? { onlyOrderIds } : {}),
+          }),
+        onProgress: (done, total) => setSendProgress({ done, total }),
       });
 
-      const payload = {
-        companyId: auth?.company?.id,
-        id: guideId,
-        originAgencyId: originAgency,
-        originAgencyName: originAgencyObj?.api_name || originAgency,
-        orderDestinations,
-        orderDestinationNames,
-        packageDetails,
-        securityCode: orders[0] ? shipmentsData[orders[0].id]?.securityCode : "",
-        quotedAmount: quotedTotal || undefined,
-        quotedCurrency: "PEN",
-        declaracionJurada: declaracionJurada === DECLARACION_JURADA_NINGUNA ? "" : declaracionJurada,
-      };
-
-      const res = await axios.post(
-        `${API.courier}/shipping-guides/${guideId}/send-to-shalom`,
-        payload,
-      );
-
-      // No usar res.data.success como gate: ms-courier lo calcula como
+      // No usar `success` de la respuesta como gate: ms-courier lo calcula como
       // `successCount > 0`, así que en un fallo total (0 envíos exitosos)
       // viene en false aunque la petición haya resuelto 200 OK con
       // `errors` poblado. El feedback (toasts + resumen) debe mostrarse
       // siempre que la request HTTP haya resuelto, haya éxitos o no.
-      const summary = res.data.summary || {};
-      const rawErrors: ShalomShipmentError[] = res.data.errors || [];
 
       // Enriquecer errores con el pedido: primero el orderId que manda ms-courier; si no viene,
       // por el documento enviado en este lote, luego por DNI del cliente y al final por index.
@@ -630,7 +623,7 @@ export default function SendToShalomModal({
         const byId = e.orderId ? orders.find((o) => o.id === e.orderId) : undefined;
         const sentDoc = e.shipmentInfo?.recipientDoc;
         const bySentDoc = sentDoc
-          ? orders.filter((o) => packageDetails[o.id]?.recipientDoc === sentDoc)
+          ? orders.filter((o) => shipmentsData[o.id]?.recipientDoc === sentDoc)
           : [];
         const byDoc = orders.find(
           (o) => o.customer?.dni && o.customer.dni === sentDoc,
@@ -645,18 +638,22 @@ export default function SendToShalomModal({
         };
       });
 
-      const successfulCount = summary.successful || 0;
+      const successfulCount = summary.successful;
 
       setSuccessSummary({
-        total: summary.total || orders.length,
+        total: summary.total,
         successful: successfulCount,
-        failed: summary.failed || 0,
+        failed: summary.failed,
         errors: enrichedErrors,
       });
 
-      const rawResults: ShalomRegisteredShipment[] = res.data.data || [];
       setRegisteredShipments(rawResults);
-      setRegisteredTrackingData(res.data.trackingData || {});
+      setRegisteredTrackingData(trackingData);
+      if (summary.alreadyRegistered > 0) {
+        toast.warning(
+          `${summary.alreadyRegistered} pedido(s) ya tenían guía de Shalom: no se registró otra.`,
+        );
+      }
 
       const changedToAereo = rawResults.filter(
         (r) => r.shalomChangedToAereo === true,
@@ -683,9 +680,10 @@ export default function SendToShalomModal({
       // contrato y devolviera errors=[] junto con successful=0, esto caería
       // en un falso éxito (justo el bug que ya se corrigió para res.data.success).
       if (successfulCount > 0 && enrichedErrors.length === 0) {
-        toast.success(
-          `¡Todas las guías (${summary.total}) han sido generadas en Shalom Pro!`,
-        );
+        const newGuides = successfulCount - summary.alreadyRegistered;
+        if (newGuides > 0) {
+          toast.success(`¡Todas las guías (${newGuides}) han sido generadas en Shalom Pro!`);
+        }
       } else if (enrichedErrors.length > 0) {
         const firstError = enrichedErrors[0];
         const orderLabel = firstError.orderNumber ? `[${firstError.orderNumber}] ` : "";
@@ -715,18 +713,22 @@ export default function SendToShalomModal({
         // abajo), no desglosado por pedido — sin eso, "Costo de envío"
         // (Rastreo Courier, KPIs de Guías) queda en blanco/0 para todo
         // pedido despachado por este flujo. Se reparte en partes iguales
-        // entre los pedidos que sí se registraron (el total agregado sigue
-        // siendo exacto; el desglose por pedido es una aproximación al no
-        // tener el costo individual de la API).
+        // entre los pedidos cotizados (es una aproximación al no tener el
+        // costo individual de la API) y se guarda solo en los que se
+        // registraron ahora: los que fallaron no tienen costo y los que ya
+        // tenían guía conservan el suyo.
         if (quotedTotal) {
           const failedOrderNumbers = new Set(
             enrichedErrors.map((e) => e.orderNumber).filter(Boolean),
           );
+          const alreadyRegisteredIds = new Set(
+            rawResults.filter((r) => r.alreadyRegistered).map((r) => r.orderId),
+          );
           const successfulOrders = orders.filter(
-            (o) => !failedOrderNumbers.has(o.orderNumber),
+            (o) => !failedOrderNumbers.has(o.orderNumber) && !alreadyRegisteredIds.has(o.id),
           );
           if (successfulOrders.length > 0) {
-            const costPerOrder = quotedTotal / successfulOrders.length;
+            const costPerOrder = quotedTotal / orders.length;
             await Promise.all(
               successfulOrders.map((o) =>
                 // FEAT-24 SEC: `PATCH order-header/:id` pide el JWT de la empresa.
@@ -746,65 +748,57 @@ export default function SendToShalomModal({
       toast.error(errorMessage);
     } finally {
       setSending(false);
+      setSendProgress(null);
+    }
+  };
+
+  // Registra una guía más para un pedido que ya tenía una. Solo tras confirmar: la anterior sigue
+  // viva en Shalom hasta que se anule allá.
+  const handleRegisterAnother = async (orderId: string) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || !shipmentsData[orderId] || !guideId) return;
+    try {
+      setSending(true);
+      const res = await postToShalom([orderId], {
+        onlyOrderIds: [orderId],
+        reRegisterOrderIds: [orderId],
+      });
+      const result = res.data?.find((r) => r.orderId === orderId && r.success);
+      if (!result) {
+        const reason = extractShalomErrorMessage(res.errors?.[0]?.error || "");
+        toast.error(`[${order.orderNumber}] ${reason}`);
+        return;
+      }
+      setRegisteredShipments((prev) => [...prev.filter((r) => r.orderId !== orderId), result]);
+      setRegisteredTrackingData((prev) => ({ ...prev, ...(res.trackingData || {}) }));
+      toast.success(`Se registró una guía nueva para ${order.orderNumber}.`);
+      onSuccess?.();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || "No se pudo registrar otra guía en Shalom");
+    } finally {
+      setSending(false);
     }
   };
 
   // Reenvía a Shalom un solo pedido que falló por «declaración jurada solo para persona natural»,
   // usando el DNI que escribió el usuario en lugar del RUC. El DNI solo va en este envío: no se
-  // guarda en el cliente (su RUC sigue para la facturación) y ms-courier solo acepta pedidos en
-  // FALLIDO (`onlyOrderIds`), así no se duplica ninguno ya registrado.
+  // guarda en el cliente (su RUC sigue para la facturación). ms-courier no registra otra guía si el
+  // pedido ya tiene una.
   const handleRetryWithDni = async (orderId: string, dni: string) => {
     const order = orders.find((o) => o.id === orderId);
     const data = shipmentsData[orderId];
     if (!order || !data || !guideId) return;
 
-    const originAgencyObj = originAgencies.find((a) => a.api_name === originAgency);
-    const destAgencyObj = data.destinationAgencies?.find(
-      (a: Agency) => a.api_name === data.destinationAgencyId,
-    );
-
-    const payload = {
-      companyId: auth?.company?.id,
-      id: guideId,
-      originAgencyId: originAgency,
-      originAgencyName: originAgencyObj?.api_name || originAgency,
-      orderDestinations: { [orderId]: data.destinationAgencyId },
-      orderDestinationNames: {
-        [orderId]: destAgencyObj?.api_name || data.destinationAgencyId,
-      },
-      packageDetails: {
-        [orderId]: {
-          weight: data.packageDetails.weight,
-          height: data.packageDetails.height,
-          width: data.packageDetails.width,
-          length: data.packageDetails.length,
-          content: data.content,
-          recipientDoc: dni,
-          recipientPhone: data.recipientPhone,
-          quantity: data.packageDetails.quantity,
-          securityCode: data.securityCode,
-          aereo: data.aereo ?? false,
-        },
-      },
-      securityCode: data.securityCode,
-      quotedCurrency: "PEN",
-      declaracionJurada: declaracionJurada === DECLARACION_JURADA_NINGUNA ? "" : declaracionJurada,
-      onlyOrderIds: [orderId],
-    };
-
     try {
-      const res = await axios.post(
-        `${API.courier}/shipping-guides/${guideId}/send-to-shalom`,
-        payload,
-      );
-      const registered = (res.data.summary?.successful || 0) > 0;
+      const res = await postToShalom([orderId], { onlyOrderIds: [orderId] }, { [orderId]: dni });
+      const registered = (res.summary?.successful || 0) > 0;
       if (registered) {
-        const results: ShalomRegisteredShipment[] = res.data.data || [];
+        const results = res.data || [];
         setRegisteredShipments((prev) => [
           ...prev.filter((r) => r.orderId !== orderId),
           ...results,
         ]);
-        setRegisteredTrackingData((prev) => ({ ...prev, ...(res.data.trackingData || {}) }));
+        setRegisteredTrackingData((prev) => ({ ...prev, ...(res.trackingData || {}) }));
         // Solo el estado local del envío; el cliente no se modifica.
         setShipmentsData((prev) => ({ ...prev, [orderId]: { ...prev[orderId], recipientDoc: dni } }));
         setSuccessSummary((prev) =>
@@ -817,12 +811,16 @@ export default function SendToShalomModal({
               }
             : prev,
         );
-        toast.success(`Pedido ${order.orderNumber} registrado en Shalom con el DNI.`);
+        if (results[0]?.alreadyRegistered) {
+          toast.warning(`El pedido ${order.orderNumber} ya tenía guía de Shalom: no se registró otra.`);
+        } else {
+          toast.success(`Pedido ${order.orderNumber} registrado en Shalom con el DNI.`);
+        }
         setIsSuccess(true);
         onSuccess?.();
         return;
       }
-      const newError: ShalomShipmentError | undefined = res.data.errors?.[0];
+      const newError: ShalomShipmentError | undefined = res.errors?.[0];
       // Se conserva el documento original (RUC) para que el formulario siga visible si Shalom
       // vuelve a pedir persona natural; si el error es otro, el formulario se oculta solo.
       setSuccessSummary((prev) =>
@@ -941,6 +939,20 @@ export default function SendToShalomModal({
           return !failedNames.includes(o.customer?.fullName);
         });
   };
+
+  const newShipments = registeredShipments.filter((s) => !s.alreadyRegistered);
+  const alreadyRegisteredRows = registeredShipments
+    .filter((s) => s.alreadyRegistered && s.orderId)
+    .map((s) => {
+      const order = orders.find((o) => o.id === s.orderId);
+      return {
+        orderId: s.orderId as string,
+        orderNumber: order?.orderNumber || "",
+        customerName: order?.customer?.fullName || "Sin nombre",
+        guideNumber: s.orderNumber || registeredTrackingData[s.orderId as string]?.orderNumber,
+        pickupKeyUnknown: s.pickupKeyUnknown,
+      };
+    });
 
   const shalomLabelOrders = getSuccessfulOrders().map((order) => ({
     ...order,
@@ -1147,9 +1159,11 @@ export default function SendToShalomModal({
 
                   <div className="text-center space-y-3 max-w-md">
                     <h2 className="text-3xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
-                      {successSummary?.failed === 0
-                        ? "¡Registro Exitoso!"
-                        : "¡Registro Parcial!"}
+                      {successSummary?.failed !== 0
+                        ? "¡Registro Parcial!"
+                        : alreadyRegisteredRows.length > 0 && newShipments.length === 0
+                          ? "Estos pedidos ya tenían guía"
+                          : "¡Registro Exitoso!"}
                     </h2>
 
                     {successSummary && (
@@ -1209,13 +1223,19 @@ export default function SendToShalomModal({
                       </div>
                     )}
 
-                    {registeredShipments.length > 0 && (
+                    <ShalomAlreadyRegisteredPanel
+                      rows={alreadyRegisteredRows}
+                      disabled={sending}
+                      onRegisterAnother={handleRegisterAnother}
+                    />
+
+                    {newShipments.length > 0 && (
                       <div className="mt-2 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 rounded-lg text-left w-full max-w-md">
                         <p className="text-xs font-bold text-green-700 dark:text-green-400 mb-2">
                           Guías registradas en Shalom:
                         </p>
                         <div className="space-y-1 max-h-32 overflow-y-auto">
-                          {registeredShipments.map((s, i: number) => {
+                          {newShipments.map((s, i: number) => {
                             const registeredOrder = s.orderId
                               ? orders.find((order) => order.id === s.orderId)
                               : orders[i];
@@ -1837,7 +1857,9 @@ export default function SendToShalomModal({
                         {sending ? (
                           <>
                             <Loader2 className="h-4 w-4 mr-2 animate-spin" />{" "}
-                            Enviando...
+                            {sendProgress
+                              ? `Enviando ${sendProgress.done} de ${sendProgress.total}...`
+                              : "Enviando..."}
                           </>
                         ) : (
                           "Confirmar y enviar a Shalom"

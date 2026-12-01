@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatMoney } from "@/lib/money";
 import { categoryPath, type CatalogCategoryNode } from "@/lib/catalog/categoryTree";
@@ -25,6 +26,7 @@ export default function CatalogProductTable({
   brandNames,
   categoryTree,
   availableByProduct,
+  availableState = "ready",
   leadingHead,
   leadingCell,
   channelStates,
@@ -34,6 +36,8 @@ export default function CatalogProductTable({
   brandNames: Map<string, string>;
   categoryTree: CatalogCategoryNode[];
   availableByProduct: Map<string, number>;
+  /** El stock llega aparte de los productos: mientras tanto (o si falla) «Disponible» no muestra un 0 que no es. */
+  availableState?: "ready" | "loading" | "error";
   leadingHead?: ReactNode;
   leadingCell?: (product: BusinessProduct) => ReactNode;
   /** FEAT-32 M2 — estado en los canales de POWIP; sin él no se muestra la columna Canales. */
@@ -86,7 +90,13 @@ export default function CatalogProductTable({
                 <TableCell><ProductChannelStrip states={states!} fromShopify={productChannel(product.externalSource) === "shopify"} /></TableCell>
               ) : null}
               <TableCell className="text-right tabular-nums">{liveVariants(product.variants).length}</TableCell>
-              <TableCell className={`text-right tabular-nums font-medium ${available <= 0 ? "text-red-600" : ""}`}>{available}</TableCell>
+              {availableState === "ready" ? (
+                <TableCell className={`text-right tabular-nums font-medium ${available <= 0 ? "text-red-600" : ""}`}>{available}</TableCell>
+              ) : availableState === "loading" ? (
+                <TableCell><Skeleton role="img" aria-label="Cargando disponible" className="ml-auto h-4 w-8" /></TableCell>
+              ) : (
+                <TableCell className="text-right text-muted-foreground" title="No se pudo cargar el stock">—</TableCell>
+              )}
               <TableCell className="text-right tabular-nums">
                 {formatMoney(product.priceVta)}
                 {states?.variesByChannel ? <small className="block text-[11px] font-medium text-[#027778]">Varía por canal</small> : null}
