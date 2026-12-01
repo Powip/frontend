@@ -7,6 +7,7 @@ import type {
   DespatchTransportMode,
   IssueDespatchAdviceRequest,
 } from "../types/despatch-advice.types";
+import { greDestinationNames } from "./destination-names";
 
 // FEAT-24 H12 — formulario de la guía de remisión remitente: precarga desde un
 // pedido (motivo 01) o un traslado (motivo 04), las mismas reglas SUNAT que
@@ -127,6 +128,8 @@ export interface GreAddressNames {
   department: string;
   province: string;
   district: string;
+  /** El distrito se reconoció del texto del pedido: hay que confirmarlo. */
+  fromText?: boolean;
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -202,7 +205,7 @@ export function greFormFromOrder(
     .filter((item) => item.quantity > 0);
   return {
     form,
-    destinationNames: { department: text(customer.city), province: text(customer.province), district: text(customer.district) },
+    destinationNames: greDestinationNames(text(customer.city), text(customer.province), text(customer.district)),
   };
 }
 
