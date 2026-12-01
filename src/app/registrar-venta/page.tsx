@@ -106,7 +106,6 @@ import { matchClientsByNameOrDocument } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
-import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import ubigeos from "@/utils/json/ubigeos.json";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
@@ -1254,12 +1253,11 @@ function RegistrarVentaContent() {
     isDocumentRequired,
   );
   const clientEmailError = validateClientEmail(clientForm.email);
-  const hasValidClientDistrict = !isJunkLocationValue(clientForm.district);
-  // Datos del cliente encontrado que bloquean la venta: cada caso tiene su alerta.
+  const hasValidClientDistrict = !!clientForm.district.trim();
+  // Solo celular repetido o no válido (marcas de Verach) bloquean. Documento y ubicación son avisos.
   const clientDataIssues = getClientDataIssues(clientForm);
   const clientDataBlocked =
-    isFound &&
-    (!!clientDataIssues.duplicatePhone || clientDataIssues.invalidPhone || clientDataIssues.invalidDocument);
+    isFound && (!!clientDataIssues.duplicatePhone || clientDataIssues.invalidPhone);
   const duplicatePhone = isFound ? clientDataIssues.duplicatePhone : null;
   const [duplicatePhoneOwnerName, setDuplicatePhoneOwnerName] = useState<string | null>(null);
   useEffect(() => {
@@ -2265,7 +2263,7 @@ function RegistrarVentaContent() {
         ? "Selecciona el distrito del cliente"
         : "Completa los datos del cliente (nombre, dirección y distrito)",
     },
-    ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular o el documento del cliente antes de continuar" }] : []),
+    ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular del cliente antes de continuar" }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -3052,10 +3050,10 @@ function RegistrarVentaContent() {
                       </div>
                     )}
                     {isFound && clientDataIssues.incompleteFields.length > 0 && (
-                      <div data-testid="client-incomplete-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                      <div data-testid="client-incomplete-alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
                         <span>⚠️</span>
                         <span>
-                          <strong>Datos incompletos — corregir antes de continuar.</strong> Falta:{" "}
+                          <strong>Aviso: datos del cliente por completar.</strong> Falta:{" "}
                           {clientDataIssues.incompleteFields.map((f) => INCOMPLETE_FIELD_LABELS[f]).join(", ")}.
                         </span>
                       </div>
