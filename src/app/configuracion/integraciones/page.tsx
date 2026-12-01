@@ -28,6 +28,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { getOlvaSenderProfiles } from "@/features/olva/olva-sender-profile/services/olva-sender-profile.service";
 import { useAdvertisingSnapshot } from "@/hooks/useAdvertisingSnapshot";
 import { useMerchantMercadoPagoAvailability } from "@/hooks/useMerchantMercadoPagoAvailability";
+import { useMerchantMercadoPagoConnected } from "@/hooks/useMerchantMercadoPagoConnected";
 import type { AdvertisingProviderWire } from "@/services/advertisingService";
 import { getAliclikCredentials } from "@/services/aliclikService";
 import { getEvaCredentials } from "@/services/evaService";
@@ -54,8 +55,6 @@ interface IntegrationDef {
   methodTag: string;
   /** Ruta de configuración o información de la integración. */
   href?: string;
-  /** El conector todavía no está disponible; solo permite consultar información. */
-  upcoming?: boolean;
   /** Estado de publicidad validado por el backend, independiente de los partners legacy. */
   advertisingProvider?: AdvertisingProviderWire;
   /** Logo real del partner, en `public/integrations/`. Si está, reemplaza al ícono. */
@@ -80,6 +79,7 @@ const INTEGRATIONS: IntegrationDef[] = [
     href: "/configuracion/integraciones/mercadopago",
     color: "text-sky-600 dark:text-sky-400",
     bgColor: "bg-sky-50 dark:bg-sky-950/40",
+    logo: "/integrations/mercadopago.png",
     category: "servicio",
     categoryLabel: "Pagos",
     methodTag: "OAuth",
@@ -184,7 +184,6 @@ const INTEGRATIONS: IntegrationDef[] = [
     category: "publicidad",
     categoryLabel: "Publicidad",
     methodTag: "",
-    upcoming: true,
     advertisingProvider: "meta",
   },
   {
@@ -198,7 +197,6 @@ const INTEGRATIONS: IntegrationDef[] = [
     category: "publicidad",
     categoryLabel: "Publicidad",
     methodTag: "",
-    upcoming: true,
     advertisingProvider: "tiktok",
   },
   {
@@ -249,7 +247,7 @@ const INTEGRATIONS: IntegrationDef[] = [
 ];
 
 /** Estado manual (sin backend) de los partners de servicio — ver `IntegrationDef.externalLink`. */
-const MANUAL_PARTNER_IDS = INTEGRATIONS.filter((i) => !i.href && !i.upcoming).map((i) => i.id);
+const MANUAL_PARTNER_IDS = INTEGRATIONS.filter((i) => !i.href).map((i) => i.id);
 const manualStorageKey = (companyId: string) => `powip:integraciones-manuales:${companyId}`;
 
 /** Un color por método de conexión — misma señal visual que el mockup (login/apikey/oauth/service). */
@@ -276,6 +274,15 @@ const SECTION_LABELS: Record<Category, string> = {
   servicio: "🤝 Partners de servicio",
 };
 
+function ConnectedBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-semibold text-green-700 dark:text-emerald-400">
+      <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+      Conectado
+    </span>
+  );
+}
+
 export default function IntegracionesHubPage() {
   const { auth } = useAuth();
   const companyId = auth?.company?.id;
@@ -299,6 +306,17 @@ export default function IntegracionesHubPage() {
       ),
     [mercadoPago],
   );
+  const mercadoPagoConnected = useMerchantMercadoPagoConnected({
+    token,
+    actorId: auth?.user.id,
+    companyId,
+    storeIds: auth?.company?.stores?.map((store) => store.id) ?? [],
+    enabled: mercadoPago === "available",
+  });
+
+  // Estado real de publicidad: sin permiso o con la consulta fallida no se conoce.
+  const advertisingState = (provider: AdvertisingProviderWire) =>
+    canReadAdvertising && !advertising.isError ? advertising.data?.providers[provider] : undefined;
   const [statusMap, setStatusMap] = useState<Record<string, boolean>>({});
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [manualStatus, setManualStatus] = useState<Record<string, boolean>>({});
@@ -398,10 +416,19 @@ export default function IntegracionesHubPage() {
     [filtered],
   );
 
+  // Publicidad cuenta como partner solo cuando el backend la ofrece a la empresa.
+  const advertisingOffered = integrations.flatMap(({ advertisingProvider }) => {
+    const state = advertisingProvider ? advertisingState(advertisingProvider) : undefined;
+    return state?.available ? [state] : [];
+  });
   const connectedCount =
     Object.values(statusMap).filter(Boolean).length +
-    MANUAL_PARTNER_IDS.filter((id) => manualStatus[id]).length;
-  const totalCount = integrations.filter((integration) => !integration.upcoming).length;
+    MANUAL_PARTNER_IDS.filter((id) => manualStatus[id]).length +
+    advertisingOffered.filter((state) => state.status === "connected").length +
+    (mercadoPagoConnected ? 1 : 0);
+  const totalCount =
+    integrations.filter((integration) => !integration.advertisingProvider).length +
+    advertisingOffered.length;
 
   return (
     <main className="flex-1 p-8">
@@ -486,21 +513,17 @@ export default function IntegracionesHubPage() {
                 const Icon = integration.icon;
                 if (integration.category === "publicidad") {
                   const provider = integration.advertisingProvider;
-                  const state =
-                    canReadAdvertising && !advertising.isError && provider
-                      ? advertising.data?.providers[provider]
-                      : undefined;
+                  const state = provider ? advertisingState(provider) : undefined;
+                  const isConnected = !!state?.available && state.status === "connected";
                   const statusLabel = !state
                     ? "Consultar disponibilidad"
                     : !state.available
                       ? "Próximamente"
-                      : state.status === "connected"
-                        ? "Conectada"
-                        : state.status === "needs-auth"
-                          ? "Reconectar"
-                          : state.status === "paused"
-                            ? "Pausada"
-                            : "Disponible";
+                      : state.status === "needs-auth"
+                        ? "Reconectar"
+                        : state.status === "paused"
+                          ? "Pausada"
+                          : "Disponible";
                   return (
                     <Card
                       key={integration.id}
@@ -511,7 +534,11 @@ export default function IntegracionesHubPage() {
                           <div className="rounded-lg bg-primary/10 p-3 text-primary">
                             <Icon className="h-6 w-6" aria-hidden="true" />
                           </div>
-                          <Badge variant="secondary">{statusLabel}</Badge>
+                          {isConnected ? (
+                            <ConnectedBadge />
+                          ) : (
+                            <Badge variant="secondary">{statusLabel}</Badge>
+                          )}
                         </div>
                         <div className="text-xs font-medium text-muted-foreground">Publicidad</div>
                         <h3 className="mb-2 mt-1 text-lg font-semibold">{integration.title}</h3>
@@ -535,7 +562,9 @@ export default function IntegracionesHubPage() {
                 const isManual = !integration.href;
                 const connected = isManual
                   ? !!manualStatus[integration.id]
-                  : statusMap[integration.id];
+                  : integration.id === "mercadopago"
+                    ? mercadoPagoConnected
+                    : statusMap[integration.id];
 
                 const statusBadge = isManual ? (
                   <button
@@ -560,10 +589,7 @@ export default function IntegracionesHubPage() {
                     {connected ? "Activado" : "Disponible"}
                   </button>
                 ) : connected ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-green-100 dark:bg-emerald-900/40 px-3 py-1 text-xs font-semibold text-green-700 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-                    Conectado
-                  </span>
+                  <ConnectedBadge />
                 ) : (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 dark:bg-slate-700 px-3 py-1 text-xs font-semibold text-gray-500 dark:text-slate-400">
                     <span className="h-1.5 w-1.5 rounded-full bg-gray-400" />

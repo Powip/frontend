@@ -1,0 +1,181 @@
+import "@testing-library/jest-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import axios from "axios";
+import IntegracionesHubPage from "@/app/configuracion/integraciones/page";
+import { getAdvertisingSnapshot } from "@/services/advertisingService";
+import {
+  getMerchantMercadoPagoAvailability,
+  getMerchantMercadoPagoConnection,
+} from "@/services/merchantMercadoPagoService";
+
+const STORE_A = "22222222-2222-4222-8222-222222222222";
+const STORE_B = "33333333-3333-4333-8333-333333333333";
+
+const mockAuth = {
+  auth: {
+    accessToken: "token",
+    user: { id: "user-1", permissions: ["VIEW_FINANCES"] },
+    company: { id: "company-1", stores: [{ id: STORE_A }, { id: STORE_B }] },
+  },
+};
+
+jest.mock("axios");
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => mockAuth }));
+jest.mock("@/components/header/HeaderConfig", () => ({
+  HeaderConfig: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+jest.mock("@/features/olva/olva-sender-profile/services/olva-sender-profile.service", () => ({
+  getOlvaSenderProfiles: jest.fn().mockResolvedValue([]),
+}));
+jest.mock("@/services/aliclikService", () => ({
+  getAliclikCredentials: jest.fn().mockResolvedValue(null),
+}));
+jest.mock("@/services/evaService", () => ({
+  getEvaCredentials: jest.fn().mockResolvedValue(null),
+}));
+jest.mock("@/services/shalomService", () => ({
+  getShalomConfig: jest.fn().mockResolvedValue(null),
+}));
+jest.mock("@/services/yavendioService", () => ({
+  getYavendioConfig: jest.fn().mockResolvedValue(null),
+}));
+jest.mock("@/services/advertisingService", () => ({
+  ...jest.requireActual("@/services/advertisingService"),
+  getAdvertisingSnapshot: jest.fn(),
+}));
+jest.mock("@/services/merchantMercadoPagoService", () => ({
+  getMerchantMercadoPagoAvailability: jest.fn(),
+  getMerchantMercadoPagoConnection: jest.fn(),
+}));
+
+const availability = getMerchantMercadoPagoAvailability as jest.Mock;
+const connection = getMerchantMercadoPagoConnection as jest.Mock;
+const snapshot = getAdvertisingSnapshot as jest.Mock;
+
+function ads(status: string, available = true) {
+  return {
+    accounts: [],
+    providers: {
+      meta: { available, status },
+      tiktok: { available: false, status: "disconnected" },
+    },
+  };
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <IntegracionesHubPage />
+    </QueryClientProvider>,
+  );
+}
+
+function card(title: string): HTMLElement {
+  return screen
+    .getByRole("heading", { name: title })
+    .closest('[data-slot="card"]') as HTMLElement;
+}
+
+function counter(label: string): string | null {
+  return screen.getByText(label).previousElementSibling?.textContent ?? null;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  (axios.get as jest.Mock).mockResolvedValue({ data: [] });
+  availability.mockResolvedValue(true);
+  connection.mockResolvedValue({ connected: false });
+  snapshot.mockResolvedValue(ads("disconnected"));
+});
+
+describe("Centro de Integraciones: Mercado Pago", () => {
+  it("shows the logo and Disponible when no store is connected", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Mercado Pago" });
+    await waitFor(() => expect(connection).toHaveBeenCalledTimes(2));
+
+    expect(card("Mercado Pago").querySelector("img")).toHaveAttribute(
+      "src",
+      "/integrations/mercadopago.png",
+    );
+    expect(card("Mercado Pago")).toHaveTextContent("Disponible");
+    expect(card("Mercado Pago")).not.toHaveTextContent("Conectado");
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+  });
+
+  it("shows Conectado and counts it when at least one store is connected", async () => {
+    connection.mockImplementation(async (storeId: string) => ({
+      connected: storeId === STORE_B,
+    }));
+    renderPage();
+
+    await waitFor(() => expect(card("Mercado Pago")).toHaveTextContent("Conectado"));
+    expect(card("Mercado Pago")).not.toHaveTextContent("Disponible");
+    await waitFor(() => expect(counter("Conectadas")).toBe("1"));
+  });
+
+  it("never shows Conectado when the queries fail", async () => {
+    connection.mockRejectedValue(new Error("network"));
+    renderPage();
+    await waitFor(() => expect(connection).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(card("Mercado Pago")).toHaveTextContent("Disponible");
+    expect(card("Mercado Pago")).not.toHaveTextContent("Conectado");
+  });
+
+  it("asks again on every visit, so a disconnect shows without signing out", async () => {
+    const client = new QueryClient();
+    const page = (
+      <QueryClientProvider client={client}>
+        <IntegracionesHubPage />
+      </QueryClientProvider>
+    );
+    connection.mockResolvedValue({ connected: true });
+    const first = render(page);
+    await waitFor(() => expect(card("Mercado Pago")).toHaveTextContent("Conectado"));
+    first.unmount();
+
+    connection.mockResolvedValue({ connected: false });
+    render(page);
+    await waitFor(() => expect(connection).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(card("Mercado Pago")).toHaveTextContent("Disponible"));
+  });
+});
+
+describe("Centro de Integraciones: publicidad", () => {
+  it("shows Conectado and counts Meta Ads when it is connected", async () => {
+    snapshot.mockResolvedValue(ads("connected"));
+    renderPage();
+
+    await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
+    await waitFor(() => expect(counter("Conectadas")).toBe("1"));
+    // 10 integrations plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("11");
+    expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
+  });
+
+  it.each([
+    ["disconnected", "Disponible"],
+    ["needs-auth", "Reconectar"],
+    ["paused", "Pausada"],
+  ])("shows %s as %s, without counting it", async (status, label) => {
+    snapshot.mockResolvedValue(ads(status));
+    renderPage();
+
+    await waitFor(() => expect(card("Meta Ads")).toHaveTextContent(label));
+    expect(card("Meta Ads")).not.toHaveTextContent("Conectado");
+    expect(counter("Conectadas")).toBe("0");
+  });
+
+  it("never shows Conectado when the snapshot fails", async () => {
+    snapshot.mockRejectedValue(new Error("network"));
+    renderPage();
+
+    await waitFor(() => expect(snapshot).toHaveBeenCalled());
+    await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Consultar disponibilidad"));
+    expect(card("Meta Ads")).not.toHaveTextContent("Conectado");
+  });
+});
