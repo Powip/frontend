@@ -53,8 +53,8 @@ const withoutCosts = (report: StockReportData): StockReportData => withoutKeys(r
 const filters = stockReportFilterRows({ date: "", inventoryId: "w1", q: "polo", onlyWithStock: true }, (id) => (id === "w1" ? "Central" : id));
 
 describe("Excel del reporte general", () => {
-  it("empieza con los filtros de la pantalla", () => {
-    const workbook = stockReportWorkbook(REPORT, { filters, canSeeCosts: true, generatedBy: "Ana Pérez", now: NOW });
+  it("empieza con los filtros de la pantalla", async () => {
+    const workbook = await stockReportWorkbook(REPORT, { filters, canSeeCosts: true, generatedBy: "Ana Pérez", now: NOW });
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Filtros", "Resumen", "Detalle por almacén"]);
     expect(sheetRows(workbook, "Filtros")).toEqual([
       ["Dato", "Valor"],
@@ -68,16 +68,16 @@ describe("Excel del reporte general", () => {
     ]);
   });
 
-  it("tiene una columna por almacén, el total, en camino y el valor con permiso", () => {
-    const workbook = stockReportWorkbook(REPORT, { filters, canSeeCosts: true, now: NOW });
+  it("tiene una columna por almacén, el total, en camino y el valor con permiso", async () => {
+    const workbook = await stockReportWorkbook(REPORT, { filters, canSeeCosts: true, now: NOW });
     const [header, row] = sheetRows(workbook, "Resumen");
     expect(header).toEqual(["SKU", "Producto", "Marca", "Categoría", "Central (disponible)", "Olva (disponible)", "Físico", "Reservado", "Disponible", "En camino", "Por recibir", "Costo prom.", "Valor"]);
     expect(row).toEqual(["POL-M", "Polo · Talla: M", "Nike", "Polos", 8, 2, 12, 2, 10, 3, 1, 25.5, 306]);
     expect(sheetRows(workbook, "Detalle por almacén")[2]).toEqual(["Olva", "POL-M", "Polo · Talla: M", 2, 0, 2, 0, 1, 51]);
   });
 
-  it("sin rol de costos no hay columnas de valor (ni en el PDF)", () => {
-    const workbook = stockReportWorkbook(withoutCosts(REPORT), { filters, canSeeCosts: false, now: NOW });
+  it("sin rol de costos no hay columnas de valor (ni en el PDF)", async () => {
+    const workbook = await stockReportWorkbook(withoutCosts(REPORT), { filters, canSeeCosts: false, now: NOW });
     const [header] = sheetRows(workbook, "Resumen");
     expect(header).not.toContain("Valor");
     expect(header).not.toContain("Costo prom.");
@@ -87,9 +87,9 @@ describe("Excel del reporte general", () => {
     expect(pdf.foot?.map(([label]) => label)).not.toContain("Valor del inventario");
   });
 
-  it("una fecha pasada no tiene «en camino» y el filtro de almacén deja solo esa columna", () => {
+  it("una fecha pasada no tiene «en camino» y el filtro de almacén deja solo esa columna", async () => {
     const past = { ...REPORT, source: "ledger" as const, date: "2026-10-31" };
-    const workbook = stockReportWorkbook(past, { filters, canSeeCosts: true, inventoryId: "w2", now: NOW });
+    const workbook = await stockReportWorkbook(past, { filters, canSeeCosts: true, inventoryId: "w2", now: NOW });
     const [header] = sheetRows(workbook, "Resumen");
     expect(header).toContain("Olva (disponible)");
     expect(header).not.toContain("Central (disponible)");
@@ -115,8 +115,8 @@ const KARDEX: KardexRow[] = [
 describe("Excel del kardex", () => {
   const kardexFilters = kardexFilterRows({ variantLabel: "Polo · Talla: M", inventoryName: "Central", type: "ENTRADA_COMPRA", from: "2026-11-01", to: "", document: "" });
 
-  it("lleva los filtros, los tipos en español y el número de pedido", () => {
-    const workbook = kardexWorkbook(KARDEX, {
+  it("lleva los filtros, los tipos en español y el número de pedido", async () => {
+    const workbook = await kardexWorkbook(KARDEX, {
       filters: kardexFilters, canSeeCosts: true, now: NOW,
       orderNumbers: { "0f8fad5b-d9cb-469f-a165-70867728950e": "ORD-150200" },
     });
@@ -136,20 +136,20 @@ describe("Excel del kardex", () => {
     expect(second[15]).toBe("Sistema");
   });
 
-  it("sin rol de costos no hay columnas de costo; si se cortó, lo avisa", () => {
+  it("sin rol de costos no hay columnas de costo; si se cortó, lo avisa", async () => {
     const masked = withoutKeys(KARDEX, ["unitCost", "value", "averageCostAfter"]);
-    const workbook = kardexWorkbook(masked, { filters: kardexFilters, canSeeCosts: false, truncated: true, now: NOW });
+    const workbook = await kardexWorkbook(masked, { filters: kardexFilters, canSeeCosts: false, truncated: true, now: NOW });
     expect(sheetRows(workbook, "Movimientos")[0]).not.toEqual(expect.arrayContaining(["Costo unit.", "Valor"]));
     expect(sheetRows(workbook, "Filtros").at(-1)).toEqual(["Aviso", "Hay más de 10.000 movimientos: se exportaron los 10.000 más nuevos."]);
   });
 
-  it("FEAT-24 H5-L: con lotes agrega la columna «Lotes» (y el PDF los pone debajo del producto)", () => {
-    expect(sheetRows(kardexWorkbook(KARDEX, { filters: kardexFilters, canSeeCosts: true, now: NOW }), "Movimientos")[0]).not.toContain("Lotes");
+  it("FEAT-24 H5-L: con lotes agrega la columna «Lotes» (y el PDF los pone debajo del producto)", async () => {
+    expect(sheetRows(await kardexWorkbook(KARDEX, { filters: kardexFilters, canSeeCosts: true, now: NOW }), "Movimientos")[0]).not.toContain("Lotes");
     const withLots: KardexRow[] = [
       { ...KARDEX[0], lots: [{ lotId: "l1", lotNumber: "L2410", expiresAt: "2027-10-31", quantity: 20 }, { lotId: null, lotNumber: null, quantity: 4 }] },
       KARDEX[1],
     ];
-    const [header, first, second] = sheetRows(kardexWorkbook(withLots, { filters: kardexFilters, canSeeCosts: true, now: NOW }), "Movimientos");
+    const [header, first, second] = sheetRows(await kardexWorkbook(withLots, { filters: kardexFilters, canSeeCosts: true, now: NOW }), "Movimientos");
     const column = header.indexOf("Lotes");
     expect(header[column - 1]).toBe("Almacén");
     expect(first[column]).toBe("L2410 +20 · Sin lote +4");
@@ -174,8 +174,8 @@ describe("Excel del reporte de compras", () => {
     orders: [{ id: "o1", number: "OC-0001", date: "2026-09-10", origin: "order", status: "RECIBIDA", supplierNames: ["Textiles Lima"], units: 40, amount: 1000 }],
   };
 
-  it("trae el periodo y las hojas por proveedor, producto, marca, categoría y mes", () => {
-    const workbook = purchasesReportWorkbook(PURCHASES, { rangeLabel: "jul–set 2026", now: NOW });
+  it("trae el periodo y las hojas por proveedor, producto, marca, categoría y mes", async () => {
+    const workbook = await purchasesReportWorkbook(PURCHASES, { rangeLabel: "jul–set 2026", now: NOW });
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual(["Filtros", "Proveedores", "Productos", "Variantes", "Marcas", "Categorías", "Por mes", "Órdenes"]);
     expect(sheetRows(workbook, "Filtros")[3]).toEqual(["Periodo", "jul–set 2026"]);
     expect(sheetRows(workbook, "Proveedores")[1]).toEqual(["Textiles Lima", 1000, "67%", 40, 2, "10/09/2026"]);

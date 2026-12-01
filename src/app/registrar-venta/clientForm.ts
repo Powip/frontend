@@ -1,5 +1,4 @@
 import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
-import { isJunkDni } from "@/utils/junk-document.util";
 import { validateClientDocument } from "./clientDocumentValidation";
 import type { Client } from "@/interfaces/ICliente";
 import type { OrderDeliveryPatch } from "@/interfaces/IOrder";
@@ -165,8 +164,10 @@ export type ClientDataIssues = {
 };
 
 /**
- * Datos que impiden avanzar en Registrar venta con un cliente encontrado. Cada caso tiene su
- * mensaje en la pantalla: duplicado, celular no válido, documento inválido y ubicación.
+ * Datos del cliente encontrado que muestra Registrar venta. Cada caso tiene su mensaje en pantalla.
+ * Solo celular repetido y celular no válido (marcas de Verach sin celular propio) bloquean la venta.
+ * Documento con formato malo sigue bloqueando por validateClientDocument (regla previa de la página).
+ * Ubicación POR COMPLETAR es aviso. Documento basura (p. ej. 11111111) no se marca ni bloquea.
  */
 export function getClientDataIssues(
   form: Pick<
@@ -177,10 +178,7 @@ export function getClientDataIssues(
   const phone = form.phoneNumber.trim();
   const doc = form.documentNumber.trim();
   const invalidDocument =
-    !!doc &&
-    !!form.documentType &&
-    ((form.documentType === "DNI" && isJunkDni(doc)) ||
-      Object.keys(validateClientDocument(form.documentType, doc, false)).length > 0);
+    !!doc && !!form.documentType && Object.keys(validateClientDocument(form.documentType, doc, false)).length > 0;
   const incompleteFields: IncompleteClientField[] = [];
   if (isJunkLocationValue(form.department)) incompleteFields.push("department");
   if (isJunkLocationValue(form.province)) incompleteFields.push("province");

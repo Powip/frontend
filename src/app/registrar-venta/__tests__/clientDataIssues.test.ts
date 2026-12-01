@@ -55,8 +55,9 @@ describe("getClientDataIssues", () => {
     expect(issues.invalidPhone).toBe(false);
   });
 
-  it("documento inválido: DNI basura o con formato malo", () => {
-    expect(getClientDataIssues({ ...complete, documentNumber: "00000000" }).invalidDocument).toBe(true);
+  it("documento: DNI basura no se marca; formato malo sí (el formulario ya lo bloquea)", () => {
+    expect(getClientDataIssues({ ...complete, documentNumber: "00000000" }).invalidDocument).toBe(false);
+    expect(getClientDataIssues({ ...complete, documentNumber: "11111111" }).invalidDocument).toBe(false);
     expect(getClientDataIssues({ ...complete, documentNumber: "1234" }).invalidDocument).toBe(true);
     expect(getClientDataIssues({ ...complete, documentType: undefined, documentNumber: "" }).invalidDocument).toBe(false);
   });

@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import axiosAuth from "@/lib/axiosAuth";
+import { isValidPassword, PASSWORD_RULE, passwordErrorMessage } from "@/lib/passwordPolicy";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
@@ -112,6 +113,11 @@ export default function DatosPersonalesPage() {
       return;
     }
 
+    if (!isValidPassword(newPassword)) {
+      toast.error(PASSWORD_RULE);
+      return;
+    }
+
     setChangingPassword(true);
 
     try {
@@ -131,7 +137,7 @@ export default function DatosPersonalesPage() {
       setConfirmPassword("");
     } catch (error) {
       console.error(error);
-      toast.error("Error al cambiar la contraseña");
+      toast.error(passwordErrorMessage(error, "Error al cambiar la contraseña"));
     } finally {
       setChangingPassword(false);
     }

@@ -47,8 +47,8 @@ test("own profile read, save and password change all send the current bearer", a
   );
   const inputs = container.querySelectorAll('input[type="password"]');
   fireEvent.change(inputs[0], { target: { value: "current-password" } });
-  fireEvent.change(inputs[1], { target: { value: "new-password" } });
-  fireEvent.change(inputs[2], { target: { value: "new-password" } });
+  fireEvent.change(inputs[1], { target: { value: "new-password1" } });
+  fireEvent.change(inputs[2], { target: { value: "new-password1" } });
   fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
   await waitFor(() => expect(adapter).toHaveBeenCalledTimes(3));
   expect(adapter.mock.calls.map(([config]) => config.method)).toEqual(["get", "put", "post"]);

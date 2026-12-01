@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
@@ -10,7 +10,8 @@ import { useBusinessInventories } from "@/hooks/useBusinessInventories";
 import { useCompanyBrands } from "@/hooks/useCompanyBrands";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
 import { fetchBusinessProducts, scopeBusinessProducts } from "@/services/businessProductsService";
-import { fetchBusinessInventoryItems } from "@/services/businessInventoryItemsService";
+import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
+import { catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -48,10 +49,15 @@ export default function BusinessProductCatalog({ onCreate }: { onCreate: () => v
     queryFn: ({ signal }) => fetchBusinessProducts({ companyId, accessToken, signal }),
     enabled: canFetch, retry: false,
   });
-  const stock = useQuery({
-    queryKey: ["business-inventory-items", companyId, auth?.user?.id, scope, storeIds, warehouses.inventories.map((inv) => inv.id).sort()],
+  const queryClient = useQueryClient();
+  const stockScope = { companyId, userId: auth?.user?.id, scope, storeIds, inventories: warehouses.inventories };
+  const stock = useQuery<BusinessInventoryItem[]>({
+    queryKey: catalogStockKey(stockScope),
     queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: warehouses.inventories, companyId, accessToken, signal }),
     enabled: canFetch && warehouses.isSuccess, retry: false,
+    // Viniendo de /inventario, su stock se ve mientras llega este: el disponible es el mismo (no se quita nada con stock).
+    // En una tienda no: ahí las posiciones deciden qué productos se listan, y /inventario no trae las quitadas.
+    placeholderData: () => (scope === "business" && canFetch && warehouses.isSuccess ? reusableStock<BusinessInventoryItem[]>(queryClient, inventoryStockKey(stockScope, false)) : undefined),
   });
   // FEAT-32 M2 — estado de cada producto en los canales de POWIP (sin fila = activo). Si falla, la columna
   // muestra todo «Al día» (el producto nace activo) y la lista sigue andando.

@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
-import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -47,7 +47,7 @@ export default function EmpresaPage() {
       setIsLoading(true);
       try {
         // --- Fetch Company ---
-        const companyRes = await axios.get(
+        const companyRes = await axiosAuth.get(
           `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${auth.company.id}`
         );
         setCompany(companyRes.data);
@@ -106,7 +106,7 @@ export default function EmpresaPage() {
 
       if (logoFile) formData.append("logo", logoFile);
 
-      await axios.patch(
+      await axiosAuth.patch(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${company.id}`,
         formData,
         {

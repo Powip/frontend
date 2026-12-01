@@ -127,8 +127,8 @@ describe("Vencimiento en dinero", () => {
     expect(lostTotal(masked())).toBeUndefined();
   });
 
-  it("Excel con costos: lotes con valor y lo perdido por mes", () => {
-    const workbook = expiryWorkbook(EXPIRING, { names: NAMES, filters, now: new Date("2026-11-18T15:30:00Z") });
+  it("Excel con costos: lotes con valor y lo perdido por mes", async () => {
+    const workbook = await expiryWorkbook(EXPIRING, { names: NAMES, filters, now: new Date("2026-11-18T15:30:00Z") });
     const [header, first] = sheetRows(workbook, "Lotes por vencer");
     expect(header).toEqual(["Producto", "SKU", "Lote", "Almacén", "Vence", "Días", "Estado", "Unidades", "Costo prom.", "Valor"]);
     expect(first).toEqual(["Crema Centella · 50 ml", "CRE-50", "A117", "Breña", "31/10/2026", -18, "Vencido hace 18 días", 3, 10, 30]);
@@ -142,8 +142,8 @@ describe("Vencimiento en dinero", () => {
     ]);
   });
 
-  it("sin rol de costos no hay columnas de valor y el PDF los oculta", () => {
-    const workbook = expiryWorkbook(masked(), { names: NAMES, filters });
+  it("sin rol de costos no hay columnas de valor y el PDF los oculta", async () => {
+    const workbook = await expiryWorkbook(masked(), { names: NAMES, filters });
     expect(sheetRows(workbook, "Lotes por vencer")[0]).not.toEqual(expect.arrayContaining(["Valor", "Costo prom."]));
     expect(sheetRows(workbook, "Perdido por vencimiento")[0]).toEqual(["Mes", "Unidades"]);
     const pdf = expiryPdfSpec(masked(), { names: NAMES, filters, today: "2026-11-18" });

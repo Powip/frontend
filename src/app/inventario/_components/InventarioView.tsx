@@ -74,6 +74,7 @@ import { filterStockVariants, groupByProduct, packExcelRows, packStockRows, stoc
 import { listAllPacks } from "@/services/packsService";
 // FEAT-24 H13-D2: columna «Cobertura» de Stock.
 import { useStockCoverage } from "@/hooks/useStockCoverage";
+import { BUSINESS_STOCK_KEY, catalogStockKey, inventoryStockKey, reusableStock } from "@/lib/inventory/stockCache";
 
 // Cada pestaña (y el asistente de Shopify) baja su código al abrirse: entrar a Stock no carga las otras once.
 const ShopifySyncWizard = dynamic(() => import("@/app/productos/shopify-sync-wizard"), { loading: LazyFallback });
@@ -156,13 +157,19 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   const [mode, setMode] = useState<"table" | "shopify">("table");
   const [includeInactive, setIncludeInactive] = useState(false);
   const companyId = auth?.company?.id ?? "";
-  const inventoryQuery = useQuery({
-    queryKey: ["business-inventory-items", companyId, auth?.user?.id, scope, storeIds, storeInventories.map((inv) => inv.id).sort(), includeInactive],
+  const stockScope = { companyId, userId: auth?.user?.id, scope, storeIds, inventories: storeInventories };
+  // Solo Stock lo muestra: las demás pestañas no descargan el inventario entero para no usarlo.
+  const stockReady = activeTab === "stock" && canFetch && warehouses.isSuccess && !myWarehouses.isLoading;
+  const inventoryQuery = useQuery<BusinessInventoryItem[]>({
+    queryKey: inventoryStockKey(stockScope, includeInactive),
     // FEAT-24 RMV: lo quitado de un almacén no se lista aquí (vuelve a aparecer cuando entra stock).
     queryFn: ({ signal }) => fetchBusinessInventoryItems({ inventories: storeInventories, companyId, accessToken: auth?.accessToken ?? "", signal, includeInactive, excludeRemoved: true }),
-    // Solo Stock lo muestra: las demás pestañas no descargan el inventario entero para no usarlo.
-    enabled: activeTab === "stock" && canFetch && warehouses.isSuccess && !myWarehouses.isLoading,
+    enabled: stockReady,
     retry: false,
+    // Al volver a la pestaña se muestra lo guardado; si tiene más de un minuto, se actualiza por detrás.
+    staleTime: 60_000,
+    // Viniendo de /productos, su stock se ve mientras llega este. Nunca antes de saber qué almacenes ve el usuario.
+    placeholderData: () => (stockReady && !includeInactive ? reusableStock<BusinessInventoryItem[]>(queryClient, catalogStockKey(stockScope)) : undefined),
   });
   // Tipo y «Principal» de cada almacén (pantalla de almacenes de la empresa). Es un adorno: si falla, no se muestra.
   const warehouseMetaQuery = useQuery({
@@ -199,6 +206,10 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
   const refreshItems = async () => {
     // El disponible de los packs depende del de sus componentes: se refresca aparte y sin bloquear.
     if (packsQuery.isFetched) void packsQuery.refetch();
+    // Una descarga que ya estaba en curso trae el stock de antes del cambio: no se espera a esa.
+    await queryClient.cancelQueries({ queryKey: [BUSINESS_STOCK_KEY, companyId] });
+    // Lo que hayan descargado /productos y la ficha quedó viejo: lo vuelven a pedir al abrirse.
+    await queryClient.invalidateQueries({ queryKey: [BUSINESS_STOCK_KEY, companyId], refetchType: "none" });
     await inventoryQuery.refetch({ throwOnError: true });
   };
   const handleStockRefresh = () => {
@@ -579,7 +590,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
 
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="text-sm text-muted-foreground">
-                    <p>{!isLoading && !loadError ? `${totalItems} producto(s) · ${variantRows.length} variante(s)` : ""}</p>
+                    <p>{!isLoading && !loadError ? `${totalItems} producto(s) · ${variantRows.length} variante(s)${inventoryQuery.isFetching ? " · Actualizando…" : ""}` : ""}</p>
                     {canEdit && stockMode === "producto" && warehouseColumns.length > 1 ? (
                       <p className="text-xs" data-testid="hint-quitar-del-almacen">Para quitar un producto de un almacén, elige ese almacén en el filtro «Almacén».</p>
                     ) : null}
@@ -633,6 +644,8 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
 
                 {stockMode === "producto" ? (
                   <>
+                    {/* Con el stock provisional de la otra vista solo se mira: ajustar o quitar espera al propio. */}
+                    <fieldset disabled={inventoryQuery.isPlaceholderData} className="contents">
                     <StockByProduct
                       groups={pagedGroups}
                       inventories={warehouseColumns}
@@ -643,6 +656,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
                       packs={currentPage >= totalPages ? packRows : []}
                       coverage={coverageMap ? { byVariant: coverageMap, targetDays: stockCoverage.targetDays } : undefined}
                     />
+                    </fieldset>
                     {!isLoading && (
                       <div className="mt-4">
                         <Pagination
@@ -797,7 +811,7 @@ export default function InventarioView({ tab = "stock", initialMovementSearch = 
             }
           }}
           onSuccess={async (imageUrl) => {
-            const queryKey = ["business-inventory-items", companyId, auth.user?.id];
+            const queryKey = [BUSINESS_STOCK_KEY, companyId, auth.user?.id];
             await queryClient.cancelQueries({ queryKey }, { revert: false, silent: true });
             queryClient.setQueriesData<BusinessInventoryItem[]>(
               { queryKey },

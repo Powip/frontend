@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { isValidPassword, PASSWORD_RULE, passwordErrorMessage } from "@/lib/passwordPolicy";
 import axios from "axios";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -29,8 +30,8 @@ export default function RestablecerClient() {
       return false;
     }
 
-    if (password.length < 6) {
-      toast.warning("La contraseña debe tener al menos 6 caracteres.");
+    if (!isValidPassword(password)) {
+      toast.warning(PASSWORD_RULE);
       return false;
     }
 
@@ -72,7 +73,10 @@ export default function RestablecerClient() {
       setData({ password: "", confirmPassword: "" });
     } catch (error) {
       toast.error(
-        "Hemos tenido un error al actualizar su contraseña. Intentalo más tarde."
+        passwordErrorMessage(
+          error,
+          "Hemos tenido un error al actualizar su contraseña. Intentalo más tarde."
+        )
       );
       console.error(error);
     } finally {

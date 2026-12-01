@@ -1,3 +1,4 @@
+import axiosAuth from "@/lib/axiosAuth";
 import {
   getPedidosCC,
   getUpsellRecords,
@@ -142,13 +143,11 @@ async function fetchAllPedidosCC(
   return all;
 }
 
-async function fetchVariantCost(variantId: string): Promise<number> {
+export async function fetchVariantCost(variantId: string): Promise<number> {
   try {
-    const res = await fetch(
+    const { data } = await axiosAuth.get(
       `${process.env.NEXT_PUBLIC_API_PRODUCTOS}/product-variant/${variantId}`,
     );
-    if (!res.ok) return 0;
-    const data = await res.json();
     return Number(data?.priceBase ?? 0);
   } catch {
     return 0;

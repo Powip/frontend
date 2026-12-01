@@ -1,4 +1,4 @@
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 
 // FEAT-24 H10-D5 — Excel de los reportes de inventario y compras (exceljs en el
 // navegador, como el resto de la app). Cada libro empieza con la hoja «Filtros»:
@@ -51,9 +51,13 @@ function limaTimestamp(date: Date): string {
   return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
-/** Arma el libro: «Filtros» y después las hojas pedidas, con encabezado congelado y autofiltro. */
-export function buildReportWorkbook(spec: WorkbookSpec): ExcelJS.Workbook {
-  const workbook = new ExcelJS.Workbook();
+/**
+ * Arma el libro: «Filtros» y después las hojas pedidas, con encabezado congelado y autofiltro. ExcelJS (~250 kB
+ * comprimido) se descarga recién aquí: abrir un reporte no lo carga.
+ */
+export async function buildReportWorkbook(spec: WorkbookSpec): Promise<ExcelJS.Workbook> {
+  const { default: excel } = await import("exceljs");
+  const workbook = new excel.Workbook();
   workbook.creator = "POWIP";
   workbook.created = spec.generatedAt ?? new Date();
 
@@ -108,9 +112,9 @@ export function excelFileName(name: string): string {
   return `${base || "reporte"}.xlsx`;
 }
 
-/** Escribe el libro y lo descarga. */
-export async function downloadWorkbook(workbook: ExcelJS.Workbook, fileName: string): Promise<void> {
-  const buffer = await workbook.xlsx.writeBuffer();
+/** Escribe el libro y lo descarga. Espera al libro si todavía se está armando. */
+export async function downloadWorkbook(workbook: ExcelJS.Workbook | Promise<ExcelJS.Workbook>, fileName: string): Promise<void> {
+  const buffer = await (await workbook).xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
