@@ -1135,7 +1135,7 @@ export default function CourierTrackingView() {
                         <TableHead className={`w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
                         <TableHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
                         <TableHead className={`w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
-                        <TableHead className="font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
+                        <TableHead className="w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Saldo de deuda</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs text-center whitespace-nowrap">Courier</TableHead>
                         <TableHead className="font-semibold px-4 h-10 text-xs text-center whitespace-nowrap">Estado</TableHead>
@@ -1223,10 +1223,10 @@ export default function CourierTrackingView() {
                                 {order.customer?.phoneNumber || "-"}
                               </TableCell>
                               <TableCell className={`w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
-                                {order.customer?.city || "-"}
+                                <span className="block max-w-24 truncate" title={order.customer?.city || undefined}>{order.customer?.city || "-"}</span>
                               </TableCell>
-                              <TableCell className="px-4 py-3 text-xs whitespace-nowrap">
-                                {order.customer?.district || "-"}
+                              <TableCell className="w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap">
+                                <span className="block max-w-28 truncate" title={order.customer?.district || undefined}>{order.customer?.district || "-"}</span>
                               </TableCell>
                               <TableCell className="px-4 py-3 text-xs text-right tabular-nums whitespace-nowrap">
                                 {money(getPendingPayment(order))}
@@ -1689,7 +1689,7 @@ function CourierOrdersTab({
                 <TableHead className={`w-36 min-w-36 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Cliente</TableHead>
                 <TableHead className={`w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Teléfono</TableHead>
                 <TableHead className={`w-24 min-w-24 border-r font-semibold px-4 h-10 text-xs whitespace-nowrap`}>Ciudad</TableHead>
-                <TableHead className="font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
+                <TableHead className="w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap">Distrito</TableHead>
                 <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Saldo de deuda</TableHead>
                 <TableHead className="font-semibold px-4 h-10 text-xs text-right whitespace-nowrap">Costo de envío</TableHead>
                 {TRACKING_FIELDS.map((f) =>
@@ -1749,10 +1749,10 @@ function CourierOrdersTab({
                         {order.customer?.phoneNumber || "-"}
                       </TableCell>
                       <TableCell className={`w-24 min-w-24 border-r px-4 py-3 text-xs whitespace-nowrap`}>
-                        {order.customer?.city || "-"}
+                        <span className="block max-w-24 truncate" title={order.customer?.city || undefined}>{order.customer?.city || "-"}</span>
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-xs whitespace-nowrap">
-                        {order.customer?.district || "-"}
+                      <TableCell className="w-28 min-w-28 px-4 py-3 text-xs whitespace-nowrap">
+                        <span className="block max-w-28 truncate" title={order.customer?.district || undefined}>{order.customer?.district || "-"}</span>
                       </TableCell>
                       <TableCell className="px-4 py-3 text-xs text-right tabular-nums whitespace-nowrap">
                         {money(getPendingPayment(order))}
