@@ -4,6 +4,7 @@ import {
   draftProblem,
   matchMercourierDistrict,
   mercourierPhone,
+  registrableOrderIds,
   shipmentsByOrder,
   toMercourierInput,
 } from "@/components/mercourier/mercourierGuide";
@@ -101,5 +102,27 @@ describe("pedido vigente por venta", () => {
     expect(map.get("a")?.trackingCode).toBe("MERC-2");
     expect(map.get("b")?.trackingCode).toBe("MERC-4");
     expect(map.size).toBe(2);
+  });
+});
+
+describe("ventas que se pueden registrar en MERCourier", () => {
+  const row = (orderId: string, trackingCode: string, status: string) => ({ orderId, trackingCode, status }) as MercourierShipmentRow;
+  it("solo cuenta las que no tienen pedido o cuyo pedido se anuló (no las entregadas ni las vigentes)", () => {
+    const map = shipmentsByOrder([
+      row("a", "MERC-3", "ANULADO"),
+      row("a", "MERC-6", "ENTREGADO"),
+      row("b", "MERC-4", "ENTREGADO"),
+      row("c", "MERC-5", "ANULADO"),
+      row("d", "MERC-7", "PENDIENTE"),
+      row("e", "MERC-8", "EN_RUTA"),
+    ]);
+    expect(registrableOrderIds(["a", "b", "c", "d", "e", "f"], map)).toEqual(["c", "f"]);
+  });
+  it("con todo entregado no queda nada por registrar", () => {
+    const map = shipmentsByOrder([row("a", "MERC-1", "ENTREGADO"), row("b", "MERC-2", "ENTREGADO")]);
+    expect(registrableOrderIds(["a", "b"], map)).toEqual([]);
+  });
+  it("devuelve null mientras no llega la lista de MERCourier", () => {
+    expect(registrableOrderIds(["a"], undefined)).toBeNull();
   });
 });

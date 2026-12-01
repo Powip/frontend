@@ -106,3 +106,19 @@ export function shipmentsByOrder(rows: MercourierShipmentRow[]): Map<string, Mer
   }
   return byOrder;
 }
+
+/**
+ * Ventas de la guía que todavía se pueden registrar en MERCourier: sin pedido o con el último anulado.
+ * Las que tienen un pedido vigente (pendiente, en camino o entregado) no cuentan: registrarlas sería un envío duplicado.
+ * `null` = aún no se sabe (la lista de MERCourier no llegó).
+ */
+export function registrableOrderIds(
+  orderIds: string[],
+  shipments: Map<string, MercourierShipmentRow> | undefined,
+): string[] | null {
+  if (!shipments) return null;
+  return orderIds.filter((orderId) => {
+    const row = shipments.get(orderId);
+    return !row || row.status === "ANULADO";
+  });
+}
