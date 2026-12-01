@@ -1,10 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useBusinessInventories } from "@/hooks/useBusinessInventories";
 import { fetchBusinessInventoryItems, type BusinessInventoryItem } from "@/services/businessInventoryItemsService";
 import { fetchBusinessProducts, type BusinessProduct } from "@/services/businessProductsService";
+import { inventoryStockKey } from "@/lib/inventory/stockCache";
 import BusinessProductCatalog from "../BusinessProductCatalog";
 
 // El catálogo no espera al stock: la lista sale con los productos y «Disponible» se completa al llegar.
@@ -29,8 +30,10 @@ const refetchWarehouses = jest.fn();
 const warehousesReady = { inventories: [{ id: "inv-1", name: "Principal", storeId: "s1" }], isSuccess: true, isPending: false, error: null, refetch: refetchWarehouses };
 const rowOf = async (name: string) => (await screen.findByText(name)).closest("tr")!;
 
-function renderCatalog() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const inventoryStock = (scope: "business" | "store") =>
+  inventoryStockKey({ companyId: "c1", userId: "u1", scope, storeIds: ["s1"], inventories: warehousesReady.inventories }, false);
+
+function renderCatalog(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(<QueryClientProvider client={client}><BusinessProductCatalog onCreate={jest.fn()} /></QueryClientProvider>);
 }
 
@@ -53,6 +56,19 @@ describe("/productos en «Todo el negocio»", () => {
     expect(await within(polo).findByText("7")).toBeInTheDocument();
     expect(within(polo).queryByLabelText("Cargando disponible")).not.toBeInTheDocument();
     expect(within(await rowOf("Gorra")).getByText("0")).toBeInTheDocument();
+  });
+
+  it("llegando desde /inventario, «Disponible» sale al instante y se actualiza al llegar lo propio", async () => {
+    let deliver: (rows: BusinessInventoryItem[]) => void = () => undefined;
+    jest.mocked(fetchBusinessInventoryItems).mockReturnValue(new Promise((resolve) => { deliver = resolve; }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(inventoryStock("business"), [stockOf("p1", 8)]);
+    renderCatalog(client);
+    const polo = await rowOf("Polo");
+    expect(within(polo).getByText("8")).toBeInTheDocument();
+    expect(fetchBusinessInventoryItems).toHaveBeenCalledTimes(1);
+    deliver([stockOf("p1", 6)]);
+    expect(await within(polo).findByText("6")).toBeInTheDocument();
   });
 
   it("también muestra los productos mientras cargan los almacenes", async () => {
@@ -108,6 +124,17 @@ describe("/productos en una tienda", () => {
     deliver([stockOf("p1", 7)]);
     expect(await screen.findByText("Polo")).toBeInTheDocument();
     expect(screen.queryByText("Gorra")).not.toBeInTheDocument();
+  });
+
+  it("no usa el stock de /inventario, que no lista lo quitado del almacén y escondería productos", async () => {
+    jest.mocked(fetchBusinessInventoryItems).mockReturnValue(new Promise(() => undefined));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(inventoryStock("store"), [stockOf("p1", 8)]);
+    renderCatalog(client);
+    await waitFor(() => expect(client.getQueryData(["business-product-catalog", "c1", "u1"])).toHaveLength(2));
+    await act(async () => undefined);
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando");
+    expect(screen.queryByText("Polo")).not.toBeInTheDocument();
   });
 
   it("si el stock falla, avisa en vez de mostrar la tienda vacía", async () => {
