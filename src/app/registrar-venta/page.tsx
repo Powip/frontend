@@ -122,7 +122,7 @@ import {
   buildClientUpdatePayload,
   clientToFormFields,
   INVALID_GOOGLE_MAPS_LINK,
-  getIncompleteClientFields,
+  getClientDataIssues,
   INCOMPLETE_FIELD_LABELS,
   normalizeGoogleMapsUrl,
   splitOrderClientChanges,
@@ -1225,7 +1225,26 @@ function RegistrarVentaContent() {
   );
   const clientEmailError = validateClientEmail(clientForm.email);
   const hasValidClientDistrict = !isJunkLocationValue(clientForm.district);
-  const incompleteClientFields = isFound ? getIncompleteClientFields(clientForm) : [];
+  // Datos del cliente encontrado que bloquean la venta: cada caso tiene su alerta.
+  const clientDataIssues = getClientDataIssues(clientForm);
+  const clientDataBlocked =
+    isFound &&
+    (!!clientDataIssues.duplicatePhone || clientDataIssues.invalidPhone || clientDataIssues.invalidDocument);
+  const duplicatePhone = isFound ? clientDataIssues.duplicatePhone : null;
+  const [duplicatePhoneOwnerName, setDuplicatePhoneOwnerName] = useState<string | null>(null);
+  useEffect(() => {
+    setDuplicatePhoneOwnerName(null);
+    if (!duplicatePhone || !companyId) return;
+    let cancelled = false;
+    fetchClientByPhone(companyId, duplicatePhone)
+      .then((owner) => {
+        if (!cancelled) setDuplicatePhoneOwnerName(owner?.fullName ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [duplicatePhone, companyId]);
   const districtError = clientErrors.district ?? (
     isFound && !hasValidClientDistrict ? "Selecciona el distrito para continuar." : undefined
   );
@@ -2178,7 +2197,7 @@ function RegistrarVentaContent() {
     !!clientForm.department.trim() &&
     hasValidClientDistrict &&
     !!clientForm.address.trim();
-  const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict;
+  const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict && !clientDataBlocked;
 
   const canSubmit =
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
@@ -2216,6 +2235,7 @@ function RegistrarVentaContent() {
         ? "Selecciona el distrito del cliente"
         : "Completa los datos del cliente (nombre, dirección y distrito)",
     },
+    ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular o el documento del cliente antes de continuar" }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -2964,16 +2984,30 @@ function RegistrarVentaContent() {
                       </div>
                     )}
 
-                    {incompleteClientFields.length > 0 && (
-                      <div
-                        data-testid="client-incomplete-alert"
-                        className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300"
-                      >
+                    {isFound && duplicatePhone && (
+                      <div data-testid="client-duplicate-phone-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar edita el número de celular: solo es un número por cliente. Este número pertenece a {duplicatePhoneOwnerName ?? "otro cliente"}.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.invalidPhone && (
+                      <div data-testid="client-invalid-phone-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar: este número de celular no es válido, valídalo por favor.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.invalidDocument && (
+                      <div data-testid="client-invalid-document-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
+                        <span>⚠️</span>
+                        <span>Antes de continuar corrige el documento del cliente.</span>
+                      </div>
+                    )}
+                    {isFound && clientDataIssues.incompleteFields.length > 0 && (
+                      <div data-testid="client-incomplete-alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300">
                         <span>⚠️</span>
                         <span>
                           <strong>Datos incompletos — corregir antes de continuar.</strong> Falta:{" "}
-                          {incompleteClientFields.map((f) => INCOMPLETE_FIELD_LABELS[f]).join(", ")}.
-                          Completa DNI y dirección: se guardan en el cliente al confirmar la venta.
+                          {clientDataIssues.incompleteFields.map((f) => INCOMPLETE_FIELD_LABELS[f]).join(", ")}.
                         </span>
                       </div>
                     )}

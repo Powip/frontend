@@ -1159,7 +1159,7 @@ describe("RegistrarVentaPage — actualización parcial del cliente al confirmar
   });
 
   it.each([
-    ["número", "DNI", "87654321"],
+    ["número", "DNI", "45678912"],
     ["tipo", "CARNET", "12345678"],
   ] as const)("envía el tipo y el número de documento juntos al cambiar solo el %s", async (field, documentType, documentNumber) => {
     const client = { ...FOUND_CLIENT, documentType: "DNI" as const, documentNumber: "12345678" };
@@ -1375,7 +1375,7 @@ describe("RegistrarVentaPage — distrito obligatorio para clientes encontrados"
     { field: "province", option: "Barranca", district: "Paramonga" },
     { field: "department", option: "Arequipa", district: "Cayma" },
   ] as const)("al cambiar $field limpia el distrito y bloquea hasta seleccionar el nuevo", async ({ field, option, district }) => {
-    const client = { ...FOUND_CLIENT, documentType: "DNI" as const, documentNumber: "12345678" };
+    const client = { ...FOUND_CLIENT, documentType: "DNI" as const, documentNumber: "45678912" };
     mockFetchClientByPhone.mockResolvedValue(client);
     mockedAxiosAuth.post.mockResolvedValue({ data: { id: "order-location-changed", payments: [] } });
     renderPage();
@@ -1686,7 +1686,7 @@ describe("RegistrarVentaPage — documentos de identidad en provincia", () => {
     ["CE", "CARNET", "CE1234567"],
     ["CE numérico con cero inicial", "CARNET", "001234567"],
     ["pasaporte", "PASAPORTE", "AB123456"],
-    ["DNI", "DNI", "12345678"],
+    ["DNI", "DNI", "45678912"],
     ["RUC", "RUC", "20100070970"],
   ] as const)("permite confirmar una venta de provincia con cliente encontrado y %s válido", async (_label, documentType, documentNumber) => {
     mockFetchClientByPhone.mockResolvedValue({ ...provinceClient, documentType, documentNumber });
