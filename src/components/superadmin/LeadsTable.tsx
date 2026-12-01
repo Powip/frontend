@@ -37,7 +37,6 @@ import {
   Trash2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useActivateLead } from "@/hooks/useLeads";
 import { toast } from "sonner";
 import { LeadActivationFlow } from './LeadActivationFlow';
 import { LeadDetailsModal } from './LeadDetailsModal';

@@ -21,16 +21,6 @@ export const useUpdateLeadStage = (token?: string) => {
   });
 };
 
-export const useActivateLead = (token?: string) => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => leadService.activateLead(id, token),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["leads"] });
-    },
-  });
-};
-
 export const useUpdateBulkLeads = (token?: string) => {
   const queryClient = useQueryClient();
   return useMutation({

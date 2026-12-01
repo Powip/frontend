@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useActivateLead } from "@/hooks/useLeads";
 import { toast } from "sonner";
 import { 
   Rocket, Loader2, Building2, User, Mail, ShieldCheck, 
@@ -116,7 +115,7 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
     }
   };
 
-  const updateLeadStatus = async (businessId?: string, password?: string) => {
+  const updateLeadStatus = async (businessId?: string) => {
     if (!token) return;
     const activationId = lead.id;
     const leadId = lead.lead?.id || lead.lead_id || lead.id;
@@ -129,7 +128,6 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
       body: JSON.stringify({
         activation_status: 'alta_completa',
         activation_date: new Date().toISOString(),
-        temp_password: password || 'No disponible',
         business_id: businessId,
       }),
     });
@@ -172,7 +170,7 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
     // Validar regex de password igual que el backend
     const passwordRegex = /^(?=.*[a-z])(?=.*\d).{6,}$/;
     if (!passwordRegex.test(generatedPassword)) {
-      validationErrors.push(`Contraseña inválida ('${generatedPassword.slice(0,6)}...' - necesita mín. 6 chars, una minúscula, un número)`);
+      validationErrors.push('Contraseña inválida (sale del WhatsApp y el nombre: mínimo 6 caracteres, una minúscula y un número)');
     }
 
     if (validationErrors.length > 0) {
@@ -249,12 +247,12 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
       if (!createdBusinessId) throw new Error("Error al crear la empresa: respuesta sin ID");
 
       // Platform entities created — show success immediately
-      toast.success("¡Alta completada! Consulta las credenciales en Postventa.");
+      toast.success("¡Alta completada! El cliente puede definir su contraseña con «Olvidé mi contraseña».");
 
       // CRM side-effects: non-critical — don't roll back platform entities if these fail
       try {
         await initOnboarding(createdBusinessId);
-        await updateLeadStatus(createdBusinessId, generatedPassword);
+        await updateLeadStatus(createdBusinessId);
       } catch (crmErr: any) {
         console.error("[LeadActivation] Error actualizando estado CRM:", crmErr);
         toast.warning(`Alta creada, pero el estado del lead no se pudo actualizar: ${crmErr.message}`);

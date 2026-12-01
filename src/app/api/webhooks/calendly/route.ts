@@ -1,12 +1,24 @@
 // FEAT-23 T16: service role (el rol anon ya no tiene permisos en public).
 import { createAdminClient as createClient } from "@/utils/supabase/admin";
+import { isValidCalendlySignature } from "@/lib/server/calendlySignature";
 import { NextResponse } from "next/server";
 
+// Solo se aceptan webhooks firmados por Calendly.
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  
+  const signingKey = process.env.CALENDLY_WEBHOOK_SIGNING_KEY;
+  if (!signingKey) {
+    console.error("[CalendlyWebhook] Falta CALENDLY_WEBHOOK_SIGNING_KEY: se rechaza el webhook.");
+    return NextResponse.json({ error: "Webhook no configurado" }, { status: 503 });
+  }
+
+  const rawBody = await request.text();
+  if (!isValidCalendlySignature(rawBody, request.headers.get("Calendly-Webhook-Signature"), signingKey)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
-    const payload = await request.json();
+    const supabase = createClient();
+    const payload = JSON.parse(rawBody);
     const { event, payload: eventData } = payload;
 
     // 1. Log the webhook receipt
@@ -58,8 +70,8 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ received: true });
-  } catch (err: any) {
+  } catch (err) {
     console.error("[CalendlyWebhook] Error processing webhook:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "No se pudo procesar el webhook" }, { status: 500 });
   }
 }
