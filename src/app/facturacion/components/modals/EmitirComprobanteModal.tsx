@@ -8,6 +8,7 @@ import { EmisionPipeline } from "@/app/facturacion/components/EmisionPipeline";
 import { GiftChoicePanel } from "@/app/facturacion/components/GiftChoicePanel";
 import { IssuerSelectField } from "@/app/facturacion/components/IssuerSelectField";
 import { ItemsEditTable } from "@/app/facturacion/components/ItemsEditTable";
+import { EmissionResult } from "@/app/facturacion/components/modals/EmissionResult";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
 import { ZeroValueLinesAlert } from "@/app/facturacion/components/ZeroValueLinesAlert";
 import { Button } from "@/components/ui/button";
@@ -50,11 +51,15 @@ import {
 import { useCreateSunatDocuments } from "@/features/sunat/sunat-document/hooks/use-create-sunat-documents";
 import { useOrderPrepayments } from "@/features/sunat/sunat-document/hooks/use-order-prepayments";
 import { toCreateSunatDocumentsRequestDto } from "@/features/sunat/sunat-document/mappers/to-create-sunat-documents-request-dto.mapper";
+import type { SunatDocument } from "@/features/sunat/sunat-document/models/sunat-document.model";
 import type { CreateSunatDocumentsFormValues } from "@/features/sunat/sunat-document/schemas/create-sunat-documents.schema";
 import { createSunatDocumentsSchema } from "@/features/sunat/sunat-document/schemas/create-sunat-documents.schema";
 import { buildSunatDocumentFromSale } from "@/features/sunat/sunat-document/utils/build-sunat-document-from-sale";
 import { findLinesWithoutValue } from "@/features/sunat/sunat-document/utils/find-lines-without-value";
-import { getEmissionErrorMessage } from "@/features/sunat/sunat-document/utils/get-emission-error-message";
+import {
+  GENERIC_EMISSION_ERROR_MESSAGE,
+  getEmissionErrorMessage,
+} from "@/features/sunat/sunat-document/utils/get-emission-error-message";
 import {
   documentNumberOf,
   grandTotalOf,
@@ -81,6 +86,8 @@ interface EmitirComprobanteModalProps {
   onEmissionFinished?: (response: unknown) => void;
   /** Multi-RUC: RUC preselected in the facturación bar. Default profile otherwise. */
   issuerProfileId?: string;
+  /** «Volver a emitir» de un anticipo rechazado: abre la pestaña Anticipo con ese monto. */
+  initialPrepaymentAmount?: number;
 }
 
 type Step = "form" | "pipeline" | "ok" | "bad";
@@ -153,6 +160,7 @@ export default function EmitirComprobanteModal({
   sale,
   onEmissionFinished,
   issuerProfileId,
+  initialPrepaymentAmount,
 }: EmitirComprobanteModalProps) {
   const createSunatDocuments = useCreateSunatDocuments();
 
@@ -196,6 +204,8 @@ export default function EmitirComprobanteModal({
   const [pipelineIndex, setPipelineIndex] = useState(0);
   // Why the backend refused to create the document, when it says so.
   const [emissionError, setEmissionError] = useState<string | null>(null);
+  // Document the backend created; its status says whether SUNAT took it.
+  const [emitted, setEmitted] = useState<SunatDocument | null>(null);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -287,9 +297,9 @@ export default function EmitirComprobanteModal({
 
     setStep("form");
     setPipelineIndex(0);
-    setMode("full");
-    setPrepaymentAmountInput("");
-  }, [isOpen, sale, form]);
+    setMode(initialPrepaymentAmount ? "prepayment" : "full");
+    setPrepaymentAmountInput(initialPrepaymentAmount ? String(initialPrepaymentAmount) : "");
+  }, [isOpen, sale, form, initialPrepaymentAmount]);
 
   // Switching to a RUC with another regime changes every line's tax type and
   // the document type (Nuevo RUS: boleta without IGV), so the document is
@@ -413,14 +423,19 @@ export default function EmitirComprobanteModal({
       // the reason comes inside the response, not as an HTTP error.
       const [failure] = response.errors;
 
-      if (failure) {
-        setEmissionError(getEmissionErrorMessage(failure));
+      const [created] = response.documents;
+
+      if (failure || !created) {
+        setEmissionError(
+          failure ? getEmissionErrorMessage(failure) : GENERIC_EMISSION_ERROR_MESSAGE,
+        );
         setStep("bad");
         onEmissionFinished?.(response);
         return;
       }
 
       setPipelineIndex(PIPELINE_STEPS.length);
+      setEmitted(created);
       setStep("ok");
 
       onEmissionFinished?.(response);
@@ -996,28 +1011,8 @@ export default function EmitirComprobanteModal({
           </>
         )}
 
-        {step === "ok" && (
-          <>
-            <div className="px-6 py-8 text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-950 dark:text-green-400">
-                <CheckCircle2 className="h-7 w-7" />
-              </div>
-
-              <h3 className="text-lg font-bold">¡Comprobante enviado correctamente!</h3>
-
-              <p className="mt-2 text-sm text-muted-foreground">
-                SUNAT/OSE procesó la solicitud de emisión.
-              </p>
-            </div>
-
-            <DialogFooter className="border-t px-6 py-4">
-              <Button variant="ghost" onClick={handleClose}>
-                Cerrar
-              </Button>
-
-              <Button onClick={handleClose}>Ver comprobante completo</Button>
-            </DialogFooter>
-          </>
+        {step === "ok" && emitted && (
+          <EmissionResult document={emitted} onClose={handleClose} onRetry={handleRetry} />
         )}
 
         {step === "bad" && (

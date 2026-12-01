@@ -23,6 +23,7 @@ import DetalleComprobanteModal from "@/app/facturacion/components/modals/Detalle
 import EmitirComprobanteModal from "@/app/facturacion/components/modals/EmitirComprobanteModal";
 import LoteEmisionModal from "@/app/facturacion/components/modals/LoteEmisionModal";
 import RechazadoModal from "@/app/facturacion/components/modals/RechazadoModal";
+import { PrepaymentEntry } from "@/app/facturacion/components/PrepaymentEntry";
 import {
   descargarPdfYAbrirChat,
   enviarPdfPorWhatsApp,
@@ -70,6 +71,7 @@ import {
 } from "@/features/sunat/sunat-document/hooks/use-tax-document-whatsapp";
 import type { SunatDocument } from "@/features/sunat/sunat-document/models/sunat-document.model";
 import type { TaxDocumentRow } from "@/features/sunat/sunat-document/types/tax-document-row";
+import { countsAsIssued } from "@/features/sunat/sunat-document/utils/counts-as-issued";
 import { documentNumberOf, grandTotalOf } from "@/features/sunat/sunat-document/utils/prepayments";
 import {
   computeTaxDocumentKpis,
@@ -122,6 +124,25 @@ function isAcceptedStatus(status: TaxDocumentStatus): boolean {
 
 function isRejectedStatus(status: TaxDocumentStatus): boolean {
   return status === "REJECTED" || status === "RETRY_EXCEEDED";
+}
+
+/**
+ * A rejected anticipo can be issued again while the sale has no comprobante in
+ * force and no newer anticipo of the same amount (newest first) replaced it.
+ */
+function canReissue(row: TaxDocumentRow, anticipoId: string): boolean {
+  const prepayments = row.prepayments ?? [];
+  const position = prepayments.findIndex((document) => document.id === anticipoId);
+  const prepayment = prepayments[position];
+
+  return (
+    prepayment !== undefined &&
+    isRejectedStatus(prepayment.cdrStatus) &&
+    !(row.taxDocument && countsAsIssued(row.taxDocument)) &&
+    !prepayments
+      .slice(0, position)
+      .some((newer) => grandTotalOf(newer) === grandTotalOf(prepayment))
+  );
 }
 
 function getDocumentNumber(row: TaxDocumentRow): string | null {
@@ -234,7 +255,7 @@ export function TaxDocumentsTab({
   const kpis = useMemo(
     () =>
       selectedIssuer
-        ? computeTaxDocumentKpis(filterRowsByIssuerRuc(rows, selectedIssuer.ruc))
+        ? computeTaxDocumentKpis(rows, new Date(), selectedIssuer.ruc)
         : allIssuersKpis,
     [allIssuersKpis, rows, selectedIssuer],
   );
@@ -264,6 +285,8 @@ export function TaxDocumentsTab({
   const [sendingWhatsAppId, setSendingWhatsAppId] = useState<string | null>(null);
   const sendingWhatsAppRef = useRef(false);
   const [emitirRow, setEmitirRow] = useState<TaxDocumentRow | null>(null);
+  // Rejected anticipo being issued again: preloads its amount and RUC.
+  const [reissue, setReissue] = useState<SunatDocument | null>(null);
   const [detalleRow, setDetalleRow] = useState<TaxDocumentRow | null>(null);
   const [rechazadoRow, setRechazadoRow] = useState<TaxDocumentRow | null>(null);
   const [bajaDocument, setBajaDocument] = useState<SunatDocument | null>(null);
@@ -272,7 +295,7 @@ export function TaxDocumentsTab({
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return rows.filter((row) => {
+    return filterRowsByIssuerRuc(rows, selectedIssuer?.ruc).filter((row) => {
       const status = getRowStatus(row);
       const taxDocument = row.taxDocument;
 
@@ -281,10 +304,6 @@ export function TaxDocumentsTab({
       }
 
       if (filterTipo && taxDocument?.taxDocumentType !== filterTipo) {
-        return false;
-      }
-
-      if (selectedIssuer && taxDocument && taxDocument.rucIssuer !== selectedIssuer.ruc) {
         return false;
       }
 
@@ -358,12 +377,7 @@ export function TaxDocumentsTab({
   const handlePrint = async (row: TaxDocumentRow) => {
     if (!row.taxDocument) return;
 
-    setLoadingPdfId(row.taxDocument.id);
-
-    try {
-      const file = await fetchTaxDocumentPdf(row.taxDocument.id);
-      setPdfPreview(file);
-
+    if (await previewPdf(row.taxDocument.id)) {
       setSentMap((previous) => ({
         ...previous,
         [row.sale.id]: {
@@ -371,9 +385,21 @@ export function TaxDocumentsTab({
           print: true,
         },
       }));
+    }
+  };
+
+  /** Opens the PDF preview of a comprobante or an anticipo. False when it failed. */
+  const previewPdf = async (documentId: string): Promise<boolean> => {
+    setLoadingPdfId(documentId);
+
+    try {
+      const file = await fetchTaxDocumentPdf(documentId);
+      setPdfPreview(file);
+      return true;
     } catch (error) {
       console.error("Error fetching SUNAT document PDF:", error);
       toast.error("No se pudo obtener el PDF del comprobante");
+      return false;
     } finally {
       setLoadingPdfId(null);
     }
@@ -944,14 +970,27 @@ export function TaxDocumentsTab({
                             </div>
                           ))}
                           {row.prepayments?.map((prepayment) => (
-                            <div
+                            <PrepaymentEntry
                               key={prepayment.id}
-                              className="text-[10px] text-muted-foreground"
-                              data-testid="anticipo-comprobante"
-                            >
-                              Anticipo {documentNumberOf(prepayment)} · S/{" "}
-                              {grandTotalOf(prepayment).toFixed(2)}
-                            </div>
+                              prepayment={prepayment}
+                              needsSunatAction={Boolean(
+                                getIssuerAccessState(issuerAccessBlocks, prepayment),
+                              )}
+                              loadingPdf={loadingPdfId === prepayment.id}
+                              onViewPdf={() => previewPdf(prepayment.id)}
+                              onReissue={
+                                canReissue(
+                                  rows.find((item) => item.sale.id === row.sale.id) ?? row,
+                                  prepayment.id,
+                                )
+                                  ? () => {
+                                      setReissue(prepayment);
+                                      setEmitirRow(row);
+                                    }
+                                  : undefined
+                              }
+                              issuerProfiles={isMultiRuc ? sunatProfiles : undefined}
+                            />
                           ))}
                         </TableCell>
 
@@ -1019,9 +1058,16 @@ export function TaxDocumentsTab({
       {emitirRow && (
         <EmitirComprobanteModal
           isOpen={!!emitirRow}
-          onClose={() => setEmitirRow(null)}
+          onClose={() => {
+            setEmitirRow(null);
+            setReissue(null);
+          }}
           sale={emitirRow.sale}
-          issuerProfileId={selectedIssuer?.id}
+          issuerProfileId={
+            sunatProfiles.find((profile) => profile.ruc === reissue?.rucIssuer && profile.isActive)
+              ?.id ?? selectedIssuer?.id
+          }
+          initialPrepaymentAmount={reissue ? grandTotalOf(reissue) : undefined}
           onEmissionFinished={() => refreshListDocuments()}
         />
       )}
