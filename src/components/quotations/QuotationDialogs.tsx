@@ -1,21 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getLeadPaymentCapabilities } from "@/services/leadPaymentsService";
-import type { LeadPaymentCapabilities } from "@/types/leadPayments";
-import { commercialLeadHref } from "@/utils/commercialOrders";
-import Link from "next/link";
 import {
   AlertTriangle,
   Copy,
+  Download,
   ExternalLink,
   Loader2,
   MessageCircle,
+  Send,
 } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -24,35 +21,72 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { getLeadPaymentCapabilities } from "@/services/leadPaymentsService";
 import {
+  commentQuotation,
   convertQuotation,
+  reconcileQuotationLeadPayment,
   registerQuotationPayment,
   reviewQuotationPayment,
-  reconcileQuotationLeadPayment,
+  sendQuotation,
   uploadQuotationProof,
 } from "@/services/quotationService";
-import type {
-  ConvertQuotationInput,
-  Quotation,
-  QuotationPayment,
-} from "@/types/quotations";
+import type { LeadPaymentCapabilities } from "@/types/leadPayments";
+import type { ConvertQuotationInput, Quotation, QuotationPayment } from "@/types/quotations";
+import { commercialLeadHref } from "@/utils/commercialOrders";
 import {
   errorMessage,
+  historyActor,
   lineHasStockIssue,
   money,
+  QUOTATION_CLOSING_CHANNEL_LABEL,
   quotationHasStockIssue,
   quotationHasUnlinkedLines,
   quotationHttpUrl,
   quotationStatus,
+  quotationTab,
+  quotationWhatsAppMessage,
   quotationWhatsAppUrl,
   statusClasses,
   statusLabels,
 } from "./quotationHelpers";
-import QuotationLocationFields from "./QuotationLocationFields";
-import { isCompleteQuotationLocation, quotationLocation, quotationSalesRegion, quotationSuggestedZone } from "./quotationLocations";
 
-const fieldClass =
-  "flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+export const quotationPdfUrl = (quotation: Pick<Quotation, "publicUrl">) =>
+  `${quotation.publicUrl.replace(/\/$/, "")}/pdf`;
+
+const tabLabels = {
+  PENDIENTES: "Pendiente",
+  POR_CONVERTIR: "Por convertir",
+  CONVERTIDAS: "Convertida",
+  VENCIDAS: "Vencida",
+} as const;
+
+function ReceiptBox({ quotation }: { quotation: Quotation }) {
+  if (!quotation.receipt) return null;
+  return (
+    <div className="rounded-xl border bg-muted/30 p-3 text-sm">
+      <p className="text-xs text-muted-foreground">Comprobante pedido por el cliente</p>
+      <p className="mt-1 font-medium">
+        {quotation.receipt.type === "FACTURA"
+          ? `Factura · RUC ${quotation.receipt.ruc} · ${quotation.receipt.businessName}`
+          : "Boleta"}
+      </p>
+    </div>
+  );
+}
+
+import QuotationLocationFields from "./QuotationLocationFields";
+import {
+  isCompleteQuotationLocation,
+  quotationLocation,
+  quotationSalesRegion,
+  quotationSuggestedZone,
+} from "./quotationLocations";
+
+const fieldClass = "flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 export const paymentLabels = {
   YAPE_QR: "Yape QR",
   MERCADO_PAGO: "Mercado Pago",
@@ -70,10 +104,7 @@ export function activeQuotationPayment(quotation: Quotation) {
 }
 
 export function depositAmount(quotation: Quotation) {
-  return (
-    quotation.depositAmount ??
-    Number(activeQuotationPayment(quotation)?.amount || 0)
-  );
+  return quotation.depositAmount ?? Number(activeQuotationPayment(quotation)?.amount || 0);
 }
 
 function Summary({
@@ -94,6 +125,20 @@ function Summary({
       : money(amount);
   return (
     <div className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm">
+      {(quotation.discounts?.length ?? 0) > 0 && (
+        <>
+          <div className="flex justify-between">
+            <span>Subtotal</span>
+            <span>{showMoney(quotation.subtotal ?? quotation.total)}</span>
+          </div>
+          {quotation.discounts?.map((discount) => (
+            <div key={discount.promoId} className="flex justify-between text-emerald-700">
+              <span>{discount.label}</span>
+              <span>−{showMoney(discount.amount)}</span>
+            </div>
+          ))}
+        </>
+      )}
       <div className="flex justify-between">
         <span>Total productos</span>
         <strong>{showMoney(quotation.total)}</strong>
@@ -105,14 +150,14 @@ function Summary({
         </div>
       )}
       {deposit > 0 && (
-        <div className="flex justify-between text-teal-700 dark:text-teal-300">
+        <div className="flex justify-between text-primary">
           <span>Adelanto registrado</span>
           <strong>−{showMoney(deposit)}</strong>
         </div>
       )}
       <div className="flex justify-between border-t pt-3">
         <strong>{conversion ? "Total a cobrar" : "Saldo pendiente"}</strong>
-        <strong className="text-lg text-teal-700 dark:text-teal-300">
+        <strong className="text-lg text-primary">
           {showMoney(Math.max(0, Number(quotation.total) + shipping - deposit))}
         </strong>
       </div>
@@ -123,31 +168,57 @@ function Summary({
 export function QuotationShareDialog({
   quotation,
   onClose,
+  onSent,
 }: {
   quotation: Quotation;
   onClose: () => void;
+  onSent?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [message, setMessage] = useState(() => quotationWhatsAppMessage(quotation));
+  const [sending, setSending] = useState(false);
+  async function send() {
+    // La ventana se abre antes de la llamada para que el navegador no la bloquee.
+    window.open(quotationWhatsAppUrl(quotation, message), "_blank", "noopener,noreferrer");
+    setSending(true);
+    try {
+      await sendQuotation(quotation.id, message);
+      toast.success(`${quotation.number} marcada como enviada.`);
+      onSent?.();
+      onClose();
+    } catch (failure) {
+      toast.error(errorMessage(failure, "No se pudo marcar la cotización como enviada."));
+    } finally {
+      setSending(false);
+    }
+  }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="rounded-2xl sm:max-w-xl">
+    <Dialog open onOpenChange={(open) => !open && !sending && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Link de cotización</DialogTitle>
+          <DialogTitle>Enviar cotización por WhatsApp</DialogTitle>
           <DialogDescription>
-            {quotation.customerName} puede revisar su cotización, confirmar y
-            enviar el comprobante desde este link.
+            Revisa el mensaje para {quotation.customerName} ({quotation.customerPhone}). Puedes
+            editarlo antes de enviarlo.
           </DialogDescription>
         </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="quotation-whatsapp-message">Mensaje</Label>
+          <Textarea
+            id="quotation-whatsapp-message"
+            rows={7}
+            maxLength={1500}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Se abre WhatsApp con este texto y la cotización queda como enviada en su historial.
+          </p>
+        </div>
         <div className="space-y-2">
-          <Label htmlFor="quotation-public-url">
-            Link para {quotation.customerName}
-          </Label>
+          <Label htmlFor="quotation-public-url">Link para {quotation.customerName}</Label>
           <div className="flex gap-2">
-            <Input
-              id="quotation-public-url"
-              value={quotation.publicUrl}
-              readOnly
-            />
+            <Input id="quotation-public-url" value={quotation.publicUrl} readOnly />
             <Button
               type="button"
               variant="outline"
@@ -165,23 +236,30 @@ export function QuotationShareDialog({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            El mismo link permite seguir el pedido después de convertirlo en
-            venta.
+            El mismo link permite seguir el pedido después de convertirlo en venta.
           </p>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+        <DialogFooter className="flex-wrap gap-2">
+          <Button variant="outline" onClick={onClose} disabled={sending}>
             Cerrar
           </Button>
-          <Button asChild className="bg-teal-600 hover:bg-teal-700">
-            <a
-              href={quotationWhatsAppUrl(quotation)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle className="mr-2 h-4 w-4" />
-              Abrir en WhatsApp
+          <Button variant="outline" asChild>
+            <a href={quotationPdfUrl(quotation)} target="_blank" rel="noopener noreferrer">
+              <Download className="mr-2 h-4 w-4" />
+              Ver PDF
             </a>
+          </Button>
+          <Button
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            disabled={sending || !message.trim()}
+            onClick={() => void send()}
+          >
+            {sending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <MessageCircle className="mr-2 h-4 w-4" />
+            )}
+            Enviar por WhatsApp
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -224,9 +302,7 @@ export function QuotationPaymentDialog({
     setSaving(true);
     setError("");
     try {
-      const proofUrl = file
-        ? await uploadQuotationProof(quotation.id, file)
-        : undefined;
+      const proofUrl = file ? await uploadQuotationProof(quotation.id, file) : undefined;
       await registerQuotationPayment(quotation.id, {
         amount: Number(amount),
         method,
@@ -246,20 +322,18 @@ export function QuotationPaymentDialog({
         <DialogHeader>
           <DialogTitle>Registrar adelanto</DialogTitle>
           <DialogDescription>
-            {quotation.number} · {quotation.customerName}. El comprobante se
-            revisará antes de aprobar el pago.
+            {quotation.number} · {quotation.customerName}. El comprobante se revisará antes de
+            aprobar el pago.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-4">
           <Summary quotation={quotation} />
           {pending && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm dark:bg-amber-500/10">
-              <strong>
-                Adelanto pendiente de aprobación: {money(pending.amount)}
-              </strong>
+              <strong>Adelanto pendiente de aprobación: {money(pending.amount)}</strong>
               <p className="mt-1 text-xs">
-                Verifica el comprobante. El adelanto registrado se reflejará al
-                convertir esta cotización.
+                Verifica el comprobante. El adelanto registrado se reflejará al convertir esta
+                cotización.
               </p>
             </div>
           )}
@@ -281,9 +355,7 @@ export function QuotationPaymentDialog({
                 id="payment-method"
                 className={fieldClass}
                 value={method}
-                onChange={(event) =>
-                  setMethod(event.target.value as QuotationPayment["method"])
-                }
+                onChange={(event) => setMethod(event.target.value as QuotationPayment["method"])}
               >
                 {Object.entries(paymentLabels).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -299,8 +371,7 @@ export function QuotationPaymentDialog({
               className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10"
             >
               <AlertTriangle className="h-5 w-5 shrink-0" />
-              El adelanto supera el total cotizado. Revisa el monto; el saldo
-              quedará en S/0.00.
+              El adelanto supera el total cotizado. Revisa el monto; el saldo quedará en S/0.00.
             </p>
           )}
           <div className="space-y-1.5">
@@ -311,9 +382,7 @@ export function QuotationPaymentDialog({
               accept="image/jpeg,image/png,application/pdf"
               onChange={(event) => setFile(event.target.files?.[0] || null)}
             />
-            <p className="text-xs text-muted-foreground">
-              JPG, PNG o PDF · máximo 5 MB
-            </p>
+            <p className="text-xs text-muted-foreground">JPG, PNG o PDF · máximo 5 MB</p>
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -321,18 +390,13 @@ export function QuotationPaymentDialog({
             </p>
           )}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={onClose}
-            >
+            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
               Cancelar
             </Button>
             <Button
               type="submit"
               disabled={saving}
-              className="bg-teal-600 hover:bg-teal-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {saving ? "Registrando…" : "Registrar adelanto"}
@@ -366,8 +430,7 @@ export function QuotationDetailDialog({
   onPayment: () => void;
 }) {
   const [reviewing, setReviewing] = useState("");
-  const [paymentCaps, setPaymentCaps] =
-    useState<LeadPaymentCapabilities | null>(null);
+  const [paymentCaps, setPaymentCaps] = useState<LeadPaymentCapabilities | null>(null);
   const [reconcileCurrency, setReconcileCurrency] = useState("");
   const [ackApproved, setAckApproved] = useState(false);
   const [reconciledLeadId, setReconciledLeadId] = useState<string | null>(null);
@@ -394,19 +457,15 @@ export function QuotationDetailDialog({
     };
   }, [quotation.id]);
   async function reconcile(payment: QuotationPayment) {
-    if (!paymentCaps?.canReview || !/^[A-Z]{3}$/.test(reconcileCurrency))
-      return;
+    if (!paymentCaps?.canReview || !/^[A-Z]{3}$/.test(reconcileCurrency)) return;
     setReviewing(payment.id);
     try {
-      const canonical = await reconcileQuotationLeadPayment(
-        quotation.id,
-        payment.id,
-        { currency: reconcileCurrency, confirmApproved: ackApproved },
-      );
+      const canonical = await reconcileQuotationLeadPayment(quotation.id, payment.id, {
+        currency: reconcileCurrency,
+        confirmApproved: ackApproved,
+      });
       setReconciledLeadId(canonical.leadId);
-      toast.success(
-        "Anticipo vinculado al Lead con una sola identidad. Revísalo en su bandeja.",
-      );
+      toast.success("Anticipo vinculado al Lead con una sola identidad. Revísalo en su bandeja.");
       onUpdated();
     } catch (error) {
       toast.error(errorMessage(error, "No se pudo conciliar el anticipo."));
@@ -416,16 +475,28 @@ export function QuotationDetailDialog({
   }
 
   const status = quotationStatus(quotation);
-  async function review(
-    paymentId: string,
-    nextStatus: "APROBADO" | "RECHAZADO",
-  ) {
+  const tab = quotationTab(quotation);
+  const [comment, setComment] = useState("");
+  const [commenting, setCommenting] = useState(false);
+  async function addComment() {
+    if (!comment.trim()) return;
+    setCommenting(true);
+    try {
+      await commentQuotation(quotation.id, comment.trim());
+      setComment("");
+      toast.success("Comentario agregado.");
+      onUpdated();
+    } catch (failure) {
+      toast.error(errorMessage(failure, "No se pudo guardar el comentario."));
+    } finally {
+      setCommenting(false);
+    }
+  }
+  async function review(paymentId: string, nextStatus: "APROBADO" | "RECHAZADO") {
     setReviewing(paymentId);
     try {
       await reviewQuotationPayment(quotation.id, paymentId, nextStatus);
-      toast.success(
-        nextStatus === "APROBADO" ? "Pago aprobado." : "Pago rechazado.",
-      );
+      toast.success(nextStatus === "APROBADO" ? "Pago aprobado." : "Pago rechazado.");
       onUpdated();
     } catch (failure) {
       toast.error(errorMessage(failure, "No se pudo actualizar el pago."));
@@ -440,10 +511,15 @@ export function QuotationDetailDialog({
           <DialogTitle className="flex items-center gap-3">
             {quotation.number}
             <span
-              className={`rounded-full border px-2.5 py-1 text-xs ${statusClasses[status]}`}
+              className={`rounded-full border px-2.5 py-1 text-xs ${tab === "POR_CONVERTIR" ? "border-primary/30 bg-primary/10 text-primary" : statusClasses[status]}`}
             >
-              {statusLabels[status]}
+              {tabLabels[tab] ?? statusLabels[status]}
             </span>
+            {quotation.sent && tab === "PENDIENTES" && (
+              <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
+                Enviada
+              </span>
+            )}
           </DialogTitle>
           <DialogDescription>
             {quotation.customerName} · {quotation.customerPhone}
@@ -462,17 +538,19 @@ export function QuotationDetailDialog({
             <div>
               <p className="text-muted-foreground">Vigencia</p>
               <p className="mt-1 font-medium">
-                {new Date(quotation.expiresAt).toLocaleString("es-PE", {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
+                {quotation.customerConfirmed && status !== "CONVERTIDA"
+                  ? "Confirmada · ya no vence"
+                  : new Date(quotation.expiresAt).toLocaleString("es-PE", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
               </p>
             </div>
             <div>
               <p className="text-muted-foreground">Cliente</p>
               <p className="mt-1 font-medium">
                 {quotation.customerConfirmed
-                  ? "Confirmó desde el link"
+                  ? `Confirmó desde el link${quotation.confirmedAt ? ` el ${new Date(quotation.confirmedAt).toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short" })}` : ""}`
                   : "Por confirmar"}
               </p>
             </div>
@@ -492,21 +570,37 @@ export function QuotationDetailDialog({
                   <tr key={line.id || index} className="border-t">
                     <td className="p-3">
                       {quotationHttpUrl(line.imageUrl) && (
-                        <img src={quotationHttpUrl(line.imageUrl)!} alt={line.name} width={48} height={48} loading="lazy" decoding="async" className="mb-2 h-12 w-12 rounded-md object-cover" />
+                        <img
+                          src={quotationHttpUrl(line.imageUrl)!}
+                          alt={line.name}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
+                          className="mb-2 h-12 w-12 rounded-md object-cover"
+                        />
                       )}
                       <p className="font-medium">{line.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {[line.variant, line.sku].filter(Boolean).join(" · ")}
-                      </p>
-                      {line.isManual && (
-                        <p className="text-xs text-amber-700">
-                          Manual · sin control de stock
+                      {line.kind === "COMBO" ? (
+                        <ul className="text-xs text-muted-foreground">
+                          {line.components?.map((component) => (
+                            <li key={component.productVariantId}>
+                              {component.quantity} × {component.name}
+                              {component.variant ? ` · ${component.variant}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          {[line.variant, line.sku].filter(Boolean).join(" · ")}
                         </p>
+                      )}
+                      {line.isManual && (
+                        <p className="text-xs text-amber-700">Manual · sin control de stock</p>
                       )}
                       {lineHasStockIssue(line) && (
                         <p className="text-xs text-red-700">
-                          Sin stock suficiente — quedan{" "}
-                          {line.stockAvailable ?? 0}
+                          Sin stock suficiente — quedan {line.stockAvailable ?? 0}
                         </p>
                       )}
                     </td>
@@ -521,6 +615,7 @@ export function QuotationDetailDialog({
             </table>
           </div>
           <Summary quotation={quotation} />
+          <ReceiptBox quotation={quotation} />
           {quotation.internalNote && (
             <div className="rounded-xl bg-muted/40 p-3 text-sm">
               <p className="mb-1 font-medium">Nota interna</p>
@@ -538,42 +633,33 @@ export function QuotationDetailDialog({
               {paymentCaps?.enabled && (
                 <div className="space-y-2 rounded-lg border p-3 text-sm">
                   <p>
-                    El anticipo vigente se vincula al Lead antes de convertir.
-                    Su aprobación y comprobante conservan la misma identidad.
+                    El anticipo vigente se vincula al Lead antes de convertir. Su aprobación y
+                    comprobante conservan la misma identidad.
                   </p>
                   {paymentCaps.canReview && (
                     <>
-                      <Label htmlFor="quote-reconcile-currency">
-                        Moneda del anticipo
-                      </Label>
+                      <Label htmlFor="quote-reconcile-currency">Moneda del anticipo</Label>
                       <Input
                         id="quote-reconcile-currency"
                         maxLength={3}
                         value={reconcileCurrency}
                         placeholder="PEN, USD…"
-                        onChange={(e) =>
-                          setReconcileCurrency(e.target.value.toUpperCase())
-                        }
+                        onChange={(e) => setReconcileCurrency(e.target.value.toUpperCase())}
                       />
-                      {activeQuotationPayment(quotation)?.status ===
-                        "APROBADO" && (
+                      {activeQuotationPayment(quotation)?.status === "APROBADO" && (
                         <label className="flex gap-2">
                           <input
                             type="checkbox"
                             checked={ackApproved}
                             onChange={(e) => setAckApproved(e.target.checked)}
                           />
-                          Confirmo la evidencia del pago aprobado registrada en
-                          la cotización
+                          Confirmo la evidencia del pago aprobado registrada en la cotización
                         </label>
                       )}
                     </>
                   )}
                   {reconciledLeadId && (
-                    <Link
-                      className="underline"
-                      href={commercialLeadHref(reconciledLeadId)}
-                    >
+                    <Link className="underline" href={commercialLeadHref(reconciledLeadId)}>
                       Gestionar el anticipo en el Lead
                     </Link>
                   )}
@@ -596,11 +682,7 @@ export function QuotationDetailDialog({
                   <div className="flex flex-wrap gap-2">
                     {payment.proofUrl && (
                       <Button size="sm" variant="outline" asChild>
-                        <a
-                          href={payment.proofUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
+                        <a href={payment.proofUrl} target="_blank" rel="noopener noreferrer">
                           Comprobante
                           <ExternalLink className="ml-1 h-3 w-3" />
                         </a>
@@ -650,6 +732,54 @@ export function QuotationDetailDialog({
               ))}
             </div>
           )}
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Historial y comentarios</h3>
+            {(quotation.history ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
+            ) : (
+              <ol className="space-y-2 border-l pl-4">
+                {[...(quotation.history ?? [])].reverse().map((entry, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: history is append-only; two entries can share the same timestamp
+                  <li key={`${entry.at}-${index}`} className="text-sm">
+                    <p className={entry.kind === "COMENTARIO" ? "italic" : ""}>{entry.text}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {historyActor(entry)} ·{" "}
+                      {new Date(entry.at).toLocaleString("es-PE", {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {status !== "CONVERTIDA" && (
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Nuevo comentario"
+                  placeholder="Agregar comentario…"
+                  maxLength={500}
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void addComment();
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={commenting || !comment.trim()}
+                  onClick={() => void addComment()}
+                >
+                  <Send className="mr-1 h-4 w-4" />
+                  Comentar
+                </Button>
+              </div>
+            )}
+          </div>
           {status === "CONVERTIDA" && (
             <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-500/10">
               Venta creada:{" "}
@@ -660,8 +790,14 @@ export function QuotationDetailDialog({
           )}
         </div>
         <DialogFooter className="flex-wrap">
+          <Button variant="outline" asChild>
+            <a href={quotationPdfUrl(quotation)} target="_blank" rel="noopener noreferrer">
+              <Download className="mr-2 h-4 w-4" />
+              PDF
+            </a>
+          </Button>
           <Button variant="outline" onClick={onShare}>
-            Compartir link
+            Enviar por WhatsApp
           </Button>
           {status !== "CONVERTIDA" && (
             <>
@@ -674,8 +810,11 @@ export function QuotationDetailDialog({
                     Editar
                   </Button>
                   <Button
-                    className="bg-teal-600 hover:bg-teal-700"
-                    disabled={!canConvert || (!quotationHasUnlinkedLines(quotation) && quotationHasStockIssue(quotation))}
+                    className="bg-primary text-primary-foreground hover:bg-primary/90"
+                    disabled={
+                      !canConvert ||
+                      (!quotationHasUnlinkedLines(quotation) && quotationHasStockIssue(quotation))
+                    }
                     onClick={onConvert}
                   >
                     Convertir a venta
@@ -701,57 +840,57 @@ export function QuotationConvertDialog({
 }) {
   const savedAddress = quotation.address;
   const savedLocation = quotationLocation(savedAddress);
+  const carriedPayments = (quotation.payments ?? []).filter(
+    (payment) => payment.status !== "RECHAZADO",
+  );
+  const lastPayment = carriedPayments[carriedPayments.length - 1];
   const [fields, setFields] = useState({
-    currency: "",
     address: savedAddress?.address || "",
     ...savedLocation,
     reference: savedAddress?.reference || "",
     documentNumber: savedAddress?.documentNumber || "",
     zone: quotationSuggestedZone(savedLocation),
     clientType: "TRADICIONAL",
-    salesChannel: "",
-    closingChannel: "",
-    deliveryType: "DOMICILIO",
+    // Precarga: la cotización se envió y se cerró por WhatsApp.
+    salesChannel: "WHATSAPP",
+    deliveryType:
+      savedAddress?.address || !quotation.customerConfirmed ? "DOMICILIO" : "RETIRO_TIENDA",
     courier: "",
-    paymentMethod: "",
+    paymentMethod: lastPayment
+      ? lastPayment.method
+      : quotation.paymentType === "ADELANTO"
+        ? "CONTRAENTREGA"
+        : "",
     shippingTotal: "0",
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const update = (key: keyof typeof fields, value: string) =>
     setFields((previous) => ({ ...previous, [key]: value }));
-  const shipping =
-    fields.deliveryType === "DOMICILIO" ? Number(fields.shippingTotal) || 0 : 0;
+  const shipping = fields.deliveryType === "DOMICILIO" ? Number(fields.shippingTotal) || 0 : 0;
   const hasUnlinkedLines = quotationHasUnlinkedLines(quotation);
   const unlinkedLinesMessage =
     "Reemplaza las líneas manuales o sin vincular por productos del catálogo antes de crear la venta. Puedes editar la cotización y conservar sus pagos.";
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!fields.address.trim() || !isCompleteQuotationLocation(fields))
-      return setError("Completa dirección y distrito, seleccionando también departamento y provincia para despachar la venta.");
-    if (!/^[A-Z]{3}$/.test(fields.currency))
       return setError(
-        "Selecciona la moneda del pedido y del anticipo conciliado.",
+        "Completa dirección y distrito, seleccionando también departamento y provincia para despachar la venta.",
       );
-    if (!fields.salesChannel || !fields.closingChannel)
-      return setError(
-        "Selecciona los canales de venta y cierre acordados con el cliente.",
-      );
+    if (!fields.salesChannel)
+      return setError("Selecciona el canal de venta acordado con el cliente.");
     if (!fields.paymentMethod)
-      return setError(
-        "Selecciona la condición de cobro acordada con el cliente.",
-      );
+      return setError("Selecciona la condición de cobro acordada con el cliente.");
     if (fields.documentNumber && !/^\d{8}$/.test(fields.documentNumber))
       return setError("El DNI debe tener 8 dígitos.");
-    if (
-      !Number.isFinite(Number(fields.shippingTotal)) ||
-      Number(fields.shippingTotal) < 0
-    )
+    if (!Number.isFinite(Number(fields.shippingTotal)) || Number(fields.shippingTotal) < 0)
       return setError("Ingresa un costo de envío válido.");
     setSaving(true);
     setError("");
     const payload: ConvertQuotationInput = {
       ...fields,
+      // La venta hereda la moneda de la cotización (PEN).
+      currency: "PEN",
       address: fields.address.trim(),
       district: fields.district.trim(),
       deliveryType: fields.deliveryType as "DOMICILIO" | "RETIRO_TIENDA",
@@ -775,11 +914,7 @@ export function QuotationConvertDialog({
       setSaving(false);
     }
   }
-  function textField(
-    key: keyof typeof fields,
-    label: string,
-    required = false,
-  ) {
+  function textField(key: keyof typeof fields, label: string, required = false) {
     return (
       <div className="space-y-1.5">
         <Label htmlFor={`convert-${key}`}>
@@ -790,23 +925,12 @@ export function QuotationConvertDialog({
           id={`convert-${key}`}
           value={fields[key]}
           maxLength={key === "documentNumber" ? 8 : undefined}
-          onChange={(event) =>
-            update(
-              key,
-              key === "currency"
-                ? event.target.value.toUpperCase()
-                : event.target.value,
-            )
-          }
+          onChange={(event) => update(key, event.target.value)}
         />
       </div>
     );
   }
-  function selectField(
-    key: keyof typeof fields,
-    label: string,
-    options: [string, string][],
-  ) {
+  function selectField(key: keyof typeof fields, label: string, options: [string, string][]) {
     return (
       <div className="space-y-1.5">
         <Label htmlFor={`convert-${key}`}>{label}</Label>
@@ -814,16 +938,9 @@ export function QuotationConvertDialog({
           id={`convert-${key}`}
           className={fieldClass}
           value={fields[key]}
-          onChange={(event) =>
-            update(
-              key,
-              key === "currency"
-                ? event.target.value.toUpperCase()
-                : event.target.value,
-            )
-          }
+          onChange={(event) => update(key, event.target.value)}
         >
-          {["salesChannel", "closingChannel", "paymentMethod", "zone"].includes(key) ? (
+          {["salesChannel", "paymentMethod", "zone"].includes(key) ? (
             <option value="">Selecciona una opción</option>
           ) : null}
           {options.map(([value, label]) => (
@@ -853,18 +970,14 @@ export function QuotationConvertDialog({
         <DialogHeader>
           <DialogTitle>Convertir cotización en venta</DialogTitle>
           <DialogDescription>
-            {quotation.number} · Completa los datos de entrega y pago para crear
-            la orden en Ventas.
+            {quotation.number} · Completa los datos de entrega y pago para crear la orden en Ventas.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-5">
           <div className="rounded-xl border bg-muted/30 p-4 text-sm">
-            <strong>{quotation.customerName}</strong> ·{" "}
-            {quotation.customerPhone}
+            <strong>{quotation.customerName}</strong> · {quotation.customerPhone}
             <p className="mt-1 text-muted-foreground">
-              {quotation.lines
-                .map((line) => `${line.quantity} × ${line.name}`)
-                .join(" · ")}
+              {quotation.lines.map((line) => `${line.quantity} × ${line.name}`).join(" · ")}
             </p>
           </div>
           {hasUnlinkedLines && (
@@ -874,14 +987,16 @@ export function QuotationConvertDialog({
             >
               <p>{unlinkedLinesMessage}</p>
               <p className="mt-2">
-                Si una conversión anterior se interrumpió, puedes recuperar su venta existente.
-                Esta acción sólo recupera una venta ya registrada.
+                Si una conversión anterior se interrumpió, puedes recuperar su venta existente. Esta
+                acción sólo recupera una venta ya registrada.
               </p>
             </div>
           )}
           <div className="grid gap-6 sm:grid-cols-2">
             <div className="space-y-4">
-              {textField("currency", "Moneda (PEN, USD…)", true)}
+              <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
+                Moneda: <strong>PEN</strong>, la misma de la cotización
+              </p>
               {textField("address", "Dirección de entrega", true)}
               <QuotationLocationFields
                 idPrefix="convert"
@@ -889,22 +1004,20 @@ export function QuotationConvertDialog({
                 labelSuffix=" *"
                 className={`${fieldClass} mt-1.5 min-w-0`}
                 disabled={saving}
-                onChange={(location) => setFields((previous) => ({
-                  ...previous,
-                  ...location,
-                  zone: quotationSuggestedZone(location),
-                }))}
+                onChange={(location) =>
+                  setFields((previous) => ({
+                    ...previous,
+                    ...location,
+                    zone: quotationSuggestedZone(location),
+                  }))
+                }
               />
               {selectField(
                 "zone",
                 "Zona",
-                [
-                  "LIMA_NORTE",
-                  "LIMA_SUR",
-                  "LIMA_ESTE",
-                  "LIMA_CENTRO",
-                  "PROVINCIAS",
-                ].map((value) => [value, value.replaceAll("_", " ")]),
+                ["LIMA_NORTE", "LIMA_SUR", "LIMA_ESTE", "LIMA_CENTRO", "PROVINCIAS"].map(
+                  (value) => [value, value.replaceAll("_", " ")],
+                ),
               )}
               {textField("reference", "Referencia (opcional)")}
               {textField("documentNumber", "DNI (opcional)")}
@@ -919,11 +1032,15 @@ export function QuotationConvertDialog({
                 {selectField("salesChannel", "Canal de venta", channels)}
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {selectField("closingChannel", "Canal de cierre", [
-                  ...channels,
-                  ["LLAMADA", "Llamada"],
-                  ["TIKTOK_LIVE", "TikTok Live"],
-                ])}
+                <div className="space-y-1.5">
+                  <Label htmlFor="convert-closingChannel">Canal de cierre</Label>
+                  <Input
+                    id="convert-closingChannel"
+                    value={QUOTATION_CLOSING_CHANNEL_LABEL}
+                    readOnly
+                    disabled
+                  />
+                </div>
                 {selectField("paymentMethod", "Tipo de pago", [
                   ["CONTRAENTREGA", "Contraentrega"],
                   ["YAPE_QR", "Yape QR"],
@@ -939,67 +1056,68 @@ export function QuotationConvertDialog({
                 <>
                   {textField("courier", "Courier (opcional)")}
                   <div className="space-y-1.5">
-                    <Label htmlFor="convert-shipping">
-                      Costo de envío (
-                      {fields.currency === "PEN"
-                        ? "S/"
-                        : fields.currency || "moneda"}
-                      )
-                    </Label>
+                    <Label htmlFor="convert-shipping">Costo de envío (S/)</Label>
                     <Input
                       id="convert-shipping"
                       type="number"
                       min="0"
                       step="0.01"
                       value={fields.shippingTotal}
-                      onChange={(event) =>
-                        update("shippingTotal", event.target.value)
-                      }
+                      onChange={(event) => update("shippingTotal", event.target.value)}
                     />
                   </div>
                 </>
               )}
-              <Summary
-                quotation={quotation}
-                shipping={shipping}
-                conversion
-                currency={fields.currency}
-              />
-              {activeQuotationPayment(quotation)?.status === "PENDIENTE" && (
-                <p className="text-xs text-amber-700">
-                  El adelanto pendiente conserva su estado y deberá verificarse.
+              <ReceiptBox quotation={quotation} />
+              <Summary quotation={quotation} shipping={shipping} conversion />
+              {carriedPayments.length > 0 && (
+                <div className="space-y-1 rounded-xl border p-3 text-xs">
+                  <p className="font-medium">Pagos que pasan a la venta</p>
+                  {carriedPayments.map((payment) => (
+                    <p key={payment.id} className="flex justify-between gap-2">
+                      <span>
+                        {money(payment.amount)} · {paymentLabels[payment.method]}
+                      </span>
+                      <span
+                        className={
+                          payment.status === "APROBADO" ? "text-emerald-700" : "text-amber-700"
+                        }
+                      >
+                        {payment.status === "APROBADO" ? "Adelanto pagado" : "Pendiente de validar"}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              )}
+              {(quotation.history?.length ?? 0) > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  El historial y los comentarios de la cotización se copian a la venta.
                 </p>
               )}
             </div>
           </div>
           {error && (
-            <p
-              role="alert"
-              className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive"
-            >
+            <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
               {error}
             </p>
           )}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={saving}
-            >
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               Cancelar
             </Button>
             <Button
               type="submit"
-              disabled={
-                saving || (!hasUnlinkedLines && quotationHasStockIssue(quotation))
-              }
-              className="bg-teal-600 hover:bg-teal-700"
+              disabled={saving || (!hasUnlinkedLines && quotationHasStockIssue(quotation))}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {hasUnlinkedLines
-                ? saving ? "Recuperando venta…" : "Recuperar venta existente"
-                : saving ? "Creando venta…" : "Confirmar y crear venta"}
+                ? saving
+                  ? "Recuperando venta…"
+                  : "Recuperar venta existente"
+                : saving
+                  ? "Creando venta…"
+                  : "Confirmar y crear venta"}
             </Button>
           </DialogFooter>
         </form>

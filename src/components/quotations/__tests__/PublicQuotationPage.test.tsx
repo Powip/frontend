@@ -135,7 +135,7 @@ describe("PublicQuotationPage", () => {
     render(<PublicQuotationPage token="cod-token" />);
 
     await user.click(await screen.findByRole("button", { name: "Confirmar pedido" }));
-    expect(api.confirmPublicQuotation).toHaveBeenCalledWith("cod-token");
+    expect(api.confirmPublicQuotation).toHaveBeenCalledWith("cod-token", { receipt: { type: "BOLETA" } });
     expect(api.registerPublicQuotationPayment).not.toHaveBeenCalled();
     const save = await screen.findByRole("button", { name: "Guardar dirección" });
     expect(save).toBeDisabled();

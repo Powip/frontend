@@ -52,6 +52,7 @@ import {
 import { Button } from "../ui/button";
 import { Badge } from "@/components/ui/badge";
 import { InventoryAlertsBadge } from "@/components/inventory/reports/InventoryAlertsBadge";
+import { QuotationsToConvertBadge } from "@/components/quotations/QuotationsToConvertBadge";
 import { isBadgeActive } from "@/utils/navBadge";
 import {
   Avatar,
@@ -694,7 +695,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
                           </Link>
                         </DropdownMenuItem>
                       ))}
@@ -775,7 +776,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
                               </Button>
                             </Link>
                           </div>

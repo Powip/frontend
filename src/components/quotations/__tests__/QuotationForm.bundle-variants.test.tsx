@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { toast } from "sonner";
 import QuotationForm from "@/components/quotations/QuotationForm";
 import axiosAuth from "@/lib/axiosAuth";
@@ -45,8 +47,10 @@ async function startBundle() {
   render(<QuotationForm storeId="store-fixture" onClose={jest.fn()} onSaved={jest.fn()} />);
   fireEvent.change(screen.getByLabelText("Nombre completo *"), { target: { value: "Cliente FICTICIO" } });
   fireEvent.change(screen.getByLabelText("Teléfono *"), { target: { value: "900000000" } });
+  // The search groups variants: open the product, then add it.
   fireEvent.click(await screen.findByRole("button", { name: /^Complemento/ }));
-  fireEvent.click(screen.getByRole("button", { name: /\+ Suplemento anterior · 300 g/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agregar" }));
+  fireEvent.click(await screen.findByRole("button", { name: /\+ Suplemento anterior · 300 g/ }));
 }
 
 test("quotation autofill uses exact 300 g after rename, applies bundle and saves that variant", async () => {
@@ -58,13 +62,14 @@ test("quotation autofill uses exact 300 g after rename, applies bundle and saves
   fireEvent.click(screen.getByRole("button", { name: "Guardar cotización" }));
   await waitFor(() => expect(createQuotation).toHaveBeenCalledTimes(1));
   const payload = (createQuotation as jest.Mock).mock.calls[0][0];
-  expect(payload.lines).toHaveLength(2);
-  expect(payload.lines).toEqual(expect.arrayContaining([
-    expect.objectContaining({ productVariantId: "supplement-300", sku: "SUP-300", variant: "300 g", isPack: true, quantity: 1 }),
-  ]));
-  expect(payload.lines.some((line: { productVariantId: string }) => line.productVariantId === "supplement-150")).toBe(false);
-  expect(payload.lines.every((line: { packId?: string }) => line.packId === undefined)).toBe(true);
-  expect(payload.lines.reduce((sum: number, line: { unitPrice: number; quantity: number }) => sum + line.unitPrice * line.quantity, 0)).toBe(100);
+  // The bundle is one combo line at the pack price; its components keep the exact 300 g variant.
+  expect(payload.lines).toEqual([
+    expect.objectContaining({ kind: "COMBO", name: "Kit 300 g", isPack: true, quantity: 1, unitPrice: 100 }),
+  ]);
+  expect(payload.lines[0].components).toEqual([
+    { productVariantId: "complement", name: "Complemento", quantity: 1 },
+    { productVariantId: "supplement-300", name: "Suplemento actual", quantity: 1 },
+  ]);
   expect(getQuotationCatalog).toHaveBeenCalledWith({ storeId: "store-fixture", inventoryId: "inventory-fixture", search: "SUP-300" }, undefined);
 });
 
@@ -84,3 +89,12 @@ test.each(["missing", "out-of-stock"])("quotation refuses %s exact 300 g without
     expect.objectContaining({ productVariantId: "complement" }),
   ]);
 });
+
+// QuotationForm reads the gift promotions with React Query.
+jest.mock("@/services/promotionsService", () => ({ listPromotions: async () => [] }));
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}

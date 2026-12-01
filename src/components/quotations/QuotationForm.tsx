@@ -1,22 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ExternalLink,
+  Link2,
+  Loader2,
+  Package,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
-  Package,
-  Loader2,
-  Link2,
-  ExternalLink,
-  RefreshCw,
 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import PromoGiftsPanel from "@/components/registrar-venta/PromoGiftsPanel";
+import SuggestionsPanel from "@/components/registrar-venta/SuggestionsPanel";
+import { PhoneInput } from "@/components/shared/PhoneInput";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -25,23 +26,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { usePacks } from "@/contexts/PacksContext";
 import { usePacksEngine } from "@/hooks/usePacksEngine";
-import SuggestionsPanel from "@/components/registrar-venta/SuggestionsPanel";
-import PromoGiftsPanel from "@/components/registrar-venta/PromoGiftsPanel";
 import { usePromoGifts } from "@/hooks/usePromoGifts";
 import type { CartItem } from "@/interfaces/IOrder";
+import type { BundlePack, BundleProductRef, Pack } from "@/interfaces/IPack";
 import type { InventoryItemForSale } from "@/interfaces/IProduct";
-import type { BundleProductRef, Pack } from "@/interfaces/IPack";
-import type {
-  CreateQuotationInput,
-  Quotation,
-  QuotationLine,
-  QuotationCatalogItem,
-  QuotationAddress,
-  QuotationCustomer,
-  QuotationInventory,
-} from "@/types/quotations";
+import {
+  findVariant,
+  giftAmountProgress,
+  groupCatalog,
+  groupSummary,
+  optionStock,
+  quotationVolumeDiscounts,
+  variantAttributes,
+} from "@/lib/quotations/quotationFormPricing";
+import { tokenStore } from "@/lib/tokenStore";
+import { listPromotions } from "@/services/promotionsService";
 import {
   createQuotation,
   getQuotationCatalog,
@@ -50,10 +54,18 @@ import {
   updateQuotation,
   uploadQuotationLineImage,
 } from "@/services/quotationService";
-import { errorMessage, money } from "./quotationHelpers";
+import type {
+  CreateQuotationInput,
+  Quotation,
+  QuotationAddress,
+  QuotationCatalogItem,
+  QuotationCustomer,
+  QuotationInventory,
+  QuotationLine,
+} from "@/types/quotations";
+import { matchesBundleItem } from "@/utils/bundleVariants";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
-import { tokenStore } from "@/lib/tokenStore";
-import { PhoneInput } from "@/components/shared/PhoneInput";
+import { errorMessage, money } from "./quotationHelpers";
 
 function toCart(line: QuotationLine): CartItem {
   return {
@@ -79,7 +91,11 @@ function catalogVariant(line: QuotationCatalogItem): InventoryItemForSale {
     productName: line.name,
     sku: line.sku || "",
     price: Number(line.unitPrice),
-    attributes: line.variant ? { Variante: line.variant } : {},
+    attributes: Object.keys(variantAttributes(line)).length
+      ? variantAttributes(line)
+      : line.variant
+        ? { Variante: line.variant }
+        : {},
     availableStock: line.stockAvailable ?? 0,
     physicalStock: line.stockAvailable ?? 0,
   };
@@ -110,7 +126,17 @@ export default function QuotationForm({
   const [inventoryId, setInventoryId] = useState(quotation?.inventoryId || "");
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState("");
-  const [cart, setCart] = useState<CartItem[]>(() => quotation?.lines.map(toCart) || []);
+  const [cart, setCart] = useState<CartItem[]>(
+    () => quotation?.lines.filter((line) => line.kind !== "COMBO").map(toCart) || [],
+  );
+  // Un pack BUNDLE queda como una sola línea COMBO con la variante elegida de cada producto.
+  const [combos, setCombos] = useState<QuotationLine[]>(
+    () => quotation?.lines.filter((line) => line.kind === "COMBO") || [],
+  );
+  const [comboOptions, setComboOptions] = useState<Record<string, InventoryItemForSale[][]>>({});
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Record<string, string>>({});
+  const [pickQty, setPickQty] = useState(1);
   const [query, setQuery] = useState("");
   const [catalog, setCatalog] = useState<QuotationCatalogItem[]>([]);
   const [stock, setStock] = useState<Record<string, number>>(() =>
@@ -158,7 +184,42 @@ export default function QuotationForm({
       bundleScope.current.active = false;
     };
   }, []);
-  const total = cart.reduce((sum, line) => sum + line.quantity * line.price, 0);
+  const volumePacks = useMemo(
+    () => packs.filter((pack) => pack.type === "VOLUME" && pack.synced),
+    [packs],
+  );
+  const isVolumeLine = (line: CartItem) =>
+    Boolean(line.packId && volumePacks.some((pack) => pack.id === line.packId));
+  // El precio de la línea es el de lista; el pack por volumen va como descuento aparte (bug AMELIA).
+  const linePrice = (line: CartItem) =>
+    isVolumeLine(line) ? (line.pvp ?? line.price) : line.price;
+  const discounts = quotationVolumeDiscounts(
+    cart.map((line) => ({
+      id: line.id,
+      quantity: line.quantity,
+      unitPrice: linePrice(line),
+      packId: isVolumeLine(line) ? line.packId : null,
+      isGift: line.isGift,
+    })),
+    volumePacks.map((pack) => ({
+      id: pack.id,
+      name: pack.name,
+      minQty: pack.type === "VOLUME" ? pack.minQty : null,
+      packPrice: pack.packPrice,
+    })),
+  );
+  const subtotal =
+    cart.reduce((sum, line) => sum + line.quantity * linePrice(line), 0) +
+    combos.reduce((sum, combo) => sum + combo.quantity * combo.unitPrice, 0);
+  const discountTotal = discounts.reduce((sum, discount) => sum + discount.amount, 0);
+  const total = Math.round((subtotal - discountTotal) * 100) / 100;
+  const promotionsQuery = useQuery({
+    queryKey: ["quotation-gift-promos"],
+    queryFn: ({ signal }) => listPromotions(signal),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const giftHints = giftAmountProgress(promotionsQuery.data ?? [], total, storeId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -361,9 +422,10 @@ export default function QuotationForm({
   const appliedPacks = useMemo(
     () => ({
       ...Object.fromEntries(cart.filter((line) => line.packId).map((line) => [line.packId!, {}])),
+      ...Object.fromEntries(combos.flatMap((combo) => (combo.packId ? [[combo.packId, {}]] : []))),
       ...engine.appliedPacks,
     }),
-    [cart, engine.appliedPacks],
+    [cart, combos, engine.appliedPacks],
   );
   const pendingHints = engine.pendingHints.filter((pack) => !appliedPacks[pack.id]);
   // Sin canal: se elige al convertir la cotización, así que solo aplican las promos sin canales.
@@ -525,6 +587,85 @@ export default function QuotationForm({
     }
   }
 
+  /** Arma una línea COMBO con una unidad de cada producto del pack que ya está en la cotización. */
+  async function createCombo(pack: BundlePack) {
+    if (!pack.shared && !pack.synced) {
+      toast.error("Guarda este combo en Packs y promos para usarlo en cotizaciones.");
+      return;
+    }
+    const used: CartItem[] = [];
+    for (const item of pack.items) {
+      const line = cart.find(
+        (current) =>
+          !current.isGift &&
+          current.quantity > 0 &&
+          matchesBundleItem(item, current) &&
+          !used.some((chosen) => chosen.id === current.id),
+      );
+      if (!line) {
+        toast.error(`Agrega ${item.productName} para armar el combo.`);
+        return;
+      }
+      used.push(line);
+    }
+    const id = crypto.randomUUID();
+    setCombos((previous) => [
+      ...previous,
+      {
+        id,
+        kind: "COMBO",
+        name: pack.name,
+        quantity: 1,
+        unitPrice: pack.packPrice,
+        isPack: true,
+        packId: pack.id,
+        components: used.map((line) => ({
+          productVariantId: line.variantId,
+          name: line.productName,
+          variant: Object.values(line.attributes || {}).join(" / "),
+          quantity: 1,
+          unitPrice: line.pvp ?? line.price,
+        })),
+      },
+    ]);
+    setCart((previous) =>
+      previous.flatMap((line) =>
+        used.some((chosen) => chosen.id === line.id)
+          ? line.quantity > 1
+            ? [{ ...line, quantity: line.quantity - 1 }]
+            : []
+          : [line],
+      ),
+    );
+    toast.success(`Combo «${pack.name}» agregado como una sola línea.`);
+    const options = await Promise.all(
+      used.map((line) => getVariantsForProduct(line.productName).catch(() => [])),
+    );
+    setComboOptions((previous) => ({ ...previous, [id]: options }));
+  }
+
+  function chooseComboVariant(comboId: string, index: number, variant: InventoryItemForSale) {
+    setCombos((previous) =>
+      previous.map((combo) =>
+        combo.id === comboId
+          ? {
+              ...combo,
+              components: combo.components?.map((component, position) =>
+                position === index
+                  ? {
+                      ...component,
+                      productVariantId: variant.variantId,
+                      variant: Object.values(variant.attributes || {}).join(" / "),
+                      unitPrice: variant.price,
+                    }
+                  : component,
+              ),
+            }
+          : combo,
+      ),
+    );
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (saving || uploadingLineId) return;
@@ -533,7 +674,7 @@ export default function QuotationForm({
     if (!phone.trim() || phone.length > 20)
       return setError("Ingresa un teléfono de contacto de hasta 20 caracteres.");
     if (!inventoryId) return setError("Selecciona un almacén para la cotización.");
-    if (!cart.length) return setError("Agrega al menos un producto.");
+    if (!cart.length && !combos.length) return setError("Agrega al menos un producto.");
     if (
       cart.some(
         (line) =>
@@ -566,26 +707,48 @@ export default function QuotationForm({
         ? { expiresAt: expiresAt.toISOString() }
         : { validityHours: Number(validity) }),
       internalNote: note.trim(),
-      lines: cart.map((line) => ({
-        id: line.id,
-        productVariantId: line.variantId || undefined,
-        sku: line.sku || undefined,
-        name: line.productName.trim(),
-        variant: Object.values(line.attributes || {}).join(" · "),
-        quantity: line.quantity,
-        unitPrice: line.price,
-        isManual: !line.variantId,
-        isPack: Boolean(
-          line.packId || quotation?.lines.find((original) => original.id === line.id)?.isPack,
+      lines: cart
+        .map(
+          (line): QuotationLine => ({
+            id: line.id,
+            productVariantId: line.variantId || undefined,
+            sku: line.sku || undefined,
+            name: line.productName.trim(),
+            variant: Object.values(line.attributes || {}).join(" · "),
+            quantity: line.quantity,
+            unitPrice: linePrice(line),
+            isManual: !line.variantId,
+            isPack: Boolean(
+              line.packId || quotation?.lines.find((original) => original.id === line.id)?.isPack,
+            ),
+            packId:
+              line.packId && packs.find((pack) => pack.id === line.packId)?.synced
+                ? line.packId
+                : undefined,
+            isGift: line.isGift || false,
+            imageUrl: line.imageUrl,
+            addedBy: quotation?.lines.find((original) => original.id === line.id)?.addedBy,
+          }),
+        )
+        .concat(
+          combos.map((combo) => ({
+            id: combo.id,
+            kind: "COMBO" as const,
+            name: combo.name,
+            quantity: combo.quantity,
+            unitPrice: combo.unitPrice,
+            isManual: false,
+            isPack: true,
+            packId: combo.packId,
+            imageUrl: combo.imageUrl,
+            components: (combo.components ?? []).map((component) => ({
+              productVariantId: component.productVariantId,
+              name: component.name,
+              quantity: component.quantity,
+            })),
+            addedBy: combo.addedBy,
+          })),
         ),
-        packId:
-          line.packId && packs.find((pack) => pack.id === line.packId)?.synced
-            ? line.packId
-            : undefined,
-        isGift: line.isGift || false,
-        imageUrl: line.imageUrl,
-        addedBy: quotation?.lines.find((original) => original.id === line.id)?.addedBy,
-      })),
     };
     setSaving(true);
     try {
@@ -669,7 +832,7 @@ export default function QuotationForm({
                   </div>
                 )}
                 {selectedCustomer && (
-                  <p role="status" className="text-xs text-teal-700">
+                  <p role="status" className="text-xs text-primary">
                     Cliente seleccionado: {selectedCustomer}
                     {customerAddress ? " · Se conservarán sus datos de entrega." : ""}
                   </p>
@@ -787,27 +950,142 @@ export default function QuotationForm({
                         : "Selecciona un almacén para ver sus productos."}
                     </p>
                   ) : (
-                    catalog.map((line) => {
-                      const available = line.stockAvailable ?? 0;
+                    groupCatalog(catalog).map((group) => {
+                      const expanded = openGroup === group.key;
+                      const chosen =
+                        group.options.length === 0 && group.variants.length === 1
+                          ? group.variants[0]
+                          : findVariant(group, selection);
+                      const chosenStock = chosen
+                        ? Math.max(
+                            0,
+                            (chosen.stockAvailable ?? 0) -
+                              (quantities[chosen.productVariantId] || 0),
+                          )
+                        : 0;
                       return (
-                        <button
-                          key={line.productVariantId || line.sku}
-                          type="button"
-                          disabled={available <= 0}
-                          onClick={() => addProduct(catalogVariant(line))}
-                          className="flex w-full items-center justify-between gap-3 border-b p-3 text-left last:border-0 hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <span className="min-w-0">
-                            <span className="block text-sm font-medium">{line.name}</span>
-                            <span className="block text-xs text-muted-foreground">
-                              {[line.variant, line.sku].filter(Boolean).join(" · ")} ·{" "}
-                              {available > 0 ? `Stock: ${available}` : "Sin stock"}
+                        <div key={group.key} className="border-b last:border-0">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => {
+                              setOpenGroup(expanded ? null : group.key);
+                              setSelection({});
+                              setPickQty(1);
+                            }}
+                            className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-muted/60"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium">{group.name}</span>
+                              <span className="block text-xs text-muted-foreground">
+                                {groupSummary(group)} ·{" "}
+                                {group.stockTotal > 0
+                                  ? `Stock total: ${group.stockTotal}`
+                                  : "Sin stock"}
+                              </span>
                             </span>
-                          </span>
-                          <span className="shrink-0 text-sm font-semibold">
-                            {money(line.unitPrice)}
-                          </span>
-                        </button>
+                            <span className="shrink-0 text-sm font-semibold">
+                              {group.minPrice === group.maxPrice
+                                ? money(group.minPrice)
+                                : `${money(group.minPrice)} – ${money(group.maxPrice)}`}
+                            </span>
+                          </button>
+                          {expanded && (
+                            <div className="space-y-2 bg-muted/30 px-3 pb-3 pt-1">
+                              {group.options.map((option) => (
+                                <div key={option.name} className="space-y-1">
+                                  <p className="text-xs font-medium text-muted-foreground">
+                                    {option.name}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {option.values.map((value) => {
+                                      const left = optionStock(
+                                        group,
+                                        selection,
+                                        option.name,
+                                        value,
+                                      );
+                                      const active = selection[option.name] === value;
+                                      return (
+                                        <button
+                                          key={value}
+                                          type="button"
+                                          disabled={left <= 0}
+                                          aria-pressed={active}
+                                          title={left <= 0 ? "Sin stock" : `Stock: ${left}`}
+                                          onClick={() => {
+                                            setSelection((previous) => ({
+                                              ...previous,
+                                              [option.name]: value,
+                                            }));
+                                            setPickQty(1);
+                                          }}
+                                          className={`rounded-full border px-3 py-1 text-xs ${
+                                            active
+                                              ? "border-primary bg-primary text-primary-foreground"
+                                              : "bg-background hover:border-primary"
+                                          } disabled:cursor-not-allowed disabled:line-through disabled:opacity-50`}
+                                        >
+                                          {value}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                              {chosen ? (
+                                <div className="flex flex-wrap items-end gap-2">
+                                  <div className="text-xs text-muted-foreground">
+                                    {[chosen.sku, money(chosen.unitPrice)]
+                                      .filter(Boolean)
+                                      .join(" · ")}{" "}
+                                    · {chosenStock > 0 ? `Stock: ${chosenStock}` : "Sin stock"}
+                                  </div>
+                                  <Input
+                                    aria-label={`Cantidad de ${group.name}`}
+                                    type="number"
+                                    min={1}
+                                    max={Math.max(1, chosenStock)}
+                                    step={1}
+                                    value={pickQty}
+                                    className="h-8 w-20"
+                                    onChange={(event) =>
+                                      setPickQty(
+                                        Math.min(
+                                          Math.max(1, Math.floor(Number(event.target.value) || 1)),
+                                          Math.max(1, chosenStock),
+                                        ),
+                                      )
+                                    }
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={chosenStock <= 0 && !mappingLineId}
+                                    onClick={() => {
+                                      addProduct(
+                                        catalogVariant(chosen),
+                                        Math.min(pickQty, Math.max(1, chosenStock)),
+                                      );
+                                      setPickQty(1);
+                                    }}
+                                  >
+                                    <Plus className="mr-1 h-3.5 w-3.5" />
+                                    Agregar
+                                  </Button>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">
+                                  Elige{" "}
+                                  {group.options
+                                    .map((option) => option.name.toLowerCase())
+                                    .join(" y ")}
+                                  .
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       );
                     })
                   )}
@@ -885,7 +1163,7 @@ export default function QuotationForm({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={() => startMapping(line)}
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 underline"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-primary underline"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                   Crear producto en otra pestaña
@@ -991,6 +1269,11 @@ export default function QuotationForm({
                             id={`qty-${line.id}`}
                             type="number"
                             min={1}
+                            max={
+                              line.variantId && stock[line.variantId] != null
+                                ? stock[line.variantId]
+                                : undefined
+                            }
                             step={1}
                             value={line.quantity}
                             onChange={(event) =>
@@ -1013,7 +1296,8 @@ export default function QuotationForm({
                             type="number"
                             min={0}
                             step="0.01"
-                            value={line.price}
+                            value={linePrice(line)}
+                            disabled={isVolumeLine(line)}
                             onChange={(event) =>
                               setCart((previous) =>
                                 previous.map((item) =>
@@ -1026,7 +1310,7 @@ export default function QuotationForm({
                           />
                         </div>
                         <strong className="ml-auto pb-2 text-sm">
-                          {money(line.quantity * line.price)}
+                          {money(line.quantity * linePrice(line))}
                         </strong>
                       </div>
                       {insufficient && (
@@ -1039,6 +1323,111 @@ export default function QuotationForm({
                     </div>
                   );
                 })}
+                {combos.map((combo) => (
+                  <div
+                    key={combo.id}
+                    data-testid="quotation-combo-line"
+                    className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold">{combo.name}</p>
+                        <span className="text-xs font-medium text-primary">
+                          Combo · una sola línea
+                        </span>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Quitar ${combo.name}`}
+                        onClick={() =>
+                          setCombos((previous) => previous.filter((item) => item.id !== combo.id))
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <div className="space-y-1.5">
+                      {combo.components?.map((component, index) => {
+                        const options = comboOptions[combo.id ?? ""]?.[index] ?? [];
+                        return (
+                          <div
+                            // biome-ignore lint/suspicious/noArrayIndexKey: pack components keep the order of the pack definition; the same product can repeat
+                            key={`${combo.id}-${index}`}
+                            className="flex flex-wrap items-center gap-2 text-xs"
+                          >
+                            <span className="font-medium">
+                              {component.quantity} × {component.name}
+                            </span>
+                            {options.length > 1 ? (
+                              <select
+                                aria-label={`Variante de ${component.name}`}
+                                className="h-8 rounded-md border bg-background px-2 text-xs"
+                                value={component.productVariantId}
+                                onChange={(event) => {
+                                  const variant = options.find(
+                                    (option) => option.variantId === event.target.value,
+                                  );
+                                  if (variant) chooseComboVariant(combo.id ?? "", index, variant);
+                                }}
+                              >
+                                {options.map((option) => (
+                                  <option
+                                    key={option.variantId}
+                                    value={option.variantId}
+                                    disabled={option.availableStock <= 0}
+                                  >
+                                    {Object.values(option.attributes || {}).join(" / ") ||
+                                      option.sku}
+                                    {option.availableStock <= 0 ? " (sin stock)" : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-muted-foreground">{component.variant}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-end gap-3">
+                      <div className="w-24 space-y-1">
+                        <Label htmlFor={`qty-${combo.id}`} className="text-xs">
+                          Cantidad
+                        </Label>
+                        <Input
+                          id={`qty-${combo.id}`}
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={combo.quantity}
+                          onChange={(event) =>
+                            setCombos((previous) =>
+                              previous.map((item) =>
+                                item.id === combo.id
+                                  ? {
+                                      ...item,
+                                      quantity: Math.max(
+                                        1,
+                                        Math.floor(Number(event.target.value) || 1),
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                      <span className="pb-2 text-xs text-muted-foreground">
+                        Precio del combo {money(combo.unitPrice)}
+                      </span>
+                      <strong className="ml-auto pb-2 text-sm">
+                        {money(combo.quantity * combo.unitPrice)}
+                      </strong>
+                    </div>
+                  </div>
+                ))}
                 <Button
                   type="button"
                   variant="ghost"
@@ -1064,9 +1453,31 @@ export default function QuotationForm({
                   Otro producto
                 </Button>
               </div>
-              <div className="flex items-center justify-between rounded-xl bg-teal-50 p-4 dark:bg-teal-500/10">
-                <span className="font-medium">Total cotizado</span>
-                <strong className="text-xl text-teal-700 dark:text-teal-300">{money(total)}</strong>
+              <div className="space-y-1 rounded-xl bg-primary/10 p-4">
+                {discounts.length > 0 && (
+                  <>
+                    <p className="flex justify-between text-sm">
+                      <span>Subtotal</span>
+                      <span data-testid="quotation-subtotal">{money(subtotal)}</span>
+                    </p>
+                    {discounts.map((discount) => (
+                      <p
+                        key={discount.promoId}
+                        data-testid="quotation-discount-line"
+                        className="flex justify-between text-sm text-emerald-700"
+                      >
+                        <span>{discount.label}</span>
+                        <span>−{money(discount.amount)}</span>
+                      </p>
+                    ))}
+                  </>
+                )}
+                <p className="flex items-center justify-between">
+                  <span className="font-medium">Total cotizado</span>
+                  <strong data-testid="quotation-total" className="text-xl text-primary">
+                    {money(total)}
+                  </strong>
+                </p>
               </div>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-medium">Vigencia de la cotización</legend>
@@ -1156,6 +1567,24 @@ export default function QuotationForm({
               </div>
             </div>
             <aside className="space-y-3 rounded-2xl bg-muted/30 p-4 self-start">
+              <div>
+                <h3 className="text-sm font-semibold">Packs y promos</h3>
+                <p className="text-xs text-muted-foreground">Sugerencias para cerrar</p>
+              </div>
+              {giftHints.map((hint) => (
+                <div
+                  key={hint.id}
+                  data-testid="quotation-gift-hint"
+                  className={`rounded-xl border p-3 text-xs ${hint.missing > 0 ? "bg-background" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}
+                >
+                  <p className="font-semibold">{hint.name}</p>
+                  <p>
+                    {hint.missing > 0
+                      ? `Faltan ${money(hint.missing)} para el regalo (compra mínima ${money(hint.minAmount)}).`
+                      : "Regalo aplicado: el cliente llega a la compra mínima."}
+                  </p>
+                </div>
+              ))}
               <SuggestionsPanel
                 packs={packs}
                 appliedPacks={appliedPacks}
@@ -1165,7 +1594,10 @@ export default function QuotationForm({
                 subtotalPayable={engine.subtotalPayable}
                 totalUnits={engine.totalUnits}
                 isAdmin
-                onApplyPack={(pack) => engine.applyPack(pack)}
+                onApplyPack={(pack) => {
+                  if (pack.type === "BUNDLE") void createCombo(pack);
+                  else engine.applyPack(pack);
+                }}
                 onAutoFillVolume={(pack: Pack) => {
                   if (pack.type === "VOLUME")
                     void autoAdd(
@@ -1275,7 +1707,7 @@ export default function QuotationForm({
             <Button
               type="submit"
               disabled={saving || !!uploadingLineId || inventoryLoading}
-              className="bg-teal-600 text-white hover:bg-teal-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {saving ? "Guardando…" : "Guardar cotización"}

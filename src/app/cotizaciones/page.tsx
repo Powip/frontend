@@ -1,11 +1,5 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { getCommercialLeadConfirmationCapabilities } from "@/services/commercialLeadsService";
-import { notifyCommercialChange } from "@/utils/commercialOrders";
-import type { LeadConfirmationCapabilities } from "@/types/leads";
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,17 +18,31 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  activeQuotationPayment,
+  depositAmount,
+  QuotationConvertDialog,
+  QuotationDetailDialog,
+  QuotationPaymentDialog,
+  QuotationShareDialog,
+} from "@/components/quotations/QuotationDialogs";
+import QuotationForm from "@/components/quotations/QuotationForm";
+import QuotationPaymentSettings from "@/components/quotations/QuotationPaymentSettings";
+import {
+  errorMessage,
+  formatExpiry,
+  money,
+  quotationHasStockIssue,
+  quotationHasUnlinkedLines,
+  quotationStatus,
+  quotationTab,
+  quotationWhatsAppUrl,
+  statusClasses,
+} from "@/components/quotations/quotationHelpers";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +53,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -52,53 +62,66 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { PacksProvider } from "@/contexts/PacksContext";
+import { getCommercialLeadConfirmationCapabilities } from "@/services/commercialLeadsService";
 import {
   deleteQuotation,
   getQuotation,
   listQuotations,
   renewQuotation,
 } from "@/services/quotationService";
-import type {
-  Quotation,
-  QuotationListResponse,
-  QuotationStatus,
-} from "@/types/quotations";
-import QuotationForm from "@/components/quotations/QuotationForm";
-import QuotationPaymentSettings from "@/components/quotations/QuotationPaymentSettings";
-import {
-  activeQuotationPayment,
-  depositAmount,
-  QuotationConvertDialog,
-  QuotationDetailDialog,
-  QuotationPaymentDialog,
-  QuotationShareDialog,
-} from "@/components/quotations/QuotationDialogs";
-import {
-  errorMessage,
-  formatExpiry,
-  money,
-  quotationHasStockIssue,
-  quotationHasUnlinkedLines,
-  quotationStatus,
-  quotationWhatsAppUrl,
-  statusClasses,
-  statusLabels,
-} from "@/components/quotations/quotationHelpers";
+import type { LeadConfirmationCapabilities } from "@/types/leads";
+import type { Quotation, QuotationListResponse, QuotationTab } from "@/types/quotations";
+import { notifyCommercialChange } from "@/utils/commercialOrders";
 
 type Panel = "detail" | "edit" | "payment" | "share" | "convert";
-const tabs: { value: QuotationStatus | "ALL"; label: string }[] = [
-  { value: "PREVENTA", label: "Pendientes" },
-  { value: "CONVERTIDA", label: "Convertidas a venta" },
-  { value: "VENCIDA", label: "Vencidas" },
-  { value: "ALL", label: "Todas" },
+const tabs: { value: QuotationTab; label: string }[] = [
+  { value: "PENDIENTES", label: "Pendientes" },
+  { value: "POR_CONVERTIR", label: "Por convertir" },
+  { value: "CONVERTIDAS", label: "Convertidas" },
+  { value: "VENCIDAS", label: "Vencidas" },
 ];
+const tabCountKey = {
+  PENDIENTES: "pendientes",
+  POR_CONVERTIR: "porConvertir",
+  CONVERTIDAS: "convertidas",
+  VENCIDAS: "vencidas",
+} as const;
+const tabStatus = {
+  PENDIENTES: "Pendiente",
+  POR_CONVERTIR: "Por convertir",
+  CONVERTIDAS: "Convertida",
+  VENCIDAS: "Vencida",
+} as const;
+const tabStatusClass = {
+  PENDIENTES: statusClasses.PREVENTA,
+  POR_CONVERTIR: "border-primary/30 bg-primary/10 text-primary",
+  CONVERTIDAS: statusClasses.CONVERTIDA,
+  VENCIDAS: statusClasses.VENCIDA,
+} as const;
 const initialSummary = {
   PREVENTA: 0,
   CONVERTIDA: 0,
   VENCIDA: 0,
   totalAmount: 0,
+  pendientes: 0,
+  porConvertir: 0,
+  convertidas: 0,
+  vencidas: 0,
+  montoEnJuego: 0,
+};
+/** Avisa al menú lateral que cambió el conteo de «Por convertir». */
+const notifyQuotationCounts = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("quotations:changed"));
 };
 
 function QuotationsContent() {
@@ -113,7 +136,7 @@ function QuotationsContent() {
     limit: 15,
     summary: initialSummary,
   });
-  const [tab, setTab] = useState<QuotationStatus | "ALL">("PREVENTA");
+  const [tab, setTab] = useState<QuotationTab>("PENDIENTES");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -134,11 +157,11 @@ function QuotationsContent() {
   const detailRequest = useRef<AbortController | null>(null);
   const panelOpen = useRef(false);
   panelOpen.current = Boolean(active || newQuotation || whatsAppOpen || paymentSettingsOpen);
-  const [confirmationCaps, setConfirmationCaps] =
-    useState<LeadConfirmationCapabilities | null>(null);
+  const [confirmationCaps, setConfirmationCaps] = useState<LeadConfirmationCapabilities | null>(
+    null,
+  );
   const canConvert =
-    confirmationCaps !== null &&
-    (!confirmationCaps.enabled || confirmationCaps.canConfirm);
+    confirmationCaps !== null && (!confirmationCaps.enabled || confirmationCaps.canConfirm);
   const requestedConversionReady = requestedPanel !== "convert" || confirmationCaps !== null;
   const requestedCanConvert = requestedPanel === "convert" && canConvert;
   useEffect(() => {
@@ -156,9 +179,7 @@ function QuotationsContent() {
   useEffect(() => () => detailRequest.current?.abort(), []);
   const canReviewPayments =
     (auth?.user.permissions || []).includes("VIEW_FINANCES") ||
-    ["ADMIN", "SUPER_ADMIN", "OWNER"].includes(
-      auth?.user.role?.toUpperCase() || "",
-    );
+    ["ADMIN", "SUPER_ADMIN", "OWNER"].includes(auth?.user.role?.toUpperCase() || "");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -179,30 +200,30 @@ function QuotationsContent() {
       }
       if (!quiet) setLoading(true);
       try {
-        const data = await listQuotations({
-          storeId: selectedStoreId,
-          status: tab === "ALL" ? undefined : tab,
-          page,
-          limit: 15,
-          search: debouncedSearch || undefined,
-        }, { signal: controller.signal });
+        const data = await listQuotations(
+          {
+            storeId: selectedStoreId,
+            tab,
+            page,
+            limit: 15,
+            search: debouncedSearch || undefined,
+          },
+          { signal: controller.signal },
+        );
         if (request.current !== currentRequest) return;
         setResult(data);
+        notifyQuotationCounts();
         setError("");
         setSelected(
           (previous) =>
             new Set(
-              [...previous].filter((id) =>
-                data.data.some((quotation) => quotation.id === id),
-              ),
+              [...previous].filter((id) => data.data.some((quotation) => quotation.id === id)),
             ),
         );
         if (page > 1 && data.data.length === 0) setPage(page - 1);
       } catch (failure) {
         if (request.current === currentRequest && !controller.signal.aborted)
-          setError(
-            errorMessage(failure, "No se pudieron cargar las cotizaciones."),
-          );
+          setError(errorMessage(failure, "No se pudieron cargar las cotizaciones."));
       } finally {
         if (request.current === currentRequest) setLoading(false);
       }
@@ -261,9 +282,7 @@ function QuotationsContent() {
       })
       .catch((failure) => {
         if (activeRequest && !controller.signal.aborted)
-          setError(
-            errorMessage(failure, "No se pudo abrir la cotización del Lead."),
-          );
+          setError(errorMessage(failure, "No se pudo abrir la cotización del Lead."));
       });
     return () => {
       activeRequest = false;
@@ -294,19 +313,15 @@ function QuotationsContent() {
         toast.error("Selecciona la tienda de esta cotización para abrirla.");
         return;
       }
-      if (
-        (panel === "edit" || panel === "convert") &&
-        quotationStatus(fresh) !== "PREVENTA"
-      ) {
-        toast.error(
-          "Esta cotización ya no está vigente. Actualiza el listado.",
-        );
+      if ((panel === "edit" || panel === "convert") && quotationStatus(fresh) !== "PREVENTA") {
+        toast.error("Esta cotización ya no está vigente. Actualiza el listado.");
         void reload();
         return;
       }
       setActive({ quotation: fresh, panel });
     } catch (failure) {
-      if (!controller.signal.aborted) toast.error(errorMessage(failure, "No se pudo abrir la cotización."));
+      if (!controller.signal.aborted)
+        toast.error(errorMessage(failure, "No se pudo abrir la cotización."));
     } finally {
       if (detailRequest.current === controller) setBusy("");
     }
@@ -330,43 +345,31 @@ function QuotationsContent() {
     const responses = await Promise.allSettled(
       targets.map((quotation) => deleteQuotation(quotation.id)),
     );
-    const succeeded = responses.filter(
-      (response) => response.status === "fulfilled",
-    ).length;
+    const succeeded = responses.filter((response) => response.status === "fulfilled").length;
     if (succeeded)
-      toast.success(
-        `${succeeded} cotización${succeeded > 1 ? "es eliminadas" : " eliminada"}.`,
-      );
+      toast.success(`${succeeded} cotización${succeeded > 1 ? "es eliminadas" : " eliminada"}.`);
     responses.forEach((response) => {
       if (response.status === "rejected")
-        toast.error(
-          errorMessage(response.reason, "No se pudo eliminar una cotización."),
-        );
+        toast.error(errorMessage(response.reason, "No se pudo eliminar una cotización."));
     });
     setSelected(new Set());
     await reload(true);
     setBusy("");
   }
   function saved() {
-    notifyCommercialChange(
-      auth?.company?.id,
-      searchParams.get("fromLead") ?? undefined,
-    );
+    notifyCommercialChange(auth?.company?.id, searchParams.get("fromLead") ?? undefined);
     setActive(null);
     setNewQuotation(false);
     void reload();
   }
-  function changeTab(value: QuotationStatus | "ALL") {
+  function changeTab(value: QuotationTab) {
     setTab(value);
     setPage(1);
     setSelected(new Set());
   }
-  const selectedRows = result.data.filter((quotation) =>
-    selected.has(quotation.id),
-  );
+  const selectedRows = result.data.filter((quotation) => selected.has(quotation.id));
   const totalPages = Math.max(1, Math.ceil(result.total / result.limit));
-  const summary = result.summary || initialSummary;
-  const allCount = summary.PREVENTA + summary.VENCIDA + summary.CONVERTIDA;
+  const summary = { ...initialSummary, ...(result.summary || {}) };
 
   return (
     <>
@@ -374,10 +377,8 @@ function QuotationsContent() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <FileText className="h-6 w-6 text-teal-600" />
-              <h1 className="text-2xl font-bold tracking-tight">
-                Cotizaciones
-              </h1>
+              <FileText className="h-6 w-6 text-primary" />
+              <h1 className="text-2xl font-bold tracking-tight">Cotizaciones</h1>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               Cotiza rápido. Completa el despacho cuando tu cliente decida.
@@ -419,7 +420,7 @@ function QuotationsContent() {
               Compartir por WhatsApp
             </Button>
             <Button
-              className="bg-teal-600 text-white hover:bg-teal-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={!selectedStoreId}
               onClick={() => setNewQuotation(true)}
             >
@@ -430,9 +431,9 @@ function QuotationsContent() {
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           {[
-            [Clock3, "Por cerrar", String(summary.PREVENTA)],
-            [CheckCheck, "Convertidas a venta", String(summary.CONVERTIDA)],
-            [Wallet, "Total cotizado", money(summary.totalAmount)],
+            [Clock3, "Pendientes", String(summary.pendientes)],
+            [CheckCheck, "Por convertir", String(summary.porConvertir)],
+            [Wallet, "Monto en juego", money(summary.montoEnJuego)],
           ].map(([Icon, label, value]) => {
             const MetricIcon = Icon as typeof Clock3;
             return (
@@ -440,13 +441,11 @@ function QuotationsContent() {
                 key={String(label)}
                 className="flex items-center gap-3 rounded-2xl border bg-card p-4"
               >
-                <span className="rounded-xl bg-teal-50 p-2.5 text-teal-600 dark:bg-teal-500/10">
+                <span className="rounded-xl bg-primary/10 p-2.5 text-primary">
                   <MetricIcon className="h-5 w-5" />
                 </span>
                 <div>
-                  <p className="text-xs text-muted-foreground">
-                    {String(label)}
-                  </p>
+                  <p className="text-xs text-muted-foreground">{String(label)}</p>
                   <p className="text-2xl font-semibold">{String(value)}</p>
                 </div>
               </div>
@@ -462,6 +461,7 @@ function QuotationsContent() {
             >
               {tabs.map(({ value, label }) => (
                 <button
+                  type="button"
                   key={value}
                   role="tab"
                   id={`quotation-tab-${value}`}
@@ -469,37 +469,25 @@ function QuotationsContent() {
                   aria-controls="quotation-panel"
                   tabIndex={tab === value ? 0 : -1}
                   onKeyDown={(event) => {
-                    if (
-                      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
-                        event.key,
-                      )
-                    )
-                      return;
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                     event.preventDefault();
-                    const current = tabs.findIndex(
-                      (item) => item.value === value,
-                    );
+                    const current = tabs.findIndex((item) => item.value === value);
                     const next =
                       event.key === "Home"
                         ? 0
                         : event.key === "End"
                           ? tabs.length - 1
-                          : (current +
-                              (event.key === "ArrowRight"
-                                ? 1
-                                : tabs.length - 1)) %
+                          : (current + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
                             tabs.length;
                     changeTab(tabs[next].value);
-                    document
-                      .getElementById(`quotation-tab-${tabs[next].value}`)
-                      ?.focus();
+                    document.getElementById(`quotation-tab-${tabs[next].value}`)?.focus();
                   }}
                   onClick={() => changeTab(value)}
-                  className={`border-b-2 px-3 py-3 text-sm font-medium ${tab === value ? "border-teal-600 text-teal-700 dark:text-teal-300" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                  className={`border-b-2 px-3 py-3 text-sm font-medium ${tab === value ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
                 >
                   {label}{" "}
                   <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs">
-                    {value === "ALL" ? allCount : summary[value]}
+                    {summary[tabCountKey[value]]}
                   </span>
                 </button>
               ))}
@@ -522,23 +510,17 @@ function QuotationsContent() {
                 disabled={loading}
                 onClick={() => void reload()}
               >
-                <RefreshCw
-                  className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-                />
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               </Button>
             </div>
           </div>
           {selected.size > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-teal-50/60 px-4 py-3 text-sm dark:bg-teal-500/5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-primary/5 px-4 py-3 text-sm">
               <span>
                 {selected.size} seleccionada{selected.size > 1 ? "s" : ""}
               </span>
               <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSelected(new Set())}
-                >
+                <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>
                   Quitar selección
                 </Button>
                 <Button
@@ -546,16 +528,12 @@ function QuotationsContent() {
                   variant="outline"
                   disabled={
                     !!busy ||
-                    selectedRows.every(
-                      (quotation) =>
-                        quotationStatus(quotation) === "CONVERTIDA",
-                    )
+                    selectedRows.every((quotation) => quotationStatus(quotation) === "CONVERTIDA")
                   }
                   onClick={() =>
                     setDeleting(
                       selectedRows.filter(
-                        (quotation) =>
-                          quotationStatus(quotation) !== "CONVERTIDA",
+                        (quotation) => quotationStatus(quotation) !== "CONVERTIDA",
                       ),
                     )
                   }
@@ -581,11 +559,7 @@ function QuotationsContent() {
                 <p role="alert" className="text-sm text-destructive">
                   {error}
                 </p>
-                <Button
-                  variant="outline"
-                  className="mt-4"
-                  onClick={() => void reload()}
-                >
+                <Button variant="outline" className="mt-4" onClick={() => void reload()}>
                   Reintentar
                 </Button>
               </div>
@@ -609,7 +583,7 @@ function QuotationsContent() {
                 </p>
                 {!debouncedSearch && (
                   <Button
-                    className="mt-5 bg-teal-600 hover:bg-teal-700"
+                    className="mt-5 bg-primary text-primary-foreground hover:bg-primary/90"
                     onClick={() => setNewQuotation(true)}
                   >
                     <Plus className="mr-2 h-4 w-4" />
@@ -634,9 +608,7 @@ function QuotationsContent() {
                         onCheckedChange={(checked) =>
                           setSelected(
                             checked
-                              ? new Set(
-                                  result.data.map((quotation) => quotation.id),
-                                )
+                              ? new Set(result.data.map((quotation) => quotation.id))
                               : new Set(),
                           )
                         }
@@ -662,19 +634,16 @@ function QuotationsContent() {
                 <tbody>
                   {result.data.map((quotation) => {
                     const status = quotationStatus(quotation);
+                    const rowTab = quotationTab(quotation);
                     const stockIssue = quotationHasStockIssue(quotation);
                     const deposit = depositAmount(quotation);
                     const pendingPayment =
                       activeQuotationPayment(quotation)?.status === "PENDIENTE";
                     const soon =
                       status === "PREVENTA" &&
-                      new Date(quotation.expiresAt).getTime() - Date.now() <
-                        3 * 3600000;
+                      new Date(quotation.expiresAt).getTime() - Date.now() < 3 * 3600000;
                     return (
-                      <tr
-                        key={quotation.id}
-                        className="border-t hover:bg-muted/20"
-                      >
+                      <tr key={quotation.id} className="border-t hover:bg-muted/20">
                         <td className="p-3">
                           <Checkbox
                             aria-label={`Seleccionar ${quotation.number}`}
@@ -691,7 +660,8 @@ function QuotationsContent() {
                         </td>
                         <td className="p-3">
                           <button
-                            className="font-semibold text-teal-700 hover:underline dark:text-teal-300"
+                            type="button"
+                            className="font-semibold text-primary hover:underline"
                             onClick={() => void open(quotation, "detail")}
                           >
                             {quotation.number}
@@ -703,23 +673,17 @@ function QuotationsContent() {
                           )}
                         </td>
                         <td className="p-3">
-                          <p className="font-medium">
-                            {quotation.customerName}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {quotation.customerPhone}
-                          </p>
+                          <p className="font-medium">{quotation.customerName}</p>
+                          <p className="text-xs text-muted-foreground">{quotation.customerPhone}</p>
                         </td>
                         <td className="max-w-[220px] p-3">
                           <p
                             className="truncate"
-                            title={quotation.lines
-                              .map((line) => line.name)
-                              .join(", ")}
+                            title={quotation.lines.map((line) => line.name).join(", ")}
                           >
                             {quotation.lines[0]?.name || "—"}
                             {quotation.lines.length > 1 && (
-                              <strong className="ml-1 text-teal-700">
+                              <strong className="ml-1 text-primary">
                                 +{quotation.lines.length - 1}
                               </strong>
                             )}
@@ -755,29 +719,43 @@ function QuotationsContent() {
                         </td>
                         <td className="p-3">
                           <span
-                            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${statusClasses[status]}`}
+                            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${tabStatusClass[rowTab]}`}
                           >
-                            {statusLabels[status]}
+                            {tabStatus[rowTab]}
                           </span>
+                          {rowTab === "PENDIENTES" && (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              {quotation.sent ? "Enviada" : "Sin enviar"}
+                            </p>
+                          )}
                         </td>
                         <td className="p-3 text-xs">
-                          <p>
-                            {new Date(quotation.createdAt).toLocaleDateString(
-                              "es-PE",
-                            )}
-                          </p>
+                          <p>{new Date(quotation.createdAt).toLocaleDateString("es-PE")}</p>
                           <p className="mt-1 text-muted-foreground">
                             {quotation.sellerName || "—"}
                           </p>
                         </td>
                         <td className="p-3">
                           <div className="flex items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy === quotation.id}
+                              onClick={() => void open(quotation, "detail")}
+                            >
+                              <Eye className="mr-1 h-3.5 w-3.5" />
+                              Ver
+                            </Button>
                             {busy === quotation.id ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : status === "PREVENTA" ? (
+                            ) : rowTab === "PENDIENTES" ? (
+                              <Button size="sm" onClick={() => void open(quotation, "share")}>
+                                <MessageCircle className="mr-1 h-3.5 w-3.5" />
+                                {quotation.sent ? "Reenviar" : "Enviar"}
+                              </Button>
+                            ) : rowTab === "POR_CONVERTIR" ? (
                               <Button
                                 size="sm"
-                                className="bg-teal-600 hover:bg-teal-700"
                                 disabled={stockIssue && !quotationHasUnlinkedLines(quotation)}
                                 title={
                                   stockIssue && !quotationHasUnlinkedLines(quotation)
@@ -789,7 +767,7 @@ function QuotationsContent() {
                                 Convertir
                                 <ArrowRight className="ml-1 h-3.5 w-3.5" />
                               </Button>
-                            ) : status === "VENCIDA" ? (
+                            ) : rowTab === "VENCIDAS" ? (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -799,12 +777,19 @@ function QuotationsContent() {
                                 Renovar
                               </Button>
                             ) : (
-                              <Link
-                                href="/ventas"
-                                className="text-xs font-medium text-teal-700 hover:underline"
-                              >
-                                {quotation.orderNumber || "Ver venta"}
-                              </Link>
+                              <Button size="sm" variant="ghost" asChild>
+                                <Link
+                                  href={
+                                    quotation.orderId
+                                      ? `/ventas?orderId=${encodeURIComponent(quotation.orderId)}`
+                                      : "/ventas"
+                                  }
+                                >
+                                  {quotation.orderNumber
+                                    ? `Ver venta ${quotation.orderNumber}`
+                                    : "Ver venta"}
+                                </Link>
+                              </Button>
                             )}
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
@@ -817,18 +802,33 @@ function QuotationsContent() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem
-                                  onClick={() => void open(quotation, "detail")}
-                                >
+                                <DropdownMenuItem onClick={() => void open(quotation, "detail")}>
                                   <Eye className="mr-2 h-4 w-4" />
                                   Ver detalle
                                 </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => void open(quotation, "share")}
-                                >
+                                <DropdownMenuItem onClick={() => void open(quotation, "share")}>
                                   <Link2 className="mr-2 h-4 w-4" />
-                                  Compartir link
+                                  Enviar por WhatsApp
                                 </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
+                                  <a
+                                    href={`${quotation.publicUrl.replace(/\/$/, "")}/pdf`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <FileText className="mr-2 h-4 w-4" />
+                                    Descargar PDF
+                                  </a>
+                                </DropdownMenuItem>
+                                {rowTab === "PENDIENTES" && (
+                                  <DropdownMenuItem
+                                    disabled={stockIssue && !quotationHasUnlinkedLines(quotation)}
+                                    onClick={() => void open(quotation, "convert")}
+                                  >
+                                    <ArrowRight className="mr-2 h-4 w-4" />
+                                    Convertir
+                                  </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem asChild>
                                   <a
                                     href={quotationWhatsAppUrl(quotation)}
@@ -842,18 +842,14 @@ function QuotationsContent() {
                                 {status !== "CONVERTIDA" && (
                                   <>
                                     <DropdownMenuItem
-                                      onClick={() =>
-                                        void open(quotation, "payment")
-                                      }
+                                      onClick={() => void open(quotation, "payment")}
                                     >
                                       <Wallet className="mr-2 h-4 w-4" />
                                       Registrar adelanto
                                     </DropdownMenuItem>
                                     {status === "PREVENTA" && (
                                       <DropdownMenuItem
-                                        onClick={() =>
-                                          void open(quotation, "edit")
-                                        }
+                                        onClick={() => void open(quotation, "edit")}
                                       >
                                         <Pencil className="mr-2 h-4 w-4" />
                                         Editar
@@ -933,6 +929,7 @@ function QuotationsContent() {
         <QuotationShareDialog
           quotation={active.quotation}
           onClose={() => setActive(null)}
+          onSent={() => void reload(true)}
         />
       )}
       {active?.panel === "payment" && (
@@ -965,21 +962,16 @@ function QuotationsContent() {
           onShare={() => setActive({ ...active, panel: "share" })}
         />
       )}
-      <AlertDialog
-        open={deleting.length > 0}
-        onOpenChange={(open) => !open && setDeleting([])}
-      >
+      <AlertDialog open={deleting.length > 0} onOpenChange={(open) => !open && setDeleting([])}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               Eliminar{" "}
-              {deleting.length === 1
-                ? deleting[0]?.number
-                : `${deleting.length} cotizaciones`}
+              {deleting.length === 1 ? deleting[0]?.number : `${deleting.length} cotizaciones`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Esta acción elimina las cotizaciones seleccionadas. Las
-              cotizaciones convertidas se conservan en Ventas.
+              Esta acción elimina las cotizaciones seleccionadas. Las cotizaciones convertidas se
+              conservan en Ventas.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -998,8 +990,7 @@ function QuotationsContent() {
           <DialogHeader>
             <DialogTitle>Compartir cotizaciones</DialogTitle>
             <DialogDescription>
-              Abre cada conversación para revisar el mensaje y enviarlo desde
-              WhatsApp.
+              Abre cada conversación para revisar el mensaje y enviarlo desde WhatsApp.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -1009,9 +1000,7 @@ function QuotationsContent() {
                 key={quotation.id}
               >
                 <div>
-                  <p className="text-sm font-semibold">
-                    {quotation.customerName}
-                  </p>
+                  <p className="text-sm font-semibold">{quotation.customerName}</p>
                   <p className="text-xs text-muted-foreground">
                     {quotation.number} · {quotation.customerPhone}
                   </p>

@@ -20,7 +20,7 @@ jest.mock("@/services/quotationService", () => ({
   createQuotation: jest.fn(), updateQuotation: jest.fn(), getQuotationCatalog: jest.fn(), getQuotationInventories: jest.fn(),
   searchQuotationCustomers: jest.fn(), uploadQuotationLineImage: jest.fn(),
 }));
-jest.mock("@/services/promotionsService", () => ({ evaluatePromotions: jest.fn() }));
+jest.mock("@/services/promotionsService", () => ({ evaluatePromotions: jest.fn(), listPromotions: async () => [] }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const crema = { productVariantId: "11111111-1111-4111-8111-111111111111", name: "Crema", sku: "CRE", unitPrice: 80, stockAvailable: 9 };
@@ -35,6 +35,12 @@ function renderForm(quotation?: Quotation) {
   );
 }
 
+/** The search groups variants: open the product, then add it. */
+async function addCrema() {
+  fireEvent.click(await screen.findByRole("button", { name: /^Crema/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agregar" }));
+}
+
 beforeEach(() => {
   jest.mocked(getQuotationInventories).mockReset().mockResolvedValue([{ id: "inventory-1", name: "Principal", isActive: true }]);
   jest.mocked(getQuotationCatalog).mockReset().mockResolvedValue([crema]);
@@ -44,7 +50,7 @@ beforeEach(() => {
 describe("Cotizaciones: regalos del backend (FEAT-24 H9)", () => {
   it("evalúa el carrito en /promos/evaluate con la tienda y sin canal, y muestra el regalo sin cobrarlo", async () => {
     renderForm();
-    fireEvent.click(await screen.findByRole("button", { name: /^Crema/ }));
+    await addCrema();
     await waitFor(() =>
       expect(evaluatePromotions).toHaveBeenCalledWith(
         { storeId: "store-1", channel: undefined, items: [{ productVariantId: crema.productVariantId, quantity: 1, unitPrice: 80, discountAmount: 0 }] },
@@ -61,7 +67,7 @@ describe("Cotizaciones: regalos del backend (FEAT-24 H9)", () => {
   it("ya no lee los regalos GIFT del navegador", async () => {
     jest.mocked(evaluatePromotions).mockResolvedValue({ gifts: [] });
     renderForm();
-    fireEvent.click(await screen.findByRole("button", { name: /^Crema/ }));
+    await addCrema();
     await waitFor(() => expect(evaluatePromotions).toHaveBeenCalled());
     expect(screen.queryByText(/Regalo desbloqueado/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Regalo local viejo/)).not.toBeInTheDocument();
@@ -85,7 +91,7 @@ describe("Cotizaciones: regalos del backend (FEAT-24 H9)", () => {
   it("si el backend no responde, lo avisa sin bloquear la cotización", async () => {
     jest.mocked(evaluatePromotions).mockRejectedValue(new Error("caído"));
     renderForm();
-    fireEvent.click(await screen.findByRole("button", { name: /^Crema/ }));
+    await addCrema();
     expect(await screen.findByText("No se pudieron revisar los regalos de las promociones.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Guardar cotización" })).toBeEnabled();
   });

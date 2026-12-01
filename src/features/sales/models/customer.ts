@@ -8,6 +8,8 @@ export interface Customer {
   documentNumber: string;
 
   fullName: string;
+  /** Nombre de la ficha del cliente cuando el pedido muestra otro (cotización). Receptor fiscal. */
+  registeredFullName?: string;
   phoneNumber: string;
   email: string | null;
 

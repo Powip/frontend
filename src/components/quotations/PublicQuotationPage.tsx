@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   ArrowRight,
@@ -8,6 +7,7 @@ import {
   CheckCircle2,
   Clock3,
   CreditCard,
+  Download,
   Loader2,
   MapPin,
   MessageCircle,
@@ -17,18 +17,7 @@ import {
   ShoppingBag,
   Truck,
 } from "lucide-react";
-import type {
-  PublicQuotation,
-  QuotationCatalogPage,
-  QuotationCatalogItem,
-  QuotationLine,
-  QuotationPaymentMethod,
-} from "@/types/quotations";
-import PublicQuotationTrackingDetails from "./PublicQuotationTrackingDetails";
-import PublicQuotationPaymentDestinations from "./PublicQuotationPaymentDestinations";
-import QuotationLocationFields from "./QuotationLocationFields";
-import { isCompleteQuotationLocation, quotationLocation } from "./quotationLocations";
-import { quotationHttpUrl } from "./quotationHelpers";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   addPublicQuotationLine,
   confirmPublicQuotation,
@@ -41,14 +30,27 @@ import {
   savePublicQuotationAddress,
   uploadPublicQuotationProof,
 } from "@/services/quotationService";
+import type {
+  PublicConfirmQuotationInput,
+  PublicQuotation,
+  QuotationCatalogItem,
+  QuotationCatalogPage,
+  QuotationLine,
+  QuotationPaymentMethod,
+} from "@/types/quotations";
+import PublicQuotationPaymentDestinations from "./PublicQuotationPaymentDestinations";
+import PublicQuotationTrackingDetails from "./PublicQuotationTrackingDetails";
+import QuotationLocationFields from "./QuotationLocationFields";
+import { quotationHttpUrl } from "./quotationHelpers";
+import { isCompleteQuotationLocation, quotationLocation } from "./quotationLocations";
 
 const money = quotationMoney;
 const primary =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50";
 const secondary =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 const field =
-  "mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
+  "mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20";
 const trackingStatusLabels: Record<string, string> = {
   PENDIENTE: "Pedido recibido",
   PREPARADO: "En preparación",
@@ -83,6 +85,10 @@ export default function PublicQuotationPage({ token }: { token: string }) {
   const [district, setDistrict] = useState("");
   const [reference, setReference] = useState("");
   const [documentNumber, setDocumentNumber] = useState("");
+  const [receiptType, setReceiptType] = useState<"BOLETA" | "FACTURA">("BOLETA");
+  const [receiptRuc, setReceiptRuc] = useState("");
+  const [receiptBusinessName, setReceiptBusinessName] = useState("");
+  const [confirmNote, setConfirmNote] = useState("");
   const requestGeneration = useRef(0);
   const quoteRevision = useRef(0);
   const busyRef = useRef(false);
@@ -101,7 +107,12 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       quoteRequest.current = { generation, controller };
       try {
         const data = await getPublicQuotation(token, { signal: controller.signal });
-        if (generation !== requestGeneration.current || revision !== quoteRevision.current || controller.signal.aborted) return;
+        if (
+          generation !== requestGeneration.current ||
+          revision !== quoteRevision.current ||
+          controller.signal.aborted
+        )
+          return;
         setQuote(data);
         if (initial) {
           const location = quotationLocation(data.address);
@@ -114,7 +125,12 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         }
         setError("");
       } catch (cause) {
-        if (generation !== requestGeneration.current || revision !== quoteRevision.current || controller.signal.aborted) return;
+        if (
+          generation !== requestGeneration.current ||
+          revision !== quoteRevision.current ||
+          controller.signal.aborted
+        )
+          return;
         setError(quotationError(cause));
       } finally {
         if (quoteRequest.current?.controller === controller) quoteRequest.current = null;
@@ -173,55 +189,75 @@ export default function PublicQuotationPage({ token }: { token: string }) {
     return () => window.clearTimeout(timer);
   }, [catalogSearch]);
 
-  const loadCatalog = useCallback(async (page: number, search: string) => {
-    const generation = requestGeneration.current;
-    const revision = quoteRevision.current;
-    const key = `${search}\u0000${page}`;
-    if (catalogRequest.current?.key === key) return;
-    catalogRequest.current?.controller.abort();
-    catalogRequest.current = null;
-    const cached = page === 1 ? catalogCache.current.get(search) : undefined;
-    if (cached && Date.now() - cached.fetchedAt < 30_000) {
-      setCatalog(cached.data);
-      setCatalogPage(cached.page);
-      setCatalogHasMore(cached.hasMore);
-      setCatalogLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    catalogRequest.current = { controller, key };
-    setCatalogLoading(true);
-    if (page === 1) {
-      setCatalog([]);
-      setCatalogPage(0);
-      setCatalogHasMore(false);
-    }
-    try {
-      const response = await getPublicQuotationCatalog(token, { signal: controller.signal, search, page, limit: 30 });
-      if (generation !== requestGeneration.current || revision !== quoteRevision.current || controller.signal.aborted) return;
-      const result: QuotationCatalogPage = Array.isArray(response)
-        ? { data: response, page, limit: 30, hasMore: false }
-        : response;
-      setCatalog((previous) => {
-        if (page === 1) return result.data;
-        const combined = new Map(previous.map((item) => [item.productVariantId, item]));
-        result.data.forEach((item) => combined.set(item.productVariantId, item));
-        return [...combined.values()];
-      });
-      setCatalogPage(result.page);
-      setCatalogHasMore(result.hasMore);
-      if (page === 1) {
-        catalogCache.current.set(search, { ...result, fetchedAt: Date.now() });
-        if (catalogCache.current.size > 8) catalogCache.current.delete(catalogCache.current.keys().next().value!);
+  const loadCatalog = useCallback(
+    async (page: number, search: string) => {
+      const generation = requestGeneration.current;
+      const revision = quoteRevision.current;
+      const key = `${search}\u0000${page}`;
+      if (catalogRequest.current?.key === key) return;
+      catalogRequest.current?.controller.abort();
+      catalogRequest.current = null;
+      const cached = page === 1 ? catalogCache.current.get(search) : undefined;
+      if (cached && Date.now() - cached.fetchedAt < 30_000) {
+        setCatalog(cached.data);
+        setCatalogPage(cached.page);
+        setCatalogHasMore(cached.hasMore);
+        setCatalogLoading(false);
+        return;
       }
-    } catch (cause) {
-      if (generation !== requestGeneration.current || revision !== quoteRevision.current || controller.signal.aborted) return;
-      setError(quotationError(cause));
-    } finally {
-      if (catalogRequest.current?.controller === controller) catalogRequest.current = null;
-      if (generation === requestGeneration.current && !controller.signal.aborted) setCatalogLoading(false);
-    }
-  }, [token]);
+      const controller = new AbortController();
+      catalogRequest.current = { controller, key };
+      setCatalogLoading(true);
+      if (page === 1) {
+        setCatalog([]);
+        setCatalogPage(0);
+        setCatalogHasMore(false);
+      }
+      try {
+        const response = await getPublicQuotationCatalog(token, {
+          signal: controller.signal,
+          search,
+          page,
+          limit: 30,
+        });
+        if (
+          generation !== requestGeneration.current ||
+          revision !== quoteRevision.current ||
+          controller.signal.aborted
+        )
+          return;
+        const result: QuotationCatalogPage = Array.isArray(response)
+          ? { data: response, page, limit: 30, hasMore: false }
+          : response;
+        setCatalog((previous) => {
+          if (page === 1) return result.data;
+          const combined = new Map(previous.map((item) => [item.productVariantId, item]));
+          for (const item of result.data) combined.set(item.productVariantId, item);
+          return [...combined.values()];
+        });
+        setCatalogPage(result.page);
+        setCatalogHasMore(result.hasMore);
+        if (page === 1) {
+          catalogCache.current.set(search, { ...result, fetchedAt: Date.now() });
+          if (catalogCache.current.size > 8)
+            catalogCache.current.delete(catalogCache.current.keys().next().value!);
+        }
+      } catch (cause) {
+        if (
+          generation !== requestGeneration.current ||
+          revision !== quoteRevision.current ||
+          controller.signal.aborted
+        )
+          return;
+        setError(quotationError(cause));
+      } finally {
+        if (catalogRequest.current?.controller === controller) catalogRequest.current = null;
+        if (generation === requestGeneration.current && !controller.signal.aborted)
+          setCatalogLoading(false);
+      }
+    },
+    [token],
+  );
 
   useEffect(() => {
     if (!catalogOpen || !catalogSessionReady) return;
@@ -231,6 +267,27 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       catalogRequest.current = null;
     };
   }, [catalogOpen, catalogQuery, loadCatalog, catalogSessionReady]);
+
+  /** Datos que el cliente deja al confirmar: comprobante y nota opcional. */
+  function confirmInput(): PublicConfirmQuotationInput | null {
+    if (receiptType === "FACTURA") {
+      if (!/^(10|15|17|20)\d{9}$/.test(receiptRuc.trim())) {
+        setError("Ingresa un RUC válido de 11 dígitos para la factura.");
+        return null;
+      }
+      if (!receiptBusinessName.trim()) {
+        setError("Ingresa la razón social para la factura.");
+        return null;
+      }
+    }
+    return {
+      receipt:
+        receiptType === "FACTURA"
+          ? { type: "FACTURA", ruc: receiptRuc.trim(), businessName: receiptBusinessName.trim() }
+          : { type: "BOLETA" },
+      ...(confirmNote.trim() ? { note: confirmNote.trim() } : {}),
+    };
+  }
 
   async function act(action: () => Promise<PublicQuotation>, success: string) {
     const generation = requestGeneration.current;
@@ -313,6 +370,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
             {error || "Revisa el enlace que te compartió el vendedor."}
           </p>
           <button
+            type="button"
             className={secondary}
             onClick={() => {
               setLoading(true);
@@ -332,7 +390,9 @@ export default function PublicQuotationPage({ token }: { token: string }) {
   const cancelled = converted && trackingStatus === "ANULADO";
   const awaitingConfirmation = converted && trackingStatus === "LEAD";
   const customerName = orderTracking?.customer.fullName ?? quote.customerName;
-  const businessName = orderTracking ? orderTracking.businessName : quote.businessName ?? quote.storeName;
+  const businessName = orderTracking
+    ? orderTracking.businessName
+    : (quote.businessName ?? quote.storeName);
   const orderNumber = orderTracking?.orderNumber ?? quote.orderNumber;
   const verifiedBalance = orderTracking?.totals.pendingAmount ?? quote.verifiedBalance;
   const displayLines: QuotationLine[] = orderTracking
@@ -341,12 +401,16 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         quantity: item.quantity,
         unitPrice: item.unitPrice,
         variant: item.attributes
-          ? Object.entries(item.attributes).map(([key, value]) => `${key}: ${String(value)}`).join(" | ")
+          ? Object.entries(item.attributes)
+              .map(([key, value]) => `${key}: ${String(value)}`)
+              .join(" | ")
           : undefined,
       }))
     : quote.lines;
+  // Confirmada por el cliente = ya no vence.
   const expired =
-    quote.status === "VENCIDA" || (!converted && new Date(quote.expiresAt).getTime() <= Date.now());
+    quote.status === "VENCIDA" ||
+    (!converted && !quote.customerConfirmed && new Date(quote.expiresAt).getTime() <= Date.now());
   const active = !converted && !expired;
   const stockProblem = quote.lines.some((line) => line.stockInsufficient);
   const activePayment = quote.payments[quote.payments.length - 1];
@@ -355,9 +419,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       ? activePayment
       : undefined;
   const fullyPaid =
-    verifiedBalance != null
-      ? verifiedBalance <= 0
-      : quote.pendingBalance <= 0 && !pendingPayment;
+    verifiedBalance != null ? verifiedBalance <= 0 : quote.pendingBalance <= 0 && !pendingPayment;
   const stage = /ENTREGAD|DELIVERED/i.test(trackingStatus)
     ? 3
     : /DESPACHADO|ENVIAD|CAMINO|TRANSIT/i.test(trackingStatus)
@@ -369,17 +431,23 @@ export default function PublicQuotationPage({ token }: { token: string }) {
     ? ["Pedido recibido", "En preparación", "En camino", "Entregado"]
     : ["Cotización enviada", "Confirmada por ti", "En preparación", "Entregado"];
   const stageIndex = converted ? stage : quote.customerConfirmed ? 1 : 0;
-  const timeline = orderTracking?.timeline ?? stages.map((label, index) => ({
-    step: label,
-    label,
-    completed: index < stageIndex,
-    current: index === stageIndex,
-  }));
-  const sellerPhone = (orderTracking ? orderTracking.businessPhone : quote.businessPhone ?? quote.sellerPhone)?.replace(/\D/g, "");
+  const timeline =
+    orderTracking?.timeline ??
+    stages.map((label, index) => ({
+      step: label,
+      label,
+      completed: index < stageIndex,
+      current: index === stageIndex,
+    }));
+  const sellerPhone = (
+    orderTracking ? orderTracking.businessPhone : (quote.businessPhone ?? quote.sellerPhone)
+  )?.replace(/\D/g, "");
   const whatsapp = sellerPhone
     ? `https://wa.me/${sellerPhone.length === 9 ? `51${sellerPhone}` : sellerPhone}?text=${encodeURIComponent(`Hola, quisiera consultar sobre ${quote.number}.`)}`
     : null;
-  const visibleCatalog = catalog.filter((item) => item.stockAvailable != null && item.stockAvailable > 0);
+  const visibleCatalog = catalog.filter(
+    (item) => item.stockAvailable != null && item.stockAvailable > 0,
+  );
   const catalogSearching = catalogSearch.trim() !== catalogQuery;
 
   return (
@@ -391,13 +459,13 @@ export default function PublicQuotationPage({ token }: { token: string }) {
             className="text-xl font-extrabold tracking-wide text-primary"
             aria-label="POWIP"
           >
-            POWIP<span className="text-teal-600">.</span>
+            POWIP<span className="text-primary">.</span>
           </a>
           <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-500">
             {quote.number}
           </span>
         </header>
-        <section className="rounded-3xl bg-teal-800 px-6 py-8 text-white sm:px-9">
+        <section className="rounded-3xl bg-primary px-6 py-8 text-white sm:px-9">
           <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15">
             {cancelled ? (
               <AlertCircle />
@@ -411,9 +479,9 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               <ShoppingBag />
             )}
           </div>
-          <p className="mb-2 text-sm text-teal-100">Hola, {customerName}</p>
+          <p className="mb-2 text-sm text-white/85">Hola, {customerName}</p>
           {businessName && (
-            <p className="mb-2 text-sm font-semibold text-teal-100">{businessName}</p>
+            <p className="mb-2 text-sm font-semibold text-white/85">{businessName}</p>
           )}
           <h1 className="text-2xl font-bold sm:text-3xl">
             {cancelled
@@ -428,7 +496,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                       ? "Pedido confirmado"
                       : "Esperando tu confirmación"}
           </h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-teal-50/85">
+          <p className="mt-3 max-w-xl text-sm leading-6 text-white/85">
             {cancelled
               ? `Tu pedido ${orderNumber ?? ""} fue anulado. Contacta al vendedor si necesitas ayuda.`
               : expired
@@ -437,13 +505,16 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   ? "El vendedor está revisando tu compra. Aquí verás el avance cuando esté confirmada."
                   : converted
                     ? `Tu pedido ${orderNumber ?? ""} ya está registrado. Aquí podrás consultar su avance.`
-                    : quote.paymentType === "COMPLETO"
-                      ? "Revisa tus productos y reporta el pago completo para confirmar tu pedido."
-                      : "Confirma tu pedido o adelanta un monto. Podrás pagar el saldo contraentrega."}
+                    : quote.customerConfirmed
+                      ? "Completa tus datos de entrega para que el vendedor prepare tu pedido."
+                      : quote.paymentType === "COMPLETO"
+                        ? "Revisa tus productos y reporta el pago completo para confirmar tu pedido."
+                        : "Confirma tu pedido o adelanta un monto. Podrás pagar el saldo contraentrega."}
           </p>
           {orderTracking && !cancelled && (
             <p className="mt-3 text-sm font-semibold">
-              Estado actual: {trackingStatusLabels[trackingStatus] ?? trackingStatus.replace(/_/g, " ")}
+              Estado actual:{" "}
+              {trackingStatusLabels[trackingStatus] ?? trackingStatus.replace(/_/g, " ")}
             </p>
           )}
         </section>
@@ -457,12 +528,12 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                 className="text-center"
               >
                 <span
-                  className={`mx-auto mb-2 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${item.completed || item.current ? "bg-teal-700 text-white" : "bg-slate-200 text-slate-400"}`}
+                  className={`mx-auto mb-2 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${item.completed || item.current ? "bg-primary text-white" : "bg-slate-200 text-slate-400"}`}
                 >
                   {item.completed || item.current ? <Check size={15} /> : index + 1}
                 </span>
                 <span
-                  className={`block text-[11px] sm:text-xs ${item.completed || item.current ? "font-semibold text-teal-800" : "text-slate-400"}`}
+                  className={`block text-[11px] sm:text-xs ${item.completed || item.current ? "font-semibold text-primary" : "text-slate-400"}`}
                 >
                   {item.label}
                 </span>
@@ -482,7 +553,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         {notice && !cancelled && (
           <div
             role="status"
-            className="my-4 flex gap-2 rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-800"
+            className="my-4 flex gap-2 rounded-xl border border-primary/30 bg-primary/10 p-4 text-sm text-primary"
           >
             <CheckCircle2 size={18} className="shrink-0" />
             {notice}
@@ -492,10 +563,11 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
             <h2 className="flex items-center gap-2 font-bold">
-              <Package size={19} className="text-teal-700" />
+              <Package size={19} className="text-primary" />
               {converted ? "Resumen del pedido" : "Tu cotización"}
             </h2>
             <button
+              type="button"
               aria-label="Actualizar cotización"
               className="rounded-lg p-2 text-slate-400 hover:bg-slate-50"
               disabled={busy}
@@ -508,11 +580,29 @@ export default function PublicQuotationPage({ token }: { token: string }) {
             {displayLines.map((line, index) => (
               <div key={line.id ?? index} className="flex items-start justify-between gap-4 py-5">
                 {quotationHttpUrl(line.imageUrl) && (
-                  <img src={quotationHttpUrl(line.imageUrl)!} alt={line.name} width={64} height={64} loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-lg object-cover" />
+                  <img
+                    src={quotationHttpUrl(line.imageUrl)!}
+                    alt={line.name}
+                    width={64}
+                    height={64}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                  />
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{line.name}</p>
                   {line.variant && <p className="mt-1 text-xs text-slate-500">{line.variant}</p>}
+                  {line.kind === "COMBO" && (
+                    <ul className="mt-1 text-xs text-slate-500">
+                      {line.components?.map((component) => (
+                        <li key={component.productVariantId}>
+                          {component.quantity} × {component.name}
+                          {component.variant ? ` · ${component.variant}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <p className="mt-1 text-sm text-slate-500">
                     {line.quantity} × {money(line.unitPrice)}
                   </p>
@@ -529,6 +619,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                       </p>
                       {line.id && (
                         <button
+                          type="button"
                           className="mt-2 underline underline-offset-2 disabled:opacity-50"
                           disabled={busy || quote.lines.length === 1}
                           onClick={() =>
@@ -568,14 +659,43 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               Pagos aprobados registrados: {money(orderTracking.totals.totalPaid)}
             </p>
           )}
+          {!orderTracking && (quote.discounts?.length ?? 0) > 0 && (
+            <div className="space-y-1 border-t border-slate-100 px-6 py-4 text-sm">
+              <p className="flex justify-between">
+                <span>Subtotal</span>
+                <span>{money(quote.subtotal ?? quote.total)}</span>
+              </p>
+              {quote.discounts?.map((discount) => (
+                <p key={discount.promoId} className="flex justify-between text-emerald-700">
+                  <span>{discount.label}</span>
+                  <span>−{money(discount.amount)}</span>
+                </p>
+              ))}
+            </div>
+          )}
           <div className="flex items-center justify-between bg-slate-50 px-6 py-5">
             <span className="font-semibold">
-              {orderTracking ? "Total del pedido" : `Total ${converted ? "de productos" : "cotizado"}`}
+              {orderTracking
+                ? "Total del pedido"
+                : `Total ${converted ? "de productos" : "cotizado"}`}
             </span>
-            <span className="text-2xl font-extrabold text-teal-800">
+            <span className="text-2xl font-extrabold text-primary">
               {money(orderTracking?.totals.grandTotal ?? quote.total)}
             </span>
           </div>
+          {!converted && (
+            <div className="border-t border-slate-100 px-6 py-4">
+              <a
+                href={`/c/${encodeURIComponent(token)}/pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
+              >
+                <Download size={16} />
+                Descargar cotización en PDF
+              </a>
+            </div>
+          )}
         </section>
 
         {pendingPayment && (
@@ -590,7 +710,8 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         {active && (
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <button
-              className="flex w-full items-center justify-between text-left font-semibold text-teal-800"
+              type="button"
+              className="flex w-full items-center justify-between text-left font-semibold text-primary"
               aria-expanded={catalogOpen}
               onClick={() => setCatalogOpen((open) => !open)}
             >
@@ -618,7 +739,9 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   <div className="mt-3 max-h-80 divide-y divide-slate-100 overflow-auto">
                     {visibleCatalog.length === 0 && (
                       <p className="py-5 text-sm text-slate-500">
-                        {catalogHasMore ? "No hay productos con stock en esta página. Puedes cargar más." : "No hay productos disponibles."}
+                        {catalogHasMore
+                          ? "No hay productos con stock en esta página. Puedes cargar más."
+                          : "No hay productos disponibles."}
                       </p>
                     )}
                     {visibleCatalog.map((item) => (
@@ -633,6 +756,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                           </p>
                         </div>
                         <button
+                          type="button"
                           className={secondary}
                           disabled={busy || item.stockAvailable == null || item.stockAvailable < 1}
                           onClick={() =>
@@ -669,7 +793,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         )}
 
         {active && !quote.customerConfirmed && (
-          <section className="mt-5 rounded-2xl border border-teal-200 bg-white p-6">
+          <section className="mt-5 rounded-2xl border border-primary/30 bg-white p-6">
             <h2 className="font-bold">Completa tu confirmación</h2>
             <p className="mt-2 text-sm leading-6 text-slate-500">
               {quote.paymentType === "COMPLETO"
@@ -681,23 +805,84 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                 Quita los productos sin stock suficiente antes de continuar.
               </p>
             )}
+            {quote.paymentType === "ADELANTO" && (
+              <div className="mt-4 space-y-3">
+                <fieldset>
+                  <legend className="text-sm font-semibold">Comprobante</legend>
+                  <div className="mt-2 flex gap-2">
+                    {(["BOLETA", "FACTURA"] as const).map((type) => (
+                      <label
+                        key={type}
+                        className={`flex cursor-pointer items-center gap-2 rounded-xl border px-4 py-2 text-sm ${receiptType === type ? "border-primary bg-primary/5 font-semibold text-primary" : "border-slate-200"}`}
+                      >
+                        <input
+                          type="radio"
+                          name="receipt-type"
+                          className="sr-only"
+                          checked={receiptType === type}
+                          onChange={() => setReceiptType(type)}
+                        />
+                        {type === "BOLETA" ? "Boleta" : "Factura"}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {receiptType === "FACTURA" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm font-medium">
+                      RUC
+                      <input
+                        className={field}
+                        inputMode="numeric"
+                        maxLength={11}
+                        value={receiptRuc}
+                        onChange={(event) => setReceiptRuc(event.target.value.replace(/\D/g, ""))}
+                      />
+                    </label>
+                    <label className="text-sm font-medium">
+                      Razón social
+                      <input
+                        className={field}
+                        maxLength={200}
+                        value={receiptBusinessName}
+                        onChange={(event) => setReceiptBusinessName(event.target.value)}
+                      />
+                    </label>
+                  </div>
+                )}
+                <label className="block text-sm font-medium">
+                  Nota para el vendedor (opcional)
+                  <textarea
+                    className={field}
+                    rows={2}
+                    maxLength={500}
+                    value={confirmNote}
+                    onChange={(event) => setConfirmNote(event.target.value)}
+                  />
+                </label>
+              </div>
+            )}
             <div className="mt-5 flex flex-col gap-3 sm:flex-row">
               {quote.paymentType === "ADELANTO" && (
                 <button
+                  type="button"
                   className={primary}
                   disabled={busy || stockProblem}
-                  onClick={() =>
+                  onClick={() => {
+                    const input = confirmInput();
+                    if (!input) return;
                     void act(
-                      () => confirmPublicQuotation(token),
+                      () => confirmPublicQuotation(token, input),
                       "Pedido confirmado. Completa tu dirección de entrega.",
-                    )
-                  }
+                    );
+                  }}
                 >
                   <CheckCircle2 size={17} />
                   Confirmar pedido
                 </button>
               )}
               <button
+                type="button"
                 className={quote.paymentType === "COMPLETO" ? primary : secondary}
                 disabled={busy || stockProblem}
                 onClick={() => {
@@ -724,13 +909,14 @@ export default function PublicQuotationPage({ token }: { token: string }) {
           quote.customerConfirmed &&
           quote.paymentType === "ADELANTO" &&
           (!activePayment || activePayment.status === "RECHAZADO") && (
-            <section className="mt-5 rounded-2xl border border-teal-200 bg-white p-6">
+            <section className="mt-5 rounded-2xl border border-primary/30 bg-white p-6">
               <h2 className="font-bold">Puedes adelantar un pago</h2>
               <p className="mt-2 text-sm text-slate-500">
                 Tu pedido ya está confirmado. Si deseas, reporta un adelanto y paga el saldo
                 contraentrega.
               </p>
               <button
+                type="button"
                 className={`${secondary} mt-4`}
                 disabled={busy || stockProblem}
                 onClick={() => {
@@ -806,7 +992,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
         {active && quote.customerConfirmed && (
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="flex items-center gap-2 font-bold">
-              <MapPin size={18} className="text-teal-700" />
+              <MapPin size={18} className="text-primary" />
               Dirección de entrega
             </h2>
             <p className="mt-2 text-sm text-slate-500">
@@ -817,8 +1003,13 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!address.trim() || !isCompleteQuotationLocation({ department, province, district })) {
-                  setError("Completa tu dirección y selecciona departamento, provincia y distrito.");
+                if (
+                  !address.trim() ||
+                  !isCompleteQuotationLocation({ department, province, district })
+                ) {
+                  setError(
+                    "Completa tu dirección y selecciona departamento, provincia y distrito.",
+                  );
                   return;
                 }
                 if (documentNumber && !/^\d{8}$/.test(documentNumber)) {
@@ -862,15 +1053,32 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               />
               <label className="block text-sm font-semibold">
                 Referencia (opcional)
-                <input className={field} maxLength={150} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Frente al parque, puerta azul…" />
+                <input
+                  className={field}
+                  maxLength={150}
+                  value={reference}
+                  onChange={(event) => setReference(event.target.value)}
+                  placeholder="Frente al parque, puerta azul…"
+                />
               </label>
               <label className="block text-sm font-semibold">
                 DNI (opcional)
-                <input className={field} inputMode="numeric" maxLength={8} value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value.replace(/\D/g, ""))} placeholder="8 dígitos" />
+                <input
+                  className={field}
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={documentNumber}
+                  onChange={(event) => setDocumentNumber(event.target.value.replace(/\D/g, ""))}
+                  placeholder="8 dígitos"
+                />
               </label>
               <button
                 className={primary}
-                disabled={busy || !address.trim() || !isCompleteQuotationLocation({ department, province, district })}
+                disabled={
+                  busy ||
+                  !address.trim() ||
+                  !isCompleteQuotationLocation({ department, province, district })
+                }
                 type="submit"
               >
                 <Check size={16} />
@@ -891,7 +1099,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                 ? `${quote.address.address}, ${quote.address.district}`
                 : "Coordinada por WhatsApp"}
             </p>
-            <div className="mt-5 rounded-xl bg-teal-50 p-4 text-sm font-semibold text-teal-800">
+            <div className="mt-5 rounded-xl bg-primary/10 p-4 text-sm font-semibold text-primary">
               {fullyPaid
                 ? "Pedido pagado en su totalidad"
                 : `Saldo pendiente${quote.paymentType === "ADELANTO" ? " contraentrega" : ""}: ${money(quote.pendingBalance)}`}

@@ -78,7 +78,7 @@ function createCustomer(
   // has no way to review or clear it before emitting.
   if (taxDocumentType === SUNAT_DOCUMENT_TYPES.INVOICE) {
     return {
-      name: sale.customer.fullName,
+      name: sale.customer.registeredFullName ?? sale.customer.fullName,
       identityDocumentType: getCustomerIdentityDocumentType(sale.customer.documentType),
       identityDocumentNumber: sale.customer.documentNumber,
       countryCode: COUNTRY_CODES.PERU,
@@ -87,7 +87,7 @@ function createCustomer(
   }
 
   return {
-    name: sale.customer.fullName,
+    name: sale.customer.registeredFullName ?? sale.customer.fullName,
     identityDocumentType: getCustomerIdentityDocumentType(sale.customer.documentType),
     identityDocumentNumber: sale.customer.documentNumber,
     countryCode: COUNTRY_CODES.PERU,

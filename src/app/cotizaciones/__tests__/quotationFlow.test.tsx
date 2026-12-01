@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import QuotationForm from "@/components/quotations/QuotationForm";
 import {
   QuotationConvertDialog,
@@ -211,9 +213,7 @@ test("creates a quick quotation and preserves the seller's suggested deposit aft
   fireEvent.change(screen.getByLabelText("Teléfono *"), {
     target: { value: "999 222 333" },
   });
-  fireEvent.click(
-    await screen.findByRole("button", { name: /^Crema/ }, { timeout: 10000 }),
-  );
+  await pickProduct(/^Crema/);
   fireEvent.click(screen.getByRole("button", { name: "Con adelanto (COD)" }));
   expect(screen.getByLabelText("Adelanto sugerido (S/) *")).toHaveValue(30);
   fireEvent.change(screen.getByLabelText("Adelanto sugerido (S/) *"), {
@@ -258,10 +258,10 @@ test("blocks exhausted catalog items and overstock quantities but supports manua
   fireEvent.change(screen.getByLabelText("Teléfono *"), {
     target: { value: "999222333" },
   });
-  expect(
-    await screen.findByRole("button", { name: /Sérum agotado/ }),
-  ).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: /^Crema/ }));
+  // The grouped search shows the exhausted product as «Sin stock» and does not let it be added.
+  fireEvent.click(await screen.findByRole("button", { name: /Sérum agotado[\s\S]*Sin stock/ }));
+  expect(await screen.findByRole("button", { name: "Agregar" })).toBeDisabled();
+  await pickProduct(/^Crema/);
   fireEvent.change(screen.getByLabelText("Cantidad"), {
     target: { value: "4" },
   });
@@ -301,9 +301,7 @@ test("rejects a past custom expiry before posting", async () => {
   fireEvent.change(screen.getByLabelText("Teléfono *"), {
     target: { value: "999222333" },
   });
-  fireEvent.click(
-    await screen.findByRole("button", { name: /^Crema/ }, { timeout: 10000 }),
-  );
+  await pickProduct(/^Crema/);
   fireEvent.click(screen.getByRole("button", { name: "Otra fecha" }));
   fireEvent.change(screen.getByLabelText("Fecha y hora de vigencia"), {
     target: { value: "2020-01-01T10:00" },
@@ -343,24 +341,14 @@ test("conversion requires dispatch details and deducts pending deposit with ship
   fireEvent.change(screen.getByLabelText("Distrito *"), {
     target: { value: "Breña" },
   });
-  fireEvent.change(screen.getByLabelText("Moneda (PEN, USD…) *"), {
-    target: { value: "PEN" },
-  });
   fireEvent.change(screen.getByLabelText("Costo de envío (S/)"), {
     target: { value: "10" },
   });
-  expect(screen.getByLabelText("Canal de venta")).toHaveValue("");
-  expect(screen.getByLabelText("Tipo de pago")).toHaveValue("");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Confirmar y crear venta" }),
-  );
-  expect(convertQuotation).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText("Canal de venta"), {
-    target: { value: "WHATSAPP" },
-  });
-  fireEvent.change(screen.getByLabelText("Canal de cierre"), {
-    target: { value: "LLAMADA" },
-  });
+  // Prefilled: sent by WhatsApp, the last payment method, and the fixed closing channel.
+  expect(screen.getByLabelText("Canal de venta")).toHaveValue("WHATSAPP");
+  expect(screen.getByLabelText("Tipo de pago")).toHaveValue("YAPE_QR");
+  expect(screen.getByLabelText("Canal de cierre")).toHaveValue("Cotización · POWIP Link");
+  expect(screen.queryByLabelText(/Moneda/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Tipo de pago"), {
     target: { value: "CONTRAENTREGA" },
   });
@@ -419,3 +407,17 @@ test("registers overpayments pending review and rejects invalid evidence", async
     }),
   );
 });
+
+// QuotationForm reads the gift promotions with React Query.
+jest.mock("@/services/promotionsService", () => ({ listPromotions: async () => [] }));
+/** The search groups variants: open the product, then add it. */
+async function pickProduct(name: RegExp) {
+  fireEvent.click(await screen.findByRole("button", { name }, { timeout: 10000 }));
+  fireEvent.click(await screen.findByRole("button", { name: "Agregar" }));
+}
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}

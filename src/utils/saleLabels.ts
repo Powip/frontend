@@ -6,7 +6,8 @@ type OriginInput = { externalSource?: string | null; closingChannel?: string | n
 
 /** Clave de origen para filtrar: un pedido Live que cerró por el link de WhatsApp o de una creadora es POWIP_LINK. */
 export function saleSourceKey(order: OriginInput): string | null {
-  if (order.externalSource === "POWIP_LIVE" && order.closingChannel === "POWIP_LINK") return "POWIP_LINK";
+  if (order.externalSource === "POWIP_LIVE" && order.closingChannel === "POWIP_LINK")
+    return "POWIP_LINK";
   return order.externalSource ?? null;
 }
 
@@ -21,11 +22,15 @@ export function saleOriginLabel(order: OriginInput): string | null {
 /** «TIKTOK_LIVE» → «TIKTOK LIVE». */
 export function channelLabel(value?: string | null): string {
   const text = (value ?? "").trim();
+  if (text.toUpperCase() === "COTIZACION_POWIP_LINK") return "COTIZACIÓN · POWIP LINK";
   return text ? text.replace(/_/g, " ").toUpperCase() : "—";
 }
 
 /** «AGENCIA SHALOM», «AGENCIA OLVA COURIER», «DOMICILIO»… */
-export function deliveryLabel(order: { deliveryType?: string | null; courier?: string | null }): string {
+export function deliveryLabel(order: {
+  deliveryType?: string | null;
+  courier?: string | null;
+}): string {
   const type = (order.deliveryType ?? "").trim().toUpperCase();
   if (!type) return "—";
   if (type === "PUNTO_EXTERNO") {
