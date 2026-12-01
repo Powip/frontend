@@ -4,6 +4,7 @@ import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { IssuerAccessExplanation } from "@/app/facturacion/components/IssuerAccessExplanation";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -100,6 +101,98 @@ function EstablishmentCodeFix({ rucIssuer, onSaved }: { rucIssuer: string; onSav
         <p className="text-xs text-muted-foreground">4 dígitos. Usa 0000 si es la casa matriz.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * RETRY_EXCEEDED: SUNAT no contestó tras varios intentos. No es un rechazo: el
+ * comprobante pudo quedar registrado. Emitir otro con número nuevo sin revisar
+ * en SOL puede duplicarlo, así que el botón espera la confirmación.
+ */
+function RetryExceededDialog({
+  isOpen,
+  onClose,
+  row,
+  onReintentar,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  row: TaxDocumentRow;
+  onReintentar: (row: TaxDocumentRow) => void;
+}) {
+  const [confirmedInSol, setConfirmedInSol] = useState(false);
+  const { sale, taxDocument } = row;
+  const documentNumber = taxDocument ? `${taxDocument.series}-${taxDocument.correlative}` : "";
+  const detail = decodeHtmlEntities(
+    taxDocument?.observations || taxDocument?.sunatDescription || "",
+  );
+
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-[520px]" data-testid="retry-exceeded-modal">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-xl">
+            <AlertTriangle className="h-5 w-5 text-amber-500" />
+            SUNAT no respondió
+          </DialogTitle>
+
+          <DialogDescription>
+            Venta: <span className="font-bold text-foreground">{sale.orderNumber}</span>
+            {" — "}
+            {documentNumber}
+            {" — "}
+            S/ {Number(sale.grandTotal).toFixed(2)}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
+          <p className="font-bold text-amber-800 dark:text-amber-300">
+            Enviamos el comprobante varias veces y SUNAT no contestó.
+          </p>
+          <p className="text-amber-900 dark:text-amber-200">
+            No es un error del comprobante. Puede que SUNAT sí lo haya registrado aunque no nos
+            avisó. Si emites otro con número nuevo y el primero sí figura, el cliente queda con dos
+            comprobantes.
+          </p>
+          {detail && (
+            <p className="break-words text-xs text-muted-foreground">Detalle de SUNAT: {detail}</p>
+          )}
+        </div>
+
+        <p className="text-sm text-muted-foreground">
+          Antes de emitir otro, entra a SOL (Consulta de comprobantes) y busca {documentNumber}.
+        </p>
+
+        <div className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+          <Checkbox
+            id="retry-exceeded-confirm"
+            checked={confirmedInSol}
+            onCheckedChange={(checked) => setConfirmedInSol(checked === true)}
+            className="mt-0.5"
+          />
+          <Label htmlFor="retry-exceeded-confirm" className="leading-snug">
+            Revisé en SOL que este comprobante NO figura. Si figura y emito otro, se duplica.
+          </Label>
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cerrar
+          </Button>
+
+          <Button
+            disabled={!confirmedInSol}
+            onClick={() => {
+              onClose();
+              onReintentar(row);
+            }}
+            className="bg-primary text-white hover:bg-primary/90"
+          >
+            Emitir con número nuevo
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -207,6 +300,12 @@ export default function RechazadoModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    );
+  }
+
+  if (taxDocument?.cdrStatus === "RETRY_EXCEEDED") {
+    return (
+      <RetryExceededDialog isOpen={isOpen} onClose={onClose} row={row} onReintentar={onReintentar} />
     );
   }
 
