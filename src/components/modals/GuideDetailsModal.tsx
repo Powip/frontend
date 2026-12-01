@@ -14,6 +14,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { OrderDetailButton, OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
 import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -1202,7 +1203,7 @@ export default function GuideDetailsModal({
   };
 
   return (
-    <>
+    <OrderDetailModalProvider isOperaciones showTracking onOrderUpdated={fetchGuide}>
       <Dialog open={open} onOpenChange={handleClose}>
         <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -1599,6 +1600,10 @@ export default function GuideDetailsModal({
                               )}
                             </div>
                             <div className="flex items-center gap-2">
+                              <OrderDetailButton
+                                orderId={order.id}
+                                orderNumber={order.orderNumber}
+                              />
                               <Button
                                 size="icon"
                                 variant="outline"
@@ -2443,6 +2448,6 @@ export default function GuideDetailsModal({
           onGuideUpdated?.();
         }}
       />
-    </>
+    </OrderDetailModalProvider>
   );
 }

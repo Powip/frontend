@@ -94,12 +94,14 @@ jest.mock("@/services/courierService", () => ({
   fetchCouriers: jest.fn(() => Promise.resolve([{ name: "Olva" }])),
 }));
 
+// «mock» al inicio del nombre: jest permite usarla dentro de jest.mock. Por defecto la sesión es la del dueño.
+let mockCompanyOwnerId = "user-1";
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: {
       accessToken: "token",
       user: { id: "user-1" },
-      company: { id: "company-1", stores: [{ id: "store-1", name: "Tienda Test" }] },
+      company: { id: "company-1", userId: mockCompanyOwnerId, stores: [{ id: "store-1", name: "Tienda Test" }] },
     },
     selectedStoreId: "store-1",
   }),
@@ -107,7 +109,7 @@ jest.mock("@/contexts/AuthContext", () => ({
 
 jest.mock("axios", () => {
   const get = jest.fn();
-  return { __esModule: true, default: { get, patch: jest.fn() }, get };
+  return { __esModule: true, default: { get, patch: jest.fn(), post: jest.fn() }, get };
 });
 
 import axios from "axios";
@@ -116,6 +118,7 @@ import CourierTrackingView from "../CourierTrackingView";
 
 const mockedGet = (axios as unknown as { get: jest.Mock }).get;
 const mockedPatch = (axios as unknown as { patch: jest.Mock }).patch;
+const mockedPost = (axios as unknown as { post: jest.Mock }).post;
 
 function order(id: string, orderNumber: string, createdAt: string, updatedAt: string) {
   return {
@@ -304,6 +307,38 @@ describe("CourierTrackingView — N° externo (FEAT-31)", () => {
     await user.click(await screen.findByRole("tab", { name: "Olva" }));
     await waitFor(() => expect(screen.getByRole("tabpanel")).toHaveTextContent("PED-EXT"));
     expect(screen.getByText("PEDIDO-WEB-000123").closest("td")).toHaveClass("truncate", "max-w-28");
+  });
+
+  it("el scroll de la tabla es propio: alto limitado, encabezado fijo y barra horizontal a la vista, en «Todos» y en la pestaña del courier", async () => {
+    const user = userEvent.setup();
+    serve(withExternal);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+
+    // jsdom no calcula layout: se fijan las clases que dan el scroll (alto máximo + overflow en ambos ejes
+    // sobre el contenedor de la tabla) y el encabezado pegado arriba de ese contenedor.
+    const check = () => {
+      const panel = screen.getByRole("tabpanel");
+      const container = panel.querySelector("[data-slot=table-container]")!.parentElement!;
+      expect(container.className).toContain("[&_[data-slot=table-container]]:max-h-[calc(100dvh-14rem)]");
+      expect(container.className).toContain("[&_[data-slot=table-container]]:overflow-auto");
+      expect(panel.querySelector("thead")).toHaveClass("sticky", "top-0");
+    };
+    check();
+    await user.click(await screen.findByRole("tab", { name: "Olva" }));
+    await waitFor(() => expect(screen.getByRole("tabpanel")).toHaveTextContent("PED-EXT"));
+    check();
+  });
+
+  it("la barra de filtros baja de línea en vez de ensanchar la tarjeta", async () => {
+    serve(withExternal);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+
+    const search = screen.getByPlaceholderText(/Buscar por pedido/);
+    const box = search.closest('div[class~="min-w-[200px]"]') as HTMLElement;
+    expect(box).not.toBeNull();
+    expect(box.parentElement).toHaveClass("flex-wrap", "min-w-0");
   });
 
   it("sin ningún N° externo no dibuja la columna", async () => {
@@ -561,5 +596,101 @@ describe("CourierTrackingView — Olva integrado (FEAT-35)", () => {
       ),
     );
     expect(screen.queryByTestId("olva-tracking-panel")).not.toBeInTheDocument();
+  });
+});
+
+describe("CourierTrackingView — candado de la clave secreta para quien no es el dueño", () => {
+  const AVISO =
+    "Estás a punto de revisar la clave secreta de un pedido. Al aceptar, se notificará al administrador que estás viendo la clave.";
+  const padlock = (orderNumber: string) =>
+    screen.queryAllByLabelText(`Clave secreta del pedido ${orderNumber}: ver con aviso al administrador`)[0];
+
+  function useOrders(list: unknown[]) {
+    mockedGet.mockImplementation((url: string) => {
+      if (url.includes("/shipping-guides/store/")) return Promise.resolve({ data: guides });
+      if (url.includes("/order-header/store/")) return Promise.resolve({ data: list });
+      return Promise.resolve({ data: [] });
+    });
+  }
+  const pedido = () => ({
+    ...order("o-key", "PED-CLAVE", "2026-09-10T12:00:00", "2026-09-26T12:00:00"),
+    shippingKey: null,
+    hasShippingKey: true,
+  });
+
+  beforeEach(() => {
+    mockCompanyOwnerId = "otro-usuario";
+    mockedPost.mockReset();
+  });
+  afterAll(() => {
+    mockCompanyOwnerId = "user-1";
+  });
+
+  it("quien no es el dueño ve el candado y no la clave", async () => {
+    useOrders([pedido()]);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+
+    expect(padlock("PED-CLAVE")).toBeTruthy();
+    expect(screen.queryAllByLabelText("Clave del pedido PED-CLAVE")).toHaveLength(0);
+  });
+
+  it("el dueño ve la clave directo, sin candado ni aviso", async () => {
+    mockCompanyOwnerId = "user-1";
+    useOrders([{ ...pedido(), shippingKey: "4545" }]);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+
+    expect(padlock("PED-CLAVE")).toBeUndefined();
+    expect((screen.getAllByLabelText("Clave del pedido PED-CLAVE")[0] as HTMLInputElement).value).toBe("4545");
+    expect(mockedPost).not.toHaveBeenCalled();
+  });
+
+  it("Cancelar cierra el aviso sin pedir la clave", async () => {
+    const user = userEvent.setup();
+    useOrders([pedido()]);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+
+    await user.click(padlock("PED-CLAVE") as HTMLElement);
+    expect(await screen.findByText(AVISO)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    await waitFor(() => expect(screen.queryByText(AVISO)).not.toBeInTheDocument());
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(screen.queryAllByLabelText("Clave del pedido PED-CLAVE")).toHaveLength(0);
+  });
+
+  it("Aceptar pide la clave al servidor (que avisa al dueño) y la muestra", async () => {
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValue({ data: { shippingKey: "9082", notified: true } });
+    useOrders([pedido()]);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+
+    await user.click(padlock("PED-CLAVE") as HTMLElement);
+    await user.click(await screen.findByRole("button", { name: "Aceptar" }));
+
+    await waitFor(() =>
+      expect((screen.getAllByLabelText("Clave del pedido PED-CLAVE")[0] as HTMLInputElement).value).toBe("9082"),
+    );
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(mockedPost).toHaveBeenCalledWith(expect.stringMatching(/\/order-header\/o-key\/shipping-key\/reveal$/));
+    expect(padlock("PED-CLAVE")).toBeUndefined();
+  });
+
+  it("si el servidor falla, la clave no aparece y el candado sigue", async () => {
+    const user = userEvent.setup();
+    mockedPost.mockRejectedValue(new Error("500"));
+    useOrders([pedido()]);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(1));
+
+    await user.click(padlock("PED-CLAVE") as HTMLElement);
+    await user.click(await screen.findByRole("button", { name: "Aceptar" }));
+
+    await waitFor(() => expect(mockedPost).toHaveBeenCalled());
+    expect(screen.queryAllByLabelText("Clave del pedido PED-CLAVE")).toHaveLength(0);
+    expect(padlock("PED-CLAVE")).toBeTruthy();
   });
 });

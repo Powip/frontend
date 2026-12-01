@@ -81,6 +81,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
+import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import PowipLogoMini from "./logo-mini";
@@ -478,7 +479,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const courierOnly = isCourierRole(auth?.user.role);
   // Campanita de alertas de WhatsApp (X5): solo administradores mientras C-28 no defina otro permiso.
   // Además es un acceso a la pestaña de WhatsApp: solo para quien puede abrirla.
-  const showWhatsAppBell = isCompanyAdminRole(auth?.user.role) && canSeeWhatsAppTab(auth?.user.email);
+  // La campanita también es del dueño del negocio: ahí le llega el aviso de quién abrió una clave secreta.
+  const showWhatsAppBell =
+    isCompanyAdminRole(auth?.user.role) && (canSeeWhatsAppTab(auth?.user.email) || isCompanyOwnerAuth(auth));
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
