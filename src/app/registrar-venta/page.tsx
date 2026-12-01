@@ -105,6 +105,7 @@ import { createClient, fetchClientByPhone, updateClient } from "@/services/clien
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import ubigeos from "@/utils/json/ubigeos.json";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
@@ -121,6 +122,8 @@ import {
   buildClientUpdatePayload,
   clientToFormFields,
   INVALID_GOOGLE_MAPS_LINK,
+  getIncompleteClientFields,
+  INCOMPLETE_FIELD_LABELS,
   normalizeGoogleMapsUrl,
   splitOrderClientChanges,
 } from "./clientForm";
@@ -1221,7 +1224,8 @@ function RegistrarVentaContent() {
     isDocumentRequired,
   );
   const clientEmailError = validateClientEmail(clientForm.email);
-  const hasValidClientDistrict = !!clientForm.district.trim();
+  const hasValidClientDistrict = !isJunkLocationValue(clientForm.district);
+  const incompleteClientFields = isFound ? getIncompleteClientFields(clientForm) : [];
   const districtError = clientErrors.district ?? (
     isFound && !hasValidClientDistrict ? "Selecciona el distrito para continuar." : undefined
   );
@@ -2957,6 +2961,20 @@ function RegistrarVentaContent() {
                       <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-500/10 dark:text-blue-300">
                         <span>ℹ️</span>
                         <span>Se creará un nuevo cliente al confirmar la venta.</span>
+                      </div>
+                    )}
+
+                    {incompleteClientFields.length > 0 && (
+                      <div
+                        data-testid="client-incomplete-alert"
+                        className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-500/10 dark:text-red-300"
+                      >
+                        <span>⚠️</span>
+                        <span>
+                          <strong>Datos incompletos — corregir antes de continuar.</strong> Falta:{" "}
+                          {incompleteClientFields.map((f) => INCOMPLETE_FIELD_LABELS[f]).join(", ")}.
+                          Completa DNI y dirección: se guardan en el cliente al confirmar la venta.
+                        </span>
                       </div>
                     )}
 

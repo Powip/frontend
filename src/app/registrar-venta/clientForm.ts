@@ -1,3 +1,5 @@
+import { isJunkLocationValue } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
+import { isJunkDni } from "@/utils/junk-document.util";
 import type { Client } from "@/interfaces/ICliente";
 import type { OrderDeliveryPatch } from "@/interfaces/IOrder";
 import type { UpdateClientPayload } from "@/services/clients.service";
@@ -116,3 +118,33 @@ export function splitOrderClientChanges(
     deliveryChanges: Object.keys(deliveryChanges).length ? deliveryChanges : undefined,
   };
 }
+
+export type IncompleteClientField = "documentNumber" | "department" | "province" | "district" | "address";
+
+/**
+ * Fields of a client that still hold placeholder data ("POR COMPLETAR", all-same-digit DNI...).
+ * Clients loaded in bulk from another system (e.g. a Shopify export) can come this way.
+ */
+export function getIncompleteClientFields(
+  form: Pick<
+    ReturnType<typeof clientToFormFields>,
+    "documentType" | "documentNumber" | "department" | "province" | "district" | "address"
+  >,
+): IncompleteClientField[] {
+  const missing: IncompleteClientField[] = [];
+  if (!form.documentType || !form.documentNumber.trim()) missing.push("documentNumber");
+  else if (form.documentType === "DNI" && isJunkDni(form.documentNumber)) missing.push("documentNumber");
+  if (isJunkLocationValue(form.department)) missing.push("department");
+  if (isJunkLocationValue(form.province)) missing.push("province");
+  if (isJunkLocationValue(form.district)) missing.push("district");
+  if (isJunkLocationValue(form.address)) missing.push("address");
+  return [...new Set(missing)];
+}
+
+export const INCOMPLETE_FIELD_LABELS: Record<IncompleteClientField, string> = {
+  documentNumber: "DNI",
+  department: "departamento",
+  province: "provincia",
+  district: "distrito",
+  address: "dirección",
+};
