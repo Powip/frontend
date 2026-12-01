@@ -1,4 +1,5 @@
 import type { TaxDocumentRow } from "../../types/tax-document-row";
+import { expandPrepaymentRows } from "../prepayment-report";
 import { computeTaxDocumentKpis, filterRowsByIssuerRuc } from "../tax-document-kpis";
 
 const NOW = new Date("2026-11-15T15:00:00");
@@ -69,5 +70,62 @@ describe("computeTaxDocumentKpis", () => {
       rechazados: 1,
       facturadoMes: 122.1 + 40,
     });
+  });
+});
+
+describe("anticipos y filtro por RUC", () => {
+  const anticipo = (id: string, ruc: string, total: number, status = "ACCEPTED") => ({
+    id,
+    rucIssuer: ruc,
+    cdrStatus: status,
+    createdAt: "2026-11-10T10:00:00",
+    taxDocumentPayload: { isPrepayment: true, totals: { grandTotal: total } },
+  });
+  const withAnticipos = (base: TaxDocumentRow, ...list: ReturnType<typeof anticipo>[]) =>
+    ({ ...base, prepayments: list }) as unknown as TaxDocumentRow;
+  const sales = [
+    withAnticipos(row("solo-a"), anticipo("a1", A, 118)),
+    withAnticipos(row("solo-b"), anticipo("b1", B, 80)),
+    withAnticipos(row("rechazado-a"), anticipo("a2", A, 95, "REJECTED")),
+    withAnticipos(
+      row("final-a", { ruc: A, status: "ACCEPTED", total: 236 }),
+      anticipo("a3", A, 118),
+    ),
+  ];
+  const ids = (ruc?: string) => filterRowsByIssuerRuc(sales, ruc).map((item) => item.sale.id);
+
+  it("no muestra ventas con anticipo vigente de otro RUC, y no pierde ninguna", () => {
+    expect(ids(A)).toEqual(["solo-a", "rechazado-a", "final-a"]);
+    // El rechazado de A no ata la venta: B todavía puede facturarla, sin ver ese anticipo.
+    expect(ids(B)).toEqual(["solo-b", "rechazado-a"]);
+    expect(filterRowsByIssuerRuc(sales, B)[1].prepayments).toEqual([]);
+    expect(ids()).toHaveLength(4);
+  });
+
+  it("el total del mes de cada RUC suma solo sus anticipos y cuadra con «Todos»", () => {
+    const total = (ruc?: string) => computeTaxDocumentKpis(sales, NOW, ruc).facturadoMes;
+
+    expect(total(A)).toBe(118 + 236 + 118);
+    expect(total(B)).toBe(80);
+    expect(total(A) + total(B)).toBe(total());
+  });
+
+  it("cuenta el anticipo de un RUC aunque el comprobante final sea de otro", () => {
+    const mixed = [
+      withAnticipos(row("mixta", { ruc: B, status: "ACCEPTED", total: 50 }), anticipo("a4", A, 30)),
+    ];
+
+    expect(computeTaxDocumentKpis(mixed, NOW, A).facturadoMes).toBe(30);
+    expect(computeTaxDocumentKpis(mixed, NOW, B).facturadoMes).toBe(50);
+  });
+
+  it("Reportes: cada anticipo expandido queda solo en su RUC", () => {
+    const books = (ruc: string) =>
+      filterRowsByIssuerRuc(expandPrepaymentRows(sales), ruc)
+        .map((item) => item.taxDocument?.id)
+        .filter(Boolean);
+
+    expect(books(A)).toEqual(["a1", "a2", "a3", "doc-final-a"]);
+    expect(books(B)).toEqual(["b1"]);
   });
 });

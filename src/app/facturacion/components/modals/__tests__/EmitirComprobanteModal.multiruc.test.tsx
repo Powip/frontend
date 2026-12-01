@@ -148,16 +148,17 @@ describe("EmitirComprobanteModal — multi-RUC", () => {
 
     expect(await screen.findByText(/no tiene esa serie configurada/i)).toBeInTheDocument();
     expect(screen.getByText("No se pudo emitir el comprobante")).toBeInTheDocument();
-    expect(screen.queryByText(/enviado correctamente/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/está en proceso|SUNAT aceptó/i)).not.toBeInTheDocument();
   });
 
-  it("si el backend lo crea, muestra el éxito", async () => {
+  it("si el backend lo crea sin respuesta de SUNAT, dice que está en proceso", async () => {
     renderModal("p2");
 
     await screen.findByText("B002-00000041");
     await userEvent.click(screen.getByRole("button", { name: /Emitir a SUNAT/i }));
 
-    expect(await screen.findByText(/enviado correctamente/i)).toBeInTheDocument();
+    expect(await screen.findByText("El comprobante está en proceso")).toBeInTheDocument();
+    expect(screen.queryByText(/SUNAT aceptó/i)).not.toBeInTheDocument();
   });
 });
 

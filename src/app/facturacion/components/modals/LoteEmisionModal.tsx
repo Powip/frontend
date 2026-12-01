@@ -494,6 +494,10 @@ export default function LoteEmisionModal({
                   : `Se enviaron ${outcome.issued} comprobantes a SUNAT.`}
               </p>
 
+              <p className="mt-1 text-sm text-muted-foreground">
+                Enviado no significa aceptado: revisa el «Estado SUNAT» de cada uno en la lista.
+              </p>
+
               {outcome.failures.length > 0 && (
                 <div className="mt-4 text-left text-sm text-red-600">
                   <p className="font-medium">
