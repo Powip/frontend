@@ -93,7 +93,7 @@
  *   createYavendioWebhook, setYavendioWebhookActive, deleteYavendioWebhook
  *   (nunca llamadas HTTP reales) + `API_INTEGRATIONS` fijo (el componente lo
  *   reexporta desde este mismo service para armar la URL del webhook).
- * - axios → la page llama a `axios.get` directamente (inline, sin service
+ * - axiosAuth → la page llama a `axiosAuth.get` directamente (inline, sin service
  *   dedicado) para poblar el selector de tiendas contra
  *   ${NEXT_PUBLIC_API_COMPANY}/company/:companyId.
  * - ../_components/YavendioProductPickerModal → mock simple con 2 botones
@@ -108,17 +108,10 @@ import userEvent from '@testing-library/user-event';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────────
 
-jest.mock('axios', () => ({
-  default: {
-    get: jest.fn(),
-    post: jest.fn(),
-    defaults: { withCredentials: false },
-    isAxiosError: jest.fn(),
-  },
-  get: jest.fn(),
-  post: jest.fn(),
-  defaults: { withCredentials: false },
-  isAxiosError: jest.fn(),
+// Con axiosAuth.
+jest.mock('@/lib/axiosAuth', () => ({
+  __esModule: true,
+  default: { get: jest.fn(), post: jest.fn() },
 }));
 
 jest.mock('@/contexts/AuthContext', () => ({
@@ -196,7 +189,7 @@ jest.mock('../_components/YavendioProductPickerModal', () => {
 
 // ── Imports bajo prueba ────────────────────────────────────────────────────────
 
-import axios from 'axios';
+import axiosAuth from '@/lib/axiosAuth';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getYavendioConfig,
@@ -229,7 +222,7 @@ const mockListWebhooks = jest.mocked(listYavendioWebhooks);
 const mockCreateWebhook = jest.mocked(createYavendioWebhook);
 const mockSetWebhookActive = jest.mocked(setYavendioWebhookActive);
 const mockDeleteWebhook = jest.mocked(deleteYavendioWebhook);
-const mockAxiosGet = axios.get as jest.Mock;
+const mockAxiosGet = axiosAuth.get as jest.Mock;
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────
 
@@ -386,7 +379,7 @@ beforeEach(() => {
 
   mockImportCatalog.mockResolvedValue(MOCK_IMPORT_SUMMARY);
 
-  // axios.get inline de la page (sin service dedicado): selector de tiendas
+  // axiosAuth.get inline de la page (sin service dedicado): selector de tiendas
   // (company) y almacenes por tienda (inventory).
   mockAxiosGet.mockImplementation((url: string) => {
     const inventoryMatch = /\/inventory\/store\/([^/]+)$/.exec(url);
@@ -429,7 +422,7 @@ describe('YavendioConfigPage', () => {
       expect(screen.getByRole('option', { name: 'Tienda Secundaria' })).toBeInTheDocument();
     });
 
-    it('llama a axios.get contra ${NEXT_PUBLIC_API_COMPANY}/company/:companyId', async () => {
+    it('llama a axiosAuth.get contra ${NEXT_PUBLIC_API_COMPANY}/company/:companyId', async () => {
       renderPage();
       await waitFor(() => {
         expect(mockAxiosGet).toHaveBeenCalledWith(

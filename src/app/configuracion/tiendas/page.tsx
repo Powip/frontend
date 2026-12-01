@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { Skeleton } from "@/components/ui/skeleton";
-import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 import { parseShopifySyncError } from "@/lib/shopifyStock";
 import {
@@ -217,7 +216,7 @@ export default function TiendasPage() {
     setLoading(true);
     setStoresError(false);
     try {
-      const response = await axios.get(
+      const response = await axiosAuth.get(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}`,
       );
       if (currentCompanyId.current !== companyId) return;
@@ -278,7 +277,7 @@ export default function TiendasPage() {
       if (!newStore.name) return;
       if (!auth?.company?.id) return;
 
-      await axios.post(`${process.env.NEXT_PUBLIC_API_COMPANY}/stores`, {
+      await axiosAuth.post(`${process.env.NEXT_PUBLIC_API_COMPANY}/stores`, {
         ...newStore,
         company_id: auth.company.id,
       });
@@ -301,7 +300,7 @@ export default function TiendasPage() {
     if (!editingStore) return;
 
     try {
-      await axios.patch(
+      await axiosAuth.patch(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/stores/${editingStore.id}`,
         {
           name: editingStore.name,
@@ -321,7 +320,7 @@ export default function TiendasPage() {
 
   const handleDeleteStore = async (id: string) => {
     try {
-      const response = await axios.delete(
+      const response = await axiosAuth.delete(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/stores/${id}`,
       );
 

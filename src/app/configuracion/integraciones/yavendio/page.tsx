@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import {
@@ -145,7 +145,7 @@ export default function YavendioConfigPage() {
   // de tiendas — no se crea un servicio nuevo solo para esto.
   useEffect(() => {
     if (!companyId) return;
-    axios
+    axiosAuth
       .get<{ stores: StoreOption[] }>(`${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}`)
       .then((response) => setStores(response.data?.stores || []))
       .catch(() => setStores([]));
@@ -158,7 +158,7 @@ export default function YavendioConfigPage() {
     let cancelled = false;
     Promise.all(
       stores.map((store) =>
-        axios
+        axiosAuth
           .get<{ id: string; name: string }[]>(
             `${process.env.NEXT_PUBLIC_API_INVENTORY}/inventory/store/${store.id}`,
           )

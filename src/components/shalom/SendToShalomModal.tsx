@@ -570,7 +570,7 @@ export default function SendToShalomModal({
       };
     });
 
-    const res = await axios.post(`${API.courier}/shipping-guides/${guideId}/send-to-shalom`, {
+    const res = await axiosAuth.post(`${API.courier}/shipping-guides/${guideId}/send-to-shalom`, {
       companyId: auth?.company?.id,
       id: guideId,
       originAgencyId: originAgency,

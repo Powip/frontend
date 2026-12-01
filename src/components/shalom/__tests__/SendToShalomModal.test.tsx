@@ -990,11 +990,13 @@ describe('SendToShalomModal', () => {
 
     it('busca agencias y cotiza con axiosAuth; ninguna llamada a /shalom/* sale con axios sin token', async () => {
       mockAuthGet.mockImplementation(async () => ({ data: { success: true, data: [MOCK_AGENCY] } }));
-      mockAuthPost.mockImplementation(async () => ({ data: { success: true, data: { total_amount: 30 } } }));
+      const sent = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } };
+      // El envío (send-to-shalom) también sale por axiosAuth.
+      mockAuthPost.mockImplementation(async (url: unknown) =>
+        String(url).includes('send-to-shalom') ? sent : { data: { success: true, data: { total_amount: 30 } } },
+      );
       mockAuthPatch.mockResolvedValue({ data: {} });
-      mockAxiosPost.mockResolvedValue({
-        data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
-      });
+      mockAxiosPost.mockResolvedValue(sent);
 
       const { user } = await setupValidForm();
       await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
@@ -1006,6 +1008,30 @@ describe('SendToShalomModal', () => {
       const sinToken = [...(axios.get as jest.Mock).mock.calls, ...mockAxiosPost.mock.calls]
         .map(([url]) => String(url))
         .filter((url) => url.startsWith('http://integrations/shalom/'));
+      expect(sinToken).toEqual([]);
+    });
+
+    it('envía a Shalom (send-to-shalom) con axiosAuth', async () => {
+      const sent = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } };
+      mockAuthGet.mockImplementation(async () => ({ data: { success: true, data: [MOCK_AGENCY] } }));
+      mockAuthPost.mockImplementation(async (url: unknown) =>
+        String(url).includes('send-to-shalom') ? sent : { data: { success: true, data: { total_amount: 30 } } },
+      );
+      mockAuthPatch.mockResolvedValue({ data: {} });
+      mockAxiosPost.mockResolvedValue(sent);
+
+      const { user } = await setupValidForm();
+      await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+      await waitFor(() => {
+        expect(mockAuthPost).toHaveBeenCalledWith(
+          expect.stringMatching(/^http:\/\/courier\/shipping-guides\/[^/]+\/send-to-shalom$/),
+          expect.any(Object),
+        );
+      });
+      const sinToken = mockAxiosPost.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.startsWith('http://courier/'));
       expect(sinToken).toEqual([]);
     });
   });
@@ -1891,6 +1917,40 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
     });
     expect(screen.queryByText('¡Registro Exitoso!')).not.toBeInTheDocument();
     expect(mockToast.error).toHaveBeenCalledWith(expect.stringContaining('DNI no válido'));
+  });
+
+  // El reenvío de un pedido también va con axiosAuth.
+  // `axiosAuth.post` delega en el mock de `axios.post`, así que la llamada tiene que aparecer en `mockAuthPost`.
+  it('reenvía con DNI por axiosAuth (con la sesión)', async () => {
+    mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
+      const payload = body as { onlyOrderIds?: string[] } | undefined;
+      if (String(url).includes('send-to-shalom') && payload?.onlyOrderIds) {
+        return {
+          data: {
+            success: true,
+            summary: { total: 1, successful: 1, failed: 0 },
+            errors: [],
+            data: [{ orderId: 'order-ruc', success: true, ose_id: 99, orderNumber: 'ORD-RUC' }],
+          },
+        };
+      }
+      return failedResponse('20123456789');
+    });
+
+    const { user } = await setupRucForm('Ropa');
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await user.type(await screen.findByLabelText('DNI del cliente'), '87654321');
+    await user.click(screen.getByRole('button', { name: /reenviar con dni/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('¡Registro Exitoso!')).toBeInTheDocument();
+    });
+    const resendConSesion = mockAuthPost.mock.calls.filter(
+      ([url, body]) =>
+        /^http:\/\/courier\/shipping-guides\/[^/]+\/send-to-shalom$/.test(String(url)) &&
+        (body as { onlyOrderIds?: string[] })?.onlyOrderIds?.[0] === 'order-ruc',
+    );
+    expect(resendConSesion).toHaveLength(1);
   });
 });
 
