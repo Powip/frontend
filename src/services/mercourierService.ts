@@ -73,6 +73,8 @@ export interface MercourierShipmentInput {
   pickupBranchId?: number;
   recipientReference?: string;
   packageNotes?: string;
+  /** Venta de Powip: MERCourier queda enlazado a ella (número, estado y anulación). */
+  orderId?: string;
 }
 
 /** Ficha de un pedido tal como la devuelve MERCourier (solo los campos que usa la pantalla). */
@@ -86,7 +88,15 @@ export interface MercourierShipmentData {
   scheduled_date?: string | null;
   recipient?: { name?: string; phone?: string; address?: string; district?: string; reference?: string | null };
   pickup?: { branch_name?: string; address?: string; district?: string } | null;
-  payment?: { mode?: string; operation_amount?: number | null; shipping_cost?: number | null; product_amount?: number | null };
+  payment?: {
+    mode?: string;
+    operation_amount?: number | null;
+    shipping_cost?: number | null;
+    product_amount?: number | null;
+    /** Recargos que MERCourier suma al envío (p. ej. «Envío único»). */
+    charges?: Array<{ description?: string | null; amount?: number | string | null }> | null;
+    charges_total?: number | string | null;
+  };
   timeline?: unknown;
   eta?: unknown;
   [key: string]: unknown;
@@ -96,12 +106,16 @@ export interface MercourierCreateResult {
   dryRun: boolean;
   replayed: boolean;
   shipment: MercourierShipmentData;
+  /** Solo con venta: `ok` el número quedó en la venta; `pendiente` se reintenta; `otro_numero` la venta ya tenía otro courier. */
+  salesSync?: "ok" | "pendiente" | "otro_numero" | "sin_cambios";
 }
 
 export interface MercourierShipmentRow {
   trackingCode: string;
   trackingUrl: string | null;
   externalReference: string | null;
+  /** Venta de Powip enlazada, si se registró desde una venta o una guía. */
+  orderId?: string | null;
   status: string;
   statusLabel: string | null;
   statusAt: string | null;
@@ -113,6 +127,9 @@ export interface MercourierShipmentRow {
   paymentMode: string | null;
   operationAmount: number | string | null;
   shippingCost: number | string | null;
+  /** Recargos y total (envío + recargos) que paga la tienda, si MERCourier ya los informó. */
+  chargesTotal?: number | string | null;
+  totalCost?: number | string | null;
   cancelReason: string | null;
   createdAt: string | null;
 }
@@ -265,6 +282,30 @@ export function normalizeMercourierTimeline(raw: unknown): MercourierTimelineSte
     }));
 }
 
+export interface MercourierCostBreakdown {
+  shipping: number | null;
+  charges: Array<{ description: string; amount: number }>;
+  chargesTotal: number;
+  /** Lo que la tienda paga a MERCourier: envío + recargos. `null` si aún no hay costo de envío. */
+  total: number | null;
+}
+
+/** Envío + recargos (`payment.charges`) = lo que paga la tienda por el pedido. */
+export function mercourierCostBreakdown(payment: MercourierShipmentData["payment"] | null | undefined): MercourierCostBreakdown {
+  const shipping = amount(payment?.shipping_cost);
+  const charges = (Array.isArray(payment?.charges) ? payment.charges : [])
+    .map((charge) => ({ description: text(charge?.description) ?? "Recargo", amount: amount(charge?.amount) ?? 0 }))
+    .filter((charge) => charge.amount !== 0);
+  const listed = charges.reduce((sum, charge) => sum + charge.amount, 0);
+  const chargesTotal = amount(payment?.charges_total) ?? listed;
+  return {
+    shipping,
+    charges,
+    chargesTotal,
+    total: shipping === null ? null : Math.round((shipping + chargesTotal) * 100) / 100,
+  };
+}
+
 // ─── ERRORES ────────────────────────────────────────────
 
 export interface MercourierUiError {
@@ -359,8 +400,12 @@ export async function listMercourierShipments(params: {
   search?: string;
   page?: number;
   perPage?: number;
+  /** Solo los pedidos de estas ventas (p. ej. las de una guía). */
+  orderIds?: string[];
 }): Promise<MercourierShipmentList> {
-  return (await axiosAuth.get<MercourierShipmentList>(`${BASE}/shipments`, { params })).data;
+  const { orderIds, ...rest } = params;
+  const query = orderIds?.length ? { ...rest, orderIds: orderIds.join(",") } : rest;
+  return (await axiosAuth.get<MercourierShipmentList>(`${BASE}/shipments`, { params: query })).data;
 }
 
 export async function getMercourierShipment(trackingCode: string): Promise<MercourierShipmentData> {
@@ -434,6 +479,8 @@ export interface MercourierPayout {
   action: string | null;
   amount: number | null;
   note: string | null;
+  /** Comprobante del depósito o pago, si MERCourier lo adjuntó. Se descarga con `downloadMercourierReceipt`. */
+  receiptUrl: string | null;
 }
 
 export interface MercourierPayoutList {
@@ -509,6 +556,7 @@ export function normalizeMercourierPayout(raw: unknown, index = 0): MercourierPa
     action: firstText(raw, ["action", "type"]),
     amount: amount(raw.amount ?? raw.total ?? raw.monto),
     note: firstText(raw, ["note", "notes", "comment", "description", "observation"]),
+    receiptUrl: firstText(raw, ["receipt_url", "receipt", "voucher_url"]),
   };
 }
 
@@ -530,4 +578,15 @@ export async function getMercourierPayouts(params: { from?: string; to?: string;
     .map((row, index) => normalizeMercourierPayout(row, index))
     .filter((row): row is MercourierPayout => row !== null);
   return { items, total: amount(data.total) ?? items.length, page: amount(data.page) ?? 1, perPage: amount(data.perPage) ?? items.length };
+}
+
+/**
+ * Descarga el comprobante de una liquidación (`receipt_url`). Pasa por Powip: la clave de la tienda nunca llega al
+ * navegador y solo se aceptan direcciones de MERCourier.
+ */
+export async function downloadMercourierReceipt(url: string): Promise<{ blob: Blob; fileName: string }> {
+  const response = await axiosAuth.get<Blob>(`${BASE}/finance/receipt`, { params: { url }, responseType: "blob" });
+  const disposition = String((response.headers as Json | undefined)?.["content-disposition"] ?? "");
+  const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? "comprobante-mercourier";
+  return { blob: response.data, fileName };
 }

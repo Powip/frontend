@@ -56,3 +56,13 @@ export function isEvaCourier(courierName?: string | null): boolean {
   // nombres tipo "nueva agencia" o "Evaristo".
   return /^eva\b/.test(c);
 }
+
+/**
+ * ¿Es MERCourier? Powip lo agrega a la lista de couriers de la empresa con el nombre «MERCourier» al conectar la
+ * cuenta (Integraciones); se aceptan variantes escritas a mano: «MER Courier», «mer-courier», «Mercourier».
+ * No confunde «Mercurio Express» ni «Mercado Courier».
+ */
+export function isMercourierCourier(courierName?: string | null): boolean {
+  if (!courierName) return false;
+  return /^mer[\s_-]?c(?:ou?|u)rr?ier$/.test(courierName.trim().toLowerCase());
+}

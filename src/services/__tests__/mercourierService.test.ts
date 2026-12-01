@@ -1,4 +1,5 @@
 import {
+  mercourierCostBreakdown,
   normalizeMercourierCatalog,
   normalizeMercourierFinanceDay,
   normalizeMercourierFinanceDayDetail,
@@ -141,8 +142,25 @@ describe("mercourierService · finanzas", () => {
       action: "pagar_a_cliente",
       amount: 120.5,
       note: "Depósito BCP",
+      receiptUrl: null,
     });
-    expect(normalizeMercourierPayout({}, 3)).toEqual({ id: "fila-3", date: null, action: null, amount: null, note: null });
+    expect(normalizeMercourierPayout({}, 3)).toEqual({ id: "fila-3", date: null, action: null, amount: null, note: null, receiptUrl: null });
+    expect(normalizeMercourierPayout({ id: 8, receipt_url: "https://merc.test/receipts/8.pdf" })?.receiptUrl).toBe("https://merc.test/receipts/8.pdf");
     expect(normalizeMercourierPayout("basura")).toBeNull();
+  });
+});
+
+describe("mercourierService · total que paga la tienda", () => {
+  it("suma el envío y los recargos (payment.charges)", () => {
+    expect(
+      mercourierCostBreakdown({ shipping_cost: "10.00", charges: [{ description: "Envío único (MERC Emprendedor)", amount: 3 }], charges_total: 3 } as never),
+    ).toEqual({ shipping: 10, charges: [{ description: "Envío único (MERC Emprendedor)", amount: 3 }], chargesTotal: 3, total: 13 });
+  });
+  it("usa charges_total aunque no lleguen los recargos detallados", () => {
+    expect(mercourierCostBreakdown({ shipping_cost: 10, charges_total: "2.50" } as never).total).toBe(12.5);
+  });
+  it("sin recargos el total es el envío; sin envío no hay total", () => {
+    expect(mercourierCostBreakdown({ shipping_cost: 10 } as never).total).toBe(10);
+    expect(mercourierCostBreakdown(null).total).toBeNull();
   });
 });

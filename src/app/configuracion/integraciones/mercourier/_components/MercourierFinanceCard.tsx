@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
+  downloadMercourierReceipt,
   getMercourierFinanceDay,
   getMercourierFinanceDays,
   getMercourierPayouts,
@@ -86,6 +87,30 @@ export function MercourierFinanceCard() {
   const [detailDate, setDetailDate] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<MercourierUiError | null>(null);
   const requestId = useRef(0);
+  const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState<MercourierUiError | null>(null);
+
+  /** El comprobante se baja por Powip con la clave de la tienda; el navegador nunca la ve. */
+  const downloadReceipt = async (payout: MercourierPayout) => {
+    if (!payout.receiptUrl) return;
+    setReceiptBusy(payout.id);
+    setReceiptError(null);
+    try {
+      const { blob, fileName } = await downloadMercourierReceipt(payout.receiptUrl);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (err) {
+      setReceiptError(toMercourierUiError(err, "No se pudo descargar el comprobante. Vuelve a intentar."));
+    } finally {
+      setReceiptBusy(null);
+    }
+  };
 
   const load = useCallback(async (rangeFrom: string, rangeTo: string) => {
     const current = ++requestId.current;
@@ -233,6 +258,7 @@ export function MercourierFinanceCard() {
           <h3 className="mb-2 text-sm font-semibold dark:text-slate-100">Liquidaciones</h3>
           <p className="mb-3 text-sm text-gray-500 dark:text-slate-400">Depósitos de MERCourier a tu tienda y pagos tuyos a MERCourier.</p>
           <ErrorNotice error={payoutsError} />
+          <ErrorNotice error={receiptError} />
           {!payoutsError && (
             <div className="overflow-x-auto">
               <Table>
@@ -242,12 +268,13 @@ export function MercourierFinanceCard() {
                     <TableHead>Movimiento</TableHead>
                     <TableHead>Monto</TableHead>
                     <TableHead>Nota</TableHead>
+                    <TableHead>Comprobante</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {payouts.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={4} className="py-6 text-center text-sm text-gray-500 dark:text-slate-400">
+                      <TableCell colSpan={5} className="py-6 text-center text-sm text-gray-500 dark:text-slate-400">
                         {loading ? "Cargando liquidaciones…" : "Aún no hay liquidaciones en estas fechas."}
                       </TableCell>
                     </TableRow>
@@ -258,6 +285,15 @@ export function MercourierFinanceCard() {
                       <TableCell>{PAYOUT_ACTIONS[payout.action ?? ""] ?? readable(payout.action)}</TableCell>
                       <TableCell className="font-semibold">{formatSoles(payout.amount)}</TableCell>
                       <TableCell>{payout.note ?? "—"}</TableCell>
+                      <TableCell>
+                        {payout.receiptUrl ? (
+                          <Button size="sm" variant="outline" onClick={() => downloadReceipt(payout)} disabled={receiptBusy !== null}>
+                            {receiptBusy === payout.id ? "Descargando…" : "Descargar"}
+                          </Button>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

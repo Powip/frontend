@@ -21,6 +21,7 @@ import {
 import {
   Card,
   CardTitle,
+  CostLines,
   ErrorNotice,
   formatDateTime,
   formatDay,
@@ -229,14 +230,13 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
                 <dd>{[detail.recipient?.address, detail.recipient?.district].filter(Boolean).join(", ") || "—"}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Fecha de entrega</dt>
                 <dd>{formatDay(detail.scheduled_date)}</dd>
-                <dt className="text-gray-500 dark:text-slate-400">Costo del envío</dt>
-                <dd>{formatSoles(detail.payment?.shipping_cost)}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Cobro al entregar</dt>
                 <dd>
                   {detail.payment?.mode && detail.payment.mode !== "NO_COBRAR"
                     ? `${formatSoles(detail.payment.operation_amount)} · ${PAYMENT_MODE_LABELS[detail.payment.mode] ?? detail.payment.mode}`
                     : "No se cobra"}
                 </dd>
+                <CostLines payment={detail.payment} />
               </dl>
               {timeline.length > 0 && (
                 <div>

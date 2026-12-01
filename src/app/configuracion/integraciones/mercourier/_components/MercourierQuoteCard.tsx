@@ -77,6 +77,10 @@ export function MercourierQuoteCard({ catalog }: Props) {
               <span>
                 Envío {serviceLabel} a <b>{quote.district}</b>:{" "}
                 <b className="text-primary">{formatSoles(quote.shippingCost)}</b>
+                <span className="mt-1 block text-xs text-gray-500 dark:text-slate-400">
+                  Es la tarifa del envío. MERCourier puede sumar un recargo (por ejemplo, «Envío único»): el total
+                  exacto que pagas aparece al revisar el pedido.
+                </span>
               </span>
             )}
           </div>

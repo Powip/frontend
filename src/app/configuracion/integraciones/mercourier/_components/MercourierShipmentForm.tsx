@@ -15,7 +15,7 @@ import {
   type MercourierShipmentInput,
   type MercourierUiError,
 } from "@/services/mercourierService";
-import { Card, CardTitle, ErrorNotice, FieldError, FieldSelect, formatDay, formatSoles, PAYMENT_MODE_LABELS } from "./mercourierUi";
+import { Card, CardTitle, CostLines, ErrorNotice, FieldError, FieldSelect, formatDay, formatSoles, PAYMENT_MODE_LABELS } from "./mercourierUi";
 
 interface Props {
   catalog: MercourierCatalog;
@@ -253,10 +253,9 @@ export function MercourierShipmentForm({ catalog, onCreated }: Props) {
                 <dd>{review.service_label ?? form.serviceType}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Fecha de entrega</dt>
                 <dd>{formatDay(review.scheduled_date)}</dd>
-                <dt className="text-gray-500 dark:text-slate-400">Costo del envío</dt>
-                <dd>{formatSoles(payment?.shipping_cost)}</dd>
                 <dt className="text-gray-500 dark:text-slate-400">Cobro al entregar</dt>
                 <dd>{charges ? formatSoles(payment?.operation_amount ?? form.operationAmount) : "No se cobra"}</dd>
+                <CostLines payment={payment} />
               </dl>
             </div>
           )}

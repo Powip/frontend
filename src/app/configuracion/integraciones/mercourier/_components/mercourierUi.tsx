@@ -1,9 +1,14 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import { type ComponentProps, Fragment } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { MERCOURIER_STATUS_LABELS, type MercourierUiError } from "@/services/mercourierService";
+import {
+  MERCOURIER_STATUS_LABELS,
+  mercourierCostBreakdown,
+  type MercourierShipmentData,
+  type MercourierUiError,
+} from "@/services/mercourierService";
 
 /** Lista desplegable con el mismo borde y foco que los campos de texto de Powip. */
 export function FieldSelect({ className, children, ...props }: ComponentProps<"select">) {
@@ -109,4 +114,32 @@ const STATUS_VARIANTS: Record<string, "success" | "warning" | "error" | "info" |
 export function ShipmentStatusBadge({ status, label }: { status: string | null | undefined; label?: string | null }) {
   const key = String(status ?? "").toUpperCase();
   return <Badge variant={STATUS_VARIANTS[key] ?? "tag"}>{label || MERCOURIER_STATUS_LABELS[key] || key || "Sin estado"}</Badge>;
+}
+
+/**
+ * Costo para la tienda: envío, cada recargo de MERCourier (`payment.charges`) y el total que paga.
+ * Va dentro de un `<dl>` de dos columnas (etiqueta | valor).
+ */
+export function CostLines({ payment }: { payment: MercourierShipmentData["payment"] | null | undefined }) {
+  const cost = mercourierCostBreakdown(payment);
+  return (
+    <>
+      <dt className="text-gray-500 dark:text-slate-400">Costo del envío</dt>
+      <dd>{formatSoles(cost.shipping)}</dd>
+      {cost.charges.map((charge, index) => (
+        <Fragment key={`${charge.description}-${index}`}>
+          <dt className="text-gray-500 dark:text-slate-400">{charge.description}</dt>
+          <dd>{formatSoles(charge.amount)}</dd>
+        </Fragment>
+      ))}
+      {cost.charges.length === 0 && cost.chargesTotal !== 0 && (
+        <>
+          <dt className="text-gray-500 dark:text-slate-400">Recargos</dt>
+          <dd>{formatSoles(cost.chargesTotal)}</dd>
+        </>
+      )}
+      <dt className="font-semibold">Total que pagas a MERCourier</dt>
+      <dd className="font-semibold text-primary" data-testid="merc-total-cost">{formatSoles(cost.total)}</dd>
+    </>
+  );
 }

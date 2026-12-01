@@ -67,6 +67,8 @@ import SendToEvaGuideModal from "@/components/eva/SendToEvaGuideModal";
 import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
 import { OlvaOrderShipmentCell } from "@/components/olva/OlvaOrderShipmentCell";
+import SendToMercourierModal from "@/components/mercourier/SendToMercourierModal";
+import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { FileSpreadsheet } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { shouldDisplayNote } from "@/lib/logFilters";
@@ -76,6 +78,7 @@ import {
   isAliclikCourier,
   isEvaCourier,
   isOlvaCourier,
+  isMercourierCourier,
 } from "@/utils/courierNormalizer";
 
 export interface ShippingGuide {
@@ -282,6 +285,8 @@ export default function GuideDetailsModal({
 
   // Olva modal
   const [olvaModalOpen, setOlvaModalOpen] = useState(false);
+  // MERCourier modal
+  const [mercourierModalOpen, setMercourierModalOpen] = useState(false);
 
   // Aliclik modal
   const [aliclikModalOpen, setAliclikModalOpen] = useState(false);
@@ -1712,6 +1717,13 @@ export default function GuideDetailsModal({
                                 </div>
                               )}
 
+                              {/* Envío MERCourier: número, estado y total que paga la tienda */}
+                              {guide && isMercourierCourier(guide.courierName) && (
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <MercourierOrderShipmentCell orderIds={guide.orderIds} orderId={order.id} />
+                                </div>
+                              )}
+
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
@@ -2266,6 +2278,26 @@ export default function GuideDetailsModal({
                     </Button>
                   </div>
                 )}
+              {guide &&
+                guide.status === "APROBADA" &&
+                isMercourierCourier(guide.courierName) &&
+                ordersDetails.length > 0 && (
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={() => setMercourierModalOpen(true)}
+                      className={
+                        selectedOrderIds.size > 0
+                          ? "bg-blue-600 hover:bg-blue-700 text-white"
+                          : "bg-orange-500 hover:bg-orange-600 text-white"
+                      }
+                    >
+                      <Truck className="h-4 w-4 mr-2" />
+                      {selectedOrderIds.size > 0
+                        ? `Enviar a MERCourier (${selectedOrderIds.size})`
+                        : `Registrar en MERCourier (${ordersDetails.length})`}
+                    </Button>
+                  </div>
+                )}
               {guide && (
                 <>
                   <Button variant="outline" onClick={handleExportExcel}>
@@ -2360,6 +2392,26 @@ export default function GuideDetailsModal({
           onGuideUpdated?.();
         }}
       />
+
+      {/* Modal de Envío a MERCourier */}
+      {guide && isMercourierCourier(guide.courierName) && (
+        <SendToMercourierModal
+          open={mercourierModalOpen}
+          guide={guide}
+          guideOrderIds={guide.orderIds}
+          orders={
+            selectedOrderIds.size > 0
+              ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))
+              : ordersDetails
+          }
+          onClose={() => setMercourierModalOpen(false)}
+          onSuccess={() => {
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
 
       {/* Modal de Envío a Aliclik */}
       <SendToAliclikGuideModal
