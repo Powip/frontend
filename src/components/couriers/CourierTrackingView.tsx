@@ -191,6 +191,9 @@ const TRACKING_FIELDS = [
  * N° Externo y Clave/Acciones desde lg; Fecha…Ciudad solo desde 2xl, como en Ventas. Si se congelan
  * las 8 en una pantalla angosta, no queda espacio para las columnas del medio.
  */
+/** Tabla con scroll propio (alto limitado): la barra horizontal queda a la vista y el encabezado fijo arriba. */
+const TRACKING_TABLE_FRAME =
+  "border-t border-border [&_[data-slot=table-container]]:max-h-[calc(100dvh-14rem)] [&_[data-slot=table-container]]:min-h-48 [&_[data-slot=table-container]]:overflow-auto";
 const STICKY_FIRST_HEAD = "sm:sticky z-20 bg-muted";
 const STICKY_FIRST_BODY = "sm:sticky z-10 bg-background";
 const STICKY_EXTERNAL_HEAD = "lg:sticky z-20 bg-muted";
@@ -963,8 +966,8 @@ export default function CourierTrackingView() {
                     {allOrderRows.length} pedidos
                   </div>
                 </div>
-                <div className="flex items-center gap-3 pt-3">
-                  <div className="relative flex-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-3 pt-3">
+                  <div className="relative min-w-[200px] flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       placeholder="Buscar por pedido, N° externo, cliente o courier..."
@@ -1125,9 +1128,9 @@ export default function CourierTrackingView() {
                 </div>
               </CardHeader>
               <CardContent className="p-0">
-                 <StickyColumnsFrame className="border-t border-border overflow-x-auto">
+                 <StickyColumnsFrame className={TRACKING_TABLE_FRAME}>
                   <Table>
-                    <TableHeader className="bg-muted/30">
+                    <TableHeader className="sticky top-0 z-30 bg-muted/30">
                       <TableRow>
                         <TableHead className={`${STICKY_FIRST_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>N° Pedido</TableHead>
                 {showExternalCol && (
@@ -1607,8 +1610,8 @@ function CourierOrdersTab({
             {rows.length} pedidos
           </div>
         </div>
-        <div className="flex items-center gap-3 pt-3">
-          <div className="relative flex-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 pt-3">
+          <div className="relative min-w-[200px] flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Buscar por pedido, N° externo o cliente..."
@@ -1679,9 +1682,9 @@ function CourierOrdersTab({
         </div>
       </CardHeader>
       <CardContent className="p-0">
-        <StickyColumnsFrame className="border-t border-border overflow-x-auto">
+        <StickyColumnsFrame className={TRACKING_TABLE_FRAME}>
           <Table>
-            <TableHeader className="bg-muted/30">
+            <TableHeader className="sticky top-0 z-30 bg-muted/30">
               <TableRow>
                 <TableHead className={`${STICKY_FIRST_HEAD} w-28 min-w-28 font-semibold px-4 h-10 text-xs whitespace-nowrap`}>N° Pedido</TableHead>
                 {showExternalCol && (

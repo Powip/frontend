@@ -309,6 +309,38 @@ describe("CourierTrackingView — N° externo (FEAT-31)", () => {
     expect(screen.getByText("PEDIDO-WEB-000123").closest("td")).toHaveClass("truncate", "max-w-28");
   });
 
+  it("el scroll de la tabla es propio: alto limitado, encabezado fijo y barra horizontal a la vista, en «Todos» y en la pestaña del courier", async () => {
+    const user = userEvent.setup();
+    serve(withExternal);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+
+    // jsdom no calcula layout: se fijan las clases que dan el scroll (alto máximo + overflow en ambos ejes
+    // sobre el contenedor de la tabla) y el encabezado pegado arriba de ese contenedor.
+    const check = () => {
+      const panel = screen.getByRole("tabpanel");
+      const container = panel.querySelector("[data-slot=table-container]")!.parentElement!;
+      expect(container.className).toContain("[&_[data-slot=table-container]]:max-h-[calc(100dvh-14rem)]");
+      expect(container.className).toContain("[&_[data-slot=table-container]]:overflow-auto");
+      expect(panel.querySelector("thead")).toHaveClass("sticky", "top-0");
+    };
+    check();
+    await user.click(await screen.findByRole("tab", { name: "Olva" }));
+    await waitFor(() => expect(screen.getByRole("tabpanel")).toHaveTextContent("PED-EXT"));
+    check();
+  });
+
+  it("la barra de filtros baja de línea en vez de ensanchar la tarjeta", async () => {
+    serve(withExternal);
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+
+    const search = screen.getByPlaceholderText(/Buscar por pedido/);
+    const box = search.closest('div[class~="min-w-[200px]"]') as HTMLElement;
+    expect(box).not.toBeNull();
+    expect(box.parentElement).toHaveClass("flex-wrap", "min-w-0");
+  });
+
   it("sin ningún N° externo no dibuja la columna", async () => {
     render(<CourierTrackingView />);
     await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(3));
