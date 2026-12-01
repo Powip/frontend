@@ -101,7 +101,8 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
-import { createClient, fetchClientByPhone, updateClient } from "@/services/clients.service";
+import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
+import { lookupModeFor, matchClientsByNameOrDocument } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -297,6 +298,7 @@ function RegistrarVentaContent() {
   const [clientFound, setClientFound] = useState<Client | null>(null);
   const [searchState, setSearchState] = useState<ClientSearchState>("idle");
   const [loadingClient, setLoadingClient] = useState(false);
+  const [nameSearch, setNameSearch] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
@@ -1097,6 +1099,20 @@ function RegistrarVentaContent() {
     setSearchState("idle");
 
     try {
+      if (lookupModeFor(phone) === "nameOrDocument") {
+        const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), phone);
+        if (matches.length === 1) {
+          setClientFound(matches[0]);
+          setSearchState("found");
+          setOriginalClient(matches[0]);
+        } else {
+          setClientFound(null);
+          setSearchState("not_found");
+          if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
+        }
+        return;
+      }
+
       const client = await fetchClientByPhone(companyId, phone);
 
       if (client) {
@@ -1115,6 +1131,34 @@ function RegistrarVentaContent() {
       setLoadingClient(false);
     }
   }, [clientForm.phoneNumber, companyId]);
+
+  const searchByNameOrDocument = useCallback(async () => {
+    const query = nameSearch.trim();
+    if (!query || !companyId) return;
+
+    setLoadingClient(true);
+    setSearchState("idle");
+
+    try {
+      const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), query);
+      if (matches.length === 1) {
+        setClientFound(matches[0]);
+        setSearchState("found");
+        setOriginalClient(matches[0]);
+      } else {
+        setClientFound(null);
+        setSearchState("not_found");
+        if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
+        else toast.error("No hay ningún cliente con ese nombre o DNI.");
+      }
+    } catch {
+      setClientFound(null);
+      setSearchState("error");
+      toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
+    } finally {
+      setLoadingClient(false);
+    }
+  }, [nameSearch, companyId]);
 
   const clearClient = () => {
     setClientFound(null);
@@ -2493,6 +2537,25 @@ function RegistrarVentaContent() {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                      <Input
+                        className="min-w-0 flex-1"
+                        placeholder="Nombre o DNI del cliente"
+                        aria-label="Buscar cliente por nombre o DNI"
+                        value={nameSearch}
+                        onChange={(e) => setNameSearch(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && searchByNameOrDocument()}
+                      />
+                      <Button
+                        variant="outline"
+                        className="w-full sm:w-auto"
+                        onClick={searchByNameOrDocument}
+                        disabled={!nameSearch.trim() || loadingClient}
+                      >
+                        Buscar por nombre o DNI
+                      </Button>
                     </div>
 
                     {loadingClient && (
