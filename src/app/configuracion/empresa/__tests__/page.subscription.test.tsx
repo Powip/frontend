@@ -1,12 +1,13 @@
 import { render, screen } from "@testing-library/react";
-import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import EmpresaPage from "../page";
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("@/components/header/HeaderConfig", () => ({ HeaderConfig: () => null }));
-jest.mock("axios");
+// La empresa se lee y se guarda con axiosAuth.
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), patch: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
 const company = {
@@ -24,7 +25,7 @@ describe("Configuración → Empresa", () => {
     jest.mocked(useAuth).mockReturnValue({
       auth: { accessToken: "fixture-access-token", user: { id: "user-1" }, company: { id: "company-1" } },
     } as unknown as ReturnType<typeof useAuth>);
-    jest.mocked(axios.get).mockResolvedValue({ data: company });
+    jest.mocked(axiosAuth.get).mockResolvedValue({ data: company });
   });
 
   afterEach(() => jest.clearAllMocks());
@@ -34,6 +35,6 @@ describe("Configuración → Empresa", () => {
 
     expect(await screen.findByText("Información de la empresa")).toBeInTheDocument();
     expect(screen.queryByText("Suscripción activa")).not.toBeInTheDocument();
-    expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining("/subscriptions/"));
+    expect(axiosAuth.get).not.toHaveBeenCalledWith(expect.stringContaining("/subscriptions/"));
   });
 });

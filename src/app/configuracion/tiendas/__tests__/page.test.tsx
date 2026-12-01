@@ -9,7 +9,11 @@ import TiendasPage from "../page";
 
 jest.mock("axios");
 // FEAT-24 SEC (sec5): lo de Shopify va con la sesión (ms-integrations cierra esas rutas a JWT).
-jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+// Alta, edición y baja de tiendas también.
+jest.mock("@/lib/axiosAuth", () => ({
+  __esModule: true,
+  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
+}));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("next/navigation", () => ({
   useRouter: jest.fn(),
@@ -101,15 +105,19 @@ beforeEach(() => {
     logout: jest.fn(),
     updateCompany: jest.fn(),
   } as any);
-  jest
-    .mocked(axios.get)
-    .mockImplementation(async (url) =>
-      String(url).includes("shopify/status")
-        ? { data: [] }
-        : { data: { id: companyId, stores: [shop, legacy] } },
-    );
-  jest.mocked(axiosAuth.get).mockResolvedValue({ data: [] });
+  respondGet();
 });
+
+/** La empresa y Shopify se leen los dos con axiosAuth. */
+function respondGet({ company = { id: companyId, stores: [shop, legacy] } as unknown, shopify = [] as unknown } = {}) {
+  jest
+    .mocked(axiosAuth.get)
+    .mockImplementation(async (url) =>
+      String(url).includes(`/company/${companyId}`) && !String(url).includes("shopify")
+        ? { data: company }
+        : { data: shopify },
+    );
+}
 
 describe("Configuración de tiendas comerciales", () => {
   it("restores the Tiendas tab and keeps the inherited inventory owner out of new configuration", async () => {
@@ -161,16 +169,12 @@ describe("Configuración de tiendas comerciales", () => {
     expect(push).not.toHaveBeenCalled();
   });
   it("does not show a store from another company even in a malformed company response", async () => {
-    jest.mocked(axios.get).mockImplementation(async (url) =>
-      String(url).includes("shopify/status")
-        ? { data: [] }
-        : {
-            data: {
-              id: companyId,
-              stores: [{ ...shop, company_id: "foreign" }],
-            },
-          },
-    );
+    respondGet({
+      company: {
+        id: companyId,
+        stores: [{ ...shop, company_id: "foreign" }],
+      },
+    });
     render(<TiendasPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar las tiendas");
     expect(screen.queryByText(shop.name)).not.toBeInTheDocument();
@@ -210,11 +214,11 @@ describe("Shopify en Tiendas, con la sesión (FEAT-24 SEC)", () => {
     await waitFor(() =>
       expect(axiosAuth.get).toHaveBeenCalledWith(expect.stringContaining(`/shopify/status/${companyId}`)),
     );
-    expect(jest.mocked(axios.get).mock.calls.some(([url]) => String(url).includes("shopify"))).toBe(false);
+    expect(axios.get).not.toHaveBeenCalled();
   });
 
   it("«Sincronizar» de una tienda y «Sincronizar con Shopify» van con la sesión y sin cuerpo", async () => {
-    jest.mocked(axiosAuth.get).mockResolvedValue({ data: connected });
+    respondGet({ shopify: connected });
     jest.mocked(axiosAuth.post).mockResolvedValue({ data: { total_found: 0, orders_synced: 0 } });
     const user = userEvent.setup();
     render(<TiendasPage />);
@@ -232,7 +236,7 @@ describe("Shopify en Tiendas, con la sesión (FEAT-24 SEC)", () => {
   });
 
   it("si quien sincroniza no es administrador (403), lo dice", async () => {
-    jest.mocked(axiosAuth.get).mockResolvedValue({ data: connected });
+    respondGet({ shopify: connected });
     jest.mocked(axiosAuth.post).mockRejectedValue({ response: { status: 403 } });
     const user = userEvent.setup();
     render(<TiendasPage />);
@@ -243,5 +247,62 @@ describe("Shopify en Tiendas, con la sesión (FEAT-24 SEC)", () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Solo un administrador de la empresa puede sincronizar con Shopify."),
     );
+  });
+});
+
+describe("Alta, edición y baja de tiendas con la sesión", () => {
+  const storesUrl = `${process.env.NEXT_PUBLIC_API_COMPANY}/stores`;
+
+  beforeEach(() => {
+    jest.mocked(axiosAuth.post).mockResolvedValue({ status: 201, data: {} });
+    jest.mocked(axiosAuth.patch).mockResolvedValue({ status: 200, data: {} });
+    jest.mocked(axiosAuth.delete).mockResolvedValue({ status: 200, data: {} });
+  });
+
+  it("«Crear tienda» manda POST /stores con axiosAuth", async () => {
+    render(<TiendasPage />);
+    const user = userEvent.setup();
+    await screen.findByText(shop.name);
+    await user.click(screen.getByRole("button", { name: /nueva tienda/i }));
+    await user.type(await screen.findByLabelText(/nombre de la tienda/i), "Outlet");
+    await user.click(screen.getByRole("button", { name: /crear tienda/i }));
+
+    await waitFor(() => {
+      expect(axiosAuth.post).toHaveBeenCalledWith(
+        storesUrl,
+        expect.objectContaining({ name: "Outlet", company_id: companyId }),
+      );
+    });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  it("«Guardar cambios» de una tienda manda PATCH /stores/:id con axiosAuth", async () => {
+    render(<TiendasPage />);
+    const user = userEvent.setup();
+    await screen.findByText(shop.name);
+    await user.click(screen.getByRole("button", { name: `Editar ${shop.name}` }));
+    await user.click(await screen.findByRole("button", { name: /guardar cambios/i }));
+
+    await waitFor(() => {
+      expect(axiosAuth.patch).toHaveBeenCalledWith(
+        `${storesUrl}/${shop.id}`,
+        expect.objectContaining({ name: shop.name }),
+      );
+    });
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it("«Eliminar tienda» manda DELETE /stores/:id con axiosAuth", async () => {
+    render(<TiendasPage />);
+    const user = userEvent.setup();
+    await screen.findByText(shop.name);
+    await user.click(screen.getByRole("button", { name: `Eliminar ${shop.name}` }));
+    await user.click(await screen.findByRole("button", { name: /eliminar tienda/i }));
+
+    await waitFor(() => {
+      expect(axiosAuth.delete).toHaveBeenCalledWith(`${storesUrl}/${shop.id}`);
+    });
+    expect(axios.delete).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Tienda Eliminada");
   });
 });
