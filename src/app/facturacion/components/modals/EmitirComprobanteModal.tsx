@@ -213,6 +213,7 @@ export default function EmitirComprobanteModal({
   // or the full comprobante, which deducts every open anticipo of the order.
   const [mode, setMode] = useState<EmissionMode>("full");
   const [prepaymentAmountInput, setPrepaymentAmountInput] = useState("");
+  const isSubmittingRef = useRef(false);
   const orderPrepayments = useOrderPrepayments(String(sale.id), isOpen);
 
   const documentType = useWatch({
@@ -281,8 +282,10 @@ export default function EmitirComprobanteModal({
           : null;
   const isPrepaymentInvalid =
     isPrepaymentMode && (prepaymentAmountInput.trim() === "" || prepaymentAmountError !== null);
-  // The final comprobante waits until SUNAT answers every anticipo.
-  const isWaitingForPrepayments = !isPrepaymentMode && orderPrepayments.waiting.length > 0;
+  // Nothing new is issued for the sale until SUNAT answers every anticipo in process:
+  // the final comprobante needs them settled, and another anticipo would duplicate them.
+  // Accepted anticipos do not block (a sale may have several) and rejected ones are not listed.
+  const isWaitingForPrepayments = orderPrepayments.waiting.length > 0;
   const deductsPrepayments = !isPrepaymentMode && orderPrepayments.ready.length > 0;
 
   useEffect(() => {
@@ -387,6 +390,11 @@ export default function EmitirComprobanteModal({
   }
 
   async function handleSubmit(values: CreateSunatDocumentsFormValues) {
+    // A fast double click fires twice before React re-renders the disabled button.
+    if (isSubmittingRef.current) {
+      return;
+    }
+    isSubmittingRef.current = true;
     setStep("pipeline");
     runPipelineAnimation();
 
@@ -453,6 +461,8 @@ export default function EmitirComprobanteModal({
 
       setEmissionError(null);
       setStep("bad");
+    } finally {
+      isSubmittingRef.current = false;
     }
   }
 
@@ -943,11 +953,23 @@ export default function EmitirComprobanteModal({
                       <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
                         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                         <div>
-                          <span className="font-semibold">
-                            SUNAT aún no responde el anticipo{" "}
-                            {orderPrepayments.waiting.map(documentNumberOf).join(", ")}.{" "}
-                          </span>
-                          Espera su respuesta para emitir el comprobante de la venta.
+                          {isPrepaymentMode ? (
+                            <>
+                              <span className="font-semibold">
+                                Hay un anticipo en proceso en SUNAT; espera su respuesta (
+                                {orderPrepayments.waiting.map(documentNumberOf).join(", ")}).{" "}
+                              </span>
+                              Así evitas emitir el mismo anticipo dos veces.
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold">
+                                SUNAT aún no responde el anticipo{" "}
+                                {orderPrepayments.waiting.map(documentNumberOf).join(", ")}.{" "}
+                              </span>
+                              Espera su respuesta para emitir el comprobante de la venta.
+                            </>
+                          )}
                         </div>
                       </div>
                     )}
