@@ -1,0 +1,33 @@
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import ShalomManualRegisterForm from '../ShalomManualRegisterForm';
+
+describe('ShalomManualRegisterForm', () => {
+  it('abre el formulario con el botón «Ya lo registré en Shalom»', () => {
+    render(<ShalomManualRegisterForm idPrefix="t1" onSubmit={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    expect(screen.getByTestId('t1-manual-register')).toBeInTheDocument();
+  });
+
+  it('no guarda hasta que la guía y el código son válidos', () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(<ShalomManualRegisterForm idPrefix="t2" onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    const save = screen.getByRole('button', { name: 'Guardar guía' });
+    expect(save).toBeDisabled();
+    fireEvent.change(document.getElementById('t2-guide') as HTMLElement, { target: { value: '95069625' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(document.getElementById('t2-code') as HTMLElement, { target: { value: 'HM3T' } });
+    expect(save).toBeEnabled();
+  });
+
+  it('envía la guía y el código escritos a mano', async () => {
+    const onSubmit = jest.fn().mockResolvedValue(undefined);
+    render(<ShalomManualRegisterForm idPrefix="t3" onSubmit={onSubmit} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    fireEvent.change(document.getElementById('t3-guide') as HTMLElement, { target: { value: '95069625' } });
+    fireEvent.change(document.getElementById('t3-code') as HTMLElement, { target: { value: 'HM3T' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar guía' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith('95069625', 'HM3T'));
+  });
+});
