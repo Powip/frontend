@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../Sidebar";
 
 let mockEmail = "joel@aranni.com.pe";
+let mockCompanyOwner = "otro-dueno";
 jest.mock("@/lib/liveAvailability", () => ({
   getLiveAvailability: async () => ({ available: false }),
 }));
@@ -21,7 +22,7 @@ jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     auth: {
       accessToken: "fixture",
-      company: { id: "company" },
+      company: { id: "company", userId: mockCompanyOwner },
       user: { id: "user", email: mockEmail, role: "ADMINISTRADOR", permissions: [] },
     },
     selectedStoreId: "store",
@@ -70,4 +71,15 @@ it.each(["demo@tienda.pe", "cuentaprueba@gmail.com"])("%s no ve enlace ni campan
   expect(screen.getByRole("link", { name: "Usuarios y roles" })).toBeInTheDocument();
   expect(whatsappLinks()).toHaveLength(0);
   expect(screen.queryByTestId("wa-bell")).not.toBeInTheDocument();
+});
+
+it("el dueño del negocio ve la campanita aunque no tenga acceso a WhatsApp (ahí llega el aviso de la clave)", () => {
+  mockCompanyOwner = "user";
+  try {
+    mount("dueno@negocio.pe");
+    expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
+    expect(whatsappLinks()).toHaveLength(0);
+  } finally {
+    mockCompanyOwner = "otro-dueno";
+  }
 });

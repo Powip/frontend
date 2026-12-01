@@ -109,6 +109,8 @@ import {
 } from "@/components/tracking/CourierStatusBadge";
 import { STATUS_LABEL as EVA_STATUS_LABEL } from "@/components/eva/EvaStatusBadge";
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 
 function money(n: number): string {
   return `S/ ${n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -200,13 +202,13 @@ const STICKY_RIGHT_BODY = "lg:sticky z-10 bg-background";
 
 type TrackingFieldKey = (typeof TRACKING_FIELDS)[number]["key"];
 
-function trackingValuesOf(order: OrderHeader, keyLocked: boolean): Record<TrackingFieldKey, string> {
+function trackingValuesOf(order: OrderHeader, keyHidden: boolean, revealedKey: string | null = null): Record<TrackingFieldKey, string> {
   return {
     externalTrackingNumber: order.externalTrackingNumber || "",
     shippingCode: order.shippingCode || "",
     shippingOffice: order.shippingOffice || "",
-    // Bloqueada: el valor nunca entra al estado ni al DOM.
-    shippingKey: keyLocked ? "" : order.shippingKey || "",
+    // Bloqueada o tras el candado: el valor nunca entra al estado ni al DOM hasta que se abre con aviso.
+    shippingKey: keyHidden ? "" : revealedKey ?? (order.shippingKey || ""),
   };
 }
 
@@ -231,13 +233,18 @@ function TrackingInputCells({
   onSaved: (orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => void;
   onPaymentUpdated?: () => void;
 }) {
+  const { auth } = useAuth();
   const keyLocked = isShippingKeyLocked(order);
-  const original = trackingValuesOf(order, keyLocked);
+  // Solo el dueño del negocio ve la clave sin aviso; el resto la abre con candado.
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const keyPadlocked =
+    !keyLocked && !isCompanyOwnerAuth(auth) && revealedKey === null && (!!order.hasShippingKey || !!order.shippingKey);
+  const original = trackingValuesOf(order, keyLocked || keyPadlocked, revealedKey);
   const [values, setValues] = useState<Record<TrackingFieldKey, string>>(original);
   const [saving, setSaving] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   useEffect(() => {
-    setValues(trackingValuesOf(order, keyLocked));
+    setValues(trackingValuesOf(order, keyLocked || keyPadlocked, revealedKey));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     order.id,
@@ -246,6 +253,8 @@ function TrackingInputCells({
     order.shippingOffice,
     order.shippingKey,
     keyLocked,
+    keyPadlocked,
+    revealedKey,
   ]);
 
   const handleAutoSave = async () => {
@@ -303,6 +312,13 @@ function TrackingInputCells({
                   onPaymentUpdated={onPaymentUpdated}
                 />
               )}
+            </TableCell>
+          );
+        }
+        if (isKeyCol && keyPadlocked) {
+          return (
+            <TableCell key={key} className={`${STICKY_RIGHT_BODY} w-28 min-w-28 border-l px-2 py-2`}>
+              <ShippingKeyPadlock orderId={order.id} orderNumber={order.orderNumber} onRevealed={(k) => setRevealedKey(k)} />
             </TableCell>
           );
         }
@@ -800,7 +816,7 @@ export default function CourierTrackingView() {
         "Número de tracking": o.externalTrackingNumber || "-",
         "Código de envío": o.shippingCode || "-",
         Oficina: o.shippingOffice || "-",
-        "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || "-",
+        "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || (o.hasShippingKey ? "Oculta" : "-"),
         "Link de rastreo": trackingUrlFor(o),
       };
     });
@@ -1563,7 +1579,7 @@ function CourierOrdersTab({
         "Número de tracking": o.externalTrackingNumber || "-",
         "Código de envío": o.shippingCode || "-",
         Oficina: o.shippingOffice || "-",
-        "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || "-",
+        "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || (o.hasShippingKey ? "Oculta" : "-"),
         "Link de rastreo": trackingUrlFor(o),
       };
     });
