@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../Sidebar";
 
 let mockEmail = "joel@aranni.com.pe";
-let mockCompanyOwner = "otro-dueno";
+const mockCompanyOwner = "otro-dueno";
 let mockRole = "ADMINISTRADOR";
 jest.mock("@/lib/liveAvailability", () => ({
   getLiveAvailability: async () => ({ available: false }),
