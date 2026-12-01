@@ -52,6 +52,8 @@ import {
   AGENCY_SEARCH_MIN_CHARS,
 } from "@/components/shalom/useShalomAgencySearch";
 import ShalomDniRetryForm from "@/components/shalom/ShalomDniRetryForm";
+import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
+import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
 import ShalomAlreadyRegisteredPanel from "@/components/shalom/ShalomAlreadyRegisteredPanel";
 import {
@@ -780,6 +782,40 @@ export default function SendToShalomModal({
     }
   };
 
+  // «Ya lo registré en Shalom»: guarda la guía que el usuario creó a mano en Shalom Pro.
+  // No llama a Shalom. El pedido pasa de error a registrado en este resumen.
+  const handleManualRegister = async (orderId: string, guideNumber: string, trackingCode: string) => {
+    const order = orders.find((o) => o.id === orderId);
+    if (!order) return;
+    try {
+      await axiosAuth.post(`${API.integrations}/shalom/manual-register`, {
+        orderId,
+        orderNumber: guideNumber,
+        orderCode: trackingCode,
+      });
+      setRegisteredShipments((prev) => [
+        ...prev.filter((r) => r.orderId !== orderId),
+        { orderId, success: true, guideNumber, orderNumber: order.orderNumber },
+      ]);
+      setSuccessSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              successful: prev.successful + 1,
+              failed: Math.max(0, prev.failed - 1),
+              errors: prev.errors.filter((e) => e.orderId !== orderId),
+            }
+          : prev,
+      );
+      setIsSuccess(true);
+      toast.success(`Pedido ${order.orderNumber} marcado como registrado en Shalom.`);
+      onSuccess?.();
+    } catch (error: any) {
+      const message = error.response?.data?.message;
+      toast.error(typeof message === "string" ? message : "No se pudo guardar la guía de Shalom");
+    }
+  };
+
   // Reenvía a Shalom un solo pedido que falló por «declaración jurada solo para persona natural»,
   // usando el DNI que escribió el usuario en lugar del RUC. El DNI solo va en este envío: no se
   // guarda en el cliente (su RUC sigue para la facturación). ms-courier no registra otra guía si el
@@ -863,12 +899,19 @@ export default function SendToShalomModal({
                 : e.shipmentInfo?.recipientName || "Sin nombre"}
               :
             </span>{" "}
-            {extractShalomErrorMessage(e.error)}
+            {plainShalomErrorMessage(e.error, extractShalomErrorMessage(e.error))}
             {showDniForm && e.orderId && (
               <ShalomDniRetryForm
                 idPrefix={`shalom-${e.orderId}`}
                 disabled={sending}
                 onSubmit={(dni) => handleRetryWithDni(e.orderId as string, dni)}
+              />
+            )}
+            {e.orderId && (
+              <ShalomManualRegisterForm
+                idPrefix={`shalom-${e.orderId}`}
+                disabled={sending}
+                onSubmit={(guide, code) => handleManualRegister(e.orderId as string, guide, code)}
               />
             )}
           </div>
