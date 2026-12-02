@@ -1,0 +1,126 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { AnularLinkDialog } from "../AnularLinkDialog";
+import { DeliveryLinkGuideCard } from "../DeliveryLinkGuideCard";
+import { NuevoLinkDialog } from "../NuevoLinkDialog";
+import * as service from "@/services/deliveryLinksService";
+import type { DeliveryLinkSummary } from "@/services/deliveryLinksService";
+
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("@/services/deliveryLinksService", () => ({
+  ...jest.requireActual("@/services/deliveryLinksService"),
+  createDeliveryLink: jest.fn(),
+  cancelDeliveryLink: jest.fn(),
+  listGuideDeliveryLinks: jest.fn(),
+  getDeliveryLink: jest.fn(),
+}));
+
+const createLink = jest.mocked(service.createDeliveryLink);
+const cancelLink = jest.mocked(service.cancelDeliveryLink);
+const listByGuide = jest.mocked(service.listGuideDeliveryLinks);
+
+const GUIDE = { id: "g-1", guideNumber: "GE-202611-00001", courierName: "Olva Courier", courierPhone: null, status: "APROBADA" };
+const ORDERS = [
+  { id: "o-1", orderNumber: "ORD-000005", customerName: "Ana", status: "ASIGNADO_A_GUIA" },
+  { id: "o-2", orderNumber: "ORD-000006", customerName: "Luis", status: "EN_ENVIO" },
+  { id: "o-3", orderNumber: "ORD-000007", customerName: "Rosa", status: "ENTREGADO" },
+];
+const link = (overrides: Partial<DeliveryLinkSummary> = {}): DeliveryLinkSummary => ({
+  id: "l-1",
+  label: "OLV-02DIC",
+  guideId: "g-1",
+  guideNumber: "GE-202611-00001",
+  driverName: "Carlos",
+  driverPhone: "987654321",
+  courierName: "Olva Courier",
+  status: "ACTIVE",
+  validity: "TODAY",
+  expiresAt: "2026-12-02T04:59:59.000Z",
+  config: service.DEFAULT_DELIVERY_LINK_CONFIG,
+  openCount: 0,
+  lastOpenedAt: null,
+  createdAt: "2026-12-01T15:00:00.000Z",
+  createdByEmail: null,
+  cancelledAt: null,
+  cancelReason: null,
+  counts: { orders: 2, delivered: 0, failed: 0, pending: 2 },
+  ...overrides,
+});
+
+function withQuery(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  Object.assign(navigator, { clipboard: { writeText: jest.fn().mockResolvedValue(undefined) } });
+});
+
+describe("NuevoLinkDialog", () => {
+  it("desde una guía: marca los pedidos listos, bloquea el entregado y crea con la validez elegida", async () => {
+    createLink.mockResolvedValue({ link: link(), url: "http://localhost:3063/rep/abc" });
+    const onCreated = jest.fn();
+    render(<NuevoLinkDialog open onOpenChange={jest.fn()} guide={GUIDE} ordersByGuide={{ "g-1": ORDERS }} onCreated={onCreated} />);
+
+    expect(screen.getByLabelText("Pedido ORD-000005")).toBeChecked();
+    expect(screen.getByLabelText("Pedido ORD-000006")).toBeChecked();
+    expect(screen.getByLabelText("Pedido ORD-000007")).toBeDisabled();
+    expect(screen.getByLabelText("Courier")).toHaveValue("Olva Courier");
+
+    const submit = screen.getByRole("button", { name: /Generar y copiar link/ });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Nombre del repartidor"), { target: { value: " Carlos " } });
+    fireEvent.change(screen.getByLabelText("Validez del link"), { target: { value: "48H" } });
+    fireEvent.click(screen.getByLabelText("Pedido ORD-000006"));
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(createLink).toHaveBeenCalledWith(
+      expect.objectContaining({ guideId: "g-1", orderIds: ["o-1"], driverName: "Carlos", courierName: "Olva Courier", validity: "48H" }),
+    );
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("http://localhost:3063/rep/abc");
+  });
+
+  it("sin guía fija: pide elegir la guía", () => {
+    render(<NuevoLinkDialog open onOpenChange={jest.fn()} guides={[GUIDE]} onCreated={jest.fn()} />);
+    expect(screen.getByText("Elige la guía.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Guía"), { target: { value: "g-1" } });
+    expect(screen.getByText("Irán todos los pedidos de la guía listos para entregar.")).toBeInTheDocument();
+  });
+});
+
+describe("AnularLinkDialog", () => {
+  it("exige motivo de 3 caracteres y lo envía", async () => {
+    cancelLink.mockResolvedValue(link({ status: "CANCELLED" }));
+    const onCancelled = jest.fn();
+    render(<AnularLinkDialog link={link()} onClose={jest.fn()} onCancelled={onCancelled} />);
+    const button = screen.getByRole("button", { name: "Anular link" });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "no" } });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "  Cambió de ruta " } });
+    fireEvent.click(button);
+    await waitFor(() => expect(onCancelled).toHaveBeenCalled());
+    expect(cancelLink).toHaveBeenCalledWith("l-1", "Cambió de ruta");
+  });
+});
+
+describe("DeliveryLinkGuideCard", () => {
+  it("muestra el link activo con copiar, WhatsApp y anular", async () => {
+    listByGuide.mockResolvedValue([link(), link({ id: "l-0", label: "OLV-01DIC", status: "CANCELLED" })]);
+    render(withQuery(<DeliveryLinkGuideCard guide={GUIDE} orders={ORDERS} />));
+    expect(await screen.findByText(/OLV-02DIC · 2 pedidos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copiar link/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /WhatsApp/ })).toBeInTheDocument();
+    expect(screen.getByText("Anulado")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Crear link" })).toBeInTheDocument();
+  });
+
+  it("guía sin aprobar: no ofrece crear", async () => {
+    listByGuide.mockResolvedValue([]);
+    render(withQuery(<DeliveryLinkGuideCard guide={{ ...GUIDE, status: "CREADA" }} orders={ORDERS} />));
+    expect(await screen.findByText("Aprueba la guía para crear un link.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear link" })).toBeNull();
+  });
+});

@@ -1,0 +1,139 @@
+import axiosAuth from "@/lib/axiosAuth";
+import { GATEWAY } from "@/lib/gateway";
+
+// Módulo Repartidor (item 140), parte 1: links temporales del repartidor creados desde una guía.
+// API de ms-ventas: /delivery-links. El token del link solo vuelve en la respuesta de crear y en el detalle.
+
+export type DeliveryLinkStatus = "ACTIVE" | "CLOSED" | "CANCELLED" | "EXPIRED";
+export type DeliveryLinkValidity = "TODAY" | "48H";
+
+export interface DeliveryLinkConfig {
+  showCollectAmount: boolean;
+  showDni: boolean;
+  allowVoucher: boolean;
+  allowCash: boolean;
+  requireDeliveryPhoto: boolean;
+}
+
+export const DEFAULT_DELIVERY_LINK_CONFIG: DeliveryLinkConfig = {
+  showCollectAmount: true,
+  showDni: true,
+  allowVoucher: true,
+  allowCash: true,
+  requireDeliveryPhoto: false,
+};
+
+export interface DeliveryLinkSummary {
+  id: string;
+  label: string;
+  guideId: string | null;
+  guideNumber: string | null;
+  driverName: string;
+  driverPhone: string | null;
+  courierName: string;
+  status: DeliveryLinkStatus;
+  validity: DeliveryLinkValidity;
+  expiresAt: string;
+  config: DeliveryLinkConfig;
+  openCount: number;
+  lastOpenedAt: string | null;
+  createdAt: string;
+  createdByEmail: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  counts: { orders: number; delivered: number; failed: number; pending: number };
+}
+
+export interface DeliveryLinkKpis {
+  activeLinks: number;
+  ordersInRoute: number;
+  deliveredToday: number;
+  failedToday: number;
+}
+
+export interface DeliveryLinkOrderRow {
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  orderStatus: string;
+}
+
+export interface CreateDeliveryLinkInput {
+  guideId: string;
+  orderIds?: string[];
+  driverName: string;
+  driverPhone?: string;
+  courierName: string;
+  validity: DeliveryLinkValidity;
+  config?: Partial<DeliveryLinkConfig>;
+}
+
+const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-links`;
+
+export async function listDeliveryLinks(status: "active" | "history" = "active") {
+  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[]; kpis: DeliveryLinkKpis }>(base(), { params: { status } });
+  return data;
+}
+
+export async function listGuideDeliveryLinks(guideId: string) {
+  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[] }>(`${base()}/by-guide/${encodeURIComponent(guideId)}`);
+  return data.items;
+}
+
+export async function createDeliveryLink(input: CreateDeliveryLinkInput) {
+  const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary; url: string }>(base(), input);
+  return data;
+}
+
+/** Detalle con la URL del link (solo si sigue activo). Cada consulta queda auditada en ms-ventas. */
+export async function getDeliveryLink(id: string) {
+  const { data } = await axiosAuth.get<{ link: DeliveryLinkSummary; url: string | null; orders: DeliveryLinkOrderRow[] }>(
+    `${base()}/${encodeURIComponent(id)}`,
+  );
+  return data;
+}
+
+export async function cancelDeliveryLink(id: string, reason: string) {
+  const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary }>(`${base()}/${encodeURIComponent(id)}/cancel`, { reason });
+  return data.link;
+}
+
+/** Mensaje del backend (400/409) o uno genérico. */
+export function deliveryLinkError(error: unknown, fallback: string): string {
+  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  if (Array.isArray(message) && typeof message[0] === "string") return message[0];
+  if (typeof message === "string" && message.trim() && message !== "Bad Request Exception") return message;
+  return fallback;
+}
+
+/** Celular peruano de 9 dígitos sin prefijo: se le agrega 51 para wa.me. */
+export function whatsappUrl(phone: string | null | undefined, text: string): string {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  const number = digits.length === 9 ? `51${digits}` : digits;
+  const query = `text=${encodeURIComponent(text)}`;
+  return number ? `https://wa.me/${number}?${query}` : `https://wa.me/?${query}`;
+}
+
+export function deliveryLinkMessage(link: Pick<DeliveryLinkSummary, "driverName" | "validity" | "counts">, url: string): string {
+  const validity = link.validity === "TODAY" ? "solo hoy" : "48 horas";
+  return `Hola ${link.driverName}, este es tu link de pedidos (${link.counts.orders}). Válido ${validity}: ${url}`;
+}
+
+export const DELIVERY_LINK_STATUS_LABEL: Record<DeliveryLinkStatus, string> = {
+  ACTIVE: "Activo",
+  CLOSED: "Cerrado",
+  CANCELLED: "Anulado",
+  EXPIRED: "Vencido",
+};
+
+export const DELIVERY_LINK_STATUS_BADGE: Record<DeliveryLinkStatus, "success" | "info" | "error" | "warning"> = {
+  ACTIVE: "success",
+  CLOSED: "info",
+  CANCELLED: "error",
+  EXPIRED: "warning",
+};
+
+/** Pedido de la guía que todavía puede ir en un link (mismo criterio que ms-ventas). */
+export const DELIVERY_LINK_READY_ORDER_STATUSES = ["ASIGNADO_A_GUIA", "EN_ENVIO"];
+/** Guías desde las que se puede crear un link (mismo criterio que ms-ventas). */
+export const DELIVERY_LINK_GUIDE_STATUSES = ["APROBADA", "ASIGNADA", "EN_RUTA"];

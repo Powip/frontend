@@ -19,6 +19,7 @@ import {
   FileText,
   Users,
   Building2,
+  Link2,
   Truck,
   UserCog,
   DollarSign,
@@ -308,6 +309,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             name: "Liquidaciones",
             href: "/operaciones/liquidaciones",
             icon: Wallet,
+          },
+          {
+            // Módulo Repartidor (item 140): visible para todos los roles de la empresa.
+            name: "Links repartidores",
+            href: "/operaciones/links-repartidores",
+            icon: Link2,
           },
         ],
       },
