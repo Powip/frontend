@@ -130,6 +130,87 @@ export async function cancelDeliveryLink(id: string, reason: string) {
   return data.link;
 }
 
+// Parte 5: cierre del día del link. Lo cierra el repartidor desde su celular, alguien del panel o el sistema al vencer.
+
+export type DeliveryClosingActor = "DRIVER" | "USER" | "SYSTEM";
+
+export interface DeliveryLinkClosing {
+  closedBy: DeliveryClosingActor;
+  closedAt: string;
+  delivered: number;
+  failed: number;
+  pending: number;
+  cashExpected: number;
+  cashDeclared: number | null;
+  vouchersPending: number;
+  note: string | null;
+  cashReceived: number | null;
+  reviewedAt: string | null;
+  reviewedByEmail: string | null;
+  /** Declarado − esperado (negativo: falta dinero). */
+  declaredDifference: number | null;
+  /** Recibido − esperado. */
+  receivedDifference: number | null;
+}
+
+export interface DeliveryLinkClosingFigures {
+  delivered: number;
+  failed: number;
+  pending: number;
+  cashExpected: number;
+  cashPending: number;
+  vouchersPending: number;
+}
+
+export interface DeliveryLinkClosingView {
+  link: {
+    id: string;
+    label: string;
+    driverName: string;
+    courierName: string;
+    guideNumber: string | null;
+    status: DeliveryLinkStatus;
+    expiresAt: string;
+    closedAt: string | null;
+  };
+  /** null mientras el día sigue abierto: entonces `figures` es la vista previa. */
+  closing: DeliveryLinkClosing | null;
+  figures: DeliveryLinkClosingFigures;
+  failedOrders: Array<{ orderId: string; orderNumber: string; failureReason: DeliveryFailureReason | null; failureNote: string | null }>;
+  pendingOrders: Array<{ orderId: string; orderNumber: string }>;
+  payments: Array<{ id: string; orderNumber: string; method: string; amount: number; status: string }>;
+  canClose: boolean;
+  canReceiveCash: boolean;
+}
+
+export const DELIVERY_CLOSED_BY_LABEL: Record<DeliveryClosingActor, string> = {
+  DRIVER: "el repartidor",
+  USER: "la tienda",
+  SYSTEM: "el sistema (venció el link)",
+};
+
+export async function getDeliveryLinkClosing(id: string) {
+  const { data } = await axiosAuth.get<DeliveryLinkClosingView>(`${base()}/${encodeURIComponent(id)}/closing`);
+  return data;
+}
+
+/** Cierra el día desde el panel. Los pedidos sin entregar quedan libres para otro link. */
+export async function closeDeliveryLinkDay(id: string, note?: string) {
+  const trimmed = note?.trim();
+  const { data } = await axiosAuth.post(`${base()}/${encodeURIComponent(id)}/close`, trimmed ? { note: trimmed } : {});
+  return data;
+}
+
+/** Finanzas recibe el efectivo del repartidor: aprueba en bloque sus cobros en efectivo por validar. */
+export async function receiveDeliveryLinkCash(id: string, amount: number, note?: string) {
+  const trimmed = note?.trim();
+  const { data } = await axiosAuth.post(`${base()}/${encodeURIComponent(id)}/closing/receive-cash`, {
+    amount,
+    ...(trimmed ? { note: trimmed } : {}),
+  });
+  return data;
+}
+
 /** Mensaje del backend (400/409) o uno genérico. */
 export function deliveryLinkError(error: unknown, fallback: string): string {
   const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;

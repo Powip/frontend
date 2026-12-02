@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Copy, Info, List, Loader2, MessageCircle, Plus } from "lucide-react";
+import { Ban, Copy, Flag, Info, List, Loader2, MessageCircle, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +11,9 @@ import {
   listDeliveryLinks,
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
+import { useAuth } from "@/contexts/AuthContext";
 import { AnularLinkDialog } from "./AnularLinkDialog";
+import { DeliveryLinkClosingDialog } from "./DeliveryLinkClosingDialog";
 import { DeliveryLinkOrdersDialog } from "./DeliveryLinkOrdersDialog";
 import { NuevoLinkDialog, type DeliveryLinkGuideOption, type DeliveryLinkOrderOption } from "./NuevoLinkDialog";
 import { useDeliveryLinkShare } from "./useDeliveryLinkShare";
@@ -35,6 +37,8 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<DeliveryLinkSummary | null>(null);
   const [viewing, setViewing] = useState<DeliveryLinkSummary | null>(null);
+  const [closing, setClosing] = useState<DeliveryLinkSummary | null>(null);
+  const { hasPermission } = useAuth();
   const share = useDeliveryLinkShare();
 
   const query = useQuery({
@@ -156,6 +160,9 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
                         <Button variant="outline" size="sm" onClick={() => setViewing(link)} aria-label={`Ver pedidos del link ${link.label}`}>
                           <List /> Pedidos
                         </Button>
+                        <Button variant="outline" size="sm" onClick={() => setClosing(link)} aria-label={`Cierre del día del link ${link.label}`}>
+                          <Flag /> Cierre
+                        </Button>
                         <Button variant="outline" size="sm" onClick={() => share.copy(link)} disabled={share.busyId === link.id}>
                           <Copy /> Copiar
                         </Button>
@@ -171,6 +178,11 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
                         <Button variant="outline" size="sm" onClick={() => setViewing(link)} aria-label={`Ver pedidos del link ${link.label}`}>
                           <List /> Pedidos
                         </Button>
+                        {link.status !== "CANCELLED" && (
+                          <Button variant="outline" size="sm" onClick={() => setClosing(link)} aria-label={`Cierre del día del link ${link.label}`}>
+                            <Flag /> Cierre
+                          </Button>
+                        )}
                         <p className="text-xs text-muted-foreground">Sin acceso</p>
                       </div>
                     )}
@@ -193,6 +205,12 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
         }}
       />
       <DeliveryLinkOrdersDialog link={viewing} onClose={() => setViewing(null)} />
+      <DeliveryLinkClosingDialog
+        link={closing}
+        canHandleCash={hasPermission("VIEW_FINANCES")}
+        onClose={() => setClosing(null)}
+        onChanged={() => void refresh()}
+      />
       <AnularLinkDialog link={cancelling} onClose={() => setCancelling(null)} onCancelled={() => void refresh()} />
     </div>
   );

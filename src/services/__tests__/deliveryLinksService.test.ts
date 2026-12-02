@@ -1,12 +1,15 @@
 import axiosAuth from "@/lib/axiosAuth";
 import {
   cancelDeliveryLink,
+  closeDeliveryLinkDay,
   createDeliveryLink,
   deliveryLinkError,
   deliveryLinkMessage,
   getDeliveryLink,
+  getDeliveryLinkClosing,
   listDeliveryLinks,
   listGuideDeliveryLinks,
+  receiveDeliveryLinkCash,
   whatsappUrl,
 } from "../deliveryLinksService";
 
@@ -51,6 +54,23 @@ describe("deliveryLinksService", () => {
     post.mockResolvedValueOnce({ data: { link: { id: "l1", status: "CANCELLED" } } });
     await expect(cancelDeliveryLink("l1", "Cambió de ruta")).resolves.toMatchObject({ status: "CANCELLED" });
     expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/cancel`, { reason: "Cambió de ruta" });
+  });
+
+  it("parte 5: lee el cierre, cierra el día y recibe el efectivo", async () => {
+    get.mockResolvedValue({ data: { closing: null, canClose: true } });
+    await expect(getDeliveryLinkClosing("l1")).resolves.toMatchObject({ canClose: true });
+    expect(get).toHaveBeenCalledWith(`${API}/delivery-links/l1/closing`);
+
+    post.mockResolvedValue({ data: {} });
+    await closeDeliveryLinkDay("l1", "  No volvió a tiempo ");
+    expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/close`, { note: "No volvió a tiempo" });
+    await closeDeliveryLinkDay("l1", "   ");
+    expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/close`, {});
+
+    await receiveDeliveryLinkCash("l1", 80, " Faltó vuelto ");
+    expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/closing/receive-cash`, { amount: 80, note: "Faltó vuelto" });
+    await receiveDeliveryLinkCash("l1", 0);
+    expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/closing/receive-cash`, { amount: 0 });
   });
 
   it("WhatsApp: celular de 9 dígitos con 51; sin celular, wa.me sin número", () => {

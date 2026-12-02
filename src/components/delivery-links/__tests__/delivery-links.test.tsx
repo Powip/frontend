@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { AnularLinkDialog } from "../AnularLinkDialog";
+import { cashDifference, DeliveryLinkClosingDialog, parseCashAmount } from "../DeliveryLinkClosingDialog";
 import { DeliveryLinkGuideCard } from "../DeliveryLinkGuideCard";
 import { DeliveryLinkOrdersDialog } from "../DeliveryLinkOrdersDialog";
 import { NuevoLinkDialog } from "../NuevoLinkDialog";
@@ -15,12 +16,18 @@ jest.mock("@/services/deliveryLinksService", () => ({
   cancelDeliveryLink: jest.fn(),
   listGuideDeliveryLinks: jest.fn(),
   getDeliveryLink: jest.fn(),
+  getDeliveryLinkClosing: jest.fn(),
+  closeDeliveryLinkDay: jest.fn(),
+  receiveDeliveryLinkCash: jest.fn(),
 }));
 
 const createLink = jest.mocked(service.createDeliveryLink);
 const cancelLink = jest.mocked(service.cancelDeliveryLink);
 const listByGuide = jest.mocked(service.listGuideDeliveryLinks);
 const getLink = jest.mocked(service.getDeliveryLink);
+const getClosing = jest.mocked(service.getDeliveryLinkClosing);
+const closeDay = jest.mocked(service.closeDeliveryLinkDay);
+const receiveCash = jest.mocked(service.receiveDeliveryLinkCash);
 
 const GUIDE = { id: "g-1", guideNumber: "GE-202611-00001", courierName: "Olva Courier", courierPhone: null, status: "APROBADA" };
 const ORDERS = [
@@ -175,5 +182,105 @@ describe("DeliveryLinkOrdersDialog (parte 2)", () => {
     render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
     expect(await screen.findByTitle("Foto no disponible")).toBeInTheDocument();
     expect(screen.queryByAltText("Foto del repartidor")).not.toBeInTheDocument();
+  });
+});
+
+describe("DeliveryLinkClosingDialog (parte 5)", () => {
+  const figures = { delivered: 2, failed: 1, pending: 1, cashExpected: 90.3, cashPending: 90.3, vouchersPending: 1 };
+  const view = (overrides: Partial<service.DeliveryLinkClosingView> = {}): service.DeliveryLinkClosingView => ({
+    link: {
+      id: "l-1",
+      label: "OLV-02DIC",
+      driverName: "Rosa",
+      courierName: "Olva Courier",
+      guideNumber: "GE-202611-00001",
+      status: "ACTIVE",
+      expiresAt: "2026-12-02T04:59:59.000Z",
+      closedAt: null,
+    },
+    closing: null,
+    figures,
+    failedOrders: [{ orderId: "o-1", orderNumber: "ORD-000005", failureReason: "NO_CONTESTA", failureNote: "Toqué 3 veces" }],
+    pendingOrders: [{ orderId: "o-2", orderNumber: "ORD-000006" }],
+    payments: [
+      { id: "p-1", orderNumber: "ORD-000007", method: "EFECTIVO", amount: 50, status: "PENDING" },
+      { id: "p-2", orderNumber: "ORD-000008", method: "YAPE", amount: 40.3, status: "PENDING" },
+    ],
+    canClose: true,
+    canReceiveCash: false,
+    ...overrides,
+  });
+  const closed = {
+    closedBy: "DRIVER" as const,
+    closedAt: "2026-12-02T22:00:00.000Z",
+    delivered: 2,
+    failed: 1,
+    pending: 1,
+    cashExpected: 90.3,
+    cashDeclared: 80,
+    vouchersPending: 1,
+    note: "Di vuelto de más",
+    cashReceived: null,
+    reviewedAt: null,
+    reviewedByEmail: null,
+    declaredDifference: -10.3,
+    receivedDifference: null,
+  };
+
+  it("día abierto: vista previa, no entregados con motivo, pedidos que vuelven y cerrar con nota", async () => {
+    getClosing.mockResolvedValueOnce(view()).mockResolvedValue(view({ closing: { ...closed, closedBy: "USER", cashDeclared: null, declaredDifference: null, note: "Cierra tienda" }, canClose: false, canReceiveCash: true }));
+    closeDay.mockResolvedValue({});
+    const onChanged = jest.fn();
+    render(withQuery(<DeliveryLinkClosingDialog link={link()} canHandleCash onClose={jest.fn()} onChanged={onChanged} />));
+
+    expect(await screen.findByText(/vista previa del cierre/)).toBeInTheDocument();
+    expect(screen.getByText(/ORD-000005 · No contesta/)).toBeInTheDocument();
+    expect(screen.getByText("ORD-000006")).toBeInTheDocument();
+    expect(screen.getAllByTestId("closing-payment")).toHaveLength(2);
+    expect(screen.getByText("S/ 90.30")).toBeInTheDocument();
+    expect(screen.getByText(/el pedido sin entregar queda libre/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Nota (opcional)"), { target: { value: "Cierra tienda" } });
+    fireEvent.click(screen.getByRole("button", { name: /Cerrar día/ }));
+    await waitFor(() => expect(closeDay).toHaveBeenCalledWith("l-1", "Cierra tienda"));
+    expect(onChanged).toHaveBeenCalled();
+    expect(await screen.findByText(/Cerrado por la tienda/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cerrar día/ })).toBeNull();
+  });
+
+  it("cerrado por el repartidor con faltante: muestra la diferencia y Finanzas recibe el efectivo", async () => {
+    getClosing.mockResolvedValue(view({ closing: closed, canClose: false, canReceiveCash: true }));
+    receiveCash.mockResolvedValue({});
+    render(withQuery(<DeliveryLinkClosingDialog link={link()} canHandleCash onClose={jest.fn()} onChanged={jest.fn()} />));
+
+    expect(await screen.findByText(/Cerrado por el repartidor/)).toBeInTheDocument();
+    expect(screen.getByText("Faltan S/ 10.30")).toBeInTheDocument();
+    expect(screen.getByTestId("closing-note")).toHaveTextContent("Di vuelto de más");
+
+    const amount = screen.getByLabelText("Monto recibido (S/)");
+    expect(amount).toHaveValue("80.00");
+    fireEvent.change(amount, { target: { value: "abc" } });
+    expect(screen.getByRole("button", { name: /Recibí el efectivo/ })).toBeDisabled();
+    fireEvent.change(amount, { target: { value: "80" } });
+    fireEvent.click(screen.getByRole("button", { name: /Recibí el efectivo/ }));
+    await waitFor(() => expect(receiveCash).toHaveBeenCalledWith("l-1", 80, ""));
+  });
+
+  it("sin VIEW_FINANCES no ofrece recibir el efectivo", async () => {
+    getClosing.mockResolvedValue(view({ closing: closed, canClose: false, canReceiveCash: true }));
+    render(withQuery(<DeliveryLinkClosingDialog link={link()} canHandleCash={false} onClose={jest.fn()} onChanged={jest.fn()} />));
+    expect(await screen.findByText("Solo Finanzas puede registrar el efectivo recibido.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Recibí el efectivo/ })).toBeNull();
+  });
+
+  it("diferencia y monto", () => {
+    expect(cashDifference(null)).toBeNull();
+    expect(cashDifference(0)).toEqual({ text: "Cuadra", badge: "success" });
+    expect(cashDifference(-10.3)).toEqual({ text: "Faltan S/ 10.30", badge: "error" });
+    expect(cashDifference(2)).toEqual({ text: "Sobran S/ 2.00", badge: "warning" });
+    expect(parseCashAmount("80,5")).toBe(80.5);
+    expect(parseCashAmount("0")).toBe(0);
+    expect(parseCashAmount("1.234")).toBeNull();
+    expect(parseCashAmount("")).toBeNull();
   });
 });
