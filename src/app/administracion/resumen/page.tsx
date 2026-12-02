@@ -28,7 +28,6 @@ import { evaluarSemaforo } from "@/features/panel-control/shared/utils/semaforo"
 import { BloqueGastoAgrupado } from "../_components/bloque-gasto-agrupado";
 import { type Nivel, NivelPill } from "../_components/nivel";
 import {
-  Aviso,
   AvisoCostos,
   Dato,
   formatNumber,
@@ -423,13 +422,6 @@ export default function ResumenAdminPage() {
     <div className="space-y-3.5">
       <AvisoCostos costo={r.costo} />
       <NotaSinHistorial cantidad={actual.servidor.calidad.entregasSinHistorial} />
-      {r.pedidos === 0 && pedidosEnCurso > 0 && (
-        <Aviso tono="info" titulo="Todavía no hay ventas entregadas en el periodo">
-          Hay {plural(pedidosEnCurso, "pedido", "pedidos")} en curso por {formatSoles(montoEnCurso)}. La venta cuenta
-          recién cuando el pedido se entrega: si tus pedidos no llegan a «Entregado», márcalos al confirmarse la
-          entrega para que aparezcan acá.
-        </Aviso>
-      )}
 
       <section aria-label="Indicadores del periodo" className="space-y-1.5">
         <p className="text-[11px] text-pc-text-muted">

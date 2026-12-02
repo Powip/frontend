@@ -285,16 +285,17 @@ describe("Resumen de Administración", () => {
     expect(within(enCurso).getByText(/No suman a las ventas ni a la utilidad/)).toBeInTheDocument();
   });
 
-  it("sin entregas pero con pedidos en curso, el aviso dice cuánto hay en curso", () => {
+  it("sin entregas no repite el aviso del layout (AvisoSinEntregas): las ventas en curso siguen en su bloque", () => {
     mockComparados.mockReturnValue({
       actual: datos("2026-11-01", "2026-11-30", pedidosNoviembre.filter((p) => p.status !== "ENTREGADO")),
       anterior: datos("2026-10-01", "2026-10-31", []),
       rangoAnterior: { desde: "2026-10-01", hasta: "2026-10-31" },
     });
     renderPagina();
-    expect(screen.getByText("Todavía no hay ventas entregadas en el periodo")).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`3 pedidos en curso por ${formatSoles(680).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))).toBeInTheDocument();
+    expect(screen.queryByText("Todavía no hay ventas entregadas en el periodo")).not.toBeInTheDocument();
+    expect(within(seccion("Ventas en curso (sin entregar)")).getByText(formatSoles(680))).toBeInTheDocument();
   });
+
 
   it("los envíos son el flete por pedido, con su cobertura y la nota de las entregas sin historial", () => {
     mockComparados.mockReturnValue({
