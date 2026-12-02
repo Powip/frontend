@@ -4,7 +4,9 @@ import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Pagination } from "@/components/ui/pagination";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { usePaginas } from "@/hooks/usePaginas";
 import { ShopifyHealthReport, useShopifyHealth } from "@/hooks/useShopifyHealth";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -26,6 +28,13 @@ const ISSUE_LABEL: Record<string, string> = {
 
 const shortShop = (url: string) => url.replace(/\.myshopify\.com$/, "");
 
+const TIENDAS_POR_PAGINA = 10;
+const PEDIDOS_POR_PAGINA = 20;
+type Tienda = ShopifyHealthReport["shops"][number];
+type Problema = ShopifyHealthReport["issues"][number];
+const claveTienda = (shop: Tienda) => shop.shopUrl;
+const claveProblema = (issue: Problema) => issue.id ?? `${issue.shopUrl}|${issue.orderName}|${issue.type}|${issue.detectedAt}`;
+
 /** El chequeo corre cada hora: más de 2 h sin correr es un problema. */
 const AUDIT_STALE_MS = 2 * 60 * 60 * 1000;
 
@@ -45,6 +54,10 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
     s.error + s.token_revocado + s.plan_impago + s.desinstalada + s.openIssues + (s.dlq ?? 0) + failedShops;
   // Sin dato de la cola no se puede afirmar que esté todo bien.
   const allOk = problems === 0 && report.shops.length === 0 && s.dlq !== null && !auditStale;
+  const tiendas = usePaginas(report.shops, TIENDAS_POR_PAGINA, claveTienda);
+  const pedidos = usePaginas(report.issues, PEDIDOS_POR_PAGINA, claveProblema);
+  // El servicio devuelve los más recientes, con tope: si hay más abiertos, se dice cuántos se ven.
+  const recorte = report.issues.length < s.openIssues ? ` · se muestran los ${report.issues.length} más recientes` : "";
 
   return (
     <div className="space-y-4">
@@ -70,6 +83,7 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
           <p className="mb-2 text-sm font-semibold">Tiendas con problemas</p>
           <div className="overflow-x-auto">
             <Table>
+              <TableCaption className="sr-only">Tiendas con problemas</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Tienda</TableHead>
@@ -80,7 +94,7 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {report.shops.map((shop) => (
+                {tiendas.visibles.map((shop) => (
                   <TableRow key={shop.shopUrl}>
                     <TableCell>{shortShop(shop.shopUrl)}</TableCell>
                     <TableCell className="font-mono text-xs">{shop.companyId.slice(0, 8)}</TableCell>
@@ -96,14 +110,25 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
               </TableBody>
             </Table>
           </div>
+          {tiendas.totalPaginas > 1 && (
+            <Pagination
+              currentPage={tiendas.pagina}
+              totalPages={tiendas.totalPaginas}
+              totalItems={report.shops.length}
+              itemsPerPage={TIENDAS_POR_PAGINA}
+              onPageChange={tiendas.irA}
+              itemName="tiendas"
+            />
+          )}
         </div>
       )}
 
       {report.issues.length > 0 && (
         <div>
-          <p className="mb-2 text-sm font-semibold">Pedidos con problemas ({s.openIssues} abiertos)</p>
+          <p className="mb-2 text-sm font-semibold">{`Pedidos con problemas (${s.openIssues} abiertos${recorte})`}</p>
           <div className="overflow-x-auto">
             <Table>
+              <TableCaption className="sr-only">Pedidos con problemas</TableCaption>
               <TableHeader>
                 <TableRow>
                   <TableHead>Tienda</TableHead>
@@ -115,8 +140,8 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {report.issues.map((issue, i) => (
-                  <TableRow key={issue.id ?? `${issue.shopUrl}-${issue.orderName}-${issue.type}-${i}`}>
+                {pedidos.visibles.map((issue, i) => (
+                  <TableRow key={issue.id ?? `${issue.shopUrl}-${issue.orderName}-${issue.type}-${(pedidos.pagina - 1) * PEDIDOS_POR_PAGINA + i}`}>
                     <TableCell>{shortShop(issue.shopUrl)}</TableCell>
                     <TableCell>{issue.orderName ?? "—"}</TableCell>
                     <TableCell>{issue.orderNumber ?? "—"}</TableCell>
@@ -128,6 +153,16 @@ export function ShopifyHealthContent({ report }: { report: ShopifyHealthReport }
               </TableBody>
             </Table>
           </div>
+          {pedidos.totalPaginas > 1 && (
+            <Pagination
+              currentPage={pedidos.pagina}
+              totalPages={pedidos.totalPaginas}
+              totalItems={report.issues.length}
+              itemsPerPage={PEDIDOS_POR_PAGINA}
+              onPageChange={pedidos.irA}
+              itemName="pedidos"
+            />
+          )}
         </div>
       )}
 

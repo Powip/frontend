@@ -72,6 +72,8 @@ const uso: PlatformUsage = {
 
 const mockHooks: Record<string, unknown> = {};
 const mockPayments = jest.fn();
+const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
+let mockPagosFicha: unknown[] = PAGO_UNICO;
 
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminClients: () => mockHooks.clients,
@@ -80,13 +82,14 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
-    return ok(userId ? [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }] : []);
+    return ok(userId ? mockPagosFicha : []);
   },
 }));
 
 beforeEach(() => {
   mockQuery = "";
   mockPayments.mockReset();
+  mockPagosFicha = PAGO_UNICO;
   mockHooks.companies = ok([
     { id: "c1", name: "Empresa c1", userId: "u1", stores: [] },
     { id: "c2", name: "Empresa c2", userId: "u2", stores: [] },
@@ -200,4 +203,19 @@ it("el Excel pone el último ingreso con el día de Lima", () => {
   fireEvent.click(screen.getByRole("button", { name: "Excel" }));
   const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; ingreso: string }[];
   expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.ingreso).toBe("2026-12-01");
+});
+
+it("la lista se ve en páginas de 25 y la ficha muestra los pagos de a 10", () => {
+  mockHooks.companies = ok(Array.from({ length: 30 }, (_, i) => ({ id: `e${i}`, name: `Empresa e${i}`, userId: `d${i}`, stores: [] })));
+  mockPagosFicha = Array.from({ length: 12 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-05T10:00:00`, concept: "PLAN", amount: 99, status: "PAID", method: "flow" }));
+  pintar();
+  expect(filas()).toHaveLength(25);
+  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+  expect(filas().length).toBeGreaterThan(0);
+  expect(filas().length).toBeLessThan(25);
+  fireEvent.click(screen.getByRole("button", { name: /Anterior/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Empresa e0" }));
+  const pagos = within(screen.getByRole("dialog")).getByRole("table", { name: "Pagos del cliente" });
+  expect(within(pagos).getAllByRole("row").slice(1)).toHaveLength(10);
+  expect(within(screen.getByRole("dialog")).getByText("Mostrando 1 - 10 de 12 pagos")).toBeInTheDocument();
 });

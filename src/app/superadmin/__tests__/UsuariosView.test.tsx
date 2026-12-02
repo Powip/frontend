@@ -167,3 +167,12 @@ it("si llegó marcada por la URL y suscripciones no responde, la casilla se pued
   fireEvent.click(casilla);
   expect(filas()).toHaveLength(5);
 });
+
+it("la lista se ve en páginas de 25", () => {
+  mockHooks.users = ok(Array.from({ length: 30 }, (_, i) => user(`p${i}`)));
+  pintar();
+  expect(filas()).toHaveLength(25);
+  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+  expect(filas()).toHaveLength(5);
+  expect(screen.getByText("Mostrando 26 - 30 de 30 usuarios")).toBeInTheDocument();
+});

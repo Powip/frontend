@@ -114,3 +114,18 @@ it("exporta los vencimientos a Excel", () => {
   expect(descargarTabla).toHaveBeenCalledWith(expect.objectContaining({ hoja: "Vencimientos" }));
   expect((descargarTabla as jest.Mock).mock.calls[0][0].filas).toHaveLength(3);
 });
+
+it("los vencimientos se ven de a 10 y el Excel lleva todos", () => {
+  const originales = overview.expiring;
+  overview.expiring = Array.from({ length: 12 }, (_, i) => ({ ...originales[2], userId: `v${i}`, subscriptionId: `sv${i}` }));
+  try {
+    pintar();
+    const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
+    expect(within(tabla).getAllByRole("row").slice(1)).toHaveLength(10);
+    expect(screen.getByText("Mostrando 1 - 10 de 12 vencimientos")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("region", { name: "Vencimientos" })).getByRole("button", { name: "Excel" }));
+    expect((descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas).toHaveLength(12);
+  } finally {
+    overview.expiring = originales;
+  }
+});

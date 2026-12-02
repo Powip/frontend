@@ -1,5 +1,5 @@
 /**
- * Tests: AdminTable con `pageSize` (muestra de a N filas ya ordenadas) y `onRowClick`.
+ * Tests: AdminTable con `pageSize` (páginas de N filas ya ordenadas) y `onRowClick`.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { AdminTable, type ColumnaTabla } from "../ui";
@@ -17,17 +17,26 @@ const columnas: ColumnaTabla<Fila>[] = [
 
 const cuerpo = () => screen.getAllByRole("rowgroup")[1];
 
-it("muestra de a 50 filas y deja ver más", () => {
-  render(<AdminTable caption="t" columns={columnas} rows={filas} getRowKey={(f) => f.id} pageSize={50} />);
-  expect(within(cuerpo()).getAllByRole("row")).toHaveLength(50);
-  fireEvent.click(screen.getByRole("button", { name: "Mostrar 50 más (quedan 70)" }));
-  expect(within(cuerpo()).getAllByRole("row")).toHaveLength(100);
+it("muestra páginas de 25 filas y pasa a la siguiente", () => {
+  render(<AdminTable caption="t" columns={columnas} rows={filas} getRowKey={(f) => f.id} pageSize={25} itemName="filas" />);
+  expect(within(cuerpo()).getAllByRole("row")).toHaveLength(25);
+  expect(screen.getByText("Mostrando 1 - 25 de 120 filas")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+  expect(within(cuerpo()).getAllByRole("row")[0]).toHaveTextContent("f25");
+  expect(screen.getByText("Mostrando 26 - 50 de 120 filas")).toBeInTheDocument();
 });
 
-it("ordena todas las filas antes de cortar", () => {
-  render(<AdminTable caption="t" columns={columnas} rows={filas} getRowKey={(f) => f.id} pageSize={50} />);
+it("ordena todas las filas antes de cortar y vuelve a la primera página", () => {
+  render(<AdminTable caption="t" columns={columnas} rows={filas} getRowKey={(f) => f.id} pageSize={25} />);
+  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
   fireEvent.click(screen.getByRole("button", { name: /Valor/ }));
   expect(within(cuerpo()).getAllByRole("row")[0]).toHaveTextContent("f119");
+});
+
+it("con menos filas que una página no muestra el paginador", () => {
+  render(<AdminTable caption="t" columns={columnas} rows={filas.slice(0, 10)} getRowKey={(f) => f.id} pageSize={25} />);
+  expect(within(cuerpo()).getAllByRole("row")).toHaveLength(10);
+  expect(screen.queryByRole("button", { name: /Siguiente/ })).not.toBeInTheDocument();
 });
 
 it("avisa la fila tocada", () => {

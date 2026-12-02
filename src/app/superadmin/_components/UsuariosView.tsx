@@ -292,7 +292,8 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
             columns={columnas}
             rows={visibles}
             getRowKey={(f) => f.user.id}
-            pageSize={50}
+            pageSize={25}
+            itemName="usuarios"
             emptyMessage="Ningún usuario con estos filtros"
           />
           {editando && <EditarUsuarioModal user={editando} roles={rolesAsignables} onClose={() => setEditando(null)} />}

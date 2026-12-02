@@ -9,7 +9,7 @@
  * 7. Tiendas que fallaron en el último chequeo.
  * 8. Problemas iguales sin número de pedido no repiten la key.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ShopifyHealthContent } from "../ShopifyHealthCard";
 import type { ShopifyHealthReport } from "@/hooks/useShopifyHealth";
 
@@ -145,5 +145,39 @@ describe("ShopifyHealthContent", () => {
     );
     expect(spy.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
     spy.mockRestore();
+  });
+
+  it("los pedidos con problemas se ven de a 20 y el título dice cuántos se muestran", () => {
+    const issues = Array.from({ length: 200 }, (_, i) => ({
+      id: `i${i}`,
+      shopUrl: "tienda-a.myshopify.com",
+      orderName: `#${1000 + i}`,
+      orderNumber: null,
+      type: "falta_en_powip",
+      detail: "d",
+      detectedAt: "2026-10-09T13:00:00.000Z",
+    }));
+    render(<ShopifyHealthContent report={{ ...empty, summary: { ...empty.summary, openIssues: 297 }, issues }} />);
+    expect(screen.getByText("Pedidos con problemas (297 abiertos · se muestran los 200 más recientes)")).toBeInTheDocument();
+    const tabla = screen.getByRole("table", { name: "Pedidos con problemas" });
+    expect(within(tabla).getAllByRole("row").slice(1)).toHaveLength(20);
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+    expect(within(screen.getByRole("table", { name: "Pedidos con problemas" })).getByText("#1020")).toBeInTheDocument();
+  });
+
+  it("las tiendas con problemas se ven de a 10", () => {
+    const shops = Array.from({ length: 12 }, (_, i) => ({
+      shopUrl: `tienda-${i}.myshopify.com`,
+      companyId: `c${i}`,
+      healthStatus: "error",
+      lastSuccessAt: null,
+      lastError: "HTTP 500",
+      lastErrorAt: null,
+      needsReauthorization: false,
+    }));
+    render(<ShopifyHealthContent report={{ ...empty, summary: { ...empty.summary, error: 12 }, shops }} />);
+    const tabla = screen.getByRole("table", { name: "Tiendas con problemas" });
+    expect(within(tabla).getAllByRole("row").slice(1)).toHaveLength(10);
+    expect(screen.getByText("Mostrando 1 - 10 de 12 tiendas")).toBeInTheDocument();
   });
 });
