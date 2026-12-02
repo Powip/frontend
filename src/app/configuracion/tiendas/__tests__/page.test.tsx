@@ -44,7 +44,7 @@ jest.mock("@/components/stock-rules/InventoryRulesSection", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("@/components/couriers/GestionCouriers", () => ({
+jest.mock("@/features/shipping/couriers/CourierCardsTable", () => ({
   __esModule: true,
   default: () => null,
 }));

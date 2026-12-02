@@ -60,9 +60,9 @@ export const SOURCE_OPTIONS = [
  * la auditoría: EVA/Aliclik no tienen tarifa por zona ni SLA, son
  * credenciales + webhook, no pertenecen a esta lista. Shalom tampoco: se
  * cotiza por envío vía su propia API (quoteShalom, según dimensiones/zona),
- * no con una tarifa base fija — CourierTransportTable la excluye de la
- * tabla por el mismo motivo, aunque su registro de Courier siga existiendo
- * en ms-courier para poder asignarla a guías.
+ * no con una tarifa base fija (su registro de Courier sigue existiendo en
+ * ms-courier para poder asignarla a guías). Las tarifas que cobra cada courier
+ * viven ahora en su ficha (FEAT-39, Couriers & Tarifas).
  */
 export const TRANSPORT_COURIERS = [
   "Motorizado Propio",

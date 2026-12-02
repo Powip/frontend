@@ -62,14 +62,19 @@ interface NewStore {
 }
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import ShippingZonesTab from "@/features/shipping/ShippingZonesTab";
+
 import CatalogoMarcas from "@/components/brands/CatalogoMarcas";
 import StoreDeliverySettings from "@/components/forms/StoreDeliverySettings";
 import GestionAlmacenes from "@/components/forms/GestionAlmacenes";
 import ShopifyStockSection from "@/components/shopify-stock/ShopifyStockSection";
 import ReservationRulesSection from "@/components/stock-rules/ReservationRulesSection";
 import InventoryRulesSection from "@/components/stock-rules/InventoryRulesSection";
-import GestionCouriers from "@/components/couriers/GestionCouriers";
+import CourierCardsTable from "@/features/shipping/couriers/CourierCardsTable";
+import Link from "next/link";
 import StoreSalesChannels from "@/components/stores/StoreSalesChannels";
+
+const CONFIG_TABS = ["tiendas", "envios", "zonas", "almacenes", "marcas", "canales", "couriers"];
 
 export default function TiendasPage() {
   const [stores, setStores] = useState<Store[]>([]);
@@ -126,7 +131,8 @@ export default function TiendasPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === "canales") setActiveTab("canales");
+    const tab = params.get("tab") || window.location.hash.replace(/^#/, "");
+    if (CONFIG_TABS.includes(tab)) setActiveTab(tab);
     setChannelStoreId(params.get("storeId") ?? "");
   }, []);
 
@@ -364,6 +370,7 @@ export default function TiendasPage() {
           <TabsList className="h-auto flex-wrap justify-start bg-muted p-1">
             <TabsTrigger value="tiendas">Tiendas</TabsTrigger>
             <TabsTrigger value="envios">Envíos</TabsTrigger>
+            <TabsTrigger value="zonas">Zonas de envío</TabsTrigger>
             <TabsTrigger value="almacenes">Almacenes</TabsTrigger>
             <TabsTrigger value="marcas">Marcas</TabsTrigger>
             <TabsTrigger value="canales">Canales de Venta</TabsTrigger>
@@ -855,6 +862,9 @@ export default function TiendasPage() {
           </TabsContent>
 
           <TabsContent value="envios" className="space-y-5">{commercialStores.filter(store=>store.id).map(store=><div key={store.id}><h2 className="mb-3 font-semibold">{store.name}</h2><StoreDeliverySettings storeId={store.id!} initial={store.deliverySettings?.options || []} onSaved={()=>void fetchStore()}/></div>)}</TabsContent>
+          <TabsContent value="zonas">
+            {companyId && <ShippingZonesTab companyId={companyId} />}
+          </TabsContent>
           <TabsContent value="almacenes" className="space-y-6">
             <GestionAlmacenes />
             <ReservationRulesSection />
@@ -929,8 +939,17 @@ export default function TiendasPage() {
               </CardContent>
             </Card>
           </TabsContent>
-          <TabsContent value="couriers">
-            <GestionCouriers />
+          <TabsContent value="couriers" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+              <span>
+                La ficha de cada courier (tarifa, cargos y cómo liquida) también está en Operaciones › Guías &amp; Courier ›
+                Couriers &amp; Tarifas: es la misma.
+              </span>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/operaciones/guias?tab=config">Ir a Couriers &amp; Tarifas</Link>
+              </Button>
+            </div>
+            {companyId && <CourierCardsTable companyId={companyId} onGoToZones={() => setActiveTab("zonas")} />}
           </TabsContent>
         </Tabs>
       </div>

@@ -1,0 +1,104 @@
+import axiosAuth from "@/lib/axiosAuth";
+import { GATEWAY } from "@/lib/gateway";
+import type {
+  ApiDestination,
+  CostEstimate,
+  CourierCardDetail,
+  CourierCardList,
+  CourierProfileInput,
+  DestinationList,
+  DestinationStatus,
+  EstimateQuery,
+  ShippingZoneInput,
+  ShippingZoneList,
+  TariffVersionInput,
+} from "./types";
+
+// FEAT-39 — ficha del courier (/courier-cards) y zonas de envío (/shipping-zones) de ms-courier.
+
+const courierBase = () => (process.env.NEXT_PUBLIC_API_COURIER || GATEWAY.courier).replace(/\/$/, "");
+const cards = (companyId: string) => `${courierBase()}/courier-cards/company/${encodeURIComponent(companyId)}`;
+const card = (companyId: string, courierId: string) => `${cards(companyId)}/${encodeURIComponent(courierId)}`;
+const zones = (companyId: string) => `${courierBase()}/shipping-zones/company/${encodeURIComponent(companyId)}`;
+
+export async function listCourierCards(companyId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<CourierCardList>(cards(companyId), { signal });
+  return data;
+}
+
+export async function getCourierCard(companyId: string, courierId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<CourierCardDetail>(card(companyId, courierId), { signal });
+  return data;
+}
+
+export async function saveCourierProfile(companyId: string, courierId: string, input: CourierProfileInput) {
+  const { data } = await axiosAuth.put<CourierCardDetail>(`${card(companyId, courierId)}/profile`, input);
+  return data;
+}
+
+export async function createTariffVersion(companyId: string, courierId: string, input: TariffVersionInput) {
+  const { data } = await axiosAuth.post<CourierCardDetail>(`${card(companyId, courierId)}/tariffs`, input);
+  return data;
+}
+
+export async function listDestinations(
+  companyId: string,
+  courierId: string,
+  filters: { q?: string; status?: DestinationStatus } = {},
+  signal?: AbortSignal,
+) {
+  const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== undefined && v !== ""));
+  const { data } = await axiosAuth.get<DestinationList>(`${card(companyId, courierId)}/destinations`, { params, signal });
+  return data;
+}
+
+/** `adjustment` en soles; null quita el ajuste. */
+export async function setDestinationAdjustment(
+  companyId: string,
+  courierId: string,
+  destinationId: string,
+  adjustment: number | null,
+) {
+  const { data } = await axiosAuth.put<ApiDestination>(
+    `${card(companyId, courierId)}/destinations/${encodeURIComponent(destinationId)}`,
+    { adjustment },
+  );
+  return data;
+}
+
+/** Empieza «Actualizar ahora» (corre en segundo plano): mirar `profile.lastSyncStatus` hasta que deje de ser EN_CURSO. */
+export async function syncCourierTariffs(companyId: string, courierId: string) {
+  const { data } = await axiosAuth.post<{ status: "EN_CURSO" }>(`${card(companyId, courierId)}/sync`);
+  return data;
+}
+
+export async function estimateCourierCost(companyId: string, courierId: string, query: EstimateQuery, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<CostEstimate>(`${card(companyId, courierId)}/estimate`, { params: query, signal });
+  return data;
+}
+
+export async function listShippingZones(companyId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<ShippingZoneList>(zones(companyId), { signal });
+  return data;
+}
+
+export async function createShippingZone(companyId: string, input: ShippingZoneInput) {
+  const { data } = await axiosAuth.post<ShippingZoneList>(zones(companyId), input);
+  return data;
+}
+
+export async function updateShippingZone(companyId: string, zoneId: string, input: Partial<ShippingZoneInput>) {
+  const { data } = await axiosAuth.patch<ShippingZoneList>(`${zones(companyId)}/${encodeURIComponent(zoneId)}`, input);
+  return data;
+}
+
+export async function deleteShippingZone(companyId: string, zoneId: string) {
+  await axiosAuth.delete(`${zones(companyId)}/${encodeURIComponent(zoneId)}`);
+}
+
+/** Mensaje legible de un error de la API (Nest manda `message` como texto o lista). */
+export function shippingErrorMessage(error: unknown, fallback = "No se pudo guardar"): string {
+  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  if (Array.isArray(message)) return message.filter((m) => typeof m === "string").join(" · ") || fallback;
+  return typeof message === "string" && message ? message : fallback;
+}

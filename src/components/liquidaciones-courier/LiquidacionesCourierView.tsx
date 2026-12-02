@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,7 +37,6 @@ import {
   paymentDirection,
   soles,
 } from "./liquidationFormat";
-import { RatesDialog } from "./RatesDialog";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
 // Estructura y estilos de liqui.html: KPIs, barra de tipo, filtros, cards por courier y tabla con pestañas.
@@ -141,6 +141,7 @@ function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: Gu
 /** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones y /finanzas. */
 export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const { auth } = useAuth();
+  const router = useRouter();
   const business = auth?.company?.name ?? "Tu negocio";
   const author = useReportAuthor();
   const downloadPdf = usePdfDownload();
@@ -163,7 +164,6 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
     guideId?: string;
     recipients: WhatsAppRecipient[];
   } | null>(null);
-  const [ratesOpen, setRatesOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
   // Pago conjunto desde la tarjeta de un courier: sus guías vencidas, sin tocar lo marcado en la tabla.
   const [batchCourier, setBatchCourier] = useState<string | null>(null);
@@ -408,7 +408,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
         <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!tabGuides.length}>
           <Download className="h-3 w-3" /> Exportar Excel
         </button>
-        <button type="button" className={BTN_EXPORT} onClick={() => setRatesOpen(true)}>
+        <button type="button" className={BTN_EXPORT} onClick={() => router.push("/operaciones/guias?tab=config")}>
           <Settings2 className="h-3 w-3" /> Tarifas
         </button>
         <button type="button" className={BTN_EXPORT} onClick={refresh} disabled={query.isFetching} aria-label="Actualizar">
@@ -521,7 +521,6 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
           void logWhatsapp(companyId, { kind: wa.kind, courierKey: wa.courierKey, guideId: wa.guideId, orderIds }).catch(() => undefined);
         }}
       />
-      <RatesDialog companyId={companyId} open={ratesOpen} onClose={() => setRatesOpen(false)} onChanged={refresh} />
       <BatchPaymentDialog
         companyId={companyId}
         guides={batchCourier ? overdueOf(batchCourier) : selectedGuides}
