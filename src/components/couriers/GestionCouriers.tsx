@@ -407,6 +407,8 @@ export default function GestionCouriers() {
               <Label htmlFor="name">Nombre / Razón Social *</Label>
               <Input
                 id="name"
+                name="courier-name"
+                autoComplete="off"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="Ej. Juan Pérez o Courier Express"
@@ -417,6 +419,9 @@ export default function GestionCouriers() {
               <Label htmlFor="phone">Teléfono</Label>
               <Input
                 id="phone"
+                name="courier-phone"
+                autoComplete="off"
+                inputMode="tel"
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 placeholder="999 999 999"
@@ -427,7 +432,10 @@ export default function GestionCouriers() {
               <Label htmlFor="email">Email</Label>
               <Input
                 id="email"
-                type="email"
+                name="courier-email"
+                type="text"
+                inputMode="email"
+                autoComplete="off"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 placeholder="courier@ejemplo.com"

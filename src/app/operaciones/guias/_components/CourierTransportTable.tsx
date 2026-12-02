@@ -407,6 +407,8 @@ function EditRow({
       <td className="px-3 py-2 align-top">
         <Input
           list="transport-courier-names"
+          name="courier-name"
+          autoComplete="off"
           placeholder="Nombre del courier"
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -417,8 +419,8 @@ function EditRow({
             <option key={c} value={c} />
           ))}
         </datalist>
-        <Input placeholder="Teléfono" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} className="mt-1 h-8 text-xs" />
-        <Input placeholder="Email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} className="mt-1 h-8 text-xs" />
+        <Input name="courier-phone" autoComplete="off" inputMode="tel" placeholder="Teléfono" value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} className="mt-1 h-8 text-xs" />
+        <Input name="courier-email" autoComplete="off" inputMode="email" placeholder="Email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} className="mt-1 h-8 text-xs" />
       </td>
       <td className="px-3 py-2 align-top">
         <ZoneBadges zones={zones} />
