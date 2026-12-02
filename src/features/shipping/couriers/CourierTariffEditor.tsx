@@ -12,7 +12,7 @@ import type { DistrictRef } from "../ubigeo";
 import CourierApiDestinations from "./CourierApiDestinations";
 import { MoneyField, Section } from "./fields";
 import { soles } from "./format";
-import type { TariffDraft } from "./tariffDraft";
+import { FIRST_TARIFF_BACK_DAYS, validFromRange, type TariffDraft } from "./tariffDraft";
 
 /** FEAT-39 — «Tarifa que te cobra»: el modelo, sus montos y desde cuándo rige. */
 const MODELS: { value: TariffModel; label: string; description: string }[] = [
@@ -50,7 +50,7 @@ export default function CourierTariffEditor({
   const set = <K extends keyof TariffDraft>(key: K, value: TariffDraft[K]) => onDraft({ ...draft, [key]: value });
   const models = MODELS.filter((model) => model.value !== "API" || integration);
   const usesUnit = draft.model === "FLAT" || draft.model === "REGION" || draft.model === "ZONES";
-  const minDay = card.history[0]?.validFrom;
+  const minDay = validFromRange(card.history).min;
 
   return (
     <div className="space-y-6">
@@ -215,16 +215,22 @@ export default function CourierTariffEditor({
         </Section>
       )}
 
-      <div className="max-w-48 space-y-1.5">
+      <div className="max-w-sm space-y-1.5">
         <Label htmlFor="tariff-valid-from">Rige desde</Label>
         <Input
           id="tariff-valid-from"
           type="date"
           value={draft.validFrom}
           min={minDay}
+          className="w-48"
           disabled={disabled}
           onChange={(event) => set("validFrom", event.target.value)}
         />
+        {card.history.length === 0 && (
+          <p className="text-xs text-muted-foreground">
+            La primera tarifa puede regir desde hace {FIRST_TARIFF_BACK_DAYS} días, para que las guías que siguen abiertas tengan costo.
+          </p>
+        )}
       </div>
 
       {card.tariff && !(draft.model === "API" && integration === "SHALOM") && (

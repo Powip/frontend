@@ -15,13 +15,14 @@ import {
   saveCourierProfile,
   shippingErrorMessage,
 } from "../shippingService";
-import type { CourierCardDetail, CourierProfileInput, DeliveryMode, ShippingZone } from "../types";
+import type { CourierCardDetail, DeliveryMode, ShippingZone } from "../types";
 import CourierChargesFields from "./CourierChargesFields";
 import CourierHistory from "./CourierHistory";
-import CourierSettlementFields, { type ProfileDraft } from "./CourierSettlementFields";
+import CourierSettlementFields from "./CourierSettlementFields";
 import CourierTariffEditor from "./CourierTariffEditor";
 import { dayLabel } from "./format";
-import { draftFrom, draftToInput, type TariffDraft } from "./tariffDraft";
+import { profileDraftFrom, profileInputFrom, type ProfileDraft } from "./profileDraft";
+import { draftError, draftFrom, draftToInput, validFromRange, type TariffDraft } from "./tariffDraft";
 
 /**
  * FEAT-39 — ficha única del courier: Datos, Tarifa que te cobra, Cargos, Cómo liquida e Historial. Tarifa y Cargos
@@ -43,19 +44,11 @@ const DELIVERY: { value: DeliveryMode; label: string }[] = [
   { value: "AMBOS", label: "Ambos" },
 ];
 
-const profileDraftFrom = (card: CourierCardDetail): ProfileDraft => ({
-  courierClass: card.profile.courierClass,
-  deliveryMode: card.profile.deliveryMode,
-  defaultChargeType: card.profile.defaultChargeType,
-  costCollection: card.profile.costCollection,
-  paymentTermDays: card.paymentTermDays == null ? "" : String(card.paymentTermDays),
-  proDefaults: card.profile.proDefaults ?? {},
-});
+const tariffDraftFrom = (card: CourierCardDetail) =>
+  draftFrom(card.history[0] ?? card.tariff, card.profile.integration, validFromRange(card.history).initial);
 
-const profileInput = (draft: ProfileDraft): CourierProfileInput => ({
-  ...draft,
-  paymentTermDays: draft.paymentTermDays === "" ? null : Number(draft.paymentTermDays),
-});
+/** Qué borradores se vuelven a armar desde la ficha guardada: solo el de lo que se guardó (lo demás sigue en edición). */
+type Saved = "all" | "tariff" | "profile" | "data";
 
 export default function CourierCardDrawer({
   companyId,
@@ -84,11 +77,11 @@ export default function CourierCardDrawer({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const applyCard = useCallback((next: CourierCardDetail) => {
+  const applyCard = useCallback((next: CourierCardDetail, saved: Saved = "all") => {
     setCard(next);
-    setTariff(draftFrom(next.history[0] ?? next.tariff, next.profile.integration));
-    setProfile(profileDraftFrom(next));
-    setContact({ name: next.name, phone: next.phone ?? "", email: next.email ?? "" });
+    if (saved === "all" || saved === "tariff") setTariff(tariffDraftFrom(next));
+    if (saved !== "tariff") setProfile(profileDraftFrom(next));
+    if (saved === "all" || saved === "data") setContact({ name: next.name, phone: next.phone ?? "", email: next.email ?? "" });
   }, []);
 
   useEffect(() => setTab(initialTab), [initialTab, courierId]);
@@ -115,11 +108,11 @@ export default function CourierCardDrawer({
   const canManage = !!card?.capabilities.canManage;
   const isApi = !!card?.profile.integration;
 
-  const run = async (action: () => Promise<CourierCardDetail>) => {
+  const run = async (saved: Saved, action: () => Promise<CourierCardDetail>) => {
     setSaving(true);
     setError(null);
     try {
-      applyCard(await action());
+      applyCard(await action(), saved);
       onChanged();
     } catch (err) {
       setError(shippingErrorMessage(err));
@@ -128,18 +121,38 @@ export default function CourierCardDrawer({
     }
   };
 
-  const saveTariff = () => tariff && courierId && run(() => createTariffVersion(companyId, courierId, draftToInput(tariff)));
-  const saveProfile = () => profile && courierId && run(() => saveCourierProfile(companyId, courierId, profileInput(profile)));
+  const saveTariff = () => {
+    if (!tariff || !courierId) return;
+    const invalid = draftError(tariff, zones);
+    if (invalid) return setError(invalid);
+    return run("tariff", () => createTariffVersion(companyId, courierId, draftToInput(tariff)));
+  };
+  const profileInput = () => {
+    if (!profile) return null;
+    const result = profileInputFrom(profile);
+    if ("error" in result) {
+      setError(result.error);
+      return null;
+    }
+    return result.input;
+  };
+  const saveProfile = () => {
+    const input = courierId && profileInput();
+    if (!input || !courierId) return;
+    return run("profile", () => saveCourierProfile(companyId, courierId, input));
+  };
   const saveData = () => {
     if (!profile || !courierId) return;
     if (!contact.name.trim()) return setError("El nombre es obligatorio");
-    return run(async () => {
+    const input = profileInput();
+    if (!input) return;
+    return run("data", async () => {
       await updateCourier(courierId, {
         ...(isApi ? {} : { name: contact.name.trim() }),
         phone: contact.phone.trim(),
         email: contact.email.trim(),
       });
-      return saveCourierProfile(companyId, courierId, profileInput(profile));
+      return saveCourierProfile(companyId, courierId, input);
     });
   };
 

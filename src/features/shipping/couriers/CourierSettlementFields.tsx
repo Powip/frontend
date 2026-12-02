@@ -7,14 +7,11 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
 import DistrictPicker from "../DistrictPicker";
-import type { ChargeTypeCode, CostCollection, CourierClass, CourierProfileInput, Integration, ProDefaults } from "../types";
+import type { ChargeTypeCode, CostCollection, CourierClass, Integration } from "../types";
 import { Section, selectClass } from "./fields";
+import { PRO_NUMBERS, type ProfileDraft } from "./profileDraft";
 
-/** Borrador de «Cómo liquida» y «Datos» (cómo entrega): el plazo como texto. */
-export type ProfileDraft = Omit<CourierProfileInput, "paymentTermDays" | "proDefaults"> & {
-  paymentTermDays: string;
-  proDefaults: ProDefaults;
-};
+export type { ProfileDraft } from "./profileDraft";
 
 const CLASSES: { value: CourierClass; label: string }[] = [
   { value: "EMPRESA", label: "Empresa courier" },
@@ -22,8 +19,6 @@ const CLASSES: { value: CourierClass; label: string }[] = [
   { value: "OPERADOR_ALMACEN", label: "Operador de almacén" },
   { value: "MARKETPLACE", label: "Marketplace (no aparece en la lista)" },
 ];
-
-const numberOrUndefined = (value: string) => (value.trim() === "" ? undefined : Number(value.replace(",", ".")));
 
 /** FEAT-39 — «Cómo liquida»: valores por defecto para Liquidaciones y, para Shalom u Olva, el paquete y el origen. */
 export default function CourierSettlementFields({
@@ -39,20 +34,7 @@ export default function CourierSettlementFields({
 }) {
   const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => onDraft({ ...draft, [key]: value });
   const pro = draft.proDefaults;
-  const setPro = (patch: Partial<ProDefaults>) => set("proDefaults", { ...pro, ...patch });
-  const proNumber = (key: "weightKg" | "heightCm" | "widthCm" | "lengthCm", label: string) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={`pro-${key}`}>{label}</Label>
-      <Input
-        id={`pro-${key}`}
-        inputMode="decimal"
-        autoComplete="off"
-        value={pro[key] ?? ""}
-        disabled={disabled}
-        onChange={(event) => setPro({ [key]: numberOrUndefined(event.target.value) })}
-      />
-    </div>
-  );
+  const setPro = (patch: Partial<ProfileDraft["proDefaults"]>) => set("proDefaults", { ...pro, ...patch });
 
   return (
     <div className="space-y-6">
@@ -105,6 +87,23 @@ export default function CourierSettlementFields({
           ))}
         </RadioGroup>
       </Section>
+
+      <label htmlFor="settlement-collect-difference" className="flex cursor-pointer items-start gap-2 rounded-md border p-3">
+        <Checkbox
+          id="settlement-collect-difference"
+          className="mt-0.5"
+          checked={draft.collectDifference}
+          disabled={disabled}
+          onCheckedChange={(checked) => set("collectDifference", checked === true)}
+        />
+        <span>
+          <span className="block text-sm font-medium">Cobra solo la diferencia (descontando adelantos)</span>
+          <span className="block text-xs text-muted-foreground">
+            En contra entrega con adelanto, el courier cobra solo lo que falta. Si no, cobra el total y te rinde también el adelanto.
+            Se puede cambiar en cada liquidación.
+          </span>
+        </span>
+      </label>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -178,10 +177,19 @@ export default function CourierSettlementFields({
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-4">
-            {proNumber("weightKg", "Peso (kg)")}
-            {proNumber("lengthCm", "Largo (cm)")}
-            {proNumber("widthCm", "Ancho (cm)")}
-            {proNumber("heightCm", "Alto (cm)")}
+            {PRO_NUMBERS.map(({ key, label }) => (
+              <div key={key} className="space-y-1.5">
+                <Label htmlFor={`pro-${key}`}>{label}</Label>
+                <Input
+                  id={`pro-${key}`}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  value={draft.proNumbers[key]}
+                  disabled={disabled}
+                  onChange={(event) => set("proNumbers", { ...draft.proNumbers, [key]: event.target.value })}
+                />
+              </div>
+            ))}
           </div>
           {integration === "SHALOM" && (
             <div className="flex flex-wrap gap-6">

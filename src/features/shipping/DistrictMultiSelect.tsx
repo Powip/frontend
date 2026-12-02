@@ -165,7 +165,8 @@ export default function DistrictMultiSelect({ value, onChange, takenBy = {}, dis
               {expanded &&
                 [...provinces.entries()].map(([province, districts]) => {
                   const provinceKeys = districts.map((d) => d.key);
-                  const visible = districts.slice(0, Math.max(0, SEARCH_LIMIT - shown));
+                  // El tope es para la búsqueda (puede traer cientos); al abrir departamentos se ve todo lo abierto.
+                  const visible = searching ? districts.slice(0, Math.max(0, SEARCH_LIMIT - shown)) : districts;
                   shown += visible.length;
                   return (
                     <div key={province} className="ml-6 mt-2">

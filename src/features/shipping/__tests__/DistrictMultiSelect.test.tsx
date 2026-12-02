@@ -66,4 +66,13 @@ describe("DistrictMultiSelect", () => {
     expect(keys.some((key) => key.startsWith("LIMA|LIMA|") || key.startsWith("CALLAO|"))).toBe(false);
     expect(keys.every((key) => regionOf(...(key.split("|") as [string, string])) === "PROVINCIA")).toBe(true);
   });
+
+  it("con varios departamentos abiertos muestra todos sus distritos (el tope es solo para la búsqueda)", () => {
+    render(<DistrictMultiSelect value={[]} onChange={jest.fn()} />);
+    for (const name of [/^Ver [ÁA]ncash$/, /^Ver Cajamarca$/, /^Ver Lima$/]) fireEvent.click(screen.getByRole("button", { name }));
+    for (const province of ["Huaura", "Oyon", "Yauyos"]) {
+      const group = screen.getByRole("group", { name: new RegExp(`Distritos de Lima / ${province}`, "i") });
+      expect(within(group).getAllByRole("checkbox").length).toBeGreaterThan(0);
+    }
+  });
 });

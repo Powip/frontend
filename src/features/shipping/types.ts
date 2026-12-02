@@ -87,6 +87,8 @@ export interface CourierCard {
   tariffSummary: string;
   hasTariff: boolean;
   paymentTermDays: number | null;
+  /** Contra entrega con adelanto: el courier cobra solo lo que falta (configuración de Liquidaciones). */
+  collectDifference: boolean;
   apiStats: ApiStats;
 }
 
@@ -106,6 +108,7 @@ export interface CourierProfileInput {
   defaultChargeType?: ChargeTypeCode | null;
   costCollection: CostCollection;
   paymentTermDays?: number | null;
+  collectDifference?: boolean;
   proDefaults?: ProDefaults;
 }
 

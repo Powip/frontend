@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CourierCardDrawer from "../couriers/CourierCardDrawer";
-import { createTariffVersion, getCourierCard, listDestinations, listShippingZones, setDestinationAdjustment } from "../shippingService";
-import { limaToday } from "../couriers/format";
+import { createTariffVersion, getCourierCard, listDestinations, listShippingZones, saveCourierProfile, setDestinationAdjustment } from "../shippingService";
+import { dayLabel, limaToday } from "../couriers/format";
 import { card, tariff } from "./courierFixtures";
 
 jest.mock("../shippingService", () => ({
@@ -90,5 +90,134 @@ describe("Ficha del courier", () => {
     expect(within(list).getByText(/Plana S\/ 2.50/)).toBeInTheDocument();
     expect(within(list).getByText(/01\/10\/2026 al 31\/10\/2026/)).toBeInTheDocument();
     expect(within(list).getByText(/Desde el 01\/11\/2026 · vigente/)).toBeInTheDocument();
+  });
+
+  describe("revisión final", () => {
+    const goTo = async (name: string) => {
+      const tab = await screen.findByRole("tab", { name });
+      fireEvent.mouseDown(tab);
+      fireEvent.click(tab);
+    };
+    const daysAgo = (days: number) => {
+      const [y, m, d] = limaToday().split("-").map(Number);
+      return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+    };
+
+    it("peso y medidas aceptan decimales con punto o coma", async () => {
+      const olva = card({ profile: { ...card().profile, integration: "OLVA", courierClass: "EMPRESA" } });
+      (getCourierCard as jest.Mock).mockResolvedValue(olva);
+      (saveCourierProfile as jest.Mock).mockResolvedValue(olva);
+      open("liquida");
+      const weight = await screen.findByLabelText("Peso (kg)");
+      fireEvent.change(weight, { target: { value: "0." } });
+      expect(weight).toHaveValue("0.");
+      fireEvent.change(weight, { target: { value: "1," } });
+      expect(weight).toHaveValue("1,");
+      fireEvent.change(weight, { target: { value: "1,5" } });
+      fireEvent.change(screen.getByLabelText("Alto (cm)"), { target: { value: "10.5" } });
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() =>
+        expect(saveCourierProfile).toHaveBeenCalledWith("co-1", "c1", expect.objectContaining({ proDefaults: { weightKg: 1.5, heightCm: 10.5 } })),
+      );
+    });
+
+    it("un peso con 3 decimales no se guarda y dice por qué", async () => {
+      const olva = card({ profile: { ...card().profile, integration: "OLVA", courierClass: "EMPRESA" } });
+      (getCourierCard as jest.Mock).mockResolvedValue(olva);
+      open("liquida");
+      fireEvent.change(await screen.findByLabelText("Peso (kg)"), { target: { value: "1.255" } });
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Peso (kg): escribe un número con hasta 2 decimales");
+      expect(saveCourierProfile).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Callao (S/)", "S/ 10", "Callao (S/): escribe solo el monto, por ejemplo 8.50"],
+      ["Provincia (S/)", "-5", "Provincia (S/): escribe solo el monto, por ejemplo 8.50"],
+      ["Lima (S/)", "8.555", "Lima (S/): escribe solo el monto, por ejemplo 8.50"],
+    ])("un monto inválido en %s no se guarda como «sin monto»", async (label, value, message) => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card());
+      open();
+      fireEvent.click(await screen.findByRole("radio", { name: /Lima \/ Callao \/ Provincia/ }));
+      fireEvent.change(screen.getByLabelText("Lima (S/)"), { target: { value: "8" } });
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: /Guardar tarifa/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(createTariffVersion).not.toHaveBeenCalled();
+    });
+
+    it("un cargo o un descuento inválido tampoco se guarda", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card());
+      open("cargos");
+      fireEvent.change(await screen.findByLabelText("Entrega fallida (S/)"), { target: { value: "cinco" } });
+      fireEvent.click(screen.getByRole("button", { name: /Guardar tarifa/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Entrega fallida (S/): escribe solo el monto, por ejemplo 8.50");
+      expect(createTariffVersion).not.toHaveBeenCalled();
+    });
+
+    it("guardar la tarifa no pierde lo que se estaba editando en otra pestaña", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card());
+      (createTariffVersion as jest.Mock).mockResolvedValue(card({ tariff: tariff({ flatCents: 900 }), history: [tariff({ flatCents: 900 })] }));
+      open("liquida");
+      fireEvent.change(await screen.findByLabelText("Plazo para rendir (días)"), { target: { value: "15" } });
+      await goTo("Tarifa que te cobra");
+      fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "9" } });
+      fireEvent.click(screen.getByRole("button", { name: /Guardar tarifa/ }));
+      await waitFor(() => expect(createTariffVersion).toHaveBeenCalled());
+      await goTo("Cómo liquida");
+      expect(screen.getByLabelText("Plazo para rendir (días)")).toHaveValue("15");
+    });
+
+    it("guardar Cómo liquida no pierde la tarifa sin guardar", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card());
+      (saveCourierProfile as jest.Mock).mockResolvedValue(card({ paymentTermDays: 5 }));
+      open();
+      fireEvent.change(await screen.findByLabelText("Monto (S/)"), { target: { value: "9" } });
+      await goTo("Cómo liquida");
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() => expect(saveCourierProfile).toHaveBeenCalled());
+      await goTo("Tarifa que te cobra");
+      expect(screen.getByLabelText("Monto (S/)")).toHaveValue("9");
+    });
+
+    it("«Cobra solo la diferencia» se ve y se guarda en Cómo liquida", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card({ collectDifference: true }));
+      (saveCourierProfile as jest.Mock).mockResolvedValue(card({ collectDifference: false }));
+      open("liquida");
+      const box = await screen.findByRole("checkbox", { name: /Cobra solo la diferencia/ });
+      expect(box).toBeChecked();
+      fireEvent.click(box);
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+      await waitFor(() => expect(saveCourierProfile).toHaveBeenCalledWith("co-1", "c1", expect.objectContaining({ collectDifference: false })));
+    });
+
+    it("la primera tarifa rige por defecto desde hace 60 días (para las guías abiertas)", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card({ tariff: null, history: [], hasTariff: false, tariffSummary: "Sin tarifa" }));
+      (createTariffVersion as jest.Mock).mockResolvedValue(card());
+      open();
+      const date = await screen.findByLabelText("Rige desde");
+      expect(date).toHaveValue(daysAgo(60));
+      expect(date).toHaveAttribute("min", daysAgo(60));
+      fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "7" } });
+      fireEvent.click(screen.getByRole("button", { name: `Guardar tarifa (rige desde ${dayLabel(daysAgo(60))})` }));
+      await waitFor(() => expect(createTariffVersion).toHaveBeenCalledWith("co-1", "c1", expect.objectContaining({ validFrom: daysAgo(60) })));
+    });
+
+    it("con una tarifa vigente, la nueva rige desde hoy y no deja elegir días pasados", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card());
+      open();
+      const date = await screen.findByLabelText("Rige desde");
+      expect(date).toHaveValue(limaToday());
+      expect(date).toHaveAttribute("min", limaToday());
+    });
+
+    it("con una versión programada, la nueva rige por defecto desde esa fecha", async () => {
+      const scheduled = tariff({ id: "t2", flatCents: 500, validFrom: "2099-01-01" });
+      (getCourierCard as jest.Mock).mockResolvedValue(card({ upcoming: scheduled, history: [scheduled, tariff({ validTo: "2098-12-31" })] }));
+      open();
+      const date = await screen.findByLabelText("Rige desde");
+      expect(date).toHaveValue("2099-01-01");
+      expect(date).toHaveAttribute("min", "2099-01-01");
+    });
   });
 });

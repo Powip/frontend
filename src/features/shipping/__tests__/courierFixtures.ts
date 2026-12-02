@@ -45,6 +45,7 @@ export const card = (over: Partial<CourierCardDetail> = {}): CourierCardDetail =
   tariffSummary: "Plana S/ 3.00",
   hasTariff: true,
   paymentTermDays: 3,
+  collectDifference: true,
   apiStats: { count: 0, minCents: null, maxCents: null },
   history: [tariff()],
   capabilities: { canManage: true },

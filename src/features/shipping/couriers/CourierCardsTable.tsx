@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import GuideDetailsModal from "@/components/modals/GuideDetailsModal";
-import { createCourier, deleteCourier, fetchCourierGuides, type ShippingGuide } from "@/services/courierService";
+import { createCourier, deleteCourier, fetchCourierGuides, updateCourier, type ShippingGuide } from "@/services/courierService";
 import { listCourierCards, shippingErrorMessage } from "../shippingService";
 import type { CourierCard, CourierCardList } from "../types";
 import CourierCardDrawer, { type CourierCardTab } from "./CourierCardDrawer";
@@ -130,6 +130,18 @@ export default function CourierCardsTable({
     }
   };
 
+  const reactivate = async (courier: CourierCard) => {
+    setError(null);
+    try {
+      await updateCourier(courier.id, { isActive: true });
+      await load();
+    } catch (err) {
+      setError(shippingErrorMessage(err, "No se pudo reactivar el courier"));
+    }
+  };
+
+  // Crear, desactivar y reactivar couriers: con permiso de tarifario, liquidaciones o finanzas (lo dice ms-courier).
+  const canManage = !!data?.capabilities.canManage;
   const all = data?.couriers ?? [];
   const marketplace = all.filter((courier) => courier.profile.courierClass === "MARKETPLACE");
   const listed = showMarketplace ? all : all.filter((courier) => courier.profile.courierClass !== "MARKETPLACE");
@@ -149,10 +161,12 @@ export default function CourierCardsTable({
               Envíos.
             </p>
           </div>
-          <Button onClick={() => setCreating({ name: "", phone: "", email: "" })} className="gap-2">
-            <Plus className="size-4" aria-hidden />
-            Nuevo Courier
-          </Button>
+          {canManage && (
+            <Button onClick={() => setCreating({ name: "", phone: "", email: "" })} className="gap-2">
+              <Plus className="size-4" aria-hidden />
+              Nuevo Courier
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-3">
           {error && (
@@ -247,9 +261,14 @@ export default function CourierCardsTable({
                             >
                               <Edit className="size-4" />
                             </Button>
-                            {courier.isActive && (
+                            {canManage && courier.isActive && (
                               <Button variant="ghost" size="icon" aria-label={`Desactivar ${courier.name}`} onClick={() => setToDelete(courier)}>
                                 <Trash2 className="size-4 text-red-500" />
+                              </Button>
+                            )}
+                            {canManage && !courier.isActive && (
+                              <Button variant="ghost" size="sm" aria-label={`Reactivar ${courier.name}`} onClick={() => void reactivate(courier)}>
+                                Reactivar
                               </Button>
                             )}
                           </td>

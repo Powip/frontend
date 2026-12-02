@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CourierCardsTable from "../couriers/CourierCardsTable";
 import { getCourierCard, listCourierCards, listShippingZones } from "../shippingService";
-import { createCourier } from "@/services/courierService";
+import { createCourier, updateCourier } from "@/services/courierService";
 import { card } from "./courierFixtures";
 
 jest.mock("../shippingService", () => ({
@@ -57,5 +58,40 @@ describe("Couriers y lo que te cobran", () => {
     render(<CourierCardsTable companyId="co-1" initialCourierId="c1" />);
     expect(await screen.findByRole("tab", { name: "Tarifa que te cobra", selected: true })).toBeInTheDocument();
     expect(getCourierCard).toHaveBeenCalledWith("co-1", "c1", expect.anything());
+  });
+
+  it("sin permiso no ofrece crear ni desactivar couriers", async () => {
+    (listCourierCards as jest.Mock).mockResolvedValue({ couriers: [moto], capabilities: { canManage: false } });
+    render(<CourierCardsTable companyId="co-1" />);
+    expect(await screen.findByText("Plana S/ 3.00")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nuevo Courier" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Desactivar Moto Juan" })).not.toBeInTheDocument();
+  });
+
+  it("un courier inactivo se puede reactivar", async () => {
+    const inactive = card({ isActive: false });
+    (listCourierCards as jest.Mock)
+      .mockResolvedValueOnce({ couriers: [inactive], capabilities: { canManage: true } })
+      .mockResolvedValueOnce({ couriers: [moto], capabilities: { canManage: true } });
+    (updateCourier as jest.Mock).mockResolvedValue({ id: "c1", isActive: true });
+    render(<CourierCardsTable companyId="co-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reactivar Moto Juan" }));
+    await waitFor(() => expect(updateCourier).toHaveBeenCalledWith("c1", { isActive: true }));
+    expect(await screen.findByRole("button", { name: "Desactivar Moto Juan" })).toBeInTheDocument();
+  });
+
+  it("ir a Zonas desde la ficha abierta no deja la página sin responder (Configuración desmonta la pestaña)", async () => {
+    (listCourierCards as jest.Mock).mockResolvedValue({ couriers: [moto], capabilities: { canManage: true } });
+    (getCourierCard as jest.Mock).mockResolvedValue(card({ tariff: null, history: [], hasTariff: false }));
+    function Page() {
+      const [tab, setTab] = useState("couriers");
+      return tab === "couriers" ? <CourierCardsTable companyId="co-1" initialCourierId="c1" onGoToZones={() => setTab("zonas")} /> : <p>Zonas</p>;
+    }
+    render(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: /Por zonas/ }));
+    expect(document.body.style.pointerEvents).toBe("none"); // la ficha (modal) bloquea el resto mientras está abierta
+    fireEvent.click(screen.getByRole("button", { name: "Crear o editar zonas →" }));
+    expect(await screen.findByText("Zonas")).toBeInTheDocument();
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
   });
 });
