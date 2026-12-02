@@ -1,3 +1,4 @@
+import { avisoPublicidad } from "@/features/publicidad/aviso-publicidad";
 import type { PublicidadDelPeriodo } from "@/features/publicidad/usePublicidadDelPeriodo";
 import type { EstadoResultados } from "../models/resultado.model";
 
@@ -9,8 +10,6 @@ export interface ResultadoConPublicidad {
   parcial: boolean;
   utilidadOperativa: number | null;
 }
-
-const SIN_META_TIKTOK = new Set(["sin_permiso", "sin_servicio", "error"]);
 
 /**
  * El estado de resultados del servidor (antes de publicidad) con la publicidad de Administración restada (FEAT-34):
@@ -47,9 +46,7 @@ export function resultadoConPublicidad(
   return {
     publicidad: {
       monto: total,
-      nota: SIN_META_TIKTOK.has(pub.estadoConectada)
-        ? "Solo Gastos › Publicidad: no se pudo leer Meta/TikTok"
-        : undefined,
+      nota: avisoPublicidad(pub) ?? undefined,
     },
     ganancia: er.ganancia === null ? null : er.ganancia - total,
     antesDePublicidad: false,

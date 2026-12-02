@@ -25,6 +25,8 @@ const pub = (extra: Partial<PublicidadDelPeriodo> = {}): PublicidadDelPeriodo =>
   conectada: 40,
   gastos: 60,
   estadoConectada: "ok",
+  faltanDias: false,
+  otrasMonedas: [],
   cargando: false,
   error: false,
   ...extra,
@@ -87,6 +89,12 @@ describe("resultadoConPublicidad (FEAT-34: el Resultado del Panel resta la publi
       monto: 60,
       nota: expect.stringMatching(/Solo Gastos › Publicidad/),
     });
+  });
+
+  it("con días de Meta/TikTok sin importar avisa que la publicidad está incompleta", () => {
+    expect(resultadoConPublicidad(er(), pub({ faltanDias: true }), false).publicidad?.nota).toBe(
+      "Publicidad incompleta: faltan días por importar de Meta/TikTok",
+    );
   });
 
   it("ganancia o utilidad null siguen null", () => {

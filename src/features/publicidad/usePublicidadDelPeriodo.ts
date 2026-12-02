@@ -14,6 +14,10 @@ export interface PublicidadDelPeriodo {
   /** Gastos › Publicidad prorrateado (null = sin dato). */
   gastos: number | null;
   estadoConectada: EstadoPublicidad;
+  /** Meta/TikTok con días sin importar: el consumo puede ser mayor. */
+  faltanDias: boolean;
+  /** Gasto en otras monedas, que no se suma. */
+  otrasMonedas: string[];
   cargando: boolean;
   error: boolean;
 }
@@ -45,6 +49,8 @@ export function usePublicidadDelPeriodo(
       conectada: null,
       gastos: null,
       estadoConectada: conectada.estado,
+      faltanDias: false,
+      otrasMonedas: [],
       cargando: false,
       error: false,
     };
@@ -58,6 +64,8 @@ export function usePublicidadDelPeriodo(
     conectada: conectada.monto,
     gastos,
     estadoConectada: conectada.estado,
+    faltanDias: conectada.diasFaltantes > 0 || conectada.cobertura === "partial",
+    otrasMonedas: conectada.otrasMonedas,
     cargando,
     error,
   };

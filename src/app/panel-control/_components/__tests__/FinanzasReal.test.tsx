@@ -24,14 +24,18 @@ jest.mock("next/link", () => ({
 }));
 
 const mockPublicidad = jest.fn();
+import type { PublicidadDelPeriodo } from "@/features/publicidad/usePublicidadDelPeriodo";
+
 jest.mock("@/features/publicidad/usePublicidadDelPeriodo", () => ({
   usePublicidadDelPeriodo: (...args: unknown[]) => mockPublicidad(...args),
 }));
-const PUBLICIDAD_CARGANDO = {
+const PUBLICIDAD_CARGANDO: PublicidadDelPeriodo = {
   total: null,
   conectada: null,
   gastos: null,
   estadoConectada: "cargando",
+  faltanDias: false,
+  otrasMonedas: [],
   cargando: true,
   error: false,
 };

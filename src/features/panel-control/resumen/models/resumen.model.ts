@@ -24,6 +24,9 @@ export interface ResumenGane {
   flete: number;
   comisiones: number;
   entregasSinCosto: number;
+  /** Entregas con courier y sin flete (servidores anteriores no lo mandan). */
+  entregasSinFlete?: number;
+  entregasSinComision?: number;
 }
 
 export interface ResumenEntregado {

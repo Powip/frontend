@@ -5,6 +5,7 @@ import { KpiCard } from "@/components/panel-control/KpiCard";
 import { Button } from "@/components/ui/button";
 import { grupos } from "@/features/panel-control/resumen/resumen-grupos";
 import {
+  avisoParcial,
   filtraDimension,
   ganeConPublicidad,
 } from "@/features/panel-control/resumen/utils/gane-con-publicidad";
@@ -79,14 +80,15 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
   const urgentes = acciones.filter((accion) => accion.urgencia === "alta").length;
 
   const mostrado = gane ? ganeConPublicidad(gane, publicidad, conFiltro) : null;
+  const faltaParaGane = gane ? avisoParcial(gane) : null;
   const segunda = verCostos ? (
     gane && mostrado ? (
       <KpiCard
-        label={gane.entregasSinCosto > 0 ? "Gané (parcial)" : "Gané"}
+        label={mostrado.parcial ? "Gané (parcial)" : "Gané"}
         glosario="ganancia"
         loading={mostrado.cargando}
         value={
-          gane.entregasSinCosto > 0 ? (
+          mostrado.parcial ? (
             <span className="text-pc-text-muted">≤ {formatSoles(mostrado.ganancia)}</span>
           ) : (
             formatSoles(mostrado.ganancia)
@@ -96,7 +98,7 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
         origin={origin}
         className={clase}
         delta={
-          anterior?.gane && gane.entregasSinCosto === 0 && gane.publicidad !== null
+          anterior?.gane && !mostrado.parcial && gane.publicidad !== null
             ? calcularDelta(gane.ganancia, anterior.gane.ganancia)
             : undefined
         }
@@ -104,7 +106,7 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
           <>
             Sobre lo entregado ({formatSoles(gane.entregado)})
             <br />
-            Margen {gane.entregasSinCosto > 0 ? "≤ " : ""}
+            Margen {mostrado.parcial ? "≤ " : ""}
             {formatPercent(mostrado.margen)}
             {mostrado.publicidad !== null && <> · publicidad {formatSoles(mostrado.publicidad)}</>}
             {mostrado.nota && (
@@ -113,13 +115,10 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
                 <span className="text-pc-warn">{mostrado.nota}</span>
               </>
             )}
-            {gane.entregasSinCosto > 0 && (
+            {faltaParaGane && (
               <>
                 <br />
-                <span className="text-pc-warn">
-                  {formatNumber(gane.entregasSinCosto)} entregas sin costo cargado: la cifra es un
-                  tope, no la ganancia final
-                </span>
+                <span className="text-pc-warn">{faltaParaGane}</span>
               </>
             )}
           </>

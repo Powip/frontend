@@ -61,6 +61,23 @@ describe("usePublicidadDelPeriodo (la publicidad de Administración, para el Pan
     expect(mockGastos).toHaveBeenCalledWith("empresa-a", "2026-11-01", "2026-11-15", "tok");
   });
 
+  it("pasa si faltan días por importar o hay gasto en otra moneda (para avisarlo)", () => {
+    mockConectada.mockReturnValue({
+      ...conectada("ok", 150),
+      cobertura: "partial",
+      otrasMonedas: ["USD"],
+    });
+    const { result } = renderHook(() =>
+      usePublicidadDelPeriodo("2026-11-01", "2026-11-15", { activa: true }),
+    );
+    expect(result.current).toMatchObject({ faltanDias: true, otrasMonedas: ["USD"] });
+    mockConectada.mockReturnValue({ ...conectada("ok", 150), diasFaltantes: 2 });
+    const { result: otro } = renderHook(() =>
+      usePublicidadDelPeriodo("2026-11-01", "2026-11-15", { activa: true }),
+    );
+    expect(otro.current).toMatchObject({ faltanDias: true, otrasMonedas: [] });
+  });
+
   it("sin consumo conectado (sin permiso, sin servicio) cuenta solo lo de Gastos, como Administración", () => {
     mockConectada.mockReturnValue(conectada("sin_permiso", null));
     const { result } = renderHook(() =>
