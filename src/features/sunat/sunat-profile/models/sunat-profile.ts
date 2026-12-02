@@ -1,4 +1,8 @@
 import type { CountryCode } from "../../shared/enums/sunat.enums";
+import type {
+  SolVerificationDto,
+  SunatProfileWarningDto,
+} from "../dto/sunat-profile-saved-response.dto";
 import type { SunatTaxRegime } from "../utils/tax-regime";
 
 /** Motivo por el que el sistema desactivó un RUC (null = lo desactivó el usuario o está activo). */
@@ -39,4 +43,12 @@ export interface SunatProfile {
 
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** What ms-sunat answers after creating a profile or changing its SOL credentials. */
+export interface SunatProfileSaveResult {
+  profile: SunatProfile;
+  warnings: SunatProfileWarningDto[];
+  /** null when ms-sunat is older than the SOL check. */
+  solVerification: SolVerificationDto | null;
 }

@@ -2,8 +2,10 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, ShieldCheck } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,6 +40,11 @@ import {
   createSunatProfileSchema,
 } from "@/features/sunat/sunat-profile/schemas/create-sunat-profile.schema";
 import {
+  getSunatProfileErrorMessage,
+  getSunatProfileFieldErrors,
+} from "@/features/sunat/sunat-profile/utils/sunat-profile-error.util";
+import { notifySunatProfileSaved } from "@/features/sunat/sunat-profile/utils/sunat-profile-save-feedback";
+import {
   DEFAULT_SUNAT_TAX_REGIME,
   SUNAT_TAX_REGIME_LABELS,
   SUNAT_TAX_REGIMES,
@@ -59,6 +66,8 @@ export default function CertificadoUploadModal({
   initialIdentity,
 }: CertificadoUploadModalProps) {
   const createSunatProfile = useCreateSunatProfile();
+  // ms-sunat's reason for refusing the save (certificate, SOL...), shown above the fields.
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const form = useForm<CreateSunatProfileFormValues>({
     resolver: zodResolver(createSunatProfileSchema),
@@ -80,10 +89,24 @@ export default function CertificadoUploadModal({
   function handleSubmit(values: CreateSunatProfileFormValues) {
     const request = toCreateSunatProfileRequestDto(values);
 
+    setSubmitError(null);
+
     createSunatProfile.mutate(request, {
-      onSuccess: () => {
+      onSuccess: (result) => {
+        notifySunatProfileSaved(result, `Perfil SUNAT del RUC ${result.profile.ruc} creado.`);
         form.reset();
         onClose();
+      },
+      onError: (error) => {
+        const message = getSunatProfileErrorMessage(error);
+
+        // Each problem next to its field (clave del certificado, clave SOL, ubigeo...).
+        for (const { field, message: fieldMessage } of getSunatProfileFieldErrors(error)) {
+          form.setError(field, { message: fieldMessage }, { shouldFocus: true });
+        }
+
+        setSubmitError(message);
+        toast.error(message);
       },
     });
   }
@@ -94,6 +117,7 @@ export default function CertificadoUploadModal({
     }
 
     form.reset();
+    setSubmitError(null);
     onClose();
   }
 
@@ -122,6 +146,12 @@ export default function CertificadoUploadModal({
           <form onSubmit={form.handleSubmit(handleSubmit)} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
               <div className="grid gap-5">
+                {submitError ? (
+                  <Alert variant="destructive" data-testid="certificado-upload-error">
+                    <AlertDescription>{submitError}</AlertDescription>
+                  </Alert>
+                ) : null}
+
                 {/* name */}
                 <FormField
                   control={form.control}

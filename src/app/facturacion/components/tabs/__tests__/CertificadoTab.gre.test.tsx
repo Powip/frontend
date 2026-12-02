@@ -37,6 +37,9 @@ jest.mock("@/features/sunat/sunat-profile/hooks/use-set-default-sunat-profie");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-delete-sunat-profile");
 jest.mock("@/features/sunat/sunat-profile/hooks/use-replace-sunat-profile-certificate");
 jest.mock("@/app/facturacion/components/modals/CertificadoUploadModal", () => ({ __esModule: true, default: () => null }));
+// Checklist y Editar SOL tienen su propio test (SunatProfileChecklist / EditSolModal).
+jest.mock("@/app/facturacion/components/SunatProfileChecklist", () => ({ SunatProfileChecklist: () => null }));
+jest.mock("@/app/facturacion/components/modals/EditSolModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/features/sunat/despatch-advice/api/despatch-advice.api", () => ({
   getGreSettingsApi: jest.fn(),
   upsertGreCredentialApi: jest.fn(),

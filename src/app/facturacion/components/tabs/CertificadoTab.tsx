@@ -6,6 +6,8 @@ import CertificadoReplaceModal from "@/app/facturacion/components/modals/Certifi
 import { CpeValidationCredentialsRow } from "@/app/facturacion/components/CpeValidationCredentials";
 import CertificadoUploadModal from "@/app/facturacion/components/modals/CertificadoUploadModal";
 import { DeleteSunatProfileDialog } from "@/app/facturacion/components/modals/DeleteSunatProfileDialog";
+import EditSolModal from "@/app/facturacion/components/modals/EditSolModal";
+import { SunatProfileChecklist } from "@/app/facturacion/components/SunatProfileChecklist";
 import GreCredentialsModal from "@/app/facturacion/components/modals/GreCredentialsModal";
 import { GreModeBanner } from "@/components/gre/GreModeBanner";
 import { Button } from "@/components/ui/button";
@@ -28,6 +30,7 @@ export function CertificadoTab({ onAddIssuer }: CertificadoTabProps = {}) {
   const [modalOpen, setModalOpen] = useState(false);
   const [profileToReplace, setProfileToReplace] = useState<SunatProfile | null>(null);
   const [profileToDelete, setProfileToDelete] = useState<SunatProfile | null>(null);
+  const [profileToEditSol, setProfileToEditSol] = useState<SunatProfile | null>(null);
   const [greProfile, setGreProfile] = useState<GreProfileSettings | null>(null);
 
   const { data: profiles = [], isLoading, isError } = useSunatProfiles();
@@ -224,11 +227,18 @@ export function CertificadoTab({ onAddIssuer }: CertificadoTabProps = {}) {
 
                 <CpeValidationCredentialsRow profile={profile} serviceConfigured={cpeAccess.data?.serviceConfigured ?? true} />
 
+                <SunatProfileChecklist profile={profile} />
+
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" onClick={() => setProfileToReplace(profile)}>
                       <RefreshCw className="mr-2 h-4 w-4" />
                       Reemplazar certificado
+                    </Button>
+
+                    <Button variant="outline" onClick={() => setProfileToEditSol(profile)}>
+                      <KeyRound className="mr-2 h-4 w-4" />
+                      Editar usuario y clave SOL
                     </Button>
 
                     <Button
@@ -275,6 +285,8 @@ export function CertificadoTab({ onAddIssuer }: CertificadoTabProps = {}) {
       />
 
       <GreCredentialsModal profile={greProfile} onClose={() => setGreProfile(null)} />
+
+      <EditSolModal profile={profileToEditSol} onClose={() => setProfileToEditSol(null)} />
 
       <DeleteSunatProfileDialog
         profile={profileToDelete}

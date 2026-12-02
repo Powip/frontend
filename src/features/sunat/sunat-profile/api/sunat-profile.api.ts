@@ -3,11 +3,15 @@ import axiosAuth from "@/lib/axiosAuth";
 import type { CreateSunatProfileRequestDto } from "../dto/create-sunat-profile-request.dto";
 import type { ReplaceSunatProfileCertificateRequestDto } from "../dto/replace-sunat-profile-certificate-request.dto";
 import type { SunatProfileResponseDto } from "../dto/sunat-profile-response.dto";
+import type {
+  SunatProfileSavedResponseDto,
+  UpdateSunatProfileSolRequestDto,
+} from "../dto/sunat-profile-saved-response.dto";
 import type { SunatTaxRegime } from "../utils/tax-regime";
 
 export async function createSunatProfileApi(
   requestDto: CreateSunatProfileRequestDto,
-): Promise<SunatProfileResponseDto> {
+): Promise<SunatProfileSavedResponseDto> {
   const formData = new FormData();
 
   formData.append("name", requestDto.name);
@@ -34,7 +38,7 @@ export async function createSunatProfileApi(
     formData.append("logo", requestDto.logo);
   }
 
-  const { data } = await axiosAuth.post<SunatProfileResponseDto>(
+  const { data } = await axiosAuth.post<SunatProfileSavedResponseDto>(
     `${API.sunat}/api/v1/sunat-profiles`,
     formData,
   );
@@ -124,6 +128,19 @@ export async function replaceSunatProfileCertificateApi(
   const { data } = await axiosAuth.put<SunatProfileResponseDto>(
     `${API.sunat}/api/v1/sunat-profiles/${id}/certificate`,
     formData,
+  );
+
+  return data;
+}
+
+/** Changes SOL user and password. ms-sunat checks them with SUNAT first (when enabled). */
+export async function updateSunatProfileSolApi(
+  id: string,
+  requestDto: UpdateSunatProfileSolRequestDto,
+): Promise<SunatProfileSavedResponseDto> {
+  const { data } = await axiosAuth.patch<SunatProfileSavedResponseDto>(
+    `${API.sunat}/api/v1/sunat-profiles/${id}/sol`,
+    requestDto,
   );
 
   return data;
