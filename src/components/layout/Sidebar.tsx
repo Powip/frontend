@@ -20,6 +20,7 @@ import {
   Users,
   Building2,
   Link2,
+  KeyRound,
   Truck,
   UserCog,
   DollarSign,
@@ -83,8 +84,11 @@ import {
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
+import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
+
+const CODIGOS_ENTREGA_HREF = "/operaciones/codigos-entrega";
 
 interface SidebarProps {
   className?: string;
@@ -316,6 +320,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             href: "/operaciones/links-repartidores",
             icon: Link2,
           },
+          {
+            // Módulo Repartidor (item 140), parte 3: solo el dueño del negocio (el servidor también lo valida).
+            name: "Códigos de entrega",
+            href: CODIGOS_ENTREGA_HREF,
+            icon: KeyRound,
+          },
         ],
       },
       {
@@ -520,6 +530,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           ...item,
           children: item.children.filter((child: { name: string; href?: string }) => {
             if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
+            if (child.href === CODIGOS_ENTREGA_HREF) return isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.
