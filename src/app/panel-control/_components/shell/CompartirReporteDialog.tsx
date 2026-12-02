@@ -33,6 +33,9 @@ function CifrasDelReporte({ data }: { data: CompartirReporteResponse }) {
   const porcentaje = (valor: number | null) =>
     valor === null ? SIN_DATO_TEXTO : formatPercent(valor);
   const filas: [string, string][] = [
+    ...(data.envioCobrado !== undefined
+      ? [["Envío cobrado a los clientes", soles(data.envioCobrado)] as [string, string]]
+      : []),
     ["Producto", soles(data.producto)],
     ["Publicidad", soles(data.publicidad)],
     ["Envíos", soles(data.envios)],

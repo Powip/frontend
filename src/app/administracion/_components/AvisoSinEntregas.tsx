@@ -7,7 +7,7 @@ import { Aviso } from "./ui";
 /**
  * Una línea arriba de cada página de Administración cuando el periodo no tiene ninguna entrega pero sí pedidos en
  * curso: Administración solo cuenta ventas entregadas, y una empresa que no marca «Entregado» ve todo en 0 (FEAT-34).
- * Usa la misma consulta que las páginas (misma clave de React Query): no pide nada de más.
+ * Usa la misma consulta (misma clave de React Query) que las páginas con resultados: en ellas no pide nada de más.
  */
 export function AvisoSinEntregas({ className }: { className?: string }) {
   const { fromDate, toDate } = useAdminPeriod();

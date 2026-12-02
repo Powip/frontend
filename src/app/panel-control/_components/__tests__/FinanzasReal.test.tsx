@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { formatSoles } from "@/features/panel-control/shared/utils/format";
+import { formatPercent, formatSoles } from "@/features/panel-control/shared/utils/format";
 import {
   CAJA,
   COBRANZA_SIN_PLAZO,
@@ -101,6 +101,20 @@ describe("Resultado: antes de publicidad y ganancia parcial", () => {
     const fila = within(tabla).getByRole("rowheader", { name: /^Envío cobrado al cliente/ }).closest("tr");
     expect(fila).toHaveTextContent("+");
     expect(fila).toHaveTextContent(formatSoles(40));
+  });
+
+  it("el % de cada línea es sobre lo cobrado (entregado + envío), como el margen (FEAT-34)", async () => {
+    renderFinanzas(
+      "resultado",
+      fuentes({
+        resultado: async () =>
+          sobre({ ...RESULTADO, estadoResultados: { ...RESULTADO.estadoResultados, envioCobrado: 40 } }),
+      }),
+    );
+    const tabla = await screen.findByRole("table", { name: "Estado de resultados" });
+    const fila = within(tabla).getByRole("rowheader", { name: /^Ganancia/ }).closest("tr");
+    // 310 ÷ (600 + 40), no 310 ÷ 600
+    expect(fila).toHaveTextContent(formatPercent(310 / 640, 1));
   });
 
   it("si el servidor todavía no manda el envío cobrado, no pinta la fila", async () => {

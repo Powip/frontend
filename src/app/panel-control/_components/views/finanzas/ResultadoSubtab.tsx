@@ -339,7 +339,8 @@ export function ResultadoSubtab() {
         >
           {(data) => {
             const er = data.actual.estadoResultados;
-            const base = er.ventaEntregada;
+            // Sobre lo cobrado (entregado + envío), igual que el margen: la ganancia suma el envío (FEAT-34).
+            const base = er.ventaEntregada + (er.envioCobrado ?? 0);
             return (
               <table className="w-full border-collapse text-[12.5px]">
                 <caption className="sr-only">Estado de resultados</caption>

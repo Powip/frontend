@@ -44,6 +44,8 @@ export interface CompartirReporteResponse {
   productoIncompleto: boolean;
   publicidad: number | null;
   envios: number | null;
+  /** Envío que pagaron los clientes en lo entregado: suma a la ganancia (FEAT-34). Un ms-ventas anterior no lo manda. */
+  envioCobrado?: number;
   costoPorVenta: number | null;
   entregado: number;
   efectividadEntrega: number | null;

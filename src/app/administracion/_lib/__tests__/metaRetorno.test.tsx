@@ -6,6 +6,10 @@ import type { MetasPanel } from "@/features/panel-control/shared/models/goal.mod
 import { metaRetornoDe, useMetaRetorno } from "../metaRetorno";
 
 const mockGetConfigMetas = jest.fn();
+let mockEmpresa = "empresa-a";
+jest.mock("../useResultados", () => ({
+  useAdminContexto: () => ({ companyId: mockEmpresa }),
+}));
 jest.mock("@/features/panel-control/configuracion/api/config.api", () => ({
   getConfigMetas: () => mockGetConfigMetas(),
 }));
@@ -42,6 +46,29 @@ describe("useMetaRetorno", () => {
     }
     return Envoltorio;
   };
+
+  beforeEach(() => {
+    mockGetConfigMetas.mockReset();
+    mockEmpresa = "empresa-a";
+  });
+
+  it("la meta es de cada empresa: al cambiar de empresa en la misma sesión no queda la de la anterior", async () => {
+    const wrapper = envolver();
+    mockGetConfigMetas.mockResolvedValue(conRetorno(3));
+    const { result, rerender } = renderHook(() => useMetaRetorno(), { wrapper });
+    await waitFor(() => expect(result.current.valor).toBe(3));
+    mockEmpresa = "empresa-b";
+    mockGetConfigMetas.mockResolvedValue(conRetorno(5));
+    rerender();
+    await waitFor(() => expect(result.current.valor).toBe(5));
+  });
+
+  it("sin empresa en la sesión no pide nada y usa la meta por defecto", () => {
+    mockEmpresa = "";
+    const { result } = renderHook(() => useMetaRetorno(), { wrapper: envolver() });
+    expect(mockGetConfigMetas).not.toHaveBeenCalled();
+    expect(result.current).toEqual(DEFAULT);
+  });
 
   it("lee la meta del Panel (/config/metas)", async () => {
     mockGetConfigMetas.mockResolvedValue(conRetorno(3));
