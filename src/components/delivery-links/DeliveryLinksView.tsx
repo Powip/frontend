@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Copy, Info, Loader2, MessageCircle, Plus } from "lucide-react";
+import { Ban, Copy, Info, List, Loader2, MessageCircle, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +12,7 @@ import {
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
 import { AnularLinkDialog } from "./AnularLinkDialog";
+import { DeliveryLinkOrdersDialog } from "./DeliveryLinkOrdersDialog";
 import { NuevoLinkDialog, type DeliveryLinkGuideOption, type DeliveryLinkOrderOption } from "./NuevoLinkDialog";
 import { useDeliveryLinkShare } from "./useDeliveryLinkShare";
 
@@ -33,6 +34,7 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
   const [tab, setTab] = useState<Tab>("active");
   const [creating, setCreating] = useState(false);
   const [cancelling, setCancelling] = useState<DeliveryLinkSummary | null>(null);
+  const [viewing, setViewing] = useState<DeliveryLinkSummary | null>(null);
   const share = useDeliveryLinkShare();
 
   const query = useQuery({
@@ -133,6 +135,11 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
                   <td className="px-4 py-3">{link.counts.orders}</td>
                   <td className="px-4 py-3 font-semibold">
                     {link.counts.delivered}/{link.counts.orders}
+                    {link.counts.failed > 0 && (
+                      <p className="whitespace-nowrap text-xs font-medium text-red-700">
+                        {link.counts.failed} no {link.counts.failed === 1 ? "entregado" : "entregados"}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <Badge variant={DELIVERY_LINK_STATUS_BADGE[link.status]}>{DELIVERY_LINK_STATUS_LABEL[link.status]}</Badge>
@@ -146,6 +153,9 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
                   <td className="px-4 py-3">
                     {link.status === "ACTIVE" ? (
                       <div className="flex justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setViewing(link)} aria-label={`Ver pedidos del link ${link.label}`}>
+                          <List /> Pedidos
+                        </Button>
                         <Button variant="outline" size="sm" onClick={() => share.copy(link)} disabled={share.busyId === link.id}>
                           <Copy /> Copiar
                         </Button>
@@ -157,7 +167,12 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
                         </Button>
                       </div>
                     ) : (
-                      <p className="text-right text-xs text-muted-foreground">Sin acceso</p>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setViewing(link)} aria-label={`Ver pedidos del link ${link.label}`}>
+                          <List /> Pedidos
+                        </Button>
+                        <p className="text-xs text-muted-foreground">Sin acceso</p>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -177,6 +192,7 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
           void refresh();
         }}
       />
+      <DeliveryLinkOrdersDialog link={viewing} onClose={() => setViewing(null)} />
       <AnularLinkDialog link={cancelling} onClose={() => setCancelling(null)} onCancelled={() => void refresh()} />
     </div>
   );

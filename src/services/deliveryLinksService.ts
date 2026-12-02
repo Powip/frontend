@@ -51,12 +51,44 @@ export interface DeliveryLinkKpis {
   failedToday: number;
 }
 
+export type DeliveryFailureReason = "NO_CONTESTA" | "DIRECCION_ERRADA" | "RECHAZO" | "REPROGRAMAR" | "OTRO";
+
+/** Foto que subió el repartidor desde su link; la URL firmada dura 10 minutos (null si el storage falló). */
+export interface DeliveryLinkPhoto {
+  type: "DELIVERY" | "DELIVERY_FAILED";
+  url: string | null;
+  createdAt: string;
+}
+
 export interface DeliveryLinkOrderRow {
   orderId: string;
   orderNumber: string;
+  /** Estado dentro del link: ASSIGNED, DELIVERED, FAILED, REASSIGNED o REMOVED. */
   status: string;
   orderStatus: string;
+  deliveredAt?: string | null;
+  deliveredVia?: string | null;
+  failedAt?: string | null;
+  failureReason?: DeliveryFailureReason | null;
+  failureNote?: string | null;
+  photos?: DeliveryLinkPhoto[];
 }
+
+export const DELIVERY_FAILURE_REASON_LABEL: Record<DeliveryFailureReason, string> = {
+  NO_CONTESTA: "No contesta",
+  DIRECCION_ERRADA: "Dirección errada",
+  RECHAZO: "Rechazó el pedido",
+  REPROGRAMAR: "Pidió reprogramar",
+  OTRO: "Otro motivo",
+};
+
+export const DELIVERY_LINK_ORDER_STATUS: Record<string, { label: string; badge: "success" | "info" | "error" | "warning" | "tag" }> = {
+  ASSIGNED: { label: "Pendiente", badge: "tag" },
+  DELIVERED: { label: "Entregado", badge: "success" },
+  FAILED: { label: "No entregado", badge: "error" },
+  REASSIGNED: { label: "Reasignado", badge: "info" },
+  REMOVED: { label: "Quitado", badge: "warning" },
+};
 
 export interface CreateDeliveryLinkInput {
   guideId: string;

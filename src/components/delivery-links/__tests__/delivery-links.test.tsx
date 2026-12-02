@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { AnularLinkDialog } from "../AnularLinkDialog";
 import { DeliveryLinkGuideCard } from "../DeliveryLinkGuideCard";
+import { DeliveryLinkOrdersDialog } from "../DeliveryLinkOrdersDialog";
 import { NuevoLinkDialog } from "../NuevoLinkDialog";
 import * as service from "@/services/deliveryLinksService";
 import type { DeliveryLinkSummary } from "@/services/deliveryLinksService";
@@ -19,6 +20,7 @@ jest.mock("@/services/deliveryLinksService", () => ({
 const createLink = jest.mocked(service.createDeliveryLink);
 const cancelLink = jest.mocked(service.cancelDeliveryLink);
 const listByGuide = jest.mocked(service.listGuideDeliveryLinks);
+const getLink = jest.mocked(service.getDeliveryLink);
 
 const GUIDE = { id: "g-1", guideNumber: "GE-202611-00001", courierName: "Olva Courier", courierPhone: null, status: "APROBADA" };
 const ORDERS = [
@@ -122,5 +124,56 @@ describe("DeliveryLinkGuideCard", () => {
     render(withQuery(<DeliveryLinkGuideCard guide={{ ...GUIDE, status: "CREADA" }} orders={ORDERS} />));
     expect(await screen.findByText("Aprueba la guía para crear un link.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Crear link" })).toBeNull();
+  });
+});
+
+describe("DeliveryLinkOrdersDialog (parte 2)", () => {
+  it("muestra el no entregado con motivo, nota y la foto del repartidor", async () => {
+    getLink.mockResolvedValue({
+      link: link({ counts: { orders: 2, delivered: 0, failed: 1, pending: 1 } }),
+      url: null,
+      orders: [
+        {
+          orderId: "o-1",
+          orderNumber: "ORD-000005",
+          status: "FAILED",
+          orderStatus: "EN_ENVIO",
+          failedAt: "2026-12-02T19:32:00.000Z",
+          failureReason: "NO_CONTESTA",
+          failureNote: "Toqué 3 veces",
+          photos: [{ type: "DELIVERY_FAILED", url: "https://storage.test/foto.jpg", createdAt: "2026-12-02T19:32:00.000Z" }],
+        },
+        { orderId: "o-2", orderNumber: "ORD-000006", status: "ASSIGNED", orderStatus: "EN_ENVIO", photos: [] },
+      ],
+    });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    expect(await screen.findByText("ORD-000005")).toBeInTheDocument();
+    expect(screen.getByText("No entregado")).toBeInTheDocument();
+    expect(screen.getByText(/No contesta/)).toBeInTheDocument();
+    expect(screen.getByText("Toqué 3 veces")).toBeInTheDocument();
+    expect(screen.getByText("Pendiente")).toBeInTheDocument();
+    expect(screen.getByAltText("Foto del repartidor")).toHaveAttribute("src", "https://storage.test/foto.jpg");
+    expect(getLink).toHaveBeenCalledWith("l-1");
+  });
+
+  it("foto sin URL firmada: muestra el marcador, no una imagen rota", async () => {
+    getLink.mockResolvedValue({
+      link: link(),
+      url: null,
+      orders: [
+        {
+          orderId: "o-1",
+          orderNumber: "ORD-000005",
+          status: "FAILED",
+          orderStatus: "EN_ENVIO",
+          failureReason: "OTRO",
+          failureNote: "Portón cerrado",
+          photos: [{ type: "DELIVERY_FAILED", url: null, createdAt: "2026-12-02T19:32:00.000Z" }],
+        },
+      ],
+    });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    expect(await screen.findByTitle("Foto no disponible")).toBeInTheDocument();
+    expect(screen.queryByAltText("Foto del repartidor")).not.toBeInTheDocument();
   });
 });
