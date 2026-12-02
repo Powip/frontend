@@ -9,7 +9,20 @@ import type { PedidoAdmin } from "../../_lib/ventas";
 import ControlDiarioPage from "../page";
 
 jest.mock("@/contexts/AdminPeriodContext", () => ({ useAdminPeriod: jest.fn() }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1" }, accessToken: "t" } }) }));
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({
+    auth: { company: { id: "c1" }, accessToken: "t", user: { email: "duena@empresa.pe", role: "ADMIN", permissions: [] } },
+  }),
+}));
+const mockGetConfigMetas = jest.fn();
+jest.mock("@/features/panel-control/configuracion/api/config.api", () => ({
+  getConfigMetas: () => mockGetConfigMetas(),
+}));
+const metasDelPanel = (porCanal: Record<string, number>) => ({
+  indicadores: {},
+  mensuales: { porCanal, porVendedora: {}, porConfirmadora: {} },
+});
+beforeEach(() => mockGetConfigMetas.mockReset().mockResolvedValue(metasDelPanel({})));
 jest.mock("@/api/Administracion", () => jest.requireActual("../../_lib/__tests__/servidor-falso").crearApiFalsa());
 const servidor = jest.requireMock<ApiFalsa>("@/api/Administracion");
 jest.mock("../../_lib/useResultados", () => ({
@@ -149,31 +162,35 @@ describe("Control diario", () => {
     expect(within(kpi("Publicidad")).getByText("—")).toBeInTheDocument();
   });
 
-  it("guarda el objetivo diario en el servidor con la clave de canal normalizada y muestra el avance", async () => {
+  it("el objetivo sale de la meta mensual del Panel repartida por los días del mes, por canal (FEAT-34)", async () => {
+    // 12.000 al mes en todos los canales (400 por día en noviembre); TikTok Live 1.500 (50 por día).
+    mockGetConfigMetas.mockResolvedValue(metasDelPanel({ "txt:whatsapp": 10500, "txt:live_tiktok": 1500 }));
     preparar();
     renderConServidor(<ControlDiarioPage />);
 
-    expect(within(kpi("Avance vs objetivo")).getByText("Sin objetivo")).toBeInTheDocument();
-    expect(screen.getByText("Lo ve todo el equipo con acceso a Finanzas.")).toBeInTheDocument();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Poner objetivo" }));
-    fireEvent.change(screen.getByLabelText("Objetivo de ventas por día (S/)"), { target: { value: "400" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar objetivo" }));
-
     // 1.500 vendidos contra 3 días × 400.
     expect(await within(kpi("Avance vs objetivo")).findByText("125%")).toBeInTheDocument();
-    expect(servidor.guardarObjetivoAdministracion).toHaveBeenCalledWith("todos", 400);
     const tabla = screen.getByRole("table", { name: "Ventas por día, Todos los canales" });
     const celdas = within(filaDelDia(tabla, "12 nov")).getAllByRole("cell").map((c) => c.textContent);
     expect(celdas.slice(-2)).toEqual([formatSoles(400), "125%"]);
+    expect(screen.getByRole("link", { name: /Cambiar en el Panel/ })).toHaveAttribute(
+      "href",
+      "/panel-control?tab=configuracion&sub=metas",
+    );
+    expect(screen.queryByRole("button", { name: /Poner objetivo|Cambiar objetivo/ })).toBeNull();
 
+    // TikTok Live: 300 vendidos contra 3 días × 50.
     fireEvent.click(within(screen.getByRole("group", { name: "Canal" })).getByRole("button", { name: "TikTok Live (2)" }));
+    expect(await within(kpi("Avance vs objetivo")).findByText("200%")).toBeInTheDocument();
+    expect(servidor.guardarObjetivoAdministracion).not.toHaveBeenCalled();
+  });
+
+  it("sin meta mensual en el Panel dice dónde cargarla", async () => {
+    preparar();
+    renderConServidor(<ControlDiarioPage />);
+    await waitFor(() => expect(mockGetConfigMetas).toHaveBeenCalled());
     expect(within(kpi("Avance vs objetivo")).getByText("Sin objetivo")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Poner objetivo" }));
-    fireEvent.change(screen.getByLabelText("Objetivo de ventas por día (S/)"), { target: { value: "50" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar objetivo" }));
-    await waitFor(() => expect(servidor.guardarObjetivoAdministracion).toHaveBeenLastCalledWith("TIKTOK_LIVE", 50));
-    expect(window.localStorage.length).toBe(0);
+    expect(screen.getByText(/Sin meta mensual para ningún canal/)).toBeInTheDocument();
   });
 
   it("dice que la venta cuenta el día de entrega y avisa las entregas sin historial", () => {

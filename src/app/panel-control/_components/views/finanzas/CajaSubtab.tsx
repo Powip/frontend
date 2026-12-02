@@ -31,7 +31,7 @@ const NOTA_SIN_MONTO: Partial<Record<FuenteIngresoCaja | ConceptoEgresoCaja, str
   adelantos: "Pendiente: falta registrar adelanto_monto y fecha_adelanto por pedido",
   publicidad: PENDIENTE_ADS,
   gastos_fijos:
-    "Pendiente. Carga tus gastos fijos en Configuración (con filtros de canal, zona o asesora no se reparten)",
+    "Pendiente. Carga tus gastos fijos en Administración › Costos (con filtros de canal, zona, asesora o tienda no se reparten)",
   fletes: "Sin dato: ningún envío del periodo tiene flete informado",
   pasarela: "Sin dato: ningún canal tiene % de pasarela en su ficha",
   comisiones_aliados: "Sin dato: ningún canal tiene % de comisión en su ficha",

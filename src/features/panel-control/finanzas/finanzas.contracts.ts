@@ -21,7 +21,7 @@ export const FINANZAS_RESULTADO_CONTRACT = defineContract({
     "Entregado = ENTREGADO + PAGADO. Cobrado = pagos PAID; «por liquidar» = entregado sin pago completo, INCLUIDO retiro en tienda y POS (Cobranza solo cuenta los entregados con courier: por diseño no coinciden)",
     "Publicidad (directa y general) es null hasta conectar Meta/TikTok Ads: la ganancia es «antes de publicidad»",
     "costoProducto, envios, comisiones y ganancia son null (no 0) si no hay ningún dato; entregasSinCosto, entregasSinFlete y entregasSinComision cuentan lo que falta y vuelven parcial a la ganancia",
-    "Gastos fijos: null con filtros de dimensión (canal, entrada, cobro, zona, turno, asesora) o sin gastos cargados en Configuración",
+    "Gastos fijos: los de Administración › Costos, repartidos por los días de cada mes; null con filtros de dimensión o de tienda, o sin gastos cargados",
     "vencido es null aquí: el vencimiento se mide en Cobranza (por plazo de cada courier)",
     "PENDIENTE: adelantos (fuera del estado de resultados), publicidad real y gastos fijos por canal/zona/asesora",
     COMPARACION_PENDIENTE,

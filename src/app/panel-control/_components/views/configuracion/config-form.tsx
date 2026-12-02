@@ -112,6 +112,8 @@ export function useGuardarConfig<C, R>(
       setErrores([]);
       toast.success(`${etiqueta}: guardado`);
       void cliente.invalidateQueries({ queryKey: panelKeys.all });
+      // Administración lee las metas del Panel con su propia clave (FEAT-34): que no queden viejas.
+      void cliente.invalidateQueries({ queryKey: ["panel-config-metas"] });
       alGuardar?.();
     },
     onError: (error) => {

@@ -3,9 +3,10 @@
 /**
  * Objetivo diario de ventas por canal (Ventas › Control diario).
  *
- * FEAT-34 Fase 3: se guarda en el servidor (`panel_metas`, tipo `admin_objetivo_dia`) y lo ve todo el equipo. El canal
- * va con su clave normalizada (`claveCanal`), así «LIVE TIKTOK» y «TIKTOK_LIVE» comparten objetivo; «Todos los canales»
- * tiene el suyo propio (`todos`).
+ * FEAT-34 tanda 2: las metas por canal están en un solo lugar, la meta mensual de Panel de control › Configuración ›
+ * Metas. Aquí se lee y se reparte por los días de cada mes (`objetivoDelDia`). El canal se compara con su clave
+ * normalizada (`claveCanal`), así «LIVE TIKTOK» y «TIKTOK_LIVE» comparten meta; «Todos los canales» es la suma.
+ * El objetivo diario que guardaba Administración (`panel_metas`, tipo `admin_objetivo_dia`, 0 filas) ya no se lee.
  *
  * Lo que quedó en el navegador (clave `powip:admin:objetivo-canal:<empresa>:<canal>`, versión anterior) solo se lee
  * para subirlo una vez (`leerObjetivo`, `ImportarNavegador`). La versión de antes de esa guardaba
@@ -13,10 +14,11 @@
  * repartida por los días de cada mes.
  */
 
-import { useCallback } from "react";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { getCanalesFichas } from "@/features/panel-control/canales/sources/canales-fichas.source";
 import { claveCanal } from "./canales";
-import { mensajeError, useObjetivosServidor } from "./datosServidor";
+import { useMetasDelPanel } from "./metaRetorno";
 import { type DiaKey, diasDelMes, partes } from "./periodo";
 
 /** Clave de «Todos los canales». En minúsculas: `claveCanal` siempre devuelve mayúsculas, así que no choca. */
@@ -85,25 +87,51 @@ export function leerObjetivo(companyId: string, canal: string): ObjetivoCanal {
   }
 }
 
-/** Objetivo del canal (del servidor) y cómo guardarlo (`null` lo borra). `companyId` queda por compatibilidad. */
-export function useObjetivoCanal(_companyId: string, canal: string) {
-  const clave = claveObjetivo(canal);
-  const { query, guardar: mutacion } = useObjetivosServidor();
-  const { mutate } = mutacion;
-  const guardar = useCallback(
-    (ventasDia: number | null) =>
-      mutate(
-        { canal: clave, ventasDia: positivo(ventasDia) },
-        { onError: (error) => toast.error(mensajeError(error, "No se pudo guardar el objetivo")) },
-      ),
-    [mutate, clave],
+const PREFIJO_TEXTO = "txt:";
+
+/**
+ * Meta mensual de un canal de Administración con las metas por canal del Panel, cuyas claves son ids de ficha o
+ * `txt:<canal>`. «Todos los canales» suma todas. Null si no hay ninguna.
+ */
+export function metaMensualDeCanal(
+  porCanal: Record<string, number> | undefined,
+  clavesDeFicha: ReadonlyMap<string, string>,
+  canal: string,
+): number | null {
+  const buscada = claveObjetivo(canal);
+  let total = 0;
+  for (const [id, monto] of Object.entries(porCanal ?? {})) {
+    const n = positivo(monto);
+    if (n === null) continue;
+    if (buscada !== TODOS_LOS_CANALES) {
+      const texto = id.startsWith(PREFIJO_TEXTO) ? id.slice(PREFIJO_TEXTO.length) : clavesDeFicha.get(id);
+      if (!texto || claveCanal(texto) !== buscada) continue;
+    }
+    total += n;
+  }
+  return total > 0 ? total : null;
+}
+
+/** Objetivo del canal: la meta mensual del Panel, para repartir por los días del mes (solo lectura). */
+export function useObjetivoCanal(companyId: string, canal: string) {
+  const metas = useMetasDelPanel();
+  const porCanal = metas.data?.mensuales?.porCanal;
+  const conFichas = Object.keys(porCanal ?? {}).some((id) => !id.startsWith(PREFIJO_TEXTO));
+  const fichas = useQuery({
+    queryKey: ["admin-canales-fichas", companyId],
+    queryFn: () => getCanalesFichas(companyId),
+    enabled: conFichas && !!companyId,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const claves = useMemo(
+    () => new Map((fichas.data ?? []).map((ficha) => [ficha.id, ficha.clave] as const)),
+    [fichas.data],
   );
-  const ventasDia = positivo(query.data?.objetivos[clave]);
+  const metaVentasMes = metaMensualDeCanal(porCanal, claves, canal);
   return {
-    objetivo: ventasDia === null ? OBJETIVO_VACIO : { ventasDia, metaVentasMes: null },
-    guardar,
-    cargado: query.isSuccess,
-    guardando: mutacion.isPending,
-    error: query.error ?? mutacion.error ?? null,
+    objetivo: metaVentasMes === null ? OBJETIVO_VACIO : { ventasDia: null, metaVentasMes },
+    cargado: !metas.isLoading && !fichas.isLoading,
+    error: metas.error ?? fichas.error ?? null,
   };
 }

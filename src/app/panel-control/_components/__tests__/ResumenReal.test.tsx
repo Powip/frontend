@@ -23,8 +23,26 @@ jest.mock("next/link", () => ({
   ),
 }));
 
+const mockPublicidad = jest.fn();
+jest.mock("@/features/publicidad/usePublicidadDelPeriodo", () => ({
+  usePublicidadDelPeriodo: (...args: unknown[]) => mockPublicidad(...args),
+}));
+
 beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
+});
+
+beforeEach(() => {
+  mockPublicidad.mockReturnValue({
+    total: 200,
+    conectada: 0,
+    gastos: 200,
+    estadoConectada: "sin_cuentas",
+    faltanDias: false,
+    otrasMonedas: [],
+    cargando: false,
+    error: false,
+  });
 });
 
 /** Lo que entrega hoy el backend: sin Gané, sin inventario, sin comparación ni metas. */
@@ -61,7 +79,7 @@ describe("Resumen con los datos reales de la Fase A", () => {
 
     const gane = screen.getByRole("region", { name: "Gané" });
     expect(within(gane).getByText("—")).toBeVisible();
-    expect(within(gane).getByText(/Pendiente: falta la pauta publicitaria/)).toBeVisible();
+    expect(within(gane).getByText(/Pendiente: no hay entregas con costo/)).toBeVisible();
 
     // Sin periodo anterior no hay variación ▲▼ en Vendí.
     expect(
@@ -69,6 +87,78 @@ describe("Resumen con los datos reales de la Fase A", () => {
         name: /periodo anterior/i,
       }),
     ).toBeNull();
+  });
+
+  it("«Gané» con S/ 200 de publicidad de Administración muestra la ganancia del servidor menos 200 (FEAT-34)", async () => {
+    const conGane: PanelSource<"resumen"> = {
+      ...resumenDelBackend,
+      fetch: async (query, context) => {
+        const base = await resumenDelBackend.fetch(query, context);
+        return {
+          ...base,
+          actual: {
+            ...base.actual,
+            gane: {
+              ganancia: 1000,
+              entregado: 3800,
+              envioCobrado: 200,
+              margen: 0.25,
+              publicidad: null,
+              costoProducto: 2000,
+              flete: 700,
+              comisiones: 300,
+              entregasSinCosto: 0,
+            },
+          },
+        };
+      },
+    };
+    renderWithPanel(<PanelShell />, { sources: { ...SOURCES, resumen: conGane } });
+    await waitFor(() =>
+      expect(within(screen.getByRole("region", { name: "Gané" })).getByText("S/ 800")).toBeVisible(),
+    );
+    const gane = screen.getByRole("region", { name: "Gané" });
+    expect(within(gane).getByText(/publicidad S\/ 200/)).toBeVisible();
+    expect(within(gane).getByText(/Margen 20/)).toBeVisible();
+    expect(mockPublicidad).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), { activa: true });
+  });
+
+  it("«Gané» con entregas sin flete es parcial (≤) y lo dice, como Finanzas › Resultado (FEAT-34)", async () => {
+    const conGane: PanelSource<"resumen"> = {
+      ...resumenDelBackend,
+      fetch: async (query, context) => {
+        const base = await resumenDelBackend.fetch(query, context);
+        return {
+          ...base,
+          actual: {
+            ...base.actual,
+            gane: {
+              ganancia: 1000,
+              entregado: 3800,
+              envioCobrado: 200,
+              margen: 0.25,
+              publicidad: null,
+              costoProducto: 2000,
+              flete: 600,
+              comisiones: 300,
+              entregasSinCosto: 0,
+              entregasSinFlete: 40,
+              entregasSinComision: 0,
+            },
+          },
+        };
+      },
+    };
+    renderWithPanel(<PanelShell />, { sources: { ...SOURCES, resumen: conGane } });
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("region", { name: "Gané (parcial)" })).getByText("≤ S/ 800"),
+      ).toBeVisible(),
+    );
+    const gane = screen.getByRole("region", { name: "Gané (parcial)" });
+    expect(
+      within(gane).getByText("40 entregas sin flete informado: la cifra es un tope, no la ganancia final"),
+    ).toBeVisible();
   });
 
   it("con las metas reales del sobre muestra el semáforo contra la meta cargada, sin llamarla demo", async () => {

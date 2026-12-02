@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -118,14 +119,12 @@ function Formulario({ ficha, onGuardado }: { ficha: CanalFicha; onGuardado: () =
       {conComisiones && (
         <>
           <Fila etiqueta="Comisión de la plataforma">
-            <CampoNumero
-              etiqueta="Comisión de la plataforma"
-              valor={valores.comision}
-              sufijo="%"
-              regla={REGLA_PCT}
-              editable
-              onChange={con("comision")}
-            />
+            <span className="text-xs text-pc-text-muted">
+              Se carga en{" "}
+              <Link href="/administracion/canales" className="font-medium text-pc-primary underline">
+                Administración › Canales y marketplaces
+              </Link>
+            </span>
           </Fila>
           <Fila etiqueta="Comisión de la pasarela">
             <CampoNumero
@@ -183,7 +182,7 @@ export function ConfigFichaDialog({
         <DialogHeader>
           <DialogTitle>Ficha de {ficha?.nombre}</DialogTitle>
           <DialogDescription>
-            Familia, comisiones y plazo de depósito del canal. Los porcentajes van de 0 a 100.
+            Familia, pasarela y plazo de depósito del canal. Los porcentajes van de 0 a 100.
           </DialogDescription>
         </DialogHeader>
         {ficha && <Formulario key={ficha.id} ficha={ficha} onGuardado={onCerrar} />}

@@ -307,7 +307,6 @@ describe("Resumen de Administración", () => {
     expect(within(seccion("Ventas en curso (sin entregar)")).getByText(formatSoles(680))).toBeInTheDocument();
   });
 
-
   it("los envíos son el flete por pedido, con su cobertura y la nota de las entregas sin historial", () => {
     mockComparados.mockReturnValue({
       actual: datos("2026-11-01", "2026-11-30", pedidosNoviembre, {

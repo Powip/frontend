@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, RotateCcw, Save } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { ContractView } from "@/components/panel-control/ContractView";
 import { PanelCard } from "@/components/panel-control/PanelCard";
@@ -8,23 +9,19 @@ import { Button } from "@/components/ui/button";
 import {
   putConfigComisiones,
   putConfigCouriers,
-  putConfigGastosFijos,
 } from "@/features/panel-control/configuracion/api/config.api";
 import {
   claveCourier,
   claveRegla,
   cuerpoDeComisiones,
   cuerpoDeCouriers,
-  cuerpoDeGastos,
   type Valores,
   valoresDeComisiones,
   valoresDeCouriers,
-  valoresDeGastos,
 } from "@/features/panel-control/configuracion/api/config-cuerpos";
 import type {
   ConfigComisiones,
   ConfigCouriers,
-  ConfigGastosFijos,
   RolComision,
 } from "@/features/panel-control/configuracion/models/configuracion.model";
 import { usePanelContract } from "@/features/panel-control/shared/hooks/use-panel-contract";
@@ -211,69 +208,20 @@ function FormularioComisiones({
 
 // ---- Gastos fijos ------------------------------------------------------------------------
 
-function FormularioGastos({
-  config,
-  editable,
-  origin,
-}: {
-  config: ConfigGastosFijos;
-  editable: boolean;
-  origin: DataOrigin;
-}) {
-  const { session } = usePanel();
-  const iniciales = useMemo(() => valoresDeGastos(config.gastos), [config]);
-  const [valores, setValores] = useState<Valores>(iniciales);
-  const {
-    guardar,
-    guardando,
-    errores: delServidor,
-  } = useGuardarConfig(putConfigGastosFijos, "Gastos fijos");
-  const valorDe = (clave: string) => valores[clave] ?? iniciales[clave] ?? "";
-  const regla = (clave: string): ReglaNumero => ({ opcional: !(clave in iniciales) });
-  const tiendas = session.tiendas;
-  const cambios = tiendas.filter(
-    (t) => valorDe(t.id) !== (iniciales[t.id] ?? "") && valorDe(t.id).trim() !== "",
-  ).length;
-  const errores = tiendas.filter((t) => errorNumero(valorDe(t.id), regla(t.id))).length;
-
+/** Los gastos fijos son los de Administración › Costos (FEAT-34): el Panel ya no tiene los suyos. */
+function GastosEnAdministracion() {
   return (
     <PanelCard
-      titulo="Gastos fijos por tienda"
-      subtitulo="Monto mensual en soles; Finanzas lo prorratea por los días del periodo. Vacío = sin gasto cargado"
-      origin={origin}
-      acciones={
-        <Acciones
-          editable={editable}
-          cambios={cambios}
-          errores={errores}
-          guardando={guardando}
-          onRestablecer={() => setValores(iniciales)}
-          onGuardar={() => guardar(cuerpoDeGastos(valores, iniciales))}
-        />
-      }
+      titulo="Gastos fijos"
+      subtitulo="Finanzas usa los de Administración, repartidos por los días de cada mes"
     >
-      <div className="space-y-3">
-        <ErroresDelServidor errores={delServidor} />
-        {tiendas.length ? (
-          <ul className="divide-y divide-pc-border-soft">
-            {tiendas.map((tienda) => (
-              <FilaCampo key={tienda.id} etiqueta={tienda.nombre}>
-                <CampoNumero
-                  etiqueta={`Gasto fijo mensual de ${tienda.nombre}`}
-                  valor={valorDe(tienda.id)}
-                  prefijo="S/"
-                  sufijo="/mes"
-                  regla={regla(tienda.id)}
-                  editable={editable}
-                  onChange={(valor) => setValores((a) => ({ ...a, [tienda.id]: valor }))}
-                />
-              </FilaCampo>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-pc-text-muted">La empresa no tiene tiendas.</p>
-        )}
-      </div>
+      <p className="text-sm">
+        Se cargan en{" "}
+        <Link href="/administracion/gastos" className="font-medium text-pc-primary underline">
+          Administración › Costos
+        </Link>
+        .
+      </p>
     </PanelCard>
   );
 }
@@ -474,7 +422,6 @@ export function ConfigCostosView() {
   const { view } = usePanel();
   const editable = view.access === "permitido" && view.capabilities.has("editar_configuracion");
   const comisiones = usePanelContract("config-comisiones", SIN_CONSULTA);
-  const gastos = usePanelContract("config-gastos-fijos", SIN_CONSULTA);
   const couriers = usePanelContract("config-couriers", SIN_CONSULTA);
   return (
     <div className="space-y-3.5">
@@ -488,16 +435,7 @@ export function ConfigCostosView() {
           />
         )}
       </ContractView>
-      <ContractView state={gastos} label="gastos fijos" skeleton="tabla">
-        {(data, origin) => (
-          <FormularioGastos
-            key={JSON.stringify(data)}
-            config={data}
-            editable={editable}
-            origin={origin}
-          />
-        )}
-      </ContractView>
+      <GastosEnAdministracion />
       <ContractView state={couriers} label="couriers" skeleton="tabla">
         {(data, origin) => (
           <FormularioCouriers

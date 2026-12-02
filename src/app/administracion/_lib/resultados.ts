@@ -20,6 +20,7 @@
 import type { CategoriaGasto, IGastoOperativo } from "@/interfaces/IAdmin";
 import { type DiaKey, diasEntre, maxDia, mesesDelPeriodo, minDia, aDiaKey, diasDelMes } from "./periodo";
 import type { ResumenVentas } from "./ventas";
+import { publicidadTotal } from "@/features/publicidad/publicidad-total";
 
 export const CATEGORIAS_FIJAS = ["PLANILLA", "HERRAMIENTAS", "IMPLEMENTOS", "COURIER_PROPIO", "OTRO"] as const;
 export type CategoriaFija = (typeof CATEGORIAS_FIJAS)[number];
@@ -144,8 +145,8 @@ export function calcularResultados(e: EntradaResultados): Resultados {
   const ventasSinIgv = igv > 0 ? ventas / (1 + igv) : ventas;
   const costoProducto = e.ventas.costo;
   const utilidadBruta = ventas - costoProducto - e.merma;
-  const publicidadTotal = (e.publicidadConectada ?? 0) + e.gastos.publicidad;
-  const gastosVariables = e.ventas.comisiones + e.envios + publicidadTotal;
+  const publicidadDelPeriodo = publicidadTotal(e.publicidadConectada, e.gastos.publicidad);
+  const gastosVariables = e.ventas.comisiones + e.envios + publicidadDelPeriodo;
   const contribucion = utilidadBruta - gastosVariables;
   const margenContribucion = fraccionDe(contribucion, ventas);
   const gastosFijos = e.gastos.fijos;
@@ -176,7 +177,7 @@ export function calcularResultados(e: EntradaResultados): Resultados {
     margenBruto: fraccionDe(utilidadBruta, ventas),
     comisiones: e.ventas.comisiones,
     envios: e.envios,
-    publicidad: { conectada: e.publicidadConectada, gastos: e.gastos.publicidad, total: publicidadTotal },
+    publicidad: { conectada: e.publicidadConectada, gastos: e.gastos.publicidad, total: publicidadDelPeriodo },
     gastosVariables,
     contribucion,
     margenContribucion,
@@ -198,8 +199,9 @@ export function calcularResultados(e: EntradaResultados): Resultados {
       dudosoParte: fraccionDe(e.ventas.costoDudoso.monto, ventas),
     },
     ticketPromedio: e.ventas.ticketPromedio,
-    costoPublicidadPorVenta: publicidadTotal > 0 && e.ventas.pedidos > 0 ? publicidadTotal / e.ventas.pedidos : null,
-    retornoPublicidad: publicidadTotal > 0 ? ventas / publicidadTotal : null,
+    costoPublicidadPorVenta:
+      publicidadDelPeriodo > 0 && e.ventas.pedidos > 0 ? publicidadDelPeriodo / e.ventas.pedidos : null,
+    retornoPublicidad: publicidadDelPeriodo > 0 ? ventas / publicidadDelPeriodo : null,
   };
 }
 

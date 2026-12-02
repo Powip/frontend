@@ -12,14 +12,21 @@ export interface ResumenVendi {
 }
 
 export interface ResumenGane {
+  /** Del servidor: antes de publicidad cuando `publicidad` es null (la resta el front; FEAT-34). */
   ganancia: number;
   entregado: number;
+  /** Envío cobrado al cliente (suma a la ganancia). */
+  envioCobrado?: number;
   margen: number | null;
-  publicidad: number;
+  /** null = el servidor no la conoce: es la de Administración (`usePublicidadDelPeriodo`). */
+  publicidad: number | null;
   costoProducto: number;
   flete: number;
   comisiones: number;
   entregasSinCosto: number;
+  /** Entregas con courier y sin flete (servidores anteriores no lo mandan). */
+  entregasSinFlete?: number;
+  entregasSinComision?: number;
 }
 
 export interface ResumenEntregado {

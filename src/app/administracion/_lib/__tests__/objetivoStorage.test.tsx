@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { getObjetivosAdministracion, guardarObjetivoAdministracion } from "@/api/Administracion";
 import {
   avanceObjetivo,
   claveObjetivo,
   leerObjetivo,
+  metaMensualDeCanal,
   normalizarObjetivo,
   objetivoDeDias,
   objetivoDelDia,
@@ -15,9 +16,26 @@ import {
   useObjetivoCanal,
 } from "../objetivoStorage";
 
+let mockRol = "ADMIN";
+const mockGetConfigMetas = jest.fn();
+const mockGetCanalesFichas = jest.fn();
 jest.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ auth: { company: { id: "c1" }, accessToken: "t" } }),
+  useAuth: () => ({
+    auth: { company: { id: "c1" }, accessToken: "t", user: { email: "duena@empresa.pe", role: mockRol, permissions: [] } },
+  }),
 }));
+jest.mock("@/features/panel-control/configuracion/api/config.api", () => ({
+  getConfigMetas: () => mockGetConfigMetas(),
+}));
+jest.mock("@/features/panel-control/canales/sources/canales-fichas.source", () => ({
+  getCanalesFichas: (empresaId: string) => mockGetCanalesFichas(empresaId),
+}));
+jest.mock("../useResultados", () => ({ useAdminContexto: () => ({ companyId: "c1" }) }));
+
+const metasDelPanel = (porCanal: Record<string, number>) => ({
+  indicadores: {},
+  mensuales: { porCanal, porVendedora: {}, porConfirmadora: {} },
+});
 jest.mock("@/api/Administracion", () => ({
   getObjetivosAdministracion: jest.fn(),
   guardarObjetivoAdministracion: jest.fn(),
@@ -34,6 +52,9 @@ beforeEach(() => {
   window.localStorage.clear();
   jest.mocked(getObjetivosAdministracion).mockReset().mockResolvedValue({ objetivos: {} });
   jest.mocked(guardarObjetivoAdministracion).mockReset();
+  mockRol = "ADMIN";
+  mockGetConfigMetas.mockReset().mockResolvedValue(metasDelPanel({}));
+  mockGetCanalesFichas.mockReset().mockResolvedValue([]);
 });
 
 describe("claves", () => {
@@ -80,35 +101,59 @@ describe("objetivo por día", () => {
   });
 });
 
-describe("useObjetivoCanal (servidor)", () => {
-  it("lee el objetivo del canal con su clave normalizada; sin dato, vacío", async () => {
-    jest.mocked(getObjetivosAdministracion).mockResolvedValue({ objetivos: { TIKTOK_LIVE: 800, todos: 1500 } });
+describe("metaMensualDeCanal (la meta mensual por canal del Panel, en un canal de Administración; FEAT-34)", () => {
+  const sinFichas = new Map<string, string>();
+  it("junta las grafías del canal (txt:live_tiktok y txt:tiktok_live son TikTok Live)", () => {
+    const porCanal = { "txt:live_tiktok": 900, "txt:tiktok_live": 600, "txt:whatsapp": 3000 };
+    expect(metaMensualDeCanal(porCanal, sinFichas, "LIVE TIKTOK")).toBe(1500);
+    expect(metaMensualDeCanal(porCanal, sinFichas, "WEB")).toBeNull();
+  });
+
+  it("un id de ficha se reconoce por la clave de la ficha", () => {
+    expect(metaMensualDeCanal({ "ficha-fa": 3000 }, new Map([["ficha-fa", "falabella"]]), "FALABELLA")).toBe(3000);
+    expect(metaMensualDeCanal({ "ficha-fa": 3000 }, sinFichas, "FALABELLA")).toBeNull();
+  });
+
+  it("«Todos los canales» es la suma de las metas; 0 o vacío no cuentan", () => {
+    expect(metaMensualDeCanal({ "txt:a": 1000, "txt:b": 0, "ficha-x": 500 }, sinFichas, TODOS_LOS_CANALES)).toBe(1500);
+    expect(metaMensualDeCanal({}, sinFichas, TODOS_LOS_CANALES)).toBeNull();
+    expect(metaMensualDeCanal(undefined, sinFichas, TODOS_LOS_CANALES)).toBeNull();
+  });
+});
+
+describe("useObjetivoCanal (sale de las metas mensuales del Panel; FEAT-34)", () => {
+  it("lee la meta mensual del canal y la deja para repartir por los días del mes", async () => {
+    mockGetConfigMetas.mockResolvedValue(metasDelPanel({ "txt:live_tiktok": 900, "txt:tiktok_live": 600, "ficha-fa": 3000 }));
+    mockGetCanalesFichas.mockResolvedValue([{ id: "ficha-fa", clave: "falabella" }]);
     const { result, rerender } = renderHook(({ canal }) => useObjetivoCanal("c1", canal), {
       initialProps: { canal: "LIVE TIKTOK" },
       wrapper: envoltorio(),
     });
-    expect(result.current.cargado).toBe(false);
-    await waitFor(() => expect(result.current.cargado).toBe(true));
-    expect(result.current.objetivo).toEqual({ ventasDia: 800, metaVentasMes: null });
+    await waitFor(() => expect(result.current.objetivo).toEqual({ ventasDia: null, metaVentasMes: 1500 }));
+    rerender({ canal: "FALABELLA" });
+    await waitFor(() => expect(result.current.objetivo.metaVentasMes).toBe(3000));
+    expect(mockGetCanalesFichas).toHaveBeenCalledWith("c1");
     rerender({ canal: "WEB" });
     expect(result.current.objetivo).toEqual(OBJETIVO_VACIO);
     rerender({ canal: TODOS_LOS_CANALES });
-    expect(result.current.objetivo.ventasDia).toBe(1500);
+    expect(result.current.objetivo.metaVentasMes).toBe(4500);
+    // 4.500 al mes en noviembre (30 días): 150 por día.
+    expect(objetivoDelDia(result.current.objetivo, "2026-11-12")).toBe(150);
   });
 
-  it("guarda en el servidor con la clave normalizada (null borra) y no toca el navegador", async () => {
-    jest.mocked(guardarObjetivoAdministracion).mockResolvedValue({ objetivos: { TIKTOK_LIVE: 900 } });
-    const { result } = renderHook(() => useObjetivoCanal("c1", "Tiktok Live"), { wrapper: envoltorio() });
-    await waitFor(() => expect(result.current.cargado).toBe(true));
-    act(() => result.current.guardar(900));
-    await waitFor(() => expect(result.current.objetivo.ventasDia).toBe(900));
-    expect(guardarObjetivoAdministracion).toHaveBeenCalledWith("TIKTOK_LIVE", 900);
-    expect(window.localStorage.length).toBe(0);
+  it("sin metas con id de ficha no pide las fichas", async () => {
+    mockGetConfigMetas.mockResolvedValue(metasDelPanel({ "txt:whatsapp": 3000 }));
+    const { result } = renderHook(() => useObjetivoCanal("c1", "WHATSAPP"), { wrapper: envoltorio() });
+    await waitFor(() => expect(result.current.objetivo.metaVentasMes).toBe(3000));
+    expect(mockGetCanalesFichas).not.toHaveBeenCalled();
+  });
 
-    jest.mocked(guardarObjetivoAdministracion).mockResolvedValue({ objetivos: {} });
-    act(() => result.current.guardar(null));
-    await waitFor(() => expect(result.current.objetivo).toEqual(OBJETIVO_VACIO));
-    expect(guardarObjetivoAdministracion).toHaveBeenLastCalledWith("TIKTOK_LIVE", null);
+  it("a quien no es Dueño no le pide las metas (no hay 403 en cada pantalla)", async () => {
+    mockRol = "VENTAS";
+    const { result } = renderHook(() => useObjetivoCanal("c1", TODOS_LOS_CANALES), { wrapper: envoltorio() });
+    await waitFor(() => expect(result.current.cargado).toBe(true));
+    expect(mockGetConfigMetas).not.toHaveBeenCalled();
+    expect(result.current.objetivo).toEqual(OBJETIVO_VACIO);
   });
 });
 

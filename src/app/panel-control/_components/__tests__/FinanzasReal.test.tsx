@@ -23,8 +23,29 @@ jest.mock("next/link", () => ({
   ),
 }));
 
+const mockPublicidad = jest.fn();
+import type { PublicidadDelPeriodo } from "@/features/publicidad/usePublicidadDelPeriodo";
+
+jest.mock("@/features/publicidad/usePublicidadDelPeriodo", () => ({
+  usePublicidadDelPeriodo: (...args: unknown[]) => mockPublicidad(...args),
+}));
+const PUBLICIDAD_CARGANDO: PublicidadDelPeriodo = {
+  total: null,
+  conectada: null,
+  gastos: null,
+  estadoConectada: "cargando",
+  faltanDias: false,
+  otrasMonedas: [],
+  cargando: true,
+  error: false,
+};
+
 beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
+});
+
+beforeEach(() => {
+  mockPublicidad.mockReturnValue(PUBLICIDAD_CARGANDO);
 });
 
 const cargado = async () => {
@@ -123,14 +144,45 @@ describe("Resultado: antes de publicidad y ganancia parcial", () => {
     expect(within(tabla).queryByRole("rowheader", { name: /^Envío cobrado/ })).not.toBeInTheDocument();
   });
 
-  it("la publicidad se muestra como Pendiente (Meta/TikTok Ads), no como 0", async () => {
+  it("mientras carga la publicidad de Administración, la línea dice «Pendiente», no 0", async () => {
     renderFinanzas("resultado", fuentes());
     const tabla = await screen.findByRole("table", { name: "Estado de resultados" });
-    for (const nombre of [/^Publicidad directa/, /^Publicidad general/]) {
-      const fila = within(tabla).getByRole("rowheader", { name: nombre }).closest("tr");
-      expect(fila).toHaveTextContent("Pendiente: se conectará con Meta/TikTok Ads");
-      expect(fila?.textContent).not.toMatch(/S\/ 0|NaN|null/);
-    }
+    const fila = within(tabla).getByRole("rowheader", { name: /^Publicidad/ }).closest("tr");
+    expect(fila).toHaveTextContent("Pendiente");
+    expect(fila).toHaveTextContent(/Cargando la publicidad/);
+    expect(fila?.textContent).not.toMatch(/S\/ 0|NaN|null/);
+  });
+
+  it("con S/ 100 de publicidad de Administración la resta de la ganancia y de la utilidad (FEAT-34)", async () => {
+    mockPublicidad.mockReturnValue({
+      ...PUBLICIDAD_CARGANDO,
+      total: 100,
+      gastos: 100,
+      estadoConectada: "sin_cuentas",
+      cargando: false,
+    });
+    renderFinanzas(
+      "resultado",
+      fuentes({
+        resultado: async () =>
+          sobre({
+            ...RESULTADO,
+            estadoResultados: {
+              ...RESULTADO.estadoResultados,
+              gastosFijos: 150,
+              gastosFijosMensuales: 300,
+              utilidadOperativa: 160,
+            },
+          }),
+      }),
+    );
+    const tabla = await screen.findByRole("table", { name: "Estado de resultados" });
+    const fila = (nombre: RegExp) => within(tabla).getByRole("rowheader", { name: nombre }).closest("tr");
+    expect(fila(/^Publicidad/)).toHaveTextContent(formatSoles(100));
+    expect(fila(/^Ganancia/)).not.toHaveTextContent(/antes de publicidad/i);
+    expect(fila(/^Ganancia/)).toHaveTextContent(formatSoles(210)); // 310 − 100
+    expect(fila(/^Utilidad operativa/)).toHaveTextContent(formatSoles(60)); // 160 − 100
+    expect(mockPublicidad).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), { activa: true });
   });
 
   it("muestra las señales honestas: entregas sin costo, sin flete y sin comisión", async () => {
@@ -171,13 +223,13 @@ describe("Resultado: antes de publicidad y ganancia parcial", () => {
     expect(conGanancia).toHaveTextContent(/≤ S\/ 90/);
   });
 
-  it("gastos fijos null sin gastos cargados dice «Carga tus gastos fijos en Configuración»", async () => {
+  it("gastos fijos null sin gastos cargados manda a cargarlos en Administración › Costos", async () => {
     renderFinanzas("resultado", fuentes());
     const tabla = await screen.findByRole("table", { name: "Estado de resultados" });
     const fila = within(tabla)
       .getByRole("rowheader", { name: /Gastos fijos prorrateados/ })
       .closest("tr");
-    expect(fila).toHaveTextContent("Carga tus gastos fijos en Configuración");
+    expect(fila).toHaveTextContent("Carga tus gastos fijos en Administración › Costos");
   });
 
   it("gastos fijos null con gastos cargados explica que los filtros de dimensión no los reparten", async () => {
@@ -195,7 +247,7 @@ describe("Resultado: antes de publicidad y ganancia parcial", () => {
     const fila = within(tabla)
       .getByRole("rowheader", { name: /Gastos fijos prorrateados/ })
       .closest("tr");
-    expect(fila).toHaveTextContent(/no se reparten por canal, zona ni asesora/);
+    expect(fila).toHaveTextContent(/no se reparten por canal, zona, asesora ni tienda/);
     expect(fila?.textContent).not.toMatch(/Carga tus gastos fijos/);
   });
 
@@ -285,7 +337,7 @@ describe("Caja: fecha de registro del pago", () => {
     const fila = within(salidas)
       .getByText(/^Gastos fijos/)
       .closest("tr");
-    expect(fila).toHaveTextContent("Carga tus gastos fijos en Configuración");
+    expect(fila).toHaveTextContent("Carga tus gastos fijos en Administración › Costos");
     expect(fila?.textContent).not.toMatch(/demo/i);
   });
 
