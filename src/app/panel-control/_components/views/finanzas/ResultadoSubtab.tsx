@@ -68,6 +68,9 @@ function notaGastosFijos(er: EstadoResultados): string {
 function lineas(er: EstadoResultados): LineaResultado[] {
   return [
     { clave: "venta", etiqueta: "Venta entregada", monto: er.ventaEntregada, signo: "+" },
+    ...(er.envioCobrado !== undefined
+      ? [{ clave: "envio_cobrado", etiqueta: "Envío cobrado al cliente", monto: er.envioCobrado, signo: "+" as const }]
+      : []),
     {
       clave: "costo",
       etiqueta: "Costo de producto",
@@ -336,7 +339,8 @@ export function ResultadoSubtab() {
         >
           {(data) => {
             const er = data.actual.estadoResultados;
-            const base = er.ventaEntregada;
+            // Sobre lo cobrado (entregado + envío), igual que el margen: la ganancia suma el envío (FEAT-34).
+            const base = er.ventaEntregada + (er.envioCobrado ?? 0);
             return (
               <table className="w-full border-collapse text-[12.5px]">
                 <caption className="sr-only">Estado de resultados</caption>

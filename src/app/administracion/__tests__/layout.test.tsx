@@ -12,6 +12,7 @@ jest.mock("@/contexts/AuthContext", () => ({
 jest.mock("@/components/header/Header", () => ({ __esModule: true, default: () => null }));
 jest.mock("../_components/AdminPeriodControl", () => ({ AdminPeriodControl: () => null }));
 jest.mock("../_components/ImportarNavegador", () => ({ ImportarNavegador: () => <p>aviso de importación</p> }));
+jest.mock("../_components/AvisoSinEntregas", () => ({ AvisoSinEntregas: () => <p>aviso sin entregas</p> }));
 jest.mock("@/contexts/AdminPeriodContext", () => ({
   AdminPeriodProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useAdminPeriod: () => ({ fromDate: "2026-11-01", toDate: "2026-11-26" }),
@@ -44,6 +45,21 @@ describe("layout de Administración", () => {
       "page",
     );
     expect(screen.queryByText("Esta sección no está en el menú")).not.toBeInTheDocument();
+  });
+
+  it("el aviso de periodo sin entregas va en todas las páginas, arriba del contenido", () => {
+    for (const ruta of ["/administracion/resumen", "/administracion/canales", "/administracion/diario"]) {
+      mockPathname = ruta;
+      const { unmount } = render(
+        <AdminLayout>
+          <p>contenido de la página</p>
+        </AdminLayout>,
+      );
+      const aviso = screen.getByText("aviso sin entregas");
+      const contenido = screen.getByText("contenido de la página");
+      expect(aviso.compareDocumentPosition(contenido) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      unmount();
+    }
   });
 
   it("el aviso para subir lo guardado en el navegador va arriba del contenido de cada página", () => {

@@ -171,6 +171,18 @@ describe("Compartir reporte (real)", () => {
     expect(dialogo.textContent).not.toMatch(/null|S\/ 0\b|NaN/);
   });
 
+  it("muestra el envío cobrado a los clientes, que suma a la ganancia (FEAT-34)", async () => {
+    const { dialogo } = await abrir({ ...REPORTE, envioCobrado: 40 });
+    const cifras = within(dialogo).getByLabelText("Cifras del reporte");
+    const fila = within(cifras).getByText("Envío cobrado a los clientes").parentElement as HTMLElement;
+    expect(fila).toHaveTextContent("S/ 40.00");
+  });
+
+  it("si el servidor todavía no manda el envío cobrado, no muestra la fila", async () => {
+    const { dialogo } = await abrir();
+    expect(within(dialogo).queryByText("Envío cobrado a los clientes")).toBeNull();
+  });
+
   it("una sola ganancia, sin «sobre venta total» ni la nota de las dos ganancias", async () => {
     const { dialogo } = await abrir({ ...REPORTE, gananciaSobreEntregado: 127 });
     expect(within(dialogo).getAllByText(/Ganancia/)).toHaveLength(1);

@@ -47,6 +47,17 @@ jest.mock("../../_lib/metasStorage", () => ({
 
 const SIN_METAS: MetasAnuales = { ventasAnual: null, profitAnual: null, margenObjetivoPct: null };
 
+const mockMetaRetorno = jest.fn();
+jest.mock("../../_lib/metaRetorno", () => ({
+  useMetaRetorno: () => mockMetaRetorno(),
+}));
+beforeEach(() =>
+  mockMetaRetorno.mockReturnValue(
+    jest.requireActual("@/features/panel-control/shared/config/panel-goals.defaults").METAS_INDICADORES_ESPECIFICACION
+      .retorno_publicidad,
+  ),
+);
+
 const gasto = (extra: Partial<IGastoOperativo>): IGastoOperativo => ({
   id: "g",
   company_id: "c1",
@@ -285,16 +296,17 @@ describe("Resumen de Administración", () => {
     expect(within(enCurso).getByText(/No suman a las ventas ni a la utilidad/)).toBeInTheDocument();
   });
 
-  it("sin entregas pero con pedidos en curso, el aviso dice cuánto hay en curso", () => {
+  it("sin entregas no repite el aviso del layout (AvisoSinEntregas): las ventas en curso siguen en su bloque", () => {
     mockComparados.mockReturnValue({
       actual: datos("2026-11-01", "2026-11-30", pedidosNoviembre.filter((p) => p.status !== "ENTREGADO")),
       anterior: datos("2026-10-01", "2026-10-31", []),
       rangoAnterior: { desde: "2026-10-01", hasta: "2026-10-31" },
     });
     renderPagina();
-    expect(screen.getByText("Todavía no hay ventas entregadas en el periodo")).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`3 pedidos en curso por ${formatSoles(680).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))).toBeInTheDocument();
+    expect(screen.queryByText("Todavía no hay ventas entregadas en el periodo")).not.toBeInTheDocument();
+    expect(within(seccion("Ventas en curso (sin entregar)")).getByText(formatSoles(680))).toBeInTheDocument();
   });
+
 
   it("los envíos son el flete por pedido, con su cobertura y la nota de las entregas sin historial", () => {
     mockComparados.mockReturnValue({
@@ -505,6 +517,21 @@ describe("Semáforo contra entrega: retorno de publicidad", () => {
     expect(within(fila).getByText(valor)).toBeInTheDocument();
     expect(within(fila).getByText(etiqueta)).toBeInTheDocument();
     expect(within(fila).getByText("Verde ≥ 4x · ámbar 3,2–4x · rojo < 3,2x")).toBeInTheDocument();
+  });
+
+  it("usa la meta de retorno que cargó la empresa en el Panel (3x), no la de 4x fija", () => {
+    mockMetaRetorno.mockReturnValue({
+      id: "retorno_publicidad",
+      etiqueta: "Retorno de publicidad",
+      valor: 3,
+      direccion: "minimo",
+      unidad: "veces",
+      tolerancia: 0.2,
+    });
+    renderSemaforo([venta("a", 1000, 500)], { publicidad: 400 }); // 2,5x: con la meta de 4x sería «Alerta»
+    const fila = indicador("Retorno de publicidad");
+    expect(within(fila).getByText("Verde ≥ 3x · ámbar 2,4–3x · rojo < 2,4x")).toBeInTheDocument();
+    expect(within(fila).getByText("Atención")).toBeInTheDocument();
   });
 
   it("sin publicidad no hay retorno que evaluar", () => {

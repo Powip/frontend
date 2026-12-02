@@ -95,7 +95,7 @@ export const GLOSARIO: Record<GlosarioId, GlosarioEntrada> = {
   ganancia: {
     termino: "Ganancia (contribución)",
     definicion:
-      "Venta entregada − costo de producto − publicidad − envíos − comisiones del canal. Antes de gastos fijos.",
+      "Venta entregada + envío cobrado al cliente − costo de producto − publicidad − envíos − comisiones del canal. Antes de gastos fijos.",
   },
   me_deben: {
     termino: "Me deben",

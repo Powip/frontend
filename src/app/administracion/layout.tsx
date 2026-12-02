@@ -9,6 +9,7 @@ import { AdminPeriodProvider, useAdminPeriod } from "@/contexts/AdminPeriodConte
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { AdminPeriodControl } from "./_components/AdminPeriodControl";
+import { AvisoSinEntregas } from "./_components/AvisoSinEntregas";
 import { ImportarNavegador } from "./_components/ImportarNavegador";
 import { SECCIONES_ADMIN, ubicarPagina } from "./_components/secciones";
 import { Aviso } from "./_components/ui";
@@ -120,6 +121,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
               </>
             )}
             <ImportarNavegador />
+            <AvisoSinEntregas className="mb-4" />
             {children}
           </main>
         </div>

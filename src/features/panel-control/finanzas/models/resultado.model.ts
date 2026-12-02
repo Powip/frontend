@@ -12,6 +12,11 @@ export interface FacturadoAlDinero {
 
 export interface EstadoResultados {
   ventaEntregada: number;
+  /**
+   * Envío que pagó el cliente en lo entregado: suma a la ganancia, como en Administración (FEAT-34).
+   * Opcional: un ms-ventas anterior no lo manda (y su ganancia tampoco lo suma).
+   */
+  envioCobrado?: number;
   /** `null` si ninguna entrega tiene costo cargado (no se inventa un 0). */
   costoProducto: number | null;
   entregasSinCosto: number;

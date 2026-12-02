@@ -40,6 +40,10 @@ describe("vocabulario de estados del panel", () => {
     expect(ESTADOS_PANEL_DEFINICION.LLAMADO.descripcion).toMatch(/\/ventas/);
   });
 
+  it("la ganancia del glosario es la que calcula el servidor: suma el envío que pagó el cliente (FEAT-34)", () => {
+    expect(GLOSARIO.ganancia.definicion).toMatch(/\+ envío cobrado/);
+  });
+
   it("el glosario habla con las etiquetas de pantalla, no con las claves crudas", () => {
     const crudas = /\b(LLAMADO|PENDIENTE|PREPARADO|CON_GUIA|EN_ENVIO)\b/;
     for (const [id, entrada] of Object.entries(GLOSARIO)) {
