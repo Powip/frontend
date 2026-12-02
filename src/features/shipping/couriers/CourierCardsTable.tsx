@@ -39,7 +39,16 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export default function CourierCardsTable({ companyId, onGoToZones }: { companyId: string; onGoToZones?: () => void }) {
+export default function CourierCardsTable({
+  companyId,
+  onGoToZones,
+  initialCourierId,
+}: {
+  companyId: string;
+  onGoToZones?: () => void;
+  /** Abre la ficha de este courier al entrar (enlace `?courier=<id>`). */
+  initialCourierId?: string | null;
+}) {
   const [data, setData] = useState<CourierCardList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showMarketplace, setShowMarketplace] = useState(false);
@@ -68,6 +77,10 @@ export default function CourierCardsTable({ companyId, onGoToZones }: { companyI
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (initialCourierId) setDrawer({ courierId: initialCourierId, tab: "tarifa" });
+  }, [initialCourierId]);
 
   const loadGuides = async (courierId: string) => {
     setGuides((all) => ({ ...all, [courierId]: "loading" }));

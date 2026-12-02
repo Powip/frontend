@@ -50,4 +50,12 @@ describe("Couriers y lo que te cobran", () => {
     expect(await screen.findByRole("tab", { name: "Tarifa que te cobra", selected: true })).toBeInTheDocument();
     expect(getCourierCard).toHaveBeenCalledWith("co-1", "c-new", expect.anything());
   });
+
+  it("abre la ficha del courier que viene en el enlace", async () => {
+    (listCourierCards as jest.Mock).mockResolvedValue({ couriers: [moto], capabilities: { canManage: true } });
+    (getCourierCard as jest.Mock).mockResolvedValue(moto);
+    render(<CourierCardsTable companyId="co-1" initialCourierId="c1" />);
+    expect(await screen.findByRole("tab", { name: "Tarifa que te cobra", selected: true })).toBeInTheDocument();
+    expect(getCourierCard).toHaveBeenCalledWith("co-1", "c1", expect.anything());
+  });
 });

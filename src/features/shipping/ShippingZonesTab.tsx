@@ -76,7 +76,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
     return () => controller.abort();
   }, [companyId, apply]);
 
-  const zones = data?.zones ?? [];
+  const zones = useMemo(() => data?.zones ?? [], [data]);
   const canManage = !!data?.capabilities.canManage;
   const zoneOf = useMemo(() => {
     const map: Record<string, { id: string; name: string }> = {};

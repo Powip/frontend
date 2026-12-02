@@ -453,9 +453,24 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 <div className="space-y-1.5 px-5 pt-2.5">
                   {(!detail.liquidation.courierRegistered || !detail.liquidation.hasRates) && (
                     <p className="rounded-lg border border-dashed px-3 py-2 text-[11px] text-muted-foreground">
-                      {!detail.liquidation.courierRegistered
-                        ? "El courier de esta guía no está registrado en Couriers & Tarifas: no hay tarifas para calcular costos."
-                        : "Este courier no tiene tarifas cargadas: los costos de entrega solo salen del costo de envío de cada pedido. Cárgalas en «Tarifas»."}
+                      {!detail.liquidation.courierRegistered ? (
+                        <>
+                          El courier de esta guía no está registrado en Couriers & Tarifas: no hay tarifas para calcular costos.{" "}
+                          <a className="font-medium text-primary underline-offset-2 hover:underline" href="/operaciones/guias?tab=config">
+                            Ir a Couriers & Tarifas
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          Este courier no tiene tarifa: los costos de entrega solo salen del costo de envío de cada pedido.{" "}
+                          <a
+                            className="font-medium text-primary underline-offset-2 hover:underline"
+                            href={`/operaciones/guias?tab=config${g.courierId ? `&courier=${encodeURIComponent(g.courierId)}` : ""}`}
+                          >
+                            Cargar la tarifa de {g.courierName}
+                          </a>
+                        </>
+                      )}
                     </p>
                   )}
                   {g.status === "incobrable" && (

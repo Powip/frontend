@@ -70,7 +70,8 @@ import GestionAlmacenes from "@/components/forms/GestionAlmacenes";
 import ShopifyStockSection from "@/components/shopify-stock/ShopifyStockSection";
 import ReservationRulesSection from "@/components/stock-rules/ReservationRulesSection";
 import InventoryRulesSection from "@/components/stock-rules/InventoryRulesSection";
-import GestionCouriers from "@/components/couriers/GestionCouriers";
+import CourierCardsTable from "@/features/shipping/couriers/CourierCardsTable";
+import Link from "next/link";
 import StoreSalesChannels from "@/components/stores/StoreSalesChannels";
 
 const CONFIG_TABS = ["tiendas", "envios", "zonas", "almacenes", "marcas", "canales", "couriers"];
@@ -938,8 +939,17 @@ export default function TiendasPage() {
               </CardContent>
             </Card>
           </TabsContent>
-          <TabsContent value="couriers">
-            <GestionCouriers />
+          <TabsContent value="couriers" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+              <span>
+                La ficha de cada courier (tarifa, cargos y cómo liquida) también está en Operaciones › Guías &amp; Courier ›
+                Couriers &amp; Tarifas: es la misma.
+              </span>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/operaciones/guias?tab=config">Ir a Couriers &amp; Tarifas</Link>
+              </Button>
+            </div>
+            {companyId && <CourierCardsTable companyId={companyId} onGoToZones={() => setActiveTab("zonas")} />}
           </TabsContent>
         </Tabs>
       </div>

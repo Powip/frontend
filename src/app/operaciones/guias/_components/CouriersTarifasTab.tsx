@@ -3,17 +3,18 @@
 import { Separator } from "@/components/ui/separator";
 import { canSeeWhatsAppTab } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import CourierTransportTable from "./CourierTransportTable";
+import { useSearchParams } from "next/navigation";
+import CourierCardsTable from "@/features/shipping/couriers/CourierCardsTable";
 import CourierStatusMappingTable from "./CourierStatusMappingTable";
 import WhatsAppNotificationsSection from "./WhatsAppNotificationsSection";
 
 export default function CouriersTarifasTab() {
   const { auth } = useAuth();
+  const searchParams = useSearchParams();
+  const companyId = auth?.company?.id;
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border bg-card p-4 shadow-sm">
-        <CourierTransportTable />
-      </section>
+      {companyId && <CourierCardsTable companyId={companyId} initialCourierId={searchParams.get("courier")} />}
 
       <Separator />
 

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { LiquidacionesCourierView } from "../LiquidacionesCourierView";
-import { addDays, limaToday, soles } from "../liquidationFormat";
+import { limaToday, soles } from "../liquidationFormat";
 import { courier, detail, guide, order, overview } from "./fixtures";
 
 const service = {
@@ -43,6 +43,8 @@ jest.mock("@/hooks/usePdfDownload", () => ({
   usePdfDownload: () => jest.fn().mockResolvedValue(undefined),
   useReportAuthor: () => "Tester",
 }));
+const router = { push: jest.fn() };
+jest.mock("next/navigation", () => ({ useRouter: () => router }));
 const toast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toast.success(...a), error: (...a: unknown[]) => toast.error(...a) } }));
 
@@ -325,20 +327,18 @@ describe("auditoría 30-11", () => {
     open.mockRestore();
   });
 
-  it("la primera tarifa de un courier rige desde hace 60 días para que las guías abiertas tengan costo", async () => {
+  it("«Tarifas» lleva a la ficha de los couriers en Couriers & Tarifas", async () => {
     service.getLiquidationOverview.mockResolvedValue(overview([pending]));
-    const rates = {
-      capabilities: { canApprove: true, canManageRates: true },
-      defaultPaymentTermDays: 3,
-      couriers: [{ id: "c1", name: "Motorizado Juan", phone: null, isActive: true, settings: null }],
-      rates: [],
-    };
-    service.getCourierRates.mockResolvedValue(rates);
     const user = userEvent.setup();
     renderView();
     await user.click(await screen.findByRole("button", { name: /Tarifas/ }));
-    expect(await screen.findByLabelText("Rige desde")).toHaveValue(addDays(limaToday(), -60));
-    expect(screen.getByText(/primera tarifa de este courier/i)).toBeInTheDocument();
+    expect(router.push).toHaveBeenCalledWith("/operaciones/guias?tab=config");
+  });
+
+  it("una guía de un courier sin tarifa enlaza a su ficha", async () => {
+    const d = detail(pending);
+    const { dialog } = await openGuide({ ...d, liquidation: { ...d.liquidation, hasRates: false } });
+    expect(within(dialog).getByRole("link", { name: /Cargar la tarifa/ })).toHaveAttribute("href", "/operaciones/guias?tab=config&courier=c1");
   });
 
   it("la clave de recojo solo se ofrece a quien ya le pagó al negocio", async () => {
