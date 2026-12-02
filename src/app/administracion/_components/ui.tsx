@@ -9,7 +9,9 @@
 import { AlertTriangle, Info, OctagonAlert, CheckCircle2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { PanelEmpty } from "@/components/panel-control/PanelStates";
+import { Pagination } from "@/components/ui/pagination";
 import { formatPercent, formatSoles, SIN_DATO } from "@/features/panel-control/shared/utils/format";
+import { usePaginas } from "@/hooks/usePaginas";
 import { cn } from "@/lib/utils";
 
 export { KpiCard } from "@/components/panel-control/KpiCard";
@@ -326,6 +328,7 @@ export function AdminTable<T>({
   ordenable = true,
   rowClassName,
   pageSize,
+  itemName = "filas",
   onRowClick,
 }: {
   caption: string;
@@ -337,13 +340,14 @@ export function AdminTable<T>({
   maxHeight?: number;
   ordenable?: boolean;
   rowClassName?: (fila: T) => string | undefined;
-  /** Muestra de a `pageSize` filas (ya ordenadas) con un botón para ver más. */
+  /** Muestra páginas de `pageSize` filas, ya ordenadas; al cambiar las filas o el orden vuelve a la primera. */
   pageSize?: number;
+  /** Cómo se llaman las filas en el pie del paginador («Mostrando 1 - 25 de 120 clientes»). */
+  itemName?: string;
   /** Fila tocada. El acceso por teclado lo pone quien usa la tabla (un botón en la primera celda). */
   onRowClick?: (fila: T) => void;
 }) {
   const [orden, setOrden] = useState<{ id: string; dir: "asc" | "desc" } | null>(null);
-  const [visibles, setVisibles] = useState(pageSize ?? Number.POSITIVE_INFINITY);
   const filas = useMemo(() => {
     if (!orden) return rows;
     const columna = columns.find((c) => c.id === orden.id);
@@ -359,6 +363,7 @@ export function AdminTable<T>({
       return orden.dir === "asc" ? cmp : -cmp;
     });
   }, [rows, columns, orden]);
+  const { pagina, totalPaginas, visibles, irA } = usePaginas(filas, pageSize, getRowKey);
 
   const alternar = (id: string) =>
     setOrden((actual) =>
@@ -413,7 +418,7 @@ export function AdminTable<T>({
           </tr>
         </thead>
         <tbody>
-          {filas.slice(0, visibles).map((fila) => (
+          {visibles.map((fila) => (
             <tr
               key={getRowKey(fila)}
               onClick={onRowClick ? () => onRowClick(fila) : undefined}
@@ -454,16 +459,15 @@ export function AdminTable<T>({
           </tfoot>
         )}
       </table>
-      {pageSize && filas.length > visibles && (
-        <div className="border-t border-pc-border-soft p-2 text-center">
-          <button
-            type="button"
-            onClick={() => setVisibles((v) => v + pageSize)}
-            className="rounded-lg px-3 py-1.5 text-[12px] font-semibold text-pc-primary outline-none hover:bg-pc-surface-muted focus-visible:ring-2 focus-visible:ring-pc-primary"
-          >
-            {`Mostrar ${Math.min(pageSize, filas.length - visibles)} más (quedan ${filas.length - visibles})`}
-          </button>
-        </div>
+      {pageSize && totalPaginas > 1 && (
+        <Pagination
+          currentPage={pagina}
+          totalPages={totalPaginas}
+          totalItems={filas.length}
+          itemsPerPage={pageSize}
+          onPageChange={irA}
+          itemName={itemName}
+        />
       )}
     </div>
   );

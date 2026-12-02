@@ -3,8 +3,10 @@
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
+import { Pagination } from "@/components/ui/pagination";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
+import { usePaginas } from "@/hooks/usePaginas";
 import { useClientPayments } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
@@ -49,38 +51,56 @@ function textoContacto(row: ClientRow): string {
     .join("\n");
 }
 
+const PAGOS_POR_PAGINA = 10;
+const SIN_PAGOS: AdminPayment[] = [];
+const clavePago = (p: AdminPayment) => `${p.date}|${p.concept}|${p.amount}|${p.status}`;
+
 function Pagos({ userId }: { userId: string | null }) {
   const pagos = useClientPayments(userId);
+  const { pagina, totalPaginas, visibles, irA } = usePaginas(pagos.data ?? SIN_PAGOS, PAGOS_POR_PAGINA, clavePago);
   if (!userId) return <p className="text-pc-text-muted">Sin dueño registrado.</p>;
   if (pagos.isError) return <p className="text-pc-bad">No se pudieron leer los pagos.</p>;
   if (!pagos.data) return <p className="text-pc-text-muted">Cargando pagos…</p>;
   if (pagos.data.length === 0) return <p className="text-pc-text-muted">Sin pagos registrados.</p>;
+  const desde = (pagina - 1) * PAGOS_POR_PAGINA;
   return (
-    <table className="w-full text-[12.5px]">
-      <caption className="sr-only">Pagos del cliente</caption>
-      <thead>
-        <tr className="text-left text-[11px] uppercase text-pc-text-muted">
-          <th scope="col" className="py-1 font-semibold">Fecha</th>
-          <th scope="col" className="py-1 font-semibold">Concepto</th>
-          <th scope="col" className="py-1 text-right font-semibold">Monto</th>
-          <th scope="col" className="py-1 font-semibold">Estado</th>
-          <th scope="col" className="py-1 font-semibold">Método</th>
-        </tr>
-      </thead>
-      <tbody>
-        {pagos.data.map((p, i) => (
-          <tr key={`${p.date}-${i}`} className="border-t border-pc-border-soft">
-            <td className="py-1.5 tabular-nums">{diaCorto(p.date, true)}</td>
-            <td className="py-1.5">{CONCEPTO[p.concept] ?? p.concept}</td>
-            <td className="py-1.5 text-right tabular-nums">{formatSolesDecimales(p.amount)}</td>
-            <td className="py-1.5">
-              <Pastilla tono={ESTADO_PAGO[p.status]?.tono}>{ESTADO_PAGO[p.status]?.texto ?? p.status}</Pastilla>
-            </td>
-            <td className="py-1.5">{p.method ?? "—"}</td>
+    <>
+      <table className="w-full text-[12.5px]">
+        <caption className="sr-only">Pagos del cliente</caption>
+        <thead>
+          <tr className="text-left text-[11px] uppercase text-pc-text-muted">
+            <th scope="col" className="py-1 font-semibold">Fecha</th>
+            <th scope="col" className="py-1 font-semibold">Concepto</th>
+            <th scope="col" className="py-1 text-right font-semibold">Monto</th>
+            <th scope="col" className="py-1 font-semibold">Estado</th>
+            <th scope="col" className="py-1 font-semibold">Método</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {visibles.map((p, i) => (
+            <tr key={`${p.date}-${desde + i}`} className="border-t border-pc-border-soft">
+              <td className="py-1.5 tabular-nums">{diaCorto(p.date, true)}</td>
+              <td className="py-1.5">{CONCEPTO[p.concept] ?? p.concept}</td>
+              <td className="py-1.5 text-right tabular-nums">{formatSolesDecimales(p.amount)}</td>
+              <td className="py-1.5">
+                <Pastilla tono={ESTADO_PAGO[p.status]?.tono}>{ESTADO_PAGO[p.status]?.texto ?? p.status}</Pastilla>
+              </td>
+              <td className="py-1.5">{p.method ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {totalPaginas > 1 && (
+        <Pagination
+          currentPage={pagina}
+          totalPages={totalPaginas}
+          totalItems={pagos.data.length}
+          itemsPerPage={PAGOS_POR_PAGINA}
+          onPageChange={irA}
+          itemName="pagos"
+        />
+      )}
+    </>
   );
 }
 

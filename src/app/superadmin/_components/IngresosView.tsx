@@ -231,7 +231,15 @@ function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOver
           />
         }
       >
-        <AdminTable caption="Movimiento por mes" rows={meses} getRowKey={(m) => m.month} columns={columnasMeses} emptyMessage="Todavía no hay pagos registrados" />
+        <AdminTable
+          caption="Movimiento por mes"
+          rows={meses}
+          getRowKey={(m) => m.month}
+          columns={columnasMeses}
+          emptyMessage="Todavía no hay pagos registrados"
+          pageSize={10}
+          itemName="meses"
+        />
       </Tarjeta>
 
       <Tarjeta
@@ -268,6 +276,8 @@ function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOver
       >
         <AdminTable
           caption="Vencimientos de los próximos 30 días"
+          pageSize={10}
+          itemName="vencimientos"
           rows={[...overview.expiring].sort((a, b) => a.endDate.localeCompare(b.endDate))}
           getRowKey={(e) => e.subscriptionId}
           columns={columnasVencen}
@@ -309,7 +319,15 @@ function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOver
         }
       >
         {enMora ? (
-          <AdminTable caption="Clientes en mora" rows={enMora} getRowKey={(c) => c.userId} columns={columnasMora} emptyMessage="Nadie está en mora" />
+          <AdminTable
+            caption="Clientes en mora"
+            rows={enMora}
+            getRowKey={(c) => c.userId}
+            columns={columnasMora}
+            emptyMessage="Nadie está en mora"
+            pageSize={10}
+            itemName="clientes"
+          />
         ) : (
           <p className="text-pc-text-muted">sin datos de clientes</p>
         )}

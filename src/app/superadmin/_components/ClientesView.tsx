@@ -385,7 +385,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         columns={columnas}
         rows={visibles}
         getRowKey={(r) => r.key}
-        pageSize={50}
+        pageSize={25}
+        itemName="clientes"
         onRowClick={setAbierta}
         emptyMessage="Ningún cliente con estos filtros"
       />
