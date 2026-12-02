@@ -1,0 +1,407 @@
+"use client";
+
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
+import { PanelNoDisponible, PanelSkeleton } from "@/components/panel-control/PanelStates";
+import { formatSoles } from "@/features/panel-control/shared/utils/format";
+import {
+  useAdminClients,
+  usePlatformUsage,
+  useSuperadminCompanies,
+  useUsersSummary,
+} from "@/hooks/useSuperadminData";
+import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
+import { blockProblem, buildClientRows, type ClientRow, fullName, gatewayLabel } from "@/lib/superadmin/model";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
+import { cn } from "@/lib/utils";
+import { ClienteFicha } from "./ClienteFicha";
+import { NuevaEmpresaModal } from "./NuevaEmpresaModal";
+import { BotonExcel, ESTADO_CLIENTE, ESTADO_USO, EstadoCliente, EstadoUso, Pastilla, type QueryBloque } from "./ui";
+
+// FEAT-37 — Clientes (tanda-1-diseno §6.2): una fila por empresa más las de quienes pagaron sin empresa.
+
+type Filtro = "todos" | "pagan" | "mora" | "se-fueron" | "sin-plan" | "cortesia" | "sin-empresa" | "renovacion-apagada";
+type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
+
+// `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
+// Sin empresas, las filas salen solo de las suscripciones y no traen a quien nunca pagó.
+type Fuente = "suscripciones" | "empresas";
+const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; necesita: Fuente[] }[] = [
+  { id: "todos", label: "Todos", cumple: () => true, necesita: [] },
+  { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING", necesita: ["suscripciones"] },
+  { id: "mora", label: "En mora", cumple: (r) => r.state === "OVERDUE", necesita: ["suscripciones"] },
+  { id: "se-fueron", label: "Se fueron", cumple: (r) => r.state === "LOST", necesita: ["suscripciones"] },
+  { id: "sin-plan", label: "Sin plan", cumple: (r) => r.state === "NEVER_PAID", necesita: ["suscripciones", "empresas"] },
+  { id: "cortesia", label: "Cortesía", cumple: (r) => r.state === "COURTESY", necesita: ["suscripciones"] },
+  { id: "sin-empresa", label: "Sin empresa", cumple: (r) => r.paidWithoutCompany, necesita: ["suscripciones", "empresas"] },
+];
+const RENOVACION_APAGADA = {
+  id: "renovacion-apagada" as const,
+  label: "Renovación apagada",
+  cumple: (r: ClientRow) => r.renewalOff,
+  necesita: ["suscripciones"] as Fuente[],
+};
+
+const USOS: { id: Uso; label: string; cumple: (r: ClientRow) => boolean }[] = [
+  { id: "todas", label: "Todo uso", cumple: () => true },
+  { id: "activa", label: "Activa", cumple: (r) => r.usageState === "ACTIVA" },
+  { id: "fria", label: "Fría", cumple: (r) => r.usageState === "FRIA" },
+  { id: "abandonada", label: "Abandonada", cumple: (r) => r.usageState === "ABANDONADA" },
+  { id: "recibe-sin-uso", label: "Recibe pedidos y nadie entra", cumple: (r) => r.receivesNobodyEnters },
+];
+
+const ORDEN_ESTADO = { PAYING: 0, OVERDUE: 1, COURTESY: 2, LOST: 3, NEVER_PAID: 4 } as const;
+
+const NOMBRE_BLOQUE: Record<string, string> = { clients: "suscripciones", usage: "uso", users: "usuarios", companies: "empresas" };
+
+function planYAddOns(r: ClientRow): string {
+  if (!r.client?.plan) return "—";
+  const extras = r.client.addOns.map((a) => a.name);
+  if (r.client.extraRucs.length > 0) extras.push(`${r.client.extraRucs.length} RUC extra`);
+  return [r.client.plan, ...extras].join(" + ");
+}
+
+function trabajadosTexto(r: ClientRow): string {
+  if (!r.companyId) return "—";
+  if (!r.usage) return "sin datos";
+  const u = r.usage;
+  const flecha = u.worked > u.workedPrev ? " ▲" : u.worked < u.workedPrev ? " ▼" : "";
+  return `${u.worked}${flecha}${r.receivesNobodyEnters ? ` · recibe ${u.created + u.leads}` : ""}`;
+}
+
+function ultimoIngresoTexto(r: ClientRow, now: Date): string {
+  if (!r.signInKnown) return "sin datos";
+  return haceTexto(r.lastSignInAt, now);
+}
+
+export function ClientesView({ now: nowProp }: { now?: Date }) {
+  const [now] = useState(() => nowProp ?? new Date());
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname() ?? "/superadmin/clientes";
+
+  const clients = useAdminClients();
+  const usage = usePlatformUsage();
+  const users = useUsersSummary();
+  const companies = useSuperadminCompanies();
+  const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data };
+
+  const [filtro, setFiltro] = useState<Filtro>(() => {
+    const valor = params?.get("filtro");
+    return valor && [...FILTROS.map((f) => f.id), RENOVACION_APAGADA.id].includes(valor as Filtro) ? (valor as Filtro) : "todos";
+  });
+  const [uso, setUso] = useState<Uso>(() => {
+    const valor = params?.get("uso");
+    return USOS.some((u) => u.id === valor) ? (valor as Uso) : "todas";
+  });
+  const [soloExentas, setSoloExentas] = useState(params?.get("exentas") === "1");
+  const [busqueda, setBusqueda] = useState(params?.get("q") ?? "");
+  const [abierta, setAbierta] = useState<ClientRow | null>(null);
+  const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
+
+  const sincronizarUrl = (cambios: Record<string, string | null>) => {
+    const siguiente = new URLSearchParams(params?.toString() ?? "");
+    for (const [clave, valor] of Object.entries(cambios)) {
+      if (valor) siguiente.set(clave, valor);
+      else siguiente.delete(clave);
+    }
+    const query = siguiente.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
+
+  const rows = useMemo(
+    () =>
+      buildClientRows({
+        companies: companies.data ?? null,
+        clients: clients.data ?? null,
+        users: users.data ?? null,
+        usage: usage.data ?? null,
+        now,
+      }).sort((a, b) => (b.client?.mrr ?? 0) - (a.client?.mrr ?? 0) || a.name.localeCompare(b.name)),
+    [companies.data, clients.data, users.data, usage.data, now],
+  );
+
+  const filtroActual = filtro === RENOVACION_APAGADA.id ? RENOVACION_APAGADA : FILTROS.find((f) => f.id === filtro)!;
+  const usoActual = USOS.find((u) => u.id === uso)!;
+  const texto = busqueda.trim().toLowerCase();
+  const visibles = rows.filter(
+    (r) =>
+      filtroActual.cumple(r) &&
+      usoActual.cumple(r) &&
+      (!soloExentas || r.exempt) &&
+      (!texto ||
+        [r.name, r.owner?.email, fullName(r.owner), r.company?.cuit].some((v) => v?.toLowerCase().includes(texto))),
+  );
+
+  const fuentes = { clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
+  const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
+
+  if (clients.isError && companies.isError) {
+    return (
+      <PanelNoDisponible
+        titulo="No se pudo leer empresas ni suscripciones"
+        mensaje="Sin esos dos datos no hay lista de clientes."
+        onRetry={() => {
+          void clients.refetch();
+          void companies.refetch();
+        }}
+      />
+    );
+  }
+  if ((clients.data === undefined && !clients.isError) || (companies.data === undefined && !companies.isError)) {
+    return <PanelSkeleton variant="tabla" label="clientes" />;
+  }
+
+  const columnas: ColumnaTabla<ClientRow>[] = [
+    {
+      id: "empresa",
+      header: "Empresa",
+      align: "left",
+      cell: (r) => (
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAbierta(r);
+            }}
+            className="max-w-[16rem] truncate text-left font-semibold text-pc-text outline-none hover:text-pc-primary hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
+          >
+            {r.name}
+          </button>
+          {r.companyId && r.owner && <p className="max-w-[16rem] truncate text-[11px] text-pc-text-muted">{fullName(r.owner)}</p>}
+        </div>
+      ),
+      sortValue: (r) => r.name.toLowerCase(),
+    },
+    {
+      id: "estado",
+      header: "Estado",
+      align: "left",
+      cell: (r) => (
+        <div className="flex flex-wrap items-center gap-1">
+          <EstadoCliente state={r.state} />
+          {r.exempt && <Pastilla tono="info">Exenta</Pastilla>}
+          {r.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
+          {r.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
+        </div>
+      ),
+      sortValue: (r) => (r.state ? ORDEN_ESTADO[r.state] : null),
+    },
+    { id: "plan", header: "Plan y add-ons", align: "left", cell: planYAddOns, sortValue: planYAddOns },
+    {
+      id: "mrr",
+      header: "S/ por mes",
+      cell: (r) => (r.client && r.client.mrr > 0 ? formatSoles(r.client.mrr) : "—"),
+      sortValue: (r) => r.client?.mrr ?? 0,
+    },
+    { id: "vence", header: "Vence", cell: (r) => diaCorto(r.client?.endDate), sortValue: (r) => r.client?.endDate ?? null },
+    { id: "pago", header: "Pago", align: "left", cell: (r) => gatewayLabel(r.client?.gateway), sortValue: (r) => r.client?.gateway ?? null },
+    {
+      id: "uso",
+      header: "Uso",
+      align: "left",
+      cell: (r) => (r.companyId ? <EstadoUso estado={r.usageState} /> : "—"),
+      sortValue: (r) => (r.usageState ? ["ACTIVA", "FRIA", "ABANDONADA"].indexOf(r.usageState) : null),
+    },
+    {
+      id: "ingreso",
+      header: "Últ. ingreso",
+      align: "left",
+      cell: (r) => ultimoIngresoTexto(r, now),
+      sortValue: (r) => (r.lastSignInAt ? new Date(r.lastSignInAt).getTime() : r.signInKnown ? 0 : null),
+    },
+    { id: "trabajados", header: "Trabajados 30 d", cell: trabajadosTexto, sortValue: (r) => r.usage?.worked ?? null },
+  ];
+
+  const exportar = () =>
+    descargarTabla({
+      titulo: "Superadmin - Clientes",
+      filtros: [
+        ["Estado", filtroActual.label],
+        ["Uso", usoActual.label],
+        ["Solo exentas", soloExentas ? "Sí" : "No"],
+        ["Búsqueda", busqueda || "—"],
+      ],
+      hoja: "Clientes",
+      columnas: [
+        { header: "Empresa", key: "empresa", width: 32 },
+        { header: "Dueño", key: "dueno", width: 28 },
+        { header: "Correo", key: "correo", width: 30 },
+        { header: "Teléfono", key: "telefono", width: 16 },
+        { header: "Estado", key: "estado", width: 12 },
+        { header: "Plan y add-ons", key: "plan", width: 30 },
+        { header: "S/ por mes", key: "mrr", width: 12, numFmt: '"S/" #,##0.00' },
+        { header: "Vence", key: "vence", width: 12 },
+        { header: "Pago", key: "pago", width: 10 },
+        { header: "Uso", key: "uso", width: 12 },
+        { header: "Último ingreso", key: "ingreso", width: 16 },
+        { header: "Creados 30 d", key: "creados", width: 12 },
+        { header: "Leads 30 d", key: "leads", width: 12 },
+        { header: "Trabajados 30 d", key: "trabajados", width: 14 },
+        { header: "Entregados 30 d", key: "entregados", width: 14 },
+      ],
+      filas: visibles.map((r) => ({
+        empresa: r.name,
+        dueno: fullName(r.owner),
+        correo: r.owner?.email ?? "",
+        telefono: r.owner?.phoneNumber ?? r.company?.phone ?? "",
+        estado: r.state ? ESTADO_CLIENTE[r.state].texto : "sin datos",
+        plan: planYAddOns(r),
+        mrr: r.client?.mrr ?? null,
+        vence: r.client?.endDate ?? "",
+        pago: gatewayLabel(r.client?.gateway),
+        uso: r.usageState ? ESTADO_USO[r.usageState].texto : "",
+        ingreso: r.signInKnown ? (r.lastSignInAt ? limaDay(r.lastSignInAt) : "nunca") : "sin datos",
+        creados: r.usage?.created ?? null,
+        leads: r.usage?.leads ?? null,
+        trabajados: r.usage?.worked ?? null,
+        entregados: r.usage?.delivered ?? null,
+      })),
+    });
+
+  const cuenta = (f: { cumple: (r: ClientRow) => boolean; necesita: Fuente[] }) =>
+    f.necesita.every((fuente) => respondio[fuente]) ? rows.filter(f.cumple).length : "—";
+
+  return (
+    <div className="space-y-4">
+      {caidos.length > 0 && (
+        <ul className="space-y-1 rounded-xl border border-pc-bad/30 bg-pc-bad-soft p-3 text-[12px] text-pc-bad">
+          {caidos.map(([clave, q]) => (
+            <li key={clave} className="flex items-center gap-2">
+              <span>
+                {blockProblem(q.error) === "permiso"
+                  ? `Tu cuenta no tiene permiso para ver ${NOMBRE_BLOQUE[clave]}`
+                  : `No se pudo leer ${NOMBRE_BLOQUE[clave]}`}
+                : esas columnas dicen «sin datos».
+              </span>
+              {blockProblem(q.error) !== "permiso" && (
+                <button type="button" onClick={() => void q.refetch()} className="font-semibold underline">
+                  Reintentar
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Estado del cliente" className="flex flex-wrap gap-1">
+          {FILTROS.map((f) => {
+            const activo = filtro === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={activo}
+                onClick={() => {
+                  setFiltro(f.id);
+                  sincronizarUrl({ filtro: f.id === "todos" ? null : f.id });
+                }}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-pc-primary",
+                  activo ? "border-pc-primary bg-pc-primary text-white" : "border-pc-border bg-pc-card text-pc-text hover:border-pc-primary",
+                )}
+              >
+                {f.label} <span className="tabular-nums opacity-80">{cuenta(f)}</span>
+              </button>
+            );
+          })}
+          {filtro === RENOVACION_APAGADA.id && (
+            <button
+              type="button"
+              aria-label="Quitar filtro Renovación apagada"
+              onClick={() => {
+                setFiltro("todos");
+                sincronizarUrl({ filtro: null });
+              }}
+              className="rounded-full border border-pc-primary bg-pc-primary px-3 py-1 text-[12px] font-semibold text-white"
+            >
+              {RENOVACION_APAGADA.label} {cuenta(RENOVACION_APAGADA)} ✕
+            </button>
+          )}
+        </div>
+
+        <select
+          aria-label="Uso"
+          value={uso}
+          onChange={(e) => {
+            const valor = e.target.value as Uso;
+            setUso(valor);
+            sincronizarUrl({ uso: valor === "todas" ? null : valor });
+          }}
+          className="h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+        >
+          {USOS.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.label}
+            </option>
+          ))}
+        </select>
+
+        <label className="flex items-center gap-1.5 text-[12px] text-pc-text">
+          <input
+            type="checkbox"
+            checked={soloExentas}
+            onChange={(e) => {
+              setSoloExentas(e.target.checked);
+              sincronizarUrl({ exentas: e.target.checked ? "1" : null });
+            }}
+            className="size-4 accent-[var(--pc-primary)]"
+          />
+          Solo exentas
+        </label>
+
+        <input
+          type="search"
+          aria-label="Buscar cliente"
+          placeholder="Buscar empresa, dueño o correo…"
+          value={busqueda}
+          onChange={(e) => {
+            setBusqueda(e.target.value);
+            sincronizarUrl({ q: e.target.value || null });
+          }}
+          className="h-8 min-w-[14rem] flex-1 rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
+        />
+
+        <div className="ml-auto flex gap-2">
+          <BotonExcel onClick={() => void exportar()} disabled={visibles.length === 0} />
+          <button
+            type="button"
+            onClick={() => setNuevaEmpresa(true)}
+            disabled={!users.data}
+            title={users.data ? undefined : "Hace falta el listado de usuarios para buscar al dueño"}
+            className="rounded-lg bg-pc-primary px-3 py-1.5 text-[12px] font-semibold text-white outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
+          >
+            Nueva empresa
+          </button>
+        </div>
+      </div>
+
+      <AdminTable
+        key={`${filtro}|${uso}|${soloExentas}|${texto}`}
+        caption="Clientes"
+        columns={columnas}
+        rows={visibles}
+        getRowKey={(r) => r.key}
+        pageSize={50}
+        onRowClick={setAbierta}
+        emptyMessage="Ningún cliente con estos filtros"
+      />
+
+      <ClienteFicha
+        row={abierta}
+        clients={clients.data ?? null}
+        now={now}
+        onOpenChange={(abrir) => {
+          if (!abrir) setAbierta(null);
+        }}
+      />
+
+      {nuevaEmpresa && users.data && (
+        <NuevaEmpresaModal open={nuevaEmpresa} onOpenChange={setNuevaEmpresa} users={users.data} />
+      )}
+    </div>
+  );
+}

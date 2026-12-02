@@ -1,0 +1,154 @@
+/**
+ * Tests: Resumen del superadmin — tarjetas con los valores de control, «Qué atender hoy», bloque caído y 403 de usuarios.
+ * Datos inventados con los totales de control de tanda-1-diseno §4.
+ */
+import { render, screen, within } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { AdminOverview, PlatformUsage } from "@/lib/superadmin/types";
+import { ResumenView } from "../_components/ResumenView";
+
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+const falla = (status: number) => ({
+  data: undefined,
+  isPending: false,
+  isError: true,
+  isFetching: false,
+  error: { response: { status } },
+  refetch: jest.fn(),
+});
+
+const mes = (month: string, over: Partial<AdminOverview["months"][number]> = {}) => ({
+  month,
+  collectedPlan: 0,
+  collectedOther: 0,
+  customers: 0,
+  newCustomers: 0,
+  newAmount: 0,
+  renewed: 0,
+  renewedAmount: 0,
+  returned: 0,
+  returnedAmount: 0,
+  lost: 0,
+  lostAmount: 0,
+  failed: 0,
+  failedAmount: 0,
+  closingMrr: 0,
+  closingCustomers: 0,
+  ...over,
+});
+
+const overview: AdminOverview = {
+  generatedAt: "2026-12-02T15:00:00Z",
+  today: "2026-12-02",
+  mrr: { total: 2917, plans: 2231, addOns: 656, extraRuc: 30 },
+  payingCustomers: 19,
+  payingByGateway: [],
+  byPlan: [],
+  overdue: { customers: 2, amount: 257 },
+  comparable: { today: 2887, previousClose: 2887 },
+  collected: { month: "2026-12", plan: 15, proration: 0, extraRuc: 0, total: 15 },
+  projection: { collected: 15, automatic: 2315, manualToCollect: 413, renewalOff: 159, total: 2330 },
+  expiring: [],
+  months: [
+    mes("2026-09"),
+    mes("2026-10", { newCustomers: 17, closingMrr: 2680, closingCustomers: 17, lost: 1 }),
+    mes("2026-11", { newCustomers: 9, renewed: 10, lost: 5, lostAmount: 934, closingMrr: 2887, closingCustomers: 19 }),
+    mes("2026-12", { closingMrr: 2887, closingCustomers: 19 }),
+  ],
+  goals: { mrr: 15000, customers: 100 },
+};
+
+const usoVacio: PlatformUsage = { generatedAt: "", from: "2026-11-03", to: "2026-12-02", rows: [] };
+
+const mockHooks = {
+  overview: ok(overview) as unknown,
+  clients: ok({
+    generatedAt: "",
+    today: "2026-12-02",
+    accessDeadline: null,
+    pilotCompanyIds: [],
+    exemptCompanyIds: [],
+    accessWithoutSubscription: null,
+    clients: [],
+  }) as unknown,
+  usage: ok(usoVacio) as unknown,
+  users: ok([]) as unknown,
+  companies: ok([]) as unknown,
+};
+
+jest.mock("@/hooks/useSuperadminData", () => ({
+  useAdminOverview: () => mockHooks.overview,
+  useAdminClients: () => mockHooks.clients,
+  usePlatformUsage: () => mockHooks.usage,
+  useUsersSummary: () => mockHooks.users,
+  useSuperadminCompanies: () => mockHooks.companies,
+}));
+
+const pintar = () =>
+  render(
+    <TooltipProvider>
+      <ResumenView now={new Date("2026-12-02T15:00:00Z")} />
+    </TooltipProvider>,
+  );
+
+beforeEach(() => {
+  mockHooks.overview = ok(overview);
+  mockHooks.users = ok([]);
+  mockHooks.usage = ok(usoVacio);
+  mockHooks.companies = ok([]);
+});
+
+it("las tarjetas muestran los valores de control", () => {
+  pintar();
+  const mrr = screen.getByRole("region", { name: "MRR" });
+  expect(within(mrr).getByText("S/ 2,917")).toBeInTheDocument();
+  expect(within(mrr).getByText(/= cierre nov/)).toBeInTheDocument();
+  expect(within(mrr).getByText("19%")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Clientes que pagan" })).getByText("19")).toBeInTheDocument();
+  const mora = screen.getByRole("region", { name: "En mora" });
+  expect(within(mora).getByText("2")).toBeInTheDocument();
+  expect(within(mora).getByText("S/ 257")).toBeInTheDocument();
+  const bajas = screen.getByRole("region", { name: "Bajas de noviembre" });
+  expect(within(bajas).getByText("5")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Cobrado en diciembre" })).getByText(/proyección S\/ 2,330/)).toBeInTheDocument();
+});
+
+it("arma «Qué atender hoy» y cada aviso lleva a su lista", () => {
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+  expect(within(lista).getByRole("link", { name: /Ver/ })).toHaveAttribute("href", "/superadmin/clientes?filtro=mora");
+});
+
+it("sin nada pendiente lo dice", () => {
+  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+  pintar();
+  expect(within(screen.getByRole("region", { name: "Qué atender hoy" })).getByText("Nada pendiente")).toBeInTheDocument();
+});
+
+it("si suscripciones no responde, solo cae su bloque", () => {
+  mockHooks.overview = falla(404);
+  mockHooks.companies = ok([{ id: "c1", name: "Empresa 1", userId: "u1" }]);
+  mockHooks.users = ok([
+    { id: "u1", name: "A", surname: "B", email: "a@example.test", phoneNumber: null, companyId: "c1", roleName: "ADMINISTRADOR", status: true, createdAt: null, lastSignInAt: null },
+  ]);
+  mockHooks.usage = ok({ ...usoVacio, rows: [{ companyId: "c1", created: 8, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null }] });
+  pintar();
+  expect(screen.getByText("No se pudo leer suscripciones")).toBeInTheDocument();
+  expect(screen.getByText("1 cuenta recibe pedidos y nadie entra")).toBeInTheDocument();
+});
+
+it("un 403 de usuarios no rompe la página", () => {
+  mockHooks.users = falla(403);
+  pintar();
+  expect(screen.getByRole("region", { name: "MRR" })).toBeInTheDocument();
+  expect(screen.getByText(/Tu cuenta no tiene permiso para ver usuarios/)).toBeInTheDocument();
+});
+
+it("con suscripciones caídas no dice «Nada pendiente»: avisa qué bloque falta", () => {
+  mockHooks.overview = falla(500);
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  expect(within(lista).getByText(/No se pudo leer suscripciones: los avisos/)).toBeInTheDocument();
+});

@@ -1,0 +1,354 @@
+/**
+ * Tests: modelo del superadmin (FEAT-37) — unión de empresas, clientes, usuarios y uso; estado de uso; acceso;
+ * avisos de «Qué atender hoy»; registrados sin pagar; edición sin pisar campos; rol propio; bloque caído.
+ * Datos inventados.
+ */
+import type { Company } from "@/services/companyService";
+import {
+  accessLabel,
+  blockProblem,
+  buildAvisos,
+  buildClientRows,
+  changedUserFields,
+  gatewayLabel,
+  isCustomRole,
+  mesesConMovimiento,
+  registradosSinPagar,
+  roleLabel,
+  usageState,
+} from "../model";
+import type { AdminClient, AdminClients, AdminOverview, PlatformUsage, UserSummary } from "../types";
+
+const NOW = new Date("2026-12-02T15:00:00Z");
+const diasAtras = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+
+const company = (id: string, userId: string, name = `Empresa ${id}`): Company => ({ id, name, userId });
+
+const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
+  userId,
+  state: "PAYING",
+  chargeInProgress: false,
+  access: "OK",
+  plan: "Basic",
+  gateway: "FLOW",
+  startDate: "2026-11-25",
+  endDate: "2026-12-24",
+  autoRenewal: true,
+  mrr: 99,
+  nextChargeDate: "2026-12-25",
+  nextAmount: 99,
+  pendingPlan: null,
+  scheduled: null,
+  addOns: [],
+  extraRucs: [],
+  firstPaymentAt: "2026-10-25T10:00:00",
+  lastPaymentAt: "2026-11-25T10:00:00",
+  lastPaymentAmount: 99,
+  paymentsCount: 2,
+  totalPaid: 198,
+  lastFailedAt: null,
+  checkoutAttempts: 0,
+  ...over,
+});
+
+const clients = (list: AdminClient[], over: Partial<AdminClients> = {}): AdminClients => ({
+  generatedAt: NOW.toISOString(),
+  today: "2026-12-02",
+  accessDeadline: null,
+  pilotCompanyIds: [],
+  exemptCompanyIds: [],
+  accessWithoutSubscription: "AVISO",
+  clients: list,
+  ...over,
+});
+
+const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
+  id,
+  name: `Nombre ${id}`,
+  surname: "Prueba",
+  email: `${id}@example.test`,
+  phoneNumber: null,
+  companyId: null,
+  roleName: "ADMINISTRADOR",
+  status: true,
+  createdAt: "2026-10-01T15:00:00Z",
+  lastSignInAt: null,
+  ...over,
+});
+
+const usage = (rows: Partial<PlatformUsage["rows"][number]>[]): PlatformUsage => ({
+  generatedAt: NOW.toISOString(),
+  from: "2026-11-03",
+  to: "2026-12-02",
+  rows: rows.map((r) => ({
+    companyId: "",
+    created: 0,
+    leads: 0,
+    worked: 0,
+    workedPrev: 0,
+    delivered: 0,
+    deliveredAmount: 0,
+    lastOrderAt: null,
+    ...r,
+  })),
+});
+
+const overview = (over: Partial<AdminOverview> = {}): AdminOverview => ({
+  generatedAt: NOW.toISOString(),
+  today: "2026-12-02",
+  mrr: { total: 2917, plans: 2231, addOns: 656, extraRuc: 30 },
+  payingCustomers: 19,
+  payingByGateway: [],
+  byPlan: [],
+  overdue: { customers: 0, amount: 0 },
+  comparable: { today: 2887, previousClose: 2887 },
+  collected: { month: "2026-12", plan: 15, proration: 0, extraRuc: 0, total: 15 },
+  projection: { collected: 15, automatic: 2315, manualToCollect: 413, renewalOff: 159, total: 2330 },
+  expiring: [],
+  months: [],
+  goals: { mrr: 15000, customers: 100 },
+  ...over,
+});
+
+const base = { companies: [] as Company[], clients: clients([]), users: [] as UserSummary[], usage: usage([]), now: NOW };
+
+describe("buildClientRows", () => {
+  it("une la empresa con la suscripción de su dueño", () => {
+    const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: clients([client("u1")]) });
+    expect(row).toMatchObject({ key: "c1", companyId: "c1", ownerId: "u1", state: "PAYING", paidWithoutCompany: false });
+    expect(row.client?.mrr).toBe(99);
+  });
+
+  it("quien paga sin empresa tiene fila propia y la marca", () => {
+    const rows = buildClientRows({ ...base, clients: clients([client("u9")]), users: [user("u9")] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ key: "user:u9", companyId: null, paidWithoutCompany: true, state: "PAYING" });
+    expect(rows[0].name).toBe("Nombre u9 Prueba");
+  });
+
+  it("quien se fue sin empresa tiene fila sin la marca; quien nunca pagó no tiene fila", () => {
+    const rows = buildClientRows({
+      ...base,
+      clients: clients([client("u8", { state: "LOST" }), client("u7", { state: "NEVER_PAID", paymentsCount: 0 })]),
+    });
+    expect(rows.map((r) => r.key)).toEqual(["user:u8"]);
+    expect(rows[0].paidWithoutCompany).toBe(false);
+  });
+
+  it("una empresa sin renglón de suscripciones es «Sin plan»; si no llegaron, el estado queda sin dato", () => {
+    expect(buildClientRows({ ...base, companies: [company("c1", "u1")] })[0].state).toBe("NEVER_PAID");
+    expect(buildClientRows({ ...base, companies: [company("c1", "u1")], clients: null })[0].state).toBeNull();
+  });
+
+  it("marca exenta y renovación apagada (solo Flow)", () => {
+    const rows = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1"), company("c2", "u2")],
+      clients: clients([client("u1", { autoRenewal: false }), client("u2", { gateway: "MANUAL", autoRenewal: false })], {
+        exemptCompanyIds: ["c2"],
+      }),
+    });
+    expect(rows[0]).toMatchObject({ exempt: false, renewalOff: true });
+    expect(rows[1]).toMatchObject({ exempt: true, renewalOff: false });
+  });
+
+  it("empresa sin fila de uso con la respuesta en 200 = ceros; sin respuesta = sin datos", () => {
+    const [conUso] = buildClientRows({ ...base, companies: [company("c1", "u1")] });
+    expect(conUso.usageKnown).toBe(true);
+    expect(conUso.usage).toMatchObject({ created: 0, worked: 0 });
+    const [sinUso] = buildClientRows({ ...base, companies: [company("c1", "u1")], usage: null });
+    expect(sinUso.usageKnown).toBe(false);
+    expect(sinUso.usage).toBeNull();
+  });
+
+  it("el último ingreso es el mayor entre el dueño y su equipo", () => {
+    const [row] = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1")],
+      users: [
+        user("u1", { lastSignInAt: diasAtras(20) }),
+        user("u2", { companyId: "c1", lastSignInAt: diasAtras(2) }),
+        user("u3", { companyId: "c2", lastSignInAt: diasAtras(0) }),
+      ],
+    });
+    expect(row.team.map((u) => u.id).sort()).toEqual(["u1", "u2"]);
+    expect(row.lastSignInAt).toBe(diasAtras(2));
+    expect(row.usageState).toBe("ACTIVA");
+  });
+
+  it("sin usuarios no se inventa el uso: solo es Activa si trabajó", () => {
+    const rows = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1"), company("c2", "u2")],
+      users: null,
+      usage: usage([{ companyId: "c1", worked: 3 }]),
+    });
+    expect(rows[0]).toMatchObject({ signInKnown: false, usageState: "ACTIVA" });
+    expect(rows[1]).toMatchObject({ signInKnown: false, usageState: null });
+  });
+
+  it("abandonada que recibe pedidos o leads lleva la marca", () => {
+    const [row] = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1")],
+      users: [user("u1", { lastSignInAt: diasAtras(90) })],
+      usage: usage([{ companyId: "c1", created: 0, leads: 4 }]),
+    });
+    expect(row).toMatchObject({ usageState: "ABANDONADA", receivesNobodyEnters: true });
+  });
+});
+
+describe("usageState", () => {
+  it.each([
+    [7, 0, "ACTIVA"],
+    [8, 0, "FRIA"],
+    [30, 0, "FRIA"],
+    [31, 0, "ABANDONADA"],
+    [90, 3, "ACTIVA"],
+  ])("último ingreso hace %i días y %i trabajados → %s", (dias, trabajados, esperado) => {
+    expect(usageState(diasAtras(dias), true, trabajados, NOW)).toBe(esperado);
+  });
+
+  it("nunca entró y no trabajó → Abandonada; sin uso conocido → sin dato", () => {
+    expect(usageState(null, true, 0, NOW)).toBe("ABANDONADA");
+    expect(usageState(diasAtras(40), true, null, NOW)).toBeNull();
+  });
+});
+
+describe("accessLabel", () => {
+  const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: clients([client("u1")]) });
+  const rowSinPlan = buildClientRows({ ...base, companies: [company("c3", "u3")] })[0];
+
+  it("sin fecha límite no se muestra", () => {
+    expect(accessLabel(row, clients([client("u1")]))).toBeNull();
+  });
+
+  it("exenta, fuera del piloto, según la suscripción o sin suscripción", () => {
+    const conFecha = { accessDeadline: "2026-12-15" };
+    expect(accessLabel({ ...row, exempt: true }, clients([], conFecha))).toBe("Exenta");
+    expect(accessLabel(row, clients([], { ...conFecha, pilotCompanyIds: ["c2"] }))).toBe("OK");
+    expect(accessLabel({ ...row, client: client("u1", { access: "BLOQUEADO" }) }, clients([], conFecha))).toBe("Bloqueado");
+    expect(accessLabel(rowSinPlan, clients([], conFecha))).toBe("Aviso");
+  });
+});
+
+describe("buildAvisos", () => {
+  const todos = () => {
+    const companies = [company("c1", "u1"), company("c2", "u2")];
+    const cl = clients([
+      client("u1", { state: "OVERDUE", endDate: "2026-11-27", lastFailedAt: "2026-11-28T09:00:00" }),
+      client("u2", { autoRenewal: false }),
+      client("u9"),
+      client("u5", { state: "NEVER_PAID", paymentsCount: 0, checkoutAttempts: 1 }),
+    ]);
+    const users = [
+      user("u1", { lastSignInAt: diasAtras(60) }),
+      user("u2", { lastSignInAt: diasAtras(1) }),
+      user("u9"),
+      user("u5", { roleName: "USUARIO", createdAt: "2026-11-10T15:00:00Z" }),
+      user("u6", { roleName: "USUARIO", createdAt: "2026-11-11T15:00:00Z" }),
+    ];
+    const uso = usage([{ companyId: "c1", created: 12 }]);
+    const ov = overview({
+      overdue: { customers: 2, amount: 257 },
+      expiring: [
+        { userId: "u2", subscriptionId: "s2", plan: "Basic", gateway: "FLOW", endDate: "2026-12-05", amount: 99, autoRenewal: true, scheduled: false },
+        { userId: "u3", subscriptionId: "s3", plan: "Basic", gateway: "MANUAL", endDate: "2026-12-09", amount: 99, autoRenewal: false, scheduled: false },
+        { userId: "u4", subscriptionId: "s4", plan: "Basic", gateway: "MANUAL", endDate: "2026-12-20", amount: 99, autoRenewal: false, scheduled: false },
+      ],
+    });
+    const rows = buildClientRows({ companies, clients: cl, users, usage: uso, now: NOW });
+    return { overview: ov, clients: cl, rows, users, companies, now: NOW };
+  };
+
+  it("arma cada aviso con su texto y su enlace, en orden", () => {
+    expect(buildAvisos(todos())).toEqual([
+      { id: "sin-empresa", tono: "bad", texto: "1 cliente pagó y no tiene empresa", href: "/superadmin/clientes?filtro=sin-empresa" },
+      { id: "mora", tono: "bad", texto: "2 en mora · S/ 257 · 1 cobro rechazado", href: "/superadmin/clientes?filtro=mora" },
+      { id: "vencen", tono: "warn", texto: "2 vencen en 7 días · 1 se cobra a mano", href: "/superadmin/ingresos#vencimientos" },
+      { id: "renovacion", tono: "warn", texto: "1 paga y tiene la renovación apagada", href: "/superadmin/clientes?filtro=renovacion-apagada" },
+      {
+        id: "registrados",
+        tono: "info",
+        texto: "2 se registraron en noviembre y no pagaron · 1 lo intentó",
+        href: "/superadmin/usuarios?filtro=sin-pagar&mes=2026-11",
+      },
+      { id: "sin-uso", tono: "warn", texto: "1 cuenta recibe pedidos y nadie entra", href: "/superadmin/clientes?uso=recibe-sin-uso" },
+    ]);
+  });
+
+  it("sin suscripciones no salen los avisos que dependen de ellas", () => {
+    const ids = buildAvisos({ ...todos(), overview: null }).map((a) => a.id);
+    expect(ids).not.toContain("mora");
+    expect(ids).not.toContain("vencen");
+    expect(ids).toContain("sin-empresa");
+  });
+
+  it("con todo en cero no hay avisos", () => {
+    expect(buildAvisos({ overview: overview(), clients: clients([]), rows: [], users: [], companies: [], now: NOW })).toEqual([]);
+  });
+});
+
+describe("registradosSinPagar", () => {
+  it("solo usuarios sin empresa, sin pagos de plan, con rol USUARIO", () => {
+    const users = [
+      user("a", { roleName: "USUARIO", createdAt: "2026-12-01T03:00:00Z" }),
+      user("b", { roleName: "ADMINISTRADOR" }),
+      user("c", { roleName: "USUARIO", companyId: "c1" }),
+      user("d", { roleName: "USUARIO" }),
+      user("e", { roleName: "USUARIO" }),
+      user("f", { roleName: "USUARIO" }),
+    ];
+    const result = registradosSinPagar(users, [company("c9", "d")], clients([
+      client("e", { paymentsCount: 1 }),
+      client("f", { state: "NEVER_PAID", paymentsCount: 0, checkoutAttempts: 2 }),
+    ]));
+    expect(result.map((r) => [r.user.id, r.mes, r.intento])).toEqual([
+      ["a", "2026-11", false],
+      ["f", "2026-10", true],
+    ]);
+  });
+});
+
+describe("edición, roles y bloques", () => {
+  it("solo manda lo que cambió; null y vacío son lo mismo", () => {
+    expect(changedUserFields({ address: null, name: "Ana" }, { address: "", name: "Ana " })).toEqual({});
+    expect(changedUserFields({ phoneNumber: "999", name: "Ana" }, { phoneNumber: "988", name: "Ana" })).toEqual({
+      phoneNumber: "988",
+    });
+  });
+
+  it("la pasarela se muestra en castellano", () => {
+    expect(gatewayLabel("FLOW")).toBe("Flow");
+    expect(gatewayLabel("MANUAL")).toBe("Manual");
+    expect(gatewayLabel("MERCADOPAGO")).toBe("Mercado Pago");
+    expect(gatewayLabel(null)).toBe("—");
+  });
+
+  it("un rol propio se muestra como tal", () => {
+    expect(roleLabel("CUSTOM_abc")).toBe("Rol propio");
+    expect(isCustomRole("CUSTOM_abc")).toBe(true);
+    expect(roleLabel("VENTAS")).toBe("VENTAS");
+    expect(roleLabel(null)).toBe("Sin rol");
+  });
+
+  it("401/403 es falta de permiso; el resto, bloque no disponible", () => {
+    expect(blockProblem({ response: { status: 403 } })).toBe("permiso");
+    expect(blockProblem({ response: { status: 401 } })).toBe("permiso");
+    expect(blockProblem({ response: { status: 404 } })).toBe("no-disponible");
+    expect(blockProblem(new Error("Network Error"))).toBe("no-disponible");
+  });
+});
+
+describe("mesesConMovimiento", () => {
+  const vacio = { collectedPlan: 0, collectedOther: 0, customers: 0, newCustomers: 0, newAmount: 0, renewed: 0, renewedAmount: 0, returned: 0, returnedAmount: 0, lost: 0, lostAmount: 0, failed: 0, failedAmount: 0, closingMrr: 0, closingCustomers: 0 };
+  it("descarta los meses anteriores al primer movimiento", () => {
+    const meses = [
+      { ...vacio, month: "2026-08" },
+      { ...vacio, month: "2026-09", failed: 1 },
+      { ...vacio, month: "2026-10" },
+    ];
+    expect(mesesConMovimiento(meses).map((m) => m.month)).toEqual(["2026-09", "2026-10"]);
+    expect(mesesConMovimiento([{ ...vacio, month: "2026-08" }])).toEqual([]);
+  });
+});

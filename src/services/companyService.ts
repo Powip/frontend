@@ -105,23 +105,26 @@ export const getAllCompanies = async (token: string): Promise<Company[]> => {
       },
     },
   );
-  return response.data.map((c: any) => ({
-    id: c.id,
-    name: c.name,
-    userId: c.user_id,
-    stores: c.stores || [],
-    cuit: c.cuit,
-    billingAddress: c.billing_address,
-    phone: c.phone,
-    logoUrl: c.logo_url,
-    sales_channels: c.sales_channels,
-    onboarding_sales_channels: c.onboarding_sales_channels,
-    monthly_order_volume: c.monthly_order_volume,
-    closing_channels: c.closing_channels,
-    billingEmail: c.billing_email,
-    createdAt: c.created_at,
-  }));
+  return response.data.map(toCompany);
 };
+
+/** Fila de ms-company (snake_case) → Company. También la usa el superadmin, que la lee con axiosAuth. */
+export const toCompany = (c: any): Company => ({
+  id: c.id,
+  name: c.name,
+  userId: c.user_id,
+  stores: c.stores || [],
+  cuit: c.cuit,
+  billingAddress: c.billing_address,
+  phone: c.phone,
+  logoUrl: c.logo_url,
+  sales_channels: c.sales_channels,
+  onboarding_sales_channels: c.onboarding_sales_channels,
+  monthly_order_volume: c.monthly_order_volume,
+  closing_channels: c.closing_channels,
+  billingEmail: c.billing_email,
+  createdAt: c.created_at,
+});
 export const createCompany = async (token: string, data: Partial<Company>) => {
   const response = await axios.post(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company`,

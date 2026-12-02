@@ -10,7 +10,7 @@ describe("resolvePanelRole", () => {
   });
 
   it("resuelve Dueño para superadmin por email", () => {
-    expect(resolvePanelRole({ role: "VENTAS", email: "cuentaprueba@gmail.com" })).toMatchObject({
+    expect(resolvePanelRole({ role: "VENTAS", email: "joel@aranni.com.pe" })).toMatchObject({
       role: "dueno",
       source: "superadmin",
     });

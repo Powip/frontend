@@ -1,0 +1,203 @@
+/**
+ * Tests: Clientes del superadmin — filtros con sus números, filtros desde la URL, búsqueda, exentas, ficha con pagos,
+ * copiar contacto y uso caído. Datos inventados.
+ */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { AdminClient, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import { ClientesView } from "../_components/ClientesView";
+
+let mockQuery = "";
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(mockQuery),
+  usePathname: () => "/superadmin/clientes",
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { email: "x" } } }) }));
+jest.mock("@/services/companyService", () => ({ createCompany: jest.fn() }));
+jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
+
+const NOW = new Date("2026-12-02T15:00:00Z");
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+
+const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
+  userId,
+  state: "PAYING",
+  chargeInProgress: false,
+  access: "OK",
+  plan: "Basic",
+  gateway: "FLOW",
+  startDate: "2026-11-25",
+  endDate: "2026-12-24",
+  autoRenewal: true,
+  mrr: 99,
+  nextChargeDate: "2026-12-25",
+  nextAmount: 99,
+  pendingPlan: null,
+  scheduled: null,
+  addOns: [],
+  extraRucs: [],
+  firstPaymentAt: null,
+  lastPaymentAt: null,
+  lastPaymentAmount: null,
+  paymentsCount: 1,
+  totalPaid: 99,
+  lastFailedAt: null,
+  checkoutAttempts: 0,
+  ...over,
+});
+
+const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
+  id,
+  name: `Nombre ${id}`,
+  surname: "Prueba",
+  email: `${id}@example.test`,
+  phoneNumber: "900000000",
+  companyId: null,
+  roleName: "ADMINISTRADOR",
+  status: true,
+  createdAt: null,
+  lastSignInAt: "2026-12-02T10:00:00Z",
+  ...over,
+});
+
+const uso: PlatformUsage = {
+  generatedAt: "",
+  from: "2026-11-03",
+  to: "2026-12-02",
+  rows: [{ companyId: "c4", created: 448, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null }],
+};
+
+const mockHooks: Record<string, unknown> = {};
+const mockPayments = jest.fn();
+
+jest.mock("@/hooks/useSuperadminData", () => ({
+  useAdminClients: () => mockHooks.clients,
+  usePlatformUsage: () => mockHooks.usage,
+  useUsersSummary: () => mockHooks.users,
+  useSuperadminCompanies: () => mockHooks.companies,
+  useClientPayments: (userId: string | null) => {
+    mockPayments(userId);
+    return ok(userId ? [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }] : []);
+  },
+}));
+
+beforeEach(() => {
+  mockQuery = "";
+  mockPayments.mockReset();
+  mockHooks.companies = ok([
+    { id: "c1", name: "Empresa c1", userId: "u1", stores: [] },
+    { id: "c2", name: "Empresa c2", userId: "u2", stores: [] },
+    { id: "c3", name: "Empresa c3", userId: "u3", stores: [] },
+    { id: "c4", name: "Empresa c4", userId: "u4", stores: [] },
+  ]);
+  mockHooks.clients = ok({
+    generatedAt: "",
+    today: "2026-12-02",
+    accessDeadline: null,
+    pilotCompanyIds: [],
+    exemptCompanyIds: ["c3"],
+    accessWithoutSubscription: null,
+    clients: [
+      client("u1"),
+      client("u2", { state: "OVERDUE", mrr: 0 }),
+      client("u3", { state: "LOST", mrr: 0 }),
+      client("u9", { mrr: 129 }),
+    ],
+  });
+  mockHooks.users = ok([user("u1"), user("u2"), user("u3"), user("u4", { lastSignInAt: "2026-05-01T10:00:00Z" }), user("u9")]);
+  mockHooks.usage = ok(uso);
+});
+
+const pintar = () =>
+  render(
+    <TooltipProvider>
+      <ClientesView now={NOW} />
+    </TooltipProvider>,
+  );
+
+const filas = () => within(screen.getByRole("table", { name: "Clientes" })).getAllByRole("row").slice(1);
+
+it("cada filtro muestra cuántas filas tiene", () => {
+  pintar();
+  for (const nombre of ["Todos 5", "Pagan 2", "En mora 1", "Se fueron 1", "Sin plan 1", "Cortesía 0", "Sin empresa 1"]) {
+    expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
+  }
+  expect(filas()).toHaveLength(5);
+});
+
+it("el filtro llega desde la URL", () => {
+  mockQuery = "filtro=mora";
+  pintar();
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Empresa c2");
+});
+
+it("filtra las cuentas que reciben pedidos y nadie entra", () => {
+  mockQuery = "uso=recibe-sin-uso";
+  pintar();
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("recibe 448");
+});
+
+it("busca por empresa y filtra solo exentas", () => {
+  pintar();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "c1" } });
+  expect(filas()).toHaveLength(1);
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Solo exentas" }));
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Empresa c3");
+});
+
+it("la ficha se abre con los pagos del dueño y deja copiar el contacto", async () => {
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+  expect(mockPayments).toHaveBeenLastCalledWith("u1");
+  expect(within(ficha).getByText("Plan")).toBeInTheDocument();
+  fireEvent.click(within(ficha).getByRole("button", { name: "Copiar contacto" }));
+  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@example.test"));
+});
+
+it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
+  mockHooks.usage = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+  mockHooks.users = ok([user("u1", { lastSignInAt: "2026-10-01T10:00:00Z" })]);
+  mockQuery = "filtro=pagan";
+  pintar();
+  const fila = filas().find((f) => f.textContent?.includes("Empresa c1"));
+  expect(fila).toHaveTextContent("sin datos");
+  expect(fila).not.toHaveTextContent("Activa");
+  expect(screen.getByText(/No se pudo leer uso/)).toBeInTheDocument();
+});
+
+const caido = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+
+it("sin suscripciones, los chips de estado no inventan un cero", () => {
+  mockHooks.clients = caido;
+  pintar();
+  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —"]) {
+    expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
+  }
+});
+
+it("sin empresas, «Sin empresa» y «Sin plan» no inventan un cero", () => {
+  mockHooks.companies = caido;
+  pintar();
+  expect(screen.getByRole("button", { name: "Sin empresa —" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sin plan —" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
+});
+
+it("el Excel pone el último ingreso con el día de Lima", () => {
+  mockHooks.users = ok([user("u1", { lastSignInAt: "2026-12-02T01:30:00Z" }), user("u2"), user("u3"), user("u9")]);
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; ingreso: string }[];
+  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.ingreso).toBe("2026-12-01");
+});

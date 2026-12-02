@@ -1,0 +1,272 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { toast } from "sonner";
+import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
+import { useClientPayments } from "@/hooks/useSuperadminData";
+import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
+import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
+import type { AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
+
+// FEAT-37 — ficha de un cliente (cajón lateral). Solo lectura: sin botones que cobren, corten o borren.
+
+const CONCEPTO: Record<AdminPayment["concept"], string> = { PLAN: "Plan", PRORATION: "Diferencia", RUC_EXTRA: "RUC extra" };
+const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | "warn" | "bad" }> = {
+  PAID: { texto: "Pagado", tono: "ok" },
+  PENDING: { texto: "Pendiente", tono: "warn" },
+  FAILED: { texto: "Rechazado", tono: "bad" },
+};
+
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2 border-t border-pc-border-soft pt-4">
+      <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{titulo}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Dato({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 text-[13px]">
+      <dt className="text-pc-text-muted">{label}</dt>
+      <dd className="text-right font-medium text-pc-text">{children || "—"}</dd>
+    </div>
+  );
+}
+
+function textoContacto(row: ClientRow): string {
+  return [
+    row.name,
+    row.owner ? fullName(row.owner) : null,
+    row.owner?.email ?? row.company?.billingEmail ?? null,
+    row.owner?.phoneNumber ?? row.company?.phone ?? null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function Pagos({ userId }: { userId: string | null }) {
+  const pagos = useClientPayments(userId);
+  if (!userId) return <p className="text-pc-text-muted">Sin dueño registrado.</p>;
+  if (pagos.isError) return <p className="text-pc-bad">No se pudieron leer los pagos.</p>;
+  if (!pagos.data) return <p className="text-pc-text-muted">Cargando pagos…</p>;
+  if (pagos.data.length === 0) return <p className="text-pc-text-muted">Sin pagos registrados.</p>;
+  return (
+    <table className="w-full text-[12.5px]">
+      <caption className="sr-only">Pagos del cliente</caption>
+      <thead>
+        <tr className="text-left text-[11px] uppercase text-pc-text-muted">
+          <th scope="col" className="py-1 font-semibold">Fecha</th>
+          <th scope="col" className="py-1 font-semibold">Concepto</th>
+          <th scope="col" className="py-1 text-right font-semibold">Monto</th>
+          <th scope="col" className="py-1 font-semibold">Estado</th>
+          <th scope="col" className="py-1 font-semibold">Método</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pagos.data.map((p, i) => (
+          <tr key={`${p.date}-${i}`} className="border-t border-pc-border-soft">
+            <td className="py-1.5 tabular-nums">{diaCorto(p.date, true)}</td>
+            <td className="py-1.5">{CONCEPTO[p.concept] ?? p.concept}</td>
+            <td className="py-1.5 text-right tabular-nums">{formatSolesDecimales(p.amount)}</td>
+            <td className="py-1.5">
+              <Pastilla tono={ESTADO_PAGO[p.status]?.tono}>{ESTADO_PAGO[p.status]?.texto ?? p.status}</Pastilla>
+            </td>
+            <td className="py-1.5">{p.method ?? "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function ClienteFicha({
+  row,
+  clients,
+  now,
+  onOpenChange,
+}: {
+  row: ClientRow | null;
+  clients: AdminClients | null;
+  now: Date;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const c = row?.client ?? null;
+  const acceso = row ? accessLabel(row, clients) : null;
+
+  const copiar = async () => {
+    if (!row) return;
+    try {
+      await navigator.clipboard.writeText(textoContacto(row));
+      toast.success("Contacto copiado");
+    } catch {
+      toast.error("No se pudo copiar el contacto");
+    }
+  };
+
+  return (
+    <Sheet open={!!row} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto bg-pc-card text-pc-text sm:max-w-xl">
+        {row && (
+          <div className="space-y-4">
+            <SheetHeader>
+              <SheetTitle className="text-lg font-bold text-pc-text">{row.name}</SheetTitle>
+              <SheetDescription className="flex flex-wrap items-center gap-1">
+                <EstadoCliente state={row.state} />
+                {row.exempt && <Pastilla tono="info">Exenta</Pastilla>}
+                {row.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
+                {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
+              </SheetDescription>
+            </SheetHeader>
+
+            <Seccion titulo="Datos y contacto">
+              <dl className="space-y-1">
+                <Dato label="RUC">{row.company?.cuit}</Dato>
+                <Dato label="Teléfono de la empresa">{row.company?.phone}</Dato>
+                <Dato label="Correo de facturación">{row.company?.billingEmail}</Dato>
+                <Dato label="Dueño">{row.owner ? fullName(row.owner) : row.signInKnown ? "—" : "sin datos"}</Dato>
+                <Dato label="Correo del dueño">{row.owner?.email}</Dato>
+                <Dato label="Teléfono del dueño">{row.owner?.phoneNumber}</Dato>
+              </dl>
+              <button
+                type="button"
+                onClick={() => void copiar()}
+                className="rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
+              >
+                Copiar contacto
+              </button>
+            </Seccion>
+
+            <Seccion titulo="Suscripción y acceso">
+              {c ? (
+                <dl className="space-y-1">
+                  <Dato label="Plan actual">{c.plan}</Dato>
+                  <Dato label="Pasarela">{gatewayLabel(c.gateway)}</Dato>
+                  <Dato label="Período">{c.startDate ? `${diaCorto(c.startDate, true)} al ${diaCorto(c.endDate, true)}` : "—"}</Dato>
+                  <Dato label="S/ por mes">{c.mrr > 0 ? formatSoles(c.mrr) : "—"}</Dato>
+                  <Dato label={row.state === "OVERDUE" ? "Debe" : "Próximo cobro"}>
+                    {c.nextAmount !== null
+                      ? `${formatSolesDecimales(c.nextAmount)}${c.nextChargeDate ? ` el ${diaCorto(c.nextChargeDate, true)}` : ""}`
+                      : "—"}
+                  </Dato>
+                  {c.chargeInProgress && <Dato label="Cobro">en curso en Flow</Dato>}
+                  {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
+                  {c.scheduled && (
+                    <Dato label="Flow programada">
+                      {`${c.scheduled.plan ?? "—"} desde ${diaCorto(c.scheduled.startDate, true)} · ${formatSolesDecimales(c.scheduled.amount)}`}
+                    </Dato>
+                  )}
+                  {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
+                  <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
+                  {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
+                </dl>
+              ) : (
+                <p className="text-pc-text-muted">
+                  {row.state === null ? "sin datos de suscripciones" : "Sin suscripción registrada."}
+                  {acceso ? ` Acceso a la app: ${acceso}.` : ""}
+                </p>
+              )}
+            </Seccion>
+
+            <Seccion titulo="Pagos">
+              <Pagos userId={row.ownerId} />
+            </Seccion>
+
+            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && (
+              <Seccion titulo="Add-ons y RUC extra">
+                <ul className="space-y-1 text-[13px]">
+                  {c.addOns.map((a) => (
+                    <li key={a.code} className="flex justify-between gap-2">
+                      <span>
+                        {a.name}
+                        {a.manual && <span className="text-pc-text-muted"> · sin cobro</span>}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatSoles(a.amount)}
+                        {a.endDate ? ` · hasta ${diaCorto(a.endDate, true)}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                  {c.extraRucs.map((r, i) => (
+                    <li key={`ruc-${i}`} className="flex justify-between gap-2">
+                      <span>RUC extra{r.renewing ? "" : " · sin renovación"}</span>
+                      <span className="tabular-nums">
+                        {formatSoles(r.amount)}
+                        {r.activeUntil ? ` · hasta ${diaCorto(r.activeUntil, true)}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Seccion>
+            )}
+
+            {row.companyId && (
+              <Seccion titulo="Uso (30 días)">
+                {row.usage ? (
+                  <dl className="space-y-1">
+                    <Dato label="Estado">
+                      <EstadoUso estado={row.usageState} />
+                    </Dato>
+                    <Dato label="Último ingreso">{row.signInKnown ? haceTexto(row.lastSignInAt, now) : "sin datos"}</Dato>
+                    <Dato label="Pedidos creados">{formatNumber(row.usage.created)}</Dato>
+                    <Dato label="Leads">{formatNumber(row.usage.leads)}</Dato>
+                    <Dato label="Trabajados">{`${formatNumber(row.usage.worked)} (antes ${formatNumber(row.usage.workedPrev)})`}</Dato>
+                    <Dato label="Entregados">
+                      {`${formatNumber(row.usage.delivered)} · ${formatSoles(row.usage.deliveredAmount)}`}
+                    </Dato>
+                    <Dato label="Último pedido">{row.usage.lastOrderAt ? diaCorto(row.usage.lastOrderAt, true) : "nunca"}</Dato>
+                  </dl>
+                ) : (
+                  <p className="text-pc-text-muted">sin datos de uso</p>
+                )}
+              </Seccion>
+            )}
+
+            {row.company && (
+              <Seccion titulo="Tiendas y canales">
+                <p className="text-[13px]">
+                  {row.company.stores && row.company.stores.length > 0
+                    ? row.company.stores.map((s) => s.name).join(" · ")
+                    : "Sin tiendas"}
+                </p>
+                {row.company.sales_channels && row.company.sales_channels.length > 0 && (
+                  <p className="text-[12px] text-pc-text-muted">Canales: {row.company.sales_channels.join(", ")}</p>
+                )}
+              </Seccion>
+            )}
+
+            {row.company && (
+              <Seccion titulo="Cuestionario">
+                <CompanyOnboardingSummary company={row.company} />
+              </Seccion>
+            )}
+
+            <Seccion titulo={`Equipo (${row.team.length})`}>
+              {row.signInKnown ? (
+                <ul className="space-y-1 text-[13px]">
+                  {row.team.map((u) => (
+                    <li key={u.id} className="flex justify-between gap-2">
+                      <span className="truncate">
+                        {fullName(u)}
+                        {u.id === row.ownerId && <span className="text-pc-text-muted"> · dueño</span>}
+                      </span>
+                      <span className="whitespace-nowrap text-pc-text-muted">
+                        {roleLabel(u.roleName)} · {haceTexto(u.lastSignInAt, now)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-pc-text-muted">sin datos de usuarios</p>
+              )}
+            </Seccion>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}

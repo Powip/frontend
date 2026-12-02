@@ -1,0 +1,52 @@
+/**
+ * Tests: armazón de /superadmin — guarda, pestañas con ruta propia, enlace a Partners y «Actualizado».
+ */
+import { render, screen, within } from "@testing-library/react";
+import SuperadminLayout from "../layout";
+
+const mockPathname = "/superadmin/clientes";
+const mockReplace = jest.fn();
+let mockEmail = "joel@aranni.com.pe";
+jest.mock("next/navigation", () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+}));
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ auth: { accessToken: "t", user: { email: mockEmail } }, loading: false }),
+}));
+jest.mock("@/components/header/Header", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/hooks/useSuperadminData", () => {
+  const listo = { dataUpdatedAt: new Date("2026-12-02T19:32:00Z").getTime(), isSuccess: true };
+  return {
+    useAdminOverview: () => listo,
+    useAdminClients: () => listo,
+    usePlatformUsage: () => listo,
+    useUsersSummary: () => listo,
+    useSuperadminCompanies: () => listo,
+    useRefreshSuperadmin: () => jest.fn(),
+  };
+});
+
+beforeEach(() => {
+  mockReplace.mockReset();
+  mockEmail = "joel@aranni.com.pe";
+});
+
+it("muestra las seis secciones con la actual marcada y el enlace a Partners", () => {
+  render(<SuperadminLayout>contenido</SuperadminLayout>);
+  const nav = screen.getByRole("navigation", { name: "Secciones del superadmin" });
+  const nombres = within(nav).getAllByRole("link").map((l) => l.textContent);
+  expect(nombres).toEqual(["Resumen", "Clientes", "Ingresos", "Usuarios", "Plataforma", "CRM", "Partners →"]);
+  expect(within(nav).getByRole("link", { name: "Clientes" })).toHaveAttribute("aria-current", "page");
+  expect(within(nav).getByRole("link", { name: "Resumen" })).not.toHaveAttribute("aria-current");
+  expect(within(nav).getByRole("link", { name: "Partners →" })).toHaveAttribute("href", "/partners/admin");
+  expect(screen.getByText("contenido")).toBeInTheDocument();
+  expect(screen.getByText(/Actualizado 14:32/)).toBeInTheDocument();
+});
+
+it("quien no es superadmin vuelve al inicio sin ver nada", () => {
+  mockEmail = "alguien@example.test";
+  render(<SuperadminLayout>contenido</SuperadminLayout>);
+  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(screen.queryByText("contenido")).not.toBeInTheDocument();
+});

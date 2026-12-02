@@ -1,0 +1,116 @@
+/**
+ * Tests: Ingresos del superadmin — proyección (total = cobrado + automático, manual y renovación apagada aparte),
+ * cómo se cobra cada vencimiento, tabla mensual y Excel. Datos inventados.
+ */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import type { AdminOverview } from "@/lib/superadmin/types";
+import { IngresosView } from "../_components/IngresosView";
+
+jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
+
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+
+const mes = (month: string, over: Partial<AdminOverview["months"][number]> = {}) => ({
+  month,
+  collectedPlan: 0,
+  collectedOther: 0,
+  customers: 0,
+  newCustomers: 0,
+  newAmount: 0,
+  renewed: 0,
+  renewedAmount: 0,
+  returned: 0,
+  returnedAmount: 0,
+  lost: 0,
+  lostAmount: 0,
+  failed: 0,
+  failedAmount: 0,
+  closingMrr: 0,
+  closingCustomers: 0,
+  ...over,
+});
+
+const overview: AdminOverview = {
+  generatedAt: "2026-12-02T15:00:00Z",
+  today: "2026-12-02",
+  mrr: { total: 2917, plans: 2231, addOns: 656, extraRuc: 30 },
+  payingCustomers: 19,
+  payingByGateway: [
+    { gateway: "FLOW", customers: 16, mrr: 2504 },
+    { gateway: "MANUAL", customers: 3, mrr: 413 },
+  ],
+  byPlan: [{ plan: "Basic", customers: 10, mrr: 990 }],
+  overdue: { customers: 1, amount: 129 },
+  comparable: { today: 2887, previousClose: 2887 },
+  collected: { month: "2026-12", plan: 15, proration: 0, extraRuc: 0, total: 15 },
+  projection: { collected: 15, automatic: 2315, manualToCollect: 413, renewalOff: 159, total: 2330 },
+  expiring: [
+    { userId: "u1", subscriptionId: "s1", plan: "Basic", gateway: "MANUAL", endDate: "2026-12-05", amount: 99, autoRenewal: false, scheduled: false },
+    { userId: "u2", subscriptionId: "s2", plan: "Medium", gateway: "MANUAL", endDate: "2026-12-06", amount: 159, autoRenewal: false, scheduled: true },
+    { userId: "u3", subscriptionId: "s3", plan: "Basic", gateway: "FLOW", endDate: "2026-12-07", amount: 99, autoRenewal: true, scheduled: false },
+  ],
+  months: [
+    mes("2026-10", { newCustomers: 17, newAmount: 2680, closingMrr: 2680, closingCustomers: 17 }),
+    mes("2026-11", { newCustomers: 9, newAmount: 1337, renewed: 10, lost: 5, lostAmount: 934, closingMrr: 2887, closingCustomers: 19 }),
+    mes("2026-12", { collectedPlan: 15, closingMrr: 2887, closingCustomers: 19 }),
+  ],
+  goals: { mrr: 15000, customers: 100 },
+};
+
+jest.mock("@/hooks/useSuperadminData", () => ({
+  useAdminOverview: () => ok(overview),
+  useAdminClients: () =>
+    ok({ generatedAt: "", today: "2026-12-02", accessDeadline: null, pilotCompanyIds: [], exemptCompanyIds: [], accessWithoutSubscription: null, clients: [] }),
+  useSuperadminCompanies: () =>
+    ok([
+      { id: "c1", name: "Empresa uno", userId: "u1" },
+      { id: "c2", name: "Empresa dos", userId: "u2" },
+      { id: "c3", name: "Empresa tres", userId: "u3" },
+    ]),
+  useUsersSummary: () => ok([]),
+}));
+
+const pintar = () =>
+  render(
+    <TooltipProvider>
+      <IngresosView />
+    </TooltipProvider>,
+  );
+
+it("la proyección suma cobrado y automático, y deja aparte lo manual y lo apagado", () => {
+  pintar();
+  const proyeccion = screen.getByRole("region", { name: "Proyección de diciembre" });
+  expect(within(proyeccion).getByText("S/ 15")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("S/ 2,315")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("S/ 2,330")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("S/ 413")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("S/ 159")).toBeInTheDocument();
+});
+
+it("dice cómo se cobra cada vencimiento", () => {
+  pintar();
+  const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
+  const fila = (empresa: string) => within(tabla).getByText(empresa).closest("tr") as HTMLElement;
+  expect(fila("Empresa uno")).toHaveTextContent("A mano");
+  expect(fila("Empresa dos")).toHaveTextContent("Programada");
+  expect(fila("Empresa tres")).toHaveTextContent("Se cobra solo");
+});
+
+it("la tabla mensual muestra el movimiento de noviembre", () => {
+  pintar();
+  const tabla = screen.getByRole("table", { name: "Movimiento por mes" });
+  const noviembre = within(tabla).getByText("noviembre 2026").closest("tr") as HTMLElement;
+  expect(within(noviembre).getByText("9 · S/ 1,337")).toBeInTheDocument();
+  expect(within(noviembre).getByText("5 · S/ 934")).toBeInTheDocument();
+  expect(within(tabla).getByText("diciembre 2026 (en curso)")).toBeInTheDocument();
+});
+
+it("exporta los vencimientos a Excel", () => {
+  pintar();
+  const seccion = screen.getByRole("region", { name: "Vencimientos" });
+  fireEvent.click(within(seccion).getByRole("button", { name: "Excel" }));
+  expect(descargarTabla).toHaveBeenCalledWith(expect.objectContaining({ hoja: "Vencimientos" }));
+  expect((descargarTabla as jest.Mock).mock.calls[0][0].filas).toHaveLength(3);
+});
