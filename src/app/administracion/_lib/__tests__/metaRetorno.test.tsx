@@ -7,6 +7,10 @@ import { metaRetornoDe, useMetaRetorno } from "../metaRetorno";
 
 const mockGetConfigMetas = jest.fn();
 let mockEmpresa = "empresa-a";
+let mockRol = "ADMIN";
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ auth: { user: { email: "duena@empresa.pe", role: mockRol, permissions: [] } } }),
+}));
 jest.mock("../useResultados", () => ({
   useAdminContexto: () => ({ companyId: mockEmpresa }),
 }));
@@ -50,6 +54,14 @@ describe("useMetaRetorno", () => {
   beforeEach(() => {
     mockGetConfigMetas.mockReset();
     mockEmpresa = "empresa-a";
+    mockRol = "ADMIN";
+  });
+
+  it("a quien no es Dueño no le pide las metas (solo el Dueño las lee): sin 403 en cada pantalla", () => {
+    mockRol = "VENTAS";
+    const { result } = renderHook(() => useMetaRetorno(), { wrapper: envolver() });
+    expect(mockGetConfigMetas).not.toHaveBeenCalled();
+    expect(result.current).toEqual(DEFAULT);
   });
 
   it("la meta es de cada empresa: al cambiar de empresa en la misma sesión no queda la de la anterior", async () => {

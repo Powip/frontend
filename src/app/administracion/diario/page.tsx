@@ -10,11 +10,13 @@
  *   Antes solo había 7 canales fijos y el 44 % de lo vendido (Web, TikTok, Falabella, Live…) no aparecía (C3).
  * - Publicidad por día: consumo de las cuentas conectadas (`datos.publicidad.porDia`). La inversión manual del
  *   navegador ya no se usa (C8). El consumo no viene por canal: solo se muestra en «Todos los canales».
- * - Objetivo diario por canal: guardado en el servidor (Fase 3, `objetivoStorage`), con la clave de canal normalizada.
+ * - Objetivo diario por canal: la meta mensual del Panel (Configuración › Metas) repartida por los días del mes
+ *   (`objetivoStorage`, FEAT-34), con la clave de canal normalizada.
  */
 
 import { Target } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { BarChart, type BarDatum } from "@/components/panel-control/charts/BarChart";
 import { LineChart, type LineSeries } from "@/components/panel-control/charts/LineChart";
 import { ProgressBar } from "@/components/panel-control/charts/ProgressBar";
@@ -24,9 +26,7 @@ import { cn } from "@/lib/utils";
 import {
   AdminTable,
   Aviso,
-  claseBotonPrimario,
   claseBotonSecundario,
-  claseInput,
   type ColumnaTabla,
   Dato,
   formatNumber,
@@ -99,6 +99,9 @@ function etiquetaDia(dia: DiaKey, conAnio = false): string {
   return `${d} ${MESES_CORTOS[mes - 1]}${conAnio ? ` ${String(anio).slice(2)}` : ""}`;
 }
 
+/** Panel de control › Configuración › Metas: ahí se cargan las metas por canal (FEAT-34). */
+const URL_METAS_PANEL = "/panel-control?tab=configuracion&sub=metas";
+
 const costoPorVenta = (publicidad: number | null, pedidos: number) =>
   publicidad !== null && publicidad > 0 && pedidos > 0 ? publicidad / pedidos : null;
 
@@ -107,8 +110,6 @@ export default function ControlDiarioPage() {
   const { companyId, hoy } = useAdminContexto();
   const datos = useResultadosPeriodo(fromDate, toDate);
   const [canalElegido, setCanalElegido] = useState<string>(TODOS_LOS_CANALES);
-  const [editando, setEditando] = useState(false);
-  const [borrador, setBorrador] = useState("");
 
   const servidor = datos.servidor;
   const canales = useMemo<CanalEnDatos[]>(() => canalesDelServidor(servidor.porCanal), [servidor.porCanal]);
@@ -119,7 +120,7 @@ export default function ControlDiarioPage() {
       : TODOS_LOS_CANALES;
   const esTodos = canal === TODOS_LOS_CANALES;
   const nombreVista = esTodos ? "Todos los canales" : nombreCanal(canal);
-  const { objetivo, guardar, cargado: objetivoCargado } = useObjetivoCanal(companyId, canal);
+  const { objetivo } = useObjetivoCanal(companyId, canal);
 
   const hastaVisible = minDia(toDate, hoy);
   const dias = useMemo(() => diasDelRango(fromDate, hastaVisible), [fromDate, hastaVisible]);
@@ -174,16 +175,6 @@ export default function ControlDiarioPage() {
   const avancePeriodo = avanceObjetivo(resumen.monto, objetivoPeriodo);
   const diasCumplidos = filas.filter((f) => f.avance !== null && f.avance >= 1).length;
 
-  const abrirEditor = () => {
-    setBorrador(objetivo.ventasDia !== null ? String(objetivo.ventasDia) : "");
-    setEditando(true);
-  };
-  const guardarObjetivo = (e: FormEvent) => {
-    e.preventDefault();
-    const n = Number(borrador);
-    guardar(borrador.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null);
-    setEditando(false);
-  };
 
   if (datos.error) {
     return (
@@ -384,7 +375,7 @@ export default function ControlDiarioPage() {
             value={avancePeriodo === null ? "Sin objetivo" : formatPercent(avancePeriodo)}
             sub={
               objetivoPeriodo === null ? (
-                "Ponlo en «Objetivo diario»"
+                "Carga la meta mensual en el Panel de control"
               ) : (
                 <>
                   {formatSoles(resumen.monto)} de {formatSoles(objetivoPeriodo)}
@@ -424,56 +415,17 @@ export default function ControlDiarioPage() {
 
         <PanelCard
           titulo={`Objetivo diario · ${nombreVista}`}
-          subtitulo="Lo ve todo el equipo con acceso a Finanzas."
+          subtitulo="La meta mensual del canal en Panel de control › Configuración › Metas, repartida por los días del mes."
           acciones={
-            !editando &&
-            objetivoCargado && (
-              <button type="button" className={claseBotonSecundario} onClick={abrirEditor}>
-                <Target className="h-3.5 w-3.5" aria-hidden /> {hayObjetivo(objetivo) ? "Cambiar objetivo" : "Poner objetivo"}
-              </button>
-            )
+            <Link href={URL_METAS_PANEL} className={claseBotonSecundario}>
+              <Target className="h-3.5 w-3.5" aria-hidden /> Cambiar en el Panel
+            </Link>
           }
         >
-          {editando ? (
-            <form onSubmit={guardarObjetivo} className="space-y-2">
-              <label htmlFor="objetivo-dia" className="block text-xs font-semibold text-pc-text">
-                Objetivo de ventas por día (S/)
-              </label>
-              <input
-                id="objetivo-dia"
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
-                value={borrador}
-                onChange={(e) => setBorrador(e.target.value)}
-                className={cn(claseInput, "w-40 tabular-nums")}
-              />
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" className={claseBotonPrimario}>
-                  Guardar objetivo
-                </button>
-                {hayObjetivo(objetivo) && (
-                  <button
-                    type="button"
-                    className={claseBotonSecundario}
-                    onClick={() => {
-                      guardar(null);
-                      setEditando(false);
-                    }}
-                  >
-                    Quitar objetivo
-                  </button>
-                )}
-                <button type="button" className={claseBotonSecundario} onClick={() => setEditando(false)}>
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          ) : !hayObjetivo(objetivo) ? (
+          {!hayObjetivo(objetivo) ? (
             <p className="text-xs text-pc-text-muted">
-              Sin objetivo para {esTodos ? "todos los canales" : nombreVista}. Ponle uno para ver el avance de cada
-              día.
+              Sin meta mensual para {esTodos ? "ningún canal" : nombreVista}. Cárgala en el Panel de control para ver
+              el avance de cada día.
             </p>
           ) : (
             <dl className="grid grid-cols-2 gap-3">
@@ -482,7 +434,7 @@ export default function ControlDiarioPage() {
                 valor={formatSoles(objetivo.ventasDia ?? objetivoDelDia(objetivo, hastaVisible))}
                 sub={
                   objetivo.ventasDia === null && objetivo.metaVentasMes !== null
-                    ? `Tu meta mensual anterior (${formatSoles(objetivo.metaVentasMes)}) repartida por los días del mes`
+                    ? `Meta mensual de ${formatSoles(objetivo.metaVentasMes)} repartida por los días del mes`
                     : undefined
                 }
               />
