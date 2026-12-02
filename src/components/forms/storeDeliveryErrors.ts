@@ -51,11 +51,12 @@ export function deliverySettingsErrors(error: unknown, options: StoreDeliveryOpt
   if (!axios.isAxiosError(error)) return null;
   const raw: unknown = error.response?.data?.message;
   const messages = (Array.isArray(raw) ? raw : [raw]).filter((m): m is string => typeof m === "string");
-  const lines = messages.flatMap((message) => {
+  if (!messages.some((message) => PREFIX.test(message))) return null;
+  // General messages (for example the list limit) stay as received, next to the coverage lines.
+  return messages.map((message) => {
     const match = message.match(PREFIX);
-    if (!match) return [];
+    if (!match) return message;
     const index = Number(match[1]);
-    return [`${coverageLabel(index, options[index])}: ${explain(match[2])}`];
+    return `${coverageLabel(index, options[index])}: ${explain(match[2])}`;
   });
-  return lines.length ? lines : null;
 }

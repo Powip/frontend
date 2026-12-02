@@ -41,3 +41,12 @@ it("returns null for errors that are not coverage validation", () => {
   expect(deliverySettingsErrors(badRequest("Tienda no encontrada"), [home])).toBeNull();
   expect(deliverySettingsErrors(new Error("Network Error"), [home])).toBeNull();
 });
+
+it("keeps a general server message that comes with coverage errors", () => {
+  expect(
+    deliverySettingsErrors(
+      badRequest(["deliverySettings.options.0.district must be longer than or equal to 1 characters", "deliverySettings.options must contain no more than 1000 elements"]),
+      [home],
+    ),
+  ).toEqual(["Cobertura 1 (Domicilio · Lima / Lima): el distrito no puede quedar vacío.", "deliverySettings.options must contain no more than 1000 elements"]);
+});

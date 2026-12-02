@@ -404,9 +404,9 @@ export default function GestionCouriers() {
 
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="name">Nombre / Razón Social *</Label>
+              <Label htmlFor="courier-name">Nombre / Razón Social *</Label>
               <Input
-                id="name"
+                id="courier-name"
                 name="courier-name"
                 autoComplete="off"
                 value={form.name}
@@ -416,9 +416,9 @@ export default function GestionCouriers() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="phone">Teléfono</Label>
+              <Label htmlFor="courier-phone">Teléfono</Label>
               <Input
-                id="phone"
+                id="courier-phone"
                 name="courier-phone"
                 autoComplete="off"
                 inputMode="tel"
@@ -429,9 +429,9 @@ export default function GestionCouriers() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="courier-email">Email</Label>
               <Input
-                id="email"
+                id="courier-email"
                 name="courier-email"
                 type="text"
                 inputMode="email"

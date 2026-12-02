@@ -218,7 +218,8 @@ export default function StoreDeliverySettings({
           if (!valid) return;
           const row = { ...draft, id: draft.id || crypto.randomUUID() };
           setDraft(row);
-          void save([...options.filter((o) => o.id !== row.id), row]);
+          // Replace in place: error numbers («Cobertura N») follow the order on screen.
+          void save(options.some((o) => o.id === row.id) ? options.map((o) => (o.id === row.id ? row : o)) : [...options, row]);
         }}
       >
         <label className="grid gap-1 text-sm">

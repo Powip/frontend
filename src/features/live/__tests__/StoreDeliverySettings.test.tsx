@@ -68,3 +68,14 @@ it("explains that every Shalom agency was skipped", async () => {
   expect(alert).toHaveTextContent("1 agencia Shalom");
   expect(alert).toHaveTextContent("se omitieron");
 });
+it("keeps an edited coverage in its place so error numbers match the screen", async () => {
+  const rows = ["Lima", "Callao", "Arequipa"].map((place, i) => ({ id: `r${i}`, enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: place, province: place, price: 10 }));
+  render(<StoreDeliverySettings storeId="store-a" initial={rows} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Editar" })[0]);
+  fireEvent.change(screen.getByLabelText("Tarifa al cliente (S/)"), { target: { value: "11" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar cobertura" }));
+  await waitFor(() => expect(axiosAuth.patch).toHaveBeenCalledTimes(1));
+  const sent = (axiosAuth.patch as jest.Mock).mock.calls[0][1].deliverySettings.options;
+  expect(sent.map((o: { id: string }) => o.id)).toEqual(["r0", "r1", "r2"]);
+  expect(sent[0]).toMatchObject({ price: 11 });
+});
