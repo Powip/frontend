@@ -51,3 +51,20 @@ it("shows which coverage the server rejected, in Spanish", async () => {
   fireEvent.click(screen.getByRole("checkbox"));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cobertura 1 (Domicilio · Lima / Lima): el distrito no puede quedar vacío.");
 });
+it("explains that Live has no shipping prices to recover", async () => {
+  (getLiveConsole as jest.Mock).mockResolvedValue({ config: {} });
+  render(<StoreDeliverySettings storeId="store-a" initial={[]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recuperar tarifas actuales de Live" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("no tiene precios de envío cargados en Live");
+  expect(alert).toHaveTextContent("Agregar cobertura");
+});
+it("explains that every Shalom agency was skipped", async () => {
+  (getLiveConsole as jest.Mock).mockResolvedValue({ config: { agencyShipping: 10 } });
+  (axiosAuth.get as jest.Mock).mockResolvedValue({ data: { data: [{ ...agency, ter_habilitado_OS: 0 }] } });
+  render(<StoreDeliverySettings storeId="store-a" initial={[]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recuperar tarifas actuales de Live" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("1 agencia Shalom");
+  expect(alert).toHaveTextContent("se omitieron");
+});

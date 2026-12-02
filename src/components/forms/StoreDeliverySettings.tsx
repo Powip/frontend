@@ -19,6 +19,18 @@ export function cleanDeliveryOption(option: StoreDeliveryOption): StoreDeliveryO
   }
   return clean;
 }
+const isPrice = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+/** Why "Recuperar tarifas de Live" found nothing: it only copies prices already set in the Live configuration. */
+function emptyImportMessage(
+  config: { homeShipping?: unknown; agencyShipping?: unknown },
+  skipped: number,
+): string {
+  if (!isPrice(config.homeShipping) && !isPrice(config.agencyShipping))
+    return "Esta tienda no tiene precios de envío cargados en Live (Domicilio o Agencia), así que no hay nada que recuperar. Agrega tus coberturas abajo con «Agregar cobertura».";
+  if (skipped > 0)
+    return `No se pudo recuperar ninguna cobertura: se omitieron ${skipped} ${skipped === 1 ? "agencia Shalom" : "agencias Shalom"} porque no están habilitadas o no coinciden con el ubigeo de la tienda. Agrégalas a mano abajo con «Agregar cobertura».`;
+  return "Shalom no devolvió agencias para recuperar. Agrega tus coberturas abajo con «Agregar cobertura».";
+}
 export default function StoreDeliverySettings({
   storeId,
   initial,
@@ -80,6 +92,7 @@ export default function StoreDeliverySettings({
   async function prepareImport() {
     setBusy(true);
     setError("");
+    setErrorLines([]);
     try {
       const current = await getLiveConsole(storeId);
       if (!("config" in current))
@@ -90,8 +103,7 @@ export default function StoreDeliverySettings({
               .data
           : [];
       const candidate = prepareStoreDeliveryImport(current.config, agencies);
-      if (!candidate.options.length)
-        throw new Error("No hay tarifas vigentes y coberturas válidas para importar.");
+      if (!candidate.options.length) throw new Error(emptyImportMessage(current.config, candidate.skipped));
       setImported(candidate);
     } catch (e) {
       setError(liveError(e));
