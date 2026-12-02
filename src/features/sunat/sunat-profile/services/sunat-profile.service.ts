@@ -7,20 +7,38 @@ import {
   replaceSunatProfileCertificateApi,
   setDefaultSunatProfileApi,
   updateSunatProfileEstablishmentCodeApi,
+  updateSunatProfileSolApi,
   updateSunatProfileTaxRegimeApi,
 } from "../api/sunat-profile.api";
 import type { CreateSunatProfileRequestDto } from "../dto/create-sunat-profile-request.dto";
 import type { ReplaceSunatProfileCertificateInput } from "../dto/replace-sunat-profile-certificate-request.dto";
+import type {
+  SunatProfileSavedResponseDto,
+  UpdateSunatProfileSolRequestDto,
+} from "../dto/sunat-profile-saved-response.dto";
 import { toSunatProfile } from "../mappers/to-sunat-profile";
-import type { SunatProfile } from "../models/sunat-profile";
+import type { SunatProfile, SunatProfileSaveResult } from "../models/sunat-profile";
 import type { SunatTaxRegime } from "../utils/tax-regime";
+
+function toSaveResult(response: SunatProfileSavedResponseDto): SunatProfileSaveResult {
+  return {
+    profile: toSunatProfile(response),
+    warnings: response.warnings ?? [],
+    solVerification: response.solVerification ?? null,
+  };
+}
 
 export async function createSunatProfile(
   requestDto: CreateSunatProfileRequestDto,
-): Promise<SunatProfile> {
-  const response = await createSunatProfileApi(requestDto);
+): Promise<SunatProfileSaveResult> {
+  return toSaveResult(await createSunatProfileApi(requestDto));
+}
 
-  return toSunatProfile(response);
+export async function updateSunatProfileSol({
+  id,
+  ...requestDto
+}: UpdateSunatProfileSolRequestDto & { id: string }): Promise<SunatProfileSaveResult> {
+  return toSaveResult(await updateSunatProfileSolApi(id, requestDto));
 }
 
 export async function getSunatProfiles(): Promise<SunatProfile[]> {

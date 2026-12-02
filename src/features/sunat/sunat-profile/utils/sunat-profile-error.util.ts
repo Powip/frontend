@@ -8,8 +8,16 @@ interface SunatProfileErrorBody {
   statusCode?: number;
   code?: string;
   message?: string;
+  /** 400 SUNAT_PROFILE_INVALID: one message per form field. */
+  errors?: { field?: string; message?: string }[];
 }
 
+/**
+ * Codes whose backend message is already specific (dates, RUCs, SUNAT code)
+ * are NOT listed here on purpose: CERTIFICATE_EXPIRED, CERTIFICATE_NOT_YET_VALID,
+ * CERTIFICATE_RUC_MISMATCH, SOL_CREDENTIALS_INVALID and SUNAT_PROFILE_INVALID
+ * show ms-sunat's own text.
+ */
 const MESSAGES_BY_CODE: Record<string, string> = {
   CERTIFICATE_PASSWORD_INVALID: "La contraseña del certificado es incorrecta.",
   CERTIFICATE_INVALID: "El archivo no es un certificado digital válido (.p12 o .pfx).",
@@ -59,4 +67,76 @@ export function getSunatProfileErrorMessage(error: unknown): string {
   }
 
   return FALLBACK_MESSAGE;
+}
+
+/** Form fields of the SUNAT profile that a backend error can point at. */
+export type SunatProfileErrorField =
+  | "name"
+  | "ruc"
+  | "razonSocial"
+  | "countryCode"
+  | "ubigeo"
+  | "address"
+  | "establishmentCode"
+  | "taxRegime"
+  | "solUser"
+  | "solPassword"
+  | "certificatePassword"
+  | "certificate";
+
+const FIELD_BY_CODE: Record<string, SunatProfileErrorField> = {
+  CERTIFICATE_PASSWORD_INVALID: "certificatePassword",
+  CERTIFICATE_PASSWORD_MISSING: "certificatePassword",
+  CERTIFICATE_INVALID: "certificate",
+  CERTIFICATE_PARSING_FAILED: "certificate",
+  CERTIFICATE_MISSING: "certificate",
+  CERTIFICATE_EXPIRED: "certificate",
+  CERTIFICATE_NOT_YET_VALID: "certificate",
+  CERTIFICATE_RUC_MISMATCH: "certificate",
+  SOL_CREDENTIALS_INVALID: "solPassword",
+};
+
+const KNOWN_FIELDS = new Set<string>([
+  "name",
+  "ruc",
+  "razonSocial",
+  "countryCode",
+  "ubigeo",
+  "address",
+  "establishmentCode",
+  "taxRegime",
+  "solUser",
+  "solPassword",
+  "certificatePassword",
+  "certificate",
+]);
+
+/**
+ * Where to show a create / SOL-update error inside the form: the per-field
+ * list of a 400 SUNAT_PROFILE_INVALID, or the one field a certificate/SOL
+ * code is about. Empty when the error isn't about a field (e.g. RUC limit).
+ */
+export function getSunatProfileFieldErrors(
+  error: unknown,
+): { field: SunatProfileErrorField; message: string }[] {
+  if (!axios.isAxiosError<SunatProfileErrorBody>(error)) {
+    return [];
+  }
+
+  const body = error.response?.data;
+
+  if (Array.isArray(body?.errors) && body.errors.length > 0) {
+    return body.errors
+      .filter(
+        (item): item is { field: SunatProfileErrorField; message: string } =>
+          typeof item?.field === "string" &&
+          KNOWN_FIELDS.has(item.field) &&
+          typeof item.message === "string",
+      )
+      .map(({ field, message }) => ({ field, message }));
+  }
+
+  const field = body?.code ? FIELD_BY_CODE[body.code] : undefined;
+
+  return field ? [{ field, message: getSunatProfileErrorMessage(error) }] : [];
 }

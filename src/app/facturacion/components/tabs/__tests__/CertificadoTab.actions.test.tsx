@@ -27,6 +27,15 @@ jest.mock("@/app/facturacion/components/modals/CertificadoUploadModal", () => ({
   __esModule: true,
   default: () => null,
 }));
+// Checklist y Editar SOL tienen su propio test (SunatProfileChecklist / EditSolModal).
+jest.mock("@/app/facturacion/components/SunatProfileChecklist", () => ({
+  SunatProfileChecklist: () => null,
+}));
+jest.mock("@/app/facturacion/components/modals/EditSolModal", () => ({
+  __esModule: true,
+  default: ({ profile }: { profile: { ruc: string } | null }) =>
+    profile ? <div data-testid="edit-sol-modal">{profile.ruc}</div> : null,
+}));
 
 function buildProfile(overrides: Partial<SunatProfile> = {}): SunatProfile {
   return {
@@ -91,6 +100,22 @@ describe("CertificadoTab: acciones sobre el certificado", () => {
 
     expect(screen.getAllByRole("button", { name: /reemplazar certificado/i })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: /eliminar certificado/i })).toHaveLength(2);
+  });
+
+  it("abre Editar usuario y clave SOL del RUC elegido", async () => {
+    givenProfiles([
+      buildProfile({ id: "p1", ruc: "20123456789", isDefault: true }),
+      buildProfile({ id: "p2", ruc: "20999999999" }),
+    ]);
+
+    render(<CertificadoTab />);
+
+    const buttons = screen.getAllByRole("button", { name: /editar usuario y clave sol/i });
+    expect(buttons).toHaveLength(2);
+
+    await userEvent.click(buttons[1]);
+
+    expect(screen.getByTestId("edit-sol-modal")).toHaveTextContent("20999999999");
   });
 
   it("elimina un certificado no predeterminado tras confirmar", async () => {
