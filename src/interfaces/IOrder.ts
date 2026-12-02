@@ -239,6 +239,8 @@ export interface OrderPayment {
   paymentProofUrl: string | null;
   status: "PENDING" | "PAID" | "LOST";
   notes: string | null;
+  /** Origen del pago: "DRIVER_LINK" si lo registró el repartidor desde su link. */
+  sourceProvider?: string | null;
   paymentDate: string;
   created_at: string;
   updated_at: string;
