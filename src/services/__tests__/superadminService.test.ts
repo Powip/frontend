@@ -7,6 +7,7 @@ import {
   getAdminOverview,
   getClientPayments,
   getPlatformUsage,
+  getSuperadminCompanies,
   getUsersSummary,
 } from "../superadminService";
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_API_SUBS = "https://subs.test/api/v1";
   process.env.NEXT_PUBLIC_API_USERS = "https://auth.test/api/v1";
   process.env.NEXT_PUBLIC_API_VENTAS = "https://ventas.test";
+  process.env.NEXT_PUBLIC_API_COMPANY = "https://company.test";
   get.mockReset();
   get.mockResolvedValue({ data: { ok: true } });
 });
@@ -47,4 +49,11 @@ it("el listado liviano de usuarios sale de ms-auth", async () => {
 it("el uso por empresa sale de ms-ventas", async () => {
   await getPlatformUsage();
   expect(get).toHaveBeenCalledWith("https://ventas.test/order-header/summary/platform");
+});
+
+it("empresas se leen con axiosAuth (renueva la sesión vencida) y con el mismo formato de siempre", async () => {
+  get.mockResolvedValue({ data: [{ id: "c1", name: "Empresa 1", user_id: "u1", stores: null, created_at: "2026-10-01T00:00:00Z" }] });
+  const empresas = await getSuperadminCompanies();
+  expect(get).toHaveBeenCalledWith("https://company.test/company?includeStores=true");
+  expect(empresas[0]).toEqual(expect.objectContaining({ id: "c1", name: "Empresa 1", userId: "u1", stores: [], createdAt: "2026-10-01T00:00:00Z" }));
 });

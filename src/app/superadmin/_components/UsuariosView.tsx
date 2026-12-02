@@ -234,7 +234,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
               <input
                 type="checkbox"
                 checked={sinPagar}
-                disabled={!clients.data}
+                disabled={!clients.data && !sinPagar}
                 onChange={(e) => {
                   setSinPagar(e.target.checked);
                   sincronizarUrl({ filtro: e.target.checked ? "sin-pagar" : null, mes: e.target.checked ? mes : null });

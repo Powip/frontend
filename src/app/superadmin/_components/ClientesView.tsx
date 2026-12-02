@@ -10,7 +10,7 @@ import {
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
-import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
+import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
 import { blockProblem, buildClientRows, type ClientRow, fullName, gatewayLabel } from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
@@ -24,16 +24,24 @@ import { BotonExcel, ESTADO_CLIENTE, ESTADO_USO, EstadoCliente, EstadoUso, Pasti
 type Filtro = "todos" | "pagan" | "mora" | "se-fueron" | "sin-plan" | "cortesia" | "sin-empresa" | "renovacion-apagada";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
-const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean }[] = [
-  { id: "todos", label: "Todos", cumple: () => true },
-  { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING" },
-  { id: "mora", label: "En mora", cumple: (r) => r.state === "OVERDUE" },
-  { id: "se-fueron", label: "Se fueron", cumple: (r) => r.state === "LOST" },
-  { id: "sin-plan", label: "Sin plan", cumple: (r) => r.state === "NEVER_PAID" },
-  { id: "cortesia", label: "Cortesía", cumple: (r) => r.state === "COURTESY" },
-  { id: "sin-empresa", label: "Sin empresa", cumple: (r) => r.paidWithoutCompany },
+// `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
+// Sin empresas, las filas salen solo de las suscripciones y no traen a quien nunca pagó.
+type Fuente = "suscripciones" | "empresas";
+const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; necesita: Fuente[] }[] = [
+  { id: "todos", label: "Todos", cumple: () => true, necesita: [] },
+  { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING", necesita: ["suscripciones"] },
+  { id: "mora", label: "En mora", cumple: (r) => r.state === "OVERDUE", necesita: ["suscripciones"] },
+  { id: "se-fueron", label: "Se fueron", cumple: (r) => r.state === "LOST", necesita: ["suscripciones"] },
+  { id: "sin-plan", label: "Sin plan", cumple: (r) => r.state === "NEVER_PAID", necesita: ["suscripciones", "empresas"] },
+  { id: "cortesia", label: "Cortesía", cumple: (r) => r.state === "COURTESY", necesita: ["suscripciones"] },
+  { id: "sin-empresa", label: "Sin empresa", cumple: (r) => r.paidWithoutCompany, necesita: ["suscripciones", "empresas"] },
 ];
-const RENOVACION_APAGADA = { id: "renovacion-apagada" as const, label: "Renovación apagada", cumple: (r: ClientRow) => r.renewalOff };
+const RENOVACION_APAGADA = {
+  id: "renovacion-apagada" as const,
+  label: "Renovación apagada",
+  cumple: (r: ClientRow) => r.renewalOff,
+  necesita: ["suscripciones"] as Fuente[],
+};
 
 const USOS: { id: Uso; label: string; cumple: (r: ClientRow) => boolean }[] = [
   { id: "todas", label: "Todo uso", cumple: () => true },
@@ -77,6 +85,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const usage = usePlatformUsage();
   const users = useUsersSummary();
   const companies = useSuperadminCompanies();
+  const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data };
 
   const [filtro, setFiltro] = useState<Filtro>(() => {
     const valor = params?.get("filtro");
@@ -244,13 +253,16 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         vence: r.client?.endDate ?? "",
         pago: gatewayLabel(r.client?.gateway),
         uso: r.usageState ? ESTADO_USO[r.usageState].texto : "",
-        ingreso: r.signInKnown ? (r.lastSignInAt ? r.lastSignInAt.slice(0, 10) : "nunca") : "sin datos",
+        ingreso: r.signInKnown ? (r.lastSignInAt ? limaDay(r.lastSignInAt) : "nunca") : "sin datos",
         creados: r.usage?.created ?? null,
         leads: r.usage?.leads ?? null,
         trabajados: r.usage?.worked ?? null,
         entregados: r.usage?.delivered ?? null,
       })),
     });
+
+  const cuenta = (f: { cumple: (r: ClientRow) => boolean; necesita: Fuente[] }) =>
+    f.necesita.every((fuente) => respondio[fuente]) ? rows.filter(f.cumple).length : "—";
 
   return (
     <div className="space-y-4">
@@ -292,7 +304,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
                   activo ? "border-pc-primary bg-pc-primary text-white" : "border-pc-border bg-pc-card text-pc-text hover:border-pc-primary",
                 )}
               >
-                {f.label} <span className="tabular-nums opacity-80">{rows.filter(f.cumple).length}</span>
+                {f.label} <span className="tabular-nums opacity-80">{cuenta(f)}</span>
               </button>
             );
           })}
@@ -306,7 +318,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
               }}
               className="rounded-full border border-pc-primary bg-pc-primary px-3 py-1 text-[12px] font-semibold text-white"
             >
-              {RENOVACION_APAGADA.label} {rows.filter(RENOVACION_APAGADA.cumple).length} ✕
+              {RENOVACION_APAGADA.label} {cuenta(RENOVACION_APAGADA)} ✕
             </button>
           )}
         </div>

@@ -144,3 +144,11 @@ it("un 403 de usuarios no rompe la página", () => {
   expect(screen.getByRole("region", { name: "MRR" })).toBeInTheDocument();
   expect(screen.getByText(/Tu cuenta no tiene permiso para ver usuarios/)).toBeInTheDocument();
 });
+
+it("con suscripciones caídas no dice «Nada pendiente»: avisa qué bloque falta", () => {
+  mockHooks.overview = falla(500);
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  expect(within(lista).getByText(/No se pudo leer suscripciones: los avisos/)).toBeInTheDocument();
+});

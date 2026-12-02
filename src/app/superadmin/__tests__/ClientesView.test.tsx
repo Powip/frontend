@@ -5,6 +5,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminClient, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import { descargarTabla } from "@/lib/superadmin/excel";
 import { ClientesView } from "../_components/ClientesView";
 
 let mockQuery = "";
@@ -15,6 +16,7 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { email: "x" } } }) }));
 jest.mock("@/services/companyService", () => ({ createCompany: jest.fn() }));
+jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 
 const NOW = new Date("2026-12-02T15:00:00Z");
@@ -172,4 +174,30 @@ it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
   expect(fila).toHaveTextContent("sin datos");
   expect(fila).not.toHaveTextContent("Activa");
   expect(screen.getByText(/No se pudo leer uso/)).toBeInTheDocument();
+});
+
+const caido = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+
+it("sin suscripciones, los chips de estado no inventan un cero", () => {
+  mockHooks.clients = caido;
+  pintar();
+  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —"]) {
+    expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
+  }
+});
+
+it("sin empresas, «Sin empresa» y «Sin plan» no inventan un cero", () => {
+  mockHooks.companies = caido;
+  pintar();
+  expect(screen.getByRole("button", { name: "Sin empresa —" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sin plan —" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
+});
+
+it("el Excel pone el último ingreso con el día de Lima", () => {
+  mockHooks.users = ok([user("u1", { lastSignInAt: "2026-12-02T01:30:00Z" }), user("u2"), user("u3"), user("u9")]);
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; ingreso: string }[];
+  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.ingreso).toBe("2026-12-01");
 });

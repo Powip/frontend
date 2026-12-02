@@ -1,5 +1,6 @@
 import axiosAuth from "@/lib/axiosAuth";
 import type { AdminClients, AdminOverview, AdminPayment, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import { type Company, toCompany } from "@/services/companyService";
 
 // FEAT-37 — lecturas del superadmin. Todas con axiosAuth (Bearer de la sesión y renovación ante un 401).
 
@@ -30,4 +31,11 @@ export async function getUsersSummary(): Promise<UserSummary[]> {
 export async function getPlatformUsage(): Promise<PlatformUsage> {
   const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/platform`);
   return data;
+}
+
+/** Empresas con sus tiendas. Igual que getAllCompanies, pero con axiosAuth: con la sesión vencida renueva el token
+ *  como los demás bloques, en vez de contestar 401 y mostrarse como «sin permiso». */
+export async function getSuperadminCompanies(): Promise<Company[]> {
+  const { data } = await axiosAuth.get(`${process.env.NEXT_PUBLIC_API_COMPANY}/company?includeStores=true`);
+  return data.map(toCompany);
 }

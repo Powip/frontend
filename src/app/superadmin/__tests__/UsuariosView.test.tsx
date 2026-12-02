@@ -157,3 +157,13 @@ it("un 403 dice que la cuenta no tiene permiso", () => {
   pintar();
   expect(screen.getByText("Tu cuenta no tiene permiso para ver usuarios")).toBeInTheDocument();
 });
+
+it("si llegó marcada por la URL y suscripciones no responde, la casilla se puede desmarcar", () => {
+  mockQuery = "filtro=sin-pagar&mes=2026-11";
+  mockHooks.clients = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+  pintar();
+  const casilla = screen.getByRole("checkbox", { name: "Registrados sin pagar" });
+  expect(casilla).toBeEnabled();
+  fireEvent.click(casilla);
+  expect(filas()).toHaveLength(5);
+});

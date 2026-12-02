@@ -4,14 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import { getAllCompanies } from "@/services/companyService";
-import {
-  getAdminClients,
-  getAdminOverview,
-  getClientPayments,
-  getPlatformUsage,
-  getUsersSummary,
-} from "@/services/superadminService";
+import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
 
@@ -56,10 +49,10 @@ export function useUsersSummary() {
 }
 
 export function useSuperadminCompanies() {
-  const { auth, habilitado } = useHabilitado();
+  const { habilitado } = useHabilitado();
   return useQuery({
     queryKey: ["superadmin", "companies"],
-    queryFn: () => getAllCompanies(auth?.accessToken as string),
+    queryFn: getSuperadminCompanies,
     enabled: habilitado,
     ...comun,
   });

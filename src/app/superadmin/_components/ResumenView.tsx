@@ -90,6 +90,7 @@ function Tarjetas({ overview }: { overview: AdminOverview }) {
 }
 
 const NOMBRE: Record<string, string> = {
+  overview: "suscripciones",
   clients: "clientes",
   usage: "uso",
   users: "usuarios",
@@ -104,7 +105,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   const users = useUsersSummary();
   const companies = useSuperadminCompanies();
 
-  const fuentes = { clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
+  const fuentes = { overview, clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
   const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
 
   const avisos = useMemo(() => {
@@ -141,7 +142,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
             <Skeleton className="h-5 w-64" />
           </div>
         ) : avisos.length === 0 ? (
-          <p className="mt-3 text-pc-text-muted">Nada pendiente</p>
+          <p className="mt-3 text-pc-text-muted">{caidos.length > 0 ? "Sin avisos con los datos que llegaron" : "Nada pendiente"}</p>
         ) : (
           <ul className="mt-2 divide-y divide-pc-border-soft">
             {avisos.map((aviso) => (
