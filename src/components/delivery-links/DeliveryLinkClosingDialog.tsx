@@ -17,6 +17,7 @@ import {
   deliveryLinkError,
   getDeliveryLinkClosing,
   receiveDeliveryLinkCash,
+  settleDeliveryLinkGuide,
   type DeliveryLinkClosingView,
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
@@ -116,6 +117,61 @@ function ClosingDialogContent({ link, canHandleCash, onClose, onChanged }: Deliv
   );
 }
 
+/** Estado de la guía del link y de los pedidos no entregados que ya se resolvieron. Si quedó sin cerrar, avisa y deja reintentar. */
+function GuideStatusSection({ view, onChanged }: { view: DeliveryLinkClosingView; onChanged: () => void }) {
+  const [settling, setSettling] = useState(false);
+  const { guide, resolved } = view;
+  const resolvedParts = [
+    resolved.reassigned > 0 ? `${resolved.reassigned} reasignado${resolved.reassigned === 1 ? "" : "s"} a otro link` : null,
+    resolved.returned > 0 ? `${resolved.returned} devuelto${resolved.returned === 1 ? "" : "s"} a preparado` : null,
+  ].filter(Boolean);
+  if (!guide.guideNumber && resolvedParts.length === 0) return null;
+
+  const retry = async () => {
+    setSettling(true);
+    try {
+      const result = await settleDeliveryLinkGuide(view.link.id);
+      if (result.state === "DELIVERED") toast.success(`La guía ${result.guideNumber} quedó entregada.`);
+      else if (result.message) toast.warning(result.message);
+      onChanged();
+    } catch (error) {
+      toast.error(deliveryLinkError(error, "No se pudo revisar la guía."));
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  const blocked = guide.state === "BLOCKED";
+  return (
+    <section
+      className={`space-y-2 rounded-xl border p-4 text-sm ${blocked ? "border-yellow-300 bg-yellow-50 text-yellow-900" : ""}`}
+      aria-label="Guía"
+      data-testid="closing-guide"
+    >
+      {guide.guideNumber && (
+        <p className="flex flex-wrap items-center gap-2 font-semibold">
+          Guía {guide.guideNumber}
+          {guide.guideStatus && <Badge variant={guide.state === "DELIVERED" ? "success" : "info"}>{guide.guideStatus.replace(/_/g, " ")}</Badge>}
+        </p>
+      )}
+      {guide.state === "DELIVERED" && <p>Todos los pedidos de la guía están entregados: la guía quedó cerrada.</p>}
+      {guide.state === "PENDING" && (
+        <p className="text-muted-foreground">
+          {guide.delivered} de {guide.total} pedido{guide.total === 1 ? "" : "s"} entregado{guide.delivered === 1 ? "" : "s"}. La guía se cierra sola cuando el último
+          pedido se entrega o se devuelve a preparado.
+        </p>
+      )}
+      {guide.message && guide.state !== "PENDING" && <p>{guide.message}</p>}
+      {resolvedParts.length > 0 && <p className="text-xs text-muted-foreground">Resueltos desde el panel: {resolvedParts.join(" · ")}.</p>}
+      {blocked && (
+        <Button type="button" size="sm" variant="outline" disabled={settling} onClick={() => void retry()}>
+          {settling && <Loader2 className="size-4 animate-spin" />} Marcar guía como entregada
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function ClosingBody({ view, canHandleCash, onChanged }: { view: DeliveryLinkClosingView; canHandleCash: boolean; onChanged: () => void }) {
   const { closing, figures } = view;
   const numbers = closing ?? figures;
@@ -138,6 +194,8 @@ function ClosingBody({ view, canHandleCash, onChanged }: { view: DeliveryLinkClo
           </div>
         ))}
       </div>
+
+      <GuideStatusSection view={view} onChanged={onChanged} />
 
       <section className="space-y-2 rounded-xl border p-4" aria-label="Efectivo">
         <p className="flex items-center gap-2 text-sm font-semibold">

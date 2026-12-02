@@ -9,7 +9,7 @@ import { NuevoLinkDialog } from "../NuevoLinkDialog";
 import * as service from "@/services/deliveryLinksService";
 import type { DeliveryLinkSummary } from "@/services/deliveryLinksService";
 
-jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/services/deliveryLinksService", () => ({
   ...jest.requireActual("@/services/deliveryLinksService"),
   createDeliveryLink: jest.fn(),
@@ -19,6 +19,10 @@ jest.mock("@/services/deliveryLinksService", () => ({
   getDeliveryLinkClosing: jest.fn(),
   closeDeliveryLinkDay: jest.fn(),
   receiveDeliveryLinkCash: jest.fn(),
+  listDeliveryLinks: jest.fn(),
+  reassignDeliveryLinkOrder: jest.fn(),
+  returnDeliveryLinkOrderToPrepared: jest.fn(),
+  settleDeliveryLinkGuide: jest.fn(),
 }));
 
 const createLink = jest.mocked(service.createDeliveryLink);
@@ -28,6 +32,10 @@ const getLink = jest.mocked(service.getDeliveryLink);
 const getClosing = jest.mocked(service.getDeliveryLinkClosing);
 const closeDay = jest.mocked(service.closeDeliveryLinkDay);
 const receiveCash = jest.mocked(service.receiveDeliveryLinkCash);
+const listLinks = jest.mocked(service.listDeliveryLinks);
+const reassignOrder = jest.mocked(service.reassignDeliveryLinkOrder);
+const returnOrder = jest.mocked(service.returnDeliveryLinkOrderToPrepared);
+const settleGuide = jest.mocked(service.settleDeliveryLinkGuide);
 
 const GUIDE = { id: "g-1", guideNumber: "GE-202611-00001", courierName: "Olva Courier", courierPhone: null, status: "APROBADA" };
 const ORDERS = [
@@ -256,6 +264,8 @@ describe("DeliveryLinkClosingDialog (parte 5)", () => {
     ],
     canClose: true,
     canReceiveCash: false,
+    resolved: { reassigned: 0, returned: 0 },
+    guide: { state: "PENDING", guideId: "g-1", guideNumber: "GE-202611-00001", guideStatus: "EN_RUTA", total: 3, delivered: 2, pending: 1, message: null },
     ...overrides,
   });
   const closed = {
@@ -274,6 +284,28 @@ describe("DeliveryLinkClosingDialog (parte 5)", () => {
     declaredDifference: -10.3,
     receivedDifference: null,
   };
+
+
+  it('muestra la guía, lo resuelto desde el panel y reintenta cuando quedó sin marcar', async () => {
+    const blocked = { state: 'BLOCKED' as const, guideId: 'g-1', guideNumber: 'GE-202611-00001', guideStatus: 'APROBADA', total: 2, delivered: 2, pending: 0, message: 'Todos los pedidos de la guía GE-202611-00001 están entregados, pero la guía sigue APROBADA.' };
+    getClosing.mockResolvedValueOnce(view({ guide: blocked, resolved: { reassigned: 1, returned: 2 } })).mockResolvedValue(view({ guide: { ...blocked, state: 'DELIVERED', guideStatus: 'ENTREGADA', message: null } }));
+    settleGuide.mockResolvedValue({ ...blocked, state: 'DELIVERED', guideStatus: 'ENTREGADA', message: null });
+    render(withQuery(<DeliveryLinkClosingDialog link={link()} canHandleCash={false} onClose={jest.fn()} onChanged={jest.fn()} />));
+    const section = await screen.findByTestId('closing-guide');
+    expect(section).toHaveTextContent('Todos los pedidos de la guía GE-202611-00001 están entregados, pero la guía sigue APROBADA.');
+    expect(section).toHaveTextContent('1 reasignado a otro link · 2 devueltos a preparado');
+    fireEvent.click(screen.getByRole('button', { name: /Marcar guía como entregada/ }));
+    await waitFor(() => expect(settleGuide).toHaveBeenCalledWith('l-1'));
+    expect(await screen.findByText(/la guía quedó cerrada/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Marcar guía como entregada/ })).not.toBeInTheDocument();
+  });
+
+  it('guía pendiente: dice cuántos van y que se cierra sola', async () => {
+    getClosing.mockResolvedValue(view());
+    render(withQuery(<DeliveryLinkClosingDialog link={link()} canHandleCash={false} onClose={jest.fn()} onChanged={jest.fn()} />));
+    expect(await screen.findByTestId('closing-guide')).toHaveTextContent('2 de 3 pedidos entregados');
+    expect(screen.queryByRole('button', { name: /Marcar guía como entregada/ })).not.toBeInTheDocument();
+  });
 
   it("día abierto: vista previa, no entregados con motivo, pedidos que vuelven y cerrar con nota", async () => {
     getClosing.mockResolvedValueOnce(view()).mockResolvedValue(view({ closing: { ...closed, closedBy: "USER", cashDeclared: null, declaredDifference: null, note: "Cierra tienda" }, canClose: false, canReceiveCash: true }));
@@ -330,5 +362,101 @@ describe("DeliveryLinkClosingDialog (parte 5)", () => {
     expect(parseCashAmount("0")).toBe(0);
     expect(parseCashAmount("1.234")).toBeNull();
     expect(parseCashAmount("")).toBeNull();
+  });
+});
+
+describe('DeliveryLinkOrdersDialog: pedidos no entregados', () => {
+  const failedOrders = {
+    link: link(),
+    url: null,
+    orders: [
+      { orderId: 'o-1', orderNumber: 'ORD-000005', status: 'FAILED', orderStatus: 'EN_ENVIO', failureReason: 'NO_CONTESTA' as const, failureNote: 'Sin portero', photos: [] },
+      { orderId: 'o-2', orderNumber: 'ORD-000006', status: 'ASSIGNED', orderStatus: 'EN_ENVIO', photos: [] },
+      { orderId: 'o-3', orderNumber: 'ORD-000007', status: 'REASSIGNED', orderStatus: 'EN_ENVIO', photos: [] },
+      { orderId: 'o-4', orderNumber: 'ORD-000008', status: 'REMOVED', orderStatus: 'PREPARADO', photos: [] },
+    ],
+  };
+  const result = (overrides = {}) => ({ orderId: 'o-1', orderNumber: 'ORD-000005', action: 'RETURNED' as const, alreadyDone: false, message: 'ORD-000005 volvió a preparado y salió de la guía.', ...overrides });
+
+  it('solo el pedido no entregado ofrece las dos acciones; los demás muestran su destino', async () => {
+    getLink.mockResolvedValue(failedOrders);
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    expect(await screen.findByText('ORD-000005')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Reasignar a otro link/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Devolver a preparado/ })).toHaveLength(1);
+    expect(screen.getByText('Pasó al link de otro repartidor.')).toBeInTheDocument();
+    expect(screen.getByText('Volvió a preparado y salió de la guía.')).toBeInTheDocument();
+  });
+
+  it('un pendiente de un link cerrado también se puede resolver', async () => {
+    getLink.mockResolvedValue({ ...failedOrders, link: link({ status: 'CLOSED' }) });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link({ status: 'CLOSED' })} onClose={jest.fn()} />));
+    await screen.findByText('ORD-000006');
+    expect(screen.getAllByRole('button', { name: /Devolver a preparado/ })).toHaveLength(2);
+  });
+
+  it('devolver a preparado pide confirmar y manda una sola petición aunque se haga doble clic', async () => {
+    getLink.mockResolvedValue(failedOrders);
+    let finish: (value: ReturnType<typeof result>) => void = () => undefined;
+    returnOrder.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: /Devolver a preparado/ }));
+    expect(returnOrder).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('button', { name: /Sí, devolver/ });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(returnOrder).toHaveBeenCalledTimes(1));
+    expect(returnOrder).toHaveBeenCalledWith('l-1', 'o-1');
+    expect(confirm).toBeDisabled();
+    finish(result());
+    await waitFor(() => expect(screen.queryByTestId('failed-order-return')).not.toBeInTheDocument());
+  });
+
+  it('reasignar: lista solo otros links activos y manda el elegido', async () => {
+    getLink.mockResolvedValue(failedOrders);
+    listLinks.mockResolvedValue({
+      items: [link(), link({ id: 'l-2', driverName: 'Marta', label: 'MOT-02DIC' }), link({ id: 'l-3', driverName: 'Cerrado', status: 'CLOSED' })],
+      kpis: { activeLinks: 2, ordersInRoute: 0, deliveredToday: 0, failedToday: 0 },
+    });
+    reassignOrder.mockResolvedValue(result({ action: 'REASSIGNED', message: 'ORD-000005 pasó al link de Marta.' }));
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: /Reasignar a otro link/ }));
+    const select = await screen.findByLabelText('Link de destino');
+    expect(Array.from((select as HTMLSelectElement).options).map((option) => option.text)).toEqual(['Elige un repartidor…', 'Marta · MOT-02DIC']);
+    const submit = screen.getByRole('button', { name: 'Reasignar' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(select, { target: { value: 'l-2' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(reassignOrder).toHaveBeenCalledWith('l-1', 'o-1', 'l-2'));
+  });
+
+  it('reasignar sin otro link activo avisa y no deja enviar', async () => {
+    getLink.mockResolvedValue(failedOrders);
+    listLinks.mockResolvedValue({ items: [link()], kpis: { activeLinks: 1, ordersInRoute: 0, deliveredToday: 0, failedToday: 0 } });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: /Reasignar a otro link/ }));
+    expect(await screen.findByText(/No hay otro link activo/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
+  });
+
+  it('si el servidor rechaza (link cerrado), muestra el motivo y recarga', async () => {
+    const { toast } = jest.requireMock('sonner') as { toast: { error: jest.Mock } };
+    getLink.mockResolvedValue(failedOrders);
+    returnOrder.mockRejectedValue({ response: { data: { message: 'La guía GE-1 está CANCELADA: no se pueden devolver pedidos.' } } });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: /Devolver a preparado/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sí, devolver/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('La guía GE-1 está CANCELADA: no se pueden devolver pedidos.'));
+    await waitFor(() => expect(getLink.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('avisa cuando la guía quedó entregada o bloqueada tras devolver', async () => {
+    const { toast } = jest.requireMock('sonner') as { toast: { success: jest.Mock; warning: jest.Mock } };
+    getLink.mockResolvedValue(failedOrders);
+    returnOrder.mockResolvedValue(result({ guide: { state: 'BLOCKED', guideId: 'g-1', guideNumber: 'GE-1', guideStatus: 'CREADA', total: 1, delivered: 1, pending: 0, message: 'La guía GE-1 está en estado CREADA.' } }));
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: /Devolver a preparado/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Sí, devolver/ }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('La guía GE-1 está en estado CREADA.'));
   });
 });

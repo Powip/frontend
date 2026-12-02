@@ -10,6 +10,9 @@ import {
   listDeliveryLinks,
   listGuideDeliveryLinks,
   receiveDeliveryLinkCash,
+  reassignDeliveryLinkOrder,
+  returnDeliveryLinkOrderToPrepared,
+  settleDeliveryLinkGuide,
   whatsappUrl,
 } from "../deliveryLinksService";
 
@@ -33,6 +36,21 @@ describe("deliveryLinksService", () => {
     get.mockResolvedValue({ data: { items: [], kpis: { activeLinks: 1 } } });
     await expect(listDeliveryLinks("history")).resolves.toMatchObject({ kpis: { activeLinks: 1 } });
     expect(get).toHaveBeenCalledWith(`${API}/delivery-links`, { params: { status: "history" } });
+  });
+
+  it('reasignar manda el link de destino', async () => {
+    post.mockResolvedValue({ data: { action: 'REASSIGNED' } });
+    await expect(reassignDeliveryLinkOrder('l1', 'o1', 'l2')).resolves.toEqual({ action: 'REASSIGNED' });
+    expect(post).toHaveBeenCalledWith(`${API}/delivery-links/l1/orders/o1/reassign`, { targetLinkId: 'l2' });
+  });
+
+  it('devolver a preparado y cerrar la guía llaman sus rutas', async () => {
+    post.mockResolvedValue({ data: { action: 'RETURNED' } });
+    await returnDeliveryLinkOrderToPrepared('l1', 'o1');
+    expect(post).toHaveBeenCalledWith(`${API}/delivery-links/l1/orders/o1/return-to-prepared`);
+    post.mockResolvedValue({ data: { state: 'DELIVERED' } });
+    await expect(settleDeliveryLinkGuide('l1')).resolves.toEqual({ state: 'DELIVERED' });
+    expect(post).toHaveBeenLastCalledWith(`${API}/delivery-links/l1/settle-guide`);
   });
 
   it("links de una guía", async () => {

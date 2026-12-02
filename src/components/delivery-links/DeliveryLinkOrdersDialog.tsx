@@ -12,6 +12,7 @@ import {
   paymentMethodTag,
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
+import { FailedOrderActions } from "./FailedOrderActions";
 
 interface DeliveryLinkOrdersDialogProps {
   link: DeliveryLinkSummary | null;
@@ -33,6 +34,7 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
     refetchInterval: 30000,
   });
   const orders = query.data?.orders ?? [];
+  const liveLink = query.data?.link;
 
   return (
     <Dialog open={Boolean(link)} onOpenChange={(open) => !open && onClose()}>
@@ -42,7 +44,7 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
             Pedidos de {link?.driverName} · {link?.label}
           </DialogTitle>
           <DialogDescription>
-            Un pedido no entregado sigue en la ruta del repartidor. Al cierre decides si lo reasignas o lo devuelves.
+            Un pedido no entregado sigue en la ruta del repartidor hasta que lo reasignes a otro link o lo devuelvas a preparado.
           </DialogDescription>
         </DialogHeader>
 
@@ -100,6 +102,15 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                       </p>
                       {order.failureNote && <p className="mt-0.5">{order.failureNote}</p>}
                     </div>
+                  )}
+                  {link && (order.status === "FAILED" || (order.status === "ASSIGNED" && liveLink?.status !== "ACTIVE")) && (
+                    <FailedOrderActions link={liveLink ?? link} orderId={order.orderId} orderNumber={order.orderNumber} />
+                  )}
+                  {order.status === "REASSIGNED" && (
+                    <p className="text-xs text-muted-foreground">Pasó al link de otro repartidor.</p>
+                  )}
+                  {order.status === "REMOVED" && (
+                    <p className="text-xs text-muted-foreground">Volvió a preparado y salió de la guía.</p>
                   )}
                   {order.status === "DELIVERED" && order.deliveredAt && (
                     <p className="text-xs text-muted-foreground">Entregado el {dateTime(order.deliveredAt)}</p>

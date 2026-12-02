@@ -212,6 +212,10 @@ export interface DeliveryLinkClosingView {
   payments: Array<{ id: string; orderNumber: string; method: string; amount: number; status: string }>;
   canClose: boolean;
   canReceiveCash: boolean;
+  /** Pedidos no entregados que ya se resolvieron desde el panel. */
+  resolved: { reassigned: number; returned: number };
+  /** Estado de la guía en ms-courier (ENTREGADA cuando todo quedó entregado). */
+  guide: DeliveryGuideSettlement;
 }
 
 export const DELIVERY_CLOSED_BY_LABEL: Record<DeliveryClosingActor, string> = {
@@ -239,6 +243,56 @@ export async function receiveDeliveryLinkCash(id: string, amount: number, note?:
     amount,
     ...(trimmed ? { note: trimmed } : {}),
   });
+  return data;
+}
+
+// Pedidos no entregados y guía: el panel decide si un pedido fallido pasa a otro link o vuelve a preparado.
+
+export type DeliveryGuideSettlementState = "DELIVERED" | "PENDING" | "NOT_APPLICABLE" | "BLOCKED";
+
+export interface DeliveryGuideSettlement {
+  state: DeliveryGuideSettlementState;
+  guideId: string | null;
+  guideNumber: string | null;
+  guideStatus: string | null;
+  total: number;
+  delivered: number;
+  pending: number;
+  /** Aviso para el usuario; siempre viene cuando el estado es BLOCKED. */
+  message: string | null;
+}
+
+export interface DeliveryFailedOrderActionResult {
+  orderId: string;
+  orderNumber: string;
+  action: "REASSIGNED" | "RETURNED";
+  /** true si ya estaba hecho (doble clic): no se repitió nada. */
+  alreadyDone: boolean;
+  message: string;
+  targetLink?: { id: string; label: string; driverName: string };
+  guide?: DeliveryGuideSettlement;
+}
+
+/** Pasa un pedido no entregado a otro link activo (el código de entrega no cambia). */
+export async function reassignDeliveryLinkOrder(linkId: string, orderId: string, targetLinkId: string) {
+  const { data } = await axiosAuth.post<DeliveryFailedOrderActionResult>(
+    `${base()}/${encodeURIComponent(linkId)}/orders/${encodeURIComponent(orderId)}/reassign`,
+    { targetLinkId },
+  );
+  return data;
+}
+
+/** Saca el pedido de la guía y lo vuelve a PREPARADO. */
+export async function returnDeliveryLinkOrderToPrepared(linkId: string, orderId: string) {
+  const { data } = await axiosAuth.post<DeliveryFailedOrderActionResult>(
+    `${base()}/${encodeURIComponent(linkId)}/orders/${encodeURIComponent(orderId)}/return-to-prepared`,
+  );
+  return data;
+}
+
+/** Revisa la guía del link y, si todos sus pedidos están entregados, la marca ENTREGADA. */
+export async function settleDeliveryLinkGuide(linkId: string) {
+  const { data } = await axiosAuth.post<DeliveryGuideSettlement>(`${base()}/${encodeURIComponent(linkId)}/settle-guide`);
   return data;
 }
 
