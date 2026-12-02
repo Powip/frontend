@@ -530,7 +530,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           ...item,
           children: item.children.filter((child: { name: string; href?: string }) => {
             if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
-            if (child.href === CODIGOS_ENTREGA_HREF) return isCompanyOwnerAuth(auth);
+            // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
+            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.

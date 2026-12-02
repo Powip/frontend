@@ -13,7 +13,7 @@ jest.mock("@tanstack/react-query", () => ({
 const OWNER = "sidebar-owner-user";
 let mockUser = {
   id: OWNER,
-  email: "sidebar-owner@negocio.invalid",
+  email: "joel@aranni.com.pe",
   name: "Fixture",
   surname: "Owner",
   role: "ADMINISTRADOR",
@@ -55,8 +55,14 @@ describe("Sidebar · Códigos de entrega", () => {
     expect(container.querySelector(LINK)).not.toBeNull();
   });
 
+  it("el dueño con otro correo no lo ve (módulo solo para joel@aranni.com.pe)", () => {
+    mockUser = { ...mockUser, id: OWNER, email: "dueno@negocio.invalid" };
+    const { container } = render(<Sidebar />);
+    expect(container.querySelector(LINK)).toBeNull();
+  });
+
   it("un administrador que no es el dueño no lo ve", () => {
-    mockUser = { ...mockUser, id: "otro-admin" };
+    mockUser = { ...mockUser, id: "otro-admin", email: "joel@aranni.com.pe" };
     const { container } = render(<Sidebar />);
     expect(container.querySelector(LINK)).toBeNull();
   });
