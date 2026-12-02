@@ -15,8 +15,8 @@ import {
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
 import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
-import { blockProblem, buildAvisos, buildClientRows } from "@/lib/superadmin/model";
-import type { AdminMonth, AdminOverview } from "@/lib/superadmin/types";
+import { blockProblem, buildAvisos, buildClientRows, mesesConMovimiento } from "@/lib/superadmin/model";
+import type { AdminOverview } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { Bloque, type QueryBloque, SuperKpi } from "./ui";
 
@@ -34,15 +34,6 @@ const DEF = {
 };
 
 const COLORES = ["var(--pc-series-1)", "var(--pc-series-2)", "var(--pc-series-3)", "var(--pc-series-4)"];
-
-function conMovimiento(meses: AdminMonth[]): AdminMonth[] {
-  const primero = meses.findIndex(
-    (m) =>
-      m.collectedPlan + m.collectedOther + m.newCustomers + m.renewed + m.returned + m.lost + m.failed + m.closingCustomers >
-      0,
-  );
-  return primero < 0 ? [] : meses.slice(primero);
-}
 
 function Tarjetas({ overview }: { overview: AdminOverview }) {
   const mesActual = overview.today.slice(0, 7);
@@ -204,7 +195,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
 }
 
 function Graficos({ overview }: { overview: AdminOverview }) {
-  const meses = conMovimiento(overview.months);
+  const meses = mesesConMovimiento(overview.months);
   if (meses.length === 0) return null;
   const etiquetas = meses.map((m) => monthShort(m.month));
   return (

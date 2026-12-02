@@ -4,7 +4,16 @@
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { Company } from "@/services/companyService";
 import { addDays, diasDesde, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
-import type { AdminClient, AdminClients, AdminOverview, ClientState, PlatformUsage, PlatformUsageRow, UserSummary } from "./types";
+import type {
+  AdminClient,
+  AdminClients,
+  AdminMonth,
+  AdminOverview,
+  ClientState,
+  PlatformUsage,
+  PlatformUsageRow,
+  UserSummary,
+} from "./types";
 
 export type UsageState = "ACTIVA" | "FRIA" | "ABANDONADA";
 
@@ -297,4 +306,13 @@ const PASARELA: Record<string, string> = { FLOW: "Flow", MANUAL: "Manual", MERCA
 export function gatewayLabel(gateway: string | null | undefined): string {
   if (!gateway) return "—";
   return PASARELA[gateway.toUpperCase()] ?? gateway;
+}
+
+/** Meses desde el primero con algún movimiento (no se muestran meses anteriores al primer pago registrado). */
+export function mesesConMovimiento(meses: AdminMonth[]): AdminMonth[] {
+  const primero = meses.findIndex(
+    (m) =>
+      m.collectedPlan + m.collectedOther + m.newCustomers + m.renewed + m.returned + m.lost + m.failed + m.closingCustomers > 0,
+  );
+  return primero < 0 ? [] : meses.slice(primero);
 }

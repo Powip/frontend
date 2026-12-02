@@ -12,6 +12,7 @@ import {
   changedUserFields,
   gatewayLabel,
   isCustomRole,
+  mesesConMovimiento,
   registradosSinPagar,
   roleLabel,
   usageState,
@@ -336,5 +337,18 @@ describe("edición, roles y bloques", () => {
     expect(blockProblem({ response: { status: 401 } })).toBe("permiso");
     expect(blockProblem({ response: { status: 404 } })).toBe("no-disponible");
     expect(blockProblem(new Error("Network Error"))).toBe("no-disponible");
+  });
+});
+
+describe("mesesConMovimiento", () => {
+  const vacio = { collectedPlan: 0, collectedOther: 0, customers: 0, newCustomers: 0, newAmount: 0, renewed: 0, renewedAmount: 0, returned: 0, returnedAmount: 0, lost: 0, lostAmount: 0, failed: 0, failedAmount: 0, closingMrr: 0, closingCustomers: 0 };
+  it("descarta los meses anteriores al primer movimiento", () => {
+    const meses = [
+      { ...vacio, month: "2026-08" },
+      { ...vacio, month: "2026-09", failed: 1 },
+      { ...vacio, month: "2026-10" },
+    ];
+    expect(mesesConMovimiento(meses).map((m) => m.month)).toEqual(["2026-09", "2026-10"]);
+    expect(mesesConMovimiento([{ ...vacio, month: "2026-08" }])).toEqual([]);
   });
 });

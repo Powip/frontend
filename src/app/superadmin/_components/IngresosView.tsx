@@ -1,0 +1,348 @@
+"use client";
+
+import { type ReactNode, useMemo } from "react";
+import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
+import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
+import { useAdminClients, useAdminOverview, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
+import { buildClientRows, fullName, gatewayLabel, mesesConMovimiento } from "@/lib/superadmin/model";
+import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
+import { Bloque, BotonExcel, SuperKpi } from "./ui";
+
+// FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
+
+const MONEY = '"S/" #,##0.00';
+
+function Tarjeta({ titulo, subtitulo, acciones, id, children }: { titulo: string; subtitulo?: string; acciones?: ReactNode; id?: string; children: ReactNode }) {
+  return (
+    <section
+      id={id}
+      aria-label={titulo}
+      className="min-w-0 rounded-2xl border border-pc-border bg-pc-card p-4 shadow-[0_1px_2px_rgba(16,32,42,0.04)] sm:p-5"
+    >
+      <header className="mb-3 flex flex-wrap items-start gap-2">
+        <div className="min-w-[min(100%,14rem)] flex-1">
+          <h3 className="text-sm font-semibold text-pc-text">{titulo}</h3>
+          {subtitulo && <p className="mt-0.5 text-xs text-pc-text-muted">{subtitulo}</p>}
+        </div>
+        {acciones}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function cuentaYMonto(n: number, monto: number): string {
+  return n > 0 ? `${n} · ${formatSoles(monto)}` : "0";
+}
+
+function comoSeCobra(e: AdminExpiring): string {
+  if (e.gateway === "FLOW") return e.autoRenewal ? "Se cobra solo" : "Renovación apagada";
+  if (e.gateway === "MANUAL") return e.scheduled ? "Programada" : "A mano";
+  return "—";
+}
+
+function Linea({ label, valor, fuerte }: { label: string; valor: number; fuerte?: boolean }) {
+  return (
+    <div className={fuerte ? "flex justify-between border-t border-pc-border pt-2 font-bold" : "flex justify-between"}>
+      <span>{label}</span>
+      <span className="tabular-nums">{formatSoles(valor)}</span>
+    </div>
+  );
+}
+
+function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOverview; nombrePorUsuario: Map<string, string>; enMora: AdminClient[] | null }) {
+  const mesActual = overview.today.slice(0, 7);
+  const meses = [...mesesConMovimiento(overview.months)].reverse();
+  const nombre = (userId: string) => nombrePorUsuario.get(userId) ?? `Usuario ${userId.slice(0, 8)}`;
+
+  const columnasMeses: ColumnaTabla<AdminMonth>[] = [
+    {
+      id: "mes",
+      header: "Mes",
+      align: "left",
+      cell: (m) => (m.month === mesActual ? `${monthLabel(m.month)} (en curso)` : monthLabel(m.month)),
+      sortValue: (m) => m.month,
+    },
+    { id: "plan", header: "Cobrado plan", cell: (m) => formatSoles(m.collectedPlan), sortValue: (m) => m.collectedPlan },
+    { id: "otros", header: "Otros cobros", cell: (m) => formatSoles(m.collectedOther), sortValue: (m) => m.collectedOther },
+    { id: "nuevos", header: "Nuevos", cell: (m) => cuentaYMonto(m.newCustomers, m.newAmount), sortValue: (m) => m.newCustomers },
+    { id: "renovaron", header: "Renovaron", cell: (m) => cuentaYMonto(m.renewed, m.renewedAmount), sortValue: (m) => m.renewed },
+    { id: "volvieron", header: "Volvieron", cell: (m) => cuentaYMonto(m.returned, m.returnedAmount), sortValue: (m) => m.returned },
+    { id: "bajas", header: "Bajas (por mes)", cell: (m) => cuentaYMonto(m.lost, m.lostAmount), sortValue: (m) => m.lost },
+    { id: "rechazados", header: "Rechazados", cell: (m) => cuentaYMonto(m.failed, m.failedAmount), sortValue: (m) => m.failed },
+    { id: "mrr", header: "MRR al cierre", cell: (m) => formatSoles(m.closingMrr), sortValue: (m) => m.closingMrr },
+    { id: "clientes", header: "Clientes al cierre", cell: (m) => formatNumber(m.closingCustomers), sortValue: (m) => m.closingCustomers },
+  ];
+
+  const columnasVencen: ColumnaTabla<AdminExpiring>[] = [
+    { id: "empresa", header: "Empresa", align: "left", cell: (e) => nombre(e.userId), sortValue: (e) => nombre(e.userId) },
+    { id: "plan", header: "Plan", align: "left", cell: (e) => e.plan ?? "—", sortValue: (e) => e.plan },
+    { id: "pago", header: "Pago", align: "left", cell: (e) => gatewayLabel(e.gateway), sortValue: (e) => e.gateway },
+    { id: "vence", header: "Vence", cell: (e) => diaCorto(e.endDate), sortValue: (e) => e.endDate },
+    { id: "monto", header: "Monto", cell: (e) => formatSoles(e.amount), sortValue: (e) => e.amount },
+    { id: "cobro", header: "Cobro", align: "left", cell: comoSeCobra, sortValue: comoSeCobra },
+  ];
+
+  const columnasMora: ColumnaTabla<AdminClient>[] = [
+    { id: "empresa", header: "Empresa", align: "left", cell: (c) => nombre(c.userId), sortValue: (c) => nombre(c.userId) },
+    { id: "plan", header: "Plan", align: "left", cell: (c) => c.plan ?? "—", sortValue: (c) => c.plan },
+    { id: "pago", header: "Pago", align: "left", cell: (c) => gatewayLabel(c.gateway), sortValue: (c) => c.gateway },
+    { id: "debe", header: "Debe", cell: (c) => formatSoles(c.nextAmount), sortValue: (c) => c.nextAmount },
+    { id: "vencio", header: "Venció", cell: (c) => diaCorto(c.endDate), sortValue: (c) => c.endDate },
+    { id: "rechazo", header: "Último rechazo", cell: (c) => diaCorto(c.lastFailedAt), sortValue: (c) => c.lastFailedAt },
+  ];
+
+  const { mrr, projection } = overview;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <SuperKpi label="MRR" value={formatSoles(mrr.total)} meta={{ actual: mrr.total, objetivo: overview.goals.mrr, formato: formatSoles }} />
+        <SuperKpi label="Planes" value={formatSoles(mrr.plans)} sub="precio del plan llevado a mes" />
+        <SuperKpi label="Add-ons" value={formatSoles(mrr.addOns)} sub="vigentes y con cobro" />
+        <SuperKpi label="RUC extra" value={formatSoles(mrr.extraRuc)} sub="con suscripción propia en Flow" />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Tarjeta titulo={`Proyección de ${monthName(mesActual)}`} subtitulo="Lo cobrado más lo que Flow cobra solo en lo que queda del mes">
+          <div className="space-y-1.5 text-[13px]">
+            <Linea label="Cobrado hasta hoy" valor={projection.collected} />
+            <Linea label="+ Cobros automáticos de Flow" valor={projection.automatic} />
+            <Linea label="= Proyección" valor={projection.total} fuerte />
+            <p className="pt-2 text-[12px] text-pc-text-muted">Aparte, sin sumar:</p>
+            <Linea label="Manuales por cobrar" valor={projection.manualToCollect} />
+            <Linea label="Renovación apagada" valor={projection.renewalOff} />
+          </div>
+        </Tarjeta>
+        <Tarjeta
+          titulo="Por plan"
+          acciones={
+            <BotonExcel
+              onClick={() =>
+                void descargarTabla({
+                  titulo: "Superadmin - MRR por plan",
+                  filtros: [["Fecha", overview.today]],
+                  hoja: "Por plan",
+                  columnas: [
+                    { header: "Plan", key: "plan", width: 20 },
+                    { header: "Clientes", key: "clientes", width: 10 },
+                    { header: "S/ por mes", key: "mrr", width: 14, numFmt: MONEY },
+                  ],
+                  filas: overview.byPlan.map((p) => ({ plan: p.plan, clientes: p.customers, mrr: p.mrr })),
+                })
+              }
+            />
+          }
+        >
+          <AdminTable
+            caption="MRR por plan"
+            rows={overview.byPlan}
+            getRowKey={(p) => p.plan}
+            columns={[
+              { id: "plan", header: "Plan", align: "left", cell: (p) => p.plan, sortValue: (p) => p.plan },
+              { id: "clientes", header: "Clientes", cell: (p) => formatNumber(p.customers), sortValue: (p) => p.customers },
+              { id: "mrr", header: "S/ por mes", cell: (p) => formatSoles(p.mrr), sortValue: (p) => p.mrr },
+            ]}
+            emptyMessage="Nadie paga hoy"
+          />
+        </Tarjeta>
+        <Tarjeta
+          titulo="Por pasarela"
+          acciones={
+            <BotonExcel
+              onClick={() =>
+                void descargarTabla({
+                  titulo: "Superadmin - MRR por pasarela",
+                  filtros: [["Fecha", overview.today]],
+                  hoja: "Por pasarela",
+                  columnas: [
+                    { header: "Pasarela", key: "pasarela", width: 16 },
+                    { header: "Clientes", key: "clientes", width: 10 },
+                    { header: "S/ por mes", key: "mrr", width: 14, numFmt: MONEY },
+                  ],
+                  filas: overview.payingByGateway.map((g) => ({ pasarela: gatewayLabel(g.gateway), clientes: g.customers, mrr: g.mrr })),
+                })
+              }
+            />
+          }
+        >
+          <AdminTable
+            caption="MRR por pasarela"
+            rows={overview.payingByGateway}
+            getRowKey={(g) => g.gateway}
+            columns={[
+              { id: "pasarela", header: "Pasarela", align: "left", cell: (g) => gatewayLabel(g.gateway), sortValue: (g) => g.gateway },
+              { id: "clientes", header: "Clientes", cell: (g) => formatNumber(g.customers), sortValue: (g) => g.customers },
+              { id: "mrr", header: "S/ por mes", cell: (g) => formatSoles(g.mrr), sortValue: (g) => g.mrr },
+            ]}
+            emptyMessage="Nadie paga hoy"
+          />
+        </Tarjeta>
+      </div>
+
+      <Tarjeta
+        titulo="Movimiento mensual"
+        subtitulo="Cobrado y movimiento de clientes. Nuevos, renovaron y volvieron: monto cobrado. Bajas: lo que se deja de cobrar por mes."
+        acciones={
+          <BotonExcel
+            onClick={() =>
+              void descargarTabla({
+                titulo: "Superadmin - Movimiento mensual",
+                filtros: [["Fecha", overview.today]],
+                hoja: "Meses",
+                columnas: [
+                  { header: "Mes", key: "mes", width: 12 },
+                  { header: "Cobrado plan", key: "plan", width: 14, numFmt: MONEY },
+                  { header: "Otros cobros", key: "otros", width: 14, numFmt: MONEY },
+                  { header: "Nuevos", key: "nuevos", width: 10 },
+                  { header: "Nuevos S/", key: "nuevosMonto", width: 12, numFmt: MONEY },
+                  { header: "Renovaron", key: "renovaron", width: 10 },
+                  { header: "Renovaron S/", key: "renovaronMonto", width: 12, numFmt: MONEY },
+                  { header: "Volvieron", key: "volvieron", width: 10 },
+                  { header: "Volvieron S/", key: "volvieronMonto", width: 12, numFmt: MONEY },
+                  { header: "Bajas", key: "bajas", width: 10 },
+                  { header: "Bajas S/ por mes", key: "bajasMonto", width: 14, numFmt: MONEY },
+                  { header: "Rechazados", key: "rechazados", width: 10 },
+                  { header: "Rechazados S/", key: "rechazadosMonto", width: 12, numFmt: MONEY },
+                  { header: "MRR al cierre", key: "mrr", width: 14, numFmt: MONEY },
+                  { header: "Clientes al cierre", key: "clientes", width: 14 },
+                ],
+                filas: meses.map((m) => ({
+                  mes: m.month,
+                  plan: m.collectedPlan,
+                  otros: m.collectedOther,
+                  nuevos: m.newCustomers,
+                  nuevosMonto: m.newAmount,
+                  renovaron: m.renewed,
+                  renovaronMonto: m.renewedAmount,
+                  volvieron: m.returned,
+                  volvieronMonto: m.returnedAmount,
+                  bajas: m.lost,
+                  bajasMonto: m.lostAmount,
+                  rechazados: m.failed,
+                  rechazadosMonto: m.failedAmount,
+                  mrr: m.closingMrr,
+                  clientes: m.closingCustomers,
+                })),
+              })
+            }
+          />
+        }
+      >
+        <AdminTable caption="Movimiento por mes" rows={meses} getRowKey={(m) => m.month} columns={columnasMeses} emptyMessage="Todavía no hay pagos registrados" />
+      </Tarjeta>
+
+      <Tarjeta
+        id="vencimientos"
+        titulo="Vencimientos"
+        subtitulo="Próximos 30 días"
+        acciones={
+          <BotonExcel
+            onClick={() =>
+              void descargarTabla({
+                titulo: "Superadmin - Vencimientos",
+                filtros: [["Desde", overview.today], ["Días", "30"]],
+                hoja: "Vencimientos",
+                columnas: [
+                  { header: "Empresa", key: "empresa", width: 32 },
+                  { header: "Plan", key: "plan", width: 14 },
+                  { header: "Pago", key: "pago", width: 10 },
+                  { header: "Vence", key: "vence", width: 12 },
+                  { header: "Monto", key: "monto", width: 12, numFmt: MONEY },
+                  { header: "Cobro", key: "cobro", width: 18 },
+                ],
+                filas: overview.expiring.map((e) => ({
+                  empresa: nombre(e.userId),
+                  plan: e.plan ?? "",
+                  pago: gatewayLabel(e.gateway),
+                  vence: e.endDate,
+                  monto: e.amount,
+                  cobro: comoSeCobra(e),
+                })),
+              })
+            }
+          />
+        }
+      >
+        <AdminTable
+          caption="Vencimientos de los próximos 30 días"
+          rows={[...overview.expiring].sort((a, b) => a.endDate.localeCompare(b.endDate))}
+          getRowKey={(e) => e.subscriptionId}
+          columns={columnasVencen}
+          emptyMessage="Nada vence en los próximos 30 días"
+        />
+      </Tarjeta>
+
+      <Tarjeta
+        titulo="En mora"
+        subtitulo={`${formatNumber(overview.overdue.customers)} clientes · ${formatSoles(overview.overdue.amount)}`}
+        acciones={
+          enMora && (
+            <BotonExcel
+              onClick={() =>
+                void descargarTabla({
+                  titulo: "Superadmin - Mora",
+                  filtros: [["Fecha", overview.today]],
+                  hoja: "Mora",
+                  columnas: [
+                    { header: "Empresa", key: "empresa", width: 32 },
+                    { header: "Plan", key: "plan", width: 14 },
+                    { header: "Pago", key: "pago", width: 10 },
+                    { header: "Debe", key: "debe", width: 12, numFmt: MONEY },
+                    { header: "Venció", key: "vencio", width: 12 },
+                    { header: "Último rechazo", key: "rechazo", width: 14 },
+                  ],
+                  filas: enMora.map((c) => ({
+                    empresa: nombre(c.userId),
+                    plan: c.plan ?? "",
+                    pago: gatewayLabel(c.gateway),
+                    debe: c.nextAmount,
+                    vencio: c.endDate ?? "",
+                    rechazo: c.lastFailedAt?.slice(0, 10) ?? "",
+                  })),
+                })
+              }
+            />
+          )
+        }
+      >
+        {enMora ? (
+          <AdminTable caption="Clientes en mora" rows={enMora} getRowKey={(c) => c.userId} columns={columnasMora} emptyMessage="Nadie está en mora" />
+        ) : (
+          <p className="text-pc-text-muted">sin datos de clientes</p>
+        )}
+      </Tarjeta>
+    </div>
+  );
+}
+
+export function IngresosView() {
+  const overview = useAdminOverview();
+  const clients = useAdminClients();
+  const companies = useSuperadminCompanies();
+  const users = useUsersSummary();
+
+  const nombrePorUsuario = useMemo(() => {
+    const filas = buildClientRows({
+      companies: companies.data ?? null,
+      clients: clients.data ?? null,
+      users: users.data ?? null,
+      usage: null,
+      now: new Date(),
+    });
+    const mapa = new Map<string, string>();
+    for (const fila of filas) if (fila.ownerId && !mapa.has(fila.ownerId)) mapa.set(fila.ownerId, fila.name);
+    for (const u of users.data ?? []) if (!mapa.has(u.id)) mapa.set(u.id, fullName(u));
+    return mapa;
+  }, [companies.data, clients.data, users.data]);
+
+  const enMora = clients.data ? clients.data.clients.filter((c) => c.state === "OVERDUE") : null;
+
+  return (
+    <Bloque query={overview} nombre="suscripciones" variante="kpis">
+      {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} />}
+    </Bloque>
+  );
+}
