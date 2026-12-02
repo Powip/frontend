@@ -161,6 +161,7 @@ import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
+import { isIdentityAutoLookupEnabled } from "@/features/identity-lookup/utils/identity-auto-lookup.util";
 import {
   isClientDocumentRequired,
   validateClientDocument,
@@ -410,6 +411,10 @@ function RegistrarVentaContent() {
   const [queryHint, setQueryHint] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
+  // Último número que la persona escribió a mano: la búsqueda automática
+  // en RENIEC/SUNAT solo corre para ese, no para el que llega precargado
+  // (cliente encontrado, lead), así no gasta ni pisa el nombre guardado.
+  const [typedDocumentNumber, setTypedDocumentNumber] = useState<string | null>(null);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
   // Segunda dirección del pedido (opcional) y cuál de las dos es el destino. Ventas lo decide aquí.
   const [secondAddress, setSecondAddress] = useState<AddressForm | null>(null);
@@ -627,6 +632,7 @@ function RegistrarVentaContent() {
   const canRecordOrderPayment = hasPermission("CREATE_SALE") || hasPermission("APPROVE_PAYMENTS");
 
   const companyId = auth?.company?.id;
+  const identityAutoLookup = isIdentityAutoLookupEnabled(companyId);
   const userId = auth?.user.id;
   const trackedSaleKey = saleOperationKey(companyId ?? "", userId ?? "", orderId);
   useEffect(() => {
@@ -1394,6 +1400,7 @@ function RegistrarVentaContent() {
     setSearchState("idle");
     setClientForm(emptyClientForm);
     setOriginalClient(null);
+    setTypedDocumentNumber(null);
   };
 
   const resetForm = () => {
@@ -1406,6 +1413,7 @@ function RegistrarVentaContent() {
     setSearchState("idle");
     setClientForm(emptyClientForm);
     setOriginalClient(null);
+    setTypedDocumentNumber(null);
 
     // Productos
     setProductQuery("");
@@ -3386,6 +3394,7 @@ function RegistrarVentaContent() {
                               ...clientForm,
                               documentNumber: cleanDocumentInput(clientForm.documentType, e.target),
                             });
+                            setTypedDocumentNumber(e.target.value);
                             if (clientErrors.documentNumber) {
                               setClientErrors({
                                 ...clientErrors,
@@ -3405,6 +3414,10 @@ function RegistrarVentaContent() {
                               className="mt-1"
                               documentType={clientForm.documentType}
                               documentNumber={clientForm.documentNumber}
+                              autoLookup={
+                                identityAutoLookup &&
+                                clientForm.documentNumber === typedDocumentNumber
+                              }
                               onVerified={(result) =>
                                 // RENIEC/SUNAT devuelven el nombre o la razón social oficial.
                                 setClientForm((prev) => ({ ...prev, fullName: result.fullName }))

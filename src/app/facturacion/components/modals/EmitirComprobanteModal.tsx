@@ -10,6 +10,7 @@ import { IssuerSelectField } from "@/app/facturacion/components/IssuerSelectFiel
 import { ItemsEditTable, ItemsErrorsList } from "@/app/facturacion/components/ItemsEditTable";
 import { EmissionResult } from "@/app/facturacion/components/modals/EmissionResult";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
+import { useIdentityAutoLookupEnabled } from "@/features/identity-lookup/hooks/use-identity-auto-lookup-enabled";
 import { ZeroValueLinesAlert } from "@/app/facturacion/components/ZeroValueLinesAlert";
 import { Button } from "@/components/ui/button";
 import {
@@ -259,6 +260,14 @@ export default function EmitirComprobanteModal({
     name: "documents.0.customer.identityDocumentNumber",
   });
 
+  // Búsqueda automática en RENIEC/SUNAT: solo si la empresa la tiene
+  // encendida y solo para un número que la persona escribió aquí, no para el
+  // que llega precargado de la venta (no gasta ni pisa el nombre guardado).
+  const identityAutoLookupEnabled = useIdentityAutoLookupEnabled();
+  const [typedIdentityDocumentNumber, setTypedIdentityDocumentNumber] = useState<string | null>(
+    null,
+  );
+
   const isInvoice = documentType === SUNAT_DOCUMENT_TYPES.INVOICE;
   const grandTotal = Number(totals?.grandTotal ?? 0);
   const isCustomerRequired = isInvoice || grandTotal >= 700;
@@ -503,6 +512,7 @@ export default function EmitirComprobanteModal({
     form.reset();
     setStep("form");
     setPipelineIndex(0);
+    setTypedIdentityDocumentNumber(null);
 
     onClose();
   }
@@ -729,6 +739,10 @@ export default function EmitirComprobanteModal({
                         <VerifyIdentityButton
                           documentType={toIdentityLookupDocumentType(customerIdentityDocumentType)}
                           documentNumber={customerIdentityDocumentNumber}
+                          autoLookup={
+                            identityAutoLookupEnabled &&
+                            customerIdentityDocumentNumber === typedIdentityDocumentNumber
+                          }
                           onVerified={handleIdentityVerified}
                         />
                       </div>
@@ -788,6 +802,10 @@ export default function EmitirComprobanteModal({
                                 <Input
                                   {...field}
                                   value={field.value ?? ""}
+                                  onChange={(event) => {
+                                    field.onChange(event);
+                                    setTypedIdentityDocumentNumber(event.target.value);
+                                  }}
                                   placeholder={isInvoice ? "20601234567" : "71234567"}
                                 />
                               </FormControl>

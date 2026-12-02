@@ -135,6 +135,11 @@ jest.mock("@/services/clients.service", () => ({
   updateClient: jest.fn(),
 }));
 
+// Búsqueda RENIEC/SUNAT: nunca sale a la red en estos tests.
+jest.mock("@/features/identity-lookup/services/lookup-identity.service", () => ({
+  lookupIdentity: jest.fn(),
+}));
+
 jest.mock("@/services/promos.service", () => ({
   listVolumePromos: jest.fn().mockResolvedValue([]),
   createVolumePromo: jest.fn(),
@@ -2519,5 +2524,86 @@ describe("RegistrarVentaPage — un solo buscador de cliente", () => {
     await search("987000222");
     await screen.findByText(/no se pudo buscar el cliente.*completa los datos manualmente/i);
     expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000222");
+  });
+});
+
+describe("RegistrarVentaPage — búsqueda automática de DNI (opt-in por empresa)", () => {
+  const ENV_KEY = "NEXT_PUBLIC_IDENTITY_AUTO_LOOKUP_COMPANY_IDS";
+  const { lookupIdentity } = jest.requireMock(
+    "@/features/identity-lookup/services/lookup-identity.service",
+  ) as { lookupIdentity: jest.Mock };
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  beforeEach(() => {
+    lookupIdentity.mockImplementation(async (query: { documentType: string; documentNumber: string }) => ({
+      ...query,
+      fullName: "MARIA QUISPE ROJAS",
+      tradeName: null,
+      status: null,
+      condition: null,
+      address: null,
+      ubigeo: null,
+      district: null,
+      province: null,
+      department: null,
+    }));
+  });
+
+  afterEach(() => {
+    delete process.env[ENV_KEY];
+  });
+
+  async function findClientWithDni() {
+    mockFetchClientByPhone.mockResolvedValue({
+      ...FOUND_CLIENT,
+      documentType: "DNI" as const,
+      documentNumber: "45678912",
+    });
+    renderPage();
+    await userEvent.type(
+      await screen.findByPlaceholderText("Número de teléfono"),
+      `${FOUND_CLIENT.phoneNumber}{Enter}`,
+    );
+    await screen.findByText(/cliente encontrado/i);
+    return screen.getByPlaceholderText("Número");
+  }
+
+  it("empresa encendida: el DNI del cliente encontrado no busca; un DNI escrito llena el nombre sin clic", async () => {
+    process.env[ENV_KEY] = "company-1";
+    const documentInput = await findClientWithDni();
+    expect(documentInput).toHaveValue("45678912");
+
+    await wait(700);
+    expect(lookupIdentity).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue(FOUND_CLIENT.fullName)).toBeInTheDocument();
+
+    fireEvent.change(documentInput, { target: { value: "4567891" } });
+    await wait(700);
+    expect(lookupIdentity).not.toHaveBeenCalled();
+
+    fireEvent.change(documentInput, { target: { value: "45678913" } });
+    await waitFor(() => expect(screen.getByDisplayValue("MARIA QUISPE ROJAS")).toBeInTheDocument());
+    expect(lookupIdentity).toHaveBeenCalledTimes(1);
+    expect(lookupIdentity.mock.calls[0][0]).toEqual({ documentType: "DNI", documentNumber: "45678913" });
+  });
+
+  it("empresa apagada (por defecto): escribir un DNI válido no busca, como hoy", async () => {
+    const documentInput = await findClientWithDni();
+
+    fireEvent.change(documentInput, { target: { value: "45678913" } });
+    await wait(700);
+
+    expect(lookupIdentity).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue(FOUND_CLIENT.fullName)).toBeInTheDocument();
+  });
+
+  it("otra empresa en la lista no la enciende para esta", async () => {
+    process.env[ENV_KEY] = "otra-empresa";
+    const documentInput = await findClientWithDni();
+
+    fireEvent.change(documentInput, { target: { value: "45678913" } });
+    await wait(700);
+
+    expect(lookupIdentity).not.toHaveBeenCalled();
   });
 });

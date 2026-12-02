@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { IDENTITY_LOOKUP_DOCUMENT_TYPES } from "@/features/identity-lookup/enums/identity-lookup.enums";
+import { useIdentityAutoLookupEnabled } from "@/features/identity-lookup/hooks/use-identity-auto-lookup-enabled";
 import { formatSoles } from "@/features/sunat/extra-ruc/utils/ruc-slots";
 
 /** El RUC de SUNAT: 11 dígitos y empieza con 10 o 20 (igual que el mockup). */
@@ -74,6 +75,7 @@ export function AddIssuerModal({
   const [ruc, setRuc] = useState("");
   const [razonSocial, setRazonSocial] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const identityAutoLookupEnabled = useIdentityAutoLookupEnabled();
 
   useEffect(() => {
     if (isOpen) {
@@ -166,6 +168,8 @@ export function AddIssuerModal({
             <VerifyIdentityButton
               documentType={IDENTITY_LOOKUP_DOCUMENT_TYPES.RUC}
               documentNumber={ruc}
+              // Aquí el RUC siempre lo escribe la persona (bloqueado = sin botón).
+              autoLookup={identityAutoLookupEnabled}
               onVerified={(result) => {
                 setRazonSocial(result.fullName);
                 setError(null);
