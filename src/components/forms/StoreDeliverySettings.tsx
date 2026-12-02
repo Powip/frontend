@@ -7,6 +7,17 @@ import type { StoreDeliveryOption } from "@/features/live/types";
 import { Button } from "@/components/ui/button";
 import { prepareStoreDeliveryImport } from "@/features/live/storeDeliveryImport";
 const field = "min-h-11 w-full rounded-xl border bg-background p-3 text-sm";
+const OPTIONAL_TEXT = ["district", "agencyId", "agency", "address", "hours"] as const;
+/** The server accepts a missing optional field but rejects an empty one ("must be longer than or equal to 1"). */
+export function cleanDeliveryOption(option: StoreDeliveryOption): StoreDeliveryOption {
+  const clean: StoreDeliveryOption = { ...option };
+  for (const key of OPTIONAL_TEXT) {
+    const value = clean[key];
+    if (typeof value !== "string" || !value.trim()) delete clean[key];
+    else clean[key] = value.trim();
+  }
+  return clean;
+}
 export default function StoreDeliverySettings({
   storeId,
   initial,
@@ -50,7 +61,7 @@ export default function StoreDeliverySettings({
     try {
       await axiosAuth.patch(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/stores/${encodeURIComponent(storeId)}`,
-        { deliverySettings: { options: next } },
+        { deliverySettings: { options: next.map(cleanDeliveryOption) } },
       );
       setOptions(next);
       setImported(null);
@@ -222,7 +233,9 @@ export default function StoreDeliverySettings({
           <select
             className={field}
             value={draft.department}
-            onChange={(e) => set({ department: e.target.value, province: "", district: "" })}
+            onChange={(e) =>
+              set({ department: e.target.value, province: "", district: undefined })
+            }
           >
             <option value="">Selecciona</option>
             {ubigeo[0].departments.map((d) => (
@@ -235,7 +248,7 @@ export default function StoreDeliverySettings({
           <select
             className={field}
             value={draft.province}
-            onChange={(e) => set({ province: e.target.value, district: "" })}
+            onChange={(e) => set({ province: e.target.value, district: undefined })}
           >
             <option value="">Selecciona</option>
             {provinces.map((p) => (

@@ -30,3 +30,16 @@ it("does not import fallback prices or agencies after a provider failure", async
   expect(screen.queryByRole("button", { name: "Guardar coberturas importadas" })).not.toBeInTheDocument();
   expect(axiosAuth.patch).not.toHaveBeenCalled();
 });
+it("saves a home coverage for the whole province without an empty district", async () => {
+  const existing = { id: "home-callao", enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: "Callao", province: "Callao", price: 12 };
+  render(<StoreDeliverySettings storeId="store-a" initial={[existing]} onSaved={jest.fn()} />);
+  fireEvent.change(screen.getByLabelText("Departamento"), { target: { value: "Lima" } });
+  fireEvent.change(screen.getByLabelText("Provincia"), { target: { value: "Lima" } });
+  fireEvent.change(screen.getByLabelText("Tarifa al cliente (S/)"), { target: { value: "10" } });
+  fireEvent.click(screen.getByRole("button", { name: "Agregar cobertura" }));
+  await waitFor(() => expect(axiosAuth.patch).toHaveBeenCalledTimes(1));
+  const sent = (axiosAuth.patch as jest.Mock).mock.calls[0][1].deliverySettings.options;
+  const added = sent.find((o: { id: string }) => o.id !== "home-callao");
+  expect(added).toMatchObject({ type: "HOME", department: "Lima", province: "Lima", price: 10 });
+  expect(added).not.toHaveProperty("district");
+});
