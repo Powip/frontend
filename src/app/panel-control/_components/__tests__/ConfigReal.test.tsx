@@ -241,20 +241,12 @@ describe("Configuración · Comisiones y costos", () => {
     expect(put.putConfigComisiones).not.toHaveBeenCalled();
   });
 
-  it("el gasto fijo de una tienda se guarda solo si cambió", async () => {
-    const user = renderConfig("costos");
-    const campo = await screen.findByRole("textbox", {
-      name: "Gasto fijo mensual de Tienda Uno",
-    });
-    expect(campo).toHaveValue("1200");
-    await user.clear(campo);
-    await user.type(campo, "1500");
-    const tarj = tarjeta("Gastos fijos por tienda");
-    await user.click(within(tarj).getByRole("button", { name: /Guardar \(1\)/ }));
-    await waitFor(() => expect(put.putConfigGastosFijos).toHaveBeenCalledTimes(1));
-    expect(put.putConfigGastosFijos.mock.calls[0][0]).toEqual([
-      { storeId: "tienda-1", montoMensual: 1500 },
-    ]);
+  it("los gastos fijos se cargan en Administración › Costos: un enlace, sin formulario (FEAT-34)", async () => {
+    renderConfig("costos");
+    const enlace = await screen.findByRole("link", { name: /Administración › Costos/ });
+    expect(enlace).toHaveAttribute("href", "/administracion/gastos");
+    expect(screen.queryByRole("textbox", { name: /Gasto fijo mensual/ })).toBeNull();
+    expect(put.putConfigGastosFijos).not.toHaveBeenCalled();
   });
 
   it("plazos de courier: solo lo cambiado, vaciar borra con null y un courier nuevo lleva nombre", async () => {
@@ -276,31 +268,17 @@ describe("Configuración · Comisiones y costos", () => {
     ]);
   });
 
-  it("un 400 del backend en gastos fijos se muestra y conserva el valor tipeado", async () => {
-    put.putConfigGastosFijos.mockRejectedValueOnce(
-      errorHttp(400, "La tienda no pertenece a tu empresa."),
-    );
-    const user = renderConfig("costos");
-    const campo = await screen.findByRole("textbox", { name: "Gasto fijo mensual de Tienda Uno" });
-    await user.clear(campo);
-    await user.type(campo, "900");
-    const tarj = tarjeta("Gastos fijos por tienda");
-    await user.click(within(tarj).getByRole("button", { name: /Guardar \(1\)/ }));
-    expect(await screen.findByText("La tienda no pertenece a tu empresa.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Gasto fijo mensual de Tienda Uno" })).toHaveValue(
-      "900",
-    );
-  });
 });
 
 describe("Configuración · Ficha de canal", () => {
-  it("muestra la comisión como 0..100 y el PUT recibe solo lo cambiado en 0..100", async () => {
+  it("la comisión del canal se carga en Administración: enlace en lugar del %, y el PUT lleva solo lo cambiado (FEAT-34)", async () => {
     const user = renderConfig("canales");
     await user.click(await screen.findByRole("button", { name: "Editar ficha de Canal real 1" }));
     const dialogo = await screen.findByRole("dialog", { name: /Ficha de Canal real 1/ });
-    expect(within(dialogo).getByRole("textbox", { name: "Comisión de la plataforma" })).toHaveValue(
-      "12.5",
-    );
+    expect(within(dialogo).queryByRole("textbox", { name: "Comisión de la plataforma" })).toBeNull();
+    expect(
+      within(dialogo).getByRole("link", { name: /Administración › Canales y marketplaces/ }),
+    ).toHaveAttribute("href", "/administracion/canales");
     expect(within(dialogo).getByRole("textbox", { name: "Comisión de la pasarela" })).toHaveValue(
       "3.5",
     );
@@ -318,22 +296,22 @@ describe("Configuración · Ficha de canal", () => {
 
   it("un porcentaje de ficha de 101 no se envía; un 400 se muestra sin cerrar el diálogo", async () => {
     put.putFichaCanal.mockRejectedValueOnce(
-      errorHttp(400, ["pctComision must not be greater than 100"]),
+      errorHttp(400, ["pctPasarela must not be greater than 100"]),
     );
     const user = renderConfig("canales");
     await user.click(await screen.findByRole("button", { name: "Editar ficha de Canal real 1" }));
     const dialogo = await screen.findByRole("dialog");
-    const comision = within(dialogo).getByRole("textbox", { name: "Comisión de la plataforma" });
-    await user.clear(comision);
-    await user.type(comision, "101");
+    const pasarela = within(dialogo).getByRole("textbox", { name: "Comisión de la pasarela" });
+    await user.clear(pasarela);
+    await user.type(pasarela, "101");
     expect(within(dialogo).getByRole("button", { name: /Guardar ficha/ })).toBeDisabled();
-    await user.clear(comision);
-    await user.type(comision, "20");
+    await user.clear(pasarela);
+    await user.type(pasarela, "20");
     await user.click(within(dialogo).getByRole("button", { name: /Guardar ficha \(1\)/ }));
     expect(
-      await within(dialogo).findByText("pctComision must not be greater than 100"),
+      await within(dialogo).findByText("pctPasarela must not be greater than 100"),
     ).toBeInTheDocument();
-    expect(within(dialogo).getByRole("textbox", { name: "Comisión de la plataforma" })).toHaveValue(
+    expect(within(dialogo).getByRole("textbox", { name: "Comisión de la pasarela" })).toHaveValue(
       "20",
     );
   });
