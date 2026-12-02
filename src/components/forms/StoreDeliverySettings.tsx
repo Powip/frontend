@@ -6,6 +6,7 @@ import { getLiveConsole, liveError, liveMoney } from "@/features/live/liveServic
 import type { StoreDeliveryOption } from "@/features/live/types";
 import { Button } from "@/components/ui/button";
 import { prepareStoreDeliveryImport } from "@/features/live/storeDeliveryImport";
+import { deliverySettingsErrors } from "./storeDeliveryErrors";
 const field = "min-h-11 w-full rounded-xl border bg-background p-3 text-sm";
 const OPTIONAL_TEXT = ["district", "agencyId", "agency", "address", "hours"] as const;
 /** The server accepts a missing optional field but rejects an empty one ("must be longer than or equal to 1"). */
@@ -38,7 +39,8 @@ export default function StoreDeliverySettings({
       price: Number.NaN,
     }),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [errorLines, setErrorLines] = useState<string[]>([]);
   const [imported, setImported] = useState<ReturnType<typeof prepareStoreDeliveryImport> | null>(
     null,
   );
@@ -58,6 +60,7 @@ export default function StoreDeliverySettings({
   async function save(next: StoreDeliveryOption[]) {
     setBusy(true);
     setError("");
+    setErrorLines([]);
     try {
       await axiosAuth.patch(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/stores/${encodeURIComponent(storeId)}`,
@@ -67,7 +70,9 @@ export default function StoreDeliverySettings({
       setImported(null);
       onSaved();
     } catch (e) {
-      setError(liveError(e));
+      const lines = deliverySettingsErrors(e, next);
+      if (lines) setErrorLines(lines);
+      else setError(liveError(e));
     } finally {
       setBusy(false);
     }
@@ -105,6 +110,16 @@ export default function StoreDeliverySettings({
         <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
+      ) : null}
+      {errorLines.length ? (
+        <div role="alert" className="space-y-1 text-sm text-red-600">
+          <p className="font-medium">No se guardó. Corrige esto y vuelve a intentar:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {errorLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {options.length === 0 ? (
         <div className="space-y-3 rounded-xl border p-3">

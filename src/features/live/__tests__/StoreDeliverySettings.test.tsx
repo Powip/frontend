@@ -43,3 +43,11 @@ it("saves a home coverage for the whole province without an empty district", asy
   expect(added).toMatchObject({ type: "HOME", department: "Lima", province: "Lima", price: 10 });
   expect(added).not.toHaveProperty("district");
 });
+it("shows which coverage the server rejected, in Spanish", async () => {
+  const { AxiosError, AxiosHeaders } = jest.requireActual("axios");
+  (axiosAuth.patch as jest.Mock).mockRejectedValue(new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, { status: 400, statusText: "Bad Request", headers: {}, config: { headers: new AxiosHeaders() }, data: { message: ["deliverySettings.options.0.district must be longer than or equal to 1 characters"] } }));
+  const existing = { id: "home", enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: "Lima", province: "Lima", price: 10 };
+  render(<StoreDeliverySettings storeId="store-a" initial={[existing]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cobertura 1 (Domicilio · Lima / Lima): el distrito no puede quedar vacío.");
+});
