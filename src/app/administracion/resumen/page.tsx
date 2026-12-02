@@ -21,7 +21,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ProgressBar } from "@/components/panel-control/charts/ProgressBar";
 import { useAdminPeriod } from "@/contexts/AdminPeriodContext";
-import { METAS_INDICADORES_ESPECIFICACION } from "@/features/panel-control/shared/config/panel-goals.defaults";
 import type { MetaIndicador, SemaforoEstado } from "@/features/panel-control/shared/models/goal.model";
 import { calcularDelta } from "@/features/panel-control/shared/utils/delta";
 import { evaluarSemaforo } from "@/features/panel-control/shared/utils/semaforo";
@@ -43,6 +42,7 @@ import {
   TablaCascada,
 } from "../_components/ui";
 import { agruparCompraPorPrenda, agruparImplementos } from "../_lib/gastosResumen";
+import { useMetaRetorno } from "../_lib/metaRetorno";
 import { metaVentasMensual, useMetasAnuales } from "../_lib/metasStorage";
 import {
   type DiaKey,
@@ -213,9 +213,6 @@ function nivelCostoPorVenta(parte: number | null): Nivel {
   return parte < COSTO_VENTA_VERDE ? "verde" : parte <= COSTO_VENTA_AMBAR ? "ambar" : "rojo";
 }
 
-/** La misma meta de retorno que el Panel de control (`retorno_publicidad`), con sus valores por defecto. */
-const META_RETORNO = METAS_INDICADORES_ESPECIFICACION.retorno_publicidad;
-
 const NIVEL_DE_SEMAFORO: Record<SemaforoEstado, Nivel> = {
   cumple: "verde",
   cerca: "ambar",
@@ -223,8 +220,9 @@ const NIVEL_DE_SEMAFORO: Record<SemaforoEstado, Nivel> = {
   sin_datos: "sin-datos",
 };
 
-function nivelRetorno(valor: number | null): Nivel {
-  return NIVEL_DE_SEMAFORO[evaluarSemaforo(valor, META_RETORNO)];
+/** Contra la meta de retorno de la empresa (la del Panel de control, `useMetaRetorno`). */
+function nivelRetorno(valor: number | null, meta: MetaIndicador): Nivel {
+  return NIVEL_DE_SEMAFORO[evaluarSemaforo(valor, meta)];
 }
 
 function umbralRetorno(meta: MetaIndicador): string {
@@ -266,7 +264,7 @@ function hayCostosDudosos(r: Resultados): boolean {
   return conCosto > 0 && r.costo.dudosoPedidos * 10 >= conCosto;
 }
 
-function indicadoresCod(r: Resultados, margenObjetivoPct: number | null): Indicador[] {
+function indicadoresCod(r: Resultados, margenObjetivoPct: number | null, metaRetorno: MetaIndicador): Indicador[] {
   const sinPublicidad = r.publicidad.total <= 0;
   const parte = parteDelTicket(r.costoPublicidadPorVenta, r.ticketPromedio);
   let nivelDeMargen = nivelMargen(r.margenOperativo, margenObjetivoPct);
@@ -291,8 +289,8 @@ function indicadoresCod(r: Resultados, margenObjetivoPct: number | null): Indica
       id: "retorno",
       nombre: "Retorno de publicidad",
       valor: formatVeces(r.retornoPublicidad),
-      nivel: nivelRetorno(r.retornoPublicidad),
-      umbral: umbralRetorno(META_RETORNO),
+      nivel: nivelRetorno(r.retornoPublicidad, metaRetorno),
+      umbral: umbralRetorno(metaRetorno),
       ayuda: sinPublicidad ? "Sin publicidad registrada en el periodo" : "Ventas ÷ publicidad",
     },
     {
@@ -388,6 +386,7 @@ export default function ResumenAdminPage() {
   const { companyId, igvPct } = useAdminContexto();
   const { actual, anterior, rangoAnterior } = useResultadosComparados(fromDate, toDate);
   const [metas] = useMetasAnuales(companyId, partes(fromDate)[0]);
+  const metaRetorno = useMetaRetorno();
 
   const { adelantos, pedidos: pedidosEnCurso, monto: montoEnCurso = 0 } = actual.servidor.enCurso;
 
@@ -408,7 +407,7 @@ export default function ResumenAdminPage() {
   const delta = (valor: (x: Resultados) => number) =>
     a ? calcularDelta(valor(r), valor(a)) : undefined;
 
-  const indicadores = indicadoresCod(r, metas.margenObjetivoPct);
+  const indicadores = indicadoresCod(r, metas.margenObjetivoPct, metaRetorno);
   const nivelGeneral = peorNivel(indicadores.map((i) => i.nivel));
   const enAlerta = indicadores.filter((i) => i.nivel === "ambar" || i.nivel === "rojo").length;
 

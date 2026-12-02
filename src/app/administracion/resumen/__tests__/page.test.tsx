@@ -47,6 +47,17 @@ jest.mock("../../_lib/metasStorage", () => ({
 
 const SIN_METAS: MetasAnuales = { ventasAnual: null, profitAnual: null, margenObjetivoPct: null };
 
+const mockMetaRetorno = jest.fn();
+jest.mock("../../_lib/metaRetorno", () => ({
+  useMetaRetorno: () => mockMetaRetorno(),
+}));
+beforeEach(() =>
+  mockMetaRetorno.mockReturnValue(
+    jest.requireActual("@/features/panel-control/shared/config/panel-goals.defaults").METAS_INDICADORES_ESPECIFICACION
+      .retorno_publicidad,
+  ),
+);
+
 const gasto = (extra: Partial<IGastoOperativo>): IGastoOperativo => ({
   id: "g",
   company_id: "c1",
@@ -506,6 +517,21 @@ describe("Semáforo contra entrega: retorno de publicidad", () => {
     expect(within(fila).getByText(valor)).toBeInTheDocument();
     expect(within(fila).getByText(etiqueta)).toBeInTheDocument();
     expect(within(fila).getByText("Verde ≥ 4x · ámbar 3,2–4x · rojo < 3,2x")).toBeInTheDocument();
+  });
+
+  it("usa la meta de retorno que cargó la empresa en el Panel (3x), no la de 4x fija", () => {
+    mockMetaRetorno.mockReturnValue({
+      id: "retorno_publicidad",
+      etiqueta: "Retorno de publicidad",
+      valor: 3,
+      direccion: "minimo",
+      unidad: "veces",
+      tolerancia: 0.2,
+    });
+    renderSemaforo([venta("a", 1000, 500)], { publicidad: 400 }); // 2,5x: con la meta de 4x sería «Alerta»
+    const fila = indicador("Retorno de publicidad");
+    expect(within(fila).getByText("Verde ≥ 3x · ámbar 2,4–3x · rojo < 2,4x")).toBeInTheDocument();
+    expect(within(fila).getByText("Atención")).toBeInTheDocument();
   });
 
   it("sin publicidad no hay retorno que evaluar", () => {
