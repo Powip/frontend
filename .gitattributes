@@ -1,0 +1,2 @@
+# Hash de ubigeos.sync.test.ts se calcula sobre los bytes: forzar LF en todas las plataformas
+src/utils/json/ubigeos.json text eol=lf
