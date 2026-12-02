@@ -4,6 +4,10 @@ import type { ReactNode } from "react";
 import { KpiCard } from "@/components/panel-control/KpiCard";
 import { Button } from "@/components/ui/button";
 import { grupos } from "@/features/panel-control/resumen/resumen-grupos";
+import {
+  filtraDimension,
+  ganeConPublicidad,
+} from "@/features/panel-control/resumen/utils/gane-con-publicidad";
 import { usePanel } from "@/features/panel-control/shared/state/panel-context";
 import { calcularDelta } from "@/features/panel-control/shared/utils/delta";
 import {
@@ -11,6 +15,7 @@ import {
   formatPercent,
   formatSoles,
 } from "@/features/panel-control/shared/utils/format";
+import { usePublicidadDelPeriodo } from "@/features/publicidad/usePublicidadDelPeriodo";
 import type { ResumenState } from "./ResumenBlock";
 
 interface ResumenHeroProps {
@@ -42,6 +47,12 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
   const anterior = data?.anterior_misma_antiguedad ?? null;
   const origin = state.status === "cargando" ? undefined : state.origin;
   const clase = "min-h-[150px]";
+  // «Gané» resta la publicidad de Administración (Meta/TikTok + Gastos › Publicidad) cuando el servidor no la trae.
+  const query = view.access === "permitido" ? view.query : null;
+  const conFiltro = query ? filtraDimension(query) : false;
+  const publicidad = usePublicidadDelPeriodo(query?.desde ?? "", query?.hasta ?? "", {
+    activa: verCostos && !!query && actual?.gane?.publicidad === null && !conFiltro,
+  });
 
   if (!actual) {
     const labels = ["Vendí", verCostos ? "Gané" : "Entregado", "Me deben", "Por hacer hoy"];
@@ -67,23 +78,25 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
   const pedidosEsperando = acciones.reduce((total, accion) => total + accion.pedidos, 0);
   const urgentes = acciones.filter((accion) => accion.urgencia === "alta").length;
 
+  const mostrado = gane ? ganeConPublicidad(gane, publicidad, conFiltro) : null;
   const segunda = verCostos ? (
-    gane ? (
+    gane && mostrado ? (
       <KpiCard
         label={gane.entregasSinCosto > 0 ? "Gané (parcial)" : "Gané"}
         glosario="ganancia"
+        loading={mostrado.cargando}
         value={
           gane.entregasSinCosto > 0 ? (
-            <span className="text-pc-text-muted">≤ {formatSoles(gane.ganancia)}</span>
+            <span className="text-pc-text-muted">≤ {formatSoles(mostrado.ganancia)}</span>
           ) : (
-            formatSoles(gane.ganancia)
+            formatSoles(mostrado.ganancia)
           )
         }
         destacado
         origin={origin}
         className={clase}
         delta={
-          anterior?.gane && gane.entregasSinCosto === 0
+          anterior?.gane && gane.entregasSinCosto === 0 && gane.publicidad !== null
             ? calcularDelta(gane.ganancia, anterior.gane.ganancia)
             : undefined
         }
@@ -92,7 +105,14 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
             Sobre lo entregado ({formatSoles(gane.entregado)})
             <br />
             Margen {gane.entregasSinCosto > 0 ? "≤ " : ""}
-            {formatPercent(gane.margen)} · publicidad {formatSoles(gane.publicidad)}
+            {formatPercent(mostrado.margen)}
+            {mostrado.publicidad !== null && <> · publicidad {formatSoles(mostrado.publicidad)}</>}
+            {mostrado.nota && (
+              <>
+                <br />
+                <span className="text-pc-warn">{mostrado.nota}</span>
+              </>
+            )}
             {gane.entregasSinCosto > 0 && (
               <>
                 <br />
@@ -113,7 +133,7 @@ export function ResumenHero({ state, onVerTareas }: ResumenHeroProps) {
         destacado
         origin={origin}
         className={clase}
-        sub="Pendiente: falta la pauta publicitaria registrada por día y el costo de cada producto para calcular la ganancia."
+        sub="Pendiente: no hay entregas con costo y flete cargados en el periodo."
       />
     )
   ) : (

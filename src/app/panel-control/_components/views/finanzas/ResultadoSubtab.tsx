@@ -9,7 +9,12 @@ import type {
   EstadoResultados,
   RentabilidadCanalFila,
 } from "@/features/panel-control/finanzas/models/resultado.model";
+import {
+  type ResultadoConPublicidad,
+  resultadoConPublicidad,
+} from "@/features/panel-control/finanzas/utils/resultado-con-publicidad";
 import { grupos } from "@/features/panel-control/resumen/resumen-grupos";
+import { filtraDimension } from "@/features/panel-control/resumen/utils/gane-con-publicidad";
 import { usePanelContract } from "@/features/panel-control/shared/hooks/use-panel-contract";
 import { usePanel } from "@/features/panel-control/shared/state/panel-context";
 import { axisSoles } from "@/features/panel-control/shared/utils/chart";
@@ -22,6 +27,7 @@ import {
   SIN_DATO,
 } from "@/features/panel-control/shared/utils/format";
 import { endOfMonthKey } from "@/features/panel-control/shared/utils/lima-time";
+import { usePublicidadDelPeriodo } from "@/features/publicidad/usePublicidadDelPeriodo";
 import { cn } from "@/lib/utils";
 import { CeldaDrill } from "../ventas/CeldaDrill";
 import { ContractBlock, KpiRow } from "../ventas/ContractBlock";
@@ -57,30 +63,27 @@ const entregas = (n: number, resto: string) =>
 
 function notaGastosFijos(er: EstadoResultados): string {
   if (er.gastosFijos !== null) {
-    return `${formatSoles(er.gastosFijosMensuales)} al mes × días ÷ 30`;
+    return `${formatSoles(er.gastosFijosMensuales)} al mes, repartido por los días de cada mes`;
   }
-  // Con gastos cargados y aun así null, la causa es un filtro de dimensión.
+  // Con gastos cargados y aun así null, la causa es un filtro de dimensión o de tienda.
   return er.gastosFijosMensuales === null
-    ? "Pendiente. Carga tus gastos fijos en Configuración"
-    : "Pendiente: los gastos fijos no se reparten por canal, zona ni asesora";
+    ? "Pendiente. Carga tus gastos fijos en Administración › Costos"
+    : "Pendiente: los gastos fijos no se reparten por canal, zona, asesora ni tienda";
 }
 
-function lineas(er: EstadoResultados): LineaResultado[] {
+function lineasPublicidad(rp: ResultadoConPublicidad, er: EstadoResultados): LineaResultado[] {
+  if (rp.publicidad) {
+    return [
+      {
+        clave: "publicidad",
+        etiqueta: "Publicidad",
+        monto: rp.publicidad.monto,
+        signo: "−",
+        nota: rp.publicidad.nota,
+      },
+    ];
+  }
   return [
-    { clave: "venta", etiqueta: "Venta entregada", monto: er.ventaEntregada, signo: "+" },
-    ...(er.envioCobrado !== undefined
-      ? [{ clave: "envio_cobrado", etiqueta: "Envío cobrado al cliente", monto: er.envioCobrado, signo: "+" as const }]
-      : []),
-    {
-      clave: "costo",
-      etiqueta: "Costo de producto",
-      monto: er.costoProducto,
-      signo: "−",
-      nota:
-        er.entregasSinCosto > 0
-          ? `${entregas(er.entregasSinCosto, "sin costo cargado")}: el costo real es mayor`
-          : undefined,
-    },
     {
       clave: "pauta_directa",
       etiqueta: "Publicidad directa",
@@ -96,6 +99,31 @@ function lineas(er: EstadoResultados): LineaResultado[] {
       estimado: true,
       nota: er.publicidadGeneralEstimada === null ? PENDIENTE_ADS : undefined,
     },
+  ];
+}
+
+function etiquetaGanancia(rp: ResultadoConPublicidad): string {
+  const base = rp.antesDePublicidad ? "Ganancia antes de publicidad" : "Ganancia";
+  return rp.parcial ? `${base} · parcial` : base;
+}
+
+function lineas(er: EstadoResultados, rp: ResultadoConPublicidad): LineaResultado[] {
+  return [
+    { clave: "venta", etiqueta: "Venta entregada", monto: er.ventaEntregada, signo: "+" },
+    ...(er.envioCobrado !== undefined
+      ? [{ clave: "envio_cobrado", etiqueta: "Envío cobrado al cliente", monto: er.envioCobrado, signo: "+" as const }]
+      : []),
+    {
+      clave: "costo",
+      etiqueta: "Costo de producto",
+      monto: er.costoProducto,
+      signo: "−",
+      nota:
+        er.entregasSinCosto > 0
+          ? `${entregas(er.entregasSinCosto, "sin costo cargado")}: el costo real es mayor`
+          : undefined,
+    },
+    ...lineasPublicidad(rp, er),
     {
       clave: "envios",
       etiqueta: "Envíos (flete informado)",
@@ -118,10 +146,8 @@ function lineas(er: EstadoResultados): LineaResultado[] {
     },
     {
       clave: "ganancia",
-      etiqueta: er.gananciaParcial
-        ? "Ganancia antes de publicidad · parcial"
-        : "Ganancia antes de publicidad",
-      monto: er.ganancia,
+      etiqueta: etiquetaGanancia(rp),
+      monto: rp.ganancia,
       signo: "=",
       total: true,
     },
@@ -135,7 +161,7 @@ function lineas(er: EstadoResultados): LineaResultado[] {
     {
       clave: "utilidad",
       etiqueta: "Utilidad operativa",
-      monto: er.utilidadOperativa,
+      monto: rp.utilidadOperativa,
       signo: "=",
       total: true,
     },
@@ -148,6 +174,18 @@ export function ResultadoSubtab() {
     "finanzas-resultado",
     view.access === "permitido" ? view.query : null,
   );
+  // La publicidad es la de Administración (Meta/TikTok + Gastos › Publicidad), si el servidor no trae la suya.
+  const query = view.access === "permitido" ? view.query : null;
+  const verCostos = view.access === "permitido" && view.capabilities.has("ver_costos");
+  const conFiltro = query ? filtraDimension(query) : false;
+  const erServidor = state.data?.actual.estadoResultados;
+  const servidorSinPublicidad =
+    !!erServidor &&
+    erServidor.publicidadDirecta === null &&
+    erServidor.publicidadGeneralEstimada === null;
+  const publicidad = usePublicidadDelPeriodo(query?.desde ?? "", query?.hasta ?? "", {
+    activa: verCostos && !!query && !conFiltro && servidorSinPublicidad,
+  });
 
   const columnasCanal: DataTableColumn<RentabilidadCanalFila>[] = [
     {
@@ -335,10 +373,11 @@ export function ResultadoSubtab() {
         <ContractBlock
           state={state}
           titulo="Estado de resultados"
-          subtitulo="Por fecha del pedido y antes de publicidad (aún no conectada). Costo, envíos y comisiones suman solo lo informado; los adelantos no entran."
+          subtitulo="Por fecha del pedido. La publicidad es la de Administración (Meta/TikTok + Gastos › Publicidad). Costo, envíos y comisiones suman solo lo informado; los adelantos no entran."
         >
           {(data) => {
             const er = data.actual.estadoResultados;
+            const rp = resultadoConPublicidad(er, publicidad, conFiltro);
             // Sobre lo cobrado (entregado + envío), igual que el margen: la ganancia suma el envío (FEAT-34).
             const base = er.ventaEntregada + (er.envioCobrado ?? 0);
             return (
@@ -358,7 +397,7 @@ export function ResultadoSubtab() {
                   </tr>
                 </thead>
                 <tbody>
-                  {lineas(er).map((linea) => (
+                  {lineas(er, rp).map((linea) => (
                     <tr
                       key={linea.clave}
                       className={cn(
@@ -384,7 +423,7 @@ export function ResultadoSubtab() {
                       <td className="py-2 text-right tabular-nums">
                         {linea.monto === null ? (
                           <span className="text-pc-warn">Pendiente</span>
-                        ) : linea.clave === "ganancia" && er.gananciaParcial ? (
+                        ) : linea.clave === "ganancia" && rp.parcial ? (
                           `≤ ${formatSoles(linea.monto)}`
                         ) : (
                           formatSoles(linea.monto)
