@@ -16,6 +16,7 @@ import type {
   PanelSourceRegistry,
 } from "@/features/panel-control/shared/data/panel-source";
 import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel-state.model";
+import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import { PanelShell } from "../shell/PanelShell";
 
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
@@ -92,5 +93,45 @@ describe("Ventas y canales con los datos reales de la Fase B1", () => {
     ).toBeVisible();
     // La nota de «tope» del comparativo no aplica cuando no hay ganancia que acotar.
     expect(screen.queryByText(/«≤» indica que la ganancia es un tope/)).toBeNull();
+  });
+
+  it("con el envío que pagó el cliente, la tabla lo muestra en su columna (suma a la ganancia, FEAT-34)", async () => {
+    const conEnvio: PanelSource<"canales-comparativo"> = {
+      ...comparativoDelBackend,
+      fetch: async (query, context) => {
+        const r = await comparativoDelBackend.fetch(query, context);
+        if (r.actual.vista !== "ganancia") return r;
+        return {
+          ...r,
+          actual: {
+            ...r.actual,
+            filas: r.actual.filas.map((fila) => ({ ...fila, envioCobrado: 25 })),
+            total: { ...r.actual.total, envioCobrado: 25 * r.actual.filas.length },
+          },
+        };
+      },
+    };
+    const user = userEvent.setup();
+    renderWithPanel(<PanelShell />, {
+      role: "dueno",
+      sources: { ...SOURCES, "canales-comparativo": conEnvio },
+      state: { ...DEFAULT_PANEL_STATE, navigation: { tab: "canales", subtab: "canales" } },
+    });
+    await user.click(await screen.findByRole("button", { name: "Ganancia" }));
+    const tabla = await screen.findByRole("table", { name: "Comparativo de canales · ganancia" });
+    expect(within(tabla).getByRole("columnheader", { name: /Envío cobrado/ })).toBeInTheDocument();
+    expect(within(tabla).getAllByText(formatSoles(25)).length).toBeGreaterThan(0);
+  });
+
+  it("si el servidor todavía no manda el envío cobrado, no aparece la columna", async () => {
+    const user = userEvent.setup();
+    renderWithPanel(<PanelShell />, {
+      role: "dueno",
+      sources: SOURCES,
+      state: { ...DEFAULT_PANEL_STATE, navigation: { tab: "canales", subtab: "canales" } },
+    });
+    await user.click(await screen.findByRole("button", { name: "Ganancia" }));
+    const tabla = await screen.findByRole("table", { name: "Comparativo de canales · ganancia" });
+    expect(within(tabla).queryByRole("columnheader", { name: /Envío cobrado/ })).toBeNull();
   });
 });

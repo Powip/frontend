@@ -200,10 +200,15 @@ function TablaComparativo({ data, origen, abrir }: TablaProps): ReactNode {
     );
   }
 
+  // Solo si el servidor manda el envío cobrado (suma a la ganancia): con uno anterior la columna no existe.
+  const conEnvioCobrado = data.total.envioCobrado !== undefined;
   const columnas: DataTableColumn<CanalGananciaFila>[] = [
     columnaCanal(fichas, abrir),
     soles("facturacion", "Facturación", (fila) => fila.facturacion),
     soles("entregado", "Entregado", (fila) => fila.entregado),
+    ...(conEnvioCobrado
+      ? [soles<CanalGananciaFila>("envio_cobrado", "Envío cobrado", (fila) => fila.envioCobrado ?? null)]
+      : []),
     {
       ...soles<CanalGananciaFila>("costo", "Costo producto", (fila) => fila.costoProducto),
       cell: (fila) => (
@@ -263,6 +268,7 @@ function TablaComparativo({ data, origen, abrir }: TablaProps): ReactNode {
           canal: "Total",
           facturacion: formatSoles(total.facturacion),
           entregado: formatSoles(total.entregado),
+          ...(conEnvioCobrado ? { envio_cobrado: formatSoles(total.envioCobrado ?? null) } : {}),
           costo: formatSoles(total.costoProducto),
           pauta_directa: formatSoles(total.pautaDirecta),
           pauta_general: formatSoles(total.pautaGeneralEstimada),

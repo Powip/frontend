@@ -37,6 +37,8 @@ export interface CanalGananciaFila {
   canalId: string | null;
   facturacion: number;
   entregado: number;
+  /** Envío que pagó el cliente en lo entregado: suma a la ganancia (FEAT-34). Un ms-ventas anterior no lo manda. */
+  envioCobrado?: number;
   costoProducto: number | null;
   costoIncompleto: boolean;
   pautaDirecta: number | null;

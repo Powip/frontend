@@ -68,6 +68,9 @@ function notaGastosFijos(er: EstadoResultados): string {
 function lineas(er: EstadoResultados): LineaResultado[] {
   return [
     { clave: "venta", etiqueta: "Venta entregada", monto: er.ventaEntregada, signo: "+" },
+    ...(er.envioCobrado !== undefined
+      ? [{ clave: "envio_cobrado", etiqueta: "Envío cobrado al cliente", monto: er.envioCobrado, signo: "+" as const }]
+      : []),
     {
       clave: "costo",
       etiqueta: "Costo de producto",
