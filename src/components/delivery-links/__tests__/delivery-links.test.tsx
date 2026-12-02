@@ -183,6 +183,54 @@ describe("DeliveryLinkOrdersDialog (parte 2)", () => {
     expect(await screen.findByTitle("Foto no disponible")).toBeInTheDocument();
     expect(screen.queryByAltText("Foto del repartidor")).not.toBeInTheDocument();
   });
+
+  it("muestra cliente, montos, etiqueta del método, comprobante y foto de entrega", async () => {
+    getLink.mockResolvedValue({
+      link: link(),
+      url: null,
+      orders: [
+        {
+          orderId: "o-1",
+          orderNumber: "JR-3",
+          status: "DELIVERED",
+          orderStatus: "ENTREGADO",
+          deliveredAt: "2026-12-02T19:32:00.000Z",
+          customerName: "Lucía Prueba",
+          address: "Av. Test 123, Miraflores",
+          dni: "12345678",
+          grandTotal: 120,
+          advance: 20,
+          missing: 100,
+          payment: { method: "YAPE", status: "PENDING", amount: 100, hasVoucher: true },
+          voucherUrl: "https://storage.test/voucher.jpg",
+          photos: [{ type: "DELIVERY", url: "https://storage.test/entrega.jpg", createdAt: "2026-12-02T19:32:00.000Z" }],
+        },
+        {
+          orderId: "o-2",
+          orderNumber: "JR-2",
+          status: "ASSIGNED",
+          orderStatus: "EN_ENVIO",
+          customerName: "Pedro Efectivo",
+          grandTotal: 80,
+          advance: 0,
+          missing: 80,
+          payment: { method: "EFECTIVO", status: "PENDING", amount: 80, hasVoucher: false },
+          voucherUrl: null,
+          photos: [],
+        },
+      ],
+    });
+    render(withQuery(<DeliveryLinkOrdersDialog link={link()} onClose={jest.fn()} />));
+    expect(await screen.findByText("Lucía Prueba")).toBeInTheDocument();
+    expect(screen.getByText("Av. Test 123, Miraflores")).toBeInTheDocument();
+    expect(screen.getByText("DNI 12345678")).toBeInTheDocument();
+    expect(screen.getByText(/Total S\/ 120\.00 · Adelanto S\/ 20\.00 · Falta cobrar S\/ 100\.00/)).toBeInTheDocument();
+    const tags = screen.getAllByTestId("delivery-link-method-tag").map((tag) => tag.textContent);
+    expect(tags).toEqual(["YAPE", "EFECTIVO"]);
+    expect(screen.getByRole("link", { name: "Ver comprobante" })).toHaveAttribute("href", "https://storage.test/voucher.jpg");
+    expect(screen.getByRole("link", { name: "Ver foto de entrega" })).toHaveAttribute("href", "https://storage.test/entrega.jpg");
+    expect(screen.getAllByRole("link", { name: "Ver comprobante" })).toHaveLength(1);
+  });
 });
 
 describe("DeliveryLinkClosingDialog (parte 5)", () => {

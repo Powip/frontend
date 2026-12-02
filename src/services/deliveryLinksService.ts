@@ -72,6 +72,37 @@ export interface DeliveryLinkOrderRow {
   failureReason?: DeliveryFailureReason | null;
   failureNote?: string | null;
   photos?: DeliveryLinkPhoto[];
+  customerName?: string;
+  address?: string | null;
+  dni?: string | null;
+  grandTotal?: number;
+  /** Adelanto ya pagado (en línea o validado). */
+  advance?: number;
+  /** Lo que falta cobrar. */
+  missing?: number;
+  /** Último pago del pedido; null si aún no hay. */
+  payment?: { method: string; status: string; amount: number; hasVoucher: boolean } | null;
+  /** URL firmada del voucher que subió el repartidor (solo si lo hay). */
+  voucherUrl?: string | null;
+}
+
+/** Texto de la etiqueta morada del método de pago en el modal de pedidos. */
+export function paymentMethodTag(payment: DeliveryLinkOrderRow["payment"]): string | null {
+  if (!payment) return null;
+  const labels: Record<string, string> = {
+    YAPE: "YAPE",
+    PLIN: "PLIN",
+    TRANSFERENCIA: "TRANSFERENCIA",
+    EFECTIVO: "EFECTIVO",
+    CONTRAENTREGA: "CONTRAENTREGA",
+    CONTRA_ENTREGA: "CONTRAENTREGA",
+    BCP: "BCP",
+    BANCO_NACION: "BANCO NACIÓN",
+    MERCADO_PAGO: "MERCADO PAGO",
+    POS: "POS",
+    ONLINE: "PAGADO EN LÍNEA",
+  };
+  return labels[payment.method] ?? payment.method.replace(/_/g, " ");
 }
 
 export const DELIVERY_FAILURE_REASON_LABEL: Record<DeliveryFailureReason, string> = {

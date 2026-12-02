@@ -9,6 +9,7 @@ import {
   DELIVERY_FAILURE_REASON_LABEL,
   DELIVERY_LINK_ORDER_STATUS,
   getDeliveryLink,
+  paymentMethodTag,
   type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
 
@@ -19,6 +20,8 @@ interface DeliveryLinkOrdersDialogProps {
 
 const dateTime = (value: string) =>
   new Date(value).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const money = (value: number) => `S/ ${value.toFixed(2)}`;
 
 /** Pedidos del link (parte 2): qué entregó y qué no, con el motivo, la nota y las fotos que dejó el repartidor. */
 export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDialogProps) {
@@ -60,12 +63,35 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
           <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-xl border">
             {orders.map((order) => {
               const state = DELIVERY_LINK_ORDER_STATUS[order.status] ?? { label: order.status, badge: "info" as const };
+              const methodTag = paymentMethodTag(order.payment);
+              const deliveryPhoto = order.photos?.find((photo) => photo.type === "DELIVERY");
               return (
                 <li key={order.orderId} className="space-y-2 p-4" data-testid="delivery-link-order">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-semibold">{order.orderNumber}</p>
-                    <Badge variant={state.badge}>{state.label}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={state.badge}>{state.label}</Badge>
+                      {methodTag && (
+                        <Badge variant="default" className="uppercase" data-testid="delivery-link-method-tag">
+                          {methodTag}
+                        </Badge>
+                      )}
+                    </div>
                   </div>
+                  {order.customerName && (
+                    <div className="space-y-0.5 text-sm" data-testid="delivery-link-order-info">
+                      <p className="font-medium">{order.customerName}</p>
+                      {order.address && <p className="text-muted-foreground">{order.address}</p>}
+                      {order.dni && <p className="text-xs text-muted-foreground">DNI {order.dni}</p>}
+                      {order.grandTotal !== undefined && (
+                        <p className="text-xs text-muted-foreground">
+                          Total {money(order.grandTotal)}
+                          {(order.advance ?? 0) > 0 && ` · Adelanto ${money(order.advance ?? 0)}`}
+                          {` · ${(order.missing ?? 0) > 0 ? `Falta cobrar ${money(order.missing ?? 0)}` : "Nada por cobrar"}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {order.status === "FAILED" && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                       <p className="font-semibold">
@@ -77,6 +103,24 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                   )}
                   {order.status === "DELIVERED" && order.deliveredAt && (
                     <p className="text-xs text-muted-foreground">Entregado el {dateTime(order.deliveredAt)}</p>
+                  )}
+                  {(order.voucherUrl || deliveryPhoto?.url) && (
+                    <div className="flex flex-wrap gap-2">
+                      {order.voucherUrl && (
+                        <Button asChild variant="outline" size="sm">
+                          <a href={order.voucherUrl} target="_blank" rel="noopener noreferrer">
+                            Ver comprobante
+                          </a>
+                        </Button>
+                      )}
+                      {deliveryPhoto?.url && (
+                        <Button asChild variant="outline" size="sm">
+                          <a href={deliveryPhoto.url} target="_blank" rel="noopener noreferrer">
+                            Ver foto de entrega
+                          </a>
+                        </Button>
+                      )}
+                    </div>
                   )}
                   {(order.photos?.length ?? 0) > 0 && (
                     <div className="flex flex-wrap gap-2">
