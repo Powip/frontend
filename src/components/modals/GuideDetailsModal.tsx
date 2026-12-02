@@ -71,6 +71,7 @@ import { OlvaOrderShipmentCell } from "@/components/olva/OlvaOrderShipmentCell";
 import SendToMercourierModal from "@/components/mercourier/SendToMercourierModal";
 import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
+import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
 import { FileSpreadsheet } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { shouldDisplayNote } from "@/lib/logFilters";
@@ -1522,6 +1523,14 @@ export default function GuideDetailsModal({
                       <MessageCircle className="h-4 w-4 mr-2" />
                       WhatsApp Masivo ({selectedOrderIds.size})
                     </Button>
+                    {authenticated && !isCourierView ? (
+                      <GreBulkIssueButton
+                        guideNumber={guide?.guideNumber}
+                        orders={ordersDetails
+                          .filter((o) => selectedOrderIds.has(o.id))
+                          .map((o) => ({ id: o.id, orderNumber: o.orderNumber, status: o.status, customerName: o.customer?.fullName, district: o.customer?.district }))}
+                      />
+                    ) : null}
                     <Button
                       variant="outline"
                       size="sm"
