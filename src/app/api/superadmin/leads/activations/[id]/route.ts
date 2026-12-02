@@ -8,7 +8,9 @@ export async function PATCH(
   const supabase = await createClient();
   const { id } = await params;
 
-  const body = await request.json();
+  // La contraseña inicial no se guarda en el registro de altas: el cliente la define con «Olvidé mi contraseña».
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { temp_password, ...body } = await request.json();
 
   try {
     const { data, error } = await supabase

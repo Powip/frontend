@@ -3,12 +3,15 @@
  *
  * /api/superadmin/* solo pasa si ms-auth confirma la sesión de un superadmin.
  */
-import { NextRequest } from "next/server";
+import { NextRequest, type NextFetchEvent } from "next/server";
 import { middleware } from "@/middleware";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
+import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 import { SUPERADMIN_EMAILS } from "@/config/permissions.config";
 
 jest.mock("@/lib/server/superadminSession", () => ({ resolveSuperadminSession: jest.fn() }));
+jest.mock("@/lib/server/superadminAccessLog", () => ({ logSuperadminAccess: jest.fn().mockResolvedValue(undefined) }));
+const accessLog = logSuperadminAccess as jest.MockedFunction<typeof logSuperadminAccess>;
 const resolveSession = resolveSuperadminSession as jest.MockedFunction<typeof resolveSuperadminSession>;
 
 const SUPERADMIN = SUPERADMIN_EMAILS[0];
@@ -79,5 +82,58 @@ describe("middleware /api/superadmin", () => {
     const response = await middleware(new NextRequest("https://mitienda.powip.lat/live"));
     expect(response.headers.get("x-middleware-rewrite")).toContain("/live/mitienda");
     expect(resolveSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("registro de accesos de /api/superadmin (FEAT-23 T9)", () => {
+  const USER = "72b70fd2-d67d-4b7f-89bd-6331ac2e8689";
+  const auth = `Bearer ${testToken({ email: SUPERADMIN })}`;
+  const waitUntil = jest.fn();
+  const event = { waitUntil } as unknown as NextFetchEvent;
+
+  beforeEach(() => {
+    resolveSession.mockReset();
+    waitUntil.mockReset();
+    accessLog.mockClear();
+  });
+
+  it("un acceso permitido queda con el id que confirmó ms-auth, sin la query", async () => {
+    resolveSession.mockResolvedValue({ ok: true, userId: USER });
+    const request = new NextRequest("https://app.powip.lat/api/superadmin/leads?search=ana@correo.test", {
+      method: "PATCH",
+      headers: { Authorization: auth, "x-forwarded-for": "200.1.2.3, 10.0.0.1", "user-agent": "Mozilla/5.0" },
+    });
+    const response = await middleware(request, event);
+    expect(passedThrough(response)).toBe(true);
+    expect(accessLog).toHaveBeenCalledWith({
+      userId: USER,
+      method: "PATCH",
+      path: "/api/superadmin/leads",
+      outcome: "allowed",
+      status: 200,
+      ip: "200.1.2.3",
+      userAgent: "Mozilla/5.0",
+    });
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403, 503] as const)("un token que dice ser de superadmin y ms-auth responde %s queda como rechazado", async (status) => {
+    resolveSession.mockResolvedValue({ ok: false, status });
+    const response = await middleware(superadminRequest(auth), event);
+    expect(response.status).toBe(status);
+    expect(accessLog).toHaveBeenCalledWith(expect.objectContaining({ userId: null, outcome: "denied", status }));
+  });
+
+  it("lo que no pasa el filtro previo no se registra (un bot no llena la tabla)", async () => {
+    await middleware(superadminRequest(), event);
+    await middleware(superadminRequest(`Bearer ${testToken({ email: "vendedora@tienda.test" })}`), event);
+    expect(accessLog).not.toHaveBeenCalled();
+  });
+
+  it("el registro no demora ni cambia la respuesta", async () => {
+    resolveSession.mockResolvedValue({ ok: true, userId: USER });
+    accessLog.mockReturnValueOnce(new Promise(() => undefined));
+    const response = await middleware(superadminRequest(auth), event);
+    expect(passedThrough(response)).toBe(true);
   });
 });

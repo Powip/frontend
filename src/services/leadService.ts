@@ -81,15 +81,6 @@ export const leadService = {
     return response.data;
   },
 
-  activateLead: async (id: string, token?: string) => {
-    const response = await axios.post(
-      `/api/superadmin/leads/${id}/activate`,
-      {},
-      getAuthConfig(token)
-    );
-    return response.data;
-  },
-
   deleteLead: async (id: string, token?: string) => {
     const response = await axios.delete(
       `/api/superadmin/leads/${id}`,
