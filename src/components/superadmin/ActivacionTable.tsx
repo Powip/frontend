@@ -23,7 +23,6 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { StatusBadge, ACTIVACION_STATES, getStatusLabel } from './StatusBadge';
-import { LeadActivationFlow } from './LeadActivationFlow';
 import { LeadActivitiesDrawer } from './LeadActivitiesDrawer';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -38,15 +37,12 @@ interface ActivacionTableProps {
 export const ActivacionTable: React.FC<ActivacionTableProps> = ({
   activations,
   token,
-  auth,
-  plans,
   onUpdateStatus,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedActivation, setSelectedActivation] = useState<any>(null);
-  const [isActivationFlowOpen, setIsActivationFlowOpen] = useState(false);
   const [isActivitiesOpen, setIsActivitiesOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
   
@@ -105,18 +101,6 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
     } finally {
       setIsUpdating(null);
     }
-  };
-
-  const handleOpenActivation = (item: any) => {
-    setSelectedActivation({
-      ...item.lead,
-      activation_id: item.id,
-      business_name: item.business_name || item.lead?.business_name,
-      contact_name: item.contact_name || item.lead?.contact_name,
-      email: item.lead?.email,
-      phone_whatsapp: item.lead?.phone_whatsapp || item.lead?.phoneNumber,
-    });
-    setIsActivationFlowOpen(true);
   };
 
   const handleResetToLead = async (item: any) => {
@@ -373,8 +357,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
             {paginatedData.map((item) => (
               <TableRow
                 key={item.id}
-                className={cn("group hover:bg-gray-50/50 dark:hover:bg-gray-800/20 transition-colors border-b border-gray-50 dark:border-gray-800 cursor-pointer", selectedActivations.includes(item.id) && "bg-primary/5 dark:bg-primary/10")}
-                onClick={() => handleOpenActivation(item)}
+                className={cn("group hover:bg-gray-50/50 dark:hover:bg-gray-800/20 transition-colors border-b border-gray-50 dark:border-gray-800", selectedActivations.includes(item.id) && "bg-primary/5 dark:bg-primary/10")}
               >
                 <TableCell className="py-3 text-center" onClick={(e) => e.stopPropagation()}>
                    <Checkbox 
@@ -463,12 +446,6 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
                       )}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
-                        className="gap-2 text-sm cursor-pointer rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400"
-                        onClick={() => handleOpenActivation(item)}
-                      >
-                        <Rocket className="h-3.5 w-3.5" /> Dar de alta
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
                         className="gap-2 text-sm cursor-pointer rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/10"
                         onClick={() => handleResetToLead(item)}
                       >
@@ -516,15 +493,6 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
           </div>
         </div>
       )}
-
-      <LeadActivationFlow
-        lead={selectedActivation}
-        open={isActivationFlowOpen}
-        onClose={() => setIsActivationFlowOpen(false)}
-        token={token}
-        auth={auth}
-        plans={plans}
-      />
 
       {selectedActivation?.lead_id && (
         <LeadActivitiesDrawer
