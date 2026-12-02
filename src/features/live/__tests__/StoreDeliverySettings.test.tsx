@@ -30,3 +30,52 @@ it("does not import fallback prices or agencies after a provider failure", async
   expect(screen.queryByRole("button", { name: "Guardar coberturas importadas" })).not.toBeInTheDocument();
   expect(axiosAuth.patch).not.toHaveBeenCalled();
 });
+it("saves a home coverage for the whole province without an empty district", async () => {
+  const existing = { id: "home-callao", enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: "Callao", province: "Callao", price: 12 };
+  render(<StoreDeliverySettings storeId="store-a" initial={[existing]} onSaved={jest.fn()} />);
+  fireEvent.change(screen.getByLabelText("Departamento"), { target: { value: "Lima" } });
+  fireEvent.change(screen.getByLabelText("Provincia"), { target: { value: "Lima" } });
+  fireEvent.change(screen.getByLabelText("Tarifa al cliente (S/)"), { target: { value: "10" } });
+  fireEvent.click(screen.getByRole("button", { name: "Agregar cobertura" }));
+  await waitFor(() => expect(axiosAuth.patch).toHaveBeenCalledTimes(1));
+  const sent = (axiosAuth.patch as jest.Mock).mock.calls[0][1].deliverySettings.options;
+  const added = sent.find((o: { id: string }) => o.id !== "home-callao");
+  expect(added).toMatchObject({ type: "HOME", department: "Lima", province: "Lima", price: 10 });
+  expect(added).not.toHaveProperty("district");
+});
+it("shows which coverage the server rejected, in Spanish", async () => {
+  const { AxiosError, AxiosHeaders } = jest.requireActual("axios");
+  (axiosAuth.patch as jest.Mock).mockRejectedValue(new AxiosError("Bad Request", "ERR_BAD_REQUEST", undefined, undefined, { status: 400, statusText: "Bad Request", headers: {}, config: { headers: new AxiosHeaders() }, data: { message: ["deliverySettings.options.0.district must be longer than or equal to 1 characters"] } }));
+  const existing = { id: "home", enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: "Lima", province: "Lima", price: 10 };
+  render(<StoreDeliverySettings storeId="store-a" initial={[existing]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cobertura 1 (Domicilio · Lima / Lima): el distrito no puede quedar vacío.");
+});
+it("explains that Live has no shipping prices to recover", async () => {
+  (getLiveConsole as jest.Mock).mockResolvedValue({ config: {} });
+  render(<StoreDeliverySettings storeId="store-a" initial={[]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recuperar tarifas actuales de Live" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("no tiene precios de envío cargados en Live");
+  expect(alert).toHaveTextContent("Agregar cobertura");
+});
+it("explains that every Shalom agency was skipped", async () => {
+  (getLiveConsole as jest.Mock).mockResolvedValue({ config: { agencyShipping: 10 } });
+  (axiosAuth.get as jest.Mock).mockResolvedValue({ data: { data: [{ ...agency, ter_habilitado_OS: 0 }] } });
+  render(<StoreDeliverySettings storeId="store-a" initial={[]} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recuperar tarifas actuales de Live" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("1 agencia Shalom");
+  expect(alert).toHaveTextContent("se omitieron");
+});
+it("keeps an edited coverage in its place so error numbers match the screen", async () => {
+  const rows = ["Lima", "Callao", "Arequipa"].map((place, i) => ({ id: `r${i}`, enabled: true, type: "HOME" as const, courier: "MOTORIZADO" as const, department: place, province: place, price: 10 }));
+  render(<StoreDeliverySettings storeId="store-a" initial={rows} onSaved={jest.fn()} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Editar" })[0]);
+  fireEvent.change(screen.getByLabelText("Tarifa al cliente (S/)"), { target: { value: "11" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar cobertura" }));
+  await waitFor(() => expect(axiosAuth.patch).toHaveBeenCalledTimes(1));
+  const sent = (axiosAuth.patch as jest.Mock).mock.calls[0][1].deliverySettings.options;
+  expect(sent.map((o: { id: string }) => o.id)).toEqual(["r0", "r1", "r2"]);
+  expect(sent[0]).toMatchObject({ price: 11 });
+});

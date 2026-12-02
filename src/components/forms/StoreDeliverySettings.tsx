@@ -6,7 +6,31 @@ import { getLiveConsole, liveError, liveMoney } from "@/features/live/liveServic
 import type { StoreDeliveryOption } from "@/features/live/types";
 import { Button } from "@/components/ui/button";
 import { prepareStoreDeliveryImport } from "@/features/live/storeDeliveryImport";
+import { deliverySettingsErrors } from "./storeDeliveryErrors";
 const field = "min-h-11 w-full rounded-xl border bg-background p-3 text-sm";
+const OPTIONAL_TEXT = ["district", "agencyId", "agency", "address", "hours"] as const;
+/** The server accepts a missing optional field but rejects an empty one ("must be longer than or equal to 1"). */
+export function cleanDeliveryOption(option: StoreDeliveryOption): StoreDeliveryOption {
+  const clean: StoreDeliveryOption = { ...option };
+  for (const key of OPTIONAL_TEXT) {
+    const value = clean[key];
+    if (typeof value !== "string" || !value.trim()) delete clean[key];
+    else clean[key] = value.trim();
+  }
+  return clean;
+}
+const isPrice = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+/** Why "Recuperar tarifas de Live" found nothing: it only copies prices already set in the Live configuration. */
+function emptyImportMessage(
+  config: { homeShipping?: unknown; agencyShipping?: unknown },
+  skipped: number,
+): string {
+  if (!isPrice(config.homeShipping) && !isPrice(config.agencyShipping))
+    return "Esta tienda no tiene precios de envío cargados en Live (Domicilio o Agencia), así que no hay nada que recuperar. Agrega tus coberturas abajo con «Agregar cobertura».";
+  if (skipped > 0)
+    return `No se pudo recuperar ninguna cobertura: se omitieron ${skipped} ${skipped === 1 ? "agencia Shalom" : "agencias Shalom"} porque no están habilitadas o no coinciden con el ubigeo de la tienda. Agrégalas a mano abajo con «Agregar cobertura».`;
+  return "Shalom no devolvió agencias para recuperar. Agrega tus coberturas abajo con «Agregar cobertura».";
+}
 export default function StoreDeliverySettings({
   storeId,
   initial,
@@ -27,7 +51,8 @@ export default function StoreDeliverySettings({
       price: Number.NaN,
     }),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [errorLines, setErrorLines] = useState<string[]>([]);
   const [imported, setImported] = useState<ReturnType<typeof prepareStoreDeliveryImport> | null>(
     null,
   );
@@ -47,16 +72,19 @@ export default function StoreDeliverySettings({
   async function save(next: StoreDeliveryOption[]) {
     setBusy(true);
     setError("");
+    setErrorLines([]);
     try {
       await axiosAuth.patch(
         `${process.env.NEXT_PUBLIC_API_COMPANY}/stores/${encodeURIComponent(storeId)}`,
-        { deliverySettings: { options: next } },
+        { deliverySettings: { options: next.map(cleanDeliveryOption) } },
       );
       setOptions(next);
       setImported(null);
       onSaved();
     } catch (e) {
-      setError(liveError(e));
+      const lines = deliverySettingsErrors(e, next);
+      if (lines) setErrorLines(lines);
+      else setError(liveError(e));
     } finally {
       setBusy(false);
     }
@@ -64,6 +92,7 @@ export default function StoreDeliverySettings({
   async function prepareImport() {
     setBusy(true);
     setError("");
+    setErrorLines([]);
     try {
       const current = await getLiveConsole(storeId);
       if (!("config" in current))
@@ -74,8 +103,7 @@ export default function StoreDeliverySettings({
               .data
           : [];
       const candidate = prepareStoreDeliveryImport(current.config, agencies);
-      if (!candidate.options.length)
-        throw new Error("No hay tarifas vigentes y coberturas válidas para importar.");
+      if (!candidate.options.length) throw new Error(emptyImportMessage(current.config, candidate.skipped));
       setImported(candidate);
     } catch (e) {
       setError(liveError(e));
@@ -94,6 +122,16 @@ export default function StoreDeliverySettings({
         <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
+      ) : null}
+      {errorLines.length ? (
+        <div role="alert" className="space-y-1 text-sm text-red-600">
+          <p className="font-medium">No se guardó. Corrige esto y vuelve a intentar:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {errorLines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {options.length === 0 ? (
         <div className="space-y-3 rounded-xl border p-3">
@@ -180,7 +218,8 @@ export default function StoreDeliverySettings({
           if (!valid) return;
           const row = { ...draft, id: draft.id || crypto.randomUUID() };
           setDraft(row);
-          void save([...options.filter((o) => o.id !== row.id), row]);
+          // Replace in place: error numbers («Cobertura N») follow the order on screen.
+          void save(options.some((o) => o.id === row.id) ? options.map((o) => (o.id === row.id ? row : o)) : [...options, row]);
         }}
       >
         <label className="grid gap-1 text-sm">
@@ -222,7 +261,9 @@ export default function StoreDeliverySettings({
           <select
             className={field}
             value={draft.department}
-            onChange={(e) => set({ department: e.target.value, province: "", district: "" })}
+            onChange={(e) =>
+              set({ department: e.target.value, province: "", district: undefined })
+            }
           >
             <option value="">Selecciona</option>
             {ubigeo[0].departments.map((d) => (
@@ -235,7 +276,7 @@ export default function StoreDeliverySettings({
           <select
             className={field}
             value={draft.province}
-            onChange={(e) => set({ province: e.target.value, district: "" })}
+            onChange={(e) => set({ province: e.target.value, district: undefined })}
           >
             <option value="">Selecciona</option>
             {provinces.map((p) => (
