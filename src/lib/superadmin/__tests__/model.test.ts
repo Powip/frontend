@@ -10,6 +10,7 @@ import {
   buildAvisos,
   buildClientRows,
   changedUserFields,
+  gatewayLabel,
   isCustomRole,
   registradosSinPagar,
   roleLabel,
@@ -314,6 +315,13 @@ describe("edición, roles y bloques", () => {
     expect(changedUserFields({ phoneNumber: "999", name: "Ana" }, { phoneNumber: "988", name: "Ana" })).toEqual({
       phoneNumber: "988",
     });
+  });
+
+  it("la pasarela se muestra en castellano", () => {
+    expect(gatewayLabel("FLOW")).toBe("Flow");
+    expect(gatewayLabel("MANUAL")).toBe("Manual");
+    expect(gatewayLabel("MERCADOPAGO")).toBe("Mercado Pago");
+    expect(gatewayLabel(null)).toBe("—");
   });
 
   it("un rol propio se muestra como tal", () => {

@@ -290,3 +290,11 @@ export function blockProblem(error: unknown): "permiso" | "no-disponible" {
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
   return status === 401 || status === 403 ? "permiso" : "no-disponible";
 }
+
+const PASARELA: Record<string, string> = { FLOW: "Flow", MANUAL: "Manual", MERCADOPAGO: "Mercado Pago" };
+
+/** "FLOW" → "Flow". */
+export function gatewayLabel(gateway: string | null | undefined): string {
+  if (!gateway) return "—";
+  return PASARELA[gateway.toUpperCase()] ?? gateway;
+}
