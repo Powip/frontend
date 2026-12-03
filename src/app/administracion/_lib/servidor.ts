@@ -14,6 +14,7 @@ import type {
   ResultadosAdministracion,
 } from "@/interfaces/IAdministracion";
 import { type CanalEnDatos, claveCanal, grupoCanal, nombreCanal } from "./canales";
+import { fmtMoney } from "./format";
 import type { DiaKey } from "./periodo";
 import type { ResumenVentas } from "./ventas";
 
@@ -27,7 +28,7 @@ export function agregadoVacio(): Agregado {
     unidades: 0,
     costo: 0,
     comisiones: 0,
-    flete: { monto: 0, pedidos: 0 },
+    flete: { monto: 0, pedidos: 0, estimado: 0 },
     sinCosto: { pedidos: 0, monto: 0 },
     costoDudoso: { pedidos: 0, monto: 0 },
   };
@@ -60,6 +61,7 @@ export function sumarAgregados(lista: readonly Agregado[]): Agregado {
     total.comisiones += a.comisiones;
     total.flete.monto += a.flete.monto;
     total.flete.pedidos += a.flete.pedidos;
+    total.flete.estimado = (total.flete.estimado ?? 0) + (a.flete.estimado ?? 0);
     total.sinCosto.pedidos += a.sinCosto.pedidos;
     total.sinCosto.monto += a.sinCosto.monto;
     total.costoDudoso.pedidos += a.costoDudoso.pedidos;
@@ -70,7 +72,7 @@ export function sumarAgregados(lista: readonly Agregado[]): Agregado {
     monto: centavos(total.monto),
     costo: centavos(total.costo),
     comisiones: centavos(total.comisiones),
-    flete: { monto: centavos(total.flete.monto), pedidos: total.flete.pedidos },
+    flete: { monto: centavos(total.flete.monto), pedidos: total.flete.pedidos, estimado: centavos(total.flete.estimado ?? 0) },
     sinCosto: { pedidos: total.sinCosto.pedidos, monto: centavos(total.sinCosto.monto) },
     costoDudoso: { pedidos: total.costoDudoso.pedidos, monto: centavos(total.costoDudoso.monto) },
   };
@@ -105,6 +107,8 @@ export interface CoberturaFlete {
   entregas: number;
   /** conFlete ÷ entregas (0..1); null sin entregas. */
   cobertura: number | null;
+  /** FEAT-39 T4b: parte de `monto` todavía estimada (sin liquidar); 0 si todo es real o el servidor no lo manda. */
+  estimado: number;
 }
 
 export function coberturaFlete(a: Agregado): CoberturaFlete {
@@ -113,6 +117,7 @@ export function coberturaFlete(a: Agregado): CoberturaFlete {
     conFlete: a.flete.pedidos,
     entregas: a.pedidos,
     cobertura: a.pedidos > 0 ? a.flete.pedidos / a.pedidos : null,
+    estimado: a.flete.estimado ?? 0,
   };
 }
 
@@ -123,7 +128,8 @@ export function coberturaFlete(a: Agregado): CoberturaFlete {
 export function notaFlete(f: CoberturaFlete): { texto: string; baja: boolean } | null {
   if (f.entregas <= 0 || f.cobertura === null) return null;
   const n = (x: number) => x.toLocaleString("es-PE");
-  const base = `Flete conocido en ${n(f.conFlete)} de ${n(f.entregas)} ${f.entregas === 1 ? "entrega" : "entregas"}`;
+  const estimado = f.estimado > 0 ? ` · incluye ${fmtMoney(f.estimado, 2)} estimado` : "";
+  const base = `Flete conocido en ${n(f.conFlete)} de ${n(f.entregas)} ${f.entregas === 1 ? "entrega" : "entregas"}${estimado}`;
   const baja = f.cobertura < COBERTURA_FLETE_BAJA;
   return {
     texto: baja ? `${base}: el resto no suma envío, así que la utilidad sale sobreestimada` : base,

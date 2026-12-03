@@ -28,8 +28,11 @@ export interface Agregado {
   costo: number;
   /** Σ `channel_fee`. */
   comisiones: number;
-  /** Flete (D9): `monto` de los pedidos con flete conocido y cuántos son. */
-  flete: { monto: number; pedidos: number };
+  /**
+   * Flete (D9; FEAT-39 T4b: real ?? estimado + operador + extra + retorno): `monto` de los pedidos con flete conocido y
+   * cuántos son. `estimado`: la parte de `monto` todavía sin liquidar (ms-ventas sin T4b no lo manda).
+   */
+  flete: { monto: number; pedidos: number; estimado?: number };
   sinCosto: MontoYPedidos;
   costoDudoso: MontoYPedidos;
 }
@@ -212,4 +215,106 @@ export interface ResumenImportacion {
   importado: Record<TipoImportacion, number>;
   /** Lo que no se subió porque el servidor ya tenía datos de ese tipo (o de ese año de metas). */
   omitido: TipoImportacion[];
+}
+
+// ---- FEAT-39 T4d: Envíos (GET /administracion/envios y /envios/pedidos) ----------------------------------------
+
+export type TarjetaEnvios = "rechazados" | "gratis" | "mas" | "menos" | "sin_costo" | "estimados";
+export type DimensionEnvios = "canal" | "courier" | "zona" | "region";
+export type RegionEnvios = "LIMA_CALLAO" | "PROVINCIA" | "SIN_DESTINO";
+
+export interface MontoPedidosEnvios {
+  monto: number;
+  pedidos: number;
+}
+
+/** Montos de los pedidos con costo conocido; los que no lo tienen van en `sinCosto`. */
+export interface TotalesEnvios {
+  pedidos: number;
+  entregados: number;
+  /** Cobrado al cliente (rechazado = 0). */
+  cobrado: number;
+  /** Lo que cuesta el courier (real o estimado + operador + extra + retorno). */
+  pagado: number;
+  resultado: number;
+  conGratis: number;
+  sinCosto: number;
+}
+
+export interface ResumenEnvios extends TotalesEnvios {
+  sinCostoCobrado: number;
+  estimado: MontoPedidosEnvios;
+  /** Negativo: lo que pone el negocio. */
+  gratis: MontoPedidosEnvios;
+  cobrasteMas: MontoPedidosEnvios;
+  /** Negativo. */
+  cobrasteMenos: MontoPedidosEnvios;
+  /** Negativo: ida + retorno sin cobro. */
+  rechazados: MontoPedidosEnvios;
+}
+
+export interface GrupoEnvios extends TotalesEnvios {
+  clave: string;
+  etiqueta: string;
+  tiendaId: string | null;
+  canalId: string | null;
+  cobroPromedio: number | null;
+  costoPromedio: number | null;
+  porPedido: number | null;
+}
+
+export interface FilaTicketEnvios {
+  zona: RegionEnvios | "TOTAL";
+  etiqueta: string;
+  pedidos: number;
+  entregados: number;
+  cobrasPromedio: number | null;
+  pagasPromedio: number | null;
+  teDejaPorPedido: number | null;
+  /** 0..100 */
+  porcentajeGratis: number | null;
+  gratisAsumido: number;
+}
+
+export interface EnviosAdministracion {
+  desde: string;
+  hasta: string;
+  tiendaId: string | null;
+  resumen: ResumenEnvios;
+  grupos: Record<"canal" | "courier" | "zona", GrupoEnvios[]>;
+  ticket: FilaTicketEnvios[];
+}
+
+export interface PedidoEnvios {
+  id: string;
+  numero: string;
+  cliente: string | null;
+  dia: string;
+  canal: string;
+  regla: string | null;
+  courier: string;
+  destino: string | null;
+  cobrado: number;
+  pagado: number | null;
+  estimado: boolean;
+  fuente: string | null;
+  resultado: number | null;
+  rechazado: boolean;
+  gratis: boolean;
+}
+
+export interface PedidosEnvios {
+  pagina: number;
+  porPagina: number;
+  total: number;
+  pedidos: PedidoEnvios[];
+}
+
+export interface FiltroPedidosEnvios {
+  storeId?: string;
+  tarjeta?: TarjetaEnvios;
+  agrupar?: DimensionEnvios;
+  clave?: string;
+  pagina?: number;
+  porPagina?: number;
 }

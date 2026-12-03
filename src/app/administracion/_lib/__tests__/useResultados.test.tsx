@@ -76,7 +76,7 @@ describe("useResultadosPeriodo", () => {
     expect(jest.mocked(getResultadosAdministracion).mock.calls[0].slice(0, 2)).toEqual(["2026-11-01", "2026-11-30"]);
     expect(result.current.ventas).toMatchObject({ pedidos: 10, monto: 2000, coberturaCosto: 0.9, ticketPromedio: 200 });
     expect(result.current.envios).toBe(30);
-    expect(result.current.flete).toEqual({ monto: 30, conFlete: 2, entregas: 10, cobertura: 0.2 });
+    expect(result.current.flete).toEqual({ monto: 30, conFlete: 2, entregas: 10, cobertura: 0.2, estimado: 0 });
     // 2000 − 800 − 50 − 30 = 1120.
     expect(result.current.resultados.envios).toBe(30);
     expect(result.current.resultados.utilidadOperativa).toBe(1120);
@@ -120,7 +120,7 @@ describe("useResultadosAnuales", () => {
     expect(marzo.resultados).toMatchObject({ ventas: 500, envios: 15 });
     expect(abril.rango).toBeNull();
     expect(result.current.total.envios).toBe(25);
-    expect(result.current.flete).toEqual({ monto: 25, conFlete: 2, entregas: 4, cobertura: 0.5 });
+    expect(result.current.flete).toEqual({ monto: 25, conFlete: 2, entregas: 4, cobertura: 0.5, estimado: 0 });
   });
 
   it("un año que todavía no empieza no consulta nada", () => {

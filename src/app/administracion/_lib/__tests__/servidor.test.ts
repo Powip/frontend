@@ -65,7 +65,7 @@ describe("sumarAgregados", () => {
         unidades: 2,
         costo: 0.1,
         comisiones: 0.1,
-        flete: { monto: 0.1, pedidos: 1 },
+        flete: { monto: 0.1, pedidos: 1, estimado: 0.1 },
         sinCosto: { pedidos: 0, monto: 0 },
         costoDudoso: { pedidos: 1, monto: 0.1 },
       }),
@@ -85,7 +85,7 @@ describe("sumarAgregados", () => {
       unidades: 5,
       costo: 0.3,
       comisiones: 0.3,
-      flete: { monto: 0.3, pedidos: 2 },
+      flete: { monto: 0.3, pedidos: 2, estimado: 0.1 },
       sinCosto: { pedidos: 1, monto: 0.2 },
       costoDudoso: { pedidos: 1, monto: 0.1 },
     });
@@ -100,6 +100,7 @@ describe("flete", () => {
       conFlete: 3,
       entregas: 50,
       cobertura: 0.06,
+      estimado: 0,
     });
     expect(coberturaFlete(agregadoVacio()).cobertura).toBeNull();
   });
@@ -114,6 +115,13 @@ describe("flete", () => {
       baja: false,
     });
     expect(notaFlete(coberturaFlete(agregadoVacio()))).toBeNull();
+  });
+
+  it("FEAT-39 T4b: dice cuánto del flete todavía es estimado (sin liquidar)", () => {
+    expect(notaFlete(coberturaFlete(agregado({ pedidos: 10, flete: { monto: 90, pedidos: 9, estimado: 72 } })))).toEqual({
+      texto: "Flete conocido en 9 de 10 entregas · incluye S/ 72.00 estimado",
+      baja: false,
+    });
   });
 });
 
