@@ -134,9 +134,14 @@ describe("Envíos por canal (FEAT-39 T3)", () => {
     expect(save).toBeDisabled();
     expect(dialog).toHaveTextContent("Excepción 1: elige al menos un distrito");
     const first = within(dialog).getByRole("group", { name: "Excepción 1" });
+    // Los distritos se eligen en su propia ventana (no estiran el editor).
     fireEvent.click(within(first).getByRole("button", { name: "Elegir distritos" }));
-    fireEvent.change(within(first).getByRole("searchbox"), { target: { value: "san isidro" } });
-    fireEvent.click(within(within(first).getByRole("group", { name: "Distritos de Lima / Lima" })).getByRole("checkbox", { name: "San Isidro" }));
+    const picker = await screen.findByRole("dialog", { name: "Distritos de la excepción 1" });
+    fireEvent.change(within(picker).getByRole("searchbox"), { target: { value: "san isidro" } });
+    fireEvent.click(within(within(picker).getByRole("group", { name: "Distritos de Lima / Lima" })).getByRole("checkbox", { name: "San Isidro" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "Listo" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Distritos de la excepción 1" })).not.toBeInTheDocument());
+    expect(within(first).getByRole("button", { name: "Cambiar distritos" })).toBeInTheDocument();
     fireEvent.change(within(first).getByLabelText("Monto (S/)"), { target: { value: "5" } });
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Excepción por agencia" }));
