@@ -1,5 +1,4 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
-import { SUPERADMIN_EMAILS } from "@/config/permissions.config";
 import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
@@ -67,17 +66,11 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent) {
       return NextResponse.json({ error: "Unauthorized: invalid token" }, { status: 401 });
     }
 
-    const email = (payload.email as string | undefined)?.toLowerCase();
-    const exp = payload.exp as number | undefined;
-
-    // Verify token is not expired
-    if (exp && Math.floor(Date.now() / 1000) > exp) {
+    // Filtro previo, sin consultar a ms-auth: un token vigente (el middleware no verifica la firma).
+    // Quién es superadmin lo decide ms-auth en resolveSuperadminSession (FEAT-37 T3-1: ya no hay lista de correos).
+    const exp = payload.exp;
+    if (typeof exp !== "number" || Math.floor(Date.now() / 1000) > exp) {
       return NextResponse.json({ error: "Unauthorized: token expired" }, { status: 401 });
-    }
-
-    // Filtro previo
-    if (!email || !SUPERADMIN_EMAILS.includes(email)) {
-      return NextResponse.json({ error: "Forbidden: Superadmin access required" }, { status: 403 });
     }
 
     // La sesión la confirma ms-auth

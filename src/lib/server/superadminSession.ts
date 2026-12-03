@@ -1,12 +1,12 @@
-import { SUPERADMIN_USER_IDS } from "@/lib/server/superadminUsers";
-
-/** Resuelve la sesión de superadmin con `/auth/user/me` de ms-auth. Si ms-auth no responde, no se deja pasar. */
+/**
+ * Resuelve la sesión de superadmin con `/auth/user/me` de ms-auth, que valida la firma del token y dice
+ * `platformAdmin` (la lista única de superadmins, FEAT-37 T3-1). Si ms-auth no responde, no se deja pasar.
+ */
 export type SuperadminSessionResult = { ok: true; userId: string } | { ok: false; status: 401 | 403 | 503 };
 
 interface SuperadminSessionDeps {
   fetcher?: typeof fetch;
   usersBaseUrl?: string;
-  superadminUserIds?: readonly string[];
 }
 
 const AUTH_TIMEOUT_MS = 5000;
@@ -17,7 +17,6 @@ export async function resolveSuperadminSession(
 ): Promise<SuperadminSessionResult> {
   const fetcher = deps.fetcher ?? fetch;
   const baseUrl = deps.usersBaseUrl ?? process.env.NEXT_PUBLIC_API_USERS;
-  const allowed = new Set((deps.superadminUserIds ?? SUPERADMIN_USER_IDS).map((id) => id.toLowerCase()));
 
   if (!baseUrl) {
     console.error("[superadmin] Falta NEXT_PUBLIC_API_USERS: no se puede verificar la sesión.");
@@ -45,8 +44,9 @@ export async function resolveSuperadminSession(
     return { ok: false, status: 503 };
   }
 
-  const raw = (me as { id?: unknown } | null)?.id;
-  const userId = typeof raw === "string" ? raw.toLowerCase() : "";
-  if (!userId || !allowed.has(userId)) return { ok: false, status: 403 };
+  const body = me as { id?: unknown; platformAdmin?: unknown } | null;
+  const userId = typeof body?.id === "string" ? body.id.toLowerCase() : "";
+  // Solo el booleano true que firma ms-auth: un texto "true" o la falta del dato dan 403.
+  if (!userId || body?.platformAdmin !== true) return { ok: false, status: 403 };
   return { ok: true, userId };
 }

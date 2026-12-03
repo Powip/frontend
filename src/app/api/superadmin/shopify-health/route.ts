@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
-import { SUPERADMIN_EMAILS } from "@/config/permissions.config";
+import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
  * FEAT-22 M3 — proxy a GET /shopify/health; el token interno no sale del servidor.
  *
- * El middleware de /api/superadmin solo decodifica el JWT (no verifica la firma),
- * y esta ruta usa un token de servicio que ve todas las empresas: por eso antes
- * de usarlo se le pide a ms-auth que valide el JWT (`/auth/user/me`) y se exige
- * que el email sea de superadmin.
+ * Esta ruta usa un token de servicio que ve todas las empresas: antes de usarlo se
+ * confirma con ms-auth que el JWT es válido y de un superadmin, con la misma
+ * validación que el middleware (`resolveSuperadminSession`, FEAT-37 T3-1).
  */
 export async function GET(request: Request) {
   const authHeader = request.headers.get("Authorization");
@@ -17,27 +16,19 @@ export async function GET(request: Request) {
   }
 
   const apiIntegrations = process.env.NEXT_PUBLIC_API_INTEGRATIONS;
-  const apiUsers = process.env.NEXT_PUBLIC_API_USERS;
   const token = process.env.INTERNAL_SERVICE_TOKEN;
-  if (!apiIntegrations || !apiUsers || !token) {
+  if (!apiIntegrations || !token) {
     return NextResponse.json(
-      { error: "Falta configurar NEXT_PUBLIC_API_INTEGRATIONS, NEXT_PUBLIC_API_USERS o INTERNAL_SERVICE_TOKEN" },
+      { error: "Falta configurar NEXT_PUBLIC_API_INTEGRATIONS o INTERNAL_SERVICE_TOKEN" },
       { status: 500 },
     );
   }
 
-  let email: string | undefined;
-  try {
-    const me = await axios.get(`${apiUsers}/auth/user/me`, {
-      headers: { Authorization: authHeader },
-      timeout: 5000,
-    });
-    email = (me.data?.email as string | undefined)?.toLowerCase();
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (!email || !SUPERADMIN_EMAILS.includes(email)) {
-    return NextResponse.json({ error: "Forbidden: Superadmin access required" }, { status: 403 });
+  const session = await resolveSuperadminSession(authHeader);
+  if (!session.ok) {
+    const error =
+      session.status === 401 ? "Unauthorized" : session.status === 403 ? "Forbidden: Superadmin access required" : "No se pudo verificar la sesión";
+    return NextResponse.json({ error }, { status: session.status });
   }
 
   try {
