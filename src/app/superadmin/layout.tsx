@@ -26,6 +26,7 @@ const SECCIONES = [
   { href: "/superadmin/clientes", label: "Clientes" },
   { href: "/superadmin/ingresos", label: "Ingresos" },
   { href: "/superadmin/usuarios", label: "Usuarios" },
+  { href: "/superadmin/historial", label: "Historial" },
   { href: "/superadmin/plataforma", label: "Plataforma" },
   { href: "/superadmin/crm", label: "CRM" },
 ];

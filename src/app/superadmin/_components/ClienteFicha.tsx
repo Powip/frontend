@@ -1,19 +1,26 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
 import { Pagination } from "@/components/ui/pagination";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { usePaginas } from "@/hooks/usePaginas";
-import { useClientPayments } from "@/hooks/useSuperadminData";
+import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
+import { textoAccion } from "@/lib/superadmin/historial";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
-import type { AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
+import { ExtenderDialog } from "./acciones/ExtenderDialog";
+import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
-// FEAT-37 — ficha de un cliente (cajón lateral). Solo lectura: sin botones que cobren, corten o borren.
+// FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
+// pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo.
 
 const CONCEPTO: Record<AdminPayment["concept"], string> = { PLAN: "Plan", PRORATION: "Diferencia", RUC_EXTRA: "RUC extra" };
 const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | "warn" | "bad" }> = {
@@ -104,15 +111,158 @@ function Pagos({ userId }: { userId: string | null }) {
   );
 }
 
+const BOTON_ACCION =
+  "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
+
+/** Las 10 acciones más nuevas sobre el dueño o la empresa. Si el historial no responde, el resto de la ficha sigue. */
+function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; companyId: string | null }) {
+  const filtro = ownerId || companyId ? { ...(ownerId ? { userId: ownerId } : {}), ...(companyId ? { companyId } : {}), limit: 10 } : null;
+  const acciones = useAdminActions(filtro);
+  const users = useUsersSummary();
+  if (!filtro) return null;
+  const nombre = (id: string | null) => {
+    const u = id ? users.data?.find((x) => x.id === id) : undefined;
+    return u ? fullName(u) : "—";
+  };
+  return (
+    <Seccion titulo="Historial">
+      {acciones.isError ? (
+        <p className="text-pc-text-muted">No se pudo leer el historial</p>
+      ) : !acciones.data ? (
+        <p className="text-pc-text-muted">Cargando…</p>
+      ) : acciones.data.length === 0 ? (
+        <p className="text-pc-text-muted">Sin acciones desde el panel.</p>
+      ) : (
+        <ul className="space-y-1.5 text-[13px]">
+          {[...acciones.data]
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .map((a) => (
+              <li key={a.id}>
+                <span className="tabular-nums text-pc-text-muted">{diaCorto(a.createdAt, true)}</span>
+                {` · ${textoAccion(a)} · ${nombre(a.actorUserId)}`}
+                {a.reason && <span className="block text-[12px] text-pc-text-muted">{a.reason}</span>}
+              </li>
+            ))}
+        </ul>
+      )}
+    </Seccion>
+  );
+}
+
+type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension";
+
+function Excepcion({ o }: { o: AccessOverride }) {
+  const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
+  const hasta = o.until ? ` hasta el ${diaCorto(o.until, true)}` : " sin fecha de fin";
+  return (
+    <li className="text-[13px]">
+      <span className="font-medium">{`${que} desde el ${diaCorto(o.createdAt, true)}${hasta}`}</span>
+      <span className="text-pc-text-muted">{` · ${o.reason}`}</span>
+    </li>
+  );
+}
+
+/** Acciones de la suscripción que se muestra (si hay) y de la empresa (si hay). */
+function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
+  const [abierta, setAbierta] = useState<Accion | null>(null);
+  const client = row.client?.subscriptionId ? row.client : null;
+  const companyId = row.companyId;
+  if (!client && !companyId) return null;
+  const manual = client?.gateway === "MANUAL";
+  const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
+  const exentaPorConfiguracion = row.exempt && !exencion;
+  const cerrar = () => setAbierta(null);
+  const boton = (accion: Accion, texto: string) => (
+    <button type="button" onClick={() => setAbierta(accion)} className={BOTON_ACCION}>
+      {texto}
+    </button>
+  );
+  return (
+    <Seccion titulo="Acciones">
+      {(row.overrides.length > 0 || exentaPorConfiguracion) && (
+        <ul className="space-y-1">
+          {row.overrides.map((o) => (
+            <Excepcion key={`${o.kind}-${o.createdAt}`} o={o} />
+          ))}
+          {exentaPorConfiguracion && (
+            <li className="text-[13px] text-pc-text-muted">
+              Exenta por la configuración del servicio. Para pasarla al panel, eximila acá antes de sacarla de ahí.
+            </li>
+          )}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {client && manual && boton("pago", "Registrar pago")}
+        {client && manual && boton("extender", "Extender")}
+        {client && boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
+        {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
+        {companyId && exencion && boton("quitarExencion", "Quitar exención")}
+        {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
+      </div>
+      {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
+      {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
+      {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
+      {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
+    </Seccion>
+  );
+}
+
+function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
+  const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
+  return (
+    <Seccion titulo="Add-ons y RUC extra">
+      <ul className="space-y-1 text-[13px]">
+        {client.addOns.map((a) => (
+          <li key={a.code ?? a.name} className="flex items-center justify-between gap-2">
+            <span>
+              {a.name}
+              {a.manual && <span className="text-pc-text-muted"> · sin cobro</span>}
+            </span>
+            <span className="flex items-center gap-2 tabular-nums">
+              {formatSoles(a.amount)}
+              {a.endDate ? ` · hasta ${diaCorto(a.endDate, true)}` : ""}
+              {sePuedeQuitar(a, client) && (
+                <button
+                  type="button"
+                  aria-label={`Quitar ${a.name}`}
+                  onClick={() => setQuitando(a)}
+                  className="rounded px-1.5 text-[12px] font-semibold text-pc-text-muted outline-none hover:text-red-600 focus-visible:ring-2 focus-visible:ring-pc-primary"
+                >
+                  Quitar
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+        {client.extraRucs.map((r, i) => (
+          <li key={`ruc-${i}`} className="flex justify-between gap-2">
+            <span>RUC extra{r.renewing ? "" : " · sin renovación"}</span>
+            <span className="tabular-nums">
+              {formatSoles(r.amount)}
+              {r.activeUntil ? ` · hasta ${diaCorto(r.activeUntil, true)}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {quitando && <QuitarAddOnDialog client={client} addOn={quitando} now={now} onClose={() => setQuitando(null)} />}
+    </Seccion>
+  );
+}
+
 export function ClienteFicha({
   row,
   clients,
   now,
+  nowDialogos,
   onOpenChange,
 }: {
   row: ClientRow | null;
   clients: AdminClients | null;
   now: Date;
+  /** Solo pruebas. En la app cada diálogo toma la hora al abrirse: la vista puede llevar días abierta. */
+  nowDialogos?: Date;
   onOpenChange: (open: boolean) => void;
 }) {
   const c = row?.client ?? null;
@@ -137,6 +287,7 @@ export function ClienteFicha({
               <SheetTitle className="text-lg font-bold text-pc-text">{row.name}</SheetTitle>
               <SheetDescription className="flex flex-wrap items-center gap-1">
                 <EstadoCliente state={row.state} />
+                {row.suspended && <Pastilla tono="bad">Suspendida</Pastilla>}
                 {row.exempt && <Pastilla tono="info">Exenta</Pastilla>}
                 {row.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
                 {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
@@ -192,37 +343,15 @@ export function ClienteFicha({
               )}
             </Seccion>
 
+            <Acciones key={`acciones-${row.key}`} row={row} now={nowDialogos} />
+
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
             </Seccion>
 
-            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && (
-              <Seccion titulo="Add-ons y RUC extra">
-                <ul className="space-y-1 text-[13px]">
-                  {c.addOns.map((a) => (
-                    <li key={a.code} className="flex justify-between gap-2">
-                      <span>
-                        {a.name}
-                        {a.manual && <span className="text-pc-text-muted"> · sin cobro</span>}
-                      </span>
-                      <span className="tabular-nums">
-                        {formatSoles(a.amount)}
-                        {a.endDate ? ` · hasta ${diaCorto(a.endDate, true)}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {c.extraRucs.map((r, i) => (
-                    <li key={`ruc-${i}`} className="flex justify-between gap-2">
-                      <span>RUC extra{r.renewing ? "" : " · sin renovación"}</span>
-                      <span className="tabular-nums">
-                        {formatSoles(r.amount)}
-                        {r.activeUntil ? ` · hasta ${diaCorto(r.activeUntil, true)}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Seccion>
-            )}
+            <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
+
+            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={nowDialogos} />}
 
             {row.companyId && (
               <Seccion titulo="Uso (30 días)">

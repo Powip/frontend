@@ -8,6 +8,7 @@ import AdvertisingCallbackPage from "@/app/configuracion/integraciones/publicida
 import LoginForm from "@/components/forms/LoginForm";
 import AppContainer from "@/components/layout/AppContainer";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import axiosAuth from "@/lib/axiosAuth";
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -87,6 +88,7 @@ let pendingRefresh: Promise<void> | null = null;
 let releaseCallback: (() => void) | null = null;
 let pendingCallback: Promise<void> | null = null;
 let storageWrites: jest.SpyInstance;
+let companyReads: jest.SpyInstance;
 let queryClients: QueryClient[] = [];
 
 function callbackRequests() {
@@ -138,6 +140,8 @@ beforeEach(() => {
   releaseCallback = null;
   pendingCallback = null;
   storageWrites = jest.spyOn(Storage.prototype, "setItem");
+  // companyService lee ms-company con axiosAuth: aquí se simula con el mismo fixture que el resto de las lecturas.
+  companyReads = jest.spyOn(axiosAuth, "get").mockImplementation((url, config) => get(url, config));
   jest
     .mocked(axios.isAxiosError)
     .mockImplementation(
@@ -186,6 +190,7 @@ afterEach(() => {
   for (const queryClient of queryClients) queryClient.clear();
   queryClients = [];
   storageWrites.mockRestore();
+  companyReads.mockRestore();
 });
 
 afterAll(() => {

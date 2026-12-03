@@ -97,7 +97,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   });
   const [soloExentas, setSoloExentas] = useState(params?.get("exentas") === "1");
   const [busqueda, setBusqueda] = useState(params?.get("q") ?? "");
-  const [abierta, setAbierta] = useState<ClientRow | null>(null);
+  // Se guarda la clave y no una copia: después de una acción la ficha se arma desde la fila nueva.
+  const [abiertaKey, setAbiertaKey] = useState<string | null>(params?.get("ficha") ?? null);
   const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
 
   const sincronizarUrl = (cambios: Record<string, string | null>) => {
@@ -121,6 +122,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       }).sort((a, b) => (b.client?.mrr ?? 0) - (a.client?.mrr ?? 0) || a.name.localeCompare(b.name)),
     [companies.data, clients.data, users.data, usage.data, now],
   );
+  const abierta = abiertaKey ? (rows.find((r) => r.key === abiertaKey) ?? null) : null;
 
   const filtroActual = filtro === RENOVACION_APAGADA.id ? RENOVACION_APAGADA : FILTROS.find((f) => f.id === filtro)!;
   const usoActual = USOS.find((u) => u.id === uso)!;
@@ -164,7 +166,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setAbierta(r);
+              setAbiertaKey(r.key);
             }}
             className="max-w-[16rem] truncate text-left font-semibold text-pc-text outline-none hover:text-pc-primary hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
           >
@@ -387,7 +389,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         getRowKey={(r) => r.key}
         pageSize={25}
         itemName="clientes"
-        onRowClick={setAbierta}
+        onRowClick={(r) => setAbiertaKey(r.key)}
         emptyMessage="Ningún cliente con estos filtros"
       />
 
@@ -395,8 +397,9 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         row={abierta}
         clients={clients.data ?? null}
         now={now}
+        nowDialogos={nowProp}
         onOpenChange={(abrir) => {
-          if (!abrir) setAbierta(null);
+          if (!abrir) setAbiertaKey(null);
         }}
       />
 
