@@ -68,7 +68,7 @@ describe("OnboardingClient — modo desarrollo", () => {
       );
 
       clickDev("Confirmando");
-      expect(screen.getByText("Confirmando tu pago...")).toBeInTheDocument();
+      expect(screen.getByText("Tu pago se está confirmando...")).toBeInTheDocument();
       clickDev("Pendiente");
       expect(screen.getByText("Tu pago está en proceso")).toBeInTheDocument();
       clickDev("Error");

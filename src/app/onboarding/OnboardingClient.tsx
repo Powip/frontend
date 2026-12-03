@@ -682,9 +682,10 @@ function Step3({
     return (
       <div className="flex flex-col items-center gap-3 py-10 text-center">
         <Loader2 className="h-10 w-10 animate-spin" style={{ color: "var(--primary)" }} />
-        <p className="font-semibold text-gray-900">Confirmando tu pago...</p>
+        <p className="font-semibold text-gray-900">Tu pago se está confirmando...</p>
         <p className="text-sm text-gray-500">
-          Estamos registrando tu medio de pago y procesando el primer cobro. Puede tardar unos segundos.
+          Estamos registrando tu medio de pago y procesando el primer cobro. Puede tardar unos minutos:
+          no cierres esta página.
         </p>
       </div>
     );
@@ -697,7 +698,8 @@ function Step3({
         <div>
           <p className="font-semibold text-gray-900">Tu pago está en proceso</p>
           <p className="text-sm text-gray-500 mt-1">
-            Flow todavía no confirmó el primer cobro. Apenas se confirme vas a poder entrar a Powip.
+            Flow todavía no confirmó el primer cobro. No pasa nada: apenas se confirme te llegará un
+            correo y podrás entrar a tu cuenta de Powip. Si quieres, verifica de nuevo.
           </p>
         </div>
         <button
@@ -1156,7 +1158,7 @@ export default function OnboardingClient({
     initiateCardRegistration,
     submitBillingEmail,
     confirmPayment,
-    checkPaymentAgain,
+    verifyPayment,
     retry,
     goBack,
     setError,
@@ -1519,7 +1521,7 @@ export default function OnboardingClient({
                 onBack={handleGoBack}
                 onInitiate={initiateCardRegistration}
                 onSubscribe={confirmPayment}
-                onCheckAgain={checkPaymentAgain}
+                onCheckAgain={verifyPayment}
                 onRetry={retry}
                 onError={setError}
                 firstChargeNotice={firstChargeNotice}

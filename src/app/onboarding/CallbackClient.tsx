@@ -30,7 +30,7 @@ export default function CallbackClient() {
   const initialized = useRef<string | null>(null);
   const started = useRef<string | null>(null);
 
-  const { state, confirmPayment, checkPaymentAgain, restoreFromStorage } = useOnboardingFlow(
+  const { state, confirmPayment, checkPaymentAgain, verifyPayment, restoreFromStorage } = useOnboardingFlow(
     { planId: "", planName: "", price: 0, initialUserId: userId },
     login,
     () => refreshSession(),
@@ -198,12 +198,13 @@ export default function CallbackClient() {
           <>
             <h1 className="text-xl font-bold text-gray-900">Tu pago está en proceso</h1>
             <p className="text-sm text-gray-500">
-              Estamos esperando la confirmación de Flow. Puedes verificar otra vez sin iniciar un
-              nuevo pago.
+              Flow todavía no confirma el cobro. No pasa nada: apenas se confirme te llegará un
+              correo y podrás entrar a tu cuenta de Powip. Puedes verificar otra vez sin iniciar
+              un nuevo pago.
             </p>
             <button
               type="button"
-              onClick={() => void checkPaymentAgain()}
+              onClick={() => void verifyPayment()}
               disabled={state.isLoading}
               className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-primary disabled:opacity-70"
             >
@@ -235,9 +236,10 @@ export default function CallbackClient() {
         ) : (
           <>
             <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto" aria-hidden="true" />
-            <h1 className="text-xl font-bold text-gray-900">Confirmando tu pago</h1>
+            <h1 className="text-xl font-bold text-gray-900">Tu pago se está confirmando</h1>
             <p className="text-sm text-gray-500">
-              Estamos verificando tu medio de pago y activando tu suscripción.
+              Estamos verificando tu medio de pago y activando tu suscripción. Puede tardar unos
+              minutos: no cierres esta página.
             </p>
           </>
         )}
