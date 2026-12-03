@@ -18,7 +18,7 @@ import {
   AlertTriangle, Phone, FileText, CheckCircle2, Copy 
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { createPlatformUser, deleteUser } from "@/services/userService";
+import { createPlatformUser } from "@/services/userService";
 import { createCompany, deleteCompany } from "@/services/companyService";
 import { createSubscription, deleteSubscription } from "@/services/subscriptionService";
 
@@ -270,7 +270,6 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
       try {
         if (createdBusinessId) await deleteCompany(auth.accessToken, createdBusinessId);
         if (createdSubscriptionId) await deleteSubscription(auth.accessToken, createdSubscriptionId);
-        if (createdUserId) await deleteUser(createdUserId, auth.accessToken);
       } catch (rollbackError) {
         console.error("[LeadActivation] Error during rollback:", rollbackError);
       }
