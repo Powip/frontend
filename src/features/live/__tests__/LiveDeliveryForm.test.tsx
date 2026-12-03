@@ -154,3 +154,104 @@ test("Lima and Callao offer home or agency; the rest of the country only agency 
   ).toBeInTheDocument();
   expect(screen.queryByLabelText("Dirección")).not.toBeInTheDocument();
 });
+
+describe("FEAT-39 T3c: con la regla de la tienda", () => {
+  const ruleOptions = {
+    rules: true as const,
+    home: { status: "OK" as const, charged: 10, label: "Envío S/ 10.00" },
+    agencies: [
+      {
+        agencyKey: "101",
+        name: "LIMA / LIMA / MIRAFLORES / AV LARCO",
+        address: "Av. Larco 100",
+        status: "OK" as const,
+        charged: 0,
+        label: "Envío gratis",
+      },
+      {
+        agencyKey: "102",
+        name: "LIMA / LIMA / MIRAFLORES / BENAVIDES",
+        address: "Av. Benavides 200",
+        status: "POR_COORDINAR" as const,
+        charged: null,
+        label: "Envío por coordinar",
+      },
+    ],
+  };
+  const lima: LiveDelivery = {
+    type: "AGENCY",
+    courier: "SHALOM",
+    department: "Lima",
+    province: "Lima",
+    district: "Miraflores",
+  };
+  function RuleForm({
+    options = ruleOptions,
+    initial = lima,
+    onDelivery = jest.fn(),
+  }: {
+    options?: typeof ruleOptions | (Omit<typeof ruleOptions, "home"> & { home: null });
+    initial?: LiveDelivery;
+    onDelivery?: (delivery: LiveDelivery) => void;
+  }) {
+    const [delivery, setDelivery] = useState(initial);
+    return (
+      <LiveDeliveryForm
+        delivery={delivery}
+        receipt={{ type: "BOLETA" }}
+        options={[baths]}
+        rules={{ options, loading: false }}
+        total={50}
+        name="Comprador de prueba"
+        onDelivery={(value) => {
+          setDelivery(value);
+          onDelivery(value);
+        }}
+        onReceipt={jest.fn()}
+      />
+    );
+  }
+
+  test("lists only the Shalom agencies the rule offers, with what it charges, and keeps the catalog name", () => {
+    const onDelivery = jest.fn();
+    render(<RuleForm onDelivery={onDelivery} />);
+    expect(screen.queryByRole("combobox", { name: "Courier" })).toBeNull();
+    const agency = screen.getByRole("combobox", { name: "Agencia" });
+    expect(within(agency).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Elige la agencia",
+      "AV LARCO · envío gratis",
+      "BENAVIDES · envío por coordinar",
+    ]);
+    fireEvent.change(agency, { target: { value: "101" } });
+    expect(onDelivery).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        courier: "SHALOM",
+        agencyId: "101",
+        agency: "LIMA / LIMA / MIRAFLORES / AV LARCO",
+      }),
+    );
+    expect(screen.getByText("Av. Larco 100")).toBeInTheDocument();
+  });
+
+  test("shows the home charge and warns when the rule has no home delivery", () => {
+    const { unmount } = render(<RuleForm initial={{ ...lima, type: "HOME", courier: "MOTORIZADO" }} />);
+    expect(screen.getByText("envío S/ 10.00")).toBeInTheDocument();
+    unmount();
+    render(
+      <RuleForm
+        options={{ ...ruleOptions, home: null }}
+        initial={{ ...lima, type: "HOME", courier: "MOTORIZADO" }}
+      />,
+    );
+    expect(
+      screen.getByText("No hacemos envíos a domicilio a este distrito. Elige recojo en agencia."),
+    ).toBeInTheDocument();
+  });
+
+  test("explains when no Shalom agency ships to the district", () => {
+    render(<RuleForm options={{ ...ruleOptions, agencies: [] }} />);
+    expect(
+      screen.getByText("No hay agencias Shalom con envío a este distrito. Elige otro distrito cercano."),
+    ).toBeInTheDocument();
+  });
+});

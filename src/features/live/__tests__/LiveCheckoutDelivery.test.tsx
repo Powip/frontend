@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LiveCheckoutDelivery from "../LiveCheckoutDelivery";
-import { quoteLivePurchase, checkoutLivePurchase } from "../liveService";
+import { quoteLivePurchase, checkoutLivePurchase, liveShippingOptions } from "../liveService";
 import type { LiveDelivery, LiveReservation, StoreDeliveryOption } from "../types";
 jest.mock("../liveService", () => ({
   ...jest.requireActual("../liveService"),
   quoteLivePurchase: jest.fn(),
   checkoutLivePurchase: jest.fn(),
+  liveShippingOptions: jest.fn(),
 }));
 beforeEach(() => {
   jest.resetAllMocks();
@@ -171,4 +172,84 @@ test("coverage rejected during checkout reveals the saved delivery and invalidat
   expect(pay).toBeDisabled();
   expect(screen.getByText("Envío según entrega")).toBeInTheDocument();
   expect(checkoutLivePurchase).toHaveBeenCalledTimes(1);
+});
+
+describe("FEAT-39 T3c: con la regla de la tienda", () => {
+  const savedHome: LiveDelivery = {
+    type: "HOME",
+    courier: "MOTORIZADO",
+    department: "Lima",
+    province: "Lima",
+    district: "Miraflores",
+    address: "Calle de prueba 123",
+  };
+  const props = {
+    storeId: "store",
+    visitor: "visitor",
+    reservations: [{ id: "hold", quantity: 1, unitPrice: 50 } as LiveReservation],
+    options: [] as StoreDeliveryOption[],
+    methods: ["yape" as const],
+    onClose: jest.fn(),
+    onYape: jest.fn(),
+  };
+  test("asks the rule for the destination options and shows «Envío por coordinar» without charging it", async () => {
+    (liveShippingOptions as jest.Mock).mockResolvedValue({
+      rules: true,
+      home: { status: "POR_COORDINAR", charged: null, label: "Envío por coordinar" },
+      agencies: [],
+    });
+    (quoteLivePurchase as jest.Mock).mockResolvedValue({
+      quoteId: "q",
+      subtotal: 50,
+      shipping: 0,
+      total: 50,
+      shippingStatus: "POR_COORDINAR",
+      shippingLabel: "Envío por coordinar",
+    });
+    render(
+      <LiveCheckoutDelivery
+        {...props}
+        shippingRules
+        customer={{ name: "Rosa", phone: "912345678", savedDelivery: savedHome, savedReceipt: { type: "BOLETA" } }}
+      />,
+    );
+    await waitFor(() =>
+      expect(liveShippingOptions).toHaveBeenCalledWith(
+        "store",
+        "visitor",
+        { department: "Lima", province: "Lima", district: "Miraflores" },
+        50,
+      ),
+    );
+    expect(await screen.findByText(/No lo pagas ahora/)).toBeInTheDocument();
+    expect(screen.getByText("Envío por coordinar · domicilio")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Continuar/ })).toBeEnabled());
+  });
+  test("a saved destination the rule no longer serves goes back to the form", async () => {
+    (liveShippingOptions as jest.Mock).mockResolvedValue({ rules: true, home: null, agencies: [] });
+    (quoteLivePurchase as jest.Mock).mockRejectedValue({
+      response: { data: { code: "SHIPPING_NOT_AVAILABLE", message: "No hacemos envíos a ese destino. Elige otro." } },
+    });
+    render(
+      <LiveCheckoutDelivery
+        {...props}
+        shippingRules
+        customer={{ name: "Rosa", phone: "912345678", savedDelivery: savedHome, savedReceipt: { type: "BOLETA" } }}
+      />,
+    );
+    expect(screen.getByTestId("saved-delivery")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("saved-delivery")).toBeNull());
+    expect(await screen.findByText(/No hacemos envíos a domicilio a este distrito/)).toBeInTheDocument();
+  });
+  test("without the rule it never asks for options", async () => {
+    (quoteLivePurchase as jest.Mock).mockResolvedValue({ quoteId: "q", subtotal: 50, shipping: 7.5, total: 57.5 });
+    render(
+      <LiveCheckoutDelivery
+        {...props}
+        customer={{ name: "Rosa", phone: "912345678", savedDelivery: savedHome, savedReceipt: { type: "BOLETA" } }}
+      />,
+    );
+    await waitFor(() => expect(quoteLivePurchase).toHaveBeenCalled());
+    expect(liveShippingOptions).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,12 @@
 "use client";
 import ubigeo from "@/utils/json/ubigeos.json";
-import type { LiveDelivery, LivePurchaseInput, StoreDeliveryOption } from "./types";
+import type {
+  LiveDelivery,
+  LivePurchaseInput,
+  LiveRuleShippingOptions,
+  LiveShippingOption,
+  StoreDeliveryOption,
+} from "./types";
 import { liveMoney } from "./liveService";
 import LiveSearchSelect from "./LiveSearchSelect";
 export const purchaseField =
@@ -21,6 +27,15 @@ function availableAgencies(delivery: LiveDelivery, options: StoreDeliveryOption[
       (!option.district || norm(option.district) === norm(delivery.district)) &&
       option.courier === delivery.courier,
   );
+}
+/** «LIMA / LIMA / MIRAFLORES / AV LARCO» → «AV LARCO» (el distrito ya está elegido arriba). */
+export function agencyShortName(name: string): string {
+  return name.split("/").slice(3).join("/").trim() || name;
+}
+/** FEAT-39 T3c: lo que cobra la regla, corto, para la lista de agencias y el domicilio. */
+export function ruleShippingText(option: LiveShippingOption): string {
+  if (option.status === "POR_COORDINAR" || option.charged == null) return "envío por coordinar";
+  return option.charged === 0 ? "envío gratis" : `envío ${liveMoney(option.charged)}`;
 }
 export function isMetro(d: LiveDelivery) {
   return (
@@ -57,10 +72,13 @@ export default function LiveDeliveryForm({
   name,
   onDelivery,
   onReceipt,
+  rules,
 }: {
   delivery: LiveDelivery;
   receipt: LivePurchaseInput["receipt"];
   options: StoreDeliveryOption[];
+  /** FEAT-39 T3c: con la regla de la tienda, domicilio y agencias salen de `shipping-options` (Shalom; Olva solo a domicilio). */
+  rules?: { options: LiveRuleShippingOptions | null; loading: boolean } | null;
   total: number;
   name: string;
   onDelivery: (d: LiveDelivery) => void;
@@ -72,6 +90,9 @@ export default function LiveDeliveryForm({
   const districts = provinces.find((p) => p.name === delivery.province)?.districts || [];
   const agencies = availableAgencies(delivery, options);
   const selectedAgency = agencies.find((agency) => agency.agencyId === delivery.agencyId);
+  const ruleAgencies = rules?.options?.agencies || [];
+  const ruleAgency = ruleAgencies.find((agency) => agency.agencyKey === delivery.agencyId);
+  const ruleHome = rules?.options?.home ?? null;
   const set = (patch: Partial<LiveDelivery>) => onDelivery({ ...delivery, ...patch });
   return (
     <div className="space-y-4">
@@ -139,15 +160,26 @@ export default function LiveDeliveryForm({
                       })
                     }
                   />
-                  {type === "HOME" ? "🛵 A domicilio" : "🏢 Recojo en agencia"}
+                  <span>
+                    {type === "HOME" ? "🛵 A domicilio" : "🏢 Recojo en agencia"}
+                    {rules && type === "HOME" && ruleHome ? (
+                      <small className="block text-xs font-normal">{ruleShippingText(ruleHome)}</small>
+                    ) : null}
+                  </span>
                 </label>
               ))}
             </div>
+            {rules?.options && delivery.district && delivery.type === "HOME" && !ruleHome ? (
+              <p className="mt-2 text-sm text-[var(--b-warn)]">
+                No hacemos envíos a domicilio a este distrito. Elige recojo en agencia.
+              </p>
+            ) : null}
           </fieldset>
         ) : (
           <p className="rounded-xl bg-[var(--b-pur-bg)] p-3 text-sm text-[var(--b-pur)]">
-            Para {delivery.department} el envío es a una agencia: eliges el courier y la agencia donde
-            recoges.
+            {rules
+              ? `Para ${delivery.department} el envío es a una agencia Shalom: eliges dónde recoges.`
+              : `Para ${delivery.department} el envío es a una agencia: eliges el courier y la agencia donde recoges.`}
           </p>
         )
       ) : null}
@@ -187,6 +219,47 @@ export default function LiveDeliveryForm({
           >
             {delivery.lat ? "✓ Ubicación agregada" : "Agregar mi ubicación (opcional)"}
           </button>
+        </>
+      ) : rules ? (
+        <>
+          <label className="block text-[13px] font-semibold text-[var(--b-ink2)]">
+            Agencia Shalom
+            <select
+              aria-label="Agencia"
+              className={purchaseField}
+              disabled={!delivery.district || rules.loading}
+              value={ruleAgency?.agencyKey || ""}
+              onChange={(e) => {
+                const a = ruleAgencies.find((row) => row.agencyKey === e.target.value);
+                set({ courier: "SHALOM", agencyId: a?.agencyKey || "", agency: a?.name || "" });
+              }}
+            >
+              <option value="">{rules.loading ? "Buscando agencias…" : "Elige la agencia"}</option>
+              {ruleAgencies.map((a) => (
+                <option key={a.agencyKey} value={a.agencyKey}>
+                  {agencyShortName(a.name)} · {ruleShippingText(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {ruleAgency ? (
+            <p className="text-sm text-[var(--b-mut)]">{ruleAgency.address}</p>
+          ) : delivery.district && rules.options && !ruleAgencies.length ? (
+            <p className="text-sm text-[var(--b-warn)]">
+              No hay agencias Shalom con envío a este distrito. Elige otro distrito cercano.
+            </p>
+          ) : null}
+          <label className="block text-[13px] font-semibold text-[var(--b-ink2)]">
+            DNI de quien recoge
+            <input
+              aria-label="DNI de quien recoge"
+              className={purchaseField}
+              inputMode="numeric"
+              maxLength={8}
+              value={delivery.dni || ""}
+              onChange={(e) => set({ dni: e.target.value.replace(/\D/g, "") })}
+            />
+          </label>
         </>
       ) : (
         <>

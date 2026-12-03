@@ -7,6 +7,7 @@ import {
   checkoutLivePurchase,
   liveError,
   liveMoney,
+  liveShippingOptions,
   quoteLivePurchase,
   safeLiveUrl,
 } from "./liveService";
@@ -18,8 +19,11 @@ import type {
   LivePurchaseInput,
   LiveQuote,
   LiveReservation,
+  LiveRuleShippingOptions,
   StoreDeliveryOption,
 } from "./types";
+/** FEAT-39 T3c: cuando el destino ya no tiene envío (regla nueva o agencia vieja), se vuelve al formulario. */
+const RESET_DELIVERY = new Set(["SHIPPING_NOT_CONFIGURED", "SHIPPING_NOT_AVAILABLE"]);
 export default function LiveCheckoutDelivery({
   storeId,
   visitor,
@@ -29,6 +33,7 @@ export default function LiveCheckoutDelivery({
   reservations,
   promoDiscount = 0,
   options,
+  shippingRules = false,
   methods,
   onClose,
   onYape,
@@ -42,6 +47,8 @@ export default function LiveCheckoutDelivery({
   /** FEAT-33 L7b: descuento del volumen del live en el carrito, hasta que llegue la cotización. */
   promoDiscount?: number;
   options: StoreDeliveryOption[];
+  /** FEAT-39 T3c: la tienda cobra el envío con su regla (`LivePublicData.shippingRules`). */
+  shippingRules?: boolean;
   methods: LivePaymentMethod[];
   onClose: () => void;
   onYape: (s: LiveCheckoutSnapshot) => void;
@@ -57,6 +64,8 @@ export default function LiveCheckoutDelivery({
     [busy, setBusy] = useState(false),
     [quoting, setQuoting] = useState(false);
   const [receiptTotal, setReceiptTotal] = useState<number | null>(null);
+  const [ruleOptions, setRuleOptions] = useState<LiveRuleShippingOptions | null>(null),
+    [ruleLoading, setRuleLoading] = useState(false);
   const [saved, setSaved] = useState(!!customer.savedDelivery);
   const lock = useRef(false),
     alive = useRef(true),
@@ -72,6 +81,34 @@ export default function LiveCheckoutDelivery({
   useEffect(() => {
     onDraft?.({ delivery, receipt });
   }, [delivery, receipt, onDraft]);
+  // FEAT-39 T3c: domicilio y agencias del destino, con lo que cobra la regla de la tienda.
+  const { department = "", province = "", district = "" } = delivery;
+  useEffect(() => {
+    if (!shippingRules) return;
+    setRuleOptions(null);
+    if (!department || !province || !district) {
+      setRuleLoading(false);
+      return;
+    }
+    let canceled = false;
+    setRuleLoading(true);
+    const timer = setTimeout(() => {
+      void liveShippingOptions(storeId, visitor, { department, province, district }, subtotal)
+        .then((value) => {
+          if (!canceled && value.rules) setRuleOptions(value);
+        })
+        .catch((e) => {
+          if (!canceled) setError(liveError(e));
+        })
+        .finally(() => {
+          if (!canceled) setRuleLoading(false);
+        });
+    }, 250);
+    return () => {
+      canceled = true;
+      clearTimeout(timer);
+    };
+  }, [shippingRules, storeId, visitor, department, province, district, subtotal]);
   const invalid = deliveryError(delivery, receipt, quote?.total ?? receiptTotal ?? subtotal);
   useEffect(() => {
     if (invalid) setSaved(false);
@@ -107,7 +144,7 @@ export default function LiveCheckoutDelivery({
           if (!canceled) {
             const payload = (e as { response?: { data?: { code?: string; total?: number } } })
               .response?.data;
-            if (payload?.code === "SHIPPING_NOT_CONFIGURED") setSaved(false);
+            if (payload?.code && RESET_DELIVERY.has(payload.code)) setSaved(false);
             if (
               payload?.code === "RECEIPT_DNI_REQUIRED" &&
               typeof payload.total === "number" &&
@@ -154,8 +191,9 @@ export default function LiveCheckoutDelivery({
     } catch (e) {
       if (alive.current) {
         if (
-          (e as { response?: { data?: { code?: string } } }).response?.data?.code ===
-          "SHIPPING_NOT_CONFIGURED"
+          RESET_DELIVERY.has(
+            (e as { response?: { data?: { code?: string } } }).response?.data?.code || "",
+          )
         ) {
           setSaved(false);
           setQuote(null);
@@ -176,7 +214,7 @@ export default function LiveCheckoutDelivery({
     ? "Envío según entrega"
     : quote.combinedOrderNumber
       ? "Envío ya pagado hoy"
-      : `Envío ${liveMoney(quote.shipping)} · ${home ? "domicilio" : courierName}`;
+      : `${quote.shippingLabel || `Envío ${liveMoney(quote.shipping)}`} · ${home ? "domicilio" : courierName}`;
   return (
     <LivePayFrame
       title="¿Dónde te lo enviamos?"
@@ -225,6 +263,11 @@ export default function LiveCheckoutDelivery({
       }
     >
       <div className="space-y-4">
+        {quote?.shippingStatus === "POR_COORDINAR" && !quote.combinedOrderNumber ? (
+          <p className="rounded-xl bg-[var(--b-pur-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-pur)]">
+            🚚 <b>Envío por coordinar.</b> No lo pagas ahora: la tienda te escribe para coordinar el envío.
+          </p>
+        ) : null}
         {quote?.combinedOrderNumber ? (
           <p className="rounded-xl bg-[var(--b-ok-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-ok)]">
             📦 Se suma a tu envío de hoy ({quote.combinedOrderNumber}).{" "}
@@ -268,6 +311,7 @@ export default function LiveCheckoutDelivery({
             delivery={delivery}
             receipt={receipt}
             options={options}
+            rules={shippingRules ? { options: ruleOptions, loading: ruleLoading } : null}
             total={quote?.total ?? receiptTotal ?? subtotal}
             name={customer.name}
             onDelivery={setDelivery}
