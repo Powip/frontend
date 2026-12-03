@@ -29,6 +29,8 @@ interface ShippingGuide {
   status: string;
   deliveryType: string;
   amountToCollect?: number | null;
+  /** Lo que cotizó el courier (Shalom/Olva): el costo conocido de la guía. El monto contra entrega NO es costo. */
+  quotedAmount?: number | string | null;
   created_at: string;
   updated_at: string;
 }
@@ -39,7 +41,10 @@ interface CourierStat {
   entrega: number; // %
   tiempoProm: number; // days
   devoluciones: number; // %
-  costoProm: number;
+  /** Costo promedio de las guías con costo conocido; null = ninguna lo tiene. */
+  costoProm: number | null;
+  /** Guías con costo conocido. */
+  conCosto: number;
   score: number;
   color: string;
 }
@@ -114,6 +119,7 @@ export default function MetricasCouriersPage() {
         deliveryTimeSum: number;
         deliveredCount: number;
         costSum: number;
+        costCount: number;
       }
     > = {};
 
@@ -126,6 +132,7 @@ export default function MetricasCouriersPage() {
         deliveryTimeSum: 0,
         deliveredCount: 0,
         costSum: 0,
+        costCount: 0,
       };
     });
 
@@ -140,6 +147,7 @@ export default function MetricasCouriersPage() {
           deliveryTimeSum: 0,
           deliveredCount: 0,
           costSum: 0,
+          costCount: 0,
         };
       }
       const s = map[name];
@@ -162,8 +170,12 @@ export default function MetricasCouriersPage() {
         s.failed++;
       }
 
-      if (g.amountToCollect) {
-        s.costSum += Number(g.amountToCollect);
+      // FEAT-39 T4a: el costo es lo cotizado por el courier. `amountToCollect` es lo que cobra contra entrega (plata del
+      // cliente que se rinde), no un costo: antes se sumaba acá.
+      const quoted = Number(g.quotedAmount);
+      if (g.quotedAmount != null && Number.isFinite(quoted) && quoted > 0) {
+        s.costSum += quoted;
+        s.costCount++;
       }
     });
 
@@ -179,6 +191,7 @@ export default function MetricasCouriersPage() {
           deliveryTimeSum: 0,
           deliveredCount: 0,
           costSum: 0,
+          costCount: 0,
         };
       }
     });
@@ -195,17 +208,16 @@ export default function MetricasCouriersPage() {
         const devoluciones =
           s.envios > 0 ? Math.round((s.failed / s.envios) * 100) : 0;
         const costoProm =
-          s.envios > 0 ? Number((s.costSum / s.envios).toFixed(2)) : 0;
+          s.costCount > 0 ? Number((s.costSum / s.costCount).toFixed(2)) : null;
 
-        // Score: weighted (entrega 40%, time 25%, devol 20%, cost 15%)
+        // Score: weighted (entrega 40%, time 25%, devol 20%, cost 15%). Sin costo conocido, el costo no puntúa: el
+        // puntaje sale de los otros tres (no castiga a un courier por no tener cotización).
         const timeScore = tiempoProm > 0 ? Math.max(0, 100 - tiempoProm * 20) : 0;
         const devolScore = Math.max(0, 100 - devoluciones * 5);
-        const costScore = costoProm > 0 ? Math.max(0, 100 - costoProm * 3) : 0;
+        const base = entrega * 0.4 + timeScore * 0.25 + devolScore * 0.2;
         const score =
           s.envios > 0
-            ? Math.round(
-                entrega * 0.4 + timeScore * 0.25 + devolScore * 0.2 + costScore * 0.15
-              )
+            ? Math.round(costoProm != null ? base + Math.max(0, 100 - costoProm * 3) * 0.15 : base / 0.85)
             : -1; // -1 means no data
 
         return {
@@ -215,6 +227,7 @@ export default function MetricasCouriersPage() {
           tiempoProm,
           devoluciones,
           costoProm,
+          conCosto: s.costCount,
           score,
           color: COURIER_COLORS[idx % COURIER_COLORS.length],
         };
@@ -231,13 +244,14 @@ export default function MetricasCouriersPage() {
 
   const enviosMes = useMemo(() => periodGuides.length, [periodGuides]);
 
+  // Promedio por guía con costo conocido (no el promedio de los promedios de cada courier).
   const costoPromedio = useMemo(() => {
-    const withCost = courierStats.filter((c) => c.costoProm > 0);
-    if (withCost.length === 0) return 0;
-    return Number(
-      (withCost.reduce((s, c) => s + c.costoProm, 0) / withCost.length).toFixed(2)
-    );
-  }, [courierStats]);
+    const priced = periodGuides
+      .map((g) => Number(g.quotedAmount))
+      .filter((value) => Number.isFinite(value) && value > 0);
+    if (priced.length === 0) return null;
+    return { value: Number((priced.reduce((sum, v) => sum + v, 0) / priced.length).toFixed(2)), count: priced.length };
+  }, [periodGuides]);
 
   const tasaEntregaGlobal = useMemo(() => {
     const totalEnvios = courierStats.reduce((s, c) => s + c.envios, 0);
@@ -309,10 +323,14 @@ export default function MetricasCouriersPage() {
             Costo Promedio Envío
           </p>
           <p className="text-2xl font-black text-foreground">
-            {loading ? "—" : `S/ ${costoPromedio.toFixed(2)}`}
+            {loading || !costoPromedio ? "—" : `S/ ${costoPromedio.value.toFixed(2)}`}
           </p>
-          <p className="text-xs text-emerald-500 font-semibold mt-0.5">
-            Por despacho
+          <p className="text-xs text-muted-foreground font-semibold mt-0.5">
+            {loading
+              ? "Por despacho"
+              : costoPromedio
+                ? `Cotizado en ${costoPromedio.count} de ${enviosMes} guías`
+                : "Sin guías cotizadas en el periodo"}
           </p>
         </div>
 
@@ -590,8 +608,11 @@ export default function MetricasCouriersPage() {
                     <td className="py-3 px-2 text-center text-sm text-muted-foreground">
                       {courier.envios > 0 ? `${courier.devoluciones}%` : "—"}
                     </td>
-                    <td className="py-3 px-2 text-center text-sm text-muted-foreground">
-                      S/ {courier.costoProm.toFixed(2)}
+                    <td
+                      className="py-3 px-2 text-center text-sm text-muted-foreground"
+                      title={courier.conCosto ? `Promedio de ${courier.conCosto} guías cotizadas` : undefined}
+                    >
+                      {courier.costoProm == null ? "Sin cotización" : `S/ ${courier.costoProm.toFixed(2)}`}
                     </td>
                     <td className="py-3 pl-2 text-center">
                       <span
