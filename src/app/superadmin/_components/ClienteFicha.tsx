@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
 import { Pagination } from "@/components/ui/pagination";
@@ -10,10 +10,12 @@ import { usePaginas } from "@/hooks/usePaginas";
 import { useClientPayments } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
-import type { AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import type { AdminClient, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
-// FEAT-37 — ficha de un cliente (cajón lateral). Solo lectura: sin botones que cobren, corten o borren.
+// FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
+// pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo.
 
 const CONCEPTO: Record<AdminPayment["concept"], string> = { PLAN: "Plan", PRORATION: "Diferencia", RUC_EXTRA: "RUC extra" };
 const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | "warn" | "bad" }> = {
@@ -101,6 +103,24 @@ function Pagos({ userId }: { userId: string | null }) {
         />
       )}
     </>
+  );
+}
+
+const BOTON_ACCION =
+  "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
+
+function Acciones({ client, now }: { client: AdminClient; now: Date }) {
+  const [pagando, setPagando] = useState(false);
+  if (client.gateway !== "MANUAL" || !client.subscriptionId) return null;
+  return (
+    <Seccion titulo="Acciones">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setPagando(true)} className={BOTON_ACCION}>
+          Registrar pago
+        </button>
+      </div>
+      {pagando && <RegistrarPagoDialog client={client} now={now} onClose={() => setPagando(false)} />}
+    </Seccion>
   );
 }
 
@@ -192,6 +212,8 @@ export function ClienteFicha({
                 </p>
               )}
             </Seccion>
+
+            {c && <Acciones key={row.key} client={c} now={now} />}
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />

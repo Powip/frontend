@@ -1,0 +1,156 @@
+/**
+ * Tests: «Registrar pago» de un cliente manual (FEAT-37 tanda 2). Datos inventados.
+ */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { AdminClient } from "@/lib/superadmin/types";
+import { registrarPago } from "@/services/superadminActions";
+import { RegistrarPagoDialog } from "../_components/acciones/RegistrarPagoDialog";
+
+jest.mock("@/services/superadminActions", () => ({ registrarPago: jest.fn() }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+
+const mockRegistrar = registrarPago as jest.Mock;
+const NOW = new Date("2026-12-10T15:00:00Z");
+
+const client = (over: Partial<AdminClient> = {}): AdminClient => ({
+  userId: "u1",
+  state: "PAYING",
+  chargeInProgress: false,
+  access: "OK",
+  plan: "Basic",
+  gateway: "MANUAL",
+  startDate: "2026-11-13",
+  endDate: "2026-12-12",
+  autoRenewal: false,
+  mrr: 99,
+  nextChargeDate: "2026-12-13",
+  nextAmount: 99,
+  pendingPlan: null,
+  scheduled: null,
+  addOns: [],
+  extraRucs: [],
+  firstPaymentAt: null,
+  lastPaymentAt: null,
+  lastPaymentAmount: null,
+  paymentsCount: 1,
+  totalPaid: 99,
+  lastFailedAt: null,
+  checkoutAttempts: 0,
+  subscriptionId: "s1",
+  flowCharging: null,
+  ...over,
+});
+
+const RESPUESTA = {
+  subscription: { id: "s1", userId: "u1", gateway: "MANUAL", status: "ACTIVE", plan: "Basic", startDate: "2026-12-13", endDate: "2027-01-11", autoRenewal: false },
+  payment: { date: "2026-12-10T12:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "YAPE" },
+};
+
+function errorHttp(status: number, data: unknown) {
+  return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
+}
+
+const pintar = (c: AdminClient = client(), onClose = jest.fn()) => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RegistrarPagoDialog client={c} onClose={onClose} now={NOW} />
+    </QueryClientProvider>,
+  );
+  return onClose;
+};
+
+let uuids = 0;
+beforeAll(() => {
+  // jsdom no trae randomUUID; el navegador sí.
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}` });
+});
+
+beforeEach(() => mockRegistrar.mockReset());
+
+it("muestra la cobertura y el aviso de Flow", () => {
+  pintar();
+  expect(screen.getByText("Cubre del 13-12 al 11-01")).toBeInTheDocument();
+  expect(
+    screen.getByText("Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago"),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText("Monto (S/)")).toHaveValue("99");
+  expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
+  expect(screen.getByLabelText("Medio")).toHaveValue("YAPE");
+});
+
+it("un pago atrasado cubre desde el día del pago", () => {
+  pintar(client({ endDate: "2026-11-30" }));
+  expect(screen.getByText("Cubre del 10-12 al 09-01")).toBeInTheDocument();
+});
+
+it("sin renovar no cambia el período", () => {
+  pintar();
+  fireEvent.click(screen.getByLabelText("Renovar el período"));
+  expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument();
+  expect(screen.getByText("Solo se registra el pago: el período no cambia.")).toBeInTheDocument();
+});
+
+it("monto distinto avisa sin bloquear", () => {
+  pintar();
+  fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "80" } });
+  expect(screen.getByText(/El próximo cobro es S\/ 99/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeEnabled();
+});
+
+it("monto inválido o fecha futura no dejan confirmar", () => {
+  pintar();
+  fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "0" } });
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "99" } });
+  fireEvent.change(screen.getByLabelText("Fecha del pago"), { target: { value: "2026-12-11" } });
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+});
+
+it("confirmar deshabilita y no cierra mientras guarda", async () => {
+  mockRegistrar.mockReturnValue(new Promise(() => {}));
+  const onClose = pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  const guardando = await screen.findByRole("button", { name: "Guardando…" });
+  expect(guardando).toBeDisabled();
+  fireEvent.click(guardando);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  expect(mockRegistrar).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mockRegistrar).toHaveBeenCalledWith("s1", {
+    requestId: expect.any(String),
+    amount: 99,
+    paidOn: "2026-12-10",
+    method: "YAPE",
+    operation: null,
+    renew: true,
+  });
+});
+
+it("el reintento usa el mismo requestId", async () => {
+  mockRegistrar.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce(RESPUESTA);
+  const onClose = pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo conectar. Probá de nuevo");
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const [primera, segunda] = mockRegistrar.mock.calls;
+  expect(segunda[1].requestId).toBe(primera[1].requestId);
+});
+
+it("con Flow cobrando no hay formulario", () => {
+  pintar(client({ flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } }));
+  expect(screen.getByText("Flow le cobra el 21-12. No se registra a mano.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Monto (S/)")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Cerrar" }).length).toBeGreaterThan(0);
+});
+
+it("un 409 muestra el mensaje del backend y no cierra", async () => {
+  mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }));
+  const onClose = pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Flow le cobra el 21-12");
+  expect(onClose).not.toHaveBeenCalled();
+});
