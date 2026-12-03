@@ -137,6 +137,7 @@ export function ClienteFicha({
               <SheetTitle className="text-lg font-bold text-pc-text">{row.name}</SheetTitle>
               <SheetDescription className="flex flex-wrap items-center gap-1">
                 <EstadoCliente state={row.state} />
+                {row.suspended && <Pastilla tono="bad">Suspendida</Pastilla>}
                 {row.exempt && <Pastilla tono="info">Exenta</Pastilla>}
                 {row.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
                 {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}

@@ -238,6 +238,32 @@ describe("accessLabel", () => {
   });
 });
 
+describe("suspensión y exenciones del panel", () => {
+  const override = (companyId: string, kind: "EXEMPT" | "SUSPEND") => ({
+    companyId,
+    kind,
+    until: null,
+    reason: "motivo",
+    createdBy: null,
+    createdAt: "2026-12-01T12:00:00Z",
+  });
+
+  it("suspendida gana a exenta y no necesita fecha límite", () => {
+    const fuente = clients([client("u1")], { exemptCompanyIds: ["c1"], suspendedCompanyIds: ["c1"] });
+    const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: fuente });
+    expect(row.suspended).toBe(true);
+    expect(accessLabel(row, fuente)).toBe("Suspendida");
+  });
+
+  it("cada fila trae solo las exenciones y suspensiones de su empresa", () => {
+    const fuente = clients([], { accessOverrides: [override("c1", "EXEMPT"), override("c2", "SUSPEND")] });
+    const [c1, c2] = buildClientRows({ ...base, companies: [company("c1", "u1"), company("c2", "u2")], clients: fuente });
+    expect(c1.overrides.map((o) => o.kind)).toEqual(["EXEMPT"]);
+    expect(c2.overrides.map((o) => o.kind)).toEqual(["SUSPEND"]);
+    expect(c1.suspended).toBe(false);
+  });
+});
+
 describe("buildAvisos", () => {
   const todos = () => {
     const companies = [company("c1", "u1"), company("c2", "u2")];

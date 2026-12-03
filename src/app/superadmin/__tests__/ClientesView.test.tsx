@@ -172,6 +172,26 @@ it("la ficha se abre con los pagos del dueño y deja copiar el contacto", async 
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@example.test"));
 });
 
+it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
+  const vista = pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  expect(within(screen.getByRole("dialog")).getByText(/24-12-2026/)).toBeInTheDocument();
+
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, startDate: "2026-12-25", endDate: "2027-01-11" } : c)),
+  });
+  vista.rerender(
+    <TooltipProvider>
+      <ClientesView now={NOW} />
+    </TooltipProvider>,
+  );
+
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText(/11-01-2027/)).toBeInTheDocument();
+});
+
 it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
   mockHooks.usage = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
   mockHooks.users = ok([user("u1", { lastSignInAt: "2026-10-01T10:00:00Z" })]);
