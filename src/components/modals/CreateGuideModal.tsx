@@ -3,6 +3,7 @@
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 
 import { useState, useMemo, useEffect } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,19 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCompanyCouriers } from "@/hooks/useCompanyCouriers";
 import { GuideOrderWarehouseSwitch } from "@/components/orders/GuideOrderWarehouseSwitch";
 import { STOCK_WAREHOUSE_PERMISSION } from "@/lib/orderStock";
+import { estimateGuide } from "@/features/shipping/shippingService";
+import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import {
+  costInputValue,
+  costSourceText,
+  editedCarrierCosts,
+  effectiveCostCents,
+  estimateInput,
+  guideCostTotals,
+  invalidCostOrderIds,
+  parseSoles,
+  soles,
+} from "./guideCostForm";
 
 interface SelectedOrder {
   id: string;
@@ -72,7 +86,22 @@ export interface CreateGuideData {
   notes?: string;
   courierId?: string;
   courierName?: string;
-  orderCarrierCosts?: Record<string, number>; // Nuevo campo para costos por orden
+  /** FEAT-39 T2: solo los costos escritos a mano (soles); los demás los estima ms-courier con la ficha del courier. */
+  orderCarrierCosts?: Record<string, number>;
+  /** FEAT-39 T2: monto total del viaje en soles (obligatorio si la tarifa del courier es variable). */
+  tripAmount?: number;
+  /** FEAT-39 T2: operador de almacén (EVA); su tarifa va aparte del costo del courier. */
+  operatorCourierId?: string;
+}
+
+/** Espera a que se deje de escribir antes de volver a pedir el estimado. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
 }
 
 const CHARGE_TYPE_OPTIONS = [
@@ -141,9 +170,50 @@ export default function CreateGuideModal({
     "PREPAGADO" | "CONTRA_ENTREGA" | "CORTESIA"
   >("CONTRA_ENTREGA");
   const [notes, setNotes] = useState("");
-  const [carrierCosts, setCarrierCosts] = useState<Record<string, string>>({}); // Almacenar como string para el input
+  // FEAT-39 T2: solo lo escrito a mano (string del input); lo demás es el estimado de la ficha.
+  const [carrierCosts, setCarrierCosts] = useState<Record<string, string>>({});
+  const [tripText, setTripText] = useState("");
+  const [operatorId, setOperatorId] = useState("");
   const hasSelectedCourier = selectedCourierId === "MOTORIZADO_PROPIO" ||
     selectedCourierId === "OTROS" || couriers.some((courier) => courier.id === selectedCourierId);
+
+  // FEAT-39 T2 — estimado con la ficha del courier (misma función que usa ms-courier al crear la guía).
+  const orderIds = useMemo(() => selectedOrders.map((o) => o.id), [selectedOrders]);
+  const cardCourierId = couriers.some((courier) => courier.id === selectedCourierId) ? selectedCourierId : undefined;
+  const tripParsed = parseSoles(tripText);
+  const tripForEstimate = useDebounced(typeof tripParsed === "number" ? tripParsed : null, 400);
+  const estimateQuery = useQuery({
+    queryKey: ["guide-estimate", companyId, orderIds, cardCourierId ?? null, tripForEstimate, operatorId || null],
+    queryFn: ({ signal }) =>
+      estimateGuide(
+        companyId,
+        {
+          orderIds,
+          courierId: cardCourierId,
+          tripAmount: tripForEstimate ?? undefined,
+          operatorCourierId: operatorId || undefined,
+        },
+        signal,
+      ),
+    enabled: open && Boolean(companyId) && orderIds.length > 0 && orderIds.length <= 500,
+    staleTime: 30_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+  const estimate = estimateQuery.data;
+  const coverage = useMemo(() => new Map((estimate?.couriers ?? []).map((c) => [c.courierId, c])), [estimate]);
+  const operators = estimate?.operators ?? [];
+  const operatorIds = new Set(operators.map((o) => o.courierId));
+  const selectedCoverage = cardCourierId ? coverage.get(cardCourierId) : undefined;
+  const selectedEstimate = estimate?.selected && estimate.selected.courierId === cardCourierId ? estimate.selected : null;
+  const estimateByOrder = new Map((selectedEstimate?.orders ?? []).map((o) => [o.orderId, o]));
+  const tripMode = Boolean(selectedCoverage && (selectedCoverage.model === "VARIABLE" || selectedCoverage.perUnit === "TRIP"));
+  const tripMissing = Boolean(selectedCoverage?.needsTripAmount) && tripParsed === null;
+  const tripInvalid = tripMode && tripParsed === "invalid";
+  const invalidCosts = invalidCostOrderIds(carrierCosts, orderIds);
+  const totals = guideCostTotals(carrierCosts, selectedEstimate, orderIds);
+  const fichaChargeType = selectedCoverage?.defaultChargeType ?? null;
+  const costBlocked = tripMissing || tripInvalid || invalidCosts.length > 0;
 
   // Fecha de hoy formateada
   const todayFormatted = new Date().toLocaleDateString("es-PE", {
@@ -183,7 +253,7 @@ export default function CreateGuideModal({
   }, [selectedOrders]);
 
   const handleSubmit = async () => {
-    if (isLoading || origin.error || !origin.storeId || couriersLoading || !hasSelectedCourier) return;
+    if (isLoading || origin.error || !origin.storeId || couriersLoading || !hasSelectedCourier || costBlocked) return;
     let courierId: string | undefined = undefined;
     let courierName: string | undefined = undefined;
 
@@ -212,14 +282,9 @@ export default function CreateGuideModal({
       notes: notes || undefined,
       courierId,
       courierName,
-      orderCarrierCosts: selectedOrders.reduce(
-        (acc, order) => {
-          const num = parseFloat(carrierCosts[order.id]);
-          if (!isNaN(num)) acc[order.id] = num;
-          return acc;
-        },
-        {} as Record<string, number>,
-      ),
+      orderCarrierCosts: editedCarrierCosts(carrierCosts, orderIds),
+      ...(tripMode && typeof tripParsed === "number" ? { tripAmount: tripParsed } : {}),
+      ...(courierId && operatorId ? { operatorCourierId: operatorId } : {}),
     };
 
     const confirmed = await onConfirm([guideData]);
@@ -231,6 +296,8 @@ export default function CreateGuideModal({
     setNotes("");
     setSelectedCourierId("");
     setCarrierCosts({});
+    setTripText("");
+    setOperatorId("");
     onClose();
   };
 
@@ -265,15 +332,30 @@ export default function CreateGuideModal({
                   }
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Courier">
                   <SelectValue placeholder={couriersLoading ? "Cargando couriers…" : "Seleccionar courier"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {couriers.map((courier) => (
-                    <SelectItem key={courier.id} value={courier.id}>
-                      {courier.name}
-                    </SelectItem>
-                  ))}
+                  {/* FEAT-39 T2: los operadores de almacén van en su propio selector, no como courier. */}
+                  {couriers
+                    .filter((courier) => !operatorIds.has(courier.id) || courier.id === selectedCourierId)
+                    .map((courier) => {
+                      const info = coverage.get(courier.id);
+                      return (
+                        <SelectItem key={courier.id} value={courier.id}>
+                          {courier.name}
+                          {info && (
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              {!info.hasTariff
+                                ? "· sin tarifa"
+                                : info.needsTripAmount
+                                  ? "· monto por viaje"
+                                  : `· atiende ${info.served} de ${info.total}`}
+                            </span>
+                          )}
+                        </SelectItem>
+                      );
+                    })}
                   <SelectItem value="MOTORIZADO_PROPIO">
                     Motorizado Propio
                   </SelectItem>
@@ -288,7 +370,56 @@ export default function CreateGuideModal({
                   </Button>
                 </div>
               )}
+              {fichaChargeType && (
+                <p className="text-xs text-muted-foreground">
+                  Liquidación: <span className="font-medium text-foreground">{CHARGE_TYPE_INFO[fichaChargeType].label}</span>{" "}
+                  (de la ficha del courier; se cambia en Liquidaciones).
+                </p>
+              )}
             </div>
+
+            {/* FEAT-39 T2: monto del viaje (tarifa por viaje o variable) y operador de almacén. */}
+            {tripMode && (
+              <div className="space-y-1">
+                <Label htmlFor="guide-trip-amount">
+                  Monto total del viaje (S/){selectedCoverage?.needsTripAmount ? " *" : ""}
+                </Label>
+                <Input
+                  id="guide-trip-amount"
+                  inputMode="decimal"
+                  placeholder={selectedEstimate?.tripCents != null ? (selectedEstimate.tripCents / 100).toFixed(2) : "0.00"}
+                  value={tripText}
+                  onChange={(e) => setTripText(e.target.value)}
+                  aria-invalid={tripMissing || tripInvalid}
+                />
+                <p className={`text-xs ${tripMissing || tripInvalid ? "text-destructive" : "text-muted-foreground"}`}>
+                  {tripInvalid
+                    ? "Escribe un monto en soles con hasta 2 decimales."
+                    : selectedCoverage?.needsTripAmount
+                      ? "Este courier cobra por viaje: escribe el monto total; se reparte entre los pedidos."
+                      : "Vacío = el monto de la ficha. Se reparte entre los pedidos."}
+                </p>
+              </div>
+            )}
+            {cardCourierId && operators.length > 0 && (
+              <div className="space-y-1">
+                <Label>Operador de almacén (opcional)</Label>
+                <Select value={operatorId || "NINGUNO"} onValueChange={(v) => setOperatorId(v === "NINGUNO" ? "" : v)} disabled={isLoading}>
+                  <SelectTrigger aria-label="Operador de almacén">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NINGUNO">Ninguno</SelectItem>
+                    {operators.map((operator) => (
+                      <SelectItem key={operator.courierId} value={operator.courierId}>
+                        {operator.name}
+                        {!operator.hasTariff && <span className="ml-2 text-xs text-muted-foreground">· sin tarifa</span>}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
 
           {/* Resumen de pedidos (Lista simple) */}
@@ -349,14 +480,16 @@ export default function CreateGuideModal({
                       </span>
                     )}
                     <div className="mt-1">
-                      <Label className="text-[10px] uppercase text-muted-foreground">
-                        Costo de Envío (Logística)
+                      <Label htmlFor={`guide-cost-${order.id}`} className="text-[10px] uppercase text-muted-foreground">
+                        Costo de envío (courier)
                       </Label>
                       <Input
-                        type="number"
-                        placeholder="0.00"
+                        id={`guide-cost-${order.id}`}
+                        inputMode="decimal"
+                        placeholder={estimateInput(estimateByOrder.get(order.id)) || "0.00"}
                         className="h-8 text-right text-xs"
-                        value={carrierCosts[order.id] || ""}
+                        aria-invalid={invalidCosts.includes(order.id)}
+                        value={costInputValue(carrierCosts, estimateByOrder.get(order.id), order.id)}
                         onChange={(e) =>
                           setCarrierCosts((prev) => ({
                             ...prev,
@@ -364,6 +497,25 @@ export default function CreateGuideModal({
                           }))
                         }
                       />
+                      {(() => {
+                        const row = estimateByOrder.get(order.id);
+                        const cost = effectiveCostCents(carrierCosts, row, order.id);
+                        return (
+                          <span className="mt-0.5 block max-w-[14rem] text-[10px] leading-tight text-muted-foreground">
+                            {invalidCosts.includes(order.id) ? (
+                              <span className="text-destructive">Monto no válido</span>
+                            ) : (
+                              costSourceText(carrierCosts, row, order.id)
+                            )}
+                            {row && cost !== null && (
+                              <span className="block">
+                                Cobrado {soles(row.chargedCents)} · Margen {soles(row.chargedCents - cost - (row.operatorCents ?? 0))}
+                                {row.operatorCents ? ` (operador ${soles(row.operatorCents)})` : ""}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -374,6 +526,39 @@ export default function CreateGuideModal({
                 <span>Total a cobrar:</span>
                 <span className="text-red-600">S/{totalAmount.toFixed(2)}</span>
               </div>
+            )}
+            {/* FEAT-39 T2: lo cobrado por envío, lo que cuesta y el margen. */}
+            {selectedEstimate && (
+              <dl aria-label="Costo de la guía" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 border-t pt-2 text-xs sm:grid-cols-4">
+                <div>
+                  <dt className="text-muted-foreground">Envío cobrado</dt>
+                  <dd className="font-medium tabular-nums">{soles(totals.chargedCents)}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Costo courier</dt>
+                  <dd className="font-medium tabular-nums">{soles(totals.costCents)}</dd>
+                </div>
+                {totals.operatorCents > 0 && (
+                  <div>
+                    <dt className="text-muted-foreground">Operador</dt>
+                    <dd className="font-medium tabular-nums">{soles(totals.operatorCents)}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt className="text-muted-foreground">Margen</dt>
+                  <dd className={`font-medium tabular-nums ${totals.marginCents < 0 ? "text-red-600" : ""}`}>{soles(totals.marginCents)}</dd>
+                </div>
+                {totals.missing > 0 && (
+                  <p className="col-span-full text-amber-700">
+                    {totals.missing === 1 ? "1 pedido sin costo" : `${totals.missing} pedidos sin costo`}: escríbelo o queda sin costo.
+                  </p>
+                )}
+              </dl>
+            )}
+            {estimateQuery.isError && cardCourierId && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                No se pudo calcular el costo con la ficha del courier: escríbelo a mano si lo sabes.
+              </p>
             )}
           </div>
 
@@ -422,7 +607,7 @@ export default function CreateGuideModal({
           <Button
             onClick={handleSubmit}
             disabled={
-              isLoading || couriersLoading || !!origin.error || selectedOrders.length === 0 || !hasSelectedCourier
+              isLoading || couriersLoading || !!origin.error || selectedOrders.length === 0 || !hasSelectedCourier || costBlocked
             }
             className="bg-teal-600 hover:bg-teal-700"
           >

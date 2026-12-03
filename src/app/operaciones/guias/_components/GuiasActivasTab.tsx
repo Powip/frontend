@@ -38,6 +38,9 @@ import { OLVA_BULK_SHIPMENTS_MAX_SIZE } from "@/features/olva/olva-shipment/cons
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { guideShippingCost } from "./guideShippingCost";
 
+/** FEAT-39 T2 — de dónde sale el costo de envío de la guía (columna «Costo envío»). */
+const GUIDE_COST_LABEL = { real: "real", cotizado: "cotizado", estimado: "estimado", parcial: "estimado" } as const;
+
 /* -----------------------------------------------------------------------
    Guías Activas — tabla de guías de la tienda con filtros por estado
    (los 8 estados reales, no solo 4) y por courier, más alerta de guías
@@ -125,7 +128,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   const [courierFilter, setCourierFilter] = useState<string>("ALL");
   const [page, setPage] = useState(1);
   // La fecha de venta se resuelve desde los pedidos del mismo alcance.
-  // Respaldo del costo de la guía: suma de carrierShippingCost de sus pedidos (FEAT-26).
+  // Costo de la guía: real ?? cotizado ?? estimado de sus pedidos (FEAT-26, FEAT-39 T2).
   const ordersById = useMemo(
     () => new Map(orderQuery.orders.map((order) => [order.id, order])),
     [orderQuery.orders],
@@ -376,7 +379,20 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                         {money(g.amountToCollect)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {money(guideShippingCost(g, ordersById))}
+                        {(() => {
+                          const cost = guideShippingCost(g, ordersById);
+                          return (
+                            <div className="flex flex-col items-end leading-tight">
+                              <span>{money(cost.amount)}</span>
+                              {cost.kind !== "sin_tarifa" && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  {GUIDE_COST_LABEL[cost.kind]}
+                                  {cost.missing > 0 && ` · faltan ${cost.missing}`}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap text-xs text-muted-foreground">
                         {saleDates[g.id]
