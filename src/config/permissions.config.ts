@@ -1,17 +1,6 @@
 // Permissions configuration for route-based access control
 
 /**
- * @deprecated FEAT-37 T3-1: ya no decide quién es superadmin (eso es `isSuperadmin(user)`). Solo lo usan
- * todavía el middleware y `shopify-health`, que pasan a `/user/me` en el PR siguiente, que lo borra.
- */
-export const SUPERADMIN_EMAILS: string[] = [
-  "octatoledo7@gmail.com",
-  "joel@aranni.com.pe",
-  "maurimartine01@gmail.com",
-  "tognolimauricio@gmail.com",
-];
-
-/**
  * Superadmin de la plataforma (FEAT-37 T3-1): el token de ms-auth trae `platformAdmin: true`.
  * La única lista vive en ms-auth (`SUPERADMIN_USER_IDS`); el correo ya no cuenta.
  */

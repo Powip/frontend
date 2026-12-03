@@ -7,7 +7,7 @@ import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 
 const ENV = { supabaseUrl: "https://proyecto.supabase.co", serviceRoleKey: "clave-de-servicio" };
 const entry = {
-  userId: "72b70fd2-d67d-4b7f-89bd-6331ac2e8689",
+  userId: "7a7a7a7a-0000-4000-8000-000000000003",
   method: "GET",
   path: "/api/superadmin/leads",
   outcome: "allowed" as const,

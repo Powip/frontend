@@ -165,8 +165,8 @@ const mockToast = toast as jest.Mocked<typeof toast>;
 // ── Fixtures / helpers ──────────────────────────────────────────────────────
 
 const COMPANY_ID = 'company-1';
-/** Está en SUPERADMIN_EMAILS (config/permissions.config) → habilita "Nuevo pack". */
-const SUPERADMIN_EMAIL = 'octatoledo7@gmail.com';
+/** Superadmin de la plataforma (platformAdmin del token, FEAT-37 T3-1) → habilita "Nuevo pack". */
+const SUPERADMIN_EMAIL = 'superadmin@test.invalid';
 
 /**
  * `inventories` es opcional y por defecto `[]` (comportamiento previo intacto para
@@ -182,7 +182,7 @@ function authValue(
 ) {
   return {
     auth: {
-      user: { id: 'u1', email: SUPERADMIN_EMAIL, role: 'ADMIN', permissions: [] },
+      user: { id: 'u1', email: SUPERADMIN_EMAIL, role: 'ADMIN', permissions: [], platformAdmin: true },
       company,
       accessToken: 'tok',
       subscription: null,

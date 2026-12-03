@@ -6,8 +6,12 @@
  */
 import axios from "axios";
 
+import { resolveSuperadminSession } from "@/lib/server/superadminSession";
+
 jest.mock("axios");
+jest.mock("@/lib/server/superadminSession", () => ({ resolveSuperadminSession: jest.fn() }));
 const mockedAxios = axios as jest.Mocked<typeof axios>;
+const resolveSession = resolveSuperadminSession as jest.MockedFunction<typeof resolveSuperadminSession>;
 
 const req = (auth?: string) =>
   new Request("http://localhost/api/superadmin/shopify-health", {
@@ -29,34 +33,28 @@ describe("GET /api/superadmin/shopify-health", () => {
     const res = await GET(req());
     expect(res.status).toBe(401);
     expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(resolveSession).not.toHaveBeenCalled();
   });
 
-  it("token que ms-auth rechaza (firma inválida o vencido) → 401 y no consulta ms-integrations", async () => {
-    mockedAxios.get.mockRejectedValueOnce({ response: { status: 401 } });
-    const res = await GET(req("Bearer falso"));
-    expect(res.status).toBe(401);
-    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
-    expect(mockedAxios.get.mock.calls[0][0]).toBe("http://auth/api/v1/auth/user/me");
-  });
+  it.each([401, 403, 503] as const)(
+    "shopifyHealthUsaLaMismaValidacion: si resolveSuperadminSession dice %s, responde eso y no usa el token interno",
+    async (status) => {
+      resolveSession.mockResolvedValueOnce({ ok: false, status });
+      const res = await GET(req("Bearer real"));
+      expect(res.status).toBe(status);
+      expect(resolveSession).toHaveBeenCalledWith("Bearer real");
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    },
+  );
 
-  it("token válido de alguien que no es superadmin → 403", async () => {
-    mockedAxios.get.mockResolvedValueOnce({ data: { email: "otro@empresa.com" } });
-    const res = await GET(req("Bearer real"));
-    expect(res.status).toBe(403);
-    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
-  });
-
-  it("superadmin → consulta ms-integrations con el token interno", async () => {
-    mockedAxios.get
-      .mockResolvedValueOnce({ data: { email: "OctaToledo7@gmail.com" } })
-      .mockResolvedValueOnce({ data: { summary: { ok: 1 } } });
+  it("superadmin confirmado por ms-auth → consulta ms-integrations con el token interno", async () => {
+    resolveSession.mockResolvedValueOnce({ ok: true, userId: "7a7a7a7a-0000-4000-8000-000000000002" });
+    mockedAxios.get.mockResolvedValueOnce({ data: { summary: { ok: 1 } } });
     const res = await GET(req("Bearer real"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ summary: { ok: 1 } });
-    expect(mockedAxios.get.mock.calls[0][1]).toMatchObject({ headers: { Authorization: "Bearer real" } });
-    expect(mockedAxios.get.mock.calls[1]).toEqual([
-      "http://integrations/shopify/health",
-      { headers: { "x-internal-token": "tok" }, timeout: 10000 },
+    expect(mockedAxios.get.mock.calls).toEqual([
+      ["http://integrations/shopify/health", { headers: { "x-internal-token": "tok" }, timeout: 10000 }],
     ]);
   });
 });
