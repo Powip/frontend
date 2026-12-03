@@ -105,6 +105,8 @@ export interface PurchaseReception {
   inventoryId: string;
   operationId: string | null;
   notes: string | null;
+  /** N.° de guía de remisión del proveedor (opcional). */
+  supplierGuide?: string | null;
   userEmail: string | null;
   userName: string | null;
   createdAt: string;
@@ -181,6 +183,8 @@ export interface ReceivePurchaseOrderBody {
   /** Idempotencia: repetir la misma recepción devuelve la registrada (`duplicate: true`). */
   operationId?: string;
   notes?: string | null;
+  /** N.° de guía de remisión del proveedor (opcional, hasta 50 caracteres). */
+  supplierGuide?: string | null;
 }
 
 export interface ReceivePurchaseOrderResult {

@@ -100,6 +100,25 @@ describe("recibir OC (escritorio)", () => {
     expect(second[1].operationId).toBe(first[1].operationId);
   });
 
+  it("la guía del proveedor es opcional: sin escribirla no se envía; escrita, se envía sin espacios sobrantes", async () => {
+    const user = userEvent.setup();
+    jest.mocked(receivePurchaseOrder).mockResolvedValue({ duplicate: false, reception: {} as never, purchaseOrder: order });
+    await setup();
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción (9)" }));
+    await waitFor(() => expect(receivePurchaseOrder).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1]).not.toHaveProperty("supplierGuide");
+  });
+
+  it("envía la guía del proveedor escrita", async () => {
+    const user = userEvent.setup();
+    jest.mocked(receivePurchaseOrder).mockResolvedValue({ duplicate: false, reception: {} as never, purchaseOrder: order });
+    await setup();
+    await user.type(screen.getByLabelText("Guía del proveedor (opcional)"), "  T001-00045 ");
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción (9)" }));
+    await waitFor(() => expect(receivePurchaseOrder).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1].supplierGuide).toBe("T001-00045");
+  });
+
   it("un 409 muestra el mensaje y pide refrescar", async () => {
     const user = userEvent.setup();
     jest.mocked(receivePurchaseOrder).mockRejectedValue({
