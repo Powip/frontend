@@ -755,6 +755,14 @@ function Step3({
             ¿Prefieres pagar con Yape o no carga el formulario? Continúa en la página de Flow
           </a>
         )}
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center justify-center gap-1.5 text-sm text-gray-400 hover:text-gray-600 font-medium py-1 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Volver a add-ons
+        </button>
       </div>
     );
   }
