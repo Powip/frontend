@@ -53,8 +53,13 @@ export interface RegisterData {
   district: string;
 }
 
-/** Reintentos de /flow/confirm mientras Flow asienta la tarjeta (202). */
-export const CONFIRM_MAX_ATTEMPTS = 10;
+/**
+ * Reintentos de /flow/confirm mientras Flow asienta la tarjeta (202): 10 a 3 s y el resto a 5 s,
+ * unos 3 minutos en total. Flow puede tardar varios minutos en confirmar un pago real.
+ */
+export const CONFIRM_MAX_ATTEMPTS = 40;
+const CONFIRM_FAST_ATTEMPTS = 10;
+export const CONFIRM_SLOW_DELAY_MS = 5000;
 /** Reintentos de /subscriptions/me esperando que el primer cobro quede aplicado. */
 export const PAYMENT_MAX_ATTEMPTS = 10;
 export const POLL_DELAY_MS = 3000;
@@ -79,6 +84,8 @@ export interface UseOnboardingFlowReturn {
   submitBillingEmail: (email: string) => Promise<void>;
   confirmPayment: () => Promise<void>;
   checkPaymentAgain: () => Promise<void>;
+  /** «Volver a verificar»: reconsulta /flow/confirm si nunca se confirmó la tarjeta; si no, la activación. */
+  verifyPayment: () => Promise<void>;
   restoreFromStorage: (stored: StoredOnboardingState) => void;
   retry: () => void;
   goBack: () => void;
@@ -707,15 +714,12 @@ export function useOnboardingFlow(
           }
           // Otros errores (red, 5xx): se reintenta.
         }
-        if (attempt < CONFIRM_MAX_ATTEMPTS - 1) await sleep(POLL_DELAY_MS);
+        if (attempt < CONFIRM_MAX_ATTEMPTS - 1)
+          await sleep(attempt < CONFIRM_FAST_ATTEMPTS ? POLL_DELAY_MS : CONFIRM_SLOW_DELAY_MS);
       }
 
-      if (isCurrentPayment(revision)) {
-        const message =
-          "No pudimos confirmar el registro de tu medio de pago. Volvé a intentarlo o contactá a soporte.";
-        toast.error(message);
-        dispatch({ type: "SET_ERROR", error: message });
-      }
+      // Flow no respondió a tiempo, pero el pago puede confirmarse después: no es un error.
+      if (isCurrentPayment(revision)) dispatch({ type: "SET_STEP", step: "PAYMENT_PENDING" });
     } finally {
       endPayment(revision);
     }
@@ -756,6 +760,20 @@ export function useOnboardingFlow(
       endPayment(revision);
     }
   }, [beginPayment, endPayment, isCurrentPayment, waitForActivation, completeScheduledMigration]);
+
+  /**
+   * «Volver a verificar» desde PAYMENT_PENDING. Si Flow nunca llegó a confirmar la tarjeta (no hay
+   * suscripción del checkout), se vuelve a consultar /flow/confirm; si ya la confirmó, solo se
+   * espera la activación.
+   */
+  const verifyPayment = useCallback(async () => {
+    const current = stateRef.current;
+    if (current.cardToken && !current.subscription && !verifyExistingPaymentRef.current) {
+      await confirmPayment();
+      return;
+    }
+    await checkPaymentAgain();
+  }, [confirmPayment, checkPaymentAgain]);
 
   const restoreFromStorage = useCallback(
     (stored: StoredOnboardingState) => {
@@ -834,6 +852,7 @@ export function useOnboardingFlow(
     submitBillingEmail,
     confirmPayment,
     checkPaymentAgain,
+    verifyPayment,
     restoreFromStorage,
     retry,
     goBack,

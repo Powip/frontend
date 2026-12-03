@@ -257,3 +257,39 @@ it("mientras se reintenta con el email corregido, el aviso sigue nombrando el em
   });
   await screen.findByText("Cargando widget de pago...");
 });
+
+it("desde el formulario de tarjeta se puede volver a add-ons, quitar uno y pedir un checkout nuevo sin él", async () => {
+  mocked.fetchAddOns.mockResolvedValue([
+    { id: "courier", code: "courier", name: "Integración Courier", amount: 30, annualAmount: 360, currency: "PEN" },
+  ]);
+  mocked.startFlowCheckout.mockResolvedValue({
+    subscriptionId: "new-subscription",
+    status: "PENDING_PAYMENT",
+    cardToken: "fixture-card-token",
+    redirectUrl: "https://www.flow.cl/fixture",
+  });
+  render(<OnboardingClient planName="Basic" />);
+  const courier = await screen.findByRole("button", { name: /Integración Courier/ });
+  fireEvent.click(courier);
+  fireEvent.click(await screen.findByRole("button", { name: /^Continuar con 1 add-on/ }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Registrar tarjeta" }));
+  });
+  await screen.findByText("Cargando widget de pago...");
+  expect(mocked.startFlowCheckout).toHaveBeenLastCalledWith("basic", ["courier"]);
+  expect(localStorage.getItem("powip_onboarding")).not.toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /Volver a add-ons/ }));
+
+  // Se descarta el checkout guardado y el cliente vuelve a elegir; Courier sigue marcado.
+  expect(localStorage.getItem("powip_onboarding")).toBeNull();
+  const again = await screen.findByRole("button", { name: /Integración Courier/ });
+  fireEvent.click(again);
+  fireEvent.click(await screen.findByRole("button", { name: "Continuar al pago" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Registrar tarjeta" }));
+  });
+  await waitFor(() => expect(mocked.startFlowCheckout).toHaveBeenCalledTimes(2));
+  expect(mocked.startFlowCheckout).toHaveBeenLastCalledWith("basic", []);
+  expect(mocked.confirmFlowCheckout).not.toHaveBeenCalled();
+});

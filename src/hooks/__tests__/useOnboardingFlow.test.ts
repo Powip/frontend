@@ -556,6 +556,51 @@ describe("useOnboardingFlow", () => {
     expect(onActivated).not.toHaveBeenCalled();
   });
 
+  it("confirm: Flow tarda ~2 min en asentar la tarjeta y aun así activa, sin mostrar error", async () => {
+    const { result, onActivated } = setup();
+    await reachWidget(result);
+    // 30 consultas pendientes (~2 min con 3 s las 10 primeras y 5 s el resto), luego confirma.
+    for (let i = 0; i < 30; i++) mocked.confirmFlowCheckout.mockResolvedValueOnce({ pending: true });
+    mocked.confirmFlowCheckout.mockResolvedValueOnce({ pending: false, subscription: active });
+
+    await act(async () => {
+      const p = result.current.confirmPayment();
+      await jest.advanceTimersByTimeAsync(10 * 3000 + 20 * 5000 + 1000);
+      await p;
+    });
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(31);
+    expect(result.current.state.step).toBe("DONE");
+    expect(result.current.state.error).toBeNull();
+    expect(onActivated).toHaveBeenCalled();
+  });
+
+  it("confirm: si Flow no confirma en ~3 min queda en PAYMENT_PENDING (no en error) y se puede reintentar", async () => {
+    const { result, onActivated } = setup();
+    await reachWidget(result);
+    mocked.confirmFlowCheckout.mockResolvedValue({ pending: true });
+
+    await act(async () => {
+      const p = result.current.confirmPayment();
+      await jest.advanceTimersByTimeAsync(10 * 3000 + 30 * 5000 + 1000);
+      await p;
+    });
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(40);
+    expect(result.current.state.step).toBe("PAYMENT_PENDING");
+    expect(result.current.state.error).toBeNull();
+    expect(onActivated).not.toHaveBeenCalled();
+
+    // Flow confirma después: «Volver a verificar» (verifyPayment) vuelve a consultar /confirm.
+    mocked.confirmFlowCheckout.mockReset();
+    mocked.confirmFlowCheckout.mockResolvedValue({ pending: false, subscription: active });
+    await act(() => result.current.verifyPayment());
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(1);
+    expect(result.current.state.step).toBe("DONE");
+    expect(onActivated).toHaveBeenCalled();
+  });
+
   it("confirm: tarjeta rechazada corta el flujo con error", async () => {
     const { result } = setup();
     await reachWidget(result);

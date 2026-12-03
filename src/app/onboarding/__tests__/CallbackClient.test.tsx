@@ -142,6 +142,7 @@ beforeEach(() => {
     initiateCardRegistration,
     confirmPayment,
     checkPaymentAgain,
+    verifyPayment: checkPaymentAgain,
     restoreFromStorage,
     retry: jest.fn(),
     goBack: jest.fn(),
