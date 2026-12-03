@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { toWhatsAppDigits } from "@/lib/phone";
 import axios from "axios";
 import { toast } from "sonner";
+import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import {
   Dialog,
   DialogContent,
@@ -57,6 +59,7 @@ interface ShippingGuide {
   externalCarrierId?: string | null;
   externalGuideReference?: string | null;
   shippingKey?: string | null;
+  hasShippingKey?: boolean | null;
   shippingOffice?: string | null;
   shippingProofUrl?: string | null;
   created_at: string;
@@ -94,6 +97,7 @@ export default function ProvinciaShipmentModal({
   // Editable fields
   const [externalGuideReference, setExternalGuideReference] = useState("");
   const [shippingKey, setShippingKey] = useState("");
+  const keyGate = useShippingKeyGate();
   const [shippingOffice, setShippingOffice] = useState("");
   const [shippingProofUrl, setShippingProofUrl] = useState("");
 
@@ -123,6 +127,11 @@ export default function ProvinciaShipmentModal({
   const pendingPayment = calculatePendingPayment(order);
   const isPaid = orderFinancialState(order).isPaid;
   const isProvincia = order.salesRegion === "PROVINCIA";
+  // Solo el dueño de la cuenta ve la clave sin aviso; el resto la abre con el candado (se avisa al administrador).
+  const keyPadlocked =
+    isPaid &&
+    keyGate.isPadlocked({ id: order.id, shippingKey: guide?.shippingKey, hasShippingKey: guide?.hasShippingKey || (order as { hasShippingKey?: boolean }).hasShippingKey });
+  const shownKey = keyGate.revealedKeyOf(order.id) ?? guide?.shippingKey ?? "";
 
   const handleSave = async () => {
     if (!guide) return;
@@ -133,7 +142,8 @@ export default function ProvinciaShipmentModal({
         `${process.env.NEXT_PUBLIC_API_COURIER}/shipping-guides/${guide.id}`,
         {
           externalGuideReference,
-          ...(shippingKey || isPaid ? { shippingKey } : {}),
+          // Con el candado puesto el campo va vacío porque la API oculta la clave: no se manda, o la borraría.
+          ...(keyPadlocked && !shippingKey ? {} : shippingKey || isPaid ? { shippingKey } : {}),
           shippingOffice,
           shippingProofUrl,
         },
@@ -545,7 +555,16 @@ export default function ProvinciaShipmentModal({
                     <Label className="text-xs flex items-center gap-1">
                       <Key className="h-3 w-3" /> Clave de envío
                     </Label>
-                    {isEditing ? (
+                    {keyPadlocked ? (
+                      <ShippingKeyPadlock
+                        orderId={order.id}
+                        orderNumber={order.orderNumber}
+                        onRevealed={(key) => {
+                          keyGate.markRevealed(order.id, key);
+                          setShippingKey(key);
+                        }}
+                      />
+                    ) : isEditing ? (
                         <Input
                           type={isPaid ? "text" : "password"}
                           value={shippingKey}
@@ -557,7 +576,7 @@ export default function ProvinciaShipmentModal({
                       <div className="flex items-center gap-2">
                         {isPaid ? (
                           <span className="font-medium text-lg">
-                            {guide?.shippingKey || "-"}
+                            {shownKey || "-"}
                           </span>
                         ) : (
                           <Badge className="bg-amber-100 text-amber-800">

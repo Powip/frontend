@@ -107,6 +107,8 @@ import ReassignDeliveryModal from "@/app/centro-envios/components/ReassignDelive
 import { hasPaymentProof, trackingUrlFor } from "@/app/centro-envios/components/shipmentUtils";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
+import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import ScheduledDeliverySection from "./ScheduledDeliverySection";
 import { trackShalomGuide } from "@/services/shalomService";
 import { DatosIncompletosBlock } from "@/components/atencion-cliente/cc-v2/DatosIncompletosBlock";
@@ -632,6 +634,22 @@ export default function CustomerServiceModal({
   // seguir habiendo saldo pendiente.
   const financialState = receipt ? receiptFinancialState(receipt) : null;
   const isDebtFree = financialState?.isPaid === true;
+  // Clave de envío: solo el dueño de la cuenta la ve sin aviso; los demás ven el candado y, al aceptar, el servidor
+  // registra la apertura y avisa al dueño.
+  const keyGate = useShippingKeyGate();
+  const keyOrderId = orderId ?? "";
+  const keyRevealed = keyGate.revealedKeyOf(keyOrderId);
+  const receiptHasKey = !!(receipt as { hasShippingKey?: boolean } | null)?.hasShippingKey;
+  const keyPadlocked =
+    isDebtFree &&
+    keyGate.isPadlocked({
+      id: keyOrderId,
+      shippingKey: receipt?.shippingKey || shippingGuide?.shippingKey,
+      hasShippingKey: receiptHasKey,
+    });
+  const shownShippingKey = keyRevealed ?? receipt?.shippingKey ?? shippingGuide?.shippingKey ?? "";
+  // Si la clave llegó oculta (candado sin abrir) no se manda en el PATCH: guardaría vacío y borraría la clave.
+  const keyMasked = !keyGate.isOwner && keyRevealed === undefined && !receipt?.shippingKey && receiptHasKey;
 
   const handleSaveTracking = async () => {
     if (!receipt || !orderId || !originalTracking) return;
@@ -654,7 +672,7 @@ export default function CustomerServiceModal({
       await patchOrder({
         externalTrackingNumber: receipt.externalTrackingNumber,
         shippingCode: receipt.shippingCode,
-        ...(receipt.shippingKey || isDebtFree ? { shippingKey: receipt.shippingKey } : {}),
+        ...(!keyMasked && (receipt.shippingKey || isDebtFree) ? { shippingKey: receipt.shippingKey } : {}),
         shippingOffice: receipt.shippingOffice,
       });
       toast.success("Tracking actualizado");
@@ -1670,7 +1688,7 @@ export default function CustomerServiceModal({
                               ningún texto. */}
                           {!isDebtFree ? (
                             <>
-                              {receipt.shippingKey ? lockedKeyCard : null}
+                              {receipt.shippingKey || receiptHasKey ? lockedKeyCard : null}
                               <Input type="password" className="mt-3 h-8 text-xs" placeholder="Registrar nueva clave (oculta)" value={newShippingKey} onChange={(event) => setNewShippingKey(event.target.value)} onBlur={async () => {
                                 if (!newShippingKey.trim()) return;
                                 try {
@@ -1678,6 +1696,17 @@ export default function CustomerServiceModal({
                                 } catch { toast.error("No se pudo guardar la clave de recojo"); }
                               }} />
                             </>
+                          ) : keyPadlocked ? (
+                            <div className="mt-3">
+                              <ShippingKeyPadlock
+                                orderId={keyOrderId}
+                                orderNumber={receipt.orderNumber ?? ""}
+                                onRevealed={(key) => {
+                                  keyGate.markRevealed(keyOrderId, key);
+                                  updateTrackingField("shippingKey", key);
+                                }}
+                              />
+                            </div>
                           ) : (
                             <div className="mt-3">
                               <span className="text-muted-foreground block text-[10px] uppercase mb-1">
@@ -1709,6 +1738,7 @@ export default function CustomerServiceModal({
                         (receipt.externalTrackingNumber ||
                           receipt.shippingCode ||
                           receipt.shippingKey ||
+                          receiptHasKey ||
                           receipt.shippingOffice) && (
                           <div className="col-span-full mt-4 pt-4 border-t border-dashed border-muted-foreground/30">
                             <div className="grid grid-cols-2 gap-4">
@@ -1759,13 +1789,24 @@ export default function CustomerServiceModal({
                                   <span className="text-muted-foreground block text-xs underline mb-1">
                                     Clave
                                   </span>
-                                  <span className="text-sm font-semibold">
-                                    {receipt.shippingKey || "-"}
-                                  </span>
+                                  {keyPadlocked ? (
+                                    <ShippingKeyPadlock
+                                      orderId={keyOrderId}
+                                      orderNumber={receipt.orderNumber ?? ""}
+                                      onRevealed={(key) => {
+                                        keyGate.markRevealed(keyOrderId, key);
+                                        updateTrackingField("shippingKey", key);
+                                      }}
+                                    />
+                                  ) : (
+                                    <span className="text-sm font-semibold">
+                                      {shownShippingKey || "-"}
+                                    </span>
+                                  )}
                                 </div>
                               )}
                             </div>
-                            {!isDebtFree && !!receipt.shippingKey && lockedKeyCard}
+                            {!isDebtFree && (!!receipt.shippingKey || receiptHasKey) && lockedKeyCard}
                           </div>
                         )}
                     </div>

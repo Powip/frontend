@@ -1,6 +1,8 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
+import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import { TableCell, TableRow } from "@/components/ui/table";
 
 export interface TrackingEditValue {
@@ -13,6 +15,9 @@ export interface TrackingEditValue {
 interface SaleSecondaryDetailsProps {
   sale: {
     id: string;
+    orderNumber?: string;
+    shippingKey?: string;
+    hasShippingKey?: boolean;
     externalId?: string | null;
     district: string;
     zone: string;
@@ -55,6 +60,8 @@ export function SaleSecondaryDetails({
 }: SaleSecondaryDetailsProps) {
   const isSaving = savingOrderId === sale.id;
   const isDebtFree = sale.pendingPayment <= 0;
+  const keyGate = useShippingKeyGate();
+  const keyPadlocked = isDebtFree && keyGate.isPadlocked({ id: sale.id, shippingKey: sale.shippingKey, hasShippingKey: sale.hasShippingKey });
 
   return (
     <TableRow className="bg-muted/30 hover:bg-muted/30">
@@ -130,6 +137,16 @@ export function SaleSecondaryDetails({
                 <label className="text-[10px] text-muted-foreground">
                   Clave
                 </label>
+                {keyPadlocked ? (
+                  <ShippingKeyPadlock
+                    orderId={sale.id}
+                    orderNumber={sale.orderNumber ?? ""}
+                    onRevealed={(key) => {
+                      keyGate.markRevealed(sale.id, key);
+                      updateTrackingField(sale.id, "shippingKey", key);
+                    }}
+                  />
+                ) : (
                 <input
                   type="text"
                   className={`w-full h-8 px-2 text-xs border rounded bg-background transition disabled:cursor-not-allowed disabled:opacity-60 ${
@@ -148,6 +165,7 @@ export function SaleSecondaryDetails({
                       : "El pedido debe quedar libre de deuda antes de ingresar la clave"
                   }
                 />
+                )}
               </div>
               <div className="space-y-1">
                 <label className="text-[10px] text-muted-foreground">
