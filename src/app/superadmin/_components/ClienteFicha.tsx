@@ -10,10 +10,12 @@ import { usePaginas } from "@/hooks/usePaginas";
 import { useClientPayments } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
-import type { AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
@@ -111,12 +113,28 @@ function Pagos({ userId }: { userId: string | null }) {
 const BOTON_ACCION =
   "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
 
-type Accion = "pago" | "extender" | "addon";
+type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension";
 
-function Acciones({ client, now }: { client: AdminClient; now: Date }) {
+function Excepcion({ o }: { o: AccessOverride }) {
+  const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
+  const hasta = o.until ? ` hasta el ${diaCorto(o.until, true)}` : " sin fecha de fin";
+  return (
+    <li className="text-[13px]">
+      <span className="font-medium">{`${que} desde el ${diaCorto(o.createdAt, true)}${hasta}`}</span>
+      <span className="text-pc-text-muted">{` · ${o.reason}`}</span>
+    </li>
+  );
+}
+
+/** Acciones de la suscripción que se muestra (si hay) y de la empresa (si hay). */
+function Acciones({ row, now }: { row: ClientRow; now: Date }) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
-  if (!client.subscriptionId) return null;
-  const manual = client.gateway === "MANUAL";
+  const client = row.client?.subscriptionId ? row.client : null;
+  const companyId = row.companyId;
+  if (!client && !companyId) return null;
+  const manual = client?.gateway === "MANUAL";
+  const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
+  const exentaPorConfiguracion = row.exempt && !exencion;
   const cerrar = () => setAbierta(null);
   const boton = (accion: Accion, texto: string) => (
     <button type="button" onClick={() => setAbierta(accion)} className={BOTON_ACCION}>
@@ -125,14 +143,30 @@ function Acciones({ client, now }: { client: AdminClient; now: Date }) {
   );
   return (
     <Seccion titulo="Acciones">
+      {(row.overrides.length > 0 || exentaPorConfiguracion) && (
+        <ul className="space-y-1">
+          {row.overrides.map((o) => (
+            <Excepcion key={`${o.kind}-${o.createdAt}`} o={o} />
+          ))}
+          {exentaPorConfiguracion && (
+            <li className="text-[13px] text-pc-text-muted">Exenta por la configuración del servicio: se cambia ahí, no desde el panel.</li>
+          )}
+        </ul>
+      )}
       <div className="flex flex-wrap gap-2">
-        {manual && boton("pago", "Registrar pago")}
-        {manual && boton("extender", "Extender")}
-        {boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
+        {client && manual && boton("pago", "Registrar pago")}
+        {client && manual && boton("extender", "Extender")}
+        {client && boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
+        {companyId && !exentaPorConfiguracion && boton("eximir", exencion ? "Cambiar exención" : "Eximir")}
+        {companyId && exencion && boton("quitarExencion", "Quitar exención")}
+        {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
       </div>
-      {abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
-      {abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
-      {abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
+      {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} now={now} onClose={cerrar} />}
+      {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
+      {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
     </Seccion>
   );
 }
@@ -268,7 +302,7 @@ export function ClienteFicha({
               )}
             </Seccion>
 
-            {c && <Acciones key={`acciones-${row.key}`} client={c} now={now} />}
+            <Acciones key={`acciones-${row.key}`} row={row} now={now} />
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
