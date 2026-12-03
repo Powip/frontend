@@ -1095,10 +1095,10 @@ function StepSuccess({
           </div>
           <div>
             <p className="text-sm font-semibold text-gray-900">
-              ¿Querés sacarle el máximo a Powip?
+              ¿Quieres sacarle el máximo a Powip?
             </p>
             <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
-              Agendá una reunión de onboarding gratuita — un especialista te guiará por las
+              Agenda una reunión de onboarding gratuita — un especialista te guiará por las
               funciones clave de tu plan.
             </p>
           </div>

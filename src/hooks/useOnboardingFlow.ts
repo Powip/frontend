@@ -609,7 +609,7 @@ export function useOnboardingFlow(
     if (!token) {
       dispatch({
         type: "SET_ERROR",
-        error: "No encontramos el registro de tu medio de pago. Volvé a intentarlo.",
+        error: "No encontramos el registro de tu medio de pago. Vuelve a intentarlo.",
       });
       endPayment(revision);
       return;
@@ -706,8 +706,8 @@ export function useOnboardingFlow(
             });
             const message =
               code === "CARD_REJECTED"
-                ? "Flow no pudo registrar tu medio de pago. Probá con otra tarjeta o con Yape."
-                : "Este registro del medio de pago ya no es válido. Volvé a intentarlo.";
+                ? "Flow no pudo registrar tu medio de pago. Prueba con otra tarjeta o con Yape."
+                : "Este registro del medio de pago ya no es válido. Vuelve a intentarlo.";
             toast.error(message);
             dispatch({ type: "SET_ERROR", error: message });
             return;
