@@ -219,9 +219,13 @@ export const setSellerCommission = async (
 };
 
 // Obtener resumen por vendedores
-export const getSellerSummary = async (companyId: string) => {
+export const getSellerSummary = async (companyId: string, fromDate?: string, toDate?: string) => {
+  const qs = new URLSearchParams();
+  if (fromDate) qs.set("fromDate", fromDate);
+  if (toDate) qs.set("toDate", toDate);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
   const { data } = await axios.get(
-    `${API.ventas}/order-header/summary/company/${companyId}/sellers`,
+    `${API.ventas}/order-header/summary/company/${companyId}/sellers${suffix}`,
   );
   return data;
 };

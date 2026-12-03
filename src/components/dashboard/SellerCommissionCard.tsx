@@ -108,8 +108,8 @@ export const SellerCommissionCard: React.FC<Props> = ({ sellers, fromDate, toDat
         <CardContent>
           <p className="mb-3 text-xs text-muted-foreground">
             Del {fromDate} al {toDate}. Comisión = ventas válidas × porcentaje. Ventas válidas:
-            todas las del periodo menos las anuladas (las mismas del gráfico de arriba). El
-            porcentaje es opcional: sin porcentaje no se calcula comisión.
+            todas las del periodo menos las anuladas. El porcentaje es opcional: sin porcentaje no
+            se calcula comisión.
           </p>
           {error && (
             <p role="alert" className="mb-3 text-xs text-destructive">
