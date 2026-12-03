@@ -22,6 +22,7 @@ function toAccess(data: unknown): SubscriptionAccess | null {
     deadline: record.deadline as string | null,
     firstChargeDate: record.firstChargeDate as string | null,
     owner: record.owner,
+    ...(record.reason === "SUSPENDED" ? { reason: "SUSPENDED" as const } : {}),
   };
 }
 
