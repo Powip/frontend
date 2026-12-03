@@ -23,6 +23,9 @@ export interface QuotationLine {
   addedBy?: "VENDEDOR" | "CLIENTE";
   attributes?: Record<string, unknown>;
   imageUrl?: string | null;
+  /** Descuento de la línea: pct = % sobre el precio; amt = S/ por unidad (igual que Registrar venta). */
+  discountMode?: "pct" | "amt" | null;
+  discountValue?: number | null;
   /** COMBO = un pack BUNDLE en una sola línea con la variante elegida de cada producto. */
   kind?: "PRODUCT" | "COMBO";
   components?: QuotationLineComponent[];

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { DiscountEditor } from "@/components/registrar-venta/CartLines";
 import PromoGiftsPanel from "@/components/registrar-venta/PromoGiftsPanel";
 import SuggestionsPanel from "@/components/registrar-venta/SuggestionsPanel";
 import { PhoneInput } from "@/components/shared/PhoneInput";
@@ -40,7 +41,9 @@ import {
   giftAmountProgress,
   groupCatalog,
   groupSummary,
+  lineDiscountError,
   optionStock,
+  quotationLineDiscounts,
   quotationVolumeDiscounts,
   variantAttributes,
 } from "@/lib/quotations/quotationFormPricing";
@@ -81,6 +84,8 @@ function toCart(line: QuotationLine): CartItem {
     packId: line.packId,
     isGift: line.isGift,
     imageUrl: line.imageUrl,
+    discMode: line.discountMode ?? null,
+    discValue: line.discountValue ?? undefined,
   };
 }
 
@@ -193,7 +198,7 @@ export default function QuotationForm({
   // El precio de la línea es el de lista; el pack por volumen va como descuento aparte (bug AMELIA).
   const linePrice = (line: CartItem) =>
     isVolumeLine(line) ? (line.pvp ?? line.price) : line.price;
-  const discounts = quotationVolumeDiscounts(
+  const packDiscounts = quotationVolumeDiscounts(
     cart.map((line) => ({
       id: line.id,
       quantity: line.quantity,
@@ -208,6 +213,19 @@ export default function QuotationForm({
       packPrice: pack.packPrice,
     })),
   );
+  // Descuento por línea (% o S/ c/u): sale como línea aparte, igual que ms-ventas.
+  const lineDiscountInput = (line: CartItem) => ({
+    id: line.id,
+    name: line.productName,
+    quantity: line.quantity,
+    unitPrice: linePrice(line),
+    isGift: line.isGift,
+    discountMode: line.discMode === "pct" || line.discMode === "amt" ? line.discMode : null,
+    discountValue: line.discValue ?? null,
+  });
+  const lineDiscounts = quotationLineDiscounts(cart.map(lineDiscountInput), packDiscounts);
+  const discounts = [...packDiscounts, ...lineDiscounts];
+  const [discountEditorId, setDiscountEditorId] = useState<string | null>(null);
   const subtotal =
     cart.reduce((sum, line) => sum + line.quantity * linePrice(line), 0) +
     combos.reduce((sum, combo) => sum + combo.quantity * combo.unitPrice, 0);
@@ -688,6 +706,15 @@ export default function QuotationForm({
       return setError(
         "Cada línea necesita un nombre, una cantidad entera mayor a cero y un precio válido.",
       );
+    for (const line of cart) {
+      if (line.isGift || (line.discMode !== "pct" && line.discMode !== "amt")) continue;
+      const discountProblem = lineDiscountError(
+        line.discMode,
+        Number(line.discValue),
+        linePrice(line),
+      );
+      if (discountProblem) return setError(`${line.productName}: ${discountProblem}`);
+    }
     if (stockIssue)
       return setError("Hay productos sin stock suficiente. Reduce la cantidad o quita la línea.");
     if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())
@@ -727,6 +754,11 @@ export default function QuotationForm({
                 : undefined,
             isGift: line.isGift || false,
             imageUrl: line.imageUrl,
+            ...(!line.isGift &&
+            (line.discMode === "pct" || line.discMode === "amt") &&
+            Number(line.discValue) > 0
+              ? { discountMode: line.discMode, discountValue: Number(line.discValue) }
+              : {}),
             addedBy: quotation?.lines.find((original) => original.id === line.id)?.addedBy,
           }),
         )
@@ -1109,6 +1141,8 @@ export default function QuotationForm({
                   </div>
                 )}
                 {cart.map((line, index) => {
+                  const lineDiscount =
+                    lineDiscounts.find((discount) => discount.lineIds[0] === line.id)?.amount ?? 0;
                   const insufficient = Boolean(
                     line.variantId &&
                       stock[line.variantId] != null &&
@@ -1309,10 +1343,94 @@ export default function QuotationForm({
                             }
                           />
                         </div>
-                        <strong className="ml-auto pb-2 text-sm">
-                          {money(line.quantity * linePrice(line))}
-                        </strong>
+                        <div className="ml-auto pb-1 text-right text-sm">
+                          {lineDiscount > 0 && (
+                            <span
+                              data-testid="quotation-line-list-price"
+                              className="block text-xs text-muted-foreground line-through"
+                            >
+                              {money(line.quantity * linePrice(line))}
+                            </span>
+                          )}
+                          <strong data-testid="quotation-line-subtotal">
+                            {money(line.quantity * linePrice(line) - lineDiscount)}
+                          </strong>
+                          {lineDiscount > 0 && (
+                            <span
+                              data-testid="quotation-line-discount"
+                              className="block text-xs text-emerald-700"
+                            >
+                              −{money(lineDiscount)}
+                            </span>
+                          )}
+                        </div>
                       </div>
+                      {!line.isGift && (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            data-testid="quotation-line-discount-button"
+                            onClick={() =>
+                              setDiscountEditorId((current) =>
+                                current === line.id ? null : line.id,
+                              )
+                            }
+                          >
+                            {line.discMode === "pct" || line.discMode === "amt"
+                              ? "Editar descuento"
+                              : "Descuento"}
+                          </Button>
+                          {(line.discMode === "pct" || line.discMode === "amt") &&
+                            Number(line.discValue) > 0 && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                                {line.discMode === "pct"
+                                  ? `−${line.discValue}%`
+                                  : `−S/ ${Number(line.discValue).toFixed(2)} c/u`}
+                              </span>
+                            )}
+                        </div>
+                      )}
+                      {!line.isGift && discountEditorId === line.id && (
+                        <DiscountEditor
+                          allowManual={false}
+                          line={{
+                            ...line,
+                            pvp: linePrice(line),
+                            price:
+                              linePrice(line) - (line.quantity > 0 ? lineDiscount / line.quantity : 0),
+                          }}
+                          onApply={(mode, value) => {
+                            const error = lineDiscountError(mode, value, linePrice(line));
+                            if (error) {
+                              toast.error(error);
+                              return;
+                            }
+                            setCart((previous) =>
+                              previous.map((item) =>
+                                item.id === line.id
+                                  ? { ...item, discMode: mode, discValue: value }
+                                  : item,
+                              ),
+                            );
+                            setDiscountEditorId(null);
+                          }}
+                          onSetPrice={() => undefined}
+                          onClear={() => {
+                            setCart((previous) =>
+                              previous.map((item) =>
+                                item.id === line.id
+                                  ? { ...item, discMode: null, discValue: undefined }
+                                  : item,
+                              ),
+                            );
+                            setDiscountEditorId(null);
+                          }}
+                          onClose={() => setDiscountEditorId(null)}
+                        />
+                      )}
                       {insufficient && (
                         <p role="alert" className="flex gap-1 text-xs text-red-700">
                           <AlertTriangle className="h-4 w-4 shrink-0" />
