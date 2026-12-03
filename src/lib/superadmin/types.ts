@@ -90,6 +90,10 @@ export interface AdminClient {
   totalPaid: number;
   lastFailedAt: LimaDateTime | null;
   checkoutAttempts: number;
+  /** Id de la suscripción que se muestra: sobre ella actúa el panel. */
+  subscriptionId: string | null;
+  /** La Flow que le va a cobrar; con ella no se registran pagos manuales ni se extiende la manual. */
+  flowCharging: { subscriptionId: string; nextChargeDate: LimaDay | null } | null;
 }
 
 export interface AdminClients {
@@ -101,7 +105,53 @@ export interface AdminClients {
   exemptCompanyIds: string[];
   accessWithoutSubscription: AccessState | null;
   clients: AdminClient[];
+  /** Tanda 2: empresas suspendidas desde el panel. */
+  suspendedCompanyIds: string[];
+  /** Tanda 2: exenciones y suspensiones del panel que rigen hoy (las de la variable no aparecen). */
+  accessOverrides: AccessOverride[];
 }
+
+export interface AccessOverride {
+  companyId: string;
+  kind: "EXEMPT" | "SUSPEND";
+  /** Último día (incluido); null = sin fecha. */
+  until: LimaDay | null;
+  reason: string;
+  createdBy: string | null;
+  /** Instante (…Z). */
+  createdAt: string;
+}
+
+export type ManualPaymentMethod = "YAPE" | "PLIN" | "TRANSFERENCIA" | "EFECTIVO" | "OTRO";
+
+/** Una fila del historial de acciones del superadmin. `source` lo pone el front (la E2 suma "usuarios"). */
+export interface AdminAction {
+  id: string;
+  /** Instante (…Z). */
+  createdAt: string;
+  actorUserId: string | null;
+  action: string;
+  targetUserId: string | null;
+  companyId: string | null;
+  subscriptionId: string | null;
+  reason: string | null;
+  detail: Record<string, unknown> | null;
+  source: "suscripciones" | "usuarios";
+}
+
+/** Suscripción como queda después de una acción. */
+export interface AdminSubscription {
+  id: string;
+  userId: string;
+  gateway: string | null;
+  status: string | null;
+  plan: string | null;
+  startDate: LimaDay | null;
+  endDate: LimaDay | null;
+  autoRenewal: boolean | null;
+}
+
+export type AdminClientAddOn = AdminClient["addOns"][number];
 
 export interface AdminPayment {
   date: LimaDateTime;

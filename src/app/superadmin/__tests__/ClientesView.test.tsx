@@ -46,6 +46,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   totalPaid: 99,
   lastFailedAt: null,
   checkoutAttempts: 0,
+  subscriptionId: null,
+  flowCharging: null,
   ...over,
 });
 
@@ -102,6 +104,8 @@ beforeEach(() => {
     accessDeadline: null,
     pilotCompanyIds: [],
     exemptCompanyIds: ["c3"],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
     accessWithoutSubscription: null,
     clients: [
       client("u1"),

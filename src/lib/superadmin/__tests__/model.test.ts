@@ -48,6 +48,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   totalPaid: 198,
   lastFailedAt: null,
   checkoutAttempts: 0,
+  subscriptionId: null,
+  flowCharging: null,
   ...over,
 });
 
@@ -57,6 +59,8 @@ const clients = (list: AdminClient[], over: Partial<AdminClients> = {}): AdminCl
   accessDeadline: null,
   pilotCompanyIds: [],
   exemptCompanyIds: [],
+  suspendedCompanyIds: [],
+  accessOverrides: [],
   accessWithoutSubscription: "AVISO",
   clients: list,
   ...over,
@@ -146,6 +150,8 @@ describe("buildClientRows", () => {
       companies: [company("c1", "u1"), company("c2", "u2")],
       clients: clients([client("u1", { autoRenewal: false }), client("u2", { gateway: "MANUAL", autoRenewal: false })], {
         exemptCompanyIds: ["c2"],
+        suspendedCompanyIds: [],
+        accessOverrides: [],
       }),
     });
     expect(rows[0]).toMatchObject({ exempt: false, renewalOff: true });

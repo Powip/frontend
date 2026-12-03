@@ -62,7 +62,7 @@ const overview: AdminOverview = {
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => ok(overview),
   useAdminClients: () =>
-    ok({ generatedAt: "", today: "2026-12-02", accessDeadline: null, pilotCompanyIds: [], exemptCompanyIds: [], accessWithoutSubscription: null, clients: [] }),
+    ok({ generatedAt: "", today: "2026-12-02", accessDeadline: null, pilotCompanyIds: [], exemptCompanyIds: [], suspendedCompanyIds: [], accessOverrides: [], accessWithoutSubscription: null, clients: [] }),
   useSuperadminCompanies: () =>
     ok([
       { id: "c1", name: "Empresa uno", userId: "u1" },
