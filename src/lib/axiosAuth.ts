@@ -5,6 +5,7 @@ import axios, {
 } from "axios";
 import { renewCurrentSession } from "./sessionRefresh";
 import { type SessionSnapshot, tokenStore } from "./tokenStore";
+import { rememberTrackingTokens } from "./trackingToken";
 
 interface SessionRequestConfig extends InternalAxiosRequestConfig {
   _authSession?: SessionSnapshot;
@@ -44,7 +45,13 @@ axiosAuth.interceptors.request.use((config: SessionRequestConfig) => {
   return config;
 });
 
-axiosAuth.interceptors.response.use(undefined, async (error: unknown) => {
+axiosAuth.interceptors.response.use(
+  (response) => {
+    // ms-ventas manda `trackingToken` en cada pedido: se guarda para armar los links de rastreo con `?t=`.
+    rememberTrackingTokens(response.data);
+    return response;
+  },
+  async (error: unknown) => {
   if (!axios.isAxiosError(error) || error.response?.status !== 401) throw error;
   const config = error.config as SessionRequestConfig | undefined;
   const session = config?._authSession;
@@ -74,7 +81,8 @@ axiosAuth.interceptors.response.use(undefined, async (error: unknown) => {
   }
   config.headers.set("Authorization", `Bearer ${renewed.token}`);
   return axiosAuth.request(config);
-});
+  },
+);
 
 /**
  * Para clientes sin renovación propia: ante un 401 con el bearer vigente comprueba

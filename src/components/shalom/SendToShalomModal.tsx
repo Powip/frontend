@@ -65,6 +65,7 @@ import {
   type ShalomShipmentError,
   type ShalomShipmentTracking,
 } from "@/components/shalom/shalomBatchSend";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 // Sentinel para representar el valor vacío "" que exige la API de Shalom.
 // Radix Select no admite value="" en SelectItem — usar este sentinel y mapear al enviar.
@@ -1162,7 +1163,7 @@ export default function SendToShalomModal({
     );
 
   const handleShareTrackingWhatsApp = (order: any) => {
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+    const trackingUrl = buildTrackingUrl(order.orderNumber);
     const whatsappUrl = buildWhatsAppUrl(
       order.customer?.phoneNumber,
       `Hola ${order.customer?.fullName || ""}, tu pedido ${order.orderNumber} ya fue registrado con Shalom. Puedes seguir tu envío aquí: ${trackingUrl}`,

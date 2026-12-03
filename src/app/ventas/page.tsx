@@ -149,6 +149,7 @@ import {
 } from "@/services/atencionClienteService";
 import ReassignSellerModal from "@/components/modals/ReassignSellerModal";
 import { UserPen, Instagram, Facebook, MessageCircle } from "lucide-react";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 /* -----------------------------------------
    Types
@@ -234,6 +235,8 @@ export interface Sale extends UnitAssignmentState {
   externalTrackingNumber: string;
   shippingCode: string;
   shippingKey: string;
+  /** La clave existe aunque la API la oculte (quien no es dueño la abre con el candado). */
+  hasShippingKey?: boolean;
   shippingOffice: string;
   sellerName: string | null;
   items: OrderItem[];
@@ -393,6 +396,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
     externalTrackingNumber: order.externalTrackingNumber || "",
     shippingCode: order.shippingCode || "",
     shippingKey: order.shippingKey || "",
+    hasShippingKey: !!order.hasShippingKey,
     shippingOffice: order.shippingOffice || "",
     sellerName: order.sellerName ?? null,
     items: order.items || [],
@@ -1339,7 +1343,7 @@ Estado: ${sale.status}
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
     }
 
@@ -1385,6 +1389,8 @@ Estado: ${sale.status}
 
     const data = trackingEdits[orderId];
     if (!data) return;
+    // Clave oculta por la API (candado): el campo va vacío y no es un borrado, así que no se manda.
+    const keyMasked = !data.shippingKey && !!sales.find((s) => s.id === orderId)?.hasShippingKey && !sales.find((s) => s.id === orderId)?.shippingKey;
 
     setSavingOrderId(orderId);
     try {
@@ -1393,7 +1399,7 @@ Estado: ${sale.status}
         {
           externalTrackingNumber: data.externalTrackingNumber,
           shippingCode: data.shippingCode,
-          shippingKey: data.shippingKey,
+          ...(keyMasked ? {} : { shippingKey: data.shippingKey }),
           shippingOffice: data.shippingOffice,
         },
       );
@@ -1407,7 +1413,7 @@ Estado: ${sale.status}
                 ...s,
                 externalTrackingNumber: data.externalTrackingNumber,
                 shippingCode: data.shippingCode,
-                shippingKey: data.shippingKey,
+                ...(keyMasked ? {} : { shippingKey: data.shippingKey }),
                 shippingOffice: data.shippingOffice,
               }
             : s,

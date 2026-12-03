@@ -1,6 +1,8 @@
 "use client";
 
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
+import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 
@@ -85,6 +87,7 @@ import {
   isOlvaCourier,
   isMercourierCourier,
 } from "@/utils/courierNormalizer";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 export interface ShippingGuide {
   id: string;
@@ -342,6 +345,7 @@ export default function GuideDetailsModal({
   );
 
   // Estado para tracking por pedido (key = orderId)
+  const keyGate = useShippingKeyGate();
   const [orderTrackingFields, setOrderTrackingFields] = useState<
     Record<
       string,
@@ -457,7 +461,12 @@ export default function GuideDetailsModal({
         `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${orderId}`,
         {
           externalTrackingNumber: trackingData.externalTrackingNumber || null,
-          ...(trackingData.shippingKey || canRevealKey ? { shippingKey: trackingData.shippingKey || null } : {}),
+          // Con el candado puesto el campo va vacío porque la API oculta la clave: no se manda, o la borraría.
+          ...(keyGate.isPadlocked(currentOrder) && !trackingData.shippingKey
+            ? {}
+            : trackingData.shippingKey || canRevealKey
+              ? { shippingKey: trackingData.shippingKey || null }
+              : {}),
           trackingUrl: trackingData.trackingUrl || null,
           shippingOffice: trackingData.shippingOffice || null,
           shippingCode: trackingData.shippingCode || null,
@@ -681,7 +690,7 @@ export default function GuideDetailsModal({
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
     }
 
@@ -1008,7 +1017,7 @@ export default function GuideDetailsModal({
 
       const labelsData = await Promise.all(
         ordersDetails.map(async (order) => {
-          const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+          const trackingUrl = buildTrackingUrl(order.orderNumber);
           // Fuente en mayor resolución (200px) que el tamaño mostrado en la
           // etiqueta (~92px): al imprimir, un QR generado más grande y luego
           // achicado por CSS escanea mejor que uno nativo pequeño. El código
@@ -1882,6 +1891,16 @@ export default function GuideDetailsModal({
                                   <label className="text-xs text-muted-foreground">
                                     Clave de Envío
                                   </label>
+                                  {!keyLocked && keyGate.isPadlocked(order) ? (
+                                    <ShippingKeyPadlock
+                                      orderId={order.id}
+                                      orderNumber={order.orderNumber}
+                                      onRevealed={(key) => {
+                                        keyGate.markRevealed(order.id, key);
+                                        updateOrderTrackingField(order.id, "shippingKey", key);
+                                      }}
+                                    />
+                                  ) : (
                                   <div className="relative">
                                     <input
                                       type={keyLocked ? "password" : "text"}
@@ -1911,6 +1930,7 @@ export default function GuideDetailsModal({
                                       onClick={(e) => e.stopPropagation()}
                                     />
                                   </div>
+                                  )}
                                 </div>
                                 <div className="space-y-1">
                                   <label className="text-xs text-muted-foreground">

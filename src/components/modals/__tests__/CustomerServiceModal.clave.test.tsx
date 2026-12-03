@@ -33,9 +33,10 @@ jest.mock('next/navigation', () => ({
   usePathname: jest.fn(() => '/ventas'),
 }));
 
+let mockOwner = true;
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    auth: { accessToken: 'token', company: { stores: [] } },
+    auth: { accessToken: 'token', user: { id: 'u-1' }, company: { stores: [], userId: mockOwner ? 'u-1' : 'u-dueno' } },
     hasPermission: () => false,
   }),
 }));
@@ -127,6 +128,24 @@ function renderModal(showTracking: boolean) {
 describe('CustomerServiceModal — visibilidad de la clave', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockOwner = true;
+  });
+
+  it('no dueño, sin saldo, la API manda la clave oculta: muestra el candado y no la clave', async () => {
+    mockOwner = false;
+    const impl = (url: string) => {
+      if (url.endsWith('/receipt')) return Promise.resolve({ data: { ...buildReceipt(0, ''), shippingKey: null, hasShippingKey: true } });
+      if (url.endsWith('/evidence')) return Promise.resolve({ data: [] });
+      if (url.includes('/log-ventas/')) return Promise.resolve({ data: [] });
+      if (url.includes('/order-header/')) return Promise.resolve({ data: { id: 'order-1', status: 'PENDIENTE', payments: [] } });
+      return Promise.reject(new Error('not found'));
+    };
+    axios.get.mockImplementation(impl);
+    axios.default.get.mockImplementation(impl);
+    renderModal(false);
+    expect(await screen.findByText('TRK-1')).toBeInTheDocument();
+    expect(screen.queryByText(CLAVE)).not.toBeInTheDocument();
+    expect(screen.getByText(/Abrir clave|clave secreta|Ver clave/i)).toBeInTheDocument();
   });
 
   it.each([40, 0.01])('showTracking=false con saldo %s: no muestra la clave y muestra el bloqueo', async (balance) => {

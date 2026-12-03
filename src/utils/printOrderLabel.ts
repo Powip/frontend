@@ -74,6 +74,7 @@ export interface OrderReceipt extends PrintableReceiptTracking {
   externalTrackingNumber?: string | null;
   shippingCode?: string | null;
   shippingKey?: string | null;
+  hasShippingKey?: boolean | null;
   shippingOffice?: string | null;
   upsellOffered?: boolean;
   upsellAccepted?: boolean;

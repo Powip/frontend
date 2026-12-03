@@ -63,6 +63,7 @@ import { isShalomCourier } from "@/utils/courierNormalizer";
 import { ShalomStatusBadge } from "./ShalomStatusBadge";
 import { useShalomLiveStatuses, SHALOM_STEP_STYLES, SHALOM_STEP_ICONS } from "./useShalomLiveStatus";
 import { formatShalomSyncedAt } from "./shalomSyncedAt";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 interface ShippingGuide {
   id: string;
@@ -939,7 +940,7 @@ export default function ShalomOrderTrackingView() {
                             className="h-7 w-7"
                             title="Copiar link de rastreo"
                             onClick={() => {
-                              const url = `https://www.powip.lat/rastreo/${order.orderNumber}`;
+                              const url = buildTrackingUrl(order.orderNumber, "https://www.powip.lat");
                               navigator.clipboard.writeText(url);
                               setCopiedOrderId(order.id);
                               setTimeout(() => setCopiedOrderId(null), 2000);
