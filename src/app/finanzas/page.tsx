@@ -28,6 +28,7 @@ import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Label } from "@/components/ui/label";
 
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
+import { driverPaymentLabel } from "@/utils/driverPayment";
 import { useAuth } from "@/contexts/AuthContext";
 import axiosAuth from "@/lib/axiosAuth";
 import { useQuery } from "@tanstack/react-query";
@@ -156,6 +157,8 @@ export interface Sale extends UnitAssignmentState {
   isCrm: boolean;
   /** Comprobante del CRM cuya venta no está entre los pedidos cargados. */
   withoutOrder?: boolean;
+  /** Módulo repartidor: «Repartidor · nombre» si un pago por validar lo registró el repartidor desde su link. */
+  driverLabel?: string | null;
 }
 
 const CRM_ORIGIN = "CRM · Pau";
@@ -254,6 +257,7 @@ function mapOrderToSale(order: OrderHeader): Sale {
     origin: saleOrigin(order),
     isLive: order.externalSource === "POWIP_LIVE",
     isCrm: order.externalSource === "crm_pau",
+    driverLabel: pendingPayments.map(driverPaymentLabel).find((label) => label !== null) ?? null,
   };
 }
 
@@ -1312,6 +1316,11 @@ Estado: ${sale.status}
                             <Badge variant="outline" className={sale.isLive ? "border-primary/20 bg-primary/5 text-primary" : undefined}>
                               {sale.origin}
                             </Badge>
+                            {sale.driverLabel && (
+                              <Badge variant="outline" className="mt-1 border-[#027778]/30 bg-[#C0DDDE] text-[#027778]">
+                                {sale.driverLabel}
+                              </Badge>
+                            )}
                           </TableCell>
                           <TableCell className="lg:sticky w-[160px] min-w-[160px] lg:z-10 bg-background border-r">
                             {sale.clientName}

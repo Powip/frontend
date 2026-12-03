@@ -54,6 +54,8 @@ import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
+import { canSeeDeliveryModule } from "@/config/permissions.config";
+import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
 import {
   escapePrintHtml,
   renderPrintableUnitCodesHtml,
@@ -315,6 +317,18 @@ export default function GuideDetailsModal({
       ordersDetails
         .filter((o) => o.evaStatus)
         .reduce((sum, o) => sum + (Number(o.carrierShippingCost) || 0), 0),
+    [ordersDetails],
+  );
+  // Módulo Repartidor (item 140): guía y pedidos estables para la tarjeta del link del repartidor.
+  const deliveryLinkGuide = useMemo(
+    () =>
+      guide
+        ? { id: guide.id, guideNumber: guide.guideNumber, courierName: guide.courierName, courierPhone: guide.courierPhone, status: guide.status }
+        : null,
+    [guide],
+  );
+  const deliveryLinkOrders = useMemo(
+    () => ordersDetails.map((order) => ({ id: order.id, orderNumber: order.orderNumber, customerName: order.customer?.fullName ?? null, status: order.status })),
     [ordersDetails],
   );
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
@@ -1389,6 +1403,9 @@ export default function GuideDetailsModal({
                       )}
                     </Button>
                   </div>
+                )}
+                {!isCourierView && deliveryLinkGuide && canSeeDeliveryModule(auth?.user?.email) && (
+                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} />
                 )}
               </div>
 

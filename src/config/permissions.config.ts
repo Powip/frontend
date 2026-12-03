@@ -218,9 +218,32 @@ export const canSeeWhatsAppTab = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
+/** Módulo Repartidor (item 140): «Links repartidores» y «Códigos de entrega» (menú, rutas y pantallas). */
+export const DELIVERY_MODULE_ROUTES = ["/operaciones/links-repartidores", "/operaciones/codigos-entrega"];
+
+/**
+ * Misma regla que canSeeWhatsAppTab: lista de correos separada por comas; sin variable (o vacía) solo entra
+ * joel@aranni.com.pe y "*" la abre a todos. Orden de Jairo (2-dic). ms-ventas aplica la misma lista
+ * (DELIVERY_MODULE_ACCESS_EMAILS) a los endpoints de gestión; el portal público del repartidor no se restringe.
+ */
+export const DEFAULT_DELIVERY_MODULE_ACCESS_EMAILS = "joel@aranni.com.pe";
+
+export const canSeeDeliveryModule = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_DELIVERY_MODULE_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw?.trim() ? raw : DEFAULT_DELIVERY_MODULE_ACCESS_EMAILS)
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim().toLowerCase());
+};
+
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
-  // Va antes que superadmin a propósito: los demás superadmins tampoco ven esta pestaña.
+  // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
+  if (DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) && !canSeeDeliveryModule(user?.email)) return false;
   if (isSuperadmin(user?.email)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
@@ -230,7 +253,7 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
 };
 
 // Rutas por permiso cuyo enlace del sidebar se oculta a quien no puede abrirlas.
-const SIDEBAR_HIDDEN_WITHOUT_ACCESS = ["/finanzas", "/administracion", WHATSAPP_TAB_ROUTE];
+const SIDEBAR_HIDDEN_WITHOUT_ACCESS = ["/finanzas", "/administracion", WHATSAPP_TAB_ROUTE, ...DELIVERY_MODULE_ROUTES];
 
 /**
  * ¿El sidebar debe ocultar el enlace de esta ruta a quien no puede abrirla? Sí para las que se deciden

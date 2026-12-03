@@ -50,6 +50,7 @@ import {
 import ProofDropzone from "@/components/modals/ProofDropzone";
 import { safePaymentProof } from "@/components/commercial-leads/paymentPresentation";
 import { notifyCommercialChange } from "@/utils/commercialOrders";
+import { driverPaymentLabel } from "@/utils/driverPayment";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
 import type { CaptureLeadPaymentInput, LeadPaymentCapabilities } from "@/types/leadPayments";
 
@@ -60,6 +61,8 @@ interface Payment {
   status: "PENDING" | "PAID" | "LOST";
   paymentProofUrl?: string | null;
   notes?: string | null;
+  /** "DRIVER_LINK": lo registró el repartidor desde su link (voucher o efectivo). */
+  sourceProvider?: string | null;
   paymentDate: string;
   externalReference?: string | null;
   leadId?: string | null;
@@ -956,6 +959,11 @@ export default function PaymentVerificationModal({
                             </div>
                           )}
                           {renderPaymentDetails(payment)}
+                          {driverPaymentLabel(payment) && (
+                            <span className="mt-1 inline-flex rounded-full bg-[#C0DDDE] px-2 py-0.5 text-xs font-semibold text-[#027778]">
+                              {driverPaymentLabel(payment)}
+                            </span>
+                          )}
                           {payment.paymentProofUrl ? (
                             <a
                               href={
@@ -1029,6 +1037,11 @@ export default function PaymentVerificationModal({
                             {payment.paymentMethod}
                           </span>
                           {renderPaymentDetails(payment)}
+                          {driverPaymentLabel(payment) && (
+                            <span className="mt-1 inline-flex rounded-full bg-[#C0DDDE] px-2 py-0.5 text-xs font-semibold text-[#027778]">
+                              {driverPaymentLabel(payment)}
+                            </span>
+                          )}
                           {payment.paymentProofUrl ? (
                             <a
                               href={
