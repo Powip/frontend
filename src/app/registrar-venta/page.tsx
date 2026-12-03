@@ -406,6 +406,8 @@ function RegistrarVentaContent() {
   // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
   const [shippingManual, setShippingManual] = useState(false);
   const [shippingRecalc, setShippingRecalc] = useState(false);
+  // El monto del campo lo puso la regla: si la cotización falla o deja de aplicar, se saca (no se guarda uno viejo).
+  const [shippingFromRule, setShippingFromRule] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
   const [advancePaymentDisplay, setAdvancePaymentDisplay] = useState(""); // Para manejar input con decimales
   // Monto ya aprobado (pagos PAID) de una orden en edición: NO es editable y no
@@ -757,6 +759,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
     setShippingManual(false);
     setShippingRecalc(false);
+    setShippingFromRule(false);
 
     // --- Productos ---
     const mappedCart: CartItem[] = orderData.items.map((item) => {
@@ -1206,6 +1209,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay("");
     setShippingManual(false);
     setShippingRecalc(false);
+    setShippingFromRule(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
     setMontoYaAprobado(0);
@@ -1797,6 +1801,8 @@ function RegistrarVentaContent() {
             salesRegion: salesRegion,
             shippingTotal: shippingTotal ?? 0,
             courier: orderDetails.enviaPor ?? null,
+            // FEAT-39 T3b: si cambió el courier, también su id (Otros = sin id); si no, queda el guardado.
+            ...((orderDetails.enviaPor ?? null) !== (orderData.courier ?? null) ? { courierId: selectedCourierId } : {}),
             // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
             ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
             taxMode: taxMode,
@@ -2198,16 +2204,16 @@ function RegistrarVentaContent() {
   const selectedCourierId = couriers.find((courier) => courier.name === orderDetails.enviaPor)?.id ?? null;
   const saleIsCod = leadId
     ? leadCollectionCondition === "COD"
-    : ["CONTRA_ENTREGA", "CONTRAENTREGA"].includes(paymentMethod);
+    : ["CONTRA_ENTREGA", "CONTRAENTREGA"].includes(paymentMethod) || (!!orderId && orderData?.paymentCondition === "COD");
   // Las reglas están en soles: una venta en otra moneda no se cotiza. En una venta guardada, solo con «Recalcular».
-  const quoteEnabled =
+  const canQuote =
     shipsToCustomer &&
-    (!orderId || shippingRecalc) &&
     (!leadId || leadCurrency === "PEN") &&
     !!origin.storeId &&
     !!clientForm.department.trim() &&
     !!clientForm.province.trim() &&
     !!clientForm.district.trim();
+  const quoteEnabled = canQuote && (!orderId || shippingRecalc);
   const atAgency = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim();
   const shippingQuoteInput: ShippingQuoteInput | null = quoteEnabled
     ? {
@@ -2232,15 +2238,22 @@ function RegistrarVentaContent() {
     const charged = chargedFromQuote(freshQuote) ?? 0;
     setShippingTotal(charged);
     setShippingTotalDisplay(charged === 0 ? "" : String(charged));
+    setShippingFromRule(true);
   }, [freshQuote, shippingManual]);
-  // Venta nueva que pasa a «Retiro en tienda»: lo que puso la regla no se cobra (el campo ya no se ve).
+  // Sin cotización vigente (falló, cambió el cliente, pasó a «Retiro en tienda»…), lo que había puesto la regla se saca:
+  // no se guarda el monto de otro destino sin su regla. Mientras calcula, queda (el registro está trabado).
   useEffect(() => {
-    if (shipsToCustomer || shippingManual || orderId) return;
-    setShippingTotal(0);
-    setShippingTotalDisplay("");
-  }, [shipsToCustomer, shippingManual, orderId]);
+    if (!shippingFromRule || shippingManual || freshQuote || (quoteEnabled && shippingQuote.loading)) return;
+    // Al editar vuelve lo guardado; en una venta nueva, vacío.
+    const fallback = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
+    setShippingTotal(fallback);
+    setShippingTotalDisplay(fallback === 0 ? "" : String(fallback));
+    setShippingFromRule(false);
+  }, [shippingFromRule, shippingManual, freshQuote, quoteEnabled, shippingQuote.loading, orderId, orderData?.shippingTotal]);
   const shippingPending = quoteEnabled && !shippingManual && shippingQuote.loading;
-  const shippingBlocked = quoteEnabled && !shippingManual && freshQuote?.status === "NO_ENVIO";
+  // «No envío» solo se destraba con un monto escrito (borrar lo escrito no cuenta).
+  const manualAmount = shippingManual && shippingTotalDisplay.trim() !== "";
+  const shippingBlocked = quoteEnabled && !manualAmount && freshQuote?.status === "NO_ENVIO";
   // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
   const shippingRuleToSave: string | null | undefined = !shipsToCustomer
     ? undefined
@@ -3462,6 +3475,8 @@ function RegistrarVentaContent() {
                       <SaleShippingHint
                         enabled={quoteEnabled}
                         editing={!!orderId && !shippingRecalc}
+                        canRecalculate={canQuote}
+                        blocked={shippingBlocked}
                         savedRule={orderData?.shippingRule ?? null}
                         manual={shippingManual}
                         loading={shippingQuote.loading}

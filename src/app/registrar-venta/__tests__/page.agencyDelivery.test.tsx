@@ -428,6 +428,11 @@ describe("Registrar venta — envío cobrado según la regla de envío", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Excepción de distrito: no hay envío. Elige otro courier o escribe el monto a mano.");
     expect(screen.getByText(/La regla de envío no envía a este destino/)).toBeInTheDocument();
     expect(submitButton()).toBeDisabled();
+    // Escribir y borrar no cuenta como monto.
+    await user.type(shippingField(), "1");
+    await user.clear(shippingField());
+    expect(submitButton()).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("no hay envío");
 
     await user.type(shippingField(), "15");
     await waitFor(() => expect(submitButton()).toBeEnabled());
@@ -454,7 +459,8 @@ describe("Registrar venta — envío cobrado según la regla de envío", () => {
 
   it("al editar no recalcula solo: muestra la regla guardada y «Recalcular» la vuelve a aplicar", async () => {
     responseOrder = {
-      ...existingOrder, deliveryType: "DOMICILIO", courier: "Shalom", shippingTotal: 9, shippingRule: "Lima S/ 9.00",
+      ...existingOrder, deliveryType: "DOMICILIO", courier: "Shalom", courierId: "courier-shalom", shippingTotal: 9,
+      shippingRule: "Lima S/ 9.00", paymentCondition: "COD",
     } as unknown as typeof existingOrder;
     quoting(quoteState({}));
     mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
@@ -466,10 +472,55 @@ describe("Registrar venta — envío cobrado según la regla de envío", () => {
 
     await user.click(screen.getByRole("button", { name: "Recalcular con la regla de envío" }));
     await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    expect(lastQuoteInput()).toEqual(expect.objectContaining({ courierId: "courier-shalom", cod: true }));
     const save = screen.getByRole("button", { name: /actualizar venta/i });
     await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
     await waitFor(() => expect(http.put).toHaveBeenCalled());
     expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ shippingTotal: 12, shippingRule: "Lima S/ 12.00" }));
+    // Sin cambiar de courier no se manda su id.
+    expect(http.put.mock.calls[0][1]).not.toHaveProperty("courierId");
+  }, 20000);
+
+  it("al editar, cambiar de courier manda su id (Otros = sin id); si «Recalcular» falla vuelve lo guardado", async () => {
+    responseOrder = {
+      ...existingOrder, deliveryType: "DOMICILIO", courier: "Shalom", courierId: "courier-shalom", shippingTotal: 9,
+    } as unknown as typeof existingOrder;
+    quoting(quoteState({}));
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    const user = userEvent.setup();
+    await waitFor(() => expect(shippingField()).toHaveValue("9"));
+    await user.click(await screen.findByRole("button", { name: "Recalcular con la regla de envío" }));
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    quoting({ ...IDLE_QUOTE, error: "No se pudo calcular el envío" });
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "OTROS");
+    await waitFor(() => expect(shippingField()).toHaveValue("9"));
+    expect(screen.getByText("No se pudo calcular el envío: escribe el monto a mano.")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /actualizar venta/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ courier: "OTROS", courierId: null, shippingTotal: 9 }));
+    expect(http.put.mock.calls[0][1]).not.toHaveProperty("shippingRule");
+  }, 20000);
+
+  it("si la cotización falla después de haber llenado el monto, ese monto se saca (no se guarda el de otro destino)", async () => {
+    quoting(quoteState({}));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    quoting({ ...IDLE_QUOTE, error: "No se pudo calcular el envío" });
+    await user.selectOptions(field(/método de pago/i).getByRole("combobox"), "CONTRA_ENTREGA");
+    await waitFor(() => expect(shippingField()).toHaveValue(""));
+    expect(lastQuoteInput()).toEqual(expect.objectContaining({ cod: true }));
+    expect(screen.getByText("No se pudo calcular el envío: escribe el monto a mano.")).toBeInTheDocument();
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder().shippingTotal).toBe(0);
+    expect(postedOrder()).not.toHaveProperty("shippingRule");
   }, 20000);
 });

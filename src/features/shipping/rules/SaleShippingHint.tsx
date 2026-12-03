@@ -8,6 +8,10 @@ interface Props {
   enabled: boolean;
   /** Venta guardada sin «Recalcular»: se muestra la regla guardada. */
   editing: boolean;
+  /** Hay datos para cotizar (para ofrecer «Recalcular»). */
+  canRecalculate: boolean;
+  /** «No envío» sin monto escrito: se avisa aunque el vendedor haya tocado el campo. */
+  blocked: boolean;
   savedRule: string | null;
   manual: boolean;
   loading: boolean;
@@ -31,14 +35,16 @@ export default function SaleShippingHint(props: Props) {
   const { enabled, editing, savedRule, manual, loading, error, quote, estimate, charged, moneyPrefix } = props;
 
   if (editing)
-    return (
+    return savedRule || props.canRecalculate ? (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {savedRule && <span>Regla guardada: {savedRule}</span>}
-        <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={props.onRecalculate}>
-          Recalcular con la regla de envío
-        </Button>
+        {props.canRecalculate && (
+          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={props.onRecalculate}>
+            Recalcular con la regla de envío
+          </Button>
+        )}
       </div>
-    );
+    ) : null;
 
   if (!enabled) return null;
 
@@ -52,7 +58,7 @@ export default function SaleShippingHint(props: Props) {
       {quote && !manual && quote.status === "POR_COORDINAR" && (
         <p className="text-muted-foreground">{quote.rule.label}. Si ya lo acordaste, escribe el monto.</p>
       )}
-      {quote && !manual && quote.status === "NO_ENVIO" && (
+      {quote && (!manual || props.blocked) && quote.status === "NO_ENVIO" && (
         <p role="alert" className="text-destructive">
           {quote.rule.label}. Elige otro courier o escribe el monto a mano.
         </p>

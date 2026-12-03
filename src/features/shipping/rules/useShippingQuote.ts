@@ -21,16 +21,10 @@ interface State {
 export function useShippingQuote(companyId: string | undefined, input: ShippingQuoteInput | null) {
   const key = companyId && input ? JSON.stringify([companyId, input]) : null;
   const [state, setState] = useState<State>({ key: null, quote: null, error: null });
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!key || !companyId || !input) {
-      setState({ key: null, quote: null, error: null });
-      setLoading(false);
-      return;
-    }
+    if (!key || !companyId || !input) return;
     const controller = new AbortController();
-    setLoading(true);
     const timer = setTimeout(() => {
       quoteShipping(companyId, input, controller.signal)
         .then((quote) => {
@@ -41,9 +35,6 @@ export function useShippingQuote(companyId: string | undefined, input: ShippingQ
         .catch((err) => {
           if (controller.signal.aborted) return;
           setState({ key, quote: null, error: shippingErrorMessage(err, "No se pudo calcular el envío") });
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
         });
     }, SALE_QUOTE_DEBOUNCE_MS);
     return () => {
@@ -54,6 +45,7 @@ export function useShippingQuote(companyId: string | undefined, input: ShippingQ
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  // «Calculando» = los datos de ahora todavía no tienen respuesta (sin el desfase de un render que tendría un estado aparte).
   const fresh = !!key && state.key === key;
-  return { quote: fresh ? state.quote : null, error: fresh ? state.error : null, loading, fresh: fresh && !!state.quote };
+  return { quote: fresh ? state.quote : null, error: fresh ? state.error : null, loading: !!key && !fresh, fresh: fresh && !!state.quote };
 }
