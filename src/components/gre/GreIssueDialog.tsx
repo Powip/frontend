@@ -24,6 +24,8 @@ import {
   GRE_MANUAL_MAX_DESCRIPTION,
   GRE_MANUAL_MAX_ITEMS,
   GRE_MANUAL_MAX_REFERENCE,
+  GRE_MANUAL_REASONS,
+  GRE_MAX_REASON_DESCRIPTION,
   GRE_MODE,
   GRE_MODE_LABEL,
   GRE_REASON,
@@ -333,15 +335,15 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
             {isManual ? (
               <Section title="Motivo del traslado">
                 {/* biome-ignore lint/a11y/useSemanticElements: mismo grupo de botones que la modalidad de transporte */}
-                <div className="flex gap-2" role="group" aria-label="Motivo del traslado">
-                  {([GRE_REASON.SALE, GRE_REASON.TRANSFER] as const).map((reason) => (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Motivo del traslado">
+                  {GRE_MANUAL_REASONS.map((reason) => (
                     <button
                       key={reason}
                       type="button"
                       aria-pressed={form.transferReason === reason}
                       onClick={() => update((value) => ({ ...value, transferReason: reason }))}
                       className={cn(
-                        "flex-1 rounded-md border px-3 py-2 text-center text-xs font-semibold",
+                        "min-w-[10rem] flex-1 rounded-md border px-3 py-2 text-center text-xs font-semibold",
                         form.transferReason === reason ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground",
                       )}
                     >
@@ -349,11 +351,21 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
                     </button>
                   ))}
                 </div>
+                {form.transferReason === GRE_REASON.OTHER ? (
+                  <Field id="gre-reason-description" label="¿Para qué es el traslado?" hint="SUNAT pide escribir el motivo cuando eliges «Otros»." error={visible("transferReasonDescription")}>
+                    <Input
+                      id="gre-reason-description"
+                      maxLength={GRE_MAX_REASON_DESCRIPTION}
+                      value={form.transferReasonDescription}
+                      onChange={(event) => update((value) => ({ ...value, transferReasonDescription: event.target.value }))}
+                    />
+                  </Field>
+                ) : null}
               </Section>
             ) : null}
 
-            {form.transferReason === GRE_REASON.SALE ? (
-              <Section title="Destinatario">
+            {form.transferReason !== GRE_REASON.TRANSFER ? (
+              <Section title={form.transferReason === GRE_REASON.FOR_TRANSFORMATION ? "Destinatario (taller o proveedor)" : form.transferReason === GRE_REASON.COLLECTION ? "Destinatario (quien recibe las prendas)" : "Destinatario"}>
                 <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
                   <Field id="gre-recipient-type" label="Documento">
                     <select
@@ -404,7 +416,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
               <Field
                 id="gre-origin-establishment"
                 label="Código de establecimiento SUNAT"
-                hint={form.transferReason === GRE_REASON.TRANSFER ? undefined : "Opcional en una venta (0000 = domicilio fiscal)."}
+                hint={form.transferReason === GRE_REASON.TRANSFER ? undefined : "Opcional (0000 = domicilio fiscal)."}
                 error={visible("origin.establishmentCode")}
               >
                 <Input

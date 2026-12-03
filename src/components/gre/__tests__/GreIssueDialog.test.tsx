@@ -387,4 +387,21 @@ describe("GreIssueDialog", () => {
     await user.click(within(scope).getByRole("button", { name: /04 · / }));
     expect(within(scope).queryByLabelText("Nombre o razón social")).not.toBeInTheDocument();
   });
+
+  it("guía manual con motivo 17 y 13: muestra destinatario y la descripción solo con «Otros»", async () => {
+    const { user } = setup({ kind: "manual" });
+    const scope = await dialog();
+    expect(await within(scope).findByLabelText("Nombre o razón social")).toBeInTheDocument();
+    expect(within(scope).queryByLabelText("¿Para qué es el traslado?")).not.toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /17 · / }));
+    expect(within(scope).getByLabelText("Nombre o razón social")).toBeInTheDocument();
+    expect(within(scope).queryByLabelText("¿Para qué es el traslado?")).not.toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /07 · / }));
+    expect(within(scope).getByLabelText("Nombre o razón social")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /13 · / }));
+    expect(within(scope).getByLabelText("¿Para qué es el traslado?")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: "Emitir guía" }));
+    expect(within(scope).getByText("Con el motivo «Otros» SUNAT pide decir para qué es el traslado.")).toBeInTheDocument();
+    expect(issueDespatchAdviceApi).not.toHaveBeenCalled();
+  });
 });

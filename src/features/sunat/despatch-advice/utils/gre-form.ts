@@ -16,13 +16,22 @@ import { greDestinationNames } from "./destination-names";
 // mensajes en español, el cuerpo del POST y la traducción de los errores del
 // backend. Funciones puras.
 
-export const GRE_REASON = { SALE: "01", TRANSFER: "04" } as const satisfies Record<string, DespatchTransferReason>;
+export const GRE_REASON = { SALE: "01", TRANSFER: "04", FOR_TRANSFORMATION: "17", COLLECTION: "07", OTHER: "13" } as const satisfies Record<string, DespatchTransferReason>;
 export const GRE_MODE = { PUBLIC: "01", PRIVATE: "02" } as const satisfies Record<string, DespatchTransportMode>;
 
 export const GRE_REASON_LABEL: Record<DespatchTransferReason, string> = {
   "01": "Venta",
   "04": "Traslado entre establecimientos",
+  "07": "Recojo de bienes transformados",
+  "13": "Otros",
+  "17": "Traslado de bienes para transformación",
 };
+
+/** Motivos de la guía manual, en el orden en que se ofrecen. */
+export const GRE_MANUAL_REASONS = [GRE_REASON.SALE, GRE_REASON.TRANSFER, GRE_REASON.FOR_TRANSFORMATION, GRE_REASON.COLLECTION, GRE_REASON.OTHER] as const;
+
+/** Con 13 (otros) SUNAT pide decir el motivo; el tope es el de la nota (SUNAT no publica otro). */
+export const GRE_MAX_REASON_DESCRIPTION = 250;
 
 export const GRE_MODE_LABEL: Record<DespatchTransportMode, string> = {
   "01": "Transporte público",
@@ -86,6 +95,8 @@ export interface GrePlace {
 export interface GreFormState {
   sunatProfileId: string;
   transferReason: DespatchTransferReason;
+  /** Solo con 13 (otros): para qué es el traslado. */
+  transferReasonDescription: string;
   transportMode: DespatchTransportMode;
   /** yyyy-mm-dd */
   transferStartDate: string;
@@ -163,6 +174,7 @@ export function emptyGreForm(today: string): GreFormState {
   return {
     sunatProfileId: "",
     transferReason: GRE_REASON.SALE,
+    transferReasonDescription: "",
     transportMode: GRE_MODE.PUBLIC,
     transferStartDate: today,
     grossWeightKg: "",
@@ -183,7 +195,7 @@ export function emptyGreForm(today: string): GreFormState {
 
 export const emptyGreManualItem = (): GreFormItem => ({ description: "", quantity: 1, code: null, unitCode: "NIU", quantityText: "1" });
 
-/** Guía manual: todo vacío salvo un ítem en blanco; el motivo (01 o 04) se elige en el diálogo. */
+/** Guía manual: todo vacío salvo un ítem en blanco; el motivo (01, 04, 07, 13 o 17) se elige en el diálogo. */
 export function greFormManual(today: string): GreFormState {
   const form = emptyGreForm(today);
   form.manual = true;
@@ -337,11 +349,19 @@ export function greFormProblems(form: GreFormState, context: GreFormContext): Re
 
   if (form.note.length > 250) add("note", "La nota tiene como máximo 250 caracteres.");
 
+  if (form.transferReason === GRE_REASON.OTHER) {
+    if (!form.transferReasonDescription.trim()) add("transferReasonDescription", "Con el motivo «Otros» SUNAT pide decir para qué es el traslado.");
+    else if (form.transferReasonDescription.trim().length > GRE_MAX_REASON_DESCRIPTION)
+      add("transferReasonDescription", `La descripción del motivo tiene como máximo ${GRE_MAX_REASON_DESCRIPTION} caracteres.`);
+  }
+
   if (!isTransfer) {
     const problem = documentProblem(form.recipient.documentType, form.recipient.documentNumber, "del destinatario");
     if (problem) add("recipient.identityDocumentNumber", problem);
-    else if (context.issuerRuc && form.recipient.documentType === "6" && form.recipient.documentNumber.trim() === context.issuerRuc)
+    else if (form.transferReason === GRE_REASON.SALE && context.issuerRuc && form.recipient.documentType === "6" && form.recipient.documentNumber.trim() === context.issuerRuc)
       add("recipient.identityDocumentNumber", "En una venta el destinatario no puede ser tu propio RUC.");
+    if (form.transferReason === GRE_REASON.FOR_TRANSFORMATION && form.recipient.documentType !== "6")
+      add("recipient.identityDocumentNumber", "En un traslado para transformación el destinatario se identifica con RUC.");
     if (!form.recipient.name.trim()) add("recipient.name", "Ingresa el nombre o la razón social del destinatario.");
     else if (form.recipient.name.length > 250) add("recipient.name", "El nombre del destinatario tiene como máximo 250 caracteres.");
   }
@@ -421,6 +441,7 @@ export function greFormToRequest(form: GreFormState): IssueDespatchAdviceRequest
     sunatProfileId: form.sunatProfileId,
     externalReference: form.externalReference.trim() || null,
     transferReason: form.transferReason,
+    ...(form.transferReason === GRE_REASON.OTHER ? { transferReasonDescription: form.transferReasonDescription.trim() } : {}),
     transportMode: form.transportMode,
     transferStartDate: form.transferStartDate,
     grossWeightKg: Number(form.grossWeightKg.replace(",", ".")),
@@ -493,6 +514,7 @@ const FIELD_LABEL: Record<string, string> = {
   drivers: "Conductor",
   items: "Productos",
   externalReference: "Referencia",
+  transferReasonDescription: "Descripción del motivo",
 };
 
 export function greFieldLabel(path: string): string {

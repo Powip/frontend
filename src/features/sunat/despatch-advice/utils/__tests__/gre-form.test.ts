@@ -322,4 +322,38 @@ describe("guía manual", () => {
     expect(greFormProblems(form, ctx)).toEqual({});
     expect(greFormToRequest(form).recipient).toBeUndefined();
   });
+
+  it("motivos 17 y 07 piden destinatario; 17 solo con RUC; no llevan descripción de motivo", () => {
+    const form = readyManual();
+    form.transferReason = "17";
+    expect(greFormProblems(form, ctx)).toEqual({});
+    expect(greFormToRequest(form)).toMatchObject({ transferReason: "17", recipient: { identityDocumentNumber: "20100070970" } });
+    expect(greFormToRequest(form)).not.toHaveProperty("transferReasonDescription");
+    form.recipient = { documentType: "1", documentNumber: "45678912", name: "Costurera" };
+    expect(greFormProblems(form, ctx)["recipient.identityDocumentNumber"]).toMatch(/RUC/);
+    form.transferReason = "07";
+    expect(greFormProblems(form, ctx)).toEqual({});
+    form.recipient.name = "";
+    expect(greFormProblems(form, ctx)["recipient.name"]).toBeDefined();
+  });
+
+  it("motivo 07 o 17 acepta como destinatario tu propio RUC; la venta no", () => {
+    const form = readyManual();
+    form.recipient = { documentType: "6", documentNumber: ctx.issuerRuc, name: "Mi empresa" };
+    form.transferReason = "01";
+    expect(greFormProblems(form, ctx)["recipient.identityDocumentNumber"]).toBeDefined();
+    form.transferReason = "07";
+    expect(greFormProblems(form, ctx)).toEqual({});
+  });
+
+  it("motivo 13 exige la descripción (máx. 250) y la manda en el payload", () => {
+    const form = readyManual();
+    form.transferReason = "13";
+    expect(greFormProblems(form, ctx).transferReasonDescription).toMatch(/Otros/);
+    form.transferReasonDescription = "x".repeat(251);
+    expect(greFormProblems(form, ctx).transferReasonDescription).toMatch(/250/);
+    form.transferReasonDescription = "  Muestras para feria  ";
+    expect(greFormProblems(form, ctx)).toEqual({});
+    expect(greFormToRequest(form)).toMatchObject({ transferReason: "13", transferReasonDescription: "Muestras para feria" });
+  });
 });

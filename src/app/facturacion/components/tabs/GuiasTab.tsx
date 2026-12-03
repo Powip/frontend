@@ -221,6 +221,9 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
               <option value="">Todos los motivos</option>
               <option value="01">01 · {GRE_REASON_LABEL["01"]}</option>
               <option value="04">04 · {GRE_REASON_LABEL["04"]}</option>
+              <option value="07">07 · {GRE_REASON_LABEL["07"]}</option>
+              <option value="13">13 · {GRE_REASON_LABEL["13"]}</option>
+              <option value="17">17 · {GRE_REASON_LABEL["17"]}</option>
             </select>
             <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5" onClick={refresh} disabled={query.isFetching}>
               <RefreshCw className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} aria-hidden="true" /> Actualizar
