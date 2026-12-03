@@ -43,6 +43,8 @@ export interface RuleDraft {
   marketplaceMode: MarketplaceMode | "";
   marketplaceCourierId: string;
   marketplacePoint: string;
+  /** Clave del distrito del punto ("" = sin elegir). */
+  marketplacePointKey: string;
 }
 
 export const MODE_OPTIONS: { value: ChargeMode | ""; label: string; hint: string }[] = [
@@ -66,7 +68,11 @@ export function emptyException(kind: ExceptionKind): ExceptionDraft {
   return { uid: newUid(), kind, courierId: "", districtKeys: [], agencyKey: "", agencyName: "", action: "CHARGE", amount: "" };
 }
 
-export function draftFromRule(rule: ShippingRule | null): RuleDraft {
+/** «Gratis desde» no aplica a «Envío gratis» ni a «Lo cobra el marketplace» (el campo no se muestra). */
+export const usesFreeFrom = (mode: RuleDraft["mode"]) => mode !== "FREE" && mode !== "MARKETPLACE";
+
+/** `offered`: ids de los couriers que se pueden ofrecer; los habilitados que ya no están (inactivos) se sueltan. */
+export function draftFromRule(rule: ShippingRule | null, offered?: string[]): RuleDraft {
   return {
     mode: rule?.mode ?? "",
     fixed: text(rule?.fixedAmount),
@@ -75,7 +81,7 @@ export function draftFromRule(rule: ShippingRule | null): RuleDraft {
     provincia: text(rule?.provinciaAmount),
     extra: text(rule?.extraAmount),
     freeFrom: text(rule?.freeFrom),
-    courierIds: rule?.courierIds ?? [],
+    courierIds: (rule?.courierIds ?? []).filter((id) => !offered || offered.includes(id)),
     zones: Object.fromEntries((rule?.zones ?? []).map((z) => [z.zoneId, text(z.amount)])),
     exceptions: (rule?.exceptions ?? []).map((e) => ({
       uid: newUid(),
@@ -90,6 +96,7 @@ export function draftFromRule(rule: ShippingRule | null): RuleDraft {
     marketplaceMode: rule?.marketplaceMode ?? "",
     marketplaceCourierId: rule?.marketplaceCourierId ?? "",
     marketplacePoint: rule?.marketplacePoint ?? "",
+    marketplacePointKey: rule?.marketplacePointKey ?? "",
   };
 }
 
@@ -108,7 +115,7 @@ export function draftError(draft: RuleDraft, zones: ShippingRulesList["zones"] =
   if (draft.mode === "LIMA_PROV") money.push(["Lima", draft.lima], ["Callao", draft.callao], ["Provincia", draft.provincia]);
   if (draft.mode === "ZONES") for (const zone of zones) money.push([zone.name, draft.zones[zone.zoneId] ?? ""]);
   if (draft.mode === "COURIER_PLUS") money.push(["Monto que se suma", draft.extra]);
-  money.push(["Gratis desde", draft.freeFrom]);
+  if (usesFreeFrom(draft.mode)) money.push(["Gratis desde", draft.freeFrom]);
   draft.exceptions.forEach((e, i) => e.action === "CHARGE" && money.push([`Excepción ${i + 1}`, e.amount]));
   for (const [label, value] of money)
     if (Number.isNaN(parseMoney(value))) return `${label}: escribe un monto en soles (hasta 2 decimales)`;
@@ -135,7 +142,7 @@ export function draftToInput(draft: RuleDraft): ShippingRuleInput {
     callaoAmount: only(["LIMA_PROV"], draft.callao),
     provinciaAmount: only(["LIMA_PROV"], draft.provincia),
     extraAmount: only(["COURIER_PLUS"], draft.extra),
-    freeFrom: parseMoney(draft.freeFrom),
+    freeFrom: usesFreeFrom(draft.mode) ? parseMoney(draft.freeFrom) : null,
     courierIds: draft.courierIds,
     zones:
       mode === "ZONES"
@@ -157,6 +164,7 @@ export function draftToInput(draft: RuleDraft): ShippingRuleInput {
     marketplaceMode: mode === "MARKETPLACE" ? draft.marketplaceMode || null : null,
     marketplaceCourierId: mode === "MARKETPLACE" ? draft.marketplaceCourierId || null : null,
     marketplacePoint: mode === "MARKETPLACE" ? draft.marketplacePoint.trim() || null : null,
+    marketplacePointKey: mode === "MARKETPLACE" && draft.marketplaceMode === "DROP_OFF" ? draft.marketplacePointKey || null : null,
   };
 }
 

@@ -56,12 +56,15 @@ export default function RuleSimulator({
 
   useEffect(() => {
     if (!district || !draft || purchaseAmount == null || Number.isNaN(purchaseAmount)) {
+      // Sin datos para cotizar: nada en curso ni un error viejo en pantalla.
       setQuote(null);
+      setLoading(false);
+      setError(null);
       return;
     }
     const controller = new AbortController();
+    setLoading(true);
     const timer = setTimeout(() => {
-      setLoading(true);
       setError(null);
       quoteShipping(
         companyId,
@@ -84,7 +87,9 @@ export default function RuleSimulator({
       )
         .then(setQuote)
         .catch((err) => {
-          if (!controller.signal.aborted) setError(shippingErrorMessage(err, "No se pudo calcular el envío"));
+          if (controller.signal.aborted) return;
+          setQuote(null);
+          setError(shippingErrorMessage(err, "No se pudo calcular el envío"));
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);

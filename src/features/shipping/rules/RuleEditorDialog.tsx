@@ -8,11 +8,13 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
 import DistrictMultiSelect from "../DistrictMultiSelect";
+import DistrictPicker from "../DistrictPicker";
 import { MoneyField, Section, selectClass } from "../couriers/fields";
 import type { RuleCard, RuleTariffKind, ShippingRulesList } from "../types";
 import RuleSimulator from "./RuleSimulator";
 import {
   MODE_OPTIONS,
+  usesFreeFrom,
   districtsLabel,
   draftError,
   draftFromRule,
@@ -57,7 +59,8 @@ export default function RuleEditorDialog({
   onSave: (draft: RuleDraft) => void;
 }) {
   const { card, storeCard } = target;
-  const [draft, setDraft] = useState<RuleDraft>(() => draftFromRule(card.rule ?? (card.channelId ? storeCard.rule : null)));
+  const offered = data.couriers.map((c) => c.courierId);
+  const [draft, setDraft] = useState<RuleDraft>(() => draftFromRule(card.rule ?? (card.channelId ? storeCard.rule : null), offered));
   const [openDistricts, setOpenDistricts] = useState<string | null>(null);
   const set = (patch: Partial<RuleDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const setException = (uid: string, patch: Partial<ExceptionDraft>) =>
@@ -101,7 +104,7 @@ export default function RuleEditorDialog({
                   value=""
                   onChange={(e) => {
                     const source = copySources.find((s) => s.value === e.target.value);
-                    if (source) setDraft(draftFromRule(source.rule));
+                    if (source) setDraft(draftFromRule(source.rule, offered));
                   }}
                 >
                   <option value="">Elegir…</option>
@@ -216,13 +219,21 @@ export default function RuleEditorDialog({
                         onChange={(e) => set({ marketplacePoint: e.target.value })}
                       />
                     </div>
+                    <div className="sm:col-span-3 sm:max-w-md">
+                      <DistrictPicker
+                        id="rule-mk-point-district"
+                        label="Distrito del punto (para estimar el costo del despacho)"
+                        value={draft.marketplacePointKey || null}
+                        onChange={(d) => set({ marketplacePointKey: d?.key ?? "" })}
+                      />
+                    </div>
                   </>
                 )}
               </div>
             )}
           </Section>
 
-          {draft.mode !== "FREE" && draft.mode !== "MARKETPLACE" && (
+          {usesFreeFrom(draft.mode) && (
             <div className="max-w-48">
               <MoneyField
                 id="rule-free-from"

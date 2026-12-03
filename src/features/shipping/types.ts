@@ -283,6 +283,8 @@ export interface ShippingRule {
   marketplaceMode: MarketplaceMode | null;
   marketplaceCourierId: string | null;
   marketplacePoint: string | null;
+  /** Distrito del punto (`DEPARTAMENTO|PROVINCIA|DISTRITO`): el despacho se cotiza hasta ahí. */
+  marketplacePointKey: string | null;
   updatedAt: string;
 }
 

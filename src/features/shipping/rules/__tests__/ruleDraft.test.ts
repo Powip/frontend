@@ -15,6 +15,7 @@ const rule = (patch: Partial<ShippingRule> = {}): ShippingRule => ({
   marketplaceMode: null,
   marketplaceCourierId: null,
   marketplacePoint: null,
+  marketplacePointKey: null,
   updatedAt: "2026-12-03 10:00:00+00",
   ...patch,
 });
@@ -42,6 +43,16 @@ describe("borrador de la regla de envío (FEAT-39 T3)", () => {
     const draft = { ...draftFromRule(rule()), mode: "ZONES" as const, zones: { z1: "8", z2: "" } };
     expect(draftToInput(draft)).toMatchObject({ mode: "ZONES", limaAmount: null, provinciaAmount: null, zones: [{ zoneId: "z1", amount: 8 }] });
     expect(draftToInput({ ...draftFromRule(null), mode: "" })).toMatchObject({ mode: null, freeFrom: null, courierIds: [] });
+  });
+
+  it("revisión T3a: «gratis desde» oculto no viaja ni se valida; los couriers inactivos se sueltan", () => {
+    const draft = { ...draftFromRule(rule({ freeFrom: 150 })), mode: "MARKETPLACE" as const, marketplaceMode: "PICKUP" as const, freeFrom: "x" };
+    expect(draftError(draft)).toBeNull();
+    expect(draftToInput(draft)).toMatchObject({ mode: "MARKETPLACE", freeFrom: null, marketplacePointKey: null });
+    expect(draftToInput({ ...draft, mode: "FREE" })).toMatchObject({ freeFrom: null });
+    expect(draftFromRule(rule({ courierIds: ["c1", "inactivo"] }), ["c1", "c2"]).courierIds).toEqual(["c1"]);
+    const drop = { ...draft, marketplaceMode: "DROP_OFF" as const, marketplacePointKey: "LIMA|LIMA|SAN ISIDRO" };
+    expect(draftToInput(drop)).toMatchObject({ marketplacePointKey: "LIMA|LIMA|SAN ISIDRO" });
   });
 
   it("explica el primer problema del borrador", () => {

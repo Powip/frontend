@@ -32,6 +32,7 @@ const storeRule: ShippingRule = {
   marketplaceMode: null,
   marketplaceCourierId: null,
   marketplacePoint: null,
+  marketplacePointKey: null,
   updatedAt: "2026-12-03 10:00:00+00",
 };
 
@@ -113,6 +114,7 @@ describe("Envíos por canal (FEAT-39 T3)", () => {
         marketplaceMode: null,
         marketplaceCourierId: null,
         marketplacePoint: null,
+        marketplacePointKey: null,
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -223,6 +225,21 @@ describe("Envíos por canal (FEAT-39 T3)", () => {
       destination: { department: "Lima", province: "Lima", district: "Miraflores", agencyKey: null },
       draft: { mode: "LIMA_PROV", limaAmount: 10, provinciaAmount: 15 },
     });
+  });
+
+  it("revisión T3a: el simulador no queda en «Calculando…» si la regla deja de ser válida", async () => {
+    (listShippingRules as jest.Mock).mockResolvedValue(list());
+    (quoteShipping as jest.Mock).mockImplementation(() => new Promise(() => undefined));
+    render(<ShippingRulesTab companyId="co-1" />);
+    fireEvent.click(within(await card("Toda la tienda")).getByRole("button", { name: "Configurar Tienda Centro · Toda la tienda" }));
+    const dialog = await screen.findByRole("dialog");
+    const simulator = within(dialog).getByRole("region", { name: "Probar una venta" });
+    fireEvent.change(within(simulator).getByLabelText("Distrito del cliente"), { target: { value: "miraflores" } });
+    fireEvent.click(within(simulator).getByRole("option", { name: /^Miraflores, Lima \(Lima\)$/ }));
+    await waitFor(() => expect(simulator).toHaveTextContent("Calculando…"));
+    fireEvent.change(within(dialog).getByLabelText("Lima (S/)"), { target: { value: "abc" } });
+    expect(simulator).toHaveTextContent("Corrige la regla para probarla.");
+    expect(simulator).not.toHaveTextContent("Calculando…");
   });
 
   it("el simulador sin permiso de costos muestra solo el cobro y lo «por coordinar»", async () => {
