@@ -16,5 +16,6 @@ export interface User {
   district?: string;
   phoneNumber?: string;
   status: boolean;
+  lastSignInAt?: string | null;
   role: Role | null;
 }
