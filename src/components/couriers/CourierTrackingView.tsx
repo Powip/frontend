@@ -373,7 +373,7 @@ interface TrackingGuide {
   shalomTrackingData?: any;
 }
 
-export default function CourierTrackingView() {
+export default function CourierTrackingView({ initialSearch }: { initialSearch?: string } = {}) {
   const { auth } = useAuth();
   const guideQuery = useBusinessGuides<TrackingGuide>();
   const orderQuery = useBusinessOrders();
@@ -384,7 +384,7 @@ export default function CourierTrackingView() {
   const error = guideQuery.error || orderQuery.error;
   const fetchGuides = guideQuery.refetch;
   const fetchOrders = orderQuery.refetch;
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [activeCarrierTab, setActiveCarrierTab] = useState("todos");
 
   // Qué couriers/integraciones tiene realmente la empresa — las pestañas de
