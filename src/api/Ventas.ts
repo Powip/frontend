@@ -190,6 +190,34 @@ export const getLogVentas = async (orderId: string) => {
   return data;
 };
 
+// Comisión por vendedora: porcentaje opcional (0-100) configurado por empresa.
+export interface SellerCommission {
+  sellerKey: string;
+  sellerName: string | null;
+  percent: number;
+}
+
+export const getSellerCommissions = async (
+  companyId: string,
+): Promise<SellerCommission[]> => {
+  const { data } = await axios.get(
+    `${API.ventas}/order-header/company/${companyId}/seller-commissions`,
+  );
+  return data;
+};
+
+// percent null quita la comisión de esa vendedora.
+export const setSellerCommission = async (
+  companyId: string,
+  payload: { sellerId: string; sellerName?: string; percent: number | null },
+) => {
+  const { data } = await axios.put(
+    `${API.ventas}/order-header/company/${companyId}/seller-commissions`,
+    payload,
+  );
+  return data;
+};
+
 // Obtener resumen por vendedores
 export const getSellerSummary = async (companyId: string) => {
   const { data } = await axios.get(

@@ -30,6 +30,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useDashboardScope } from "@/contexts/DashboardScopeContext";
 import { isSuperadmin, hasAdminAccess } from "@/config/permissions.config";
 import { DashboardCard } from "./DashboardCard";
+import { SellerCommissionCard } from "./SellerCommissionCard";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -414,6 +415,14 @@ export const TeamManagement: React.FC<TeamManagementProps> = ({ fromDate, toDate
                 </ResponsiveContainer>
               </div>
             </DashboardCard>
+
+            {/* Comisión por vendedora (porcentaje opcional por empresa) */}
+            <SellerCommissionCard
+              sellers={realCollaborators}
+              fromDate={fromDate}
+              toDate={toDate}
+              loading={loading}
+            />
           </>
         ) : (
           <>
