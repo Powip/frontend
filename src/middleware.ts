@@ -3,7 +3,8 @@ import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
- * Decodifica el payload de un JWT (solo para leer el email y filtrar antes de llamar a ms-auth).
+ * Decodifica el payload de un JWT sin verificar la firma: solo para el filtro previo (vencimiento y pista
+ * `platformAdmin`) antes de llamar a ms-auth.
  * La sesión la valida ms-auth en `resolveSuperadminSession`.
  */
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
@@ -66,11 +67,15 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent) {
       return NextResponse.json({ error: "Unauthorized: invalid token" }, { status: 401 });
     }
 
-    // Filtro previo, sin consultar a ms-auth: un token vigente (el middleware no verifica la firma).
-    // Quién es superadmin lo decide ms-auth en resolveSuperadminSession (FEAT-37 T3-1: ya no hay lista de correos).
+    // Filtro previo, sin consultar a ms-auth ni registrar nada: un token vigente que dice platformAdmin.
+    // Es solo una pista (el middleware no verifica la firma); quién es superadmin lo decide ms-auth en
+    // resolveSuperadminSession (FEAT-37 T3-1: ya no hay lista de correos).
     const exp = payload.exp;
     if (typeof exp !== "number" || Math.floor(Date.now() / 1000) > exp) {
       return NextResponse.json({ error: "Unauthorized: token expired" }, { status: 401 });
+    }
+    if (payload.platformAdmin !== true) {
+      return NextResponse.json({ error: "Forbidden: Superadmin access required" }, { status: 403 });
     }
 
     // La sesión la confirma ms-auth

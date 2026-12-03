@@ -30,7 +30,7 @@ describe("middleware /api/superadmin", () => {
 
   it("ms-auth rechaza la sesión → 401", async () => {
     resolveSession.mockResolvedValue({ ok: false, status: 401 });
-    const auth = `Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP() })}`;
+    const auth = `Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`;
     const response = await middleware(superadminRequest(auth));
     expect(response.status).toBe(401);
     expect(passedThrough(response)).toBe(false);
@@ -39,31 +39,42 @@ describe("middleware /api/superadmin", () => {
 
   it("ms-auth confirma un email que no es de superadmin → 403", async () => {
     resolveSession.mockResolvedValue({ ok: false, status: 403 });
-    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP() })}`));
+    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`));
     expect(response.status).toBe(403);
     expect(passedThrough(response)).toBe(false);
   });
 
   it("ms-auth no responde → 503, nunca deja pasar", async () => {
     resolveSession.mockResolvedValue({ ok: false, status: 503 });
-    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP() })}`));
+    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`));
     expect(response.status).toBe(503);
     expect(passedThrough(response)).toBe(false);
   });
 
   it("superadmin real confirmado por ms-auth → pasa", async () => {
     resolveSession.mockResolvedValue({ ok: true, userId: "11111111-1111-4111-8111-111111111111" });
-    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP() })}`));
+    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`));
     expect(passedThrough(response)).toBe(true);
     expect(resolveSession).toHaveBeenCalledTimes(1);
   });
 
-  it("ya no filtra por correo: cualquier token vigente lo decide ms-auth (FEAT-37 T3-1)", async () => {
+  it("ya no filtra por correo: con la pista platformAdmin, cualquier correo lo decide ms-auth (FEAT-37 T3-1)", async () => {
     resolveSession.mockResolvedValue({ ok: false, status: 403 });
-    const auth = `Bearer ${testToken({ email: "vendedora@tienda.test", exp: VALID_EXP() })}`;
+    const auth = `Bearer ${testToken({ email: "vendedora@tienda.test", exp: VALID_EXP(), platformAdmin: true })}`;
     const response = await middleware(superadminRequest(auth));
     expect(response.status).toBe(403);
     expect(resolveSession).toHaveBeenCalledWith(auth);
+  });
+
+  it.each([
+    ["sin el dato", {}],
+    ["en false", { platformAdmin: false }],
+    ["como texto", { platformAdmin: "true" }],
+  ])("token vigente %s → 403 sin consultar a ms-auth", async (_case, extra) => {
+    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), ...extra })}`));
+    expect(response.status).toBe(403);
+    expect(passedThrough(response)).toBe(false);
+    expect(resolveSession).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -105,7 +116,7 @@ describe("middleware /api/superadmin", () => {
 
 describe("registro de accesos de /api/superadmin (FEAT-23 T9)", () => {
   const USER = "7a7a7a7a-0000-4000-8000-000000000001";
-  const auth = `Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP() })}`;
+  const auth = `Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`;
   const waitUntil = jest.fn();
   const event = { waitUntil } as unknown as NextFetchEvent;
 
@@ -146,6 +157,7 @@ describe("registro de accesos de /api/superadmin (FEAT-23 T9)", () => {
     await middleware(superadminRequest(), event);
     await middleware(superadminRequest("Bearer no-es-un-jwt"), event);
     await middleware(superadminRequest(`Bearer ${testToken({ email: "vendedora@tienda.test", exp: 1 })}`), event);
+    await middleware(superadminRequest(`Bearer ${testToken({ exp: VALID_EXP() })}`), event);
     expect(accessLog).not.toHaveBeenCalled();
   });
 
