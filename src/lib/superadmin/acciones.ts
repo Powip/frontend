@@ -2,7 +2,7 @@
 import { addDays, diaCorto } from "./fechas";
 import type { LimaDay, ManualPaymentMethod } from "./types";
 
-/** La E1 solo opera planes mensuales. */
+/** Duración si el backend no la informa (todos los planes manuales de hoy son mensuales). */
 export const DURACION_PLAN_DIAS = 30;
 
 /** Texto fijo del diseño (§11) para las acciones sobre clientes manuales. */
@@ -58,6 +58,18 @@ interface RespuestaError {
   status?: number;
   data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown } } | string;
 }
+
+/**
+ * Falla sin respuesta clara (sin respuesta o 5xx): el backend pudo haberlo guardado. Reintentar con el mismo
+ * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos.
+ */
+export function esIncierto(error: unknown): boolean {
+  const status = (error as { response?: RespuestaError } | null)?.response?.status;
+  return status === undefined || status >= 500;
+}
+
+export const AVISO_INCIERTO =
+  "No sabemos si se guardó: reintentá sin cambiar nada (no se aplica dos veces) o cerrá y mirá el historial de la ficha.";
 
 /** Texto para la persona a partir del error de una acción. */
 export function mensajeError(error: unknown): string {

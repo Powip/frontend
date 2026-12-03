@@ -16,7 +16,7 @@ import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
 import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
-import { Botones, Campo, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
+import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
 // FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow (o
@@ -47,7 +47,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
   const valido =
     !!code && !!motivo.trim() && (cortesia || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
 
-  const { ejecutar, guardando, error } = useAccion(
+  const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) =>
       agregarAddOn(client.subscriptionId ?? "", {
         requestId,
@@ -78,50 +78,52 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
       onClose={onClose}
     >
       {!manual && <Nota>El add-on pago en Flow llega más adelante. Por ahora, solo de cortesía.</Nota>}
-      <Campo id="addon-codigo" label="Add-on">
-        <select
-          id="addon-codigo"
-          value={code}
-          disabled={catalogo.isPending}
-          onChange={(e) => elegir(e.target.value)}
-          className={ESTILO_CAMPO}
-        >
-          <option value="">{catalogo.isPending ? "Cargando…" : "Elegí un add-on"}</option>
-          {activos.map((a) => (
-            <option key={a.code} value={a.code}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </Campo>
-      {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
-      {yaLoPagaEnFlow && <Nota tono="warn">Ese add-on ya lo paga con Flow.</Nota>}
-      {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
-      {manual && (
-        <fieldset className="flex gap-4">
-          <legend className="sr-only">Cómo se da</legend>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="addon-modo" checked={!cortesia} onChange={() => setCortesia(false)} />
-            <span>Monto pactado</span>
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setCortesia(true)} />
-            <span>Cortesía</span>
-          </label>
-        </fieldset>
-      )}
-      {!cortesia && (
-        <Campo id="addon-monto" label="Monto pactado (S/)">
-          <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
+      <CamposAccion bloqueado={incierto}>
+        <Campo id="addon-codigo" label="Add-on">
+          <select
+            id="addon-codigo"
+            value={code}
+            disabled={catalogo.isPending}
+            onChange={(e) => elegir(e.target.value)}
+            className={ESTILO_CAMPO}
+          >
+            <option value="">{catalogo.isPending ? "Cargando…" : "Elegí un add-on"}</option>
+            {activos.map((a) => (
+              <option key={a.code} value={a.code}>
+                {a.name}
+              </option>
+            ))}
+          </select>
         </Campo>
-      )}
-      {cortesia && (
-        <Campo id="addon-hasta" label="Hasta (opcional)">
-          <input id="addon-hasta" type="date" value={hasta} min={hoy} onChange={(e) => setHasta(e.target.value)} className={ESTILO_CAMPO} />
-        </Campo>
-      )}
-      {!hastaValida && <Nota tono="warn">La fecha de fin ya pasó.</Nota>}
-      <Motivo id="addon-motivo" value={motivo} onChange={setMotivo} />
+        {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
+        {yaLoPagaEnFlow && <Nota tono="warn">Ese add-on ya lo paga con Flow.</Nota>}
+        {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
+        {manual && (
+          <fieldset className="flex gap-4">
+            <legend className="sr-only">Cómo se da</legend>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="addon-modo" checked={!cortesia} onChange={() => setCortesia(false)} />
+              <span>Monto pactado</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setCortesia(true)} />
+              <span>Cortesía</span>
+            </label>
+          </fieldset>
+        )}
+        {!cortesia && (
+          <Campo id="addon-monto" label="Monto pactado (S/)">
+            <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
+          </Campo>
+        )}
+        {cortesia && (
+          <Campo id="addon-hasta" label="Hasta (opcional)">
+            <input id="addon-hasta" type="date" value={hasta} min={hoy} onChange={(e) => setHasta(e.target.value)} className={ESTILO_CAMPO} />
+          </Campo>
+        )}
+        {!hastaValida && <Nota tono="warn">La fecha de fin ya pasó.</Nota>}
+        <Motivo id="addon-motivo" value={motivo} onChange={setMotivo} />
+      </CamposAccion>
       <ErrorAccion error={error} />
       <Botones onClose={onClose} onConfirm={() => void confirmar()} guardando={guardando} deshabilitado={!valido} />
     </DialogoAccion>
@@ -153,7 +155,7 @@ export function QuitarAddOnDialog({
 }) {
   const [motivo, setMotivo] = useState("");
   const fin = finAlQuitar(addOn, client, hoyLima(now ?? new Date()));
-  const { ejecutar, guardando, error } = useAccion(
+  const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) => quitarAddOn(client.subscriptionId ?? "", addOn.code, { requestId, reason: motivo.trim() }),
     "Add-on quitado",
   );
@@ -175,7 +177,9 @@ export function QuitarAddOnDialog({
           <AlertDialogDescription>{fin ? `Rige hasta el ${diaCorto(fin, true)}.` : "Se quita hoy."}</AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3 text-[13px]">
-          <Motivo id="quitar-motivo" value={motivo} onChange={setMotivo} />
+          <CamposAccion bloqueado={incierto}>
+            <Motivo id="quitar-motivo" value={motivo} onChange={setMotivo} />
+          </CamposAccion>
           <ErrorAccion error={error} />
         </div>
         <AlertDialogFooter>

@@ -123,12 +123,16 @@ it("suspendida ofrece levantar la suspensión", () => {
   expect(within(dialogo).queryByRole("button", { name: "Suspender" })).not.toBeInTheDocument();
 });
 
-it("exenta por configuración no ofrece quitarla desde el panel", () => {
+it("exenta por configuración no ofrece quitarla, pero sí eximirla en el panel para pasarla antes de sacarla de ahí", async () => {
   const dialogo = ficha(fuente({ exemptCompanyIds: ["c1"] }));
   expect(within(dialogo).getByText(/Exenta por la configuración del servicio/)).toBeInTheDocument();
   expect(within(dialogo).queryByRole("button", { name: "Quitar exención" })).not.toBeInTheDocument();
-  expect(within(dialogo).queryByRole("button", { name: "Eximir" })).not.toBeInTheDocument();
   expect(within(dialogo).getByRole("button", { name: "Suspender" })).toBeInTheDocument();
+  fireEvent.click(within(dialogo).getByRole("button", { name: "Eximir en el panel" }));
+  expect(await screen.findByRole("heading", { name: "Eximir" })).toBeInTheDocument();
+  expect(
+    screen.getByText("Ya está exenta por la configuración del servicio. Esta exención sigue cuando se la saque de ahí."),
+  ).toBeInTheDocument();
 });
 
 it("sin empresa no hay botones de empresa", () => {

@@ -41,6 +41,15 @@ export function DialogoAccion({
   );
 }
 
+/** Campos del formulario; quedan bloqueados después de una falla sin respuesta clara (ver `useAccion`). */
+export function CamposAccion({ bloqueado, children }: { bloqueado: boolean; children: ReactNode }) {
+  return (
+    <fieldset disabled={bloqueado} className="m-0 min-w-0 space-y-3 border-0 p-0">
+      {children}
+    </fieldset>
+  );
+}
+
 export function Campo({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="space-y-1">

@@ -397,6 +397,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         row={abierta}
         clients={clients.data ?? null}
         now={now}
+        nowDialogos={nowProp}
         onOpenChange={(abrir) => {
           if (!abrir) setAbiertaKey(null);
         }}

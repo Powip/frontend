@@ -99,6 +99,18 @@ describe("Extender", () => {
     expect(screen.getByLabelText("Nuevo fin")).toHaveAttribute("min", "2026-12-10");
   });
 
+  it("después de una falla sin respuesta no deja cambiar la fecha ni el motivo", async () => {
+    (extender as jest.Mock).mockRejectedValueOnce(new Error("Network Error"));
+    conQuery(<ExtenderDialog client={client()} onClose={jest.fn()} now={NOW} />);
+    fireEvent.change(screen.getByLabelText("Nuevo fin"), { target: { value: "2027-01-15" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Compensación por caída" } });
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
+    expect(screen.getByLabelText("Nuevo fin")).toBeDisabled();
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
+    expect(confirmar()).toBeEnabled();
+  });
+
   it("con Flow cobrando no se extiende", () => {
     conQuery(<ExtenderDialog client={client({ flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } })} onClose={jest.fn()} now={NOW} />);
     expect(screen.getByText("Flow le cobra el 21-12. No se extiende a mano.")).toBeInTheDocument();

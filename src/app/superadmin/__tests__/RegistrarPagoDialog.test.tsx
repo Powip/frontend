@@ -79,6 +79,11 @@ it("muestra la cobertura y el aviso de Flow", () => {
   expect(screen.getByLabelText("Medio")).toHaveValue("YAPE");
 });
 
+it("la cobertura usa la duración del plan que informa el backend", () => {
+  pintar(client({ durationDays: 365 }));
+  expect(screen.getByText("Cubre del 13-12-2026 al 12-12-2027")).toBeInTheDocument();
+});
+
 it("un pago atrasado cubre desde el día del pago", () => {
   pintar(client({ endDate: "2026-11-30" }));
   expect(screen.getByText("Cubre del 10-12 al 09-01")).toBeInTheDocument();
@@ -153,4 +158,31 @@ it("un 409 muestra el mensaje del backend y no cierra", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Flow le cobra el 21-12");
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("después de una falla sin respuesta bloquea los campos y solo deja reintentar lo mismo", async () => {
+  mockRegistrar.mockRejectedValueOnce(new Error("Network Error"));
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
+  expect(screen.getByLabelText("Monto (S/)")).toBeDisabled();
+  expect(screen.getByLabelText("Fecha del pago")).toBeDisabled();
+  expect(screen.getByLabelText("Medio")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeEnabled();
+});
+
+it("un 5xx también bloquea los campos", async () => {
+  mockRegistrar.mockRejectedValueOnce(errorHttp(504, {}));
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
+  expect(screen.getByLabelText("Monto (S/)")).toBeDisabled();
+});
+
+it("después de un 409 los campos se pueden corregir", async () => {
+  mockRegistrar.mockRejectedValueOnce(errorHttp(422, { code: "PAID_ON_OUT_OF_RANGE" }));
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).not.toHaveTextContent("No sabemos si se guardó");
+  expect(screen.getByLabelText("Monto (S/)")).toBeEnabled();
 });

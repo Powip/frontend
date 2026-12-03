@@ -163,7 +163,7 @@ function Excepcion({ o }: { o: AccessOverride }) {
 }
 
 /** Acciones de la suscripción que se muestra (si hay) y de la empresa (si hay). */
-function Acciones({ row, now }: { row: ClientRow; now: Date }) {
+function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
   const client = row.client?.subscriptionId ? row.client : null;
   const companyId = row.companyId;
@@ -185,7 +185,9 @@ function Acciones({ row, now }: { row: ClientRow; now: Date }) {
             <Excepcion key={`${o.kind}-${o.createdAt}`} o={o} />
           ))}
           {exentaPorConfiguracion && (
-            <li className="text-[13px] text-pc-text-muted">Exenta por la configuración del servicio: se cambia ahí, no desde el panel.</li>
+            <li className="text-[13px] text-pc-text-muted">
+              Exenta por la configuración del servicio. Para pasarla al panel, eximila acá antes de sacarla de ahí.
+            </li>
           )}
         </ul>
       )}
@@ -193,21 +195,21 @@ function Acciones({ row, now }: { row: ClientRow; now: Date }) {
         {client && manual && boton("pago", "Registrar pago")}
         {client && manual && boton("extender", "Extender")}
         {client && boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
-        {companyId && !exentaPorConfiguracion && boton("eximir", exencion ? "Cambiar exención" : "Eximir")}
+        {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
         {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
       </div>
       {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
-      {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} now={now} onClose={cerrar} />}
+      {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
       {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
     </Seccion>
   );
 }
 
-function AddOnsYRuc({ client, now }: { client: AdminClient; now: Date }) {
+function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
   const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
   return (
     <Seccion titulo="Add-ons y RUC extra">
@@ -253,11 +255,14 @@ export function ClienteFicha({
   row,
   clients,
   now,
+  nowDialogos,
   onOpenChange,
 }: {
   row: ClientRow | null;
   clients: AdminClients | null;
   now: Date;
+  /** Solo pruebas. En la app cada diálogo toma la hora al abrirse: la vista puede llevar días abierta. */
+  nowDialogos?: Date;
   onOpenChange: (open: boolean) => void;
 }) {
   const c = row?.client ?? null;
@@ -338,7 +343,7 @@ export function ClienteFicha({
               )}
             </Seccion>
 
-            <Acciones key={`acciones-${row.key}`} row={row} now={now} />
+            <Acciones key={`acciones-${row.key}`} row={row} now={nowDialogos} />
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
@@ -346,7 +351,7 @@ export function ClienteFicha({
 
             <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
 
-            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={now} />}
+            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={nowDialogos} />}
 
             {row.companyId && (
               <Seccion titulo="Uso (30 días)">

@@ -94,6 +94,8 @@ export interface AdminClient {
   subscriptionId: string | null;
   /** La Flow que le va a cobrar; con ella no se registran pagos manuales ni se extiende la manual. */
   flowCharging: { subscriptionId: string; nextChargeDate: LimaDay | null } | null;
+  /** Duración del plan de esa suscripción: la misma con la que el backend corre el período al registrar un pago. */
+  durationDays?: number;
 }
 
 export interface AdminClients {

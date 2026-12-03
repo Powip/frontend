@@ -228,6 +228,33 @@ it("la ficha ofrece las acciones según la pasarela", () => {
   }
 });
 
+it("los diálogos de la ficha toman el día en que se abren, no el de cuando se abrió Clientes", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u2" ? { ...c, gateway: "MANUAL", subscriptionId: "s2" } : c)),
+  });
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000001" });
+  // Solo se adelanta el reloj: los timers siguen siendo los reales.
+  jest.useFakeTimers({
+    doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask", "nextTick", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "hrtime"],
+  });
+  try {
+    jest.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+    render(
+      <TooltipProvider>
+        <ClientesView />
+      </TooltipProvider>,
+    );
+    jest.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar pago" }));
+    expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("la ficha se abre desde la URL", () => {
   mockQuery = "ficha=c2";
   pintar();

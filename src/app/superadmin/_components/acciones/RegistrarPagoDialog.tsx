@@ -6,7 +6,7 @@ import { AVISO_MANUAL, coberturaManual, DURACION_PLAN_DIAS, esMontoValido, MEDIO
 import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, ManualPaymentMethod } from "@/lib/superadmin/types";
 import { registrarPago } from "@/services/superadminActions";
-import { Botones, Campo, ConFlowCobrando, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
+import { Botones, Campo, CamposAccion, ConFlowCobrando, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
 // FEAT-37 tanda 2 (E1) — registrar el pago de un cliente manual (Yape, transferencia…) y, si se elige, renovar
@@ -28,10 +28,13 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
   const montoValido = esMontoValido(monto);
   const desde = addDays(hoy, -DIAS_ATRAS);
   const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha <= hoy && fecha >= desde;
-  const cobertura = renovar && fechaValida ? coberturaManual(client.endDate, fecha, DURACION_PLAN_DIAS) : null;
+  const duracion = client.durationDays ?? DURACION_PLAN_DIAS;
+  const cobertura = renovar && fechaValida ? coberturaManual(client.endDate, fecha, duracion) : null;
+  // Con períodos de más de un mes, sin el año la fecha se confunde.
+  const conAnio = duracion > 31;
   const montoDistinto = montoValido && esperado > 0 && redondear(Number(monto)) !== esperado;
 
-  const { ejecutar, guardando, error } = useAccion(
+  const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) =>
       registrarPago(client.subscriptionId ?? "", {
         requestId,
@@ -59,59 +62,61 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
       guardando={guardando}
       onClose={onClose}
     >
-      <div className="grid grid-cols-2 gap-3">
-        <Campo id="pago-monto" label="Monto (S/)">
-          <input
-            id="pago-monto"
-            inputMode="decimal"
-            value={monto}
-            onChange={(e) => setMonto(e.target.value)}
-            className={ESTILO_CAMPO}
-          />
-        </Campo>
-        <Campo id="pago-fecha" label="Fecha del pago">
-          <input
-            id="pago-fecha"
-            type="date"
-            value={fecha}
-            min={desde}
-            max={hoy}
-            onChange={(e) => setFecha(e.target.value)}
-            className={ESTILO_CAMPO}
-          />
-        </Campo>
-        <Campo id="pago-medio" label="Medio">
-          <select
-            id="pago-medio"
-            value={medio}
-            onChange={(e) => setMedio(e.target.value as ManualPaymentMethod)}
-            className={ESTILO_CAMPO}
-          >
-            {MEDIOS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Campo>
-        <Campo id="pago-operacion" label="N.° de operación (opcional)">
-          <input
-            id="pago-operacion"
-            maxLength={100}
-            value={operacion}
-            onChange={(e) => setOperacion(e.target.value)}
-            className={ESTILO_CAMPO}
-          />
-        </Campo>
-      </div>
-      {!fechaValida && <Nota tono="warn">La fecha no puede ser futura ni de hace más de {DIAS_ATRAS} días.</Nota>}
-      {montoDistinto && <Nota tono="warn">El próximo cobro es {formatSolesDecimales(esperado)}. Se registra el monto que pongas.</Nota>}
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={renovar} onChange={(e) => setRenovar(e.target.checked)} />
-        <span>Renovar el período</span>
-      </label>
+      <CamposAccion bloqueado={incierto}>
+        <div className="grid grid-cols-2 gap-3">
+          <Campo id="pago-monto" label="Monto (S/)">
+            <input
+              id="pago-monto"
+              inputMode="decimal"
+              value={monto}
+              onChange={(e) => setMonto(e.target.value)}
+              className={ESTILO_CAMPO}
+            />
+          </Campo>
+          <Campo id="pago-fecha" label="Fecha del pago">
+            <input
+              id="pago-fecha"
+              type="date"
+              value={fecha}
+              min={desde}
+              max={hoy}
+              onChange={(e) => setFecha(e.target.value)}
+              className={ESTILO_CAMPO}
+            />
+          </Campo>
+          <Campo id="pago-medio" label="Medio">
+            <select
+              id="pago-medio"
+              value={medio}
+              onChange={(e) => setMedio(e.target.value as ManualPaymentMethod)}
+              className={ESTILO_CAMPO}
+            >
+              {MEDIOS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </Campo>
+          <Campo id="pago-operacion" label="N.° de operación (opcional)">
+            <input
+              id="pago-operacion"
+              maxLength={100}
+              value={operacion}
+              onChange={(e) => setOperacion(e.target.value)}
+              className={ESTILO_CAMPO}
+            />
+          </Campo>
+        </div>
+        {!fechaValida && <Nota tono="warn">La fecha no puede ser futura ni de hace más de {DIAS_ATRAS} días.</Nota>}
+        {montoDistinto && <Nota tono="warn">El próximo cobro es {formatSolesDecimales(esperado)}. Se registra el monto que pongas.</Nota>}
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={renovar} onChange={(e) => setRenovar(e.target.checked)} />
+          <span>Renovar el período</span>
+        </label>
+      </CamposAccion>
       {cobertura && (
-        <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(cobertura.from)} al ${diaCorto(cobertura.until)}`}</p>
+        <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(cobertura.from, conAnio)} al ${diaCorto(cobertura.until, conAnio)}`}</p>
       )}
       {!renovar && <p className="text-pc-text-muted">Solo se registra el pago: el período no cambia.</p>}
       <Nota>{AVISO_MANUAL}</Nota>
