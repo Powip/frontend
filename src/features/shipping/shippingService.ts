@@ -9,6 +9,8 @@ import type {
   DestinationList,
   DestinationStatus,
   EstimateQuery,
+  GuideEstimate,
+  GuideEstimateInput,
   ShippingZoneInput,
   ShippingZoneList,
   TariffVersionInput,
@@ -74,6 +76,12 @@ export async function syncCourierTariffs(companyId: string, courierId: string) {
 
 export async function estimateCourierCost(companyId: string, courierId: string, query: EstimateQuery, signal?: AbortSignal) {
   const { data } = await axiosAuth.get<CostEstimate>(`${card(companyId, courierId)}/estimate`, { params: query, signal });
+  return data;
+}
+
+/** FEAT-39 T2 — «Generar guía»: qué courier atiende a cuántos pedidos y el costo de cada uno con el elegido. */
+export async function estimateGuide(companyId: string, input: GuideEstimateInput, signal?: AbortSignal) {
+  const { data } = await axiosAuth.post<GuideEstimate>(`${cards(companyId)}/guide-estimate`, input, { signal });
   return data;
 }
 

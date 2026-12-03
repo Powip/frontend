@@ -35,6 +35,8 @@ import axiosAuth from "@/lib/axiosAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { API } from "@/lib/api";
 import { getUserProfile } from "@/services/userService";
+import { getCourierCard } from "@/features/shipping/shippingService";
+import type { ProDefaults } from "@/features/shipping/types";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { advancesAwaitingApproval } from "@/utils/guideOrderBalance";
 import { usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
@@ -184,6 +186,42 @@ export const generateDistinctSecurityCodes = (count: number): string[] => {
   return [...codes];
 };
 
+/**
+ * FEAT-39 T2 — completa `count` códigos que faltan sin repetir los que ya tienen los demás pedidos.
+ */
+export const generateMissingSecurityCodes = (count: number, taken: string[]): string[] => {
+  const used = new Set(taken);
+  const codes: string[] = [];
+  while (codes.length < count) {
+    const [code] = generateDistinctSecurityCodes(1);
+    if (!used.has(code)) {
+      used.add(code);
+      codes.push(code);
+    }
+  }
+  return codes;
+};
+
+/**
+ * FEAT-39 T2 — lo que la ficha del courier (Shalom Pro) precarga en cada envío: tipo de paquete (si «Mercadería» es
+ * uno de los tipos de Shalom), peso, medidas y aéreo. La declaración jurada de la ficha es un sí/no y Shalom pide
+ * un tipo: no se adivina.
+ */
+export function shipmentDefaultsFromCard(pro: ProDefaults | null | undefined) {
+  if (!pro) return null;
+  const pkg = PACKAGE_TYPES.find((p) => p.value === pro.content?.trim().toUpperCase());
+  const positive = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined);
+  return {
+    content: pkg?.value,
+    aereo: typeof pro.aereo === "boolean" ? pro.aereo : undefined,
+    weight: positive(pro.weightKg),
+    height: positive(pro.heightCm) ?? pkg?.h,
+    width: positive(pro.widthCm) ?? pkg?.w,
+    length: positive(pro.lengthCm) ?? pkg?.l,
+    originAgencyName: pro.originAgencyName?.trim() || undefined,
+  };
+}
+
 /** Agencia Shalom que el pedido ya trae guardada desde Registrar venta («Shalom — <nombre>»). */
 interface SavedAgency {
   name: string;
@@ -231,6 +269,10 @@ export default function SendToShalomModal({
   const pendingSavedAgencyRef = useRef<Record<string, SavedAgency>>({});
   const [declaracionJurada, setDeclaracionJurada] = useState<string>(DECLARACION_JURADA_NINGUNA);
   const [loadingOrigins, setLoadingOrigins] = useState(false);
+  // FEAT-39 T2: «Shalom Pro» de la ficha del courier de la guía (agencia de origen, paquete, peso, medidas, aéreo).
+  const [cardDefaults, setCardDefaults] = useState<ProDefaults | null>(null);
+  const appliedCardDefaultsRef = useRef(false);
+  const cardOriginRef = useRef(false);
   const [quoting, setQuoting] = useState(false);
   const [sending, setSending] = useState(false);
   // Avance del envío por grupos (solo con lotes grandes).
@@ -369,12 +411,16 @@ export default function SendToShalomModal({
     setCodesPerOrder(false);
     pendingSavedAgencyRef.current = {};
     setDeclaracionJurada(DECLARACION_JURADA_NINGUNA);
+    appliedCardDefaultsRef.current = false;
+    cardOriginRef.current = false;
 
     // Pre-fill origin: fetch perfil completo del usuario para obtener district/province
     const userId = auth?.user?.id;
     const accessToken = auth?.accessToken;
     if (userId && accessToken) {
       getUserProfile(userId, accessToken).then((profile) => {
+        // La agencia de origen de la ficha del courier manda sobre el distrito del perfil.
+        if (cardOriginRef.current) return;
         const storeDistrict =
           profile?.district || profile?.province || profile?.city || "";
         setOriginSearch(storeDistrict);
@@ -419,6 +465,51 @@ export default function SendToShalomModal({
     setShipmentsData(initialData);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // FEAT-39 T2: ficha del courier de la guía (solo lectura; si falla, el formulario queda como siempre).
+  useEffect(() => {
+    const courierId = guide?.courierId;
+    if (!open || !companyId || !courierId) return;
+    const controller = new AbortController();
+    getCourierCard(companyId, courierId, controller.signal)
+      .then((card) => {
+        if (card?.profile?.integration === "SHALOM") setCardDefaults(card.profile.proDefaults ?? null);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [open, companyId, guide?.courierId]);
+
+  // Se aplica una vez por apertura, cuando ya están los envíos armados (no pisa lo que se edite después).
+  useEffect(() => {
+    if (!open || appliedCardDefaultsRef.current || Object.keys(shipmentsData).length === 0) return;
+    const defaults = shipmentDefaultsFromCard(cardDefaults);
+    if (!defaults) return;
+    appliedCardDefaultsRef.current = true;
+    if (defaults.originAgencyName) {
+      cardOriginRef.current = true;
+      setOriginSearch(defaults.originAgencyName);
+      setOriginAgency(defaults.originAgencyName);
+      void fetchAgencies(defaults.originAgencyName, "origin");
+    }
+    setShipmentsData((prev) => {
+      const next = { ...prev };
+      for (const [orderId, entry] of Object.entries(prev)) {
+        next[orderId] = {
+          ...entry,
+          ...(defaults.content ? { content: defaults.content } : {}),
+          ...(defaults.aereo !== undefined ? { aereo: defaults.aereo } : {}),
+          packageDetails: {
+            ...entry.packageDetails,
+            ...(defaults.weight ? { weight: defaults.weight } : {}),
+            ...(defaults.height ? { height: defaults.height } : {}),
+            ...(defaults.width ? { width: defaults.width } : {}),
+            ...(defaults.length ? { length: defaults.length } : {}),
+          },
+        };
+      }
+      return next;
+    });
+  }, [open, cardDefaults, shipmentsData]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Propagar código global a todos los pedidos cuando cambia
   useEffect(() => {
     if (!open || orders.length === 0 || codesPerOrder) return;
@@ -444,6 +535,22 @@ export default function SendToShalomModal({
         if (next[order.id]) {
           next[order.id] = { ...next[order.id], securityCode: codes[i] };
         }
+      });
+      return next;
+    });
+  };
+
+  // FEAT-39 T2: «Faltan N códigos» completa solo los pedidos sin código válido.
+  const ordersMissingCode = orders.filter((order) => !isValidSecurityCode(shipmentsData[order.id]?.securityCode || ""));
+  const handleFillMissingCodes = () => {
+    const taken = orders
+      .map((order) => shipmentsData[order.id]?.securityCode || "")
+      .filter((code) => isValidSecurityCode(code));
+    const codes = generateMissingSecurityCodes(ordersMissingCode.length, taken);
+    setShipmentsData((prev) => {
+      const next = { ...prev };
+      ordersMissingCode.forEach((order, i) => {
+        if (next[order.id]) next[order.id] = { ...next[order.id], securityCode: codes[i] };
       });
       return next;
     });
@@ -711,38 +818,8 @@ export default function SendToShalomModal({
         setIsSuccess(true);
         onSuccess?.();
 
-        // Shalom cotiza el lote completo (quotedTotal, "Total Cotizado" más
-        // abajo), no desglosado por pedido — sin eso, "Costo de envío"
-        // (Rastreo Courier, KPIs de Guías) queda en blanco/0 para todo
-        // pedido despachado por este flujo. Se reparte en partes iguales
-        // entre los pedidos cotizados (es una aproximación al no tener el
-        // costo individual de la API) y se guarda solo en los que se
-        // registraron ahora: los que fallaron no tienen costo y los que ya
-        // tenían guía conservan el suyo.
-        if (quotedTotal) {
-          const failedOrderNumbers = new Set(
-            enrichedErrors.map((e) => e.orderNumber).filter(Boolean),
-          );
-          const alreadyRegisteredIds = new Set(
-            rawResults.filter((r) => r.alreadyRegistered).map((r) => r.orderId),
-          );
-          const successfulOrders = orders.filter(
-            (o) => !failedOrderNumbers.has(o.orderNumber) && !alreadyRegisteredIds.has(o.id),
-          );
-          if (successfulOrders.length > 0) {
-            const costPerOrder = quotedTotal / orders.length;
-            await Promise.all(
-              successfulOrders.map((o) =>
-                // FEAT-24 SEC: `PATCH order-header/:id` pide el JWT de la empresa.
-                axiosAuth
-                  .patch(`${API.ventas}/order-header/${o.id}`, {
-                    carrierShippingCost: costPerOrder,
-                  })
-                  .catch(() => {}),
-              ),
-            );
-          }
-        }
+        // FEAT-39 T2: ya no se reparte «Total Cotizado» en partes iguales. ms-courier guarda en cada pedido el precio
+        // que devuelve Shalom al registrarlo (fuente COURIER); el reparto parejo lo pisaba con un promedio.
       }
     } catch (error: any) {
       const errorMessage =
@@ -1462,6 +1539,17 @@ export default function SendToShalomModal({
                             >
                               Generar código distinto por pedido
                             </Button>
+                            {codesPerOrder && ordersMissingCode.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 w-full border-amber-400 text-xs text-amber-700"
+                                onClick={handleFillMissingCodes}
+                              >
+                                {ordersMissingCode.length === 1 ? "Falta 1 código: generarlo" : `Faltan ${ordersMissingCode.length} códigos: generarlos`}
+                              </Button>
+                            )}
                           </div>
                         </div>
 

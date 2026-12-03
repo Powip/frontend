@@ -165,6 +165,61 @@ export interface CostEstimate {
   perTrip: boolean;
 }
 
+/** FEAT-39 T2 — de dónde sale el costo estimado de un pedido (ms-ventas `shipping_cost_source`). */
+export type ShippingCostSource = "TARIFA" | "API" | "VIAJE" | "MANUAL" | "COURIER" | "HISTORICO";
+
+export interface GuideEstimateInput {
+  orderIds: string[];
+  courierId?: string;
+  /** Monto total del viaje en soles (obligatorio con tarifa variable). */
+  tripAmount?: number | null;
+  operatorCourierId?: string;
+}
+
+export interface GuideCourierCoverage {
+  courierId: string;
+  name: string;
+  courierClass: CourierClass;
+  integration: Integration | null;
+  defaultChargeType: ChargeTypeCode | null;
+  model: TariffModel | null;
+  perUnit: TariffUnit | null;
+  hasTariff: boolean;
+  needsTripAmount: boolean;
+  /** Pedidos que atiende de `total`. */
+  served: number;
+  total: number;
+}
+
+export interface GuideOrderEstimate {
+  orderId: string;
+  status: CostEstimate["status"];
+  cents: number | null;
+  source: "TARIFA" | "API" | "VIAJE" | null;
+  label: string;
+  tariffId: string | null;
+  operatorCents: number | null;
+  /** Lo cobrado al cliente por el envío, en céntimos. */
+  chargedCents: number;
+}
+
+export interface GuideEstimate {
+  day: string;
+  couriers: GuideCourierCoverage[];
+  operators: { courierId: string; name: string; hasTariff: boolean }[];
+  selected: {
+    courierId: string;
+    tariff: { id: string; model: TariffModel; perUnit: TariffUnit } | null;
+    needsTripAmount: boolean;
+    tripCents: number | null;
+    orders: GuideOrderEstimate[];
+    served: number;
+    total: number;
+    totals: { estimatedCents: number; operatorCents: number; chargedCents: number; marginCents: number; missing: number };
+  } | null;
+  missingOrderIds: string[];
+}
+
 export interface EstimateQuery {
   department: string;
   province: string;

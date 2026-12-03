@@ -325,6 +325,12 @@ export interface OrderHeader extends UnitAssignmentState {
   shippingProofUrl?: string | null;
   trackingUrl?: string | null;
   carrierShippingCost?: string | number | null;
+  // FEAT-39 T2: real (al liquidar), operador de almacén, extra (fallido + retorno) y de dónde sale el estimado.
+  shippingCostReal?: string | number | null;
+  shippingCostOperator?: string | number | null;
+  shippingExtraCost?: string | number | null;
+  shippingCostSource?: "TARIFA" | "API" | "VIAJE" | "MANUAL" | "COURIER" | "HISTORICO" | null;
+  shippingCostDetail?: Record<string, string | number | boolean | null> | null;
 
   // ========================================
   // ✅ CAMPOS DE ALICLIK

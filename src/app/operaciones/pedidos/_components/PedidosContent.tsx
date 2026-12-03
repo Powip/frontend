@@ -500,7 +500,6 @@ export function PedidosContent() {
           updatingGuide = guideNumber;
           totalOrders += guideData.orderIds.length;
           for (const orderId of guideData.orderIds) {
-            const carrierCost = guideData.orderCarrierCosts?.[orderId];
             // ORDER_STATUS_FLOW solo permite ASIGNADO_A_GUIA desde LLAMADO —
             // si el pedido viene de PREPARADO se encadenan los pasos
             // intermedios hasta LLAMADO acá mismo, transparente para quien
@@ -526,7 +525,7 @@ export function PedidosContent() {
               status: "ASIGNADO_A_GUIA",
               courier: guideData.courierName,
               courierId: guideData.courierId || null,
-              ...(carrierCost !== undefined ? { carrierShippingCost: carrierCost } : {}),
+              // FEAT-39 T2: el costo de envío lo guarda ms-courier al crear la guía (ficha + lo editado en el modal).
               ...getUserInfo(),
             });
           }

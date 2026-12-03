@@ -166,10 +166,12 @@ describe.each(["Pedidos", "Nueva guía"])("%s — creación por grupos", (entry)
         expect.objectContaining({ status: "LLAMADO" }),
         expect.objectContaining({ status: "ASIGNADO_A_GUIA" }),
       ]);
-      expect(patches[1][1]).toMatchObject({ guideNumber: n < 3 ? "GUIA-1" : "GUIA-2", courier: "Courier", courierId: "courier", carrierShippingCost: [8, 12, 9][n - 1] });
+      expect(patches[1][1]).toMatchObject({ guideNumber: n < 3 ? "GUIA-1" : "GUIA-2", courier: "Courier", courierId: "courier" });
+      // FEAT-39 T2: el costo viaja en el POST de la guía (orderCarrierCosts) y lo guarda ms-courier, no en el PATCH.
+      expect(patches[1][1]).not.toHaveProperty("carrierShippingCost");
     }
     if (entry === "Pedidos") {
-      expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-1"), expect.objectContaining({ carrierShippingCost: 8, userId: "operator" }));
+      expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-1"), expect.objectContaining({ userId: "operator" }));
     }
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("2 guías creadas con 3 pedido(s)"));
     expect(screen.queryByTestId("guide-selection")).not.toBeInTheDocument();
@@ -205,6 +207,8 @@ describe.each(["Pedidos", "Nueva guía"])("%s — creación por grupos", (entry)
     await act(async () => { await mockModalProps.onConfirm([jointGuide]); });
 
     expect(axios.post).toHaveBeenCalledTimes(1);
+    // FEAT-39 T2: solo los costos editados viajan, en el POST de la guía; ms-courier estima el resto.
+    expect(jest.mocked(axios.post).mock.calls[0][1]).toMatchObject({ orderCarrierCosts: { "order-1": 0, "order-3": 9 } });
     for (const n of [1, 2, 3]) {
       const patches = jest.mocked(axios.patch).mock.calls.filter(([url]) => url.endsWith(`/order-${n}`));
       const payload = patches[patches.length - 1][1];
@@ -212,8 +216,7 @@ describe.each(["Pedidos", "Nueva guía"])("%s — creación por grupos", (entry)
       expect(payload).not.toHaveProperty("storeId");
       expect(payload).not.toHaveProperty("inventoryId");
       expect(payload).not.toHaveProperty("stockStoreId");
-      if (n === 2) expect(payload).not.toHaveProperty("carrierShippingCost");
-      else expect(payload).toMatchObject({ carrierShippingCost: n === 1 ? 0 : 9 });
+      expect(payload).not.toHaveProperty("carrierShippingCost");
     }
   });
 

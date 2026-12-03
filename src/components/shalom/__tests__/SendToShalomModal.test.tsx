@@ -964,7 +964,7 @@ describe('SendToShalomModal', () => {
       });
     });
 
-    it('guarda el costo cotizado en ms-ventas con la sesión (axiosAuth), nunca con axios sin token', async () => {
+    it('FEAT-39 T2: manda lo cotizado a ms-courier y no reparte el costo por su cuenta (lo guarda ms-courier por pedido)', async () => {
       mockAuthPatch.mockResolvedValue({ data: {} });
       mockAxiosPost.mockImplementation(async (url: string) => String(url).includes('shalom/quote')
         ? { data: { success: true, data: { total_amount: 30 } } }
@@ -974,8 +974,10 @@ describe('SendToShalomModal', () => {
       await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
 
       await waitFor(() => {
-        expect(mockAuthPatch).toHaveBeenCalledWith(`http://ventas/order-header/${MOCK_ORDER.id}`, { carrierShippingCost: 30 });
+        const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+        expect(sendCall?.[1]).toMatchObject({ quotedAmount: 30 });
       });
+      expect(mockAuthPatch).not.toHaveBeenCalledWith(expect.stringContaining('/order-header/'), expect.objectContaining({ carrierShippingCost: expect.anything() }));
       expect((axios as unknown as { patch?: jest.Mock }).patch).toBeUndefined();
     });
   });
@@ -2064,11 +2066,8 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
     expect(panel).toHaveTextContent('105935474');
     expect(panel).toHaveTextContent('clave de recojo');
     expect(panel).not.toHaveTextContent('ORD-2');
-    // 120 cotizados para 2 pedidos = 60 cada uno; el que ya tenía guía conserva su costo.
-    await waitFor(() =>
-      expect(mockAuthPatch).toHaveBeenCalledWith('http://ventas/order-header/order-2', { carrierShippingCost: 60 }),
-    );
-    expect(mockAuthPatch).not.toHaveBeenCalledWith('http://ventas/order-header/order-1', expect.anything());
+    // FEAT-39 T2: el frontend ya no reparte lo cotizado; ms-courier guarda el precio de Shalom de cada pedido.
+    expect(mockAuthPatch).not.toHaveBeenCalledWith(expect.stringContaining('/order-header/'), expect.objectContaining({ carrierShippingCost: expect.anything() }));
   });
 
   it('si todos ya tenían guía no dice que se generaron guías nuevas', async () => {
