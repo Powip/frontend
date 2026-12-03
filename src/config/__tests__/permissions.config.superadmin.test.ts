@@ -1,4 +1,4 @@
-import { canEditInventory, hasRouteAccess, isSuperadmin } from "../permissions.config";
+import { canEditInventory, DEFAULT_WHATSAPP_ACCESS_EMAILS, hasRouteAccess, isSuperadmin } from "../permissions.config";
 
 // FEAT-37 T3-1: superadmin = el token de ms-auth trae platformAdmin: true (lista única en ms-auth).
 describe("isSuperadmin lee platformAdmin del token", () => {
@@ -31,6 +31,6 @@ describe("isSuperadmin lee platformAdmin del token", () => {
   it("whatsappYRepartoSiguenIgual: un superadmin no entra a WhatsApp ni a Reparto por serlo", () => {
     const superadmin = { email: "root@powip.test", role: "ADMINISTRADOR", permissions: [], platformAdmin: true };
     expect(hasRouteAccess("/configuracion/whatsapp", superadmin)).toBe(false);
-    expect(hasRouteAccess("/configuracion/whatsapp", { email: "joel@aranni.com.pe" })).toBe(true);
+    expect(hasRouteAccess("/configuracion/whatsapp", { email: DEFAULT_WHATSAPP_ACCESS_EMAILS })).toBe(true);
   });
 });
