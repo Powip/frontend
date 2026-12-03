@@ -43,6 +43,7 @@ export function TrackingKeyViewsDialog({ orderId, orderNumber }: { orderId?: str
 
   return (
     <>
+      <div className="mt-1 block">
       <Button
         type="button"
         variant="outline"
@@ -54,8 +55,9 @@ export function TrackingKeyViewsDialog({ orderId, orderNumber }: { orderId?: str
         <Eye className="h-3 w-3 shrink-0" />
         <span className="truncate">Visitas al link</span>
       </Button>
+      </div>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent className="max-w-2xl">
+        <AlertDialogContent className="sm:max-w-3xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Visitas al link de rastreo{orderNumber ? ` · ${orderNumber}` : ""}</AlertDialogTitle>
             <AlertDialogDescription>{TRACKING_KEY_VIEWS_NOTICE}</AlertDialogDescription>
