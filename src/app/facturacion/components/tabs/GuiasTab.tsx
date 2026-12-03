@@ -75,6 +75,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [page, setPage] = useState(1);
   const [picking, setPicking] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
@@ -166,9 +167,14 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
             Inventario › Traslados).
           </p>
         </div>
-        <Button className="gap-1.5" onClick={() => setPicking(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
-          <Plus className="h-4 w-4" aria-hidden="true" /> Emitir guía de remisión
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="gap-1.5" onClick={() => setManual(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Guía manual
+          </Button>
+          <Button className="gap-1.5" onClick={() => setPicking(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Emitir guía de remisión
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
@@ -347,6 +353,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       ) : null}
 
       {orderId ? <GreIssueDialog source={{ kind: "order", orderId }} onClose={() => setOrderId(null)} /> : null}
+      {manual ? <GreIssueDialog source={{ kind: "manual" }} onClose={() => setManual(false)} /> : null}
     </div>
   );
 }

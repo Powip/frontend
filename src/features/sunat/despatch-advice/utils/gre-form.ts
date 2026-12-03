@@ -5,6 +5,7 @@ import type {
   DespatchRelatedDocumentType,
   DespatchTransferReason,
   DespatchTransportMode,
+  DespatchUnitCode,
   IssueDespatchAdviceRequest,
 } from "../types/despatch-advice.types";
 import { greDestinationNames } from "./destination-names";
@@ -27,6 +28,18 @@ export const GRE_MODE_LABEL: Record<DespatchTransportMode, string> = {
   "01": "Transporte público",
   "02": "Transporte privado",
 };
+
+export const GRE_UNIT_LABEL: Record<DespatchUnitCode, string> = {
+  NIU: "Unidad (NIU)",
+  KGM: "Kilogramo (KGM)",
+  LTR: "Litro (LTR)",
+};
+
+/** Guía manual: topes que ms-sunat valida (items 1 a 1000, descripción 500, código 30, 10 decimales). */
+export const GRE_MANUAL_MAX_ITEMS = 1000;
+export const GRE_MANUAL_MAX_DESCRIPTION = 500;
+export const GRE_MANUAL_MAX_CODE = 30;
+export const GRE_MANUAL_MAX_REFERENCE = 255;
 
 export const GRE_STATUS_LABEL: Record<DespatchAdviceStatus, string> = {
   PENDING: "Pendiente de envío",
@@ -87,8 +100,20 @@ export interface GreFormState {
   vehicle: { plate: string };
   driver: { documentType: DespatchIdentityDocumentType; documentNumber: string; firstName: string; familyName: string; licenseNumber: string };
   relatedDocument: { documentType: DespatchRelatedDocumentType; number: string } | null;
-  items: Array<{ description: string; quantity: number; code: string | null }>;
+  items: GreFormItem[];
   externalReference: string;
+  /** Guía manual (sin pedido ni traslado): los ítems se escriben a mano y se aplican las reglas extra de abajo. */
+  manual: boolean;
+}
+
+export interface GreFormItem {
+  description: string;
+  quantity: number;
+  code: string | null;
+  /** Solo la guía manual lo elige; sin valor se manda NIU (pedido y traslado). */
+  unitCode?: DespatchUnitCode;
+  /** Solo la guía manual: lo que el usuario escribió en «Cantidad» (permite «1.» a medio escribir). */
+  quantityText?: string;
 }
 
 export interface GreWarehouseInput {
@@ -152,7 +177,24 @@ export function emptyGreForm(today: string): GreFormState {
     relatedDocument: null,
     items: [],
     externalReference: "",
+    manual: false,
   };
+}
+
+export const emptyGreManualItem = (): GreFormItem => ({ description: "", quantity: 1, code: null, unitCode: "NIU", quantityText: "1" });
+
+/** Guía manual: todo vacío salvo un ítem en blanco; el motivo (01 o 04) se elige en el diálogo. */
+export function greFormManual(today: string): GreFormState {
+  const form = emptyGreForm(today);
+  form.manual = true;
+  form.items = [emptyGreManualItem()];
+  return form;
+}
+
+/** Cantidad escrita a mano: acepta coma o punto; vacío o inválido da NaN (falla la regla «mayor que 0»). */
+export function greParseQuantity(value: string): number {
+  const clean = value.trim().replace(",", ".");
+  return clean === "" || !/^\d*\.?\d*$/.test(clean) ? Number.NaN : Number(clean);
 }
 
 /** Tipo de documento SUNAT (catálogo 06) del cliente del pedido. */
@@ -326,9 +368,17 @@ export function greFormProblems(form: GreFormState, context: GreFormContext): Re
   if (sameAddress || sameEstablishment) add("destination", "El punto de llegada no puede ser el mismo que el de partida.");
 
   if (form.items.length === 0) add("items", "La guía necesita al menos un producto.");
+  if (form.manual && form.items.length > GRE_MANUAL_MAX_ITEMS) add("items", `Una guía admite hasta ${GRE_MANUAL_MAX_ITEMS} ítems.`);
+  if (form.manual && form.externalReference.trim().length > GRE_MANUAL_MAX_REFERENCE)
+    add("externalReference", `La referencia tiene como máximo ${GRE_MANUAL_MAX_REFERENCE} caracteres.`);
   form.items.forEach((item, index) => {
     if (!item.description.trim()) add(`items.${index}.description`, `Ítem ${index + 1}: falta la descripción.`);
+    else if (form.manual && item.description.length > GRE_MANUAL_MAX_DESCRIPTION)
+      add(`items.${index}.description`, `Ítem ${index + 1}: la descripción tiene como máximo ${GRE_MANUAL_MAX_DESCRIPTION} caracteres.`);
     if (!(item.quantity > 0)) add(`items.${index}.quantity`, `Ítem ${index + 1}: la cantidad tiene que ser mayor que 0.`);
+    else if (form.manual && !hasAtMostDecimals(item.quantity, 10)) add(`items.${index}.quantity`, `Ítem ${index + 1}: la cantidad admite hasta 10 decimales.`);
+    if (form.manual && (item.code ?? "").trim().length > GRE_MANUAL_MAX_CODE)
+      add(`items.${index}.code`, `Ítem ${index + 1}: el código tiene como máximo ${GRE_MANUAL_MAX_CODE} caracteres.`);
   });
 
   if (form.relatedDocument && form.relatedDocument.number.trim() && !RELATED_NUMBER.test(form.relatedDocument.number.trim().toUpperCase()))
@@ -409,7 +459,7 @@ export function greFormToRequest(form: GreFormState): IssueDespatchAdviceRequest
           ],
         }),
     ...(form.relatedDocument && relatedNumber ? { relatedDocuments: [{ documentType: form.relatedDocument.documentType, number: relatedNumber }] } : {}),
-    items: form.items.map((item) => ({ description: item.description.trim(), quantity: item.quantity, unitCode: "NIU" as const, ...(item.code ? { code: item.code.slice(0, 30) } : {}) })),
+    items: form.items.map((item) => ({ description: item.description.trim(), quantity: item.quantity, unitCode: item.unitCode ?? ("NIU" as const), ...(item.code ? { code: item.code.slice(0, 30) } : {}) })),
   };
 }
 
@@ -442,6 +492,7 @@ const FIELD_LABEL: Record<string, string> = {
   "vehicle.plate": "Placa",
   drivers: "Conductor",
   items: "Productos",
+  externalReference: "Referencia",
 };
 
 export function greFieldLabel(path: string): string {

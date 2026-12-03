@@ -6,6 +6,8 @@ import {
   greErrorMessage,
   greFormFromOrder,
   greFormFromTransfer,
+  greFormManual,
+  greParseQuantity,
   greFormProblems,
   greFormToRequest,
   greLastErrorText,
@@ -249,5 +251,75 @@ describe("freno de serie y 1033 de la GRE", () => {
     expect(greRejectionText(null, "1033 - El comprobante fue informado anteriormente")).toMatch(/^Código 1033: ese número de guía ya existe/);
     expect(greRejectionText("2335", "Otro motivo")).toBe("Código 2335: Otro motivo");
     expect(greRejectionText(null, null)).toBe("Código —: sin descripción");
+  });
+});
+
+describe("guía manual", () => {
+  const ctx = { today: TODAY, issuerRuc: "20111111111" };
+  function readyManual(): GreFormState {
+    const form = greFormManual(TODAY);
+    form.sunatProfileId = "p-1";
+    form.grossWeightKg = "2";
+    form.origin = { ubigeo: "150101", address: "Jr. Puno 890", establishmentCode: "0001" };
+    form.destination = { ubigeo: "150122", address: "Av. Larco 123", establishmentCode: "" };
+    form.recipient = { documentType: "6", documentNumber: "20100070970", name: "Taller S.A.C." };
+    form.carrier = { ruc: "20100070970", name: "Olva Courier S.A.C.", mtcRegistrationNumber: "" };
+    form.items = [{ description: "Tela a corte", quantity: 3.5, code: " T-1 ", unitCode: "KGM", quantityText: "3.5" }];
+    return form;
+  }
+
+  it("arranca con un ítem vacío y sin pedido ni traslado", () => {
+    const form = greFormManual(TODAY);
+    expect(form.manual).toBe(true);
+    expect(form.items).toHaveLength(1);
+    expect(form.items[0]).toMatchObject({ description: "", unitCode: "NIU" });
+  });
+
+  it("la cantidad acepta coma o punto; vacío o inválido da NaN", () => {
+    expect(greParseQuantity("2,5")).toBe(2.5);
+    expect(greParseQuantity("2.5")).toBe(2.5);
+    expect(greParseQuantity("")).toBeNaN();
+    expect(greParseQuantity("abc")).toBeNaN();
+  });
+
+  it("completa no tiene problemas y el payload lleva unidad, código y referencia", () => {
+    const form = { ...readyManual(), externalReference: "LOTE-9" };
+    expect(greFormProblems(form, ctx)).toEqual({});
+    const request = greFormToRequest(form);
+    expect(request.externalReference).toBe("LOTE-9");
+    expect(request.items).toEqual([{ description: "Tela a corte", quantity: 3.5, unitCode: "KGM", code: " T-1 ".slice(0, 30) }]);
+  });
+
+  it("descripción vacía, cantidad cero, código largo y más de 10 decimales se frenan", () => {
+    const form = readyManual();
+    form.items = [
+      { description: "", quantity: 0, code: null, unitCode: "NIU" },
+      { description: "x".repeat(501), quantity: 0.12345678901, code: "c".repeat(31), unitCode: "NIU" },
+    ];
+    const problems = greFormProblems(form, ctx);
+    expect(problems["items.0.description"]).toBeDefined();
+    expect(problems["items.0.quantity"]).toBeDefined();
+    expect(problems["items.1.description"]).toMatch(/500/);
+    expect(problems["items.1.quantity"]).toMatch(/10 decimales/);
+    expect(problems["items.1.code"]).toMatch(/30/);
+  });
+
+  it("más de 1000 ítems o referencia de más de 255 se frenan", () => {
+    const form = readyManual();
+    form.items = Array.from({ length: 1001 }, () => ({ description: "a", quantity: 1, code: null, unitCode: "NIU" as const }));
+    form.externalReference = "r".repeat(256);
+    const problems = greFormProblems(form, ctx);
+    expect(problems.items).toMatch(/1000/);
+    expect(problems.externalReference).toMatch(/255/);
+  });
+
+  it("motivo 04 manual sin destinatario pide códigos de establecimiento", () => {
+    const form = readyManual();
+    form.transferReason = "04";
+    const problems = greFormProblems(form, ctx);
+    expect(problems["destination.establishmentCode"]).toBeDefined();
+    form.destination.establishmentCode = "0002";
+    expect(greFormProblems(form, ctx)).toEqual({});
+    expect(greFormToRequest(form).recipient).toBeUndefined();
   });
 });
