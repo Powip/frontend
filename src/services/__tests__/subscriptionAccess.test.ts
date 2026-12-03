@@ -26,6 +26,27 @@ it("lee el estado de acceso de la empresa con el token de la sesión y un timeou
   });
 });
 
+it("guarda la razón cuando la empresa está suspendida desde el panel", async () => {
+  jest.mocked(axios.get).mockResolvedValueOnce({
+    data: { state: "BLOQUEADO", deadline: null, firstChargeDate: null, owner: true, reason: "SUSPENDED" },
+  });
+  await expect(fetchSubscriptionAccess("fixture-token")).resolves.toEqual({
+    state: "BLOQUEADO",
+    deadline: null,
+    firstChargeDate: null,
+    owner: true,
+    reason: "SUSPENDED",
+  });
+});
+
+it("una razón desconocida no cambia nada", async () => {
+  jest.mocked(axios.get).mockResolvedValueOnce({
+    data: { state: "BLOQUEADO", deadline: "2026-10-23", firstChargeDate: null, owner: true, reason: "OTRA" },
+  });
+  const access = await fetchSubscriptionAccess("fixture-token");
+  expect(access?.reason).toBeUndefined();
+});
+
 it("un error del servidor se toma como sin dato (la app deja entrar)", async () => {
   jest.mocked(axios.get).mockRejectedValueOnce(new Error("Request failed with status code 500"));
 

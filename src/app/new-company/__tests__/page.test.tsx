@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import NewCompanyPage from "../page";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchUserCompany } from "@/services/companyService";
 
 jest.mock("axios");
+// El alta de empresa va con el cliente que lleva la sesión y la renueva ante un 401.
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { post: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 const push = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -13,7 +16,7 @@ jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("@/services/companyService", () => ({ fetchUserCompany: jest.fn() }));
 
 const mockUseAuth = jest.mocked(useAuth);
-const mockedPost = axios.post as jest.Mock;
+const mockedPost = axiosAuth.post as jest.Mock;
 const mockedFetchCompany = jest.mocked(fetchUserCompany);
 
 describe("NewCompanyPage (onboarding, FEAT-11)", () => {
@@ -78,6 +81,7 @@ describe("NewCompanyPage (onboarding, FEAT-11)", () => {
     expect((body as FormData).getAll("sales_channels[]")).toEqual([]);
     expect((body as FormData).get("monthly_order_volume")).toBe("FROM_2000_TO_6000");
     expect(config.headers.Authorization).toBe("Bearer jwt");
+    expect(axios.post).not.toHaveBeenCalled();
     expect(updateCompany).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
     expect(setSelectedStore).toHaveBeenCalledWith("s1");
     expect(refreshSession).toHaveBeenCalled();

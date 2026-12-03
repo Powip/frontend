@@ -140,7 +140,7 @@ export default function CourierCardsTable({
     }
   };
 
-  // Crear, desactivar y reactivar couriers: con permiso de tarifario, liquidaciones o finanzas (lo dice ms-courier).
+  // Crear, desactivar y reactivar couriers: Administrador y Operaciones, o permiso de tarifas (lo dice ms-courier).
   const canManage = !!data?.capabilities.canManage;
   const all = data?.couriers ?? [];
   const marketplace = all.filter((courier) => courier.profile.courierClass === "MARKETPLACE");

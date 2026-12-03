@@ -32,11 +32,11 @@ beforeEach(() => {
   mockEmail = "joel@aranni.com.pe";
 });
 
-it("muestra las seis secciones con la actual marcada y el enlace a Partners", () => {
+it("muestra las siete secciones con la actual marcada y el enlace a Partners", () => {
   render(<SuperadminLayout>contenido</SuperadminLayout>);
   const nav = screen.getByRole("navigation", { name: "Secciones del superadmin" });
   const nombres = within(nav).getAllByRole("link").map((l) => l.textContent);
-  expect(nombres).toEqual(["Resumen", "Clientes", "Ingresos", "Usuarios", "Plataforma", "CRM", "Partners →"]);
+  expect(nombres).toEqual(["Resumen", "Clientes", "Ingresos", "Usuarios", "Historial", "Plataforma", "CRM", "Partners →"]);
   expect(within(nav).getByRole("link", { name: "Clientes" })).toHaveAttribute("aria-current", "page");
   expect(within(nav).getByRole("link", { name: "Resumen" })).not.toHaveAttribute("aria-current");
   expect(within(nav).getByRole("link", { name: "Partners →" })).toHaveAttribute("href", "/partners/admin");

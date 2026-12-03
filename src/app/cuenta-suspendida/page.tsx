@@ -7,8 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAuth } from "@/contexts/AuthContext";
 
 /**
- * Personal de una empresa bloqueada por no migrar a Flow (FEAT-25). El gate de AuthGuard
- * trae acá al personal en BLOQUEADO y lo saca cuando la empresa vuelve a tener acceso.
+ * Personal de una empresa bloqueada por no migrar a Flow (FEAT-25), o todos (dueño incluido) si la empresa
+ * está suspendida desde el superadmin (FEAT-37). El gate de AuthGuard los trae acá y los saca cuando la empresa
+ * vuelve a tener acceso.
  */
 export default function CuentaSuspendidaPage() {
   const { auth, refreshSubscription, logout } = useAuth();
@@ -16,6 +17,11 @@ export default function CuentaSuspendidaPage() {
   const [retrying, setRetrying] = useState(false);
 
   const companyName = auth?.company?.name;
+  const empresa = companyName || "tu empresa";
+  const texto =
+    auth?.access?.reason === "SUSPENDED"
+      ? `La cuenta de ${empresa} está suspendida. Comunicate con Powip para volver a usarla`
+      : `La cuenta de ${empresa} está suspendida. Para volver a usar Powip, el dueño tiene que registrar su tarjeta o Yape.`;
   const retry = async () => {
     if (retrying) return;
     setRetrying(true);
@@ -35,9 +41,7 @@ export default function CuentaSuspendidaPage() {
       <Card className="w-full max-w-md text-center">
         <CardHeader>
           <CardTitle className="text-xl font-bold">Cuenta suspendida</CardTitle>
-          <CardDescription>
-            {`La cuenta de ${companyName || "tu empresa"} está suspendida. Para volver a usar Powip, el dueño tiene que registrar su tarjeta o Yape.`}
-          </CardDescription>
+          <CardDescription>{texto}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <Button type="button" onClick={() => void retry()} disabled={retrying}>

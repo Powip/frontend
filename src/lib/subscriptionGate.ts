@@ -11,7 +11,8 @@
  *
  * Migración a Flow (FEAT-25): con empresa, manda GET /subscriptions/access. En BLOQUEADO el dueño
  * solo puede ir a pagar (/pasate-a-flow) y el personal ve /cuenta-suspendida. Sin dato de acceso
- * (error o timeout) se deja entrar.
+ * (error o timeout) se deja entrar. Suspendida desde el superadmin (FEAT-37, reason SUSPENDED): todos, el dueño
+ * también, ven /cuenta-suspendida.
  */
 import type { SubscriptionAccess } from "@/types/subscriptionAccess";
 
@@ -28,7 +29,7 @@ export interface GateInput {
   isSuperadmin: boolean;
   hasCompany: boolean;
   subscriptionStatus: string | null | undefined;
-  access?: Pick<SubscriptionAccess, "state" | "owner"> | null;
+  access?: Pick<SubscriptionAccess, "state" | "owner" | "reason"> | null;
 }
 
 const startsWith = (pathname: string, route: string) => pathname === route || pathname.startsWith(`${route}/`);
@@ -48,7 +49,8 @@ export function resolveSubscriptionRedirect({
   if (isSuperadmin) return null;
   if (hasCompany) {
     if (access?.state === "BLOQUEADO") {
-      const target = access.owner ? MIGRATION_ROUTE : SUSPENDED_ROUTE;
+      // Suspendida desde el panel: pagar no la destraba, así que el dueño tampoco va a /pasate-a-flow.
+      const target = access.owner && access.reason !== "SUSPENDED" ? MIGRATION_ROUTE : SUSPENDED_ROUTE;
       return startsWith(pathname, target) ? null : target;
     }
     return startsWith(pathname, SUSPENDED_ROUTE) ? "/" : null;

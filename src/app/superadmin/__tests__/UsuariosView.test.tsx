@@ -79,6 +79,8 @@ beforeEach(() => {
     accessDeadline: null,
     pilotCompanyIds: [],
     exemptCompanyIds: [],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
     accessWithoutSubscription: null,
     clients: [
       {
@@ -86,6 +88,8 @@ beforeEach(() => {
         state: "NEVER_PAID",
         paymentsCount: 0,
         checkoutAttempts: 1,
+        subscriptionId: null,
+        flowCharging: null,
         addOns: [],
         extraRucs: [],
       },
