@@ -93,7 +93,7 @@ export default function LiveCheckoutDelivery({
     let canceled = false;
     setRuleLoading(true);
     const timer = setTimeout(() => {
-      void liveShippingOptions(storeId, visitor, { department, province, district }, subtotal)
+      void liveShippingOptions(storeId, visitor, { department, province, district })
         .then((value) => {
           if (!canceled && value.rules) setRuleOptions(value);
         })
@@ -108,7 +108,7 @@ export default function LiveCheckoutDelivery({
       canceled = true;
       clearTimeout(timer);
     };
-  }, [shippingRules, storeId, visitor, department, province, district, subtotal]);
+  }, [shippingRules, storeId, visitor, department, province, district]);
   const invalid = deliveryError(delivery, receipt, quote?.total ?? receiptTotal ?? subtotal);
   useEffect(() => {
     if (invalid) setSaved(false);

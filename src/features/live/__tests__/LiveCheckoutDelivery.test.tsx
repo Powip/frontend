@@ -218,7 +218,6 @@ describe("FEAT-39 T3c: con la regla de la tienda", () => {
         "store",
         "visitor",
         { department: "Lima", province: "Lima", district: "Miraflores" },
-        50,
       ),
     );
     expect(await screen.findByText(/No lo pagas ahora/)).toBeInTheDocument();
