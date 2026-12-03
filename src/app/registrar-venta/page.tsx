@@ -931,7 +931,7 @@ function RegistrarVentaContent() {
   };
 
   /* ---------------- Packs & Promos (solo UI) ---------------- */
-  const isAdmin = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const isAdmin = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const { packs: localPacks } = usePacks();
   // FEAT-24 H9: los regalos (GIFT) ya no salen del navegador. FEAT-32 M6a: en la venta nueva tampoco el
   // volumen (VOLUME): regalo y volumen los calcula el motor de ms-ventas (useSaleEngine).

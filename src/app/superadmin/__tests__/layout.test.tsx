@@ -6,13 +6,13 @@ import SuperadminLayout from "../layout";
 
 const mockPathname = "/superadmin/clientes";
 const mockReplace = jest.fn();
-let mockEmail = "joel@aranni.com.pe";
+let mockPlatformAdmin = true;
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
   useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
 }));
 jest.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ auth: { accessToken: "t", user: { email: mockEmail } }, loading: false }),
+  useAuth: () => ({ auth: { accessToken: "t", user: { email: "superadmin@example.test", platformAdmin: mockPlatformAdmin } }, loading: false }),
 }));
 jest.mock("@/components/header/Header", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/hooks/useSuperadminData", () => {
@@ -29,7 +29,7 @@ jest.mock("@/hooks/useSuperadminData", () => {
 
 beforeEach(() => {
   mockReplace.mockReset();
-  mockEmail = "joel@aranni.com.pe";
+  mockPlatformAdmin = true;
 });
 
 it("muestra las siete secciones con la actual marcada y el enlace a Partners", () => {
@@ -45,7 +45,7 @@ it("muestra las siete secciones con la actual marcada y el enlace a Partners", (
 });
 
 it("quien no es superadmin vuelve al inicio sin ver nada", () => {
-  mockEmail = "alguien@example.test";
+  mockPlatformAdmin = false;
   render(<SuperadminLayout>contenido</SuperadminLayout>);
   expect(mockReplace).toHaveBeenCalledWith("/");
   expect(screen.queryByText("contenido")).not.toBeInTheDocument();

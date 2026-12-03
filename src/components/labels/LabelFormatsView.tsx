@@ -24,7 +24,7 @@ import { PrintLabelsDialog } from "./PrintLabelsDialog";
 export default function LabelFormatsView() {
   const { auth } = useAuth();
   const companyId = auth?.company?.id ?? "";
-  const canEdit = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const canEdit = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const queryClient = useQueryClient();
   const formats = useLabelFormats();
   /** `undefined` cerrado; `null` formato nuevo. */

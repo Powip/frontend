@@ -46,7 +46,7 @@ export default function PriceListsView() {
   const { auth } = useAuth();
   const companyId = auth?.company?.id ?? "";
   const stores = useMemo(() => auth?.company?.stores ?? [], [auth?.company?.stores]);
-  const canEdit = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const canEdit = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const queryClient = useQueryClient();
   const [storeId, setStoreId] = useState("");
   const [search, setSearch] = useState("");

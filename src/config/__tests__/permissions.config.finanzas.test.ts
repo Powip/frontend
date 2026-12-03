@@ -26,7 +26,7 @@ const ROL_OPERACIONES = user("OPERACIONES", OPERACIONES);
 const VENTAS_OPERACIONES = user("CUSTOM_ventas-operaciones", [...new Set([...VENTAS, ...OPERACIONES])]);
 // CALLER tal como quedó en prod: sin VIEW_FINANCES.
 const CALLER = user("CALLER", [...OPERACIONES, "MANAGE_INVENTORY", "MANAGE_USERS", "MANAGE_ROLES"]);
-const SUPERADMIN = user("USUARIO", [], "octatoledo7@gmail.com");
+const SUPERADMIN = { ...user("USUARIO", [], "superadmin@negocio.invalid"), platformAdmin: true };
 
 const RUTAS_FINANZAS = ["/finanzas", "/finanzas/", "/finanzas/liquidaciones", "/finanzas/cualquier/subruta"];
 const RUTAS_ADMINISTRACION = ["/administracion", "/administracion/resumen", "/administracion/gastos", "/administracion/capital"];

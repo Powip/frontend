@@ -34,8 +34,8 @@ jest.mock("next/navigation", () => ({
 jest.mock("next-themes", () => ({ useTheme: () => ({ theme: "light", setTheme: jest.fn() }) }));
 jest.mock("next/link", () => ({ __esModule: true, default: (props: ComponentProps<"a">) => <a {...props} /> }));
 
-function renderAs(role: string, permissions: string[] = [], email = "sidebar-roles@negocio.invalid") {
-  mockUser = { ...mockUser, role, permissions, email };
+function renderAs(role: string, permissions: string[] = [], email = "sidebar-roles@negocio.invalid", platformAdmin = false) {
+  mockUser = { ...mockUser, role, permissions, email, platformAdmin };
   return render(<Sidebar />);
 }
 const link = (c: HTMLElement, href: string) => c.querySelector(`a[href="${href}"]`);
@@ -69,7 +69,7 @@ describe("Sidebar · Compras (alta de stock con costo)", () => {
   });
 
   it("el superadmin conserva Compras", () => {
-    const { container } = renderAs("USUARIO", [], "octatoledo7@gmail.com");
+    const { container } = renderAs("USUARIO", [], "superadmin@negocio.invalid", true);
     expect(link(container, "/compras")).not.toBeNull();
   });
 });

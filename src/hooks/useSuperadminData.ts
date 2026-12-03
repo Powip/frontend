@@ -24,7 +24,7 @@ export function retrySuperadmin(failureCount: number, error: unknown): boolean {
 
 function useHabilitado() {
   const { auth } = useAuth();
-  return { auth, habilitado: !!auth?.accessToken && isSuperadmin(auth?.user?.email) };
+  return { auth, habilitado: !!auth?.accessToken && isSuperadmin(auth?.user) };
 }
 
 const comun = { staleTime: FRESCURA_MS, refetchOnWindowFocus: false, retry: retrySuperadmin } as const;

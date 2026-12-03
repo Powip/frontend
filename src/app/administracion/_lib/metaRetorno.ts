@@ -37,9 +37,9 @@ export function useMetasDelPanel() {
   const { auth } = useAuth();
   const user = auth?.user;
   const esDueno = useMemo(() => {
-    const rol = resolvePanelRole({ email: user?.email, role: user?.role, permissions: user?.permissions });
+    const rol = resolvePanelRole({ platformAdmin: user?.platformAdmin, role: user?.role, permissions: user?.permissions });
     return rol.status === "resuelto" && rol.role === "dueno";
-  }, [user?.email, user?.role, user?.permissions]);
+  }, [user?.platformAdmin, user?.role, user?.permissions]);
   return useQuery({
     queryKey: ["panel-config-metas", companyId],
     queryFn: () => getConfigMetas(),

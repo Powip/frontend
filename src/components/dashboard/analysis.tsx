@@ -150,7 +150,7 @@ export const Analysis: React.FC<AnalysisProps> = ({ fromDate, toDate }) => {
   const { auth } = useAuth();
   const { scopeParams, storeIds, canFetch, currency } = useDashboardScope();
   const currencyPrefix = reportCurrencyLabel(currency);
-  const isAdmin = hasAdminAccess(auth?.user?.role) || isSuperadmin(auth?.user?.email);
+  const isAdmin = hasAdminAccess(auth?.user?.role) || isSuperadmin(auth?.user);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [channelData, setChannelData] = useState<{

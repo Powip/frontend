@@ -116,7 +116,8 @@ it.each([
 });
 
 it("preserves superadmin access", () => {
-  mockSession.auth!.user.email = "joel@aranni.com.pe";
+  mockSession.auth!.user.email = "superadmin@example.com";
+  mockSession.auth!.user.platformAdmin = true;
   renderGuard();
   expect(screen.getByText("Contenido protegido")).toBeInTheDocument();
   expect(mockReplace).not.toHaveBeenCalled();

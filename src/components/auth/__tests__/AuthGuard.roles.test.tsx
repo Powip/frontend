@@ -18,13 +18,13 @@ jest.mock("@/components/shared/PowipPulseLoader", () => ({ PowipPulseLoader: () 
 jest.mock("@/lib/subscriptionGate", () => ({ resolveSubscriptionRedirect: () => null }));
 jest.mock("@/lib/businessQuestionsGate", () => ({ resolveBusinessQuestionsRedirect: () => null }));
 
-function sessionFor(role: string, permissions: string[] = [], email = "fixture@negocio.invalid") {
+function sessionFor(role: string, permissions: string[] = [], email = "fixture@negocio.invalid", platformAdmin = false) {
   mockSession = {
     loading: false,
     auth: {
       accessToken: "synthetic-ui-fixture",
       exp: 0,
-      user: { id: "fixture-user", email, role, permissions, companyId: "fixture-company" },
+      user: { id: "fixture-user", email, role, permissions, companyId: "fixture-company", platformAdmin },
       company: null,
       subscription: null,
     },
@@ -54,7 +54,7 @@ describe.each(["/compras", "/registrar-compra"])("AuthGuard · %s", (pathname) =
   });
 
   it("el superadmin entra", () => {
-    sessionFor("USUARIO", [], "octatoledo7@gmail.com");
+    sessionFor("USUARIO", [], "superadmin@negocio.invalid", true);
     renderGuard(pathname);
     expect(screen.getByText("Contenido protegido")).toBeInTheDocument();
   });

@@ -94,7 +94,7 @@ describe("resolveWhatsAppAccess", () => {
     expect(resolveWhatsAppAccess({ role: "AGENTES" }).canManageConfiguration).toBe(false);
     expect(resolveWhatsAppAccess({ role: "VENTAS" }).canManageConfiguration).toBe(false);
     expect(
-      resolveWhatsAppAccess({ role: "VENTAS", email: "tognolimauricio@gmail.com" })
+      resolveWhatsAppAccess({ role: "VENTAS", platformAdmin: true })
         .canManageConfiguration,
     ).toBe(true);
   });

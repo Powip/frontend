@@ -38,7 +38,7 @@ export function PanelControlScreen() {
         nombre: tienda.name,
       })),
       rol: resolvePanelRole({
-        email: auth.user.email,
+        platformAdmin: auth.user.platformAdmin,
         role: auth.user.role,
         permissions: auth.user.permissions,
       }),

@@ -37,9 +37,9 @@ export function OperationsRoleProvider({ children }: { children: React.ReactNode
       resolveOpsPermissions(
         auth?.user?.role,
         auth?.user?.permissions,
-        isSuperadmin(auth?.user?.email),
+        isSuperadmin({ platformAdmin: auth?.user?.platformAdmin }),
       ),
-    [auth?.user?.role, auth?.user?.permissions, auth?.user?.email],
+    [auth?.user?.role, auth?.user?.permissions, auth?.user?.platformAdmin],
   );
 
   const actualRole = resolved.viewRole;

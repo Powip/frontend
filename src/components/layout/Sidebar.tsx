@@ -503,9 +503,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return item.href ? hasRouteAccess(item.href, auth?.user) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user));
       if (item.name === "Publicidad")
         return !advertisingAccess.isError && advertisingAccess.data?.capabilities.view === true;
-      // Si es Super Admin, verificar específicamente por email
+      // Super Admin: el dato platformAdmin del token de ms-auth (FEAT-37 T3-1)
       if (item.name === "Super Admin") {
-        return isSuperadmin(auth?.user.email);
+        return isSuperadmin(auth?.user);
       }
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
@@ -541,7 +541,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
               child.name.toLowerCase().includes("superadmin") ||
               child.name.toLowerCase().includes("super admin")
             ) {
-              return isSuperadmin(auth?.user.email);
+              return isSuperadmin(auth?.user);
             }
             const childPermission = SIDEBAR_ITEMS_PERMISSIONS[child.name];
             if (!childPermission) return true;
