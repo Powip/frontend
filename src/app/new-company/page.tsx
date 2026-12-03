@@ -1,5 +1,5 @@
 "use client";
-import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import Image from "next/image";
@@ -236,7 +236,7 @@ export default function NewCompanyPage() {
       // Directo a ms-company, como antes (el repunteo al gateway es la Etapa 2
       // de FEAT-APIGATEWAY). ms-company verifica que el dueño tenga la
       // suscripción pagada (FEAT-11).
-      await axios.post(`${process.env.NEXT_PUBLIC_API_COMPANY}/company`, body, {
+      await axiosAuth.post(`${process.env.NEXT_PUBLIC_API_COMPANY}/company`, body, {
         headers: { "Content-Type": "multipart/form-data", Authorization: `Bearer ${auth.accessToken}` },
       });
 

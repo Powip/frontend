@@ -1,4 +1,4 @@
-import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import type { MonthlyOrderVolume } from "@/lib/onboardingQuestions";
 
 interface Store {
@@ -30,7 +30,7 @@ export const fetchUserCompany = async (
   token: string,
 ): Promise<Company | null> => {
   try {
-    const response = await axios.get(
+    const response = await axiosAuth.get(
       `${process.env.NEXT_PUBLIC_API_COMPANY}/company/user/${userId}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
@@ -66,7 +66,7 @@ export const fetchCompanyById = async (
   token: string,
 ): Promise<Company | null> => {
   try {
-    const response = await axios.get(
+    const response = await axiosAuth.get(
       `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}/with-stores`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
@@ -97,7 +97,7 @@ export const fetchCompanyById = async (
 };
 
 export const getAllCompanies = async (token: string): Promise<Company[]> => {
-  const response = await axios.get(
+  const response = await axiosAuth.get(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company?includeStores=true`,
     {
       headers: {
@@ -126,7 +126,7 @@ export const toCompany = (c: any): Company => ({
   createdAt: c.created_at,
 });
 export const createCompany = async (token: string, data: Partial<Company>) => {
-  const response = await axios.post(
+  const response = await axiosAuth.post(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company`,
     {
       name: data.name,
@@ -153,7 +153,7 @@ export const updateCompany = async (
   token: string,
   data: Partial<Company>,
 ) => {
-  const response = await axios.patch(
+  const response = await axiosAuth.patch(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}`,
     {
       name: data.name,
@@ -186,7 +186,7 @@ export const submitCompanyOnboardingQuestions = async (
   token: string,
   answers: CompanyOnboardingQuestions,
 ): Promise<CompanyOnboardingProfile> => {
-  const response = await axios.patch<CompanyOnboardingProfile>(
+  const response = await axiosAuth.patch<CompanyOnboardingProfile>(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}/onboarding-questions`,
     {
       onboarding_sales_channels: answers.onboarding_sales_channels,
@@ -201,7 +201,7 @@ export const deleteCompany = async (
   token: string,
   companyId: string,
 ) => {
-  const response = await axios.delete(
+  const response = await axiosAuth.delete(
     `${process.env.NEXT_PUBLIC_API_COMPANY}/company/${companyId}`,
     {
       headers: {
