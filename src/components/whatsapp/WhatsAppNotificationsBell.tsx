@@ -42,6 +42,7 @@ export function toWhatsAppNotificationsFeed(data: {
       message: item.body ? `${item.title}. ${item.body}` : item.title,
       createdAt: item.createdAt,
       relatedTab: relatedTabFromLink(item.link),
+      link: item.link ?? null,
       readAt: item.read ? item.createdAt : null,
     })),
     unreadTotal: typeof data.unreadCount === "number" ? data.unreadCount : null,
