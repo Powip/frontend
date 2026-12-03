@@ -93,6 +93,16 @@ import { usePacksEngine } from "@/hooks/usePacksEngine";
 import { useSaleEngine } from "@/hooks/useSaleEngine";
 import { useSuggestedPrices } from "@/hooks/useSuggestedPrices";
 import { useCompanyCouriers } from "@/hooks/useCompanyCouriers";
+import { useShippingQuote } from "@/features/shipping/rules/useShippingQuote";
+import {
+  MANUAL_SHIPPING_RULE,
+  agencyNameOf,
+  chargedFromQuote,
+  courierQuoteSuffix,
+  saleRegion,
+} from "@/features/shipping/rules/saleShipping";
+import type { ShippingQuoteInput } from "@/features/shipping/types";
+import SaleShippingHint from "@/features/shipping/rules/SaleShippingHint";
 import type { Client, ClientType, DocumentType } from "@/interfaces/ICliente";
 import type { CartItem, OrderHeader } from "@/interfaces/IOrder";
 import type { BundleProductRef, GiftOption, Pack, VolumePack } from "@/interfaces/IPack";
@@ -392,6 +402,10 @@ function RegistrarVentaContent() {
   const [paymentMethod, setPaymentMethod] = useState("");
   const [shippingTotal, setShippingTotal] = useState(0);
   const [shippingTotalDisplay, setShippingTotalDisplay] = useState(""); // Para manejar input con decimales
+  // FEAT-39 T3b: el envío cobrado lo calcula la regla de la tienda y el canal; si el vendedor escribe el monto, queda
+  // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
+  const [shippingManual, setShippingManual] = useState(false);
+  const [shippingRecalc, setShippingRecalc] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
   const [advancePaymentDisplay, setAdvancePaymentDisplay] = useState(""); // Para manejar input con decimales
   // Monto ya aprobado (pagos PAID) de una orden en edición: NO es editable y no
@@ -741,6 +755,8 @@ function RegistrarVentaContent() {
     const shippingValue = Number(orderData.shippingTotal) || 0;
     setShippingTotal(shippingValue);
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
+    setShippingManual(false);
+    setShippingRecalc(false);
 
     // --- Productos ---
     const mappedCart: CartItem[] = orderData.items.map((item) => {
@@ -1188,6 +1204,8 @@ function RegistrarVentaContent() {
     setPaymentMethod("");
     setShippingTotal(0);
     setShippingTotalDisplay("");
+    setShippingManual(false);
+    setShippingRecalc(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
     setMontoYaAprobado(0);
@@ -1207,13 +1225,11 @@ function RegistrarVentaContent() {
     setMetaPubliId("");
   };
 
-  // Auto-calcular salesRegion basándose en el departamento del cliente
+  // Auto-calcular salesRegion con el departamento y la provincia del cliente (FEAT-39 D5: Lima Metropolitana y Callao
+  // son Lima; Huaral, Cañete y el resto, provincia).
   useEffect(() => {
-    if (clientForm.department) {
-      const autoRegion = clientForm.department.toUpperCase() === "LIMA" ? "LIMA" : "PROVINCIA";
-      setSalesRegion(autoRegion);
-    }
-  }, [clientForm.department]);
+    if (clientForm.department) setSalesRegion(saleRegion(clientForm.department, clientForm.province));
+  }, [clientForm.department, clientForm.province]);
 
   // Auto-cargar productos cuando cambia el inventario (instantáneo, sin debounce).
   // OJO: no incluir `searchProducts` en las deps — su identidad cambia en cada
@@ -1601,6 +1617,8 @@ function RegistrarVentaContent() {
         // --- Envío ---
         shippingTotal: shippingTotal ?? 0,
         courier: orderDetails.enviaPor ?? null,
+        ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
+        ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
         // «Recojo en agencia»: la agencia elegida queda como entrega propia del pedido.
         ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim()
           ? { delivery: { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } }
@@ -1779,6 +1797,8 @@ function RegistrarVentaContent() {
             salesRegion: salesRegion,
             shippingTotal: shippingTotal ?? 0,
             courier: orderDetails.enviaPor ?? null,
+            // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
+            ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
             taxMode: taxMode,
             ...(orderDetails.customerNotes !== (orderData.customerNotes ?? "")
               ? { customerNotes: orderDetails.customerNotes }
@@ -2172,6 +2192,65 @@ function RegistrarVentaContent() {
 
   const grandTotal = subtotal + taxes + shippingTotal;
 
+  /* ---------------- FEAT-39 T3b: envío cobrado según la regla de la tienda y el canal ---------------- */
+  const shipsToCustomer =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO || orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const selectedCourierId = couriers.find((courier) => courier.name === orderDetails.enviaPor)?.id ?? null;
+  const saleIsCod = leadId
+    ? leadCollectionCondition === "COD"
+    : ["CONTRA_ENTREGA", "CONTRAENTREGA"].includes(paymentMethod);
+  // Las reglas están en soles: una venta en otra moneda no se cotiza. En una venta guardada, solo con «Recalcular».
+  const quoteEnabled =
+    shipsToCustomer &&
+    (!orderId || shippingRecalc) &&
+    (!leadId || leadCurrency === "PEN") &&
+    !!origin.storeId &&
+    !!clientForm.department.trim() &&
+    !!clientForm.province.trim() &&
+    !!clientForm.district.trim();
+  const atAgency = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim();
+  const shippingQuoteInput: ShippingQuoteInput | null = quoteEnabled
+    ? {
+        storeId: origin.storeId,
+        channelId: orderDetails.salesChannelId || orderData?.salesChannelId || null,
+        courierId: selectedCourierId,
+        destination: {
+          department: clientForm.department,
+          province: clientForm.province,
+          district: clientForm.district,
+          ...(atAgency ? { agencyKey: shalomAgencyId || null, agencyName: agencyNameOf(orderDeliveryAgency) } : {}),
+        },
+        purchaseAmount: Math.max(0, Math.round((subtotal + taxes) * 100) / 100),
+        cod: saleIsCod,
+      }
+    : null;
+  const shippingQuote = useShippingQuote(companyId, shippingQuoteInput);
+  const freshQuote = shippingQuote.fresh ? shippingQuote.quote : null;
+  // Lo que dice la regla va al campo, salvo que el vendedor haya escrito el monto. «Por coordinar» y «no envío» lo dejan vacío.
+  useEffect(() => {
+    if (!freshQuote || shippingManual) return;
+    const charged = chargedFromQuote(freshQuote) ?? 0;
+    setShippingTotal(charged);
+    setShippingTotalDisplay(charged === 0 ? "" : String(charged));
+  }, [freshQuote, shippingManual]);
+  // Venta nueva que pasa a «Retiro en tienda»: lo que puso la regla no se cobra (el campo ya no se ve).
+  useEffect(() => {
+    if (shipsToCustomer || shippingManual || orderId) return;
+    setShippingTotal(0);
+    setShippingTotalDisplay("");
+  }, [shipsToCustomer, shippingManual, orderId]);
+  const shippingPending = quoteEnabled && !shippingManual && shippingQuote.loading;
+  const shippingBlocked = quoteEnabled && !shippingManual && freshQuote?.status === "NO_ENVIO";
+  // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
+  const shippingRuleToSave: string | null | undefined = !shipsToCustomer
+    ? undefined
+    : shippingManual
+      ? MANUAL_SHIPPING_RULE
+      : freshQuote
+        ? freshQuote.rule.label.slice(0, 120)
+        : undefined;
+  const shippingEstimate = freshQuote?.estimate?.cost != null ? freshQuote.estimate : null;
+
   const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment, 0);
 
   /* ---------------- Validaciones ---------------- */
@@ -2248,7 +2327,9 @@ function RegistrarVentaContent() {
     hasValidPayments &&
     !linesMissingSku.length &&
     !linesMissingChoice.length &&
-    !packsEngine.pvsOpen;
+    !packsEngine.pvsOpen &&
+    !shippingPending &&
+    !shippingBlocked;
 
   const checklist = [
     { ok: origin.hasStore, msg: "Selecciona la tienda de la venta" },
@@ -2273,6 +2354,10 @@ function RegistrarVentaContent() {
     { ok: hasValidSalesChannel, msg: "Selecciona el canal de venta de esta tienda" },
     { ok: !!orderDetails.closingChannel, msg: "Selecciona el canal de cierre" },
     { ok: hasValidDelivery, msg: "Configura el método de entrega" },
+    ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
+    ...(shippingBlocked
+      ? [{ ok: false, msg: "La regla de envío no envía a este destino: elige otro courier o escribe el monto a mano" }]
+      : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
   ];
   const checklistDone = checklist.filter((c) => c.ok).length;
@@ -3347,8 +3432,9 @@ function RegistrarVentaContent() {
                   {(orderDetails.deliveryType === DeliveryType.DOMICILIO ||
                     orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO) && (
                     <div className="space-y-1">
-                      <Label>Costo de envío</Label>
+                      <Label htmlFor="sale-shipping-total">Envío cobrado al cliente</Label>
                       <Input
+                        id="sale-shipping-total"
                         type="text"
                         inputMode="decimal"
                         value={shippingTotalDisplay}
@@ -3356,6 +3442,8 @@ function RegistrarVentaContent() {
                           const val = e.target.value;
                           // Permitir vacío, números enteros y decimales (incluyendo estados intermedios como "10.")
                           if (val === "" || /^\d*\.?\d*$/.test(val)) {
+                            // FEAT-39 T3b: lo escrito a mano manda; la regla ya no lo pisa.
+                            setShippingManual(true);
                             setShippingTotalDisplay(val);
                             // Solo actualizar el valor numérico si es un número válido
                             if (val === "" || !val.endsWith(".")) {
@@ -3369,6 +3457,23 @@ function RegistrarVentaContent() {
                           const numVal = parseFloat(val) || 0;
                           setShippingTotal(numVal);
                           setShippingTotalDisplay(numVal === 0 ? "" : String(numVal));
+                        }}
+                      />
+                      <SaleShippingHint
+                        enabled={quoteEnabled}
+                        editing={!!orderId && !shippingRecalc}
+                        savedRule={orderData?.shippingRule ?? null}
+                        manual={shippingManual}
+                        loading={shippingQuote.loading}
+                        error={shippingQuote.error}
+                        quote={freshQuote}
+                        estimate={shippingEstimate}
+                        charged={shippingTotal}
+                        moneyPrefix={moneyPrefix}
+                        onBackToQuote={() => setShippingManual(false)}
+                        onRecalculate={() => {
+                          setShippingManual(false);
+                          setShippingRecalc(true);
                         }}
                       />
                     </div>
@@ -3773,6 +3878,7 @@ function RegistrarVentaContent() {
                             {couriers.map((courier) => (
                               <SelectItem key={courier.id} value={courier.name}>
                                 {courier.name}
+                                {courierQuoteSuffix(freshQuote, courier.id)}
                               </SelectItem>
                             ))}
                             <SelectItem value="OTROS">Otros</SelectItem>
@@ -3939,7 +4045,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   <div className="flex justify-between py-0.5 text-muted-foreground">
-                    <span>Costo de envío</span>
+                    <span>Envío</span>
                     <span className="text-foreground">{moneyPrefix} {shippingTotal.toFixed(2)}</span>
                   </div>
                   {montoYaAprobado > 0 && (

@@ -84,6 +84,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ── Mocks de infraestructura ─────────────────────────────────────────────────
 
+// FEAT-39 T3b: la cotización del envío se prueba en page.agencyDelivery.test.tsx y useShippingQuote.test.ts; acá no sale.
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: () => ({ quote: null, error: null, loading: false, fresh: false }),
+}));
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: {
@@ -1889,7 +1894,7 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     const save = await screen.findByRole("button", { name: "Guardar datos del pedido" });
     await waitFor(() => expect(save).toBeEnabled());
     expect(screen.queryByRole("link", { name: /volver al lead/i })).not.toBeInTheDocument();
-    const shipping = within(fieldByLabel(/^Costo de envío$/)).getByRole("textbox");
+    const shipping = within(fieldByLabel(/^Envío cobrado al cliente$/)).getByRole("textbox");
     await userEvent.clear(shipping);
     await userEvent.type(shipping, "15");
     await userEvent.click(save);
@@ -1911,7 +1916,7 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     }));
     await userEvent.click(screen.getByRole("button", { name: "Editar pedido desde ficha" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ficha del pedido" })).not.toBeInTheDocument());
-    expect(await within(fieldByLabel(/^Costo de envío$/)).findByDisplayValue("15")).toBeInTheDocument();
+    expect(await within(fieldByLabel(/^Envío cobrado al cliente$/)).findByDisplayValue("15")).toBeInTheDocument();
     expect(mockRouterPush).not.toHaveBeenCalled();
     expect(MOCK_AUTH.setSelectedStore).not.toHaveBeenCalled();
   });
@@ -1958,7 +1963,7 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     renderPage();
     await screen.findByDisplayValue(FOUND_CLIENT.fullName);
 
-    const shipping = within(fieldByLabel(/^Costo de envío$/)).getByRole("textbox");
+    const shipping = within(fieldByLabel(/^Envío cobrado al cliente$/)).getByRole("textbox");
     expect(shipping).toBeEnabled();
     await userEvent.clear(shipping);
     await userEvent.type(shipping, "15");

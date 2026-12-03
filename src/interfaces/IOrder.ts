@@ -292,6 +292,8 @@ export interface OrderHeader extends UnitAssignmentState {
   deliveryType: DeliveryType;
   courierId: string | null;
   courier: string | null;
+  /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
+  shippingRule?: string | null;
   guideNumber?: string | null;
   subtotal: string;
   taxTotal: string;

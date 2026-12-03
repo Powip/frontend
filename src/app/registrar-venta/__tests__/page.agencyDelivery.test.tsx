@@ -7,6 +7,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// FEAT-39 T3b: la cotización del envío se controla desde cada prueba (por defecto, ninguna).
+const mockUseShippingQuote = jest.fn();
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: (...args: unknown[]) => mockUseShippingQuote(...args),
+}));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: {
   get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(),
 } }));
@@ -111,6 +117,7 @@ const shalomAgencies = [
   { ter_id: 104, nombre: "CUSCO WANCHAQ", lugar_over: "CUSCO WANCHAQ", lugar: "Av. Ficticia 400", ter_aereo: 1, departamento: "CUSCO", provincia: "CUSCO" },
 ];
 let courierRecords: { id: string; name: string; companyId: string }[];
+const IDLE_QUOTE = { quote: null, error: null, loading: false, fresh: false };
 
 beforeAll(() => {
   if (!globalThis.crypto.randomUUID) Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "fixture-cart-id" });
@@ -144,6 +151,7 @@ beforeEach(() => {
   });
   http.post.mockResolvedValue({ data: { id: "order-created", payments: [] } });
   http.put.mockResolvedValue({ data: existingOrder });
+  mockUseShippingQuote.mockImplementation(() => IDLE_QUOTE);
 });
 
 function mountPage() {
@@ -330,4 +338,138 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     const options = within(deliveryType()).getAllByRole("option").map((option) => option.textContent);
     expect(options).not.toContain("Recojo en tienda courier");
   });
+});
+
+/** FEAT-39 T3b (spec §6.4) — el envío cobrado lo calcula la regla de la tienda y el canal (ms-courier). */
+describe("Registrar venta — envío cobrado según la regla de envío", () => {
+  const quoteState = (patch: Record<string, unknown>) => ({
+    loading: false, error: null, fresh: true,
+    quote: {
+      status: "OK", charged: 12, region: "LIMA", zoneId: null,
+      rule: { kind: "MODO", label: "Lima S/ 12.00", scope: "STORE" },
+      couriers: [{ courierId: "courier-shalom", name: "Shalom", integration: "SHALOM", deliveryMode: "AGENCY", status: "SIN_TARIFA", noShipping: false, label: "Sin tarifa" }],
+      estimate: { status: "OK", cost: 8, codCommission: 0, source: "TARIFA", label: "Tarifa" },
+      margin: 4,
+      ...patch,
+    },
+  });
+  /** Como el hook real: sin datos para cotizar no hay cotización. */
+  const quoting = (state: ReturnType<typeof quoteState> | typeof IDLE_QUOTE) =>
+    mockUseShippingQuote.mockImplementation((_companyId: unknown, input: unknown) => (input ? state : IDLE_QUOTE));
+  const shippingField = () => field(/^envío cobrado al cliente$/i).getByRole("textbox");
+  const lastQuoteInput = () => mockUseShippingQuote.mock.calls.at(-1)?.[1];
+
+  it("llena lo que dice la regla y guarda la regla, el courier y el monto", async () => {
+    quoting(quoteState({}));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    expect(screen.getByText("Regla: Lima S/ 12.00")).toBeInTheDocument();
+    expect(screen.getByText("Costo estimado del courier: S/ 8.00 · Margen: S/ 4.00")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Shalom — sin tarifa" })).toBeInTheDocument();
+    expect(lastQuoteInput()).toEqual(expect.objectContaining({
+      storeId: "store-a", courierId: "courier-shalom", cod: false,
+      destination: expect.objectContaining({ district: "Miraflores" }),
+    }));
+    expect(lastQuoteInput().purchaseAmount).toBeGreaterThan(0);
+
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder()).toEqual(expect.objectContaining({
+      shippingTotal: 12, courier: "Shalom", courierId: "courier-shalom", shippingRule: "Lima S/ 12.00",
+    }));
+  }, 20000);
+
+  it("pasar a «Retiro en tienda» no cobra lo que había puesto la regla", async () => {
+    quoting(quoteState({}));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    await user.selectOptions(deliveryType(), "RETIRO_TIENDA");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder().shippingTotal).toBe(0);
+    expect(postedOrder()).not.toHaveProperty("shippingRule");
+  }, 20000);
+
+  it("lo escrito a mano manda: «Monto manual» y «Volver al calculado»", async () => {
+    quoting(quoteState({}));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    await user.clear(shippingField());
+    await user.type(shippingField(), "20");
+    expect(screen.getByText("Monto manual")).toBeInTheDocument();
+    expect(screen.getByText("Costo estimado del courier: S/ 8.00 · Margen: S/ 12.00")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Volver al calculado (S/ 12.00)" }));
+    expect(shippingField()).toHaveValue("12");
+
+    await user.clear(shippingField());
+    await user.type(shippingField(), "25");
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder()).toEqual(expect.objectContaining({ shippingTotal: 25, shippingRule: "Monto manual" }));
+  }, 20000);
+
+  it("«no envío» no deja registrar hasta que se escribe el monto a mano", async () => {
+    quoting(quoteState({ status: "NO_ENVIO", charged: null, rule: { kind: "EXCEPCION_DISTRITO", label: "Excepción de distrito: no hay envío", scope: "STORE" } }));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Excepción de distrito: no hay envío. Elige otro courier o escribe el monto a mano.");
+    expect(screen.getByText(/La regla de envío no envía a este destino/)).toBeInTheDocument();
+    expect(submitButton()).toBeDisabled();
+
+    await user.type(shippingField(), "15");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder()).toEqual(expect.objectContaining({ shippingTotal: 15, shippingRule: "Monto manual" }));
+  }, 20000);
+
+  it("mientras calcula no deja registrar; «por coordinar» deja el campo vacío", async () => {
+    quoting({ ...IDLE_QUOTE, loading: true });
+    const view = mountPage();
+    const user = await fillSale();
+    await user.selectOptions(deliveryType(), "DOMICILIO");
+    await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "Shalom");
+    expect(screen.getAllByText("Calculando el envío…").length).toBeGreaterThan(0);
+    expect(submitButton()).toBeDisabled();
+
+    quoting(quoteState({ status: "POR_COORDINAR", charged: null, rule: { kind: "MODO", label: "Envío por coordinar", scope: "STORE" }, estimate: undefined, margin: undefined }));
+    view.rerender(<QueryClientProvider client={new QueryClient()}><RegistrarVentaPage /></QueryClientProvider>);
+    expect(await screen.findByText("Envío por coordinar. Si ya lo acordaste, escribe el monto.")).toBeInTheDocument();
+    expect(shippingField()).toHaveValue("");
+    expect(screen.queryByText(/Costo estimado del courier/)).not.toBeInTheDocument();
+  }, 20000);
+
+  it("al editar no recalcula solo: muestra la regla guardada y «Recalcular» la vuelve a aplicar", async () => {
+    responseOrder = {
+      ...existingOrder, deliveryType: "DOMICILIO", courier: "Shalom", shippingTotal: 9, shippingRule: "Lima S/ 9.00",
+    } as unknown as typeof existingOrder;
+    quoting(quoteState({}));
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    const user = userEvent.setup();
+    expect(await screen.findByText("Regla guardada: Lima S/ 9.00")).toBeInTheDocument();
+    await waitFor(() => expect(shippingField()).toHaveValue("9"));
+    expect(mockUseShippingQuote.mock.calls.every(([, input]) => input === null)).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Recalcular con la regla de envío" }));
+    await waitFor(() => expect(shippingField()).toHaveValue("12"));
+    const save = screen.getByRole("button", { name: /actualizar venta/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ shippingTotal: 12, shippingRule: "Lima S/ 12.00" }));
+  }, 20000);
 });
