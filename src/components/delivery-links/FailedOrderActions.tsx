@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Repeat2, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +40,7 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
     queryFn: () => listDeliveryLinks("active"),
     enabled: mode === "reassign",
     staleTime: 10000,
+    ...DELIVERY_POLL_OPTIONS,
   });
   const options = (targets.data?.items ?? []).filter(
     (item) => item.id !== link.id && item.status === "ACTIVE",
@@ -142,7 +144,7 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
           <span className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Buscando links activos…
           </span>
-        ) : targets.isError ? (
+        ) : targets.isError && !targets.data ? (
           <span className="block text-red-700">No se pudieron cargar los links activos.</span>
         ) : options.length === 0 ? (
           <span className="block text-muted-foreground">

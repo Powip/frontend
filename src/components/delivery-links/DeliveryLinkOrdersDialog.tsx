@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { ImageIcon, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
     queryFn: () => getDeliveryLink(link!.id),
     enabled: Boolean(link),
     retry: false,
-    refetchInterval: 30000,
+    ...DELIVERY_POLL_OPTIONS,
   });
   const orders = query.data?.orders ?? [];
   const liveLink = query.data?.link;
@@ -52,7 +53,7 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Cargando pedidos…
           </div>
-        ) : query.isError ? (
+        ) : query.isError && !query.data ? (
           <div className="space-y-3 p-8 text-center text-sm">
             <p>No se pudieron cargar los pedidos del link.</p>
             <Button variant="outline" size="sm" onClick={() => query.refetch()}>

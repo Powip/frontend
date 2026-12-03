@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { Ban, Copy, Flag, Info, List, Loader2, MessageCircle, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
     queryKey: deliveryLinksQueryKey(companyId, tab),
     queryFn: () => listDeliveryLinks(tab),
     retry: false,
+    ...DELIVERY_POLL_OPTIONS,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["delivery-links", companyId] });
   const kpis = query.data?.kpis;
@@ -102,7 +104,7 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
           <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Cargando links…
           </div>
-        ) : query.isError ? (
+        ) : query.isError && !query.data ? (
           <div className="space-y-3 p-10 text-center text-sm">
             <p>No se pudieron cargar los links.</p>
             <Button variant="outline" size="sm" onClick={() => query.refetch()}>

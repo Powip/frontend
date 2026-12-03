@@ -13,6 +13,7 @@ import {
 } from "@/services/deliveryLinksService";
 import { AnularLinkDialog } from "./AnularLinkDialog";
 import { NuevoLinkDialog, type DeliveryLinkGuideOption, type DeliveryLinkOrderOption } from "./NuevoLinkDialog";
+import { DELIVERY_POLL_MS } from "./delivery-polling";
 import { useDeliveryLinkShare } from "./useDeliveryLinkShare";
 
 interface DeliveryLinkGuideCardProps {
@@ -43,13 +44,30 @@ export function DeliveryLinkGuideCard({ guide, orders }: DeliveryLinkGuideCardPr
       const links = await listGuideDeliveryLinks(guideId);
       if (latestGuide.current === guideId) setState({ guideId, links, error: false });
     } catch {
-      if (latestGuide.current === guideId) setState({ guideId, links: null, error: true });
+      // Refresco de fondo fallido: se conserva lo que ya se mostraba en vez de tapar la tarjeta con un error.
+      if (latestGuide.current === guideId)
+        setState((prev) =>
+          prev.guideId === guideId && prev.links ? prev : { guideId, links: null, error: true },
+        );
     }
   }, [guide.id]);
   const refresh = useCallback(() => void load(), [load]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Auto-refresco solo con la pestaña visible; al volver a ella se actualiza de inmediato.
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const id = setInterval(tick, DELIVERY_POLL_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [load]);
 
   const current = state.guideId === guide.id ? state : { links: null, error: false };

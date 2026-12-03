@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { Banknote, Flag, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +73,7 @@ function ClosingDialogContent({ link, canHandleCash, onClose, onChanged }: Deliv
     queryFn: () => getDeliveryLinkClosing(link!.id),
     enabled: Boolean(link),
     retry: false,
+    ...DELIVERY_POLL_OPTIONS,
   });
   const view = query.data;
 
@@ -95,7 +97,7 @@ function ClosingDialogContent({ link, canHandleCash, onClose, onChanged }: Deliv
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Cargando cierre…
           </div>
-        ) : query.isError || !view ? (
+        ) : !view ? (
           <div className="space-y-3 p-8 text-center text-sm">
             <p>{deliveryLinkError(query.error, "No se pudo cargar el cierre del link.")}</p>
             <Button variant="outline" size="sm" onClick={() => query.refetch()}>

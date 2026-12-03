@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
 import { Eye, Info, Loader2, Lock, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -52,7 +53,7 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
     queryKey: deliveryCodesQueryKey(companyId, tab),
     queryFn: () => listDeliveryCodes(tab),
     retry: false,
-    refetchInterval: 20_000,
+    ...DELIVERY_POLL_OPTIONS,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["delivery-codes", companyId] });
   const kpis = query.data?.kpis;
@@ -152,7 +153,7 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
           <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Cargando códigos…
           </div>
-        ) : query.isError ? (
+        ) : query.isError && !query.data ? (
           <div className="space-y-3 p-10 text-center text-sm">
             <p>{deliveryLinkError(query.error, "No se pudieron cargar los códigos.")}</p>
             <Button variant="outline" size="sm" onClick={() => query.refetch()}>
