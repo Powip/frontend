@@ -2,20 +2,16 @@
 
 import { useState } from "react";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
-import { coberturaManual, DURACION_PLAN_DIAS, MEDIOS } from "@/lib/superadmin/acciones";
+import { AVISO_MANUAL, coberturaManual, DURACION_PLAN_DIAS, esMontoValido, MEDIOS } from "@/lib/superadmin/acciones";
 import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, ManualPaymentMethod } from "@/lib/superadmin/types";
 import { registrarPago } from "@/services/superadminActions";
-import { Botones, Campo, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
+import { Botones, Campo, ConFlowCobrando, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
 // FEAT-37 tanda 2 (E1) — registrar el pago de un cliente manual (Yape, transferencia…) y, si se elige, renovar
 // su período. Con una Flow que le va a cobrar no se registra nada a mano.
 
-export const AVISO_MANUAL =
-  "Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago";
-
-const MONTO = /^\d{1,7}(\.\d{1,2})?$/;
 const DIAS_ATRAS = 60;
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
@@ -29,7 +25,7 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
   const [operacion, setOperacion] = useState("");
   const [renovar, setRenovar] = useState(true);
 
-  const montoValido = MONTO.test(monto.trim()) && Number(monto) > 0;
+  const montoValido = esMontoValido(monto);
   const desde = addDays(hoy, -DIAS_ATRAS);
   const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha <= hoy && fecha >= desde;
   const cobertura = renovar && fechaValida ? coberturaManual(client.endDate, fecha, DURACION_PLAN_DIAS) : null;
@@ -53,15 +49,7 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
   };
 
   if (client.flowCharging) {
-    const cuando = client.flowCharging.nextChargeDate;
-    return (
-      <DialogoAccion titulo="Registrar pago" descripcion="Este cliente paga con Flow." guardando={false} onClose={onClose}>
-        <Nota tono="warn">
-          {cuando ? `Flow le cobra el ${diaCorto(cuando)}. No se registra a mano.` : "Flow le va a cobrar. No se registra a mano."}
-        </Nota>
-        <Botones onClose={onClose} guardando={false} />
-      </DialogoAccion>
-    );
+    return <ConFlowCobrando titulo="Registrar pago" cuando={client.flowCharging.nextChargeDate} queNo="No se registra a mano." onClose={onClose} />;
   }
 
   return (

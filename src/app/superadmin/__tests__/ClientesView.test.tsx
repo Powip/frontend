@@ -192,6 +192,41 @@ it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
   expect(within(ficha).getByText(/11-01-2027/)).toBeInTheDocument();
 });
 
+it("la ficha ofrece las acciones según la pasarela", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  const addOns = [
+    { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false },
+    { code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true },
+  ];
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u1"
+        ? { ...c, subscriptionId: "s1", addOns }
+        : c.userId === "u2"
+          ? { ...c, gateway: "MANUAL", subscriptionId: "s2", addOns }
+          : c,
+    ),
+  });
+  const vista = pintar();
+
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  let ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Extender" })).not.toBeInTheDocument();
+  expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(1);
+  expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
+  vista.unmount();
+
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+  ficha = screen.getByRole("dialog");
+  for (const nombre of ["Registrar pago", "Extender", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
+    expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
+  }
+});
+
 it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
   mockHooks.usage = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
   mockHooks.users = ok([user("u1", { lastSignInAt: "2026-10-01T10:00:00Z" })]);

@@ -10,7 +10,9 @@ import { usePaginas } from "@/hooks/usePaginas";
 import { useClientPayments } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
-import type { AdminClient, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import type { AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { ExtenderDialog } from "./acciones/ExtenderDialog";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
@@ -109,17 +111,70 @@ function Pagos({ userId }: { userId: string | null }) {
 const BOTON_ACCION =
   "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
 
+type Accion = "pago" | "extender" | "addon";
+
 function Acciones({ client, now }: { client: AdminClient; now: Date }) {
-  const [pagando, setPagando] = useState(false);
-  if (client.gateway !== "MANUAL" || !client.subscriptionId) return null;
+  const [abierta, setAbierta] = useState<Accion | null>(null);
+  if (!client.subscriptionId) return null;
+  const manual = client.gateway === "MANUAL";
+  const cerrar = () => setAbierta(null);
+  const boton = (accion: Accion, texto: string) => (
+    <button type="button" onClick={() => setAbierta(accion)} className={BOTON_ACCION}>
+      {texto}
+    </button>
+  );
   return (
     <Seccion titulo="Acciones">
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setPagando(true)} className={BOTON_ACCION}>
-          Registrar pago
-        </button>
+        {manual && boton("pago", "Registrar pago")}
+        {manual && boton("extender", "Extender")}
+        {boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
       </div>
-      {pagando && <RegistrarPagoDialog client={client} now={now} onClose={() => setPagando(false)} />}
+      {abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
+      {abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
+      {abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
+    </Seccion>
+  );
+}
+
+function AddOnsYRuc({ client, now }: { client: AdminClient; now: Date }) {
+  const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
+  return (
+    <Seccion titulo="Add-ons y RUC extra">
+      <ul className="space-y-1 text-[13px]">
+        {client.addOns.map((a) => (
+          <li key={a.code ?? a.name} className="flex items-center justify-between gap-2">
+            <span>
+              {a.name}
+              {a.manual && <span className="text-pc-text-muted"> · sin cobro</span>}
+            </span>
+            <span className="flex items-center gap-2 tabular-nums">
+              {formatSoles(a.amount)}
+              {a.endDate ? ` · hasta ${diaCorto(a.endDate, true)}` : ""}
+              {sePuedeQuitar(a, client) && (
+                <button
+                  type="button"
+                  aria-label={`Quitar ${a.name}`}
+                  onClick={() => setQuitando(a)}
+                  className="rounded px-1.5 text-[12px] font-semibold text-pc-text-muted outline-none hover:text-red-600 focus-visible:ring-2 focus-visible:ring-pc-primary"
+                >
+                  Quitar
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+        {client.extraRucs.map((r, i) => (
+          <li key={`ruc-${i}`} className="flex justify-between gap-2">
+            <span>RUC extra{r.renewing ? "" : " · sin renovación"}</span>
+            <span className="tabular-nums">
+              {formatSoles(r.amount)}
+              {r.activeUntil ? ` · hasta ${diaCorto(r.activeUntil, true)}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {quitando && <QuitarAddOnDialog client={client} addOn={quitando} now={now} onClose={() => setQuitando(null)} />}
     </Seccion>
   );
 }
@@ -213,39 +268,13 @@ export function ClienteFicha({
               )}
             </Seccion>
 
-            {c && <Acciones key={row.key} client={c} now={now} />}
+            {c && <Acciones key={`acciones-${row.key}`} client={c} now={now} />}
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
             </Seccion>
 
-            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && (
-              <Seccion titulo="Add-ons y RUC extra">
-                <ul className="space-y-1 text-[13px]">
-                  {c.addOns.map((a) => (
-                    <li key={a.code} className="flex justify-between gap-2">
-                      <span>
-                        {a.name}
-                        {a.manual && <span className="text-pc-text-muted"> · sin cobro</span>}
-                      </span>
-                      <span className="tabular-nums">
-                        {formatSoles(a.amount)}
-                        {a.endDate ? ` · hasta ${diaCorto(a.endDate, true)}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {c.extraRucs.map((r, i) => (
-                    <li key={`ruc-${i}`} className="flex justify-between gap-2">
-                      <span>RUC extra{r.renewing ? "" : " · sin renovación"}</span>
-                      <span className="tabular-nums">
-                        {formatSoles(r.amount)}
-                        {r.activeUntil ? ` · hasta ${diaCorto(r.activeUntil, true)}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </Seccion>
-            )}
+            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={now} />}
 
             {row.companyId && (
               <Seccion titulo="Uso (30 días)">

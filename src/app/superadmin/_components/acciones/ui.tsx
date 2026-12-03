@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { diaCorto } from "@/lib/superadmin/fechas";
 
 // FEAT-37 tanda 2 — piezas comunes de los diálogos de acciones del superadmin.
 
@@ -101,5 +102,41 @@ export function Botones({
         </button>
       )}
     </div>
+  );
+}
+
+/** Motivo obligatorio de una acción (queda en el historial). */
+export function Motivo({ id, value, onChange }: { id: string; value: string; onChange: (valor: string) => void }) {
+  return (
+    <Campo id={id} label="Motivo">
+      <textarea
+        id={id}
+        rows={2}
+        maxLength={500}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-pc-border bg-pc-card px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+      />
+    </Campo>
+  );
+}
+
+/** Con una Flow que le va a cobrar, la acción manual no se ofrece: solo el aviso y Cerrar. */
+export function ConFlowCobrando({
+  titulo,
+  cuando,
+  queNo,
+  onClose,
+}: {
+  titulo: string;
+  cuando: string | null;
+  queNo: string;
+  onClose: () => void;
+}) {
+  return (
+    <DialogoAccion titulo={titulo} descripcion="Este cliente paga con Flow." guardando={false} onClose={onClose}>
+      <Nota tono="warn">{cuando ? `Flow le cobra el ${diaCorto(cuando)}. ${queNo}` : `Flow le va a cobrar. ${queNo}`}</Nota>
+      <Botones onClose={onClose} guardando={false} />
+    </DialogoAccion>
   );
 }

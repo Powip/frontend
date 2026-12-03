@@ -5,6 +5,15 @@ import type { LimaDay, ManualPaymentMethod } from "./types";
 /** La E1 solo opera planes mensuales. */
 export const DURACION_PLAN_DIAS = 30;
 
+/** Texto fijo del diseño (§11) para las acciones sobre clientes manuales. */
+export const AVISO_MANUAL =
+  "Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago";
+
+/** Hasta 7 enteros y 2 decimales, mayor que cero. */
+export function esMontoValido(texto: string): boolean {
+  return /^\d{1,7}(\.\d{1,2})?$/.test(texto.trim()) && Number(texto) > 0;
+}
+
 export const MEDIOS: { value: ManualPaymentMethod; label: string }[] = [
   { value: "YAPE", label: "Yape" },
   { value: "PLIN", label: "Plin" },

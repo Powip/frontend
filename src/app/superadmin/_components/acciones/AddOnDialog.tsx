@@ -1,0 +1,195 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { esMontoValido } from "@/lib/superadmin/acciones";
+import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
+import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
+import { fetchAddOns } from "@/services/onboardingService";
+import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
+import { Botones, Campo, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
+import { useAccion } from "./useAccion";
+
+// FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow (o
+// Mercado Pago): solo de cortesía; el add-on pago en Flow llega en la entrega 3.
+
+const CATALOGO_MS = 5 * 60_000;
+
+export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
+  const hoy = hoyLima(now ?? new Date());
+  const manual = client.gateway === "MANUAL";
+  const catalogo = useQuery({
+    queryKey: ["add-ons", "catalogo"],
+    queryFn: ({ signal }) => fetchAddOns(signal),
+    staleTime: CATALOGO_MS,
+    retry: 1,
+  });
+  const activos = (catalogo.data ?? []).filter((a) => a.active !== false);
+
+  const [code, setCode] = useState("");
+  const [cortesia, setCortesia] = useState(!manual);
+  const [monto, setMonto] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [motivo, setMotivo] = useState("");
+
+  const yaLoTiene = client.addOns.find((a) => a.code === code) ?? null;
+  const yaLoPagaEnFlow = !manual && !!yaLoTiene && !yaLoTiene.manual;
+  const hastaValida = !cortesia || !hasta || hasta >= hoy;
+  const valido =
+    !!code && !!motivo.trim() && (cortesia || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
+
+  const { ejecutar, guardando, error } = useAccion(
+    (requestId) =>
+      agregarAddOn(client.subscriptionId ?? "", {
+        requestId,
+        code,
+        amount: cortesia ? null : Math.round(Number(monto) * 100) / 100,
+        courtesy: cortesia,
+        until: cortesia && hasta ? hasta : null,
+        reason: motivo.trim(),
+      }),
+    cortesia ? "Add-on de cortesía agregado" : "Add-on agregado",
+  );
+
+  const elegir = (nuevo: string) => {
+    setCode(nuevo);
+    const precio = activos.find((a) => a.code === nuevo)?.amount;
+    setMonto(precio && precio > 0 ? String(precio) : "");
+  };
+
+  const confirmar = async () => {
+    if (await ejecutar()) onClose();
+  };
+
+  return (
+    <DialogoAccion
+      titulo={manual ? "Agregar add-on" : "Regalar add-on"}
+      descripcion={manual ? "Con el monto pactado con el cliente o de cortesía." : "Sin cobro, hasta la fecha que elijas o sin fecha."}
+      guardando={guardando}
+      onClose={onClose}
+    >
+      {!manual && <Nota>El add-on pago en Flow llega más adelante. Por ahora, solo de cortesía.</Nota>}
+      <Campo id="addon-codigo" label="Add-on">
+        <select
+          id="addon-codigo"
+          value={code}
+          disabled={catalogo.isPending}
+          onChange={(e) => elegir(e.target.value)}
+          className={ESTILO_CAMPO}
+        >
+          <option value="">{catalogo.isPending ? "Cargando…" : "Elegí un add-on"}</option>
+          {activos.map((a) => (
+            <option key={a.code} value={a.code}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </Campo>
+      {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
+      {yaLoPagaEnFlow && <Nota tono="warn">Ese add-on ya lo paga con Flow.</Nota>}
+      {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
+      {manual && (
+        <fieldset className="flex gap-4">
+          <legend className="sr-only">Cómo se da</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="addon-modo" checked={!cortesia} onChange={() => setCortesia(false)} />
+            <span>Monto pactado</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setCortesia(true)} />
+            <span>Cortesía</span>
+          </label>
+        </fieldset>
+      )}
+      {!cortesia && (
+        <Campo id="addon-monto" label="Monto pactado (S/)">
+          <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
+        </Campo>
+      )}
+      {cortesia && (
+        <Campo id="addon-hasta" label="Hasta (opcional)">
+          <input id="addon-hasta" type="date" value={hasta} min={hoy} onChange={(e) => setHasta(e.target.value)} className={ESTILO_CAMPO} />
+        </Campo>
+      )}
+      {!hastaValida && <Nota tono="warn">La fecha de fin ya pasó.</Nota>}
+      <Motivo id="addon-motivo" value={motivo} onChange={setMotivo} />
+      <ErrorAccion error={error} />
+      <Botones onClose={onClose} onConfirm={() => void confirmar()} guardando={guardando} deshabilitado={!valido} />
+    </DialogoAccion>
+  );
+}
+
+/** Último día del add-on al quitarlo; null = se quita hoy. Misma regla que el backend. */
+export function finAlQuitar(addOn: AdminClientAddOn, client: AdminClient, hoy: LimaDay): LimaDay | null {
+  if (addOn.manual || client.gateway !== "MANUAL" || !client.endDate) return null;
+  const fin = addOn.endDate && addOn.endDate < client.endDate ? addOn.endDate : client.endDate;
+  return fin < hoy ? null : fin;
+}
+
+/** Se ofrece para cortesías y para add-ons pagos de una manual; el pago de Flow se da de baja en Flow. */
+export function sePuedeQuitar(addOn: AdminClientAddOn, client: AdminClient): boolean {
+  return !!addOn.code && !!client.subscriptionId && (addOn.manual || client.gateway === "MANUAL");
+}
+
+export function QuitarAddOnDialog({
+  client,
+  addOn,
+  onClose,
+  now,
+}: {
+  client: AdminClient;
+  addOn: AdminClientAddOn;
+  onClose: () => void;
+  now?: Date;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const fin = finAlQuitar(addOn, client, hoyLima(now ?? new Date()));
+  const { ejecutar, guardando, error } = useAccion(
+    (requestId) => quitarAddOn(client.subscriptionId ?? "", addOn.code, { requestId, reason: motivo.trim() }),
+    "Add-on quitado",
+  );
+
+  const confirmar = async () => {
+    if (await ejecutar()) onClose();
+  };
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(abierto) => {
+        if (!abierto && !guardando) onClose();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{`Quitar ${addOn.name}`}</AlertDialogTitle>
+          <AlertDialogDescription>{fin ? `Rige hasta el ${diaCorto(fin, true)}.` : "Se quita hoy."}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="space-y-3 text-[13px]">
+          <Motivo id="quitar-motivo" value={motivo} onChange={setMotivo} />
+          <ErrorAccion error={error} />
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={guardando}>Cancelar</AlertDialogCancel>
+          <button
+            type="button"
+            onClick={() => void confirmar()}
+            disabled={guardando || !motivo.trim()}
+            className="rounded-lg bg-red-600 px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50"
+          >
+            {guardando ? "Guardando…" : "Quitar"}
+          </button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
