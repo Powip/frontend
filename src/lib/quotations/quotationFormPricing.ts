@@ -53,6 +53,94 @@ export function quotationVolumeDiscounts(
   return result;
 }
 
+/** Prefijo del `promoId` de los descuentos por línea (igual que ms-ventas). */
+export const LINE_DISCOUNT_PREFIX = "LINE:";
+
+export interface DiscountedLine {
+  id: string;
+  name?: string;
+  quantity: number;
+  unitPrice: number;
+  isGift?: boolean;
+  discountMode?: "pct" | "amt" | null;
+  discountValue?: number | null;
+}
+
+/** Descuento pedido de una línea, sin tope por pack: % del importe o S/ por unidad. */
+export function requestedLineDiscount(line: DiscountedLine): number {
+  const value = Number(line.discountValue);
+  if (!line.discountMode || !Number.isFinite(value) || value <= 0) return 0;
+  const gross = round(line.quantity * line.unitPrice);
+  return line.discountMode === "pct" ? round((gross * value) / 100) : round(value * line.quantity);
+}
+
+/** Texto de error si el descuento no es válido (% entre 0 y 100; S/ no mayor al precio), o null. */
+export function lineDiscountError(
+  mode: "pct" | "amt",
+  value: number,
+  unitPrice: number,
+): string | null {
+  if (!Number.isFinite(value) || value < 0) return "Ingresa un descuento válido.";
+  if (mode === "pct" && value > 100) return "El porcentaje debe estar entre 0 y 100.";
+  if (mode === "amt" && value > unitPrice)
+    return `El descuento no puede ser mayor al precio (S/ ${unitPrice.toFixed(2)}).`;
+  return null;
+}
+
+/**
+ * Mismo cálculo que ms-ventas (quotation-pricing.ts): el descuento por línea sale como línea de
+ * descuento aparte, sobre el precio de la línea, sumado al del pack y sin dejar la línea bajo 0.
+ */
+export function quotationLineDiscounts(
+  lines: DiscountedLine[],
+  packDiscounts: QuotationDiscount[],
+): QuotationDiscount[] {
+  const result: QuotationDiscount[] = [];
+  for (const line of lines) {
+    if (line.isGift) continue;
+    const gross = round(line.quantity * line.unitPrice);
+    const packShare = packShareOf(line, lines, packDiscounts);
+    const amount = Math.min(requestedLineDiscount(line), round(Math.max(0, gross - packShare)));
+    if (amount <= 0) continue;
+    const detail =
+      line.discountMode === "pct"
+        ? `${line.discountValue}%`
+        : `S/ ${Number(line.discountValue).toFixed(2)} c/u`;
+    result.push({
+      promoId: `${LINE_DISCOUNT_PREFIX}${line.id}`,
+      label: `Descuento ${line.name ?? ""} (${detail})`.replace("  ", " ").slice(0, 150),
+      amount,
+      lineIds: [line.id],
+    });
+  }
+  return result;
+}
+
+/** Parte del descuento de pack que cae en una línea (reparto igual al de ms-ventas). */
+function packShareOf(
+  line: DiscountedLine,
+  lines: DiscountedLine[],
+  packDiscounts: QuotationDiscount[],
+): number {
+  let share = 0;
+  for (const discount of packDiscounts) {
+    const targets = lines
+      .filter((item) => discount.lineIds.includes(item.id))
+      .sort((a, b) => b.unitPrice * b.quantity - a.unitPrice * a.quantity);
+    const base = targets.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+    if (!targets.length || base <= 0) continue;
+    const amount = Math.min(round(discount.amount), round(base));
+    let assigned = 0;
+    targets.slice(1).forEach((item) => {
+      const part = round((amount * item.unitPrice * item.quantity) / base);
+      assigned = round(assigned + part);
+      if (item.id === line.id) share = round(share + part);
+    });
+    if (targets[0].id === line.id) share = round(share + amount - assigned);
+  }
+  return share;
+}
+
 export interface CatalogOption {
   name: string;
   values: string[];
