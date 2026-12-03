@@ -86,7 +86,7 @@ export function WhatsAppNotificationsList({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Alertas de WhatsApp</h2>
+        <h2 className="text-sm font-semibold">Notificaciones</h2>
         {feed.kind === "ready" && feed.data.items.length > 0 && (
           <BlockedActionButton
             variant="ghost"
@@ -181,7 +181,7 @@ export function WhatsAppNotificationsButton(props: WhatsAppNotificationsListProp
         <Button type="button" variant="ghost" size="icon" className="relative">
           <Bell className="h-5 w-5" aria-hidden="true" />
           <span className="sr-only">
-            Alertas de WhatsApp{unread !== null ? `, ${unread} sin leer` : ""}
+            Notificaciones{unread !== null ? `, ${unread} sin leer` : ""}
           </span>
           {unread !== null && unread > 0 && (
             <span
