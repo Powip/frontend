@@ -14,6 +14,7 @@ import { formatGoogleMapsClipboardLine } from "@/components/shared/MapsLink";
 import { operationalStatus, orderFinancialState } from "@/utils/orderState";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import type { SalesPhysicalOrderProjection } from "@/utils/commercialOrders";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 /* -----------------------------------------------------------------------
    Modelo de fila para las tablas de Pedidos.
@@ -313,7 +314,7 @@ export function buildTrackingWhatsAppMessage(
 ): string {
   let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
   if (orderNumber) {
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+    const trackingUrl = buildTrackingUrl(orderNumber);
     message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
   }
   return message;

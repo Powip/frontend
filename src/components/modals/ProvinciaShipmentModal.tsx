@@ -39,6 +39,7 @@ import { OrderHeader } from "@/interfaces/IOrder";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import OrderReceiptModal from "@/components/modals/orderReceiptModal";
 import { orderFinancialState } from "@/utils/orderState";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 interface ShippingGuide {
   id: string;
@@ -216,7 +217,7 @@ export default function ProvinciaShipmentModal({
     const phone = toWhatsAppDigits(order.customer?.phoneNumber);
 
     // Build message with tracking URL
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+    const trackingUrl = buildTrackingUrl(order.orderNumber);
     let message = `Hola ${order.customer?.fullName || ""},\n\n`;
     message += `Tu pedido #${order.orderNumber} está en camino.\n\n`;
     message += `📦 Rastrea tu pedido aquí: ${trackingUrl}`;
@@ -659,7 +660,7 @@ export default function ProvinciaShipmentModal({
               variant="outline"
               size="sm"
               onClick={() => {
-                const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+                const trackingUrl = buildTrackingUrl(order.orderNumber);
                 window.open(trackingUrl, "_blank");
               }}
               className="bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200"

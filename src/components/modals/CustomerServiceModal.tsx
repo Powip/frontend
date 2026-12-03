@@ -126,6 +126,7 @@ import { OrderEvidenceSection } from "@/components/orders/OrderEvidenceSection";
 import { OrderWhatsAppMessages } from "@/components/whatsapp/OrderWhatsAppMessages";
 import { channelLabel, saleOriginLabel } from "@/utils/saleLabels";
 import { historyActor, historyAuthor, isRawHistoryCode } from "@/lib/orderHistory";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 type CustomerServiceReceipt = Omit<OrderReceipt, "items"> & {
   items: (OrderReceipt["items"][number] & {
@@ -701,7 +702,7 @@ export default function CustomerServiceModal({
     if (!receipt) return;
     const cleanPhone = toWhatsAppDigits(receipt.customer.phoneNumber);
 
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${receipt.orderNumber}`;
+    const trackingUrl = buildTrackingUrl(receipt.orderNumber);
     const greeting = `Hola ${receipt.customer.fullName}! Te contactamos por tu pedido ${receipt.orderNumber}.`;
     const message = isPendingPurchase ? greeting : `${greeting}\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
 
@@ -1356,7 +1357,7 @@ export default function CustomerServiceModal({
                           variant="outline"
                           className="h-9 w-9 bg-orange-50 dark:bg-orange-950 text-orange-600 dark:text-orange-400 hover:bg-orange-100 dark:hover:bg-orange-900"
                           onClick={() => {
-                            const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${receipt.orderNumber}`;
+                            const trackingUrl = buildTrackingUrl(receipt.orderNumber);
                             window.open(trackingUrl, "_blank");
                           }}
                           disabled={isPendingPurchase}

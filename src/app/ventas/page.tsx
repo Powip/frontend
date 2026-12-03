@@ -149,6 +149,7 @@ import {
 } from "@/services/atencionClienteService";
 import ReassignSellerModal from "@/components/modals/ReassignSellerModal";
 import { UserPen, Instagram, Facebook, MessageCircle } from "lucide-react";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 /* -----------------------------------------
    Types
@@ -1342,7 +1343,7 @@ Estado: ${sale.status}
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
     }
 

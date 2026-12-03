@@ -3,6 +3,7 @@ import { saveAs } from "file-saver";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { orderFinancialState } from "@/utils/orderState";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 /**
  * Reporte de ventas detallado del Panel (Ventas y canales → botón «Excel»).
@@ -184,7 +185,7 @@ export function buildReporteVentasFilas(
       "Clave de envío":
         pedido.shippingKey?.trim() ||
         ((pedido as { hasShippingKey?: boolean }).hasShippingKey ? "Bloqueada" : VACIO),
-      "Link de rastreo": `${base}/rastreo/${pedido.orderNumber}`,
+      "Link de rastreo": buildTrackingUrl(pedido.orderNumber, base, (pedido as { trackingToken?: string }).trackingToken),
     };
   });
 }

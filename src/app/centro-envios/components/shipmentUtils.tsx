@@ -1,5 +1,6 @@
 import { OrderHeader } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 export function daysSince(dateStr?: string | null): number {
   if (!dateStr) return 0;
@@ -71,7 +72,7 @@ export function hasSyncError(order: OrderHeader): boolean {
 
 export function trackingUrlFor(order: Pick<OrderHeader, "orderNumber">): string {
   const base = process.env.NEXT_PUBLIC_LANDING_URL || "https://www.powip.lat";
-  return `${base}/rastreo/${order.orderNumber}`;
+  return buildTrackingUrl(order.orderNumber, base);
 }
 
 export function ShipmentBadge({ order }: { order: OrderHeader }) {

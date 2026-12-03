@@ -87,6 +87,7 @@ import {
   isOlvaCourier,
   isMercourierCourier,
 } from "@/utils/courierNormalizer";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 export interface ShippingGuide {
   id: string;
@@ -689,7 +690,7 @@ export default function GuideDetailsModal({
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
     }
 
@@ -1016,7 +1017,7 @@ export default function GuideDetailsModal({
 
       const labelsData = await Promise.all(
         ordersDetails.map(async (order) => {
-          const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+          const trackingUrl = buildTrackingUrl(order.orderNumber);
           // Fuente en mayor resolución (200px) que el tamaño mostrado en la
           // etiqueta (~92px): al imprimir, un QR generado más grande y luego
           // achicado por CSS escanea mejor que uno nativo pequeño. El código
