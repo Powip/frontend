@@ -225,6 +225,8 @@ export interface LivePublicData {
   creatorLive?: { name: string } | null;
   deliveryOptions?: StoreDeliveryOption[];
   deliveryMethods?: LiveDeliveryMethod[];
+  /** FEAT-39 T3c: la tienda cobra el envío con su regla; las opciones se piden por destino (`shipping-options`). */
+  shippingRules?: boolean;
   store: { id: string; name: string; logoUrl?: string | null };
   config: LiveConfig;
   session: LiveSession | null;
@@ -264,7 +266,31 @@ export interface LiveQuote {
   currency?: string;
   combinedOrderId?: string | null;
   combinedOrderNumber?: string | null;
+  /** FEAT-39 T3c: solo con la regla de la tienda. «Por coordinar» llega con `shipping` = 0. */
+  shippingStatus?: LiveShippingStatus;
+  shippingLabel?: string;
 }
+export type LiveShippingStatus = "OK" | "POR_COORDINAR";
+/** FEAT-39 T3c: lo que cobra la regla de la tienda por un destino. */
+export interface LiveShippingOption {
+  status: LiveShippingStatus;
+  charged: number | null;
+  label: string;
+}
+export interface LiveShippingAgency extends LiveShippingOption {
+  /** `ter_id` de Shalom: va como `agencyId`. */
+  agencyKey: string;
+  /** Nombre del catálogo de Shalom: va como `agency`. */
+  name: string;
+  address: string;
+}
+export interface LiveRuleShippingOptions {
+  rules: true;
+  /** null: no hay envío a domicilio a ese destino (fuera de Lima y Callao, o «no envío»). */
+  home: LiveShippingOption | null;
+  agencies: LiveShippingAgency[];
+}
+export type LiveShippingOptions = { rules: false } | LiveRuleShippingOptions;
 export interface LiveCheckout {
   trackingUrl?: string | null;
   buyerStatus?: string;
