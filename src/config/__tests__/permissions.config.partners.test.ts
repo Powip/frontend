@@ -5,7 +5,7 @@ const STAFF_WITH_VIEW = {
   role: "ADMIN",
   permissions: ["PARTNERS_VIEW"],
 };
-const SUPERADMIN = { email: "tognolimauricio@gmail.com", role: "ADMIN", permissions: [] };
+const SUPERADMIN = { email: "superadmin@negocio.invalid", role: "ADMIN", permissions: [], platformAdmin: true };
 const BUSINESS_USER = { email: "user@example.com", role: "ADMIN", permissions: [] };
 
 describe("hasRouteAccess · Partners", () => {

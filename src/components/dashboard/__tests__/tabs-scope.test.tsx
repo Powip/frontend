@@ -211,7 +211,7 @@ it("adapta vendedores y entregas del negocio al modelo del equipo", async () => 
 });
 
 it.each([Analysis, Geography, FinanceStats])("evita limitar a un superadministrador por vendedor", async (Panel) => {
-  auth.auth!.user = { ...auth.auth!.user, role: "VENTAS", email: "joel@aranni.com.pe" };
+  auth.auth!.user = { ...auth.auth!.user, role: "VENTAS", email: "superadmin@example.com", platformAdmin: true };
   render(<Panel {...RANGE} />);
   await act(async () => {});
   for (const [, config] of mockGet.mock.calls) expect(config?.params).not.toHaveProperty("sellerId");

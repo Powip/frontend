@@ -126,7 +126,7 @@ export default function AtencionClientePage() {
 
   // RBAC: solo admin/owner/superadmin ven la pestaña Movimientos
   const isAdmin =
-    isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+    isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
 
   /* ── CC v2 data ──────────────────────────────────────── */
   const { data: agentes = [], isLoading: agentesLoading, isError: agentesError, refetch: refetchAgentes } = useAgentes(storeIds, auth?.company?.id);

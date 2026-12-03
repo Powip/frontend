@@ -102,7 +102,7 @@ export const TeamManagement: React.FC<TeamManagementProps> = ({ fromDate, toDate
   const { scopeParams, canFetch } = useDashboardScope();
   const currentUserId = auth?.user?.id;
   const currentUserRole = auth?.user?.role;
-  const isAdmin = isSuperadmin(auth?.user?.email) || hasAdminAccess(currentUserRole);
+  const isAdmin = isSuperadmin(auth?.user) || hasAdminAccess(currentUserRole);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);

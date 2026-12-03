@@ -123,7 +123,7 @@ export default function TiendasPage() {
   const canAccess =
     !!auth?.user &&
     (hasAdminAccess(auth.user.role) ||
-      isSuperadmin(auth.user.email) ||
+      isSuperadmin(auth.user) ||
       canManageStoreChannels);
   const commercialStores = stores.filter(
     (store) => !store.is_legacy && store.is_active !== false,

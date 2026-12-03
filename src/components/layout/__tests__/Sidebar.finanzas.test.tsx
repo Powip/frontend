@@ -49,8 +49,8 @@ const OPERACIONES = [
   "MANAGE_CLIENTS", "MANAGE_PROVIDERS", "VIEW_CUSTOMER_SERVICE", "VIEW_ABANDONED_CHECKOUTS",
 ];
 
-function renderAs(role: string, permissions: string[], email = "sidebar-finanzas@negocio.invalid") {
-  mockUser = { ...mockUser, role, permissions, email };
+function renderAs(role: string, permissions: string[], email = "sidebar-finanzas@negocio.invalid", platformAdmin = false) {
+  mockUser = { ...mockUser, role, permissions, email, platformAdmin };
   return render(<Sidebar />);
 }
 
@@ -85,7 +85,7 @@ describe("Sidebar · acceso a Finanzas", () => {
   });
 
   it("el superadmin conserva el enlace aunque su sesión no traiga permisos", () => {
-    const { container } = renderAs("USUARIO", [], "octatoledo7@gmail.com");
+    const { container } = renderAs("USUARIO", [], "superadmin@negocio.invalid", true);
     expect(container.querySelector('a[href="/finanzas"]')).not.toBeNull();
   });
 
@@ -122,7 +122,7 @@ describe("Sidebar · grupo Administración por permiso", () => {
   });
 
   it("el superadmin lo conserva", () => {
-    const { container } = renderAs("USUARIO", [], "octatoledo7@gmail.com");
+    const { container } = renderAs("USUARIO", [], "superadmin@negocio.invalid", true);
     expect(container.querySelector('a[href="/administracion/resumen"]')).not.toBeNull();
   });
 });

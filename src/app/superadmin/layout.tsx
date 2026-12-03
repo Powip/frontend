@@ -60,7 +60,7 @@ export default function SuperadminLayout({ children }: { children: React.ReactNo
   const pathname = usePathname() ?? "/superadmin";
   const router = useRouter();
   const { auth, loading } = useAuth();
-  const permitido = !!auth && isSuperadmin(auth.user?.email);
+  const permitido = !!auth && isSuperadmin(auth.user);
 
   useEffect(() => {
     if (!loading && !permitido) router.replace("/");

@@ -1,5 +1,9 @@
 // Permissions configuration for route-based access control
 
+/**
+ * @deprecated FEAT-37 T3-1: ya no decide quién es superadmin (eso es `isSuperadmin(user)`). Solo lo usan
+ * todavía el middleware y `shopify-health`, que pasan a `/user/me` en el PR siguiente, que lo borra.
+ */
 export const SUPERADMIN_EMAILS: string[] = [
   "octatoledo7@gmail.com",
   "joel@aranni.com.pe",
@@ -7,10 +11,12 @@ export const SUPERADMIN_EMAILS: string[] = [
   "tognolimauricio@gmail.com",
 ];
 
-export const isSuperadmin = (email?: string): boolean => {
-  if (!email) return false;
-  return SUPERADMIN_EMAILS.includes(email.toLowerCase());
-};
+/**
+ * Superadmin de la plataforma (FEAT-37 T3-1): el token de ms-auth trae `platformAdmin: true`.
+ * La única lista vive en ms-auth (`SUPERADMIN_USER_IDS`); el correo ya no cuenta.
+ */
+export const isSuperadmin = (user: { platformAdmin?: boolean | null } | null | undefined): boolean =>
+  user?.platformAdmin === true;
 
 // Roles que tienen acceso a configuración
 const ADMIN_ROLES = [
@@ -147,6 +153,8 @@ export interface RouteAccessUser {
   email?: string;
   role?: string;
   permissions?: string[];
+  /** Superadmin de la plataforma: dato del token de ms-auth (FEAT-37 T3-1). */
+  platformAdmin?: boolean;
 }
 
 // Rol que edita el inventario además del Administrador. Decisión de Octa (2026-11-10), respaldada con
@@ -156,7 +164,7 @@ const hasInventoryRole = (role?: string): boolean => role?.trim().toUpperCase() 
 
 /** ¿Puede editar el inventario (ajustes, mermas, transferencias, importar Excel, compras)? */
 export const canEditInventory = (user?: RouteAccessUser): boolean =>
-  !!user && (isSuperadmin(user.email) || hasAdminAccess(user.role) || hasInventoryRole(user.role));
+  !!user && (isSuperadmin(user) || hasAdminAccess(user.role) || hasInventoryRole(user.role));
 
 /**
  * ¿Puede ver el costo de los productos (`priceBase`, "Precio Compra")? Los ven Administrador y
@@ -244,7 +252,7 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
   if (DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) && !canSeeDeliveryModule(user?.email)) return false;
-  if (isSuperadmin(user?.email)) return true;
+  if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
   if (requiredPermissions.includes("__ADMIN_ROLE__")) return hasAdminAccess(user?.role);

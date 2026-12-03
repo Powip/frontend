@@ -644,7 +644,7 @@ function VentasContent() {
   const invalidateBusinessData = useInvalidateBusinessData();
   const refetchOrders = useCallback(() => { void invalidateBusinessData(); }, [invalidateBusinessData]);
   const importStore = auth?.company?.stores?.find((store) => store.id === selectedStoreId);
-  const canExport = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const canExport = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   useEffect(() => {
     setSelectedPendientesIds(new Set()); setSelectedAnuladosIds(new Set()); setSelectedTodasIds(new Set()); setExpandedRows(new Set());
   }, [salesScope]);

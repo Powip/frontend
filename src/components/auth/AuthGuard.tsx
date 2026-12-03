@@ -58,7 +58,7 @@ export default function AuthGuard({ children }: AuthGuardProps) {
     !loading && auth && !isPublicRoute && !isPartnersRoute && pathname
       ? resolveSubscriptionRedirect({
           pathname,
-          isSuperadmin: isSuperadmin(auth.user?.email),
+          isSuperadmin: isSuperadmin(auth.user),
           hasCompany: !!auth.company || !!auth.user?.companyId,
           subscriptionStatus: auth.subscription?.status,
           access: auth.access,
@@ -77,7 +77,7 @@ export default function AuthGuard({ children }: AuthGuardProps) {
           userId: auth.user.id,
           userRole: auth.user.role,
           userCompanyId: auth.user.companyId,
-          isSuperadmin: isSuperadmin(auth.user.email),
+          isSuperadmin: isSuperadmin(auth.user),
         })
       : null
   ) || courierRedirect;

@@ -15,7 +15,7 @@ export function WhatsAppSettingsContent() {
 
   if (!auth) return null;
 
-  const access = resolveWhatsAppAccess({ role: auth.user.role, email: auth.user.email });
+  const access = resolveWhatsAppAccess({ role: auth.user.role, platformAdmin: auth.user.platformAdmin });
   const businessName = auth.company?.name?.trim() || "Tu tienda";
 
   return (

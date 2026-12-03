@@ -25,7 +25,7 @@ const USUARIO = user("USUARIO");
 const COURIER = user("COURIER");
 // Rol personalizado "Ventas + Operaciones": el caso del cliente, con productos y operaciones pero sin Finanzas.
 const PERSONALIZADO = user("CUSTOM_ventas-operaciones", undefined, ["MANAGE_PRODUCTS", "MANAGE_OPERATIONS", "VIEW_SALES", "CREATE_SALE"]);
-const SUPERADMIN = user("USUARIO", "octatoledo7@gmail.com");
+const SUPERADMIN = { ...user("USUARIO", "superadmin@negocio.invalid"), platformAdmin: true };
 
 describe("canSeeProductCosts", () => {
   it.each([

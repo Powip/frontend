@@ -7,11 +7,11 @@ export interface WhatsAppAccess {
 
 export function resolveWhatsAppAccess(user: {
   role?: string | null;
-  email?: string | null;
+  platformAdmin?: boolean | null;
 }): WhatsAppAccess {
   return {
     canManageConfiguration:
-      isSuperadmin(user.email ?? undefined) || hasAdminAccess(user.role ?? undefined),
+      isSuperadmin(user) || hasAdminAccess(user.role ?? undefined),
     customerServiceRolesPending: true,
   };
 }

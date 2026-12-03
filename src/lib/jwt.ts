@@ -8,6 +8,8 @@ export interface DecodedToken {
   permissions?: string[];
   name?: string;
   surname?: string;
+  /** Superadmin de la plataforma (FEAT-37 T3-1): solo lo pone ms-auth, y siempre en true. */
+  platformAdmin?: unknown;
   exp: number;
   iat: number;
 }

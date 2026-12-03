@@ -221,7 +221,8 @@ describe("Stats dashboard data", () => {
 
   it("uses business totals for a whitelisted superadmin with a seller role", async () => {
     context.auth.user.role = "VENTAS";
-    context.auth.user.email = "joel@aranni.com.pe";
+    context.auth.user.email = "superadmin@example.com";
+    context.auth.user.platformAdmin = true;
     render(<Stats {...RANGE} />);
 
     await waitFor(() => expect(summaryCard("Total pedidos").getByText("10")).toBeInTheDocument());
@@ -298,11 +299,12 @@ describe("Stats dashboard data", () => {
   });
 
   it.each([
-    { role: "ADMINISTRADOR", email: "owner@example.com" },
-    { role: "VENTAS", email: "joel@aranni.com.pe" },
-  ])("exports every store in the business period for $email", async ({ role, email }) => {
+    { role: "ADMINISTRADOR", email: "owner@example.com", platformAdmin: false },
+    { role: "VENTAS", email: "superadmin@example.com", platformAdmin: true },
+  ])("exports every store in the business period for $email", async ({ role, email, platformAdmin }) => {
     context.auth.user.role = role;
     context.auth.user.email = email;
+    context.auth.user.platformAdmin = platformAdmin;
     const currentOrder = { id: "order-current", status: "PENDIENTE", sellerId: null } as unknown as OrderResponseDto;
     const sisterOrder = { id: "order-sister", status: "ENTREGADO", sellerId: "other-seller" } as OrderResponseDto;
     const exportRows = [{ orderNumber: "CURRENT-1" }, { orderNumber: "SISTER-1" }] as ReturnType<typeof buildDetailedSalesExportRows>;

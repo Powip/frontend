@@ -85,6 +85,8 @@ interface AuthData {
     surname?: string;
     /** companyId del JWT (dueños y personal con empresa asignada). */
     companyId?: string | null;
+    /** Superadmin de la plataforma: `platformAdmin: true` en el token de ms-auth (FEAT-37 T3-1). */
+    platformAdmin?: boolean;
   };
   company: Company | null;
   subscription: Subscription | null;
@@ -230,6 +232,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             name: decoded.name,
             surname: decoded.surname,
             companyId: decoded.companyId ?? null,
+            platformAdmin: decoded.platformAdmin === true,
           };
 
           let company = await fetchUserCompany(
@@ -312,6 +315,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         name: decoded.name,
         surname: decoded.surname,
         companyId: decoded.companyId ?? null,
+        platformAdmin: decoded.platformAdmin === true,
       },
       exp: decoded.exp,
     });
@@ -389,6 +393,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       name: decoded.name,
       surname: decoded.surname,
       companyId: decoded.companyId ?? null,
+      platformAdmin: decoded.platformAdmin === true,
     };
 
     let company = await fetchUserCompany(decoded.id, accessToken);
@@ -489,7 +494,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // ---- CHECK PERMISSION ----
   const hasPermission = (permission: string): boolean => {
-    if (isSuperadmin(auth?.user?.email)) return true;
+    if (isSuperadmin(auth?.user)) return true;
     return auth?.user.permissions?.includes(permission) ?? false;
   };
 
