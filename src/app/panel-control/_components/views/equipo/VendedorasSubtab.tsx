@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ContractBlock, KpiRow } from "../ventas/ContractBlock";
 import { OrigenCanalesNota } from "../ventas/OrigenCanalesNota";
+import { ComisionVendedorasPanel } from "./ComisionVendedorasPanel";
 
 type Campo = keyof VendedoraMetricas;
 
@@ -441,6 +442,9 @@ export function VendedorasSubtab() {
           );
         }}
       </ContractBlock>
+      {view.access === "permitido" && (
+        <ComisionVendedorasPanel desde={view.query.desde} hasta={view.query.hasta} />
+      )}
     </div>
   );
 }

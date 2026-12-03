@@ -190,10 +190,42 @@ export const getLogVentas = async (orderId: string) => {
   return data;
 };
 
-// Obtener resumen por vendedores
-export const getSellerSummary = async (companyId: string) => {
+// Comisión por vendedora: porcentaje opcional (0-100) configurado por empresa.
+export interface SellerCommission {
+  sellerKey: string;
+  sellerName: string | null;
+  percent: number;
+}
+
+export const getSellerCommissions = async (
+  companyId: string,
+): Promise<SellerCommission[]> => {
   const { data } = await axios.get(
-    `${API.ventas}/order-header/summary/company/${companyId}/sellers`,
+    `${API.ventas}/order-header/company/${companyId}/seller-commissions`,
+  );
+  return data;
+};
+
+// percent null quita la comisión de esa vendedora.
+export const setSellerCommission = async (
+  companyId: string,
+  payload: { sellerId: string; sellerName?: string; percent: number | null },
+) => {
+  const { data } = await axios.put(
+    `${API.ventas}/order-header/company/${companyId}/seller-commissions`,
+    payload,
+  );
+  return data;
+};
+
+// Obtener resumen por vendedores
+export const getSellerSummary = async (companyId: string, fromDate?: string, toDate?: string) => {
+  const qs = new URLSearchParams();
+  if (fromDate) qs.set("fromDate", fromDate);
+  if (toDate) qs.set("toDate", toDate);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const { data } = await axios.get(
+    `${API.ventas}/order-header/summary/company/${companyId}/sellers${suffix}`,
   );
   return data;
 };

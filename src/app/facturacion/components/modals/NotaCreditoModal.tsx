@@ -31,6 +31,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getCreditNoteRequestErrorMessage } from "@/features/sunat/credit-note-request/credit-note-request-error";
+import { useCreateCreditNoteRequest } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { IGV_RATE } from "@/features/sunat/shared/constants/sunat.constants";
 import { SUNAT_TAX_AFFECTATION_TYPES } from "@/features/sunat/sunat-document/enums/sunat-document.enums";
 import { useCreateSunatDocuments } from "@/features/sunat/sunat-document/hooks/use-create-sunat-documents";
@@ -62,6 +64,13 @@ interface NotaCreditoModalProps {
   preselectId?: string;
   /** La nota se creó y quedó en cola de envío a SUNAT. */
   onEmitida?: (nota: SunatDocument) => void;
+  /**
+   * La empresa pide aprobación de la dueña y quien usa el modal no es la dueña:
+   * no se emite, se envía una solicitud. El servidor lo vuelve a comprobar.
+   */
+  needsApproval?: boolean;
+  /** La solicitud quedó pendiente de la dueña. */
+  onSolicitada?: () => void;
 }
 
 type OriginalItem = SunatDocument["taxDocumentPayload"]["items"][number];
@@ -89,6 +98,8 @@ export default function NotaCreditoModal({
   profiles,
   preselectId,
   onEmitida,
+  needsApproval = false,
+  onSolicitada,
 }: NotaCreditoModalProps) {
   const [originalId, setOriginalId] = useState(preselectId ?? aceptados[0]?.sale.id ?? "");
   const [motivoCode, setMotivoCode] = useState<string>(MOTIVOS_NC[0].code);
@@ -96,6 +107,7 @@ export default function NotaCreditoModal({
   const [montoManual, setMontoManual] = useState("");
 
   const createDocuments = useCreateSunatDocuments();
+  const createRequest = useCreateCreditNoteRequest();
   const sendingRef = useRef(false);
 
   const row = useMemo(
@@ -189,6 +201,29 @@ export default function NotaCreditoModal({
     });
 
     sendingRef.current = true;
+
+    if (needsApproval) {
+      try {
+        await createRequest.mutateAsync(request);
+        toast.success(
+          `Solicitud enviada. La dueña de la cuenta debe aprobarla para emitir la nota de ${getFullNumber(original)}.`,
+        );
+        onSolicitada?.();
+        onClose();
+      } catch (error) {
+        console.error("Error al solicitar la nota de crédito:", error);
+        toast.error(
+          getCreditNoteRequestErrorMessage(
+            error,
+            "No se pudo enviar la solicitud. Revisa tu conexión e intenta nuevamente.",
+          ),
+        );
+      } finally {
+        sendingRef.current = false;
+      }
+      return;
+    }
+
     try {
       const result = await createDocuments.mutateAsync({ documents: [request] });
       const [error] = result.errors;
@@ -208,13 +243,18 @@ export default function NotaCreditoModal({
       onClose();
     } catch (error) {
       console.error("Error al emitir la nota de crédito:", error);
-      toast.error("No se pudo emitir la nota de crédito. Revisa tu conexión e intenta nuevamente.");
+      toast.error(
+        getCreditNoteRequestErrorMessage(
+          error,
+          "No se pudo emitir la nota de crédito. Revisa tu conexión e intenta nuevamente.",
+        ),
+      );
     } finally {
       sendingRef.current = false;
     }
   };
 
-  const emitting = createDocuments.isPending;
+  const emitting = createDocuments.isPending || createRequest.isPending;
 
   return (
     <Dialog
@@ -235,6 +275,16 @@ export default function NotaCreditoModal({
             del comprobante y queda guardada.
           </DialogDescription>
         </DialogHeader>
+
+        {needsApproval && (
+          <p
+            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+            data-testid="nc-requiere-aprobacion"
+          >
+            Tu empresa pide aprobación de la dueña de la cuenta. La nota no se emite ahora: se envía
+            una solicitud con el motivo, el monto y los ítems. Se emite cuando la dueña la apruebe.
+          </p>
+        )}
 
         {aceptados.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
@@ -401,7 +451,7 @@ export default function NotaCreditoModal({
               className="gap-2 bg-primary text-white hover:bg-primary/90"
             >
               {emitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Emitir Nota de Crédito
+              {needsApproval ? "Solicitar aprobación" : "Emitir Nota de Crédito"}
             </Button>
           )}
         </DialogFooter>

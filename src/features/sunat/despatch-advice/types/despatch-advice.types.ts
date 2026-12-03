@@ -2,7 +2,8 @@
 // ms-sunat (contrato en docs/gre-remitente.md de ese repo). Los nombres de los
 // campos son los del backend; las fechas llegan como texto ISO.
 
-export type DespatchTransferReason = "01" | "04";
+/** Catálogo 20: 01 venta, 04 entre establecimientos, 07 recojo de bienes transformados, 13 otros, 17 traslado para transformación. */
+export type DespatchTransferReason = "01" | "04" | "07" | "13" | "17";
 export type DespatchTransportMode = "01" | "02";
 /** Catálogo 06: 1 DNI, 4 carné de extranjería, 6 RUC, 7 pasaporte. */
 export type DespatchIdentityDocumentType = "1" | "4" | "6" | "7";
@@ -41,6 +42,8 @@ export interface DespatchAdviceItem {
 export interface DespatchAdvicePayload {
   transferReason: DespatchTransferReason;
   transportMode: DespatchTransportMode;
+  /** Obligatoria con 13 (otros): para qué es el traslado. */
+  transferReasonDescription?: string | null;
   /** yyyy-mm-dd; nunca antes de la emisión. */
   transferStartDate: string;
   grossWeightKg: number;

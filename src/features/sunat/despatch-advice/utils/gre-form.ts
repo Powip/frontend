@@ -5,6 +5,7 @@ import type {
   DespatchRelatedDocumentType,
   DespatchTransferReason,
   DespatchTransportMode,
+  DespatchUnitCode,
   IssueDespatchAdviceRequest,
 } from "../types/despatch-advice.types";
 import { greDestinationNames } from "./destination-names";
@@ -15,18 +16,39 @@ import { greDestinationNames } from "./destination-names";
 // mensajes en español, el cuerpo del POST y la traducción de los errores del
 // backend. Funciones puras.
 
-export const GRE_REASON = { SALE: "01", TRANSFER: "04" } as const satisfies Record<string, DespatchTransferReason>;
+export const GRE_REASON = { SALE: "01", TRANSFER: "04", FOR_TRANSFORMATION: "17", COLLECTION: "07", OTHER: "13" } as const satisfies Record<string, DespatchTransferReason>;
 export const GRE_MODE = { PUBLIC: "01", PRIVATE: "02" } as const satisfies Record<string, DespatchTransportMode>;
 
 export const GRE_REASON_LABEL: Record<DespatchTransferReason, string> = {
   "01": "Venta",
   "04": "Traslado entre establecimientos",
+  "07": "Recojo de bienes transformados",
+  "13": "Otros",
+  "17": "Traslado de bienes para transformación",
 };
+
+/** Motivos de la guía manual, en el orden en que se ofrecen. */
+export const GRE_MANUAL_REASONS = [GRE_REASON.SALE, GRE_REASON.TRANSFER, GRE_REASON.FOR_TRANSFORMATION, GRE_REASON.COLLECTION, GRE_REASON.OTHER] as const;
+
+/** Con 13 (otros) SUNAT pide decir el motivo; el tope es el de la nota (SUNAT no publica otro). */
+export const GRE_MAX_REASON_DESCRIPTION = 250;
 
 export const GRE_MODE_LABEL: Record<DespatchTransportMode, string> = {
   "01": "Transporte público",
   "02": "Transporte privado",
 };
+
+export const GRE_UNIT_LABEL: Record<DespatchUnitCode, string> = {
+  NIU: "Unidad (NIU)",
+  KGM: "Kilogramo (KGM)",
+  LTR: "Litro (LTR)",
+};
+
+/** Guía manual: topes que ms-sunat valida (items 1 a 1000, descripción 500, código 30, 10 decimales). */
+export const GRE_MANUAL_MAX_ITEMS = 1000;
+export const GRE_MANUAL_MAX_DESCRIPTION = 500;
+export const GRE_MANUAL_MAX_CODE = 30;
+export const GRE_MANUAL_MAX_REFERENCE = 255;
 
 export const GRE_STATUS_LABEL: Record<DespatchAdviceStatus, string> = {
   PENDING: "Pendiente de envío",
@@ -73,6 +95,8 @@ export interface GrePlace {
 export interface GreFormState {
   sunatProfileId: string;
   transferReason: DespatchTransferReason;
+  /** Solo con 13 (otros): para qué es el traslado. */
+  transferReasonDescription: string;
   transportMode: DespatchTransportMode;
   /** yyyy-mm-dd */
   transferStartDate: string;
@@ -87,8 +111,20 @@ export interface GreFormState {
   vehicle: { plate: string };
   driver: { documentType: DespatchIdentityDocumentType; documentNumber: string; firstName: string; familyName: string; licenseNumber: string };
   relatedDocument: { documentType: DespatchRelatedDocumentType; number: string } | null;
-  items: Array<{ description: string; quantity: number; code: string | null }>;
+  items: GreFormItem[];
   externalReference: string;
+  /** Guía manual (sin pedido ni traslado): los ítems se escriben a mano y se aplican las reglas extra de abajo. */
+  manual: boolean;
+}
+
+export interface GreFormItem {
+  description: string;
+  quantity: number;
+  code: string | null;
+  /** Solo la guía manual lo elige; sin valor se manda NIU (pedido y traslado). */
+  unitCode?: DespatchUnitCode;
+  /** Solo la guía manual: lo que el usuario escribió en «Cantidad» (permite «1.» a medio escribir). */
+  quantityText?: string;
 }
 
 export interface GreWarehouseInput {
@@ -138,6 +174,7 @@ export function emptyGreForm(today: string): GreFormState {
   return {
     sunatProfileId: "",
     transferReason: GRE_REASON.SALE,
+    transferReasonDescription: "",
     transportMode: GRE_MODE.PUBLIC,
     transferStartDate: today,
     grossWeightKg: "",
@@ -152,7 +189,24 @@ export function emptyGreForm(today: string): GreFormState {
     relatedDocument: null,
     items: [],
     externalReference: "",
+    manual: false,
   };
+}
+
+export const emptyGreManualItem = (): GreFormItem => ({ description: "", quantity: 1, code: null, unitCode: "NIU", quantityText: "1" });
+
+/** Guía manual: todo vacío salvo un ítem en blanco; el motivo (01, 04, 07, 13 o 17) se elige en el diálogo. */
+export function greFormManual(today: string): GreFormState {
+  const form = emptyGreForm(today);
+  form.manual = true;
+  form.items = [emptyGreManualItem()];
+  return form;
+}
+
+/** Cantidad escrita a mano: acepta coma o punto; vacío o inválido da NaN (falla la regla «mayor que 0»). */
+export function greParseQuantity(value: string): number {
+  const clean = value.trim().replace(",", ".");
+  return clean === "" || !/^\d*\.?\d*$/.test(clean) ? Number.NaN : Number(clean);
 }
 
 /** Tipo de documento SUNAT (catálogo 06) del cliente del pedido. */
@@ -295,11 +349,19 @@ export function greFormProblems(form: GreFormState, context: GreFormContext): Re
 
   if (form.note.length > 250) add("note", "La nota tiene como máximo 250 caracteres.");
 
+  if (form.transferReason === GRE_REASON.OTHER) {
+    if (!form.transferReasonDescription.trim()) add("transferReasonDescription", "Con el motivo «Otros» SUNAT pide decir para qué es el traslado.");
+    else if (form.transferReasonDescription.trim().length > GRE_MAX_REASON_DESCRIPTION)
+      add("transferReasonDescription", `La descripción del motivo tiene como máximo ${GRE_MAX_REASON_DESCRIPTION} caracteres.`);
+  }
+
   if (!isTransfer) {
     const problem = documentProblem(form.recipient.documentType, form.recipient.documentNumber, "del destinatario");
     if (problem) add("recipient.identityDocumentNumber", problem);
-    else if (context.issuerRuc && form.recipient.documentType === "6" && form.recipient.documentNumber.trim() === context.issuerRuc)
+    else if (form.transferReason === GRE_REASON.SALE && context.issuerRuc && form.recipient.documentType === "6" && form.recipient.documentNumber.trim() === context.issuerRuc)
       add("recipient.identityDocumentNumber", "En una venta el destinatario no puede ser tu propio RUC.");
+    if (form.transferReason === GRE_REASON.FOR_TRANSFORMATION && form.recipient.documentType !== "6")
+      add("recipient.identityDocumentNumber", "En un traslado para transformación el destinatario se identifica con RUC.");
     if (!form.recipient.name.trim()) add("recipient.name", "Ingresa el nombre o la razón social del destinatario.");
     else if (form.recipient.name.length > 250) add("recipient.name", "El nombre del destinatario tiene como máximo 250 caracteres.");
   }
@@ -326,9 +388,17 @@ export function greFormProblems(form: GreFormState, context: GreFormContext): Re
   if (sameAddress || sameEstablishment) add("destination", "El punto de llegada no puede ser el mismo que el de partida.");
 
   if (form.items.length === 0) add("items", "La guía necesita al menos un producto.");
+  if (form.manual && form.items.length > GRE_MANUAL_MAX_ITEMS) add("items", `Una guía admite hasta ${GRE_MANUAL_MAX_ITEMS} ítems.`);
+  if (form.manual && form.externalReference.trim().length > GRE_MANUAL_MAX_REFERENCE)
+    add("externalReference", `La referencia tiene como máximo ${GRE_MANUAL_MAX_REFERENCE} caracteres.`);
   form.items.forEach((item, index) => {
     if (!item.description.trim()) add(`items.${index}.description`, `Ítem ${index + 1}: falta la descripción.`);
+    else if (form.manual && item.description.length > GRE_MANUAL_MAX_DESCRIPTION)
+      add(`items.${index}.description`, `Ítem ${index + 1}: la descripción tiene como máximo ${GRE_MANUAL_MAX_DESCRIPTION} caracteres.`);
     if (!(item.quantity > 0)) add(`items.${index}.quantity`, `Ítem ${index + 1}: la cantidad tiene que ser mayor que 0.`);
+    else if (form.manual && !hasAtMostDecimals(item.quantity, 10)) add(`items.${index}.quantity`, `Ítem ${index + 1}: la cantidad admite hasta 10 decimales.`);
+    if (form.manual && (item.code ?? "").trim().length > GRE_MANUAL_MAX_CODE)
+      add(`items.${index}.code`, `Ítem ${index + 1}: el código tiene como máximo ${GRE_MANUAL_MAX_CODE} caracteres.`);
   });
 
   if (form.relatedDocument && form.relatedDocument.number.trim() && !RELATED_NUMBER.test(form.relatedDocument.number.trim().toUpperCase()))
@@ -371,6 +441,7 @@ export function greFormToRequest(form: GreFormState): IssueDespatchAdviceRequest
     sunatProfileId: form.sunatProfileId,
     externalReference: form.externalReference.trim() || null,
     transferReason: form.transferReason,
+    ...(form.transferReason === GRE_REASON.OTHER ? { transferReasonDescription: form.transferReasonDescription.trim() } : {}),
     transportMode: form.transportMode,
     transferStartDate: form.transferStartDate,
     grossWeightKg: Number(form.grossWeightKg.replace(",", ".")),
@@ -409,7 +480,7 @@ export function greFormToRequest(form: GreFormState): IssueDespatchAdviceRequest
           ],
         }),
     ...(form.relatedDocument && relatedNumber ? { relatedDocuments: [{ documentType: form.relatedDocument.documentType, number: relatedNumber }] } : {}),
-    items: form.items.map((item) => ({ description: item.description.trim(), quantity: item.quantity, unitCode: "NIU" as const, ...(item.code ? { code: item.code.slice(0, 30) } : {}) })),
+    items: form.items.map((item) => ({ description: item.description.trim(), quantity: item.quantity, unitCode: item.unitCode ?? ("NIU" as const), ...(item.code ? { code: item.code.slice(0, 30) } : {}) })),
   };
 }
 
@@ -442,6 +513,8 @@ const FIELD_LABEL: Record<string, string> = {
   "vehicle.plate": "Placa",
   drivers: "Conductor",
   items: "Productos",
+  externalReference: "Referencia",
+  transferReasonDescription: "Descripción del motivo",
 };
 
 export function greFieldLabel(path: string): string {

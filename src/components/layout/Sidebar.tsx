@@ -83,6 +83,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotificationsBell";
+import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import PowipLogoMini from "./logo-mini";
@@ -494,7 +495,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const courierOnly = isCourierRole(auth?.user.role);
   // Campanita de alertas (WhatsApp, Shalom caído, clave secreta vista): todo administrador de empresa.
   // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp siguen con canSeeWhatsAppTab.
-  const showWhatsAppBell = isCompanyAdminRole(auth?.user.role);
+  const isCompanyAdmin = isCompanyAdminRole(auth?.user.role);
+  // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
+  // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
+  const creditNoteApproval = useCreditNoteApprovalSettings(!isCompanyAdmin && !courierOnly);
+  const showWhatsAppBell =
+    isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation

@@ -38,7 +38,7 @@ jest.mock("@/utils/http/download-file", () => ({ downloadFile: jest.fn() }));
 jest.mock("qrcode", () => ({ __esModule: true, default: { toDataURL: (...args: unknown[]) => mockToDataURL(...args) }, toDataURL: (...args: unknown[]) => mockToDataURL(...args) }));
 jest.mock("@/components/gre/GreIssueDialog", () => ({
   __esModule: true,
-  default: ({ source }: { source: { orderId?: string } }) => <div data-testid="gre-issue-dialog">{source.orderId}</div>,
+  default: ({ source }: { source: { kind: string; orderId?: string } }) => <div data-testid="gre-issue-dialog">{source.kind === "manual" ? "manual" : source.orderId}</div>,
 }));
 jest.mock("@/features/sunat/despatch-advice/api/despatch-advice.api", () => ({
   downloadDespatchAdviceCdrApi: jest.fn(),
@@ -267,6 +267,19 @@ describe("GuiasTab", () => {
     expect(await screen.findByTestId("gre-mode-banner")).toHaveTextContent("modo de pruebas");
     expect(screen.getByTestId("gre-mode-banner")).toHaveTextContent("se habilita con la empresa piloto");
     expect(screen.getByRole("button", { name: /Emitir guía de remisión/ })).toBeDisabled();
+  });
+
+  it("«Guía manual» abre el diálogo sin pedido y se bloquea igual que «Emitir»", async () => {
+    const user = setup();
+    await user.click(await screen.findByRole("button", { name: /Guía manual/ }));
+    expect(screen.getByTestId("gre-issue-dialog")).toHaveTextContent("manual");
+  });
+
+  it("sin conexión con SUNAT «Guía manual» también queda bloqueada", async () => {
+    jest.mocked(getGreSettingsApi).mockResolvedValue({ ...SETTINGS, sunatConnection: "NOT_CONFIGURED" });
+    setup();
+    await screen.findByTestId("gre-mode-banner");
+    expect(screen.getByRole("button", { name: /Guía manual/ })).toBeDisabled();
   });
 
   it("con SUNAT producción y la empresa no habilitada lo avisa y bloquea emitir y reenviar", async () => {
