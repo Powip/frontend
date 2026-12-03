@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axiosAuth from '@/lib/axiosAuth';
 import { API } from '@/lib/api';
 import {
   ICreateGastoDto,
@@ -15,7 +15,7 @@ export const getGastos = async (
   toDate: string,
   token: string,
 ): Promise<IGastoOperativo[]> => {
-  const { data } = await axios.get(
+  const { data } = await axiosAuth.get(
     `${API.companies}/company/${companyId}/gastos`,
     {
       params: { fromDate, toDate },
@@ -30,7 +30,7 @@ export const createGasto = async (
   dto: ICreateGastoDto,
   token: string,
 ): Promise<IGastoOperativo> => {
-  const { data } = await axios.post(
+  const { data } = await axiosAuth.post(
     `${API.companies}/company/${companyId}/gastos`,
     dto,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -44,7 +44,7 @@ export const updateGasto = async (
   dto: Partial<ICreateGastoDto>,
   token: string,
 ): Promise<IGastoOperativo> => {
-  const { data } = await axios.patch(
+  const { data } = await axiosAuth.patch(
     `${API.companies}/company/${companyId}/gastos/${gastoId}`,
     dto,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -57,7 +57,7 @@ export const deleteGasto = async (
   gastoId: string,
   token: string,
 ): Promise<void> => {
-  await axios.delete(
+  await axiosAuth.delete(
     `${API.companies}/company/${companyId}/gastos/${gastoId}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
@@ -69,7 +69,7 @@ export const getMarketplaceConfigs = async (
   companyId: string,
   token: string,
 ): Promise<IMarketplaceConfig[]> => {
-  const { data } = await axios.get(
+  const { data } = await axiosAuth.get(
     `${API.companies}/company/${companyId}/marketplace-config`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
@@ -81,7 +81,7 @@ export const createMarketplaceConfig = async (
   dto: ICreateMarketplaceConfigDto,
   token: string,
 ): Promise<IMarketplaceConfig> => {
-  const { data } = await axios.post(
+  const { data } = await axiosAuth.post(
     `${API.companies}/company/${companyId}/marketplace-config`,
     dto,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -95,7 +95,7 @@ export const updateMarketplaceConfig = async (
   dto: Partial<ICreateMarketplaceConfigDto>,
   token: string,
 ): Promise<IMarketplaceConfig> => {
-  const { data } = await axios.patch(
+  const { data } = await axiosAuth.patch(
     `${API.companies}/company/${companyId}/marketplace-config/${configId}`,
     dto,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -108,7 +108,7 @@ export const deleteMarketplaceConfig = async (
   configId: string,
   token: string,
 ): Promise<void> => {
-  await axios.delete(
+  await axiosAuth.delete(
     `${API.companies}/company/${companyId}/marketplace-config/${configId}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
@@ -125,7 +125,7 @@ export const getShrinkageList = async (
   toDate: string,
   token: string,
 ): Promise<IInventoryShrinkage[]> => {
-  const { data } = await axios.get(
+  const { data } = await axiosAuth.get(
     `${API.productos}/inventory-shrinkage`,
     {
       params: { fromDate, toDate },
@@ -150,7 +150,7 @@ export const createShrinkage = async (
     ...(dto.notes ? { notes: dto.notes } : {}),
     ...(dto.referenceId ? { referenceId: dto.referenceId } : {}),
   };
-  const { data } = await axios.post(
+  const { data } = await axiosAuth.post(
     `${API.productos}/inventory-shrinkage`,
     body,
     { headers: { Authorization: `Bearer ${token}` } },
@@ -164,7 +164,7 @@ export const getShrinkageSummary = async (
   toDate: string,
   token: string,
 ): Promise<{ totalUnidades: number; costoEstimado: number }> => {
-  const { data } = await axios.get(
+  const { data } = await axiosAuth.get(
     `${API.productos}/inventory-shrinkage/summary`,
     {
       params: { fromDate, toDate },
