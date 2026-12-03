@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 /**
- * E2E del onboarding y el pago con backend simulado (ver e2e/onboarding-pago/mockBackend.ts).
+ * E2E REAL del onboarding y el pago (backend local real + Flow sandbox real, sin simulacros).
  * Necesita el frontend corriendo: ONBOARDING_E2E_URL (por defecto http://localhost:3095).
  */
 export default defineConfig({

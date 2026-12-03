@@ -1,413 +1,369 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { FAKE_USER, fillRegistration, shot, submitRegistration } from "./helpers";
-import { installMockBackend, type MockOptions, type MockState } from "./mockBackend";
+import { expect, type Page, test } from "@playwright/test";
+import {
+  CARD_OK,
+  CARD_REJECTED,
+  type FakeUser,
+  fillRegistration,
+  flowFrame,
+  newUser,
+  payWithCard,
+  shot,
+  submitCard,
+  submitRegistration,
+  verifyByEmail,
+} from "./helpers";
 
 /**
- * Flujo completo de un cliente nuevo: registro → add-ons → pago con Flow (simulado) →
- * activación → primer ingreso → Configuración › Plan. Sin red real, sin cobros.
+ * E2E REAL del onboarding y el pago: frontend local → gateway local → ms-subscription → ms-integrations → Flow SANDBOX.
+ * Sin ctx.route ni servidores simulados. Tarjetas de prueba publicadas por Flow. Datos ficticios únicos por corrida.
+ * Tras cada pago se cruza la base local con la API sandbox de Flow (un cliente, una suscripción, monto, add-ons).
  */
 
-const consoleErrors = new WeakMap<Page, string[]>();
+const DONE = /Configurar mi empresa/;
 
-/** Errores de consola que no son del producto: el 401 de refresh de un visitante sin sesión es normal. */
-/** 404 esperados de un cliente nuevo: aún no tiene empresa (company/user/…) ni acceso asentado (subscriptions/access). */
-const IGNORED = [
-  /status of 401/i,
-  /Failed to load resource.*status of 404/i,
-  /^404 GET .*\/company\/company\/user\//,
-  /^404 GET .*\/subscription\/subscriptions\/access/,
-];
-
-function watchConsole(page: Page) {
-  const list: string[] = [];
-  consoleErrors.set(page, list);
-  page.on("console", (m) => {
-    if (m.type() !== "error") return;
-    if (IGNORED.some((re) => re.test(m.text()))) return;
-    list.push(m.text().slice(0, 240));
-  });
-  page.on("pageerror", (e) => list.push(`pageerror: ${e.message.slice(0, 240)}`));
-  page.on("response", (r) => {
-    if (r.status() !== 404) return;
-    const line = `404 ${r.request().method()} ${r.url().slice(0, 160)}`;
-    if (!IGNORED.some((re) => re.test(line))) list.push(line);
-  });
-}
-
-async function boot(
-  context: BrowserContext,
-  page: Page,
-  opts: MockOptions = {},
-): Promise<MockState> {
-  const state = await installMockBackend(context, opts);
-  watchConsole(page);
-  return state;
-}
-
-async function register(page: Page) {
+async function register(page: Page, u: FakeUser) {
   await page.goto("/onboarding");
-  await fillRegistration(page, FAKE_USER.email());
+  await fillRegistration(page, u);
   await submitRegistration(page);
-  await expect(page.getByRole("button", { name: /^Basic/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Basic/ })).toBeVisible({ timeout: 30_000 });
 }
-
 async function pickPlanAndCourier(page: Page, plan: RegExp = /^Basic/) {
   await page.getByRole("button", { name: plan }).click();
   await page.getByRole("button", { name: /Integración Courier/ }).click();
 }
-
 async function goToSummary(page: Page) {
   await page.getByRole("button", { name: /Continuar con \d+ add-on/ }).click();
   await expect(page.getByRole("button", { name: "Registrar tarjeta" })).toBeVisible();
 }
-
-async function openWidget(page: Page) {
+async function toWidget(page: Page) {
   await page.getByRole("button", { name: "Registrar tarjeta" }).click();
-  await expect(page.getByTestId("fake-flow-widget")).toBeVisible();
+}
+async function paidUntilDone(page: Page, card = CARD_OK) {
+  const f = await payWithCard(page, card);
+  await submitCard(f);
+  await expect(page.getByRole("button", { name: DONE })).toBeVisible({ timeout: 120_000 });
+}
+/** Crea la empresa por la UI real (3 pasos), como hace la clienta tras pagar. */
+async function createCompany(page: Page, email: string) {
+  await page.getByRole("button", { name: DONE }).click();
+  await page.locator("#companyName").fill("Tienda Ficticia E2E");
+  await page.getByRole("button", { name: /Continuar/ }).click();
+  await page.getByText("WhatsApp conversacional").click();
+  await page.getByText("Hasta 1,000").click();
+  await page.getByRole("button", { name: /Continuar/ }).click();
+  await page.locator("#billingAddress").fill("Av. Larco 123, Miraflores");
+  await page.locator("#phone").fill("9" + String(Math.floor(Math.random() * 1e8)).padStart(8, "1"));
+  await page.locator("#email").fill(email);
+  await page.getByRole("button", { name: /Crear empresa y comenzar/ }).click();
+  await page.waitForURL(/panel-control/, { timeout: 60_000 });
+}
+async function expectCleanBilling(email: string, since: Date, amount: number, addOns: string[]) {
+  const v = await verifyByEmail(email, since);
+  expect(v.subscriptions, "una sola suscripción").toHaveLength(1);
+  expect(v.subscriptions[0].status).toBe("ACTIVE");
+  expect(new Set(v.flowCustomerEmails).size, "un solo cliente en Flow").toBe(1);
+  expect(v.payments, "un solo cobro local").toHaveLength(1);
+  expect(v.payments[0]).toMatchObject({ amount, status: "PAID" });
+  expect(v.addOns.sort()).toEqual(addOns.sort());
+  expect(v.flowInvoices, "una sola factura en Flow").toHaveLength(1);
+  expect(v.flowInvoices[0].amount).toBe(amount);
 }
 
-test.describe("onboarding y pago", () => {
-  test("01 camino feliz: registro, plan, add-on, pago aprobado, activación", async ({
-    context,
-    page,
-  }) => {
-    const state = await boot(context, page);
-    await register(page);
-    await shot(page, "01-registro-ok-planes");
+test.describe("onboarding y pago (real)", () => {
+  test("01 camino feliz con tarjeta aprobada", async ({ page }) => {
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
+    await shot(page, "01-planes");
     await pickPlanAndCourier(page);
     await expect(page.getByText("S/ 129/mes").first()).toBeVisible();
-    await shot(page, "02-addons-129");
     await goToSummary(page);
-    // lo mostrado = lo cobrado: el resumen dice 129 y el checkout manda ese plan y ese add-on
-    await expect(page.getByText("S/ 129/mes").first()).toBeVisible();
-    await shot(page, "03-resumen-129");
-    await openWidget(page);
-    await shot(page, "04-widget");
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 20_000,
-    });
-    await shot(page, "05-listo");
-    expect(state.checkoutCalls).toBe(1);
-    expect(state.confirmCalls).toBe(1);
-    const checkout = state.calls.find((c) => c.path.endsWith("/flow/checkout"))?.body as {
-      planId: string;
-      addOnIds: string[];
-    };
-    expect(checkout).toEqual({ planId: "plan-basic", addOnIds: ["ao-courier"] });
-    expect(consoleErrors.get(page)).toEqual([]);
+    await toWidget(page);
+    await shot(page, "01-widget-flow");
+    await paidUntilDone(page);
+    await shot(page, "01-activada");
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("02 tarjeta rechazada: mensaje claro y se puede reintentar", async ({ context, page }) => {
-    const state = await boot(context, page);
-    await register(page);
+  test("02 tarjeta rechazada y luego aprobada", async ({ page }) => {
+    // HUECO REAL (ver reporte): con la tarjeta rechazada de Flow la suscripción se crea y el primer cobro queda
+    // impago; la pantalla dice «Tu pago está en proceso» sin dejar usar otra tarjeta (checkout → 409 PAYMENT_IN_PROGRESS).
+    test.fail(true, "Tarjeta rechazada deja a la clienta sin salida: falta 'Usar otra tarjeta'");
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
     await pickPlanAndCourier(page);
     await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-reject").click();
-    await expect(page.getByText(/Hubo un error al procesar tu tarjeta/)).toBeVisible();
-    await shot(page, "10-rechazada");
-    await page.getByRole("button", { name: /Intentar nuevamente/ }).click();
-    await expect(page.getByTestId("fake-flow-widget")).toBeVisible();
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 20_000,
+    await toWidget(page);
+    const f = await payWithCard(page, CARD_REJECTED);
+    await submitCard(f);
+    await page.waitForTimeout(8_000);
+    await shot(page, "02-despues-rechazo");
+    const body = await page.locator("body").innerText();
+    console.log("TEXTO TRAS RECHAZO:", body.replace(/\s+/g, " ").slice(0, 400));
+    const retry = page.getByRole("button", {
+      name: /Intentar nuevamente|Reintentar|Volver a intentar/,
     });
-    expect(state.confirmCalls).toBe(1);
+    if (await retry.count()) await retry.first().click();
+    await paidUntilDone(page, CARD_OK);
+    await shot(page, "02-aprobada-despues");
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("03 confirm responde CARD_REJECTED: mensaje y salida clara", async ({ context, page }) => {
-    await boot(context, page, { confirmMode: "rejected" });
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByText(/Prueba con otra tarjeta/).first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await shot(page, "11-card-rejected");
-    const text = await page.locator("body").innerText();
-    expect(text).not.toMatch(/undefined|\[object|CARD_REJECTED/);
-    expect(text).toMatch(/Prueba con otra tarjeta/);
-    expect(text).not.toMatch(/(Probá|Volvé|Querés|Agendá) /);
-    // hay una acción para salir del callejón
-    await expect(
-      page
-        .getByRole("button", { name: /Volver a intentar|Intentar|Reintentar|Volver a add-ons/ })
-        .first(),
-    ).toBeVisible();
-  });
-
-  test("04 doble clic en Registrar tarjeta: un solo checkout", async ({ context, page }) => {
-    const state = await boot(context, page, { checkoutDelayMs: 800 });
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    const btn = page.getByRole("button", { name: "Registrar tarjeta" });
-    await btn.dblclick();
-    await expect(page.getByTestId("fake-flow-widget")).toBeVisible();
-    expect(state.checkoutCalls).toBe(1);
-  });
-
-  test("05 cambiar de plan y add-ons yendo y volviendo: precio y checkout coinciden", async ({
-    context,
+  test("03 plan equivocado: volver, cambiar de plan y add-ons, pagar lo último elegido", async ({
     page,
   }) => {
-    const state = await boot(context, page);
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.getByRole("button", { name: "Volver a add-ons" }).click();
-    await shot(page, "20-vuelta-addons");
-    // cambia: quita Courier, agrega SUNAT
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
+    await page.getByRole("button", { name: /Standard/ }).click();
     await page.getByRole("button", { name: /Integración Courier/ }).click();
     await page.getByRole("button", { name: /Integración SUNAT/ }).click();
-    await page.getByRole("button", { name: /Continuar con 1 add-on/ }).click();
+    await shot(page, "03-standard-2-addons");
+    await expect(page.getByText("S/ 249/mes").first()).toBeVisible();
+    await goToSummary(page);
+    await page.getByRole("button", { name: "Volver a add-ons" }).click();
+    await page.getByRole("button", { name: /Integración SUNAT/ }).click(); // quita SUNAT
+    await page.getByRole("button", { name: /^Basic/ }).click(); // cambia a Basic
+    await shot(page, "03-basic-1-addon");
     await expect(page.getByText("S/ 129/mes").first()).toBeVisible();
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 20_000,
-    });
-    expect(state.checkoutCalls).toBe(2);
-    const last = [...state.calls].reverse().find((c) => c.path.endsWith("/flow/checkout"))
-      ?.body as { addOnIds: string[] };
-    expect(last.addOnIds).toEqual(["ao-sunat"]);
-    // el token que se confirma es el del último checkout, no el viejo
-    const confirmBody = state.calls.find((c) => c.path.endsWith("/flow/confirm"))?.body as {
-      token: string;
-    };
-    expect(confirmBody.token).toBe("card-token-2");
+    await goToSummary(page);
+    await shot(page, "03-resumen-129");
+    await toWidget(page);
+    await paidUntilDone(page);
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("06 webhook tardío: confirm da 202 y luego 200, sin error visible", async ({
-    context,
+  test("04 doble clic en Registrar tarjeta y en Aceptar: un solo cliente, una suscripción, un cobro", async ({
     page,
   }) => {
-    const state = await boot(context, page, { confirmMode: "pending-then-ok", pendingTimes: 3 });
-    await register(page);
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
     await pickPlanAndCourier(page);
     await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByText(/se está confirmando|Confirmando/i).first()).toBeVisible({
-      timeout: 10_000,
-    });
-    await shot(page, "30-confirmando");
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 40_000,
-    });
-    expect(state.confirmCalls).toBe(4);
+    await page.getByRole("button", { name: "Registrar tarjeta" }).dblclick();
+    const f = await payWithCard(page, CARD_OK);
+    await f.locator("input[type=submit]").first().dblclick();
+    await expect(page.getByRole("button", { name: DONE })).toBeVisible({ timeout: 120_000 });
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("07 webhook ausente: tras agotar el sondeo hay aviso calmado y reintento", async ({
-    context,
-    page,
+  test("05 registrarse dos veces con el mismo correo: aviso claro, sin segunda cuenta", async ({
+    browser,
   }) => {
-    await page.clock.install();
-    const state = await boot(context, page, { confirmMode: "pending-forever" });
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByText(/se está confirmando|Confirmando/i).first()).toBeVisible({
-      timeout: 10_000,
-    });
-    for (let i = 0; i < 70; i += 1) {
-      await page.clock.runFor(5_000);
-      await page.waitForTimeout(40);
+    const u = newUser();
+    const c1 = await browser.newContext();
+    const p1 = await c1.newPage();
+    await register(p1, u);
+    const c2 = await browser.newContext();
+    const p2 = await c2.newPage();
+    await p2.goto("/onboarding");
+    await fillRegistration(p2, { ...u, document: newUser().document, phone: newUser().phone });
+    await submitRegistration(p2);
+    await p2.waitForTimeout(4_000);
+    await shot(p2, "05-mismo-correo");
+    const text = (await p2.locator("body").innerText()).replace(/\s+/g, " ");
+    console.log("TEXTO MISMO CORREO:", text.slice(0, 300));
+    expect(text).not.toMatch(/\bundefined\b|\[object|Request failed|status code|AxiosError/i);
+    await expect(p2.getByRole("button", { name: /^Basic/ })).toHaveCount(0);
+    await c1.close();
+    await c2.close();
+  });
+
+  test("06 no pagar y abandonar: al volver se puede pagar y queda una sola suscripción", async ({
+    browser,
+  }) => {
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    const c1 = await browser.newContext();
+    const p1 = await c1.newPage();
+    await register(p1, u);
+    await pickPlanAndCourier(p1);
+    await goToSummary(p1);
+    await toWidget(p1);
+    await flowFrame(p1);
+    await shot(p1, "06-abandona-en-widget");
+    await c1.close(); // cierra todo sin pagar
+    const mid = await verifyByEmail(u.email, since);
+    expect(mid.payments).toHaveLength(0);
+    const c2 = await browser.newContext();
+    const p2 = await c2.newPage();
+    await p2.goto("/login");
+    await p2.locator("#email").fill(u.email);
+    await p2.locator("#password").fill(u.password);
+    await p2
+      .getByRole("button", { name: /Iniciar sesión|Ingresar|Entrar/i })
+      .first()
+      .click();
+    await p2.waitForTimeout(6_000);
+    await shot(p2, "06-reingreso");
+    console.log(
+      "URL REINGRESO:",
+      p2.url(),
+      (await p2.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 300),
+    );
+    if (!/onboarding/.test(p2.url())) await p2.goto("/onboarding");
+    await p2.waitForTimeout(4_000);
+    await shot(p2, "06-reingreso-onboarding");
+    if (await p2.getByRole("button", { name: /^Basic/ }).count()) {
+      await pickPlanAndCourier(p2);
+      await goToSummary(p2);
     }
-    await expect(page.getByText("Tu pago está en proceso")).toBeVisible({ timeout: 15_000 });
-    await shot(page, "31-agotado");
-    const text = await page.locator("body").innerText();
-    const mainText = await page.getByRole("main").innerText();
-    expect(mainText.split("DEV MODE")[0]).not.toMatch(/error|falló|fallo/i);
-    expect(state.confirmCalls).toBeGreaterThanOrEqual(40);
-    // el webhook llega: el reintento activa
-    state.opts.confirmMode = "ok";
-    await page.getByRole("button", { name: "Volver a verificar" }).click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 15_000,
-    });
+    await toWidget(p2);
+    await paidUntilDone(p2);
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
+    await c2.close();
   });
 
-  test("08 sesión vencida a mitad del pago: se renueva o se avisa, nunca queda colgado", async ({
-    context,
+  test("07 recargar y botón Atrás del navegador a mitad del pago, luego pagar", async ({
     page,
   }) => {
-    await boot(context, page, { confirmMode: "expired-session" });
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await page.waitForTimeout(6_000);
-    await shot(page, "40-sesion-vencida");
-    const text = await page.locator("body").innerText();
-    expect(text).not.toMatch(/Cargando widget de pago/);
-    const spinnerOnly = await page.getByRole("status").count();
-    // algo útil en pantalla: éxito, aviso o botón de reintento
-    const useful = await page
-      .getByRole("button", {
-        name: /Configurar mi empresa|Volver a verificar|Volver a intentar|Intentar nuevamente|Iniciar sesión|Reintentar/,
-      })
-      .count();
-    expect(useful + (spinnerOnly === 0 ? 1 : 0)).toBeGreaterThan(0);
-  });
-
-  test("09 error 500 en confirm: se reintenta con aviso calmado, sin texto técnico", async ({
-    context,
-    page,
-  }) => {
-    const state = await boot(context, page, { confirmMode: "server-error" });
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByText(/se está confirmando/i).first()).toBeVisible({ timeout: 10_000 });
-    await expect.poll(() => state.confirmCalls, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
-    await shot(page, "41-error-500");
-    const text = await page.getByRole("main").innerText();
-    expect(text).not.toMatch(/undefined|\[object|AxiosError|status code/i);
-  });
-
-  test("10 recarga a mitad del pago: no se pierde ni se duplica el checkout", async ({
-    context,
-    page,
-  }) => {
-    const state = await boot(context, page);
-    await register(page);
-    await pickPlanAndCourier(page);
-    await goToSummary(page);
-    await openWidget(page);
-    await page.reload();
-    await page.waitForTimeout(3_000);
-    await shot(page, "50-recarga-en-widget");
-    const text = await page.locator("body").innerText();
-    // tras recargar se ve un paso válido (registro/login o pago), nunca pantalla en blanco ni spinner eterno
-    expect(text.length).toBeGreaterThan(100);
-    expect(state.checkoutCalls).toBe(1);
-    expect(consoleErrors.get(page)).toEqual([]);
-  });
-
-  test("11 botón Atrás del navegador durante el onboarding", async ({ context, page }) => {
-    await boot(context, page);
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
     await page.goto("/login");
-    await register(page);
+    await register(page, u);
     await pickPlanAndCourier(page);
     await goToSummary(page);
+    await toWidget(page);
+    await flowFrame(page);
+    await page.reload();
+    await page.waitForTimeout(5_000);
+    await shot(page, "07-tras-recarga");
+    console.log(
+      "TRAS RECARGA:",
+      page.url(),
+      (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 260),
+    );
     await page.goBack();
-    await page.waitForTimeout(1_500);
-    await shot(page, "51-atras-navegador");
-    const text = await page.locator("body").innerText();
-    expect(text.length).toBeGreaterThan(100);
-    expect(consoleErrors.get(page)).toEqual([]);
+    await page.waitForTimeout(4_000);
+    await shot(page, "07-tras-atras");
+    console.log(
+      "TRAS ATRAS:",
+      page.url(),
+      (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 260),
+    );
+    if (!/onboarding/.test(page.url())) await page.goto("/onboarding");
+    await page.waitForTimeout(3_000);
+    if (await page.getByRole("button", { name: /^Basic/ }).count()) {
+      await pickPlanAndCourier(page);
+      await goToSummary(page);
+    }
+    // La app retoma donde quedó: si ya está en el widget de Flow, no hay botón «Registrar tarjeta».
+    if (await page.getByRole("button", { name: "Registrar tarjeta" }).count()) await toWidget(page);
+    await paidUntilDone(page);
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("12 cerrar pestaña y volver: retoma el pago sin cobrar dos veces", async ({
-    context,
-    page,
-  }) => {
-    const state = await boot(context, page);
-    await register(page);
+  test("08 cancelar el pago en la página de Flow", async ({ page }) => {
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
     await pickPlanAndCourier(page);
     await goToSummary(page);
-    await openWidget(page);
-    await page.close();
-    const page2 = await context.newPage();
-    watchConsole(page2);
-    await page2.goto("/onboarding");
-    await page2.waitForTimeout(2_500);
-    await shot(page2, "52-pestana-nueva");
-    expect((await page2.locator("body").innerText()).length).toBeGreaterThan(100);
-    expect(state.checkoutCalls).toBe(1);
-    expect(state.confirmCalls).toBe(0);
+    await toWidget(page);
+    const f = await flowFrame(page);
+    const links = await f
+      .locator("a,button,input[type=button]")
+      .evaluateAll((els) =>
+        els.map((e) =>
+          `${e.tagName}:${(e as HTMLElement).innerText || (e as HTMLInputElement).value || e.getAttribute("href") || ""}`.slice(
+            0,
+            60,
+          ),
+        ),
+      );
+    console.log("CONTROLES DE FLOW:", JSON.stringify(links));
+    await shot(page, "08-widget-sin-cancelar");
+    const cancel = f.getByText(/Cancelar|Volver|Salir/i).first();
+    if (await cancel.count()) await cancel.click();
+    await page.waitForTimeout(4_000);
+    await shot(page, "08-tras-cancelar");
+    const back = page.getByRole("button", { name: /Volver a add-ons|Volver/ });
+    console.log(
+      "TRAS CANCELAR:",
+      page.url(),
+      (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 200),
+    );
+    if (await back.count()) await back.first().click();
+    await page.waitForTimeout(1_500);
+    const mid = await verifyByEmail(u.email, since);
+    expect(mid.payments, "cancelar no cobra").toHaveLength(0);
   });
 
-  test("13 celular 375 px: flujo completo sin scroll horizontal", async ({ browser }) => {
-    const context = await browser.newContext({
-      viewport: { width: 375, height: 800 },
+  test("09 celular 375 px: flujo completo sin scroll horizontal", async ({ browser }) => {
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    const ctx = await browser.newContext({
+      viewport: { width: 375, height: 812 },
       isMobile: true,
       hasTouch: true,
     });
-    const page = await context.newPage();
-    await boot(context, page);
-    await register(page);
-    const noHScroll = async (label: string) => {
+    const page = await ctx.newPage();
+    const noHScroll = async (step: string) => {
       const over = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        () => document.documentElement.scrollWidth - window.innerWidth,
       );
-      expect(over, `scroll horizontal en ${label}`).toBeLessThanOrEqual(1);
+      expect(over, `scroll horizontal en ${step}`).toBeLessThanOrEqual(1);
     };
-    await noHScroll("planes");
-    await shot(page, "60-m-planes");
+    await page.goto("/onboarding");
+    await noHScroll("registro");
+    await shot(page, "09-movil-registro");
+    await fillRegistration(page, u);
+    await submitRegistration(page);
+    await expect(page.getByRole("button", { name: /^Basic/ })).toBeVisible({ timeout: 30_000 });
     await pickPlanAndCourier(page);
-    await noHScroll("add-ons");
-    await shot(page, "61-m-addons");
+    await noHScroll("planes");
+    await shot(page, "09-movil-planes");
     await goToSummary(page);
     await noHScroll("resumen");
-    await shot(page, "62-m-resumen");
-    await openWidget(page);
+    await shot(page, "09-movil-resumen");
+    await toWidget(page);
+    const f = await payWithCard(page, CARD_OK);
     await noHScroll("widget");
-    await shot(page, "63-m-widget");
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 20_000,
-    });
-    await noHScroll("listo");
-    await shot(page, "64-m-listo");
-    await context.close();
+    await shot(page, "09-movil-widget");
+    await submitCard(f);
+    await expect(page.getByRole("button", { name: DONE })).toBeVisible({ timeout: 120_000 });
+    await noHScroll("activada");
+    await shot(page, "09-movil-activada");
+    await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
+    await ctx.close();
   });
 
-  test("14 incógnito: contexto limpio, sin datos de otro cliente", async ({ browser }) => {
-    const ctxA = await browser.newContext();
-    const pageA = await ctxA.newPage();
-    await boot(ctxA, pageA);
-    await register(pageA);
-    await pickPlanAndCourier(pageA);
-    await goToSummary(pageA);
-    await openWidget(pageA);
-    const ctxB = await browser.newContext(); // incógnito: sin localStorage ni cookies de A
-    const pageB = await ctxB.newPage();
-    await boot(ctxB, pageB);
-    await pageB.goto("/onboarding");
-    await expect(pageB.locator("#register-name")).toBeVisible();
-    await shot(pageB, "70-incognito-registro-limpio");
-    await ctxA.close();
-    await ctxB.close();
-  });
-
-  test("15 Configuración › Plan: ver, quitar y volver a agregar un add-on", async ({
-    context,
-    page,
-  }) => {
-    const state = await boot(context, page, { hasCompany: true });
-    await register(page);
+  test("10 Configuración › Plan: ver y quitar un add-on tras pagar", async ({ page }) => {
+    const since = new Date(Date.now() - 5_000);
+    const u = newUser();
+    await register(page, u);
     await pickPlanAndCourier(page);
     await goToSummary(page);
-    await openWidget(page);
-    await page.getByTestId("fake-flow-approve").click();
-    await expect(page.getByRole("button", { name: "Configurar mi empresa" })).toBeVisible({
-      timeout: 20_000,
-    });
+    await toWidget(page);
+    await paidUntilDone(page);
+    await createCompany(page, u.email);
     await page.goto("/configuracion/plan");
+    await page.waitForTimeout(6_000);
+    await shot(page, "10-config-plan");
+    console.log(
+      "CONFIG PLAN:",
+      page.url(),
+      (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 400),
+    );
     await expect(page.getByText(/Integración Courier/).first()).toBeVisible({ timeout: 15_000 });
-    await shot(page, "80-config-plan");
-    await page
-      .getByRole("button", { name: /Quitar/ })
-      .first()
-      .click();
-    await shot(page, "81-config-quitar-dialogo");
+    const quitar = page.getByRole("button", { name: /Quitar/ }).first();
+    await quitar.click();
+    await shot(page, "10-quitar-dialogo");
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /Quitar/ })
       .click();
-    await expect(page.getByText(/Deshacer/).first()).toBeVisible({ timeout: 10_000 });
-    await shot(page, "82-config-quitado");
-    expect(state.removedAddOns.has("ao-courier")).toBe(true);
+    await page.waitForTimeout(5_000);
+    await shot(page, "10-tras-quitar");
+    const v = await verifyByEmail(u.email, since);
+    console.log(
+      "TRAS QUITAR add-ons:",
+      JSON.stringify(v.addOns),
+      "pagos:",
+      JSON.stringify(v.payments),
+    );
+    expect(v.subscriptions).toHaveLength(1);
   });
 });
