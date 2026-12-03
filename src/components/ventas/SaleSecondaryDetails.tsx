@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
 import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { TrackingKeyViewsDialog } from "@/components/couriers/TrackingKeyViewsDialog";
 import { TableCell, TableRow } from "@/components/ui/table";
 
 export interface TrackingEditValue {
@@ -166,6 +167,7 @@ export function SaleSecondaryDetails({
                   }
                 />
                 )}
+                {isDebtFree && <TrackingKeyViewsDialog orderId={sale.id} orderNumber={sale.orderNumber} />}
               </div>
               <div className="space-y-1">
                 <label className="text-[10px] text-muted-foreground">
