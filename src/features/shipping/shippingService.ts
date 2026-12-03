@@ -133,8 +133,11 @@ export async function deleteShippingRule(companyId: string, storeId: string, cha
 }
 
 /** Cuánto se cobra por el envío (simulador con `draft`; Registrar venta sin él). Costo y margen solo con permiso. */
+/** Cotizar no puede dejar una venta esperando: pasado este tiempo, «no se pudo calcular» y se escribe a mano. */
+export const QUOTE_TIMEOUT_MS = 8000;
+
 export async function quoteShipping(companyId: string, input: ShippingQuoteInput, signal?: AbortSignal) {
-  const { data } = await axiosAuth.post<ShippingQuote>(`${rules(companyId)}/quote`, input, { signal });
+  const { data } = await axiosAuth.post<ShippingQuote>(`${rules(companyId)}/quote`, input, { signal, timeout: QUOTE_TIMEOUT_MS });
   return data;
 }
 
