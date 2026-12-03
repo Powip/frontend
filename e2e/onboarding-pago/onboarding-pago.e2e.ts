@@ -3,7 +3,9 @@ import {
   CARD_OK,
   CARD_REJECTED,
   type FakeUser,
+  db,
   fillRegistration,
+  flowApi,
   flowFrame,
   newUser,
   payWithCard,
@@ -85,10 +87,9 @@ test.describe("onboarding y pago (real)", () => {
     await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
   });
 
-  test("02 tarjeta rechazada y luego aprobada", async ({ page }) => {
-    // HUECO REAL (ver reporte): con la tarjeta rechazada de Flow la suscripción se crea y el primer cobro queda
-    // impago; la pantalla dice «Tu pago está en proceso» sin dejar usar otra tarjeta (checkout → 409 PAYMENT_IN_PROGRESS).
-    test.fail(true, "Tarjeta rechazada deja a la clienta sin salida: falta 'Usar otra tarjeta'");
+  test("02 tarjeta rechazada: mensaje claro, «Usar otra tarjeta» sobre la misma suscripción, un solo cobro", async ({
+    page,
+  }) => {
     const since = new Date(Date.now() - 5_000);
     const u = newUser();
     await register(page, u);
@@ -97,17 +98,29 @@ test.describe("onboarding y pago (real)", () => {
     await toWidget(page);
     const f = await payWithCard(page, CARD_REJECTED);
     await submitCard(f);
-    await page.waitForTimeout(8_000);
+    // Antes del arreglo la clienta quedaba en «Tu pago está en proceso» sin salida.
+    await expect(page.getByText("Tu tarjeta fue rechazada")).toBeVisible({ timeout: 150_000 });
+    await expect(page.getByText("Tu pago está en proceso")).toHaveCount(0);
     await shot(page, "02-despues-rechazo");
-    const body = await page.locator("body").innerText();
-    console.log("TEXTO TRAS RECHAZO:", body.replace(/\s+/g, " ").slice(0, 400));
-    const retry = page.getByRole("button", {
-      name: /Intentar nuevamente|Reintentar|Volver a intentar/,
-    });
-    if (await retry.count()) await retry.first().click();
+    const before = await verifyByEmail(u.email, since);
+    expect(before.subscriptions, "sigue habiendo una sola suscripción local").toHaveLength(1);
+    expect(before.subscriptions[0].status).toBe("PENDING_PAYMENT");
+    expect(before.payments.filter((p) => p.status === "PAID"), "sin cobros pagados").toHaveLength(0);
+    const sameId = before.subscriptions[0].id;
+    await page.getByRole("button", { name: "Usar otra tarjeta" }).click();
+    await shot(page, "02-usar-otra-tarjeta");
     await paidUntilDone(page, CARD_OK);
     await shot(page, "02-aprobada-despues");
+    const after = await verifyByEmail(u.email, since);
+    expect(after.subscriptions[0].id, "misma suscripción local").toBe(sameId);
     await expectCleanBilling(u.email, since, 129, ["Integración Courier"]);
+    // En Flow: la suscripción de la tarjeta rechazada quedó cancelada; solo una sigue viva y con un cobro pagado.
+    const [[flowPlanId]] = db(`select flow_plan_id from subscription.plans where id='${after.subscriptions[0].planId}'`);
+    const list = await flowApi("/subscription/list", { planId: flowPlanId, start: 0, limit: 100 });
+    const mine = (list.data ?? []).filter((x: any) => x.customerId === after.subscriptions[0].customer);
+    console.log("FLOW SUBS DEL CLIENTE:", JSON.stringify(mine.map((x: any) => ({ id: x.subscriptionId, status: x.status, end: x.subscription_end }))));
+    expect(mine, "la rechazada y la nueva, en el mismo cliente").toHaveLength(2);
+    expect(mine.filter((x: any) => Number(x.status) === 1), "una sola suscripción viva en Flow").toHaveLength(1);
   });
 
   test("03 plan equivocado: volver, cambiar de plan y add-ons, pagar lo último elegido", async ({
