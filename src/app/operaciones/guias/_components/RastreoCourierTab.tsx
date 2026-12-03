@@ -23,7 +23,7 @@ import CourierTrackingView from "@/components/couriers/CourierTrackingView";
    compartido.
 ------------------------------------------------------------------------ */
 
-export default function RastreoCourierTab({ qf }: { qf?: string }) {
+export default function RastreoCourierTab({ qf, pedido }: { qf?: string; pedido?: string }) {
   const { orders, error, retry } = useBusinessOrders();
   const [dismissed, setDismissed] = useState(false);
 
@@ -77,7 +77,7 @@ export default function RastreoCourierTab({ qf }: { qf?: string }) {
         </div>
       )}
 
-      <CourierTrackingView />
+      <CourierTrackingView initialSearch={pedido} />
     </div>
   );
 }

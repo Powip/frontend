@@ -49,13 +49,18 @@ function GuiasPageInner() {
     ? (tabParam as GuiasTabKey)
     : "agenda";
   const qf = searchParams.get("qf") || undefined;
+  // El aviso de clave abierta manda el pedido (`pedido=ORD-...`) para que Rastreo lo muestre ya buscado.
+  const pedido = searchParams.get("pedido") || undefined;
 
   const handleTabChange = (value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
     // qf solo tiene sentido para la pestaña a la que apuntó el Tablero; al
     // cambiar de pestaña a mano lo limpiamos para no arrastrar un filtro fantasma.
-    if (value !== activeTab) params.delete("qf");
+    if (value !== activeTab) {
+      params.delete("qf");
+      params.delete("pedido");
+    }
     router.push(`${pathname}?${params.toString()}`);
   };
 
@@ -107,7 +112,7 @@ function GuiasPageInner() {
           <GuiasActivasTab />
         </TabsContent>
         <TabsContent value="rastreo" className="mt-4">
-          <RastreoCourierTab qf={qf} />
+          <RastreoCourierTab qf={qf} pedido={pedido} />
         </TabsContent>
         <TabsContent value="config" className="mt-4">
           <CouriersTarifasTab />
