@@ -7,8 +7,9 @@ import { Pagination } from "@/components/ui/pagination";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { usePaginas } from "@/hooks/usePaginas";
-import { useClientPayments } from "@/hooks/useSuperadminData";
+import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
+import { textoAccion } from "@/lib/superadmin/historial";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
@@ -112,6 +113,41 @@ function Pagos({ userId }: { userId: string | null }) {
 
 const BOTON_ACCION =
   "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
+
+/** Las 10 acciones más nuevas sobre el dueño o la empresa. Si el historial no responde, el resto de la ficha sigue. */
+function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; companyId: string | null }) {
+  const filtro = ownerId || companyId ? { ...(ownerId ? { userId: ownerId } : {}), ...(companyId ? { companyId } : {}), limit: 10 } : null;
+  const acciones = useAdminActions(filtro);
+  const users = useUsersSummary();
+  if (!filtro) return null;
+  const nombre = (id: string | null) => {
+    const u = id ? users.data?.find((x) => x.id === id) : undefined;
+    return u ? fullName(u) : "—";
+  };
+  return (
+    <Seccion titulo="Historial">
+      {acciones.isError ? (
+        <p className="text-pc-text-muted">No se pudo leer el historial</p>
+      ) : !acciones.data ? (
+        <p className="text-pc-text-muted">Cargando…</p>
+      ) : acciones.data.length === 0 ? (
+        <p className="text-pc-text-muted">Sin acciones desde el panel.</p>
+      ) : (
+        <ul className="space-y-1.5 text-[13px]">
+          {[...acciones.data]
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .map((a) => (
+              <li key={a.id}>
+                <span className="tabular-nums text-pc-text-muted">{diaCorto(a.createdAt, true)}</span>
+                {` · ${textoAccion(a)} · ${nombre(a.actorUserId)}`}
+                {a.reason && <span className="block text-[12px] text-pc-text-muted">{a.reason}</span>}
+              </li>
+            ))}
+        </ul>
+      )}
+    </Seccion>
+  );
+}
 
 type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension";
 
@@ -307,6 +343,8 @@ export function ClienteFicha({
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
             </Seccion>
+
+            <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
 
             {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={now} />}
 

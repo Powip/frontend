@@ -82,6 +82,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   usePlatformUsage: () => mockHooks.usage,
   useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
+  useAdminActions: () => ok([]),
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
     return ok(userId ? mockPagosFicha : []);
@@ -225,6 +226,12 @@ it("la ficha ofrece las acciones según la pasarela", () => {
   for (const nombre of ["Registrar pago", "Extender", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
     expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
   }
+});
+
+it("la ficha se abre desde la URL", () => {
+  mockQuery = "ficha=c2";
+  pintar();
+  expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
 });
 
 it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {

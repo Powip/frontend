@@ -18,9 +18,10 @@ jest.mock("@/services/superadminActions", () => ({
   suspender: jest.fn(),
   levantarSuspension: jest.fn(),
 }));
-jest.mock("@/hooks/useSuperadminData", () => ({
-  useClientPayments: () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
-}));
+jest.mock("@/hooks/useSuperadminData", () => {
+  const vacio = () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+  return { useClientPayments: vacio, useAdminActions: vacio, useUsersSummary: vacio };
+});
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const NOW = new Date("2026-12-10T15:00:00Z");

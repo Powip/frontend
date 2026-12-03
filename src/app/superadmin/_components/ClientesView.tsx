@@ -98,7 +98,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const [soloExentas, setSoloExentas] = useState(params?.get("exentas") === "1");
   const [busqueda, setBusqueda] = useState(params?.get("q") ?? "");
   // Se guarda la clave y no una copia: después de una acción la ficha se arma desde la fila nueva.
-  const [abiertaKey, setAbiertaKey] = useState<string | null>(null);
+  const [abiertaKey, setAbiertaKey] = useState<string | null>(params?.get("ficha") ?? null);
   const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
 
   const sincronizarUrl = (cambios: Record<string, string | null>) => {

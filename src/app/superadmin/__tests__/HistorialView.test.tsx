@@ -1,0 +1,138 @@
+/**
+ * Tests: historial de acciones del superadmin (sección y ficha). Datos inventados.
+ */
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { buildClientRows } from "@/lib/superadmin/model";
+import type { AdminAction, AdminClients } from "@/lib/superadmin/types";
+import { ClienteFicha } from "../_components/ClienteFicha";
+import { HistorialView } from "../_components/HistorialView";
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  usePathname: () => "/superadmin/historial",
+  useSearchParams: () => new URLSearchParams(""),
+}));
+jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
+
+const NOW = new Date("2026-12-10T15:00:00Z");
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+const caido = { data: undefined, isPending: false, isError: true, isFetching: false, error: new Error("Network Error"), refetch: jest.fn() };
+
+const accion = (id: string, over: Partial<AdminAction> = {}): AdminAction => ({
+  id,
+  createdAt: "2026-12-10T15:00:00Z",
+  actorUserId: "admin1",
+  action: "SUSPENSION_SET",
+  targetUserId: null,
+  companyId: "c1",
+  subscriptionId: null,
+  reason: "Pedido del dueño",
+  detail: null,
+  source: "suscripciones",
+  ...over,
+});
+
+const clientes: AdminClients = {
+  generatedAt: "",
+  today: "2026-12-10",
+  accessDeadline: null,
+  pilotCompanyIds: [],
+  exemptCompanyIds: [],
+  suspendedCompanyIds: [],
+  accessOverrides: [],
+  accessWithoutSubscription: null,
+  clients: [],
+};
+
+const mockHooks: Record<string, unknown> = {};
+const mockActionsArgs = jest.fn();
+jest.mock("@/hooks/useSuperadminData", () => ({
+  useAdminActions: (filtro: unknown) => {
+    mockActionsArgs(filtro);
+    return mockHooks.actions;
+  },
+  useUsersSummary: () => mockHooks.users,
+  useSuperadminCompanies: () => mockHooks.companies,
+  useAdminClients: () => mockHooks.clients,
+  useClientPayments: () => ok([]),
+}));
+
+beforeEach(() => {
+  mockPush.mockReset();
+  mockActionsArgs.mockReset();
+  mockHooks.actions = ok([
+    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "EXEMPTION_SET", detail: { after: { until: null } }, reason: "Socio" }),
+    accion("a2", { createdAt: "2026-12-10T15:00:00Z", actorUserId: "borrado" }),
+  ]);
+  mockHooks.users = ok([
+    { id: "admin1", name: "Ana", surname: "Admin", email: "ana@example.test", phoneNumber: null, companyId: null, roleName: "ADMINISTRADOR", status: true, createdAt: null, lastSignInAt: null },
+  ]);
+  mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }]);
+  mockHooks.clients = ok(clientes);
+});
+
+const pintar = () =>
+  render(
+    <TooltipProvider>
+      <HistorialView />
+    </TooltipProvider>,
+  );
+
+const filas = () => within(screen.getByRole("table", { name: "Historial de acciones" })).getAllByRole("row").slice(1);
+
+it("lista lo más nuevo primero, con el autor y el motivo", () => {
+  pintar();
+  const [primera, segunda] = filas();
+  expect(primera).toHaveTextContent("Suspendió");
+  expect(segunda).toHaveTextContent("Eximió sin fecha");
+  expect(segunda).toHaveTextContent("Ana Admin");
+  expect(segunda).toHaveTextContent("Socio");
+  expect(mockActionsArgs).toHaveBeenLastCalledWith({ limit: 500 });
+});
+
+it("autor desconocido muestra guion", () => {
+  pintar();
+  const [primera] = filas();
+  expect(within(primera).getAllByRole("cell")[1]).toHaveTextContent(/^—$/);
+});
+
+it("sin Usuarios el autor también es guion y la tabla se ve", () => {
+  mockHooks.users = caido;
+  pintar();
+  expect(filas()).toHaveLength(2);
+  expect(within(filas()[1]).getAllByRole("cell")[1]).toHaveTextContent(/^—$/);
+});
+
+it("el cliente lleva a su ficha", () => {
+  pintar();
+  fireEvent.click(within(filas()[0]).getByRole("button", { name: "Empresa c1" }));
+  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c1");
+});
+
+it("filtra por tipo de acción", () => {
+  pintar();
+  fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "exenciones" } });
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Eximió sin fecha");
+});
+
+it("historial caído no rompe la ficha", () => {
+  mockHooks.actions = caido;
+  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("No se pudo leer el historial")).toBeInTheDocument();
+  expect(within(ficha).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+  expect(within(ficha).getByRole("button", { name: "Copiar contacto" })).toBeInTheDocument();
+  expect(mockActionsArgs).toHaveBeenLastCalledWith({ userId: "u1", companyId: "c1", limit: 10 });
+});
+
+it("la ficha muestra las acciones de su dueño y su empresa", () => {
+  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText(/Eximió sin fecha/)).toBeInTheDocument();
+  expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
+});
