@@ -63,6 +63,7 @@ interface NewStore {
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ShippingZonesTab from "@/features/shipping/ShippingZonesTab";
+import ShippingRulesTab from "@/features/shipping/rules/ShippingRulesTab";
 
 import CatalogoMarcas from "@/components/brands/CatalogoMarcas";
 import StoreDeliverySettings from "@/components/forms/StoreDeliverySettings";
@@ -861,7 +862,30 @@ export default function TiendasPage() {
             </Card>
           </TabsContent>
 
-          <TabsContent value="envios" className="space-y-5">{commercialStores.filter(store=>store.id).map(store=><div key={store.id}><h2 className="mb-3 font-semibold">{store.name}</h2><StoreDeliverySettings storeId={store.id!} initial={store.deliverySettings?.options || []} onSaved={()=>void fetchStore()}/></div>)}</TabsContent>
+          <TabsContent value="envios" className="space-y-8">
+            {companyId && <ShippingRulesTab companyId={companyId} />}
+            {/* FEAT-39 T3: Live sigue cobrando con estas coberturas hasta T3c; después esta sección se va. */}
+            <section aria-label="Coberturas de Live" className="space-y-5 border-t pt-6">
+              <div>
+                <h2 className="font-semibold">Coberturas de Live (hasta que Live use las reglas)</h2>
+                <p className="text-sm text-muted-foreground">
+                  Live todavía cobra el envío con estas coberturas, no con las reglas de arriba.
+                </p>
+              </div>
+              {commercialStores
+                .filter((store) => store.id)
+                .map((store) => (
+                  <div key={store.id}>
+                    <h3 className="mb-3 font-semibold">{store.name}</h3>
+                    <StoreDeliverySettings
+                      storeId={store.id!}
+                      initial={store.deliverySettings?.options || []}
+                      onSaved={() => void fetchStore()}
+                    />
+                  </div>
+                ))}
+            </section>
+          </TabsContent>
           <TabsContent value="zonas">
             {companyId && <ShippingZonesTab companyId={companyId} />}
           </TabsContent>

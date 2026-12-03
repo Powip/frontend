@@ -9,6 +9,7 @@ import axios from "@/lib/axiosAuth";
 import { ClipboardList, Clock3, CheckCircle2, Wallet } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { OrderHeader } from "@/interfaces/IOrder";
+import { orderShippingCost } from "./guideShippingCost";
 import type { ShippingGuide } from "@/components/modals/GuideDetailsModal";
 
 /* -----------------------------------------------------------------------
@@ -44,9 +45,10 @@ export default function GuiasKpiRow() {
     const activas = guides.filter((g) => !CLOSED_STATUSES.has(g.status)).length;
     const sinAprobar = guides.filter((g) => g.status === "CREADA").length;
     const cerradasEsteMes = guides.filter((g) => g.status === "ENTREGADA" && isThisMonth(g.updated_at)).length;
+    // FEAT-39 T2: real (al liquidar) ?? estimado de cada pedido.
     const costoEnvioMes = orders
-      .filter((o) => isThisMonth(o.updated_at) && o.carrierShippingCost)
-      .reduce((sum, o) => sum + Number(o.carrierShippingCost || 0), 0);
+      .filter((o) => isThisMonth(o.updated_at))
+      .reduce((sum, o) => sum + orderShippingCost(o), 0);
     return { activas, sinAprobar, cerradasEsteMes, costoEnvioMes, totalGuias: guides.length };
   }, [guides, orders]);
 

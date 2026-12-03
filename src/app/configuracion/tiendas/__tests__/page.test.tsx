@@ -44,6 +44,10 @@ jest.mock("@/components/stock-rules/InventoryRulesSection", () => ({
   __esModule: true,
   default: () => null,
 }));
+jest.mock("@/features/shipping/rules/ShippingRulesTab", () => ({
+  __esModule: true,
+  default: (props: any) => <div data-testid="shipping-rules">Envíos por canal de {props.companyId}</div>,
+}));
 jest.mock("@/features/shipping/couriers/CourierCardsTable", () => ({
   __esModule: true,
   default: () => null,
@@ -198,6 +202,8 @@ it("opens delivery coverage for commercial stores without exposing the inherited
   render(<TiendasPage />);
   await screen.findByText(shop.name);
   await userEvent.setup().click(screen.getByRole("tab", { name: "Envíos" }));
+  expect(await screen.findByTestId("shipping-rules")).toHaveTextContent(`Envíos por canal de ${companyId}`);
+  expect(screen.getByRole("region", { name: "Coberturas de Live" })).toHaveTextContent("Coberturas de Live (hasta que Live use las reglas)");
   expect(await screen.findByTestId(`delivery-${shop.id}`)).toHaveTextContent("Coberturas: 0");
   expect(screen.queryByTestId(`delivery-${legacy.id}`)).not.toBeInTheDocument();
 });

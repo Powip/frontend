@@ -29,6 +29,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ── Mocks de infraestructura ─────────────────────────────────────────────────
 
+// FEAT-39 T3b: la cotización del envío se prueba en page.agencyDelivery.test.tsx y useShippingQuote.test.ts; acá no sale.
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: () => ({ quote: null, error: null, loading: false, fresh: false }),
+}));
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: {

@@ -98,6 +98,18 @@ export const SECCIONES_ADMIN: SeccionAdmin[] = [
     ],
   },
   {
+    id: "envios",
+    label: "Envíos",
+    paginas: [
+      {
+        href: "/administracion/envios",
+        label: "Envíos",
+        titulo: "¿Te deja o te cuesta el envío?",
+        subtitulo: "Lo que cobras de envío menos lo que te cobra el courier",
+      },
+    ],
+  },
+  {
     id: "publicidad",
     label: "Publicidad",
     paginas: [
