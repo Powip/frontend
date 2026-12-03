@@ -9,6 +9,7 @@ import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
 import { buildClientRows, fullName, gatewayLabel, mesesConMovimiento } from "@/lib/superadmin/model";
 import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { IngresosIntegraciones } from "./IngresosIntegraciones";
 import { Bloque, BotonExcel, SuperKpi } from "./ui";
 
 // FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
@@ -394,8 +395,12 @@ export function IngresosView() {
   const clientePorUsuario = useMemo(() => new Map((clients.data?.clients ?? []).map((c) => [c.userId, c])), [clients.data]);
 
   return (
-    <Bloque query={overview} nombre="suscripciones" variante="kpis">
-      {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} clientePorUsuario={clientePorUsuario} />}
-    </Bloque>
+    <div className="space-y-5">
+      <Bloque query={overview} nombre="suscripciones" variante="kpis">
+        {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} clientePorUsuario={clientePorUsuario} />}
+      </Bloque>
+      {/* Aparte del bloque de suscripciones: carga y falla solo. */}
+      <IngresosIntegraciones />
+    </div>
   );
 }

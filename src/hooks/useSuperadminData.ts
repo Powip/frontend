@@ -22,7 +22,7 @@ export function retrySuperadmin(failureCount: number, error: unknown): boolean {
   return failureCount < 1;
 }
 
-function useHabilitado() {
+export function useHabilitado() {
   const { auth } = useAuth();
   return { auth, habilitado: !!auth?.accessToken && isSuperadmin(auth?.user) };
 }

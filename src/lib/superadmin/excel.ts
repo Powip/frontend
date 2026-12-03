@@ -24,3 +24,22 @@ export async function descargarTabla({
   });
   await downloadWorkbook(libro, `${titulo}-${hoyLima()}`);
 }
+
+/** Igual que descargarTabla, con varias hojas (p. ej. «Tiendas» y «Pedidos» de una pre-liquidación). */
+export async function descargarHojas({
+  titulo,
+  filtros,
+  hojas,
+}: {
+  titulo: string;
+  filtros: Array<[string, string]>;
+  hojas: Array<{ hoja: string; columnas: SheetColumn[]; filas: Array<Record<string, CellValue>> }>;
+}): Promise<void> {
+  const libro = buildReportWorkbook({
+    title: titulo,
+    filters: filtros,
+    generatedAt: new Date(),
+    sheets: hojas.map((h) => ({ name: h.hoja, columns: h.columnas, rows: h.filas })),
+  });
+  await downloadWorkbook(libro, `${titulo}-${hoyLima()}`);
+}

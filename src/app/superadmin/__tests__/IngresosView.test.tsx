@@ -9,6 +9,8 @@ import type { AdminOverview } from "@/lib/superadmin/types";
 import { IngresosView } from "../_components/IngresosView";
 
 jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
+// La sección de integraciones tiene sus propios tests (IngresosIntegraciones.test.tsx).
+jest.mock("../_components/IngresosIntegraciones", () => ({ IngresosIntegraciones: () => null }));
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
 
