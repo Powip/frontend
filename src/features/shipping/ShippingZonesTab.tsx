@@ -159,7 +159,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
       )}
       {data && !canManage && (
         <p className="text-xs text-muted-foreground">
-          Solo puedes ver las zonas: editarlas requiere permiso de tarifario, liquidaciones o finanzas.
+          Solo puedes ver las zonas: las editan el Administrador y Operaciones.
         </p>
       )}
 
