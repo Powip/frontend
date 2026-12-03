@@ -5,6 +5,7 @@ import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { Company } from "@/services/companyService";
 import { addDays, diasDesde, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
 import type {
+  AccessOverride,
   AdminClient,
   AdminClients,
   AdminMonth,
@@ -38,6 +39,10 @@ export interface ClientRow {
   /** null = no llegaron las suscripciones. */
   state: ClientState | null;
   exempt: boolean;
+  /** Suspendida desde el panel (tanda 2): nadie de la empresa entra. */
+  suspended: boolean;
+  /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
+  overrides: AccessOverride[];
   paidWithoutCompany: boolean;
   renewalOff: boolean;
   usage: PlatformUsageRow | null;
@@ -101,6 +106,11 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
   const usuarioPorId = new Map((users ?? []).map((u) => [u.id, u]));
   const usoPorEmpresa = new Map((usage?.rows ?? []).map((r) => [r.companyId, r]));
   const exentas = new Set(clients?.exemptCompanyIds ?? []);
+  const suspendidas = new Set(clients?.suspendedCompanyIds ?? []);
+  const overridesPorEmpresa = new Map<string, AccessOverride[]>();
+  for (const o of clients?.accessOverrides ?? []) {
+    overridesPorEmpresa.set(o.companyId, [...(overridesPorEmpresa.get(o.companyId) ?? []), o]);
+  }
   const dueños = new Set((companies ?? []).map((c) => c.userId));
   const signInKnown = users !== null;
 
@@ -124,6 +134,8 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       client,
       state,
       exempt: !!company && exentas.has(company.id),
+      suspended: !!company && suspendidas.has(company.id),
+      overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
       renewalOff: state === "PAYING" && client?.gateway === "FLOW" && client.autoRenewal === false,
       usage: usageRow,
@@ -142,12 +154,16 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
   return filas;
 }
 
-export type AccessLabel = "Exenta" | "OK" | "Aviso" | "Bloqueado";
+export type AccessLabel = "Suspendida" | "Exenta" | "OK" | "Aviso" | "Bloqueado";
 
 const ACCESO: Record<string, AccessLabel> = { OK: "OK", AVISO: "Aviso", BLOQUEADO: "Bloqueado" };
 
-/** Acceso de la empresa con las mismas excepciones de hoy: sin fecha límite no se muestra; exenta; fuera del piloto. */
+/**
+ * Acceso de la empresa con las mismas excepciones de hoy: suspendida (gana a todo, aunque la regla esté apagada);
+ * sin fecha límite no se muestra; exenta; fuera del piloto.
+ */
 export function accessLabel(row: ClientRow, clients: AdminClients | null): AccessLabel | null {
+  if (row.suspended) return "Suspendida";
   if (!clients?.accessDeadline || !row.companyId) return null;
   if (row.exempt) return "Exenta";
   if (clients.pilotCompanyIds.length > 0 && !clients.pilotCompanyIds.includes(row.companyId)) return "OK";

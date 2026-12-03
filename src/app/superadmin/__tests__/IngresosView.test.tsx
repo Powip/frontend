@@ -59,10 +59,12 @@ const overview: AdminOverview = {
   goals: { mrr: 15000, customers: 100 },
 };
 
+let mockClientes: unknown[] = [];
+
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => ok(overview),
   useAdminClients: () =>
-    ok({ generatedAt: "", today: "2026-12-02", accessDeadline: null, pilotCompanyIds: [], exemptCompanyIds: [], accessWithoutSubscription: null, clients: [] }),
+    ok({ generatedAt: "", today: "2026-12-02", accessDeadline: null, pilotCompanyIds: [], exemptCompanyIds: [], suspendedCompanyIds: [], accessOverrides: [], accessWithoutSubscription: null, clients: mockClientes }),
   useSuperadminCompanies: () =>
     ok([
       { id: "c1", name: "Empresa uno", userId: "u1" },
@@ -96,6 +98,17 @@ it("dice cómo se cobra cada vencimiento", () => {
   expect(fila("Empresa uno")).toHaveTextContent("A mano");
   expect(fila("Empresa dos")).toHaveTextContent("Programada");
   expect(fila("Empresa tres")).toHaveTextContent("Se cobra solo");
+});
+
+it("vencimientos ofrece registrar pago solo a los manuales sin programar", () => {
+  mockClientes = ["u1", "u2", "u3"].map((userId) => ({ userId, gateway: userId === "u3" ? "FLOW" : "MANUAL", subscriptionId: `s-${userId}` }));
+  pintar();
+  const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
+  const fila = (empresa: string) => within(tabla).getByText(empresa).closest("tr") as HTMLElement;
+  expect(within(fila("Empresa uno")).getByRole("button", { name: "Registrar pago" })).toBeInTheDocument();
+  expect(within(fila("Empresa dos")).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+  expect(within(fila("Empresa tres")).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+  mockClientes = [];
 });
 
 it("la tabla mensual muestra el movimiento de noviembre", () => {

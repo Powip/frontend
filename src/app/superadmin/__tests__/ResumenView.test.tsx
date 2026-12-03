@@ -68,6 +68,8 @@ const mockHooks = {
     accessDeadline: null,
     pilotCompanyIds: [],
     exemptCompanyIds: [],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
     accessWithoutSubscription: null,
     clients: [],
   }) as unknown,

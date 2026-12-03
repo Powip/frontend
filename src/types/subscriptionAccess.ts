@@ -9,4 +9,6 @@ export interface SubscriptionAccess {
   firstChargeDate: string | null;
   /** false = personal de la empresa. */
   owner: boolean;
+  /** FEAT-37 tanda 2: "SUSPENDED" = suspendida desde el panel (manda a todos, dueño incluido, a /cuenta-suspendida). */
+  reason?: "SUSPENDED" | null;
 }

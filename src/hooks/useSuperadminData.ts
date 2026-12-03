@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
+import { getAdminActions } from "@/services/superadminActions";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
@@ -65,6 +66,19 @@ export function useClientPayments(userId: string | null) {
     queryKey: ["superadmin", "payments", userId],
     queryFn: () => getClientPayments(userId as string),
     enabled: habilitado && !!userId,
+    ...comun,
+  });
+}
+
+export type FiltroAcciones = { userId?: string; companyId?: string; limit?: number };
+
+/** Historial de acciones del superadmin (tanda 2). null = no pedir (una ficha sin dueño ni empresa). */
+export function useAdminActions(filtro: FiltroAcciones | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "actions", filtro],
+    queryFn: () => getAdminActions(filtro ?? {}),
+    enabled: habilitado && filtro !== null,
     ...comun,
   });
 }

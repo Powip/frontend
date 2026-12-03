@@ -52,6 +52,19 @@ describe("bloqueo FEAT-25 (migración a Flow)", () => {
   const bloqueadoDueno = { state: "BLOQUEADO" as const, owner: true };
   const bloqueadoEmpleado = { state: "BLOQUEADO" as const, owner: false };
 
+  it("suspendida desde el panel: el dueño también va a /cuenta-suspendida, aun desde /pasate-a-flow", () => {
+    const suspendidaDueno = { state: "BLOQUEADO" as const, owner: true, reason: "SUSPENDED" as const };
+    expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/dashboard", access: suspendidaDueno })).toBe("/cuenta-suspendida");
+    expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/pasate-a-flow", access: suspendidaDueno })).toBe("/cuenta-suspendida");
+    expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/cuenta-suspendida", access: suspendidaDueno })).toBeNull();
+    const suspendidaEmpleado = { ...suspendidaDueno, owner: false };
+    expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/ventas", access: suspendidaEmpleado })).toBe("/cuenta-suspendida");
+  });
+
+  it("el bloqueo por Flow sigue mandando al dueño a pasarse a Flow", () => {
+    expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/dashboard", access: { ...bloqueadoDueno, reason: null } })).toBe("/pasate-a-flow");
+  });
+
   it("dueño bloqueado: todo lleva a /pasate-a-flow, salvo esa pantalla", () => {
     expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/dashboard", access: bloqueadoDueno })).toBe("/pasate-a-flow");
     expect(resolveSubscriptionRedirect({ ...conEmpresa, pathname: "/cuenta-suspendida", access: bloqueadoDueno })).toBe("/pasate-a-flow");

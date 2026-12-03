@@ -46,6 +46,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   totalPaid: 99,
   lastFailedAt: null,
   checkoutAttempts: 0,
+  subscriptionId: null,
+  flowCharging: null,
   ...over,
 });
 
@@ -80,6 +82,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   usePlatformUsage: () => mockHooks.usage,
   useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
+  useAdminActions: () => ok([]),
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
     return ok(userId ? mockPagosFicha : []);
@@ -102,6 +105,8 @@ beforeEach(() => {
     accessDeadline: null,
     pilotCompanyIds: [],
     exemptCompanyIds: ["c3"],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
     accessWithoutSubscription: null,
     clients: [
       client("u1"),
@@ -166,6 +171,94 @@ it("la ficha se abre con los pagos del dueño y deja copiar el contacto", async 
   expect(within(ficha).getByText("Plan")).toBeInTheDocument();
   fireEvent.click(within(ficha).getByRole("button", { name: "Copiar contacto" }));
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@example.test"));
+});
+
+it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
+  const vista = pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  expect(within(screen.getByRole("dialog")).getByText(/24-12-2026/)).toBeInTheDocument();
+
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, startDate: "2026-12-25", endDate: "2027-01-11" } : c)),
+  });
+  vista.rerender(
+    <TooltipProvider>
+      <ClientesView now={NOW} />
+    </TooltipProvider>,
+  );
+
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText(/11-01-2027/)).toBeInTheDocument();
+});
+
+it("la ficha ofrece las acciones según la pasarela", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  const addOns = [
+    { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false },
+    { code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true },
+  ];
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u1"
+        ? { ...c, subscriptionId: "s1", addOns }
+        : c.userId === "u2"
+          ? { ...c, gateway: "MANUAL", subscriptionId: "s2", addOns }
+          : c,
+    ),
+  });
+  const vista = pintar();
+
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  let ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Extender" })).not.toBeInTheDocument();
+  expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(1);
+  expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
+  vista.unmount();
+
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+  ficha = screen.getByRole("dialog");
+  for (const nombre of ["Registrar pago", "Extender", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
+    expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
+  }
+});
+
+it("los diálogos de la ficha toman el día en que se abren, no el de cuando se abrió Clientes", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u2" ? { ...c, gateway: "MANUAL", subscriptionId: "s2" } : c)),
+  });
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000001" });
+  // Solo se adelanta el reloj: los timers siguen siendo los reales.
+  jest.useFakeTimers({
+    doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask", "nextTick", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "hrtime"],
+  });
+  try {
+    jest.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+    render(
+      <TooltipProvider>
+        <ClientesView />
+      </TooltipProvider>,
+    );
+    jest.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar pago" }));
+    expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("la ficha se abre desde la URL", () => {
+  mockQuery = "ficha=c2";
+  pintar();
+  expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
 });
 
 it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
