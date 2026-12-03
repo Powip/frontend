@@ -13,6 +13,10 @@ import type {
   GuideEstimateInput,
   ShippingZoneInput,
   ShippingZoneList,
+  ShippingQuote,
+  ShippingQuoteInput,
+  ShippingRuleInput,
+  ShippingRulesList,
   TariffVersionInput,
 } from "./types";
 
@@ -22,6 +26,7 @@ const courierBase = () => (process.env.NEXT_PUBLIC_API_COURIER || GATEWAY.courie
 const cards = (companyId: string) => `${courierBase()}/courier-cards/company/${encodeURIComponent(companyId)}`;
 const card = (companyId: string, courierId: string) => `${cards(companyId)}/${encodeURIComponent(courierId)}`;
 const zones = (companyId: string) => `${courierBase()}/shipping-zones/company/${encodeURIComponent(companyId)}`;
+const rules = (companyId: string) => `${courierBase()}/shipping-rules/company/${encodeURIComponent(companyId)}`;
 
 export async function listCourierCards(companyId: string, signal?: AbortSignal) {
   const { data } = await axiosAuth.get<CourierCardList>(cards(companyId), { signal });
@@ -102,6 +107,35 @@ export async function updateShippingZone(companyId: string, zoneId: string, inpu
 
 export async function deleteShippingZone(companyId: string, zoneId: string) {
   await axiosAuth.delete(`${zones(companyId)}/${encodeURIComponent(zoneId)}`);
+}
+
+/** FEAT-39 T3 — reglas de envío por tienda y canal: tarjetas, couriers que se ofrecen y zonas. */
+export async function listShippingRules(companyId: string, signal?: AbortSignal) {
+  const { data } = await axiosAuth.get<ShippingRulesList>(rules(companyId), { signal });
+  return data;
+}
+
+/** Guarda la regla completa de una tarjeta (`channelId` null = «Toda la tienda»): reemplaza la anterior. */
+export async function saveShippingRule(companyId: string, storeId: string, channelId: string | null, input: ShippingRuleInput) {
+  const { data } = await axiosAuth.put<ShippingRulesList>(`${rules(companyId)}/stores/${encodeURIComponent(storeId)}/rule`, {
+    channelId,
+    ...input,
+  });
+  return data;
+}
+
+/** Quita la regla de una tarjeta: el canal vuelve a usar la de «Toda la tienda» (la tienda queda por coordinar). */
+export async function deleteShippingRule(companyId: string, storeId: string, channelId: string | null) {
+  const { data } = await axiosAuth.delete<ShippingRulesList>(`${rules(companyId)}/stores/${encodeURIComponent(storeId)}/rule`, {
+    params: channelId ? { channelId } : undefined,
+  });
+  return data;
+}
+
+/** Cuánto se cobra por el envío (simulador con `draft`; Registrar venta sin él). Costo y margen solo con permiso. */
+export async function quoteShipping(companyId: string, input: ShippingQuoteInput, signal?: AbortSignal) {
+  const { data } = await axiosAuth.post<ShippingQuote>(`${rules(companyId)}/quote`, input, { signal });
+  return data;
 }
 
 /** Mensaje legible de un error de la API (Nest manda `message` como texto o lista). */

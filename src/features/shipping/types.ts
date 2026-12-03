@@ -2,7 +2,7 @@
  * FEAT-39 — ficha del courier y zonas de envío (API de ms-courier). Las respuestas traen montos en CÉNTIMOS
  * (`…Cents`); lo que se envía va en SOLES (como en el formulario).
  */
-import type { DistrictRef } from "./ubigeo";
+import type { DistrictRef, Region } from "./ubigeo";
 
 export type TariffModel = "API" | "FLAT" | "REGION" | "ZONES" | "VARIABLE";
 export type TariffUnit = "PACKAGE" | "TRIP";
@@ -250,4 +250,111 @@ export interface ShippingZoneList {
 export interface ShippingZoneInput {
   name: string;
   districtKeys: string[];
+}
+
+// ── FEAT-39 T3 — reglas de envío por tienda y canal (lo que cobras al cliente). Montos en SOLES (ida y vuelta). ──
+
+export type ChargeMode = "FREE" | "FIXED" | "LIMA_PROV" | "ZONES" | "COURIER" | "COURIER_PLUS" | "MARKETPLACE";
+export type MarketplaceMode = "DROP_OFF" | "PICKUP";
+export type ExceptionKind = "DISTRICTS" | "AGENCY";
+export type ExceptionAction = "CHARGE" | "NO_SHIPPING";
+
+export interface RuleException {
+  kind: ExceptionKind;
+  courierId: string | null;
+  districtKeys: string[];
+  agencyKey: string | null;
+  agencyName: string | null;
+  action: ExceptionAction;
+  amount: number | null;
+}
+
+export interface ShippingRule {
+  mode: ChargeMode | null;
+  fixedAmount: number | null;
+  limaAmount: number | null;
+  callaoAmount: number | null;
+  provinciaAmount: number | null;
+  extraAmount: number | null;
+  freeFrom: number | null;
+  courierIds: string[];
+  zones: { zoneId: string; zoneName: string; amount: number | null }[];
+  exceptions: RuleException[];
+  marketplaceMode: MarketplaceMode | null;
+  marketplaceCourierId: string | null;
+  marketplacePoint: string | null;
+  /** Distrito del punto (`DEPARTAMENTO|PROVINCIA|DISTRITO`): el despacho se cotiza hasta ahí. */
+  marketplacePointKey: string | null;
+  updatedAt: string;
+}
+
+export interface RuleCard {
+  storeId: string;
+  /** null = «Toda la tienda». */
+  channelId: string | null;
+  channelType: string | null;
+  label: string;
+  rule: ShippingRule | null;
+  /** Canal sin regla propia: usa la de «Toda la tienda». */
+  usesStoreRule: boolean;
+}
+
+export type RuleTariffKind = "API" | "MANUAL" | "SIN_TARIFA";
+
+export interface ShippingRulesList {
+  stores: { storeId: string; storeName: string; cards: RuleCard[] }[];
+  withoutRule: { storeId: string; storeName: string; channelId: string | null; label: string }[];
+  couriers: { courierId: string; name: string; integration: Integration | null; deliveryMode: DeliveryMode | null; tariffKind: RuleTariffKind }[];
+  zones: { zoneId: string; name: string }[];
+  capabilities: { canManage: boolean; canSeeCosts: boolean };
+}
+
+export type ShippingRuleInput = Omit<ShippingRule, "updatedAt" | "zones" | "exceptions"> & {
+  zones: { zoneId: string; amount: number | null }[];
+  exceptions: RuleException[];
+};
+
+export interface QuoteDestination {
+  department: string;
+  province: string;
+  district: string;
+  agencyKey?: string | null;
+  agencyName?: string | null;
+}
+
+export interface ShippingQuoteInput {
+  storeId: string;
+  channelId?: string | null;
+  courierId?: string | null;
+  destination: QuoteDestination;
+  purchaseAmount: number;
+  cod?: boolean;
+  /** Simulador: lo que está en pantalla, sin guardar. */
+  draft?: ShippingRuleInput;
+}
+
+export type QuoteStatus = "OK" | "POR_COORDINAR" | "NO_ENVIO";
+export type QuoteCourierStatus = "OK" | "NO_ATIENDE" | "SIN_TARIFA" | "POR_VIAJE";
+
+export interface ShippingQuote {
+  status: QuoteStatus;
+  /** Lo que se le cobra al cliente (null = por coordinar). */
+  charged: number | null;
+  rule: { kind: string; label: string; scope: "DRAFT" | "CHANNEL" | "STORE" | null };
+  region: Region;
+  zoneId: string | null;
+  couriers: {
+    courierId: string;
+    name: string;
+    integration: Integration | null;
+    deliveryMode: DeliveryMode | null;
+    status: QuoteCourierStatus;
+    noShipping: boolean;
+    label: string;
+    /** Solo con permiso de costos. */
+    cost?: number | null;
+  }[];
+  /** Solo con permiso de costos. */
+  estimate?: { status: string; cost: number | null; codCommission: number | null; source: string | null; label: string };
+  margin?: number | null;
 }
