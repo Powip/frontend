@@ -145,11 +145,7 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
                 disabled={!catalog}
                 onClick={() => setEditor(role)}
               >
-                {canWrite &&
-                role.isCustom &&
-                !role.isSystem &&
-                role.userCount === 0 &&
-                role.canEditPermissions
+                {canWrite && role.isCustom && !role.isSystem && role.canEditPermissions
                   ? "Editar permisos"
                   : "Ver permisos"}
               </Button>
@@ -178,8 +174,8 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
             </div>
             {role.isCustom && role.userCount > 0 ? (
               <p className="text-xs text-muted-foreground">
-                Este perfil está asignado. Para cambiar sus accesos, crea una copia y asígnala al
-                colaborador desde Usuarios. Para eliminarlo, primero reasigna a sus usuarios.
+                Este perfil está asignado. Puedes editar sus accesos; si cambian los permisos, se
+                cierra la sesión de sus usuarios. Para eliminarlo, primero reasigna a sus usuarios.
               </p>
             ) : null}
             {!role.isCustom ? (
@@ -263,24 +259,13 @@ function RoleEditor({
   const source = role === "new" ? null : copy ? role.copy : role;
   const create = role === "new" || copy;
   const [serverEditable, setServerEditable] = useState(
-    create ||
-      !!(
-        source?.isCustom &&
-        !source.isSystem &&
-        source.userCount === 0 &&
-        source.canEditPermissions
-      ),
+    create || !!(source?.isCustom && !source.isSystem && source.canEditPermissions),
   );
   const editable =
     canWrite &&
-    (create ||
-      !!(
-        source?.isCustom &&
-        !source.isSystem &&
-        source.userCount === 0 &&
-        source.canEditPermissions
-      )) &&
+    (create || !!(source?.isCustom && !source.isSystem && source.canEditPermissions)) &&
     serverEditable;
+  const assignedUsers = !create && editable ? (source?.userCount ?? 0) : 0;
   const [name, setName] = useState(
     copy ? `${source?.name} (copia)`.slice(0, 80) : source?.name || "",
   );
@@ -439,6 +424,18 @@ function RoleEditor({
             disabled={busy || !editable}
           />
         )}{" "}
+        {assignedUsers > 0 ? (
+          <p
+            role="note"
+            data-testid="role-session-warning"
+            className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+          >
+            Este rol lo usan {assignedUsers} {assignedUsers === 1 ? "usuario" : "usuarios"}. Si
+            cambias los permisos, se cerrará su sesión y tendrán que iniciar sesión otra vez para
+            ver los cambios. Si solo cambias el nombre, el color o la descripción, no se cierra
+            ninguna sesión.
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
             {error}
