@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axios from "axios";
 import { useRouter } from "next/navigation";
@@ -203,7 +203,10 @@ it("opens delivery coverage for commercial stores without exposing the inherited
   await screen.findByText(shop.name);
   await userEvent.setup().click(screen.getByRole("tab", { name: "Envíos" }));
   expect(await screen.findByTestId("shipping-rules")).toHaveTextContent(`Envíos por canal de ${companyId}`);
-  expect(screen.getByRole("region", { name: "Coberturas de Live" })).toHaveTextContent("Coberturas de Live (hasta que Live use las reglas)");
+  // Las coberturas viejas de Live arrancan cerradas (antes eran un scroll enorme debajo de las reglas).
+  const legacyCoverages = screen.getByRole("region", { name: "Coberturas viejas de Live" });
+  expect(screen.queryByTestId(`delivery-${shop.id}`)).not.toBeInTheDocument();
+  await userEvent.setup().click(within(legacyCoverages).getByRole("button", { name: /Coberturas viejas de Live/ }));
   expect(await screen.findByTestId(`delivery-${shop.id}`)).toHaveTextContent("Coberturas: 0");
   expect(screen.queryByTestId(`delivery-${legacy.id}`)).not.toBeInTheDocument();
 });

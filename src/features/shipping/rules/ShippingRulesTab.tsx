@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Truck } from "lucide-react";
+import { AlertTriangle, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -20,7 +20,8 @@ import { draftToInput, ruleSummary, type RuleDraft } from "./ruleDraft";
 
 /**
  * FEAT-39 T3 (spec §6.3) — Envíos por canal: cuánto le cobra cada tienda al cliente por el envío, con una tarjeta para
- * «Toda la tienda» y una por canal. Por ahora es solo configuración: Registrar venta y Live la usan en T3b/T3c.
+ * «Toda la tienda» y una por canal. Registrar venta llena el envío con esta regla (T3b); Live la usa en las tiendas
+ * prendidas (T3c). Una tarjeta por tienda, en columnas, con una fila compacta por canal.
  */
 export default function ShippingRulesTab({ companyId }: { companyId: string }) {
   const [data, setData] = useState<ShippingRulesList | null>(null);
@@ -89,7 +90,7 @@ export default function ShippingRulesTab({ companyId }: { companyId: string }) {
         <h2 className="font-semibold">Envíos por canal</h2>
         <p className="text-sm text-muted-foreground">
           Cuánto le cobras al cliente por el envío en cada tienda y canal. Un canal sin regla propia usa la de «Toda la tienda».
-          Por ahora es solo configuración: Registrar venta y Live todavía cobran como hoy.
+          Registrar venta llena el envío con esta regla y Live la usa en las tiendas donde ya está activa.
         </p>
       </div>
 
@@ -111,7 +112,7 @@ export default function ShippingRulesTab({ companyId }: { companyId: string }) {
             {data.withoutRule.length === 1 ? "1 tarjeta sin regla" : `${data.withoutRule.length} tarjetas sin regla`}: sus ventas quedan
             con el envío «por coordinar».
           </p>
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
             {data.withoutRule.map((w) => (
               <li key={`${w.storeId}|${w.channelId ?? ""}`} className="flex items-center gap-1 rounded-full border border-amber-300 bg-white px-2 py-0.5">
                 {w.storeName} · {w.label}
@@ -138,53 +139,81 @@ export default function ShippingRulesTab({ companyId }: { companyId: string }) {
         </div>
       )}
 
-      {data?.stores.map((store) => (
-        <section key={store.storeId} aria-label={store.storeName} className="space-y-2">
-          <h3 className="text-sm font-semibold">{store.storeName}</h3>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {store.cards.map((card) => {
-              const shown = card.usesStoreRule ? store.cards[0].rule : card.rule;
-              const name = `${store.storeName} · ${card.label}`;
-              return (
-                <article
-                  key={card.channelId ?? "store"}
-                  aria-label={name}
-                  className={`flex flex-col gap-2 rounded-lg border p-3 ${card.channelId === null ? "bg-muted/40" : "bg-card"}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-medium">{card.label}</p>
-                    {card.channelType && <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{card.channelType}</span>}
-                  </div>
-                  {card.usesStoreRule && <p className="text-xs text-muted-foreground">Usa la regla de «Toda la tienda»</p>}
-                  <p className="text-sm">{ruleSummary(shown)}</p>
-                  {shown && shown.courierIds.length > 0 && (
-                    <p className="text-xs text-muted-foreground">Couriers: {courierNames(shown.courierIds)}</p>
-                  )}
-                  {canManage && (
-                    <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                      <Button size="sm" variant="outline" aria-label={`Configurar ${name}`} onClick={() => openEditor(card.storeId, card.channelId)}>
-                        {card.rule ? "Editar" : card.channelId ? "Regla propia" : "Configurar"}
-                      </Button>
-                      {card.rule && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-red-600"
-                          disabled={saving}
-                          aria-label={`Quitar regla de ${name}`}
-                          onClick={() => setConfirmRemove({ storeName: store.storeName, card })}
-                        >
-                          Quitar regla
-                        </Button>
+      {data && data.stores.length > 0 && (
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {data.stores.map((store) => (
+            <section key={store.storeId} aria-label={store.storeName} className="overflow-hidden rounded-lg border bg-card">
+              <header className="flex items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2.5">
+                <h3 className="truncate text-sm font-semibold" title={store.storeName}>
+                  {store.storeName}
+                </h3>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {store.cards.length === 1 ? "1 tarjeta" : `${store.cards.length} tarjetas`}
+                </span>
+              </header>
+              <div className="divide-y">
+                {store.cards.map((card) => {
+                  const shown = card.usesStoreRule ? store.cards[0].rule : card.rule;
+                  const name = `${store.storeName} · ${card.label}`;
+                  const summary = ruleSummary(shown);
+                  const couriers = shown && shown.courierIds.length > 0 ? courierNames(shown.courierIds) : null;
+                  return (
+                    <article key={card.channelId ?? "store"} aria-label={name} className="space-y-1 px-4 py-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+                            {card.label}
+                            {card.channelType && (
+                              <span className="rounded-full border px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
+                                {card.channelType}
+                              </span>
+                            )}
+                          </p>
+                          {card.usesStoreRule && <p className="text-xs text-muted-foreground">Usa la regla de «Toda la tienda»</p>}
+                        </div>
+                        {canManage && (
+                          <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8"
+                              aria-label={`Configurar ${name}`}
+                              onClick={() => openEditor(card.storeId, card.channelId)}
+                            >
+                              {card.rule ? "Editar" : card.channelId ? "Regla propia" : "Configurar"}
+                            </Button>
+                            {card.rule && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 px-2 text-red-600"
+                                disabled={saving}
+                                aria-label={`Quitar regla de ${name}`}
+                                title="Quitar regla"
+                                onClick={() => setConfirmRemove({ storeName: store.storeName, card })}
+                              >
+                                <Trash2 className="size-4" aria-hidden />
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <p className="line-clamp-2 text-sm text-foreground/90" title={summary}>
+                        {summary}
+                      </p>
+                      {couriers && (
+                        <p className="truncate text-xs text-muted-foreground" title={couriers}>
+                          Couriers: {couriers}
+                        </p>
                       )}
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      ))}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
 
       {editor && data && (
         <RuleEditorDialog

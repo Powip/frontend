@@ -64,9 +64,9 @@ interface NewStore {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ShippingZonesTab from "@/features/shipping/ShippingZonesTab";
 import ShippingRulesTab from "@/features/shipping/rules/ShippingRulesTab";
+import LegacyLiveCoverages from "@/features/shipping/rules/LegacyLiveCoverages";
 
 import CatalogoMarcas from "@/components/brands/CatalogoMarcas";
-import StoreDeliverySettings from "@/components/forms/StoreDeliverySettings";
 import GestionAlmacenes from "@/components/forms/GestionAlmacenes";
 import ShopifyStockSection from "@/components/shopify-stock/ShopifyStockSection";
 import ReservationRulesSection from "@/components/stock-rules/ReservationRulesSection";
@@ -864,27 +864,17 @@ export default function TiendasPage() {
 
           <TabsContent value="envios" className="space-y-8">
             {companyId && <ShippingRulesTab companyId={companyId} />}
-            {/* FEAT-39 T3: Live sigue cobrando con estas coberturas hasta T3c; después esta sección se va. */}
-            <section aria-label="Coberturas de Live" className="space-y-5 border-t pt-6">
-              <div>
-                <h2 className="font-semibold">Coberturas de Live (hasta que Live use las reglas)</h2>
-                <p className="text-sm text-muted-foreground">
-                  Live todavía cobra el envío con estas coberturas, no con las reglas de arriba.
-                </p>
-              </div>
-              {commercialStores
+            {/* FEAT-39 T3c: cerradas y de a una tienda; se quitan en T3c-5. */}
+            <LegacyLiveCoverages
+              stores={commercialStores
                 .filter((store) => store.id)
-                .map((store) => (
-                  <div key={store.id}>
-                    <h3 className="mb-3 font-semibold">{store.name}</h3>
-                    <StoreDeliverySettings
-                      storeId={store.id!}
-                      initial={store.deliverySettings?.options || []}
-                      onSaved={() => void fetchStore()}
-                    />
-                  </div>
-                ))}
-            </section>
+                .map((store) => ({
+                  id: store.id!,
+                  name: store.name,
+                  coverages: store.deliverySettings?.options || [],
+                }))}
+              onSaved={() => void fetchStore()}
+            />
           </TabsContent>
           <TabsContent value="zonas">
             {companyId && <ShippingZonesTab companyId={companyId} />}
