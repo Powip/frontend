@@ -66,6 +66,12 @@ jest.mock('@/services/userService', () => ({
   getUserProfile: jest.fn(),
 }));
 
+// FEAT-39 T2/T6: la ficha del courier de la guía (solo se pide si la guía trae courierId).
+jest.mock('@/features/shipping/shippingService', () => ({
+  ...jest.requireActual('@/features/shipping/shippingService'),
+  getCourierCard: jest.fn(),
+}));
+
 // FEAT-24 SEC: el costo cotizado se guarda con `PATCH order-header/:id` autenticado.
 const mockAuthPatch = jest.fn();
 // FEAT-24 SEC (sec6a): la búsqueda de agencias y la cotización (`/shalom/*` de ms-integrations) van con axiosAuth.
@@ -2105,5 +2111,163 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
     await user.click(await screen.findByRole('button', { name: /registrar otra guía/i }));
     await user.click(await screen.findByRole('button', { name: /cancelar/i }));
     expect(sendPayloads()).toHaveLength(1);
+  });
+});
+
+// ── FEAT-39 T6 (6.11): la ficha de Shalom y la venta, con sus pastillas ──────
+
+describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
+  const { getCourierCard } = jest.requireMock('@/features/shipping/shippingService') as { getCourierCard: jest.Mock };
+  const FROM_CARD = 'De la ficha de Shalom';
+  const FROM_SALE = 'de la venta';
+  const CARD_PRO = { originAgencyName: 'LIMA', content: 'PAQUETE S', weightKg: 2, declaracionTipo: 'Ropa' };
+  const shalomCard = (proDefaults: Record<string, unknown>) => ({ profile: { integration: 'SHALOM', proDefaults } });
+  const selectWithOption = (value: string) =>
+    (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((s) => Array.from(s.options).some((o) => o.value === value))!;
+  const declaracionSelect = () => selectWithOption('__ninguna__');
+  const packageSelect = () => selectWithOption('PAQUETE XXS');
+
+  async function renderWithCard(orders: (typeof MOCK_ORDER)[] = [MOCK_ORDER]) {
+    const result = render(
+      <SendToShalomModal {...BASE_PROPS} orders={orders} guide={{ id: 'guide-1', courierId: 'cour-1' } as never} />,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return result;
+  }
+
+  beforeEach(() => {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
+  });
+
+  it('precarga agencia de origen, declaración y paquete de la ficha, cada uno con su pastilla', async () => {
+    getCourierCard.mockResolvedValue(shalomCard(CARD_PRO));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+    expect(getCourierCard).toHaveBeenCalledWith('company-1', 'cour-1', expect.anything());
+    expect(declaracionSelect().value).toBe('Ropa');
+    expect(packageSelect().value).toBe('PAQUETE S');
+    expect(screen.getByDisplayValue('2')).toBeInTheDocument();
+    expect(selectsWithValue('LIMA')[0]).toBeDefined();
+  });
+
+  it('cada pastilla de la ficha desaparece al editar su campo', async () => {
+    getCourierCard.mockResolvedValue(shalomCard(CARD_PRO));
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+
+    await user.selectOptions(declaracionSelect(), 'Documentos');
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(2);
+
+    const weight = screen.getByDisplayValue('2');
+    await user.clear(weight);
+    await user.type(weight, '3');
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(1);
+
+    // La agencia de origen es el primer selector de agencias (va antes de los pedidos).
+    await user.selectOptions(selectsWithValue('LIMA')[0], 'SURCO');
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('una ficha que solo trae la modalidad la aplica sin la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ aereo: true }));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aéreo' })).toHaveClass('bg-sky-600'));
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('cambiar la modalidad no saca la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ ...CARD_PRO, aereo: false }));
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+
+    await user.click(screen.getByRole('button', { name: 'Aéreo' }));
+
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(3);
+  });
+
+  it('la agencia de destino guardada en la venta lleva «de la venta» hasta que se cambia', async () => {
+    getCourierCard.mockRejectedValue(new Error('sin ficha'));
+    const user = userEvent.setup();
+
+    await renderWithCard([withSavedAgency('Shalom — Agencia Surco', 'ag-2')]);
+
+    await waitFor(() => expect(selectsWithValue('SURCO')).toHaveLength(1));
+    expect(screen.getByText(FROM_SALE)).toBeInTheDocument();
+
+    await user.selectOptions(selectsWithValue('SURCO')[0], 'LIMA');
+    expect(screen.queryByText(FROM_SALE)).not.toBeInTheDocument();
+  });
+
+  it('un pedido sin agencia guardada no muestra «de la venta»', async () => {
+    getCourierCard.mockRejectedValue(new Error('sin ficha'));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(agencySearchTerms().length).toBeGreaterThan(0));
+    expect(screen.queryByText(FROM_SALE)).not.toBeInTheDocument();
+  });
+
+  it('si la ficha no carga, el formulario queda como siempre y sin pastillas', async () => {
+    getCourierCard.mockRejectedValue(new Error('ms-courier caído'));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(getCourierCard).toHaveBeenCalled());
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+    expect(declaracionSelect().value).toBe('__ninguna__');
+    expect(packageSelect().value).toBe('PAQUETE XXS');
+  });
+
+  it('una ficha vieja con «declaración jurada: sí» sin tipo no precarga la declaración', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ declaracionJurada: true }));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(getCourierCard).toHaveBeenCalled());
+    expect(declaracionSelect().value).toBe('__ninguna__');
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('la ficha que llega tarde no pisa lo que el usuario ya editó', async () => {
+    let resolveCard: (card: unknown) => void = () => undefined;
+    getCourierCard.mockReturnValue(new Promise((resolve) => { resolveCard = resolve; }));
+    const user = userEvent.setup();
+    await renderWithCard();
+
+    await user.selectOptions(declaracionSelect(), 'Documentos');
+    await user.selectOptions(packageSelect(), 'PAQUETE M');
+    await act(async () => {
+      resolveCard(shalomCard(CARD_PRO));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(declaracionSelect().value).toBe('Documentos');
+    expect(packageSelect().value).toBe('PAQUETE M');
+    // Solo la agencia de origen (no la había tocado) viene de la ficha.
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(1));
+  });
+
+  it('la declaración de la ficha viaja en el envío', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ declaracionTipo: 'Ropa' }));
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(declaracionSelect().value).toBe('Ropa'));
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+    await waitFor(() => {
+      const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect(sendCall?.[1]).toHaveProperty('declaracionJurada', 'Ropa');
+    });
   });
 });

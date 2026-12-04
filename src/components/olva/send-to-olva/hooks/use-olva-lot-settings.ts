@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useFormContext } from "react-hook-form";
-import { OLVA_WHO_PAYS_OPTIONS } from "@/features/olva/shared/constants/olva-enums.constants";
 import type { SendToOlvaFormValues } from "../components/fields/olva-form-types";
+import { applyOlvaLotOrigin } from "../utils/apply-olva-origin";
 import { isOlvaHomeRow } from "../utils/derive-olva-lot-payer";
 
 /**
@@ -14,18 +14,9 @@ import { isOlvaHomeRow } from "../utils/derive-olva-lot-payer";
 export function useOlvaLotSettings() {
   const { getValues, setValue } = useFormContext<SendToOlvaFormValues>();
 
+  // What the old headquarter accepted may not be accepted by the new one: the payer is chosen again
   const applyOrigin = useCallback(
-    (headquarterId: string) => {
-      getValues("items").forEach((item, index) => {
-        setValue(`items.${index}.origin.headquarterId`, headquarterId, { shouldValidate: false });
-        // What the old headquarter accepted may not be accepted by the new one
-        setValue(
-          `items.${index}.whoPays`,
-          isOlvaHomeRow(item) ? OLVA_WHO_PAYS_OPTIONS.ONLINE : undefined,
-        );
-        setValue(`items.${index}.paymentMethod`, undefined);
-      });
-    },
+    (headquarterId: string) => applyOlvaLotOrigin({ getValues, setValue }, headquarterId),
     [getValues, setValue],
   );
 

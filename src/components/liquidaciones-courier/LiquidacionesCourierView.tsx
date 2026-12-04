@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -168,7 +168,9 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const period = presetRange(preset, today, custom);
   const [type, setType] = useState<ChargeType | "all">("all");
   const [courier, setCourier] = useState<string>("all");
-  const [search, setSearch] = useState("");
+  // FEAT-39 T6 (6.10): «Liquidar →» de Guías activas llega con ?guia=<N°> y abre la tabla buscando esa guía.
+  const searchParams = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams?.get("guia")?.trim() ?? "");
   const [tab, setTab] = useState<TableTab>("todas");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);

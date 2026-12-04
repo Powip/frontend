@@ -92,7 +92,7 @@ beforeEach(() => {
 
 it("precarga el costo de la ficha con su fuente; solo lo editado viaja y se ve el tipo de cobro de la ficha", async () => {
   const { user, onConfirm } = setup("moto");
-  const first = await screen.findByLabelText("Costo de envío (courier)", { selector: "#guide-cost-o-1" });
+  const first = await screen.findByLabelText("Costo de envío (logística) de ORD-1");
   await waitFor(() => expect(first).toHaveValue("8.00"));
   expect(screen.getByText("Tarifa · Lima S/ 8.00")).toBeInTheDocument();
   expect(screen.getByText("Fuera de zonas: escríbelo a mano")).toBeInTheDocument();
@@ -101,7 +101,7 @@ it("precarga el costo de la ficha con su fuente; solo lo editado viaja y se ve e
   expect(within(totals).getByText("S/ 20.00")).toBeInTheDocument(); // cobrado
   expect(within(totals).getByText(/1 pedido sin costo/)).toBeInTheDocument();
 
-  await user.type(screen.getByLabelText("Costo de envío (courier)", { selector: "#guide-cost-o-2" }), "12.5");
+  await user.type(screen.getByLabelText("Costo de envío (logística) de ORD-2"), "12.5");
   expect(within(totals).getByText("S/ 20.50")).toBeInTheDocument(); // costo 8 + 12.50
   await user.click(screen.getByRole("button", { name: /Generar Guía/ }));
   const [[guides]] = onConfirm.mock.calls;
@@ -117,7 +117,7 @@ it("tarifa variable: sin monto del viaje no se genera; con él reparte y viaja t
   const submit = screen.getByRole("button", { name: /Generar Guía/ });
   expect(submit).toBeDisabled();
   await user.type(trip, "30");
-  await waitFor(() => expect(screen.getByLabelText("Costo de envío (courier)", { selector: "#guide-cost-o-1" })).toHaveValue("15.00"));
+  await waitFor(() => expect(screen.getByLabelText("Costo de envío (logística) de ORD-1")).toHaveValue("15.00"));
   expect(submit).toBeEnabled();
   await user.click(submit);
   expect(onConfirm.mock.calls[0][0][0]).toMatchObject({ courierId: "indrive", tripAmount: 30, orderCarrierCosts: {} });

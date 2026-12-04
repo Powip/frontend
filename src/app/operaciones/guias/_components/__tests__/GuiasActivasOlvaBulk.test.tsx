@@ -1,6 +1,15 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render as rtlRender, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 import GuiasActivasTab from "../GuiasActivasTab";
+
+// FEAT-39 T6: la pestaña lee las fichas de los couriers con React Query (columna «Tipo»).
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return rtlRender(ui, { wrapper });
+}
 
 const state = {
   guides: [] as Record<string, unknown>[],
@@ -20,11 +29,12 @@ jest.mock("@/hooks/useBusinessOrders", () => ({
 }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => invalidate }));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: state.storeIds }) }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" } } }) }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" } }, hasPermission: () => false }) }));
 jest.mock("@/contexts/OperationsRoleContext", () => ({
   useOperationsRole: () => ({ can: () => state.canManage }),
-  OPS_PERMISSIONS: { MANAGE_GUIDES: "OPS_MANAGE_GUIDES" },
+  OPS_PERMISSIONS: { MANAGE_GUIDES: "OPS_MANAGE_GUIDES", MANAGE_LIQUIDACIONES: "OPS_MANAGE_LIQUIDACIONES" },
 }));
+jest.mock("@/features/shipping/shippingService", () => ({ listCourierCards: jest.fn().mockResolvedValue({ couriers: [] }) }));
 jest.mock("@/components/modals/GuideDetailsModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/olva/send-to-olva/SendGuidesToOlvaModal", () => ({
   __esModule: true,
@@ -40,6 +50,7 @@ const guide = (n: number, over: Record<string, unknown> = {}) => ({
   storeId: "store-1",
   status: "APROBADA",
   courierName: "Olva Courier",
+  courierId: "olva-card",
   orderIds: [`o${n}`],
   created_at: `2026-11-${String(30 - n).padStart(2, "0")}T12:00:00.000Z`,
   ...over,
@@ -94,7 +105,7 @@ describe("GuiasActivasTab · registro masivo en Olva", () => {
     render(<GuiasActivasTab />);
 
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(10);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(11); // FEAT-39 T6: + «Tipo»
     expect(bulkButton()).not.toBeInTheDocument();
   });
 
@@ -118,9 +129,10 @@ describe("GuiasActivasTab · registro masivo en Olva", () => {
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(modal.props!.companyId).toBe("company-1");
+    // courierId: el modal de varias guías lee la ficha de Olva con él (sin él funciona igual, sin precargar).
     expect(modal.props!.guides).toEqual([
-      { id: "g1", orderIds: ["o1"] },
-      { id: "g2", orderIds: ["o2"] },
+      { id: "g1", orderIds: ["o1"], courierId: "olva-card" },
+      { id: "g2", orderIds: ["o2"], courierId: "olva-card" },
     ]);
   });
 
