@@ -705,7 +705,7 @@ describe("PreparadosTab — diseño de la pestaña", () => {
     renderTab([makeSale({ storeName: "LIVII", stockStoreName: "Almacén Kunca COD" })]);
 
     expect(screen.getByText("LIVII · Almacén Kunca COD")).toBeInTheDocument();
-    for (const header of ["N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Total / Saldo", "Subestado", "Acciones"]) {
+    for (const header of ["N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Courier de la venta", "Envío cobrado", "Total / Saldo", "Subestado", "Acciones"]) {
       expect(screen.getByRole("columnheader", { name: header })).toBeInTheDocument();
     }
     for (const header of ["Guía", "Courier", "Días"]) {
@@ -750,5 +750,51 @@ describe("PreparadosTab — diseño de la pestaña", () => {
     expect(screen.getByRole("option", { name: "Todos los couriers" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /todas las tiendas/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /todas las tiendas/i })).not.toBeInTheDocument();
+  });
+});
+
+// FEAT-39 T6 (6.9) — columnas del mockup `pedidos`: courier de la venta (con su agencia), envío cobrado (con la regla)
+// y la zona debajo del distrito. Se mantienen las columnas de hoy (D-F).
+describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", () => {
+  const cell = (orderNumber: string, header: string) => {
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    const row = screen.getByText(orderNumber).closest("tr") as HTMLElement;
+    return within(row).getAllByRole("cell")[headers.indexOf(header)];
+  };
+
+  it("courier con la agencia sin «Shalom — », envío con su regla y zona calculada", () => {
+    renderTab([
+      makeSale({
+        id: "a", orderNumber: "ORD-A", district: "Chimbote", city: "Áncash", province: "Santa", courier: "Shalom",
+        deliveryAgency: "Shalom — Chimbote Av. Pardo", shippingCharged: 10, shippingRule: "Tarifa fija del canal",
+      }),
+      makeSale({ id: "b", orderNumber: "ORD-B", district: "San Martín de Porres", city: "Lima", province: "Lima", courier: "Motorizado propio", shippingCharged: 0, shippingRule: "Envío gratis del canal" }),
+      makeSale({ id: "c", orderNumber: "ORD-C", district: "Bellavista", city: "Callao", province: "Callao", courier: null, shippingCharged: 0, shippingRule: null }),
+    ]);
+
+    expect(cell("ORD-A", "Distrito")).toHaveTextContent("ChimboteProvincia");
+    expect(cell("ORD-A", "Courier de la venta")).toHaveTextContent("ShalomAgencia Chimbote Av. Pardo");
+    expect(cell("ORD-A", "Envío cobrado")).toHaveTextContent("S/ 10.00Tarifa fija del canal");
+    expect(cell("ORD-B", "Distrito")).toHaveTextContent("San Martín de PorresLima Metropolitana");
+    expect(cell("ORD-B", "Courier de la venta")).toHaveTextContent(/^Motorizado propio$/);
+    expect(cell("ORD-B", "Envío cobrado")).toHaveTextContent("S/ 0.00Envío gratis del canal");
+    expect(cell("ORD-C", "Distrito")).toHaveTextContent("BellavistaCallao");
+    expect(cell("ORD-C", "Courier de la venta")).toHaveTextContent(/^—$/);
+    expect(cell("ORD-C", "Envío cobrado")).toHaveTextContent(/^S\/ 0.00$/);
+  });
+
+  it("0 con una regla «por coordinar» se marca «Por coordinar»; con monto, la regla tal cual", () => {
+    renderTab([
+      makeSale({ id: "a", orderNumber: "ORD-A", shippingCharged: 0, shippingRule: "Sin regla: por coordinar" }),
+      makeSale({ id: "b", orderNumber: "ORD-B", shippingCharged: 15, shippingRule: "Sin regla: por coordinar" }),
+    ]);
+
+    expect(within(cell("ORD-A", "Envío cobrado")).getByText("Por coordinar")).toHaveClass("text-amber-700");
+    expect(cell("ORD-B", "Envío cobrado")).toHaveTextContent("S/ 15.00Sin regla: por coordinar");
+  });
+
+  it("sin departamento no inventa la zona", () => {
+    renderTab([makeSale({ id: "a", orderNumber: "ORD-A", district: "Miraflores", city: "", province: "" })]);
+    expect(cell("ORD-A", "Distrito")).toHaveTextContent(/^Miraflores$/);
   });
 });
