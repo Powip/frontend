@@ -51,6 +51,8 @@ export function OlvaBulkCommonFields() {
   // FEAT-39 T6: once touched here, the card no longer moves «Peso para todos»
   const weightTouched = useRef(false);
   const cardMarks = useOlvaCardMarks();
+  // Mounted again to retry, the rows already say what is common: only a card applied meanwhile moves it
+  const packagesAtMount = useRef(cardMarks.packages);
   const originFromCard =
     Boolean(cardMarks.headquarterId) && headquarterId === cardMarks.headquarterId;
   const categoryId = useId();
@@ -71,7 +73,7 @@ export function OlvaBulkCommonFields() {
 
   // The card filled the weight of the rows that kept the default one: «Peso para todos» now follows those rows
   useEffect(() => {
-    if (weightTouched.current) return;
+    if (weightTouched.current || cardMarks.packages === packagesAtMount.current) return;
 
     const fromCard = new Set(
       [...cardMarks.packages.values()].flatMap((mark) =>

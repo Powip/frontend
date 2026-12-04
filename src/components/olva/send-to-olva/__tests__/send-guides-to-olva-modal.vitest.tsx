@@ -591,6 +591,27 @@ describe("SendGuidesToOlvaModal with the Olva courier card (FEAT-39 T6)", () => 
     expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
   });
 
+  it("keeps the common weight the user set when the rejected orders come back", async () => {
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 1.5 }));
+    services.bulkCreateOlvaShipments.mockImplementationOnce(async ({ items }: BulkInput) =>
+      buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "failed" as const }))),
+    );
+    const { user } = renderModal(twoGuides());
+    const common = await screen.findByLabelText("Peso para todos (kg)", {}, { timeout: 5000 });
+
+    await waitFor(() => expect(common).toHaveValue("1.5"));
+    await chooseCommonCategory(user);
+    await user.clear(common);
+    await user.type(common, "3");
+    await user.click(await submitButton(2));
+    await user.click(await screen.findByRole("button", { name: "Seguir con los que faltan (2)" }));
+
+    expect(await screen.findByLabelText("Peso para todos (kg)")).toHaveValue("3");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText("Peso para todos (kg)")).toHaveValue("3");
+    expect(screen.getAllByText(/^3 kg/)).toHaveLength(2);
+  });
+
   it("chooses the card's origin when there are several headquarters", async () => {
     services.getOlvaHeadquarters.mockResolvedValue([headquarterWithDestination(), surco()]);
     services.getCourierCard.mockResolvedValue(olvaCard({ originHeadquarterId: "13" }));
