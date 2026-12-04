@@ -47,6 +47,9 @@ jest.mock("@/services/advertisingService", () => ({
 jest.mock("@/services/mercourierService", () => ({
   getMercourierConnection: jest.fn().mockResolvedValue({ connected: false }),
 }));
+jest.mock("@/services/dinsidesService", () => ({
+  getDinsidesConnection: jest.fn().mockResolvedValue({ connected: false }),
+}));
 jest.mock("@/services/merchantMercadoPagoService", () => ({
   getMerchantMercadoPagoAvailability: jest.fn(),
   getMerchantMercadoPagoConnection: jest.fn(),
@@ -155,8 +158,8 @@ describe("Centro de Integraciones: publicidad", () => {
 
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
     await waitFor(() => expect(counter("Conectadas")).toBe("1"));
-    // 11 integrations (MERCourier included) plus Meta Ads; TikTok is not offered yet.
-    expect(counter("Partners")).toBe("12");
+    // 12 integrations (MERCourier and Dinsides included) plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("13");
     expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
   });
 
@@ -192,5 +195,15 @@ describe("Centro de Integraciones: MERCourier", () => {
       "src",
       "/integrations/mercourier.png",
     );
+  });
+});
+
+describe("Centro de Integraciones: Dinsides", () => {
+  it("shows the card with OAuth and links to its page", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Dinsides" });
+
+    expect(card("Dinsides")).toHaveTextContent("OAuth");
+    expect(card("Dinsides").querySelector("img")).toHaveAttribute("src", "/integrations/dinsides.svg");
   });
 });

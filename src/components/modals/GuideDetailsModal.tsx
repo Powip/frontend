@@ -73,6 +73,9 @@ import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
 import { OlvaOrderShipmentCell } from "@/components/olva/OlvaOrderShipmentCell";
 import SendToMercourierModal from "@/components/mercourier/SendToMercourierModal";
+import SendToDinsidesModal from "@/components/dinsides/SendToDinsidesModal";
+import { DinsidesOrderShipmentCell } from "@/components/dinsides/DinsidesOrderShipmentCell";
+import { DinsidesGuideButton } from "@/components/dinsides/DinsidesGuideButton";
 import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
@@ -86,6 +89,7 @@ import {
   isEvaCourier,
   isOlvaCourier,
   isMercourierCourier,
+  isDinsidesCourier,
 } from "@/utils/courierNormalizer";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
@@ -295,6 +299,8 @@ export default function GuideDetailsModal({
   const [olvaModalOpen, setOlvaModalOpen] = useState(false);
   // MERCourier modal
   const [mercourierModalOpen, setMercourierModalOpen] = useState(false);
+  // Dinsides modal
+  const [dinsidesModalOpen, setDinsidesModalOpen] = useState(false);
 
   // Aliclik modal
   const [aliclikModalOpen, setAliclikModalOpen] = useState(false);
@@ -1765,6 +1771,13 @@ export default function GuideDetailsModal({
                                 </div>
                               )}
 
+                              {/* Envío Dinsides: número, estado y costo del envío */}
+                              {guide && isDinsidesCourier(guide.courierName) && (
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <DinsidesOrderShipmentCell orderIds={guide.orderIds} orderId={order.id} />
+                                </div>
+                              )}
+
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
@@ -2343,6 +2356,19 @@ export default function GuideDetailsModal({
                     />
                   </div>
                 )}
+              {guide &&
+                guide.status === "APROBADA" &&
+                isDinsidesCourier(guide.courierName) &&
+                ordersDetails.length > 0 && (
+                  <div className="flex gap-2">
+                    <DinsidesGuideButton
+                      guideOrderIds={guide.orderIds}
+                      orderIds={(selectedOrderIds.size > 0 ? ordersDetails.filter((o) => selectedOrderIds.has(o.id)) : ordersDetails).map((o) => o.id)}
+                      hasSelection={selectedOrderIds.size > 0}
+                      onOpen={() => setDinsidesModalOpen(true)}
+                    />
+                  </div>
+                )}
               {guide && (
                 <>
                   <Button variant="outline" onClick={handleExportExcel}>
@@ -2450,6 +2476,26 @@ export default function GuideDetailsModal({
               : ordersDetails
           }
           onClose={() => setMercourierModalOpen(false)}
+          onSuccess={() => {
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
+
+      {/* Modal de Envío a Dinsides */}
+      {guide && isDinsidesCourier(guide.courierName) && (
+        <SendToDinsidesModal
+          open={dinsidesModalOpen}
+          guide={guide}
+          guideOrderIds={guide.orderIds}
+          orders={
+            selectedOrderIds.size > 0
+              ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))
+              : ordersDetails
+          }
+          onClose={() => setDinsidesModalOpen(false)}
           onSuccess={() => {
             fetchGuide();
             void invalidateBusinessData();

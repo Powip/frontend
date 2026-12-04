@@ -66,3 +66,12 @@ export function isMercourierCourier(courierName?: string | null): boolean {
   if (!courierName) return false;
   return /^mer[\s_-]?c(?:ou?|u)rr?ier$/.test(courierName.trim().toLowerCase());
 }
+
+/**
+ * ¿Es Dinsides? Powip lo agrega a la lista de couriers de la empresa con el nombre «Dinsides» al conectar la cuenta
+ * (Integraciones); se aceptan variantes escritas a mano: «DINSIDES», «Din Sides», «din-sides».
+ */
+export function isDinsidesCourier(courierName?: string | null): boolean {
+  if (!courierName) return false;
+  return /^din[\s_-]?sides$/.test(courierName.trim().toLowerCase());
+}
