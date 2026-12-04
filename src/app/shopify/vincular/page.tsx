@@ -111,10 +111,11 @@ export default function ShopifyVincularPage() {
   const canLink = !!code && !!company && isAdmin;
 
   // Sin empresa, el plan que la tienda contrató en Shopify se asocia a la cuenta para que pueda crear la empresa.
+  // «Sin empresa» es el mismo criterio que el guard de rutas: ni `company` cargada ni `user.companyId`.
   // Renovar la sesión no cambia el código ni la empresa, así que el aviso se mantiene.
   const { state: claim, retry: retryClaim } = useShopifyBillingClaim({
     code: code ?? null,
-    enabled: !!code && !!auth && !company,
+    enabled: !!code && !!auth && !company && !auth.user?.companyId,
     onActivated: refreshSession,
   });
 

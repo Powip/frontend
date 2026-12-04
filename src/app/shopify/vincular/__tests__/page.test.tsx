@@ -75,7 +75,9 @@ const WAREHOUSES: CompanyWarehouses = {
   ],
 };
 
-function sessionOf(opts: { role?: string; platformAdmin?: boolean; company?: unknown; subscription?: unknown } = {}): Session {
+function sessionOf(
+  opts: { role?: string; platformAdmin?: boolean; company?: unknown; subscription?: unknown; companyId?: string } = {},
+): Session {
   return {
     loading: false,
     auth: {
@@ -87,6 +89,7 @@ function sessionOf(opts: { role?: string; platformAdmin?: boolean; company?: unk
         role: opts.role ?? "ADMINISTRADOR",
         permissions: [],
         platformAdmin: opts.platformAdmin,
+        companyId: opts.companyId,
       },
       company: opts.company === undefined ? { id: "company-a", name: "Empresa A", stores: STORES } : opts.company,
       subscription: opts.subscription ?? null,
@@ -536,6 +539,19 @@ describe("Sin empresa y con un plan que cobra Shopify", () => {
     expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
     expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
     expect(claimShopifyBilling).toHaveBeenCalledTimes(1);
+  });
+
+  it("con user.companyId cargado y la empresa todavía sin cargar: no reclama (mismo criterio que el guard de rutas)", async () => {
+    // El usuario ya tiene empresa aunque `auth.company` todavía sea null: el plan no se asocia a una cuenta que ya la tiene.
+    mockSession = sessionOf({ company: null, companyId: "company-a" });
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: true, pricingUrl: null });
+    render(<ShopifyVincularPage />);
+
+    expect(await screen.findByText(NO_COMPANY_TEXT)).toBeInTheDocument();
+    await act(async () => {});
+    expect(claimShopifyBilling).not.toHaveBeenCalled();
+    expect(mockRefreshSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Crear mi empresa" })).not.toBeInTheDocument();
   });
 
   it("con empresa no llama al reclamo", async () => {
