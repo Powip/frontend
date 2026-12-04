@@ -9,6 +9,9 @@ import { adminListConnections, listMyConnections } from "@/services/partnerConne
 // recién generada vive en el estado del diálogo que la muestra, no acá.
 
 const FRESCURA_MS = 30_000;
+
+/** Clave de las conexiones del comerciante: quien cambia una (autorizar, desconectar) la invalida para recargarlas. */
+export const MY_PARTNER_CONNECTIONS_KEY = ["partners", "mine"] as const;
 const comun = { staleTime: FRESCURA_MS, refetchOnWindowFocus: false, retry: retrySuperadmin } as const;
 
 /** Conexiones de una empresa, para el superadmin. null = todavía sin empresa: no se pide. */
@@ -26,7 +29,7 @@ export function useAdminPartnerConnections(companyId: string | null) {
 export function useMyPartnerConnections() {
   const { auth } = useAuth();
   return useQuery({
-    queryKey: ["partners", "mine"],
+    queryKey: MY_PARTNER_CONNECTIONS_KEY,
     queryFn: listMyConnections,
     enabled: !!auth?.accessToken,
     ...comun,

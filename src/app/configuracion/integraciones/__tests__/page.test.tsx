@@ -155,8 +155,8 @@ describe("Centro de Integraciones: publicidad", () => {
 
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
     await waitFor(() => expect(counter("Conectadas")).toBe("1"));
-    // 11 integrations (MERCourier included) plus Meta Ads; TikTok is not offered yet.
-    expect(counter("Partners")).toBe("12");
+    // 12 integrations (MERCourier and Wizybot included) plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("13");
     expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
   });
 
@@ -192,5 +192,15 @@ describe("Centro de Integraciones: MERCourier", () => {
       "src",
       "/integrations/mercourier.png",
     );
+  });
+});
+
+describe("Centro de Integraciones: Wizybot", () => {
+  it("lists the Wizybot card, linking to its page", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Wizybot" });
+
+    expect(card("Wizybot")).toHaveTextContent("Chatbot de ventas por WhatsApp");
+    expect(card("Wizybot").closest("a")).toHaveAttribute("href", "/configuracion/integraciones/wizybot");
   });
 });

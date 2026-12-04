@@ -4,6 +4,7 @@ import axios from "axios";
 import { format, startOfMonth } from "date-fns";
 import {
   ArrowRight,
+  Bot,
   Calculator,
   Check,
   CreditCard,
@@ -174,6 +175,19 @@ const INTEGRATIONS: IntegrationDef[] = [
     category: "canal",
     categoryLabel: "Canal de venta · WhatsApp IA",
     methodTag: "API Key",
+  },
+  {
+    id: "wizybot",
+    title: "Wizybot",
+    description: "Chatbot de ventas por WhatsApp",
+    // Sin logo todavía: la tarjeta usa el ícono de respaldo. Cuando llegue, `logo: "/integrations/wizybot.png"`.
+    icon: Bot,
+    href: "/configuracion/integraciones/wizybot",
+    color: "text-violet-600 dark:text-violet-400",
+    bgColor: "bg-violet-50 dark:bg-violet-950/40",
+    category: "canal",
+    categoryLabel: "Canal de venta · Chatbot WhatsApp",
+    methodTag: "Autorización",
   },
   {
     id: "shopify",
