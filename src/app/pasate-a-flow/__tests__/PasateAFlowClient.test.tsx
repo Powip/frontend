@@ -93,6 +93,33 @@ it("con Flow vigente avisa que ya está en Flow", async () => {
   expect(push).toHaveBeenCalledWith("/");
 });
 
+it("con un plan que cobra Shopify no ofrece la migración y manda a la app de Shopify", async () => {
+  renderWith({ ...aviso, state: "OK", deadline: null }, { ...manual, gateway: "SHOPIFY" });
+
+  expect(
+    await screen.findByText("Tu plan lo cobra Shopify. Para cambiarlo, entra a la app de Powip desde tu tienda Shopify."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Ya estás en Flow.")).not.toBeInTheDocument();
+  expect(onboardingProps).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ir a Powip" })); });
+  expect(refreshSession).toHaveBeenCalledTimes(1);
+  expect(push).toHaveBeenCalledWith("/");
+});
+
+it("con un plan de Shopify vencido el pago de siempre sigue disponible", async () => {
+  renderWith({ ...aviso, state: "BLOQUEADO" }, { ...manual, gateway: "SHOPIFY", status: "EXPIRED", endDate: "2026-09-30" });
+
+  expect(await screen.findByText("onboarding en modo migration")).toBeInTheDocument();
+  expect(screen.queryByText(/Tu plan lo cobra Shopify/)).not.toBeInTheDocument();
+});
+
+it.each(["MANUAL", "MERCADOPAGO"] as const)("con un plan de %s vigente abre el pago como hoy", async (gateway) => {
+  renderWith(aviso, { ...manual, gateway });
+
+  expect(await screen.findByText("onboarding en modo migration")).toBeInTheDocument();
+  expect(screen.queryByText(/Tu plan lo cobra Shopify/)).not.toBeInTheDocument();
+});
+
 it("con la migración programada muestra el primer cobro y no ofrece pagar otra vez", async () => {
   renderWith(
     { state: "OK", deadline: null, firstChargeDate: "2026-10-29", owner: true },
