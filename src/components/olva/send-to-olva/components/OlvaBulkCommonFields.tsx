@@ -112,6 +112,8 @@ export function OlvaBulkCommonFields() {
 
   // Not on every key: on the way to «2.5» it would be «2» and catch a row edited by hand to that
   const commitWeight = () => {
+    // Leaving the field without changing it is not a decision: it keeps following the card
+    if (weightText === weight) return;
     weightCommitted.current = true;
     applyToFollowers("weightKg", weight, weightText);
     setWeight(weightText);

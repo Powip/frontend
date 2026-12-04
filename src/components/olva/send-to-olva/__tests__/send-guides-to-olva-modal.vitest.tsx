@@ -658,6 +658,30 @@ describe("SendGuidesToOlvaModal with the Olva courier card (FEAT-39 T6)", () => 
     expect(screen.getAllByText(/^3 kg/)).toHaveLength(2);
   });
 
+  it("leaving «Peso para todos» without typing before the card comes does not stop it from following the card", async () => {
+    let resolveCard: (card: unknown) => void = () => undefined;
+
+    services.getCourierCard.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCard = resolve;
+      }),
+    );
+    const { user } = renderModal(twoGuides());
+    const common = await screen.findByLabelText("Peso para todos (kg)", {}, { timeout: 5000 });
+
+    await screen.findAllByText(/^1 kg/, {}, { timeout: 5000 });
+    await user.click(common);
+    await user.tab();
+    resolveCard(olvaCard({ weightKg: 1.5 }));
+    await waitFor(() => expect(screen.getAllByText(/^1\.5 kg/)).toHaveLength(2));
+    await waitFor(() => expect(common).toHaveValue("1.5"));
+
+    await user.clear(common);
+    await user.type(common, "3");
+    await user.tab();
+    expect(screen.getAllByText(/^3 kg/)).toHaveLength(2);
+  });
+
   it("chooses the card's origin when there are several headquarters", async () => {
     services.getOlvaHeadquarters.mockResolvedValue([headquarterWithDestination(), surco()]);
     services.getCourierCard.mockResolvedValue(olvaCard({ originHeadquarterId: "13" }));
