@@ -98,7 +98,7 @@ beforeEach(() => {
   (useOrderPrepayments as jest.Mock).mockReturnValue({ ready: [], waiting: [], isLoading: false });
 });
 
-function renderModal(issuerProfileId?: string, saleToEmit: Order = sale) {
+function renderModal(issuerProfileId?: string, saleToEmit: Order = sale, lockIssuer = false) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <EmitirComprobanteModal
@@ -106,6 +106,7 @@ function renderModal(issuerProfileId?: string, saleToEmit: Order = sale) {
         onClose={jest.fn()}
         sale={saleToEmit}
         issuerProfileId={issuerProfileId}
+        lockIssuer={lockIssuer}
       />
     </QueryClientProvider>,
   );
@@ -159,6 +160,48 @@ describe("EmitirComprobanteModal — multi-RUC", () => {
 
     expect(await screen.findByText("El comprobante está en proceso")).toBeInTheDocument();
     expect(screen.queryByText(/SUNAT aceptó/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("EmitirComprobanteModal — RUC elegido en «Facturar con» del pedido", () => {
+  it("emite sólo con el RUC del pedido y no deja cambiarlo", async () => {
+    renderModal("p2", sale, true);
+
+    expect(await screen.findByText("B002-00000041")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Emisor (RUC)" })).not.toBeInTheDocument();
+    expect(screen.getByText("SEGUNDA E.I.R.L. · RUC 20222222222")).toBeInTheDocument();
+    expect(screen.getByText(/Elegido en «Facturar con» del pedido/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Emitir a SUNAT/i }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].documents[0]).toMatchObject({
+      sunatProfileId: "p2",
+      series: "B002",
+    });
+  });
+
+  it("si el RUC del pedido no tiene serie, avisa con su RUC y no emite con otro", async () => {
+    (useSunatDocumentSequences as jest.Mock).mockImplementation((profileId?: string) => ({
+      data: profileId === "p2" ? [] : [boleta("20111111111", "B001", 5)],
+      isLoading: false,
+    }));
+    renderModal("p2", sale, true);
+
+    expect(
+      await screen.findByText(/Configura una serie predeterminada para el RUC 20222222222/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Emitir a SUNAT/i })).toBeDisabled();
+  });
+
+  it("si el RUC del pedido ya no existe, lo dice y bloquea la emisión", async () => {
+    renderModal("borrado", sale, true);
+
+    expect(
+      await screen.findByText(/El RUC elegido en «Facturar con» ya no existe/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Emitir a SUNAT/i })).toBeDisabled();
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 });
 

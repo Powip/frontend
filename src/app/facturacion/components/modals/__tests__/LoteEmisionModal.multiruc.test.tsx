@@ -161,6 +161,44 @@ describe("LoteEmisionModal — multi-RUC", () => {
   });
 });
 
+describe("LoteEmisionModal — RUC elegido en «Facturar con»", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mutateAsync.mockResolvedValue({ documents: [{ id: "doc-1" }], errors: [] });
+    given([principal, segunda], {
+      p1: [boletaSequence("20111111111", "B001")],
+      p2: [boletaSequence("20222222222", "B002")],
+    });
+  });
+
+  it("emite el lote con el RUC de sus pedidos y no deja cambiarlo", async () => {
+    render(
+      <LoteEmisionModal isOpen onClose={jest.fn()} sales={[sale]} issuerProfileId="p2" lockIssuer />,
+    );
+
+    expect(screen.queryByRole("combobox", { name: "Emisor (RUC)" })).not.toBeInTheDocument();
+    expect(screen.getByText("SEGUNDA E.I.R.L. · RUC 20222222222")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Emitir 1 comprobantes/i }));
+
+    expect(mutateAsync.mock.calls[0][0].documents[0]).toMatchObject({
+      sunatProfileId: "p2",
+      series: "B002",
+    });
+  });
+
+  it("si las ventas se facturan con RUC distintos, no deja emitir el lote", async () => {
+    render(<LoteEmisionModal isOpen onClose={jest.fn()} sales={[sale]} lockIssuer mixedIssuers />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Las ventas elegidas se facturan con RUC distintos/,
+    );
+    const button = screen.getByRole("button", { name: /Emitir 1 comprobantes/i });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
 describe("LoteEmisionModal — resultado de la emisión", () => {
   const sale2 = { ...sale, id: "order-2", orderNumber: "ORD-2" } as unknown as Order;
   const sequences = {

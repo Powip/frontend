@@ -5,6 +5,7 @@ import {
   getDefaultIssuer,
   getIssuerBlockReason,
   getIssuerShortName,
+  resolveOrderBillingIssuer,
 } from "../issuers";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -83,5 +84,43 @@ describe("issuers (multi-RUC)", () => {
     expect(
       getIssuerBlockReason(profile({ certificateValidUntil: new Date(Date.now() - DAY) })),
     ).toBe("certificate-expired");
+  });
+
+  describe("resolveOrderBillingIssuer («Facturar con»)", () => {
+    it("pedido sin RUC elegido (null) se factura con el predeterminado", () => {
+      const result = resolveOrderBillingIssuer([kunca, aranni], null);
+
+      expect(result).toEqual({ profile: aranni, chosen: false, missing: false });
+    });
+
+    it("pedido sin RUC elegido con anticipo vigente sigue el RUC del anticipo", () => {
+      expect(resolveOrderBillingIssuer([aranni, kunca], null, "20611223344").profile?.id).toBe(
+        "k",
+      );
+    });
+
+    it("usa el RUC elegido en el pedido, aunque no sea el predeterminado", () => {
+      expect(resolveOrderBillingIssuer([aranni, kunca], "k")).toEqual({
+        profile: kunca,
+        chosen: true,
+        missing: false,
+      });
+    });
+
+    it("un RUC elegido que luego se desactivó se mantiene (no se cambia por otro)", () => {
+      expect(resolveOrderBillingIssuer([aranni, off], "o").profile?.id).toBe("o");
+    });
+
+    it("si el RUC elegido ya no existe lo marca como faltante y no usa otro", () => {
+      expect(resolveOrderBillingIssuer([aranni, kunca], "borrado")).toEqual({
+        profile: undefined,
+        chosen: true,
+        missing: true,
+      });
+    });
+
+    it("mientras no cargan los RUC no lo marca como faltante", () => {
+      expect(resolveOrderBillingIssuer([], "k").missing).toBe(false);
+    });
   });
 });

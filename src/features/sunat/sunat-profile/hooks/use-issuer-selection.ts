@@ -18,29 +18,58 @@ export interface IssuerSelection {
   blockReason: IssuerBlockReason | null;
   isMultiRuc: boolean;
   isLoading: boolean;
+  /** The RUC comes from the order («Facturar con») and can't be changed here. */
+  locked: boolean;
+}
+
+interface IssuerSelectionOptions {
+  /**
+   * `preferredProfileId` is the RUC the order bills with: it is used as is,
+   * even if inactive (then blocked), and never replaced by another RUC.
+   */
+  locked?: boolean;
 }
 
 /**
  * RUC chosen to emit with. Starts on `preferredProfileId` (the RUC picked
  * in the facturación bar) and falls back to the default profile; resets
- * every time the modal opens.
+ * every time the modal opens. With `locked`, the RUC is the order's one.
  */
 export function useIssuerSelection(
   preferredProfileId: string | undefined,
   isOpen: boolean,
+  { locked = false }: IssuerSelectionOptions = {},
 ): IssuerSelection {
   const { data: profiles = [], isLoading } = useSunatProfiles();
   const issuers = useMemo(() => getActiveIssuers(profiles), [profiles]);
   const [selectedId, setSelectedId] = useState<string | undefined>();
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || locked) {
       return;
     }
 
     const preferred = issuers.find((issuer) => issuer.id === preferredProfileId);
     setSelectedId((preferred ?? getDefaultIssuer(profiles))?.id);
-  }, [isOpen, preferredProfileId, issuers, profiles]);
+  }, [isOpen, locked, preferredProfileId, issuers, profiles]);
+
+  if (locked) {
+    const selected = preferredProfileId
+      ? profiles.find((profile) => profile.id === preferredProfileId)
+      : getDefaultIssuer(profiles);
+    const notFound = Boolean(preferredProfileId) && !selected && !isLoading;
+
+    return {
+      profiles,
+      issuers,
+      selected,
+      selectIssuer: () => undefined,
+      blockReason: notFound ? "not-found" : selected ? getIssuerBlockReason(selected) : null,
+      isMultiRuc: issuers.length > 1,
+      isLoading,
+      locked: true,
+    };
+  }
 
   const selected = issuers.find((issuer) => issuer.id === selectedId);
 
@@ -52,5 +81,6 @@ export function useIssuerSelection(
     blockReason: selected ? getIssuerBlockReason(selected) : null,
     isMultiRuc: issuers.length > 1,
     isLoading,
+    locked: false,
   };
 }
