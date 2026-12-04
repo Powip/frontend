@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ShopifyClaimState } from "@/hooks/useShopifyBillingClaim";
+import { LINK_CODE_STORAGE_KEY } from "@/lib/shopifyLinkCode";
 import ShopifyBillingClaimNotice from "../ShopifyBillingClaimNotice";
 
 const mockPush = jest.fn();
@@ -15,6 +16,11 @@ function setup(state: ShopifyClaimState) {
 }
 
 beforeEach(() => jest.clearAllMocks());
+
+afterEach(() => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
 
 describe("ShopifyBillingClaimNotice", () => {
   it("checking: avisa que revisa el plan", () => {
@@ -79,16 +85,25 @@ describe("ShopifyBillingClaimNotice", () => {
   });
 
   it("el código no aparece en pantalla", () => {
+    // El código llega en el fragmento del enlace y queda guardado en la sesión: ninguno de los dos se muestra.
+    window.history.replaceState(null, "", `/onboarding#c=${CODE}`);
+    window.sessionStorage.setItem(LINK_CODE_STORAGE_KEY, JSON.stringify({ code: CODE, savedAt: Date.now() }));
+    expect(window.location.hash).toContain(CODE);
+
     const states: ShopifyClaimState[] = [
       { kind: "checking" },
       { kind: "needs_plan", pricingUrl: PRICING_URL },
+      { kind: "needs_plan", pricingUrl: null },
       { kind: "activated" },
       { kind: "error", message: "No pudimos revisar tu plan de Shopify. Inténtalo de nuevo.", expired: false },
     ];
     for (const state of states) {
-      const { container, unmount } = setup(state);
-      expect(container.innerHTML).not.toContain(CODE);
+      const { unmount } = setup(state);
+      expect(document.body.innerHTML).not.toContain(CODE);
+      expect(document.body).not.toHaveTextContent(CODE);
       unmount();
     }
+    // Y mostrarlo no lo gasta: sigue guardado para el resto del alta.
+    expect(window.sessionStorage.getItem(LINK_CODE_STORAGE_KEY)).toContain(CODE);
   });
 });
