@@ -72,6 +72,12 @@ function viewOf(props: Props): View {
 export default function SaleShippingBox(props: Props) {
   const { quote, moneyPrefix, manual, amountText, charged, disabled } = props;
   const [open, setOpen] = useState(false);
+  // Al dejar el monto manual (volver al calculado, «Recalcular» o recargar el pedido) el campo se cierra.
+  const [wasManual, setWasManual] = useState(manual);
+  if (wasManual !== manual) {
+    setWasManual(manual);
+    if (!manual) setOpen(false);
+  }
   const view = viewOf(props);
 
   // «Por coordinar» y el error abren el campo vacío: no se muestra un monto que no salió de la regla ni se escribió.

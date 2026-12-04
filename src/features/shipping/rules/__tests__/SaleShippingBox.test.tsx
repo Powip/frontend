@@ -106,6 +106,18 @@ describe("SaleShippingBox", () => {
     expect(input()).toHaveValue("9");
   });
 
+  it("al dejar el monto manual (p. ej. se recarga el pedido) el campo abierto se cierra", async () => {
+    const user = userEvent.setup();
+    const props = { ...base, editing: true, quoting: false, quote: null, amountText: "9", charged: 9 };
+    const view = render(<SaleShippingBox {...props} />);
+    await user.click(screen.getByRole("button", { name: "Cambiar monto" }));
+    view.rerender(<SaleShippingBox {...props} manual amountText="15" charged={15} />);
+    expect(input()).toHaveValue("15");
+    view.rerender(<SaleShippingBox {...props} amountText="15" charged={15} />);
+    expect(input()).not.toBeInTheDocument();
+    expect(screen.getByText("S/ 15.00")).toBeInTheDocument();
+  });
+
   it("edición sin datos para cotizar: no ofrece «Recalcular»", () => {
     mount({ editing: true, quoting: false, canRecalculate: false, quote: null, charged: 0, amountText: "" });
     expect(screen.getByText("S/ 0.00")).toBeInTheDocument();
