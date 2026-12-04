@@ -174,7 +174,7 @@ export default function LiveConfigPanel({
       ? "Desactivación sin guardar. Las compras siguen habilitadas hasta que guardes esta configuración."
       : readiness?.ready !== true
         ? shippingPending
-          ? "Configura las tarifas en Configuración de tienda → Envíos. Después de completar los demás requisitos podrás habilitar las compras."
+          ? "Configura la regla de envío en Configuración de tienda → Envíos. Después de completar los demás requisitos podrás habilitar las compras."
           : "Completa los requisitos pendientes de arriba. Puedes guardar esta configuración con las compras desactivadas."
         : config.enabled
           ? "Compras habilitadas. Vuelve a Consola en vivo para gestionar el catálogo."
@@ -296,14 +296,14 @@ export default function LiveConfigPanel({
                 tabIndex={-1}
                 className="mt-1 block text-xs text-muted-foreground"
               >
-                Se usan las coberturas y tarifas de{" "}
+                Se cobra con la regla de envío de la tienda en{" "}
                 <a
                   className="font-medium text-teal-700 underline"
-                  href="/configuracion/tiendas"
+                  href="/configuracion/tiendas?tab=envios"
                 >
                   Configuración de tienda → Envíos
                 </a>
-                .
+                . Sin regla, el envío queda por coordinar.
               </span>
             </span>
           </div>
