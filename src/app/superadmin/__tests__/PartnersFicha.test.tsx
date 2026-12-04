@@ -231,6 +231,25 @@ describe("generar clave", () => {
     expect(adminListConnections).toHaveBeenCalledTimes(2);
   });
 
+  it("Escape no cierra el diálogo de la clave (no hay otra X): solo «Cerrar» la descarta", async () => {
+    montar();
+    fireEvent.click((await seccion()).getByRole("button", { name: "Generar clave" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    expect(dialogo.getByDisplayValue(CLAVE_COMPLETA)).toBeInTheDocument();
+    // Sin la X de arriba a la derecha: la única salida es «Cerrar».
+    expect(dialogo.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByDisplayValue(CLAVE_COMPLETA)).toBeInTheDocument();
+
+    fireEvent.click(dialogo.getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByDisplayValue(CLAVE_COMPLETA)).not.toBeInTheDocument();
+  });
+
   it("si la copia falla, avisa", async () => {
     writeText.mockRejectedValue(new Error("denegado"));
     montar();

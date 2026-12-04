@@ -135,6 +135,8 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
     }
   };
 
+  // Igual que el backend: el admin de la empresa desconecta en cualquier estado salvo la ya desconectada.
+  const puedeDesconectar = esAdmin && conexion.status !== "disconnected";
   const consentimiento = conexion.consent;
   const fechaAutorizacion = consentimiento ? formatear(FECHA, consentimiento.acceptedAt) : "";
 
@@ -189,11 +191,6 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
             </p>
           )}
           <Claves claves={conexion.keys} />
-          {esAdmin && (
-            <Button type="button" variant="destructive" onClick={() => setConfirmando(true)} disabled={guardando}>
-              Desconectar Wizybot
-            </Button>
-          )}
         </div>
       )}
 
@@ -201,7 +198,17 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
         <p className="text-sm text-gray-600 dark:text-slate-300">Wizybot no puede acceder a tus pedidos mientras la conexión esté suspendida.</p>
       )}
 
-      {conexion.status === "active" && esAdmin && (
+      {/* El texto de consentimiento promete «puedo desconectar Wizybot cuando quiera»: un administrador puede en cualquier
+          estado (pendiente, activa o suspendida). Suspendida, `reactivate` volvería a activar el consentimiento viejo. */}
+      {puedeDesconectar && (
+        <div>
+          <Button type="button" variant="destructive" onClick={() => setConfirmando(true)} disabled={guardando}>
+            Desconectar Wizybot
+          </Button>
+        </div>
+      )}
+
+      {puedeDesconectar && (
         <AlertDialog
           open={confirmando}
           onOpenChange={(abierto) => {

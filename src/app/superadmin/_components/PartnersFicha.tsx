@@ -185,8 +185,13 @@ function ClaveNuevaDialog({ clave, tienda, onClose }: { clave: string; tienda: s
         if (!abierto) onClose();
       }}
     >
-      {/* Un clic afuera no la cierra: sin la clave a la vista no hay cómo recuperarla. */}
-      <DialogContent className="sm:max-w-md" onInteractOutside={(e) => e.preventDefault()}>
+      {/* Sin la clave a la vista no hay cómo recuperarla: ni un clic afuera, ni Escape, ni la X la cierran; solo «Cerrar». */}
+      <DialogContent
+        className="sm:max-w-md"
+        showCloseButton={false}
+        onInteractOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Clave nueva</DialogTitle>
           <DialogDescription>{`Conexión de Wizybot con ${tienda}`}</DialogDescription>

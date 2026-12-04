@@ -7,9 +7,12 @@
  *    hasta marcarlo; al confirmar manda `acceptConsent(id, '2026-12-v1')`, avisa y vuelve a pedir la lista.
  * 3. `pending_consent` + no admin → solo el aviso; sin checkbox ni botón.
  * 4. `active` → "Conectado ●", tienda, "Autorizada el …" (y "por ti" solo si autorizó quien tiene la sesión; nunca el
- *    uuid), claves y "Desconectar Wizybot" (solo admin) con confirmación antes de llamar a `disconnectMyConnection`.
+ *    uuid) y claves.
+ * 4b. "Desconectar Wizybot" (solo admin) con confirmación antes de llamar a `disconnectMyConnection`, en cualquier
+ *    estado que no sea desconectada: pendiente, activa y suspendida (el texto de consentimiento promete que se puede
+ *    desconectar cuando se quiera). Quien no es admin no lo ve en ningún estado.
  * 5. Claves: solo las activas y solo `prefix…last4` con su último uso; nada más de la clave (nombre, id, scopes).
- * 6. `suspended` → "Suspendida por Powip", sin acciones.
+ * 6. `suspended` → "Suspendida por Powip"; sin autorizar ni claves, pero el admin puede desconectar.
  * 7. Un bloque por conexión (una por tienda).
  * 8. Un error del backend se muestra como toast con su mensaje en español y no recarga la lista.
  */
@@ -227,7 +230,8 @@ describe("Wizybot: conectado", () => {
 
     expect(await screen.findByText("pwp_live_AbCd…wXyZ")).toBeInTheDocument();
     expect(screen.getByText("pwp_live_QqQq…1234")).toBeInTheDocument();
-    expect(screen.getByText("Último uso: 4 de diciembre de 2026 a las 09:30")).toBeInTheDocument();
+    // El conector entre fecha y hora (" a las ", ", ") sale de los datos CLDR de la versión de ICU de Node: no se fija acá.
+    expect(screen.getByText(/^Último uso: 4 de diciembre de 2026.*09:30$/)).toBeInTheDocument();
     expect(screen.getByText("Sin uso todavía")).toBeInTheDocument();
 
     // La revocada no aparece, y de las activas no sale nada más que prefijo…last4 y el último uso.
@@ -284,25 +288,70 @@ describe("Wizybot: conectado", () => {
     expect(screen.getByText("Conectado ●")).toBeInTheDocument();
   });
 
-  it("quien no es admin no ve 'Desconectar Wizybot'", async () => {
+  it.each([
+    ["pending_consent", conexion()],
+    ["active", activa()],
+    ["suspended", activa({ status: "suspended" })],
+  ] as const)("quien no es admin no ve 'Desconectar Wizybot' con la conexión en %s", async (_estado, c) => {
     sesion("VENDEDOR");
-    listMock.mockResolvedValue([activa()]);
+    listMock.mockResolvedValue([c]);
     renderPage();
 
-    expect(await screen.findByText("Conectado ●")).toBeInTheDocument();
+    expect(await screen.findByText("Tienda Lima")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Desconectar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });
 
 describe("Wizybot: suspendida y varias tiendas", () => {
-  it("una conexión suspendida dice que la suspendió Powip y no ofrece acciones", async () => {
+  it("una conexión suspendida dice que la suspendió Powip y no ofrece autorizar, pero sí desconectar", async () => {
     listMock.mockResolvedValue([activa({ status: "suspended" })]);
     renderPage();
 
     expect(await screen.findByText("Suspendida por Powip")).toBeInTheDocument();
     expect(screen.queryByText("Conectado ●")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Autorizar/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Desconectar Wizybot" })).toBeEnabled();
+  });
+
+  it("un admin puede desconectar una conexión suspendida, tras confirmar", async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce([activa({ status: "suspended" })]).mockResolvedValue([]);
+    disconnectMock.mockResolvedValue(conexion({ status: "disconnected" }));
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Desconectar Wizybot" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(within(dialogo).getByText("Wizybot dejará de acceder a tus pedidos de inmediato.")).toBeInTheDocument();
+    expect(disconnectMock).not.toHaveBeenCalled();
+
+    await user.click(within(dialogo).getByRole("button", { name: "Desconectar" }));
+
+    await waitFor(() => expect(disconnectMock).toHaveBeenCalledWith("c1"));
+    expect(disconnectMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wizybot desconectado"));
+    expect(await screen.findByText("Sin conexión")).toBeInTheDocument();
+  });
+
+  it("un admin puede rechazar una conexión pendiente de autorización desconectándola, tras confirmar", async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce([conexion()]).mockResolvedValue([]);
+    disconnectMock.mockResolvedValue(conexion({ status: "disconnected" }));
+    renderPage();
+
+    // Convive con «Autorizar y conectar»: el comerciante elige entre las dos.
+    expect(await screen.findByRole("button", { name: "Autorizar y conectar" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Desconectar Wizybot" }));
+    const dialogo = await screen.findByRole("alertdialog");
+    expect(disconnectMock).not.toHaveBeenCalled();
+
+    await user.click(within(dialogo).getByRole("button", { name: "Desconectar" }));
+
+    await waitFor(() => expect(disconnectMock).toHaveBeenCalledWith("c1"));
+    expect(acceptMock).not.toHaveBeenCalled();
+    expect(await screen.findByText("Sin conexión")).toBeInTheDocument();
   });
 
   it("muestra un bloque por conexión, cada una con su propia tienda y su propio checkbox", async () => {
