@@ -202,9 +202,11 @@ interface BrandPanelProps {
   price: number;
   isAnnual: boolean;
   summary: SubscriptionSummary;
+  /** Falso mientras el paso del plan muestra el aviso de Shopify: el plan de Flow en soles no aplica. */
+  showPlan?: boolean;
 }
 
-function BrandPanel({ currentStep, planName, price, isAnnual, summary }: BrandPanelProps) {
+function BrandPanel({ currentStep, planName, price, isAnnual, summary, showPlan = true }: BrandPanelProps) {
   const content = BRAND_PANEL_CONTENT[currentStep] ?? BRAND_PANEL_CONTENT[1];
   const period = isAnnual ? "año" : "mes";
   const showSummary = currentStep === 3 && planName !== "";
@@ -254,7 +256,7 @@ function BrandPanel({ currentStep, planName, price, isAnnual, summary }: BrandPa
               </div>
             </dl>
           </section>
-        ) : planName ? (
+        ) : planName && showPlan ? (
           <p className={styles.brandPlan}>{planLabel(planName, price, isAnnual)}</p>
         ) : null}
       </div>
@@ -1485,6 +1487,7 @@ export default function OnboardingClient({
           price={displayPrice}
           isAnnual={displayAnnual}
           summary={summary}
+          showPlan={!showShopifyClaim}
         />
         <div className={styles.content}>
           <header className={styles.flowHeader}>
@@ -1496,11 +1499,14 @@ export default function OnboardingClient({
                 Tu acceso a Powip está suspendido. Registra tu tarjeta o Yape para volver a usarlo.
               </p>
             )}
-            <p className={styles.stepCaption}>
-              {currentStep === 3
-                ? summaryLabel(flowState.planName, summary, isAnnual)
-                : planLabel(displayPlanName, displayPrice, displayAnnual)}
-            </p>
+            {/* Con el aviso de Shopify no se pide elegir un plan de Flow ni se muestra su precio en soles. */}
+            {!showShopifyClaim && (
+              <p className={styles.stepCaption}>
+                {currentStep === 3
+                  ? summaryLabel(flowState.planName, summary, isAnnual)
+                  : planLabel(displayPlanName, displayPrice, displayAnnual)}
+              </p>
+            )}
             <OnboardingProgress currentStep={currentStep} steps={isMigration ? MIGRATION_STEPS : STEPS} />
           </header>
           <div className={styles.stepCard}>

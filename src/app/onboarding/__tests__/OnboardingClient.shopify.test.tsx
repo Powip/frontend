@@ -95,6 +95,43 @@ describe("alta desde la app de Shopify (paso del plan)", () => {
     expect(refreshSession).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["revisando", () => jest.mocked(claimShopifyBilling).mockReturnValue(new Promise(() => {}))],
+    [
+      "sin plan en Shopify",
+      () => jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: false, pricingUrl: PRICING_URL }),
+    ],
+    [
+      "plan activo",
+      () => jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: true, pricingUrl: null }),
+    ],
+    ["con un error", () => jest.mocked(claimShopifyBilling).mockRejectedValue({ response: { status: 503 } })],
+  ])("%s: no muestra el plan de Flow en soles, ni en el subtítulo ni en el panel lateral", async (_label, arrange) => {
+    // Llega con un plan elegido de antemano: sin el aviso se vería «Plan Basic — S/ 99/mes» arriba y al costado.
+    saveCode();
+    arrange();
+
+    const { container } = render(<OnboardingClient planId="basic" planName="Basic" price={99} />);
+
+    await waitFor(() => expect(claimShopifyBilling).toHaveBeenCalledTimes(1));
+    // Espera a que el aviso ya no sea «revisando» (salvo en el caso que se queda revisando).
+    await act(async () => {});
+    expect(planStepHeading()).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent("S/");
+    expect(screen.queryAllByText(/Plan Basic/)).toHaveLength(0);
+  });
+
+  it("sin el aviso (cobro apagado) el subtítulo y el panel siguen mostrando el plan, como hoy", async () => {
+    saveCode();
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: false, active: false, pricingUrl: null });
+
+    render(<OnboardingClient planId="basic" planName="Basic" price={99} />);
+
+    await waitFor(() => expect(planStepHeading()).toBeInTheDocument());
+    // Una vez en el subtítulo y otra en el panel lateral.
+    expect(screen.getAllByText("Plan Basic — S/ 99/mes")).toHaveLength(2);
+  });
+
   it("mientras revisa el plan no muestra el paso de planes", async () => {
     saveCode();
     jest.mocked(claimShopifyBilling).mockReturnValue(new Promise(() => {}));
