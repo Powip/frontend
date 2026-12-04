@@ -124,7 +124,12 @@ export default function ShopifyStockShopCard({
               </li>
             ))}
           </ul>
-          {isAdmin ? (
+          {shop.authSource === "public_app" ? (
+            // Texto a revisar (Octa)
+            <p className="text-xs">
+              Esta tienda usa la app de Powip de la Shopify App Store. Para volver a autorizarla, abre Powip desde el admin de Shopify.
+            </p>
+          ) : isAdmin ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               {/* Pide la URL con la sesión y recién ahí va a la pantalla de permisos de Shopify. */}
               <Button
