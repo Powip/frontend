@@ -3,7 +3,7 @@
  *
  * Llega en el fragmento del enlace (`#c=<código>`), que no viaja al servidor. Se lee una vez, se guarda
  * un rato en `sessionStorage` (así sobrevive a un inicio de sesión o a una recarga) y se quita de la
- * barra de direcciones. Nunca se muestra ni se escribe en logs.
+ * barra de direcciones. No se muestra en pantalla ni se registra.
  */
 
 export const LINK_CODE_STORAGE_KEY = "powip.shopify.vincular";
@@ -84,7 +84,7 @@ function backendMessage(error: unknown): string | null {
   return typeof first === "string" && first.trim() !== "" ? first : null;
 }
 
-/** Mensaje para quien intentó vincular. Nunca incluye el código ni el cuerpo de la solicitud. */
+/** Mensaje para quien intentó vincular. No incluye el código ni el cuerpo de la solicitud. */
 export function linkErrorMessage(error: unknown): string {
   const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
   if (status === 410) return EXPIRED_MESSAGE;

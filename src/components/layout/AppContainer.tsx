@@ -63,6 +63,8 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     "/cuenta-suspendida",
     // FEAT-24 H6-D: el modo almacén tiene su propio layout móvil.
     "/almacen",
+    // Página a la que llega quien viene de la app de Powip en Shopify.
+    "/shopify/vincular",
   ];
 
   const hideSidebar =

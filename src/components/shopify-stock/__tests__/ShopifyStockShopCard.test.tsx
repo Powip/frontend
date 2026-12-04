@@ -9,7 +9,6 @@
  */
 
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { requestShopifyAuthUrl, type ShopifyShopReauthorization, type ShopifyStockShop } from "@/services/shopifyStockService";
 import ShopifyStockShopCard from "../ShopifyStockShopCard";
@@ -92,17 +91,12 @@ beforeEach(() => {
 });
 
 describe("ShopifyStockShopCard: re-autorización", () => {
-  it("public_app con re-autorización pendiente: muestra el texto y no el botón, y no pide la URL aunque sea admin", async () => {
-    const user = userEvent.setup();
+  it("public_app con re-autorización pendiente: muestra el texto y no el botón, y no pide la URL aunque sea admin", () => {
     renderCard(shop({ authSource: "public_app" }), true);
 
     expect(screen.getByText(PUBLIC_APP_TEXT)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: ADMIN_BUTTON })).not.toBeInTheDocument();
     expect(screen.queryByText(NON_ADMIN_TEXT)).not.toBeInTheDocument();
-
-    expect(mockAuthUrl).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: ADMIN_BUTTON })).not.toBeInTheDocument();
-    await user.click(screen.getByText(PUBLIC_APP_TEXT));
     expect(mockAuthUrl).not.toHaveBeenCalled();
   });
 

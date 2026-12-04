@@ -199,10 +199,17 @@ describe("Página para vincular una tienda de Shopify", () => {
     expect(listWarehouses).not.toHaveBeenCalled();
   });
 
-  it("un superadmin de la plataforma con empresa también puede vincular", async () => {
+  it("un superadmin de la plataforma sin rol de administrador de la empresa no ve el formulario", async () => {
     mockSession = sessionOf({ role: "VENDEDOR", platformAdmin: true });
-    await renderForm();
-    expect(listWarehouses).toHaveBeenCalledTimes(1);
+    render(<ShopifyVincularPage />);
+
+    expect(
+      await screen.findByText(
+        "Solo un administrador de la empresa puede vincular una tienda de Shopify. Pídele a un administrador que abra la app de Powip en Shopify.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Vincular tienda" })).not.toBeInTheDocument();
+    expect(listWarehouses).not.toHaveBeenCalled();
   });
 
   it("admin: preselecciona el almacén por defecto de la tienda y llama a linkShopifyApp con code, storeId e inventoryId", async () => {
@@ -215,6 +222,8 @@ describe("Página para vincular una tienda de Shopify", () => {
         "Elige la tienda y el almacén de Powip para tu tienda de Shopify. Los pedidos nuevos entrarán a esa tienda y el stock se tomará de ese almacén.",
       ),
     ).toBeInTheDocument();
+    // Dice a qué empresa de Powip se vincula.
+    expect(screen.getByText("Se vinculará con la empresa Empresa A.")).toBeInTheDocument();
     // Con dos tiendas no hay ninguna elegida todavía y el botón espera.
     expect(select("Tienda de Powip").value).toBe("");
     expect(screen.getByRole("button", { name: "Vincular tienda" })).toBeDisabled();
@@ -280,7 +289,7 @@ describe("Página para vincular una tienda de Shopify", () => {
 
     expect(
       await screen.findByText(
-        "¡Listo! uno.myshopify.com quedó vinculada a Tienda B. Puedes volver a Shopify: la app ya muestra el estado de la conexión. Ahora elige qué pedidos traer.",
+        "¡Listo! uno.myshopify.com quedó vinculada a Tienda B. Puedes volver a Shopify: la app ya muestra el estado de la conexión. Ahora configura la primera sincronización.",
       ),
     ).toBeInTheDocument();
     expect(window.sessionStorage.getItem(LINK_CODE_STORAGE_KEY)).toBeNull();
@@ -313,6 +322,34 @@ describe("Página para vincular una tienda de Shopify", () => {
     expect(screen.queryByRole("button", { name: "Vincular tienda" })).not.toBeInTheDocument();
   });
 
+  it("un 410 de un envío viejo que llega después del éxito no reemplaza la pantalla de éxito", async () => {
+    let finishFirst: (value: { shopUrl: string; storeId: string; inventoryId: string }) => void = () => {};
+    let rejectSecond: (reason: unknown) => void = () => {};
+    jest
+      .mocked(linkShopifyApp)
+      .mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)))
+      .mockReturnValueOnce(new Promise((_, reject) => (rejectSecond = reject)));
+    mockSession = sessionOf({ company: { id: "company-a", name: "Empresa A", stores: [STORES[0]] } });
+    await renderForm();
+
+    // Dos envíos en el mismo instante, antes de que el botón llegue a deshabilitarse.
+    const form = screen.getByRole("button", { name: "Vincular tienda" }).closest("form") as HTMLFormElement;
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(linkShopifyApp).toHaveBeenCalledTimes(2);
+
+    await act(async () => finishFirst({ shopUrl: "uno.myshopify.com", storeId: "store-a", inventoryId: "wh-2" }));
+    expect(await screen.findByText(/uno\.myshopify\.com quedó vinculada a Tienda A/)).toBeInTheDocument();
+
+    await act(async () => rejectSecond({ response: { status: 410, data: { message: "Código inválido" } } }));
+
+    expect(screen.getByText(/uno\.myshopify\.com quedó vinculada a Tienda A/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Configurar sincronización" })).toBeInTheDocument();
+    expect(screen.queryByText(/El código venció o ya se usó/)).not.toBeInTheDocument();
+  });
+
   it("404: muestra el mensaje del backend, conserva el código y deja corregir la elección", async () => {
     jest.mocked(linkShopifyApp).mockRejectedValue({ response: { status: 404, data: { message: "No encontramos ese almacén en tu empresa." } } });
     mockSession = sessionOf({ company: { id: "company-a", name: "Empresa A", stores: [STORES[0]] } });
@@ -327,6 +364,12 @@ describe("Página para vincular una tienda de Shopify", () => {
     // El mensaje se va al volver a elegir y un nuevo intento usa el mismo código.
     fireEvent.change(select("Almacén"), { target: { value: "wh-1" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Vincular tienda" }));
+    await waitFor(() => expect(linkShopifyApp).toHaveBeenCalledTimes(2));
+    expect(linkShopifyApp).toHaveBeenLastCalledWith({ code: CODE, storeId: "store-a", inventoryId: "wh-1" });
+    // La segunda respuesta también termina de procesarse antes de cerrar el test.
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
   it("un error sin respuesta del backend muestra el texto general", async () => {

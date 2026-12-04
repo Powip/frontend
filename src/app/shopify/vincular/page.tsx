@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
-import { hasAdminAccess, isSuperadmin } from "@/config/permissions.config";
+import { hasAdminAccess } from "@/config/permissions.config";
 import { loginUrl } from "@/lib/sessionExpiry";
 import { clearLinkCode, linkErrorMessage, takeLinkCode } from "@/lib/shopifyLinkCode";
 import { linkShopifyApp } from "@/services/shopifyService";
@@ -21,6 +21,8 @@ const TITLE = "Vincular tienda de Shopify";
 // Texto a revisar (Octa)
 const INTRO =
   "Elige la tienda y el almacén de Powip para tu tienda de Shopify. Los pedidos nuevos entrarán a esa tienda y el stock se tomará de ese almacén.";
+// Texto a revisar (Octa): no viene en la tabla de textos; dice a qué empresa se vincula.
+const companyLine = (companyName: string) => `Se vinculará con la empresa ${companyName}.`;
 // Texto a revisar (Octa)
 const STORE_LABEL = "Tienda de Powip";
 // Texto a revisar (Octa)
@@ -54,7 +56,7 @@ const WAREHOUSE_PLACEHOLDER = "Elige un almacén";
 const SYNC_LABEL = "Configurar sincronización";
 // Texto a revisar (Octa)
 const linkedMessage = (shopUrl: string, storeName: string) =>
-  `¡Listo! ${shopUrl} quedó vinculada a ${storeName}. Puedes volver a Shopify: la app ya muestra el estado de la conexión. Ahora elige qué pedidos traer.`;
+  `¡Listo! ${shopUrl} quedó vinculada a ${storeName}. Puedes volver a Shopify: la app ya muestra el estado de la conexión. Ahora configura la primera sincronización.`;
 
 const SELECT_CLASS =
   "w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
@@ -103,7 +105,7 @@ export default function ShopifyVincularPage() {
   const [modalOpen, setModalOpen] = useState(false);
 
   const company = auth?.company ?? null;
-  const isAdmin = hasAdminAccess(auth?.user?.role) || isSuperadmin(auth?.user);
+  const isAdmin = hasAdminAccess(auth?.user?.role);
   const canLink = !!code && !!company && isAdmin;
 
   // Primero se lee el código (queda guardado y sale de la URL); recién después puede mandar al login.
@@ -155,7 +157,7 @@ export default function ShopifyVincularPage() {
       });
       setModalOpen(true);
     } catch (err) {
-      // El mensaje se arma aparte: el error de la solicitud lleva el código en su cuerpo.
+      // El mensaje sale de los textos propios, no del error de la solicitud.
       const message = linkErrorMessage(err);
       if ((err as { response?: { status?: unknown } } | null)?.response?.status === 410) {
         forgetCode();
@@ -171,6 +173,33 @@ export default function ShopifyVincularPage() {
 
   if (loading || !auth || code === undefined) {
     return <PowipPulseLoader label="Cargando..." />;
+  }
+
+  // Una vez vinculada, la pantalla de éxito manda sobre cualquier otro estado (por ejemplo, una respuesta tardía de otro envío).
+  if (linked && company) {
+    return (
+      <Shell>
+        <div className="flex items-start gap-3 rounded-xl border border-teal-100 bg-teal-50 p-6 dark:border-teal-800 dark:bg-teal-900/20">
+          <CheckCircle2 aria-hidden="true" className="mt-0.5 h-6 w-6 shrink-0 text-green-500" />
+          <p className="text-sm text-teal-700 dark:text-teal-400">{linkedMessage(linked.shopUrl, linked.storeName)}</p>
+        </div>
+        <Button
+          onClick={() => setModalOpen(true)}
+          className="w-full bg-teal-600 hover:bg-teal-700 text-white shadow-md transition active:scale-95"
+        >
+          <Settings2 className="mr-2 h-4 w-4" />
+          {SYNC_LABEL}
+        </Button>
+        <ShopifySyncConfigModal
+          isOpen={modalOpen}
+          onClose={() => setModalOpen(false)}
+          shopUrl={linked.shopUrl}
+          companyId={company.id}
+          storeId={linked.storeId}
+          storeOptions={stores}
+        />
+      </Shell>
+    );
   }
 
   if (!code) {
@@ -196,32 +225,6 @@ export default function ShopifyVincularPage() {
     return (
       <Shell>
         <p className="text-gray-600 dark:text-gray-300">{NOT_ADMIN_MESSAGE}</p>
-      </Shell>
-    );
-  }
-
-  if (linked) {
-    return (
-      <Shell>
-        <div className="flex items-start gap-3 rounded-xl border border-teal-100 bg-teal-50 p-6 dark:border-teal-800 dark:bg-teal-900/20">
-          <CheckCircle2 aria-hidden="true" className="mt-0.5 h-6 w-6 shrink-0 text-green-500" />
-          <p className="text-sm text-teal-700 dark:text-teal-400">{linkedMessage(linked.shopUrl, linked.storeName)}</p>
-        </div>
-        <Button
-          onClick={() => setModalOpen(true)}
-          className="w-full bg-teal-600 hover:bg-teal-700 text-white shadow-md transition active:scale-95"
-        >
-          <Settings2 className="mr-2 h-4 w-4" />
-          {SYNC_LABEL}
-        </Button>
-        <ShopifySyncConfigModal
-          isOpen={modalOpen}
-          onClose={() => setModalOpen(false)}
-          shopUrl={linked.shopUrl}
-          companyId={company.id}
-          storeId={linked.storeId}
-          storeOptions={stores}
-        />
       </Shell>
     );
   }
@@ -259,6 +262,7 @@ export default function ShopifyVincularPage() {
   return (
     <Shell>
       <p className="text-gray-600 dark:text-gray-300">{INTRO}</p>
+      {company.name && <p className="text-sm font-medium text-gray-700 dark:text-gray-200">{companyLine(company.name)}</p>}
       <form onSubmit={submit} className="space-y-5">
         <div>
           <label htmlFor="shopify-link-store" className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">

@@ -29,7 +29,7 @@ describe("ShopifySyncConfigModal", () => {
     jest.mocked(axiosAuth.post).mockResolvedValue({ data: {} });
     renderModal();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "Iniciar sincronizacion" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Iniciar sincronización" }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     const [url, body, config] = jest.mocked(axiosAuth.post).mock.calls[0];
@@ -38,11 +38,30 @@ describe("ShopifySyncConfigModal", () => {
     expect(config).toBeUndefined();
   });
 
+  it("no ofrece importar carritos y manda checkouts desactivado, sin fecha", async () => {
+    jest.mocked(axiosAuth.post).mockResolvedValue({ data: {} });
+    renderModal();
+
+    expect(screen.queryByLabelText(/carritos/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Iniciar sincronización" }));
+
+    await waitFor(() => expect(axiosAuth.post).toHaveBeenCalled());
+    const [, body] = jest.mocked(axiosAuth.post).mock.calls[0];
+    expect(body).toStrictEqual({
+      companyId: "company-a",
+      storeId: "store-a",
+      checkouts: { enabled: false },
+      products: { strategy: "all" },
+    });
+  });
+
   it("si no es administrador de la empresa de la tienda (403), lo dice", async () => {
     jest.mocked(axiosAuth.post).mockRejectedValue({ response: { status: 403 } });
     renderModal();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "Iniciar sincronizacion" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Iniciar sincronización" }));
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Solo un administrador de la empresa puede sincronizar con Shopify."),
@@ -67,7 +86,7 @@ describe("ShopifySyncConfigModal", () => {
           storeOptions={storeOptions}
         />,
       );
-    const startButton = () => screen.getByRole("button", { name: "Iniciar sincronizacion" });
+    const startButton = () => screen.getByRole("button", { name: "Iniciar sincronización" });
 
     it("con tienda vinculada no pide elegir y manda esa", async () => {
       jest.mocked(axiosAuth.post).mockResolvedValue({ data: {} });

@@ -31,6 +31,15 @@ jest.mock("@/components/auth/AuthGuard", () => ({
 
 describe("AppContainer", () => {
   beforeEach(() => { mockAuth = null; });
+  it("no muestra el sidebar en la página de vinculación de Shopify", () => {
+    mockPathname = "/shopify/vincular";
+    mockAuth = { user: { id: "fixture-user" } };
+    render(<AppContainer>vincular</AppContainer>);
+
+    expect(screen.queryByTestId("sidebar")).not.toBeInTheDocument();
+    expect(screen.getByText("vincular")).toBeInTheDocument();
+  });
+
   it.each(["/onboarding", "/onboarding/callback"])(
     "no muestra el sidebar en %s",
     (pathname) => {
