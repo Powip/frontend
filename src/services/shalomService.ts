@@ -332,8 +332,13 @@ export const generateShalomLabelPdf = async (
 };
 
 /** Cotizar un envío individual */
+/**
+ * Recotizar una guía (CourierTrackingView). Va a ms-integrations con la sesión y la empresa, como el modal de envío:
+ * la API oficial de Shalom cotiza con la cuenta de cada empresa. El total viene en `data.total_amount`.
+ */
 export const quoteShalom = async (
   token: string,
+  companyId: string,
   data: {
     origin: string;
     destination: string;
@@ -344,18 +349,16 @@ export const quoteShalom = async (
     weight: number;
     quantity: number;
   },
-): Promise<{
-  precio: number;
-  moneda: string;
-  status: string;
-  message?: string;
-}> => {
+): Promise<{ precio: number; moneda: string }> => {
   const res = await axiosAuth.post(
-    `${API_COURIER}/shipping-guides/shalom/quote`,
-    data,
+    `${API_INTEGRATIONS}/shalom/quote`,
+    { companyId, shipments: [data] },
     { headers: headers(token) },
   );
-  return res.data;
+  return {
+    precio: Number(res.data?.data?.total_amount ?? 0),
+    moneda: res.data?.data?.currency ?? "PEN",
+  };
 };
 
 /** Actualizar la cotización de una guía en la DB */

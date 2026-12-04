@@ -728,7 +728,8 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
   };
 
   const handleQuoteDirectly = async (guide: TrackingGuide) => {
-    if (!auth?.accessToken) return;
+    if (!auth?.accessToken || !auth?.company?.id) return;
+    const companyId = auth.company.id;
 
     // Para cotizar necesitamos los detalles de la guía (agencia origen, destino, paquetes)
     // Pero el usuario dice que "la cotización debería de poderse calcular" si ya existe.
@@ -777,7 +778,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
         quantity: Number(firstShipment?.quantity) || 1
       };
 
-      const quoteRes = await quoteShalom(auth.accessToken, quoteData);
+      const quoteRes = await quoteShalom(auth.accessToken, companyId, quoteData);
       
       if (quoteRes.precio) {
         await updateGuideQuote(auth.accessToken, guide.id, quoteRes.precio, quoteRes.moneda);
