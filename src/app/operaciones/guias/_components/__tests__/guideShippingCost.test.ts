@@ -1,6 +1,6 @@
 import { guideShippingCost, orderShippingCost } from "../guideShippingCost";
 
-const orders = new Map<string, { carrierShippingCost?: number | string | null; shippingCostReal?: number | string | null }>([
+const orders = new Map<string, { carrierShippingCost?: number | string | null; shippingCostReal?: number | string | null; shippingCostSource?: string | null }>([
   ["o1", { carrierShippingCost: "12.50" }],
   ["o2", { carrierShippingCost: 10 }],
   ["o3", { carrierShippingCost: null }],
@@ -40,9 +40,29 @@ it("redondea la suma a centavos", () => {
   expect(guideShippingCost({ orderIds: ["a", "b"] }, floaty).amount).toBe(0.3);
 });
 
-it("orderShippingCost: real ?? estimado (> 0), para el KPI del mes", () => {
+it("orderShippingCost: real ?? estimado; null = sin dato (nunca un 0 inventado)", () => {
   expect(orderShippingCost({ carrierShippingCost: "8", shippingCostReal: "9.5" })).toBe(9.5);
   expect(orderShippingCost({ carrierShippingCost: "8", shippingCostReal: null })).toBe(8);
-  expect(orderShippingCost({ carrierShippingCost: "0" })).toBe(0);
-  expect(orderShippingCost({ carrierShippingCost: "abc" })).toBe(0);
+  expect(orderShippingCost({ carrierShippingCost: "0" })).toBeNull();
+  expect(orderShippingCost({ carrierShippingCost: "abc" })).toBeNull();
+  expect(orderShippingCost({ carrierShippingCost: null })).toBeNull();
+});
+
+// FEAT-39 T6 (6.10): un 0 con fuente es un costo de 0 (tarifa 0 válida, D12; MANUAL 0, T5). Sin fuente sigue sin dato.
+it("orderShippingCost: un 0 con fuente es conocido; sin fuente no", () => {
+  expect(orderShippingCost({ carrierShippingCost: "0.00", shippingCostSource: "TARIFA" })).toBe(0);
+  expect(orderShippingCost({ carrierShippingCost: 0, shippingCostSource: "MANUAL" })).toBe(0);
+  expect(orderShippingCost({ carrierShippingCost: "0", shippingCostSource: null })).toBeNull();
+  expect(orderShippingCost({ carrierShippingCost: null, shippingCostSource: "TARIFA" })).toBeNull();
+});
+
+it("guía con todos sus costos en 0 con fuente: S/ 0 estimado, no «sin tarifa»", () => {
+  const zero = new Map([
+    ["z1", { carrierShippingCost: "0.00", shippingCostSource: "TARIFA" }],
+    ["z2", { carrierShippingCost: 0, shippingCostSource: "MANUAL" }],
+    ["z3", { carrierShippingCost: "0" }],
+  ]);
+  expect(guideShippingCost({ orderIds: ["z1", "z2"] }, zero)).toEqual({ amount: 0, kind: "estimado", missing: 0 });
+  expect(guideShippingCost({ orderIds: ["z1", "z3"] }, zero)).toEqual({ amount: 0, kind: "parcial", missing: 1 });
+  expect(guideShippingCost({ orderIds: ["z3"] }, zero)).toEqual({ amount: null, kind: "sin_tarifa", missing: 1 });
 });
