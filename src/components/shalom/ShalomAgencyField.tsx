@@ -34,6 +34,11 @@ interface ShalomAgencyFieldProps {
   disabled?: boolean;
   /** Marca el campo como faltante mientras no haya agencia elegida. */
   required?: boolean;
+  /**
+   * FEAT-39 T6 (6.3): el catálogo no se pudo cargar (error, respuesta sin éxito o 0 agencias). Se avisa una vez por
+   * carga, para que la página ofrezca escribir la agencia a mano.
+   */
+  onCatalogUnavailable?: () => void;
 }
 
 /**
@@ -50,16 +55,22 @@ export function ShalomAgencyField({
   location,
   disabled,
   required,
+  onCatalogUnavailable,
 }: ShalomAgencyFieldProps) {
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<ShalomAgencyOption[]>([]);
   const [found, setFound] = useState<ShalomAgencyOption[]>([]);
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState(false);
+  // La carga del catálogo terminó (con o sin agencias).
+  const [catalogSettled, setCatalogSettled] = useState(false);
 
   const { fetchAgencies, scheduleFetchAgencies } = useShalomAgencySearch(
     {
-      onLoading: (key, value) => setLoading((prev) => ({ ...prev, [key]: value })),
+      onLoading: (key, value) => {
+        setLoading((prev) => ({ ...prev, [key]: value }));
+        if (key === CATALOG_KEY && !value) setCatalogSettled(true);
+      },
       onResult: (key, result) => (key === CATALOG_KEY ? setCatalog(result) : setFound(result)),
     },
     { catalogWhenEmpty: true },
@@ -68,6 +79,14 @@ export function ShalomAgencyField({
   useEffect(() => {
     void fetchAgencies("", CATALOG_KEY);
   }, [fetchAgencies]);
+
+  // Terminó de cargar y no hay agencias: falló, respondió sin éxito o vino vacío.
+  const catalogUnavailable = catalogSettled && catalog.length === 0;
+  const onCatalogUnavailableRef = useRef(onCatalogUnavailable);
+  onCatalogUnavailableRef.current = onCatalogUnavailable;
+  useEffect(() => {
+    if (catalogUnavailable) onCatalogUnavailableRef.current?.();
+  }, [catalogUnavailable]);
 
   const locationKey = agencyLocationKey(location);
   const located = useMemo(

@@ -275,3 +275,39 @@ describe("ShalomAgencyField — filtro por ubicación del cliente", () => {
     expect(optionNames()).toEqual(["HUACHO PLAZA API"]);
   });
 });
+
+/** FEAT-39 T6 (6.3) — si el catálogo no carga, la página ofrece escribir la agencia a mano. */
+describe("ShalomAgencyField — catálogo no disponible", () => {
+  it("avisa una vez si el catálogo da error", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    get.mockRejectedValueOnce(new Error("Shalom 522"));
+    const onCatalogUnavailable = jest.fn();
+    mount({ onCatalogUnavailable });
+    await waitFor(() => expect(onCatalogUnavailable).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onCatalogUnavailable).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it("avisa si el catálogo responde sin éxito o vacío", async () => {
+    get.mockResolvedValueOnce({ data: { success: false } });
+    const first = jest.fn();
+    const view = render(<ShalomAgencyField label="Agencia" selectedAgency="" onSelect={jest.fn()} onCatalogUnavailable={first} />);
+    await waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    get.mockResolvedValueOnce(ok([]));
+    const second = jest.fn();
+    render(<ShalomAgencyField label="Agencia" selectedAgency="" onSelect={jest.fn()} onCatalogUnavailable={second} />);
+    await waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+  });
+
+  it("con el catálogo cargado no avisa", async () => {
+    const onCatalogUnavailable = jest.fn();
+    mount({ onCatalogUnavailable });
+    await loaded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onCatalogUnavailable).not.toHaveBeenCalled();
+  });
+});
+
