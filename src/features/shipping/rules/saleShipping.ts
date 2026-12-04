@@ -28,6 +28,11 @@ export function saleZoneOf(department: string | null | undefined, province: stri
   return regionOf(department, province);
 }
 
+/** Departamento y provincia sin mayúsculas, tildes ni espacios de más: para saber si el usuario los cambió. */
+export function salePlaceKey(department: string | null | undefined, province: string | null | undefined): string {
+  return `${normalizePlace(department)}|${normalizePlace(province)}`;
+}
+
 export const ZONE_LABEL: Record<Region, string> = { LIMA: "Lima Metropolitana", CALLAO: "Callao", PROVINCIA: "Provincia" };
 
 /** Una respuesta que de verdad es una cotización (no un 200 de otra cosa). */

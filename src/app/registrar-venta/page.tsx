@@ -106,6 +106,7 @@ import {
   fallbackSaleCouriers,
   isShalomCourier,
   saleCourierSuffix,
+  salePlaceKey,
   saleRegion,
   saleZoneOf,
   shippingNeedsAmount,
@@ -395,6 +396,8 @@ function RegistrarVentaContent() {
     customerNotes: "",
   });
   const [salesRegion, setSalesRegion] = useState<"LIMA" | "PROVINCIA">("LIMA");
+  // Edición: departamento y provincia con los que se cargó el pedido. Mientras no cambien, queda la región guardada.
+  const [savedRegionPlace, setSavedRegionPlace] = useState<string | null>(null);
 
   /* ---------------- Programar envío ----------------
      Mismo mecanismo que "Reprogramar" en Pedidos (RescheduleDialog /
@@ -757,7 +760,8 @@ function RegistrarVentaContent() {
     const cust = orderData.customer;
     setClientFound(cust);
     setOriginalClient(cust);
-    setClientForm(clientToFormFields(cust));
+    const loadedClientForm = clientToFormFields(cust);
+    setClientForm(loadedClientForm);
     setOrderDeliveryAgency(orderData.deliverySnapshot?.agency ?? "");
     setShalomAgencyApiName("");
     setShalomAgencyId("");
@@ -778,6 +782,7 @@ function RegistrarVentaContent() {
     });
 
     setSalesRegion(orderData.salesRegion);
+    setSavedRegionPlace(salePlaceKey(loadedClientForm.department, loadedClientForm.province));
 
     // --- Programar envío (si el pedido ya venía reprogramado) ---
     if (orderData.callStatus === "SCHEDULED" && orderData.callbackAt) {
@@ -1237,6 +1242,7 @@ function RegistrarVentaContent() {
     setShalomCatalogDown(false);
     setCourierDropped(null);
     setSalesRegion("LIMA");
+    setSavedRegionPlace(null);
     setScheduleDelivery(false);
     setScheduledDeliveryDate("");
 
@@ -1267,10 +1273,15 @@ function RegistrarVentaContent() {
   };
 
   // Auto-calcular salesRegion con el departamento y la provincia del cliente (FEAT-39 D5: Lima Metropolitana y Callao
-  // son Lima; Huaral, Cañete y el resto, provincia).
+  // son Lima; Huaral, Cañete y el resto, provincia). En la edición queda la guardada hasta que cambien.
   useEffect(() => {
-    if (clientForm.department) setSalesRegion(saleRegion(clientForm.department, clientForm.province));
-  }, [clientForm.department, clientForm.province]);
+    if (!clientForm.department) return;
+    if (savedRegionPlace !== null) {
+      if (savedRegionPlace === salePlaceKey(clientForm.department, clientForm.province)) return;
+      setSavedRegionPlace(null);
+    }
+    setSalesRegion(saleRegion(clientForm.department, clientForm.province));
+  }, [clientForm.department, clientForm.province, savedRegionPlace]);
 
   // Auto-cargar productos cuando cambia el inventario (instantáneo, sin debounce).
   // OJO: no incluir `searchProducts` en las deps — su identidad cambia en cada
@@ -1305,6 +1316,9 @@ function RegistrarVentaContent() {
 
   const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingShopifyCodOrder);
   const saleZone = saleZoneOf(clientForm.department, clientForm.province);
+  // Edición sin cambiar el lugar: si la región guardada no es la que da hoy la regla, se muestra la guardada.
+  const keptSavedRegion =
+    savedRegionPlace !== null && !!saleZone && saleRegion(clientForm.department, clientForm.province) !== salesRegion;
   const clientDocumentErrors = validateClientDocument(
     clientForm.documentType,
     clientForm.documentNumber,
@@ -3112,7 +3126,7 @@ function RegistrarVentaContent() {
 
                     {/* Zona calculada (FEAT-39 T6, 6.6): sale del departamento y la provincia, sin botón manual */}
                     <div className="space-y-2">
-                      {saleZone ? (
+                      {saleZone && !keptSavedRegion ? (
                         <p className="text-xs font-medium text-muted-foreground">{`Zona calculada: ${ZONE_LABEL[saleZone]}`}</p>
                       ) : orderId ? (
                         <p className="text-xs font-medium text-muted-foreground">

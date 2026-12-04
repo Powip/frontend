@@ -11,6 +11,7 @@ import {
   isShalomCourier,
   isShippingQuote,
   saleCourierSuffix,
+  salePlaceKey,
   saleRegion,
   saleZoneOf,
   shippingNeedsAmount,
@@ -163,5 +164,12 @@ describe("saleShipping — T6", () => {
     expect(saleZoneOf("Piura", "")).toBe("PROVINCIA");
     expect(saleZoneOf("", "")).toBeNull();
     expect(saleZoneOf(null, "Lima")).toBeNull();
+  });
+
+  it("clave del lugar: ignora mayúsculas, tildes y espacios; cambia si cambia el departamento o la provincia", () => {
+    expect(salePlaceKey("Lima", "Cañete")).toBe(salePlaceKey(" LIMA ", "cañete"));
+    expect(salePlaceKey("Lima", "Huaral")).not.toBe(salePlaceKey("Lima", "Lima"));
+    expect(salePlaceKey("Lima", "Lima")).not.toBe(salePlaceKey("Callao", "Lima"));
+    expect(salePlaceKey(null, undefined)).toBe(salePlaceKey("", ""));
   });
 });

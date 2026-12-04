@@ -379,4 +379,33 @@ describe("Registrar venta — zona calculada sin botón Lima/Provincia (6.6)", (
     await waitFor(() => expect(http.put).toHaveBeenCalled());
     expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ salesRegion: "PROVINCIA" }));
   }, 20000);
+
+  it("edición: un pedido viejo de Huaral guardado como Lima conserva la región si no cambia el lugar", async () => {
+    responseOrder = { ...existingOrder, salesRegion: "LIMA", customer: { ...client, city: "Lima", province: "Huaral", district: "Huaral" } };
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Courier Viejo"));
+    expect(screen.getByText("Zona guardada: Lima")).toBeInTheDocument();
+    expect(screen.queryByText(/Venta de provincia detectada/)).not.toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /actualizar venta/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ salesRegion: "LIMA" }));
+  }, 20000);
+
+  it("edición: si se cambia la provincia, la zona se vuelve a calcular", async () => {
+    // El desplegable de provincias (Radix ScrollArea) necesita ResizeObserver, que jsdom no trae.
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    responseOrder = { ...existingOrder, salesRegion: "LIMA", customer: { ...client, city: "Lima", province: "Huaral", district: "Huaral" } };
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Courier Viejo"));
+    expect(screen.getByText("Zona guardada: Lima")).toBeInTheDocument();
+    // Departamento, provincia y distrito (en ese orden): la provincia es el primero que dice «Huaral».
+    await userEvent.click(screen.getAllByRole("combobox").filter((box) => box.textContent === "Huaral")[0]);
+    await userEvent.click(await screen.findByText("Cañete"));
+    expect(await screen.findByText("Zona calculada: Provincia")).toBeInTheDocument();
+    expect(screen.getByText(/Venta de provincia detectada/)).toBeInTheDocument();
+  }, 20000);
 });
