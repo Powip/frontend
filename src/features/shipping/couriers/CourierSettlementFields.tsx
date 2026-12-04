@@ -108,7 +108,7 @@ function OlvaHeadquarterField({ value, onChange, disabled }: { value: string; on
         onChange={(event) => onChange(event.target.value || undefined)}
       >
         <option value="">{headquarters.isPending ? "Cargando sedes…" : "Sin definir"}</option>
-        {!known && <option value={value}>{headquarters.isError ? `Sede ${value}` : `Sede ${value} (ya no está en Olva)`}</option>}
+        {!known && <option value={value}>{headquarters.isSuccess ? `Sede ${value} (ya no está en Olva)` : `Sede ${value}`}</option>}
         {list.map((item) => (
           <option key={item.id} value={item.id}>
             {item.headquarterName}

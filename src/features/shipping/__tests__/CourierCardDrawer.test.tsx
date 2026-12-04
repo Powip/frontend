@@ -31,7 +31,7 @@ const open = (tab: "datos" | "tarifa" | "cargos" | "liquida" | "historial" = "ta
 beforeEach(() => {
   jest.clearAllMocks();
   (listShippingZones as jest.Mock).mockResolvedValue({ zones: [], capabilities: { canManage: true } });
-  mockHeadquarters.mockReturnValue({ data: HEADQUARTERS, isPending: false, isError: false });
+  mockHeadquarters.mockReturnValue({ data: HEADQUARTERS, isPending: false, isError: false, isSuccess: true });
 });
 
 describe("Ficha del courier", () => {
@@ -322,8 +322,25 @@ describe("FEAT-39 T6: Shalom Pro y Olva en la ficha", () => {
     expect(await saveAndGetPro()).toEqual({ originHeadquarterId: "13" });
   });
 
+  it("Olva: una sede guardada que ya no está en Olva se dice solo cuando las sedes cargaron", async () => {
+    (getCourierCard as jest.Mock).mockResolvedValue(withPro("OLVA", { originHeadquarterId: "99" }));
+    open("liquida");
+
+    const sede = (await screen.findByLabelText("Sede de origen (Olva)")) as HTMLSelectElement;
+    expect(Array.from(sede.options).map((o) => o.text)).toContain("Sede 99 (ya no está en Olva)");
+  });
+
+  it("Olva: mientras cargan las sedes no dice que la guardada ya no está", async () => {
+    mockHeadquarters.mockReturnValue({ data: undefined, isPending: true, isError: false, isSuccess: false });
+    (getCourierCard as jest.Mock).mockResolvedValue(withPro("OLVA", { originHeadquarterId: "13" }));
+    open("liquida");
+
+    const sede = (await screen.findByLabelText("Sede de origen (Olva)")) as HTMLSelectElement;
+    expect(Array.from(sede.options).map((o) => o.text)).toEqual(["Cargando sedes…", "Sede 13"]);
+  });
+
   it("Olva: si las sedes no cargan, se dice y se puede guardar igual sin tocar la sede", async () => {
-    mockHeadquarters.mockReturnValue({ data: undefined, isPending: false, isError: true });
+    mockHeadquarters.mockReturnValue({ data: undefined, isPending: false, isError: true, isSuccess: false });
     (getCourierCard as jest.Mock).mockResolvedValue(withPro("OLVA", { originHeadquarterId: "12", weightKg: 2 }));
     open("liquida");
 
