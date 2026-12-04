@@ -50,7 +50,8 @@ export function guideProviderPending(
 ): { provider: GuideProvider | null; pending: number } {
   const provider = guideProvider(guide.courierName);
   if (!provider || guide.status !== "APROBADA") return { provider, pending: 0 };
-  if (provider === "OLVA") return { provider, pending: getOlvaBulkEligibleOrderIds(guide, ordersById).length };
+  // Olva: la misma regla que «Registrar en Olva (N)» de la lista (registro masivo, FEAT-35); el id no se usa.
+  if (provider === "OLVA") return { provider, pending: getOlvaBulkEligibleOrderIds({ ...guide, id: "" }, ordersById).length };
   const orders = (guide.orderIds ?? []).flatMap((id) => {
     const order = ordersById.get(id);
     return order ? [order] : [];
