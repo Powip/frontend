@@ -232,6 +232,35 @@ describe("Registrar venta — «Método de envío» con los couriers del canal (
     expect(method()).toHaveValue("Motorizado");
   }, 20000);
 
+  it("venta nueva: mientras llega la lista del canal nuevo no deja registrar con la del canal anterior", async () => {
+    mountPage();
+    const user = await fillSale();
+    await waitFor(() => expect(methodOptions()).toContain("Shalom"));
+    await user.selectOptions(method(), "Shalom");
+    const agency = field(/^agencia$/i).getByRole("combobox");
+    await within(agency).findByRole("option", { name: /MIRAFLORES CENTRO/ });
+    await user.selectOptions(agency, "MIRAFLORES CENTRO LIMA");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+
+    // La lista de WhatsApp tarda: se sigue viendo la del Live, pero no se puede registrar con ella.
+    let answerWsp: (value: unknown) => void = () => {};
+    const usual = http.get.getMockImplementation()!;
+    http.get.mockImplementation((url: string, config?: { params?: Record<string, string> }) =>
+      String(url).includes("/sale-couriers") && config?.params?.channelId === "channel-wsp"
+        ? new Promise((resolve) => { answerWsp = resolve; })
+        : usual(url, config));
+    await user.selectOptions(field(/canal de venta/i).getByRole("combobox"), "channel-wsp");
+    expect(await screen.findByText("Cargando los couriers del canal…")).toBeInTheDocument();
+    expect(method()).toHaveValue("Shalom");
+    expect(submitButton()).toBeDisabled();
+
+    answerWsp({ data: { ruleScope: "CHANNEL", restricted: true, couriers: [MOTO] } });
+    expect(await screen.findByText("Shalom no está habilitado en este canal: elige otro método de envío.")).toBeInTheDocument();
+    expect(screen.queryByText("Cargando los couriers del canal…")).not.toBeInTheDocument();
+    await user.selectOptions(method(), "Motorizado");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+  }, 20000);
+
   it("edición: el courier guardado se muestra aunque ya no esté habilitado y no se cambia", async () => {
     mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
     mountPage();

@@ -2270,6 +2270,9 @@ function RegistrarVentaContent() {
   const couriersListLoading = usingFallbackCouriers && isLoadingCouriers;
   const chosenCourier = courierOptions.find((courier) => courier.name === orderDetails.enviaPor) ?? null;
   const chosenIsOther = orderDetails.enviaPor === OTHER_COURIER;
+  // Venta nueva: cambió la tienda o el canal y la lista nueva no llegó (se ve la anterior). Con un courier de la lista no
+  // se registra hasta que llegue; si falla o tarda más que el tope, se usa la de la empresa (nunca traba para siempre).
+  const saleCouriersStale = !orderId && !!saleCouriers.data && !saleCouriers.fresh && !!orderDetails.enviaPor && !chosenIsOther;
   // Edición: el courier guardado se muestra aunque ya no esté en la lista (no se borra).
   const savedCourierOutside = !!orderId && !!orderDetails.enviaPor && !chosenIsOther && !chosenCourier ? orderDetails.enviaPor : null;
   const chosenMode: DeliveryMode | null = !orderDetails.enviaPor
@@ -2526,7 +2529,8 @@ function RegistrarVentaContent() {
     !linesMissingChoice.length &&
     !packsEngine.pvsOpen &&
     !shippingPending &&
-    !shippingNeed;
+    !shippingNeed &&
+    !saleCouriersStale;
 
   const checklist = [
     { ok: origin.hasStore, msg: "Selecciona la tienda de la venta" },
@@ -2551,6 +2555,7 @@ function RegistrarVentaContent() {
     { ok: hasValidSalesChannel, msg: "Selecciona el canal de venta de esta tienda" },
     { ok: !!orderDetails.closingChannel, msg: "Selecciona el canal de cierre" },
     { ok: hasValidDelivery, msg: deliveryChecklistMessage },
+    ...(saleCouriersStale ? [{ ok: false, msg: "Cargando los couriers del canal…" }] : []),
     ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
     ...(shippingNeed ? [{ ok: false, msg: SHIPPING_NEED_MESSAGE[shippingNeed] }] : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
