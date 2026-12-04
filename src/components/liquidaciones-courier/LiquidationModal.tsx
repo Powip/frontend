@@ -53,6 +53,7 @@ import {
   dayLabel,
   guideChargeMessage,
   isOverpaid,
+  isRejectedOrder,
   limaToday,
   METHOD_BADGE,
   methodsFor,
@@ -313,7 +314,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       toast.success(
         same && after?.courierCost === o.courierCost
           ? `${o.orderNumber}: sin cambios`
-          : `${o.orderNumber}: entrega ${value === null ? "sin tarifa" : soles(value)}${after?.courierCost != null ? ` · total ${soles(after.courierCost)}` : ""}`,
+          : `${o.orderNumber}: ${isRejectedOrder(o) ? "ida" : "entrega"} ${value === null ? "sin tarifa" : soles(value)}${after?.courierCost != null ? ` · total ${soles(after.courierCost)}` : ""}`,
       );
       return next;
     });
@@ -837,6 +838,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     canSeeCosts={canSeeCosts}
                     canEdit={canEditCosts && !closedStatus}
                     attemptsEditable={canEditCosts && !closedStatus && g.newRejectionRules === true}
+                    zeroCostAllowed={g.newRejectionRules === true}
                     busy={busy}
                     onSaveCost={saveCourierCost}
                     onAttempt={changeAttempts}

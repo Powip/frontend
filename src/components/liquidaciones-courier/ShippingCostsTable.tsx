@@ -52,6 +52,8 @@ export interface ShippingCostsTableProps {
   canEdit: boolean;
   /** «+1 intento» / «−1»: además, guía creada desde la fecha de corte de T5 (si no, ms-courier responde 409). */
   attemptsEditable: boolean;
+  /** Guía creada desde la fecha de corte de T5: solo ahí ms-courier acepta un costo 0. */
+  zeroCostAllowed: boolean;
   busy: string | null;
   onSaveCost: (order: LiquidationOrder, cost: number | null) => Promise<void>;
   onAttempt: (order: LiquidationOrder, delta: 1 | -1) => void;
@@ -66,6 +68,7 @@ export function ShippingCostsTable({
   canSeeCosts,
   canEdit,
   attemptsEditable,
+  zeroCostAllowed,
   busy,
   onSaveCost,
   onAttempt,
@@ -75,6 +78,7 @@ export function ShippingCostsTable({
   const showCost = canSeeCosts && rows.some((o) => o.courierCost !== undefined);
   const showMargin = canSeeCosts && rows.some((o) => o.shippingMargin !== undefined);
   const missingRate = showCost && rows.some((o) => o.courierCostKind === "sin_tarifa");
+  const missingRateEditable = canEdit && rows.some((o) => o.courierCostKind === "sin_tarifa" && o.costEditable === true);
   if (!rows.length) return null;
   return (
     <div className="border-b border-border/60 px-5 py-2.5">
@@ -88,7 +92,7 @@ export function ShippingCostsTable({
           >
             Couriers & Tarifas ({courierName})
           </a>
-          {canEdit ? " o escribe el costo abajo." : "."}
+          {missingRateEditable ? " o escribe el costo abajo." : "."}
         </p>
       )}
       <div className="overflow-x-auto">
@@ -113,6 +117,7 @@ export function ShippingCostsTable({
                 showMargin={showMargin}
                 canEdit={canEdit}
                 attemptsEditable={attemptsEditable && ATTEMPT_BUCKETS.has(o.bucket)}
+                zeroCostAllowed={zeroCostAllowed}
                 busy={busy}
                 onSaveCost={onSaveCost}
                 onAttempt={onAttempt}
@@ -133,6 +138,7 @@ function ShippingRow({
   showMargin,
   canEdit,
   attemptsEditable,
+  zeroCostAllowed,
   busy,
   onSaveCost,
   onAttempt,
@@ -207,6 +213,7 @@ function ShippingRow({
                   o={o}
                   label={`Costo de ${rejected ? "ida" : "entrega"} de ${o.orderNumber}`}
                   disabled={busy === `cost:${o.orderId}`}
+                  zeroAllowed={zeroCostAllowed}
                   onSave={(cost) => onSaveCost(o, cost)}
                 />
               </label>
@@ -237,7 +244,19 @@ function ShippingRow({
 }
 
 /** Costo de la entrega (o la ida) en línea: se guarda al salir del campo o con Enter. Vacío = borra lo escrito a mano. */
-function CostInput({ o, label, disabled, onSave }: { o: LiquidationOrder; label: string; disabled: boolean; onSave: (cost: number | null) => Promise<void> }) {
+function CostInput({
+  o,
+  label,
+  disabled,
+  zeroAllowed,
+  onSave,
+}: {
+  o: LiquidationOrder;
+  label: string;
+  disabled: boolean;
+  zeroAllowed: boolean;
+  onSave: (cost: number | null) => Promise<void>;
+}) {
   const current = o.deliveryCost ?? null;
   const initial = current === null ? "" : amountText(current);
   const [text, setText] = useState(initial);
@@ -245,6 +264,12 @@ function CostInput({ o, label, disabled, onSave }: { o: LiquidationOrder; label:
     const parsed = parseSoles(text);
     if (parsed === "invalid") {
       toast.error("El costo debe ser un monto de 0 o más, con hasta 2 decimales.");
+      setText(initial);
+      return;
+    }
+    // Mismo texto que el 409 de ms-courier: con la regla anterior un 0 se ignora.
+    if (parsed !== null && !zeroAllowed && toCents(parsed) === 0) {
+      toast.error("En las guías anteriores al cambio un costo 0 no se aplica: escribe un monto o déjalo vacío para usar la tarifa");
       setText(initial);
       return;
     }

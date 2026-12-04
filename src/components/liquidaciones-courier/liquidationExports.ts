@@ -26,10 +26,11 @@ export interface ShippingExportOptions {
   canSeeShippingCosts?: boolean;
 }
 /** Costo del pedido en el estado de cuenta: el de T5 si lo manda ms-courier (marcado estimado o sin tarifa); si no, la suma de siempre. */
+// La suma de siempre: sin la parte del viaje (tiene su línea «Viaje») ni lo estimado de pedidos en camino.
 const orderCostText = (o: LiquidationOrder) => {
-  if (o.courierCost === undefined) return soles((o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission);
-  if (o.courierCost === null) return "Sin tarifa";
-  return `${soles(o.courierCost)}${o.courierCostKind === "estimado" ? " (estimado)" : ""}`;
+  if (o.deliveryCostSource === "sin_tarifa") return "Sin tarifa";
+  const total = soles((o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission);
+  return o.returnCostEstimated ? `${total} (estimado)` : total;
 };
 
 /** Excel: una fila por guía con el desglose de costos (spec §10.2). */

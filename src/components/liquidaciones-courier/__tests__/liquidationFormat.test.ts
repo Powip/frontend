@@ -316,23 +316,19 @@ describe("FEAT-39 T5 — costo de envío por pedido", () => {
 
 describe("FEAT-39 T5 — exportaciones con el envío por pedido", () => {
   const t5Guide = guide({ envioCobradoClientes: 18, margenEnvio: -3, newRejectionRules: true });
-  const t5Detail = detail(t5Guide, {
-    orders: [
-      order({ shippingCharged: 8, courierCost: 12, courierCostKind: "estimado", shippingMargin: -4 }),
-      order({ orderId: "o2", orderNumber: "ORD-2", shippingCharged: 10, courierCost: null, courierCostKind: "sin_tarifa", shippingMargin: null }),
-    ],
-  });
   const table = (spec: ReturnType<typeof guideStatementPdfSpec>) => spec.tables!.find((t) => t.title === "Pedidos")!;
   const foot = (spec: ReturnType<typeof guideStatementPdfSpec>) => Object.fromEntries(spec.foot ?? []);
 
-  it("el estado de cuenta (va al courier) queda como antes: sin margen ni cobrado al cliente; el costo dice si es estimado o sin tarifa", () => {
-    const withReal = detail(t5Guide, {
-      orders: [...t5Detail.orders, order({ orderId: "o3", orderNumber: "ORD-3", courierCost: 9, courierCostKind: "real", shippingMargin: 1, shippingCharged: 10 })],
-    });
-    const spec = guideStatementPdfSpec(withReal);
+  it("el estado de cuenta (va al courier) queda como antes: la suma de siempre, «Sin tarifa» y el retorno «(estimado)»", () => {
+    const orders = [
+      order({ deliveryCost: 8, commission: 1, courierCost: 20, courierCostKind: "estimado", shippingCharged: 8 }),
+      order({ orderId: "o2", orderNumber: "ORD-2", deliveryCost: null, deliveryCostSource: "sin_tarifa", failedCost: 3, courierCost: null, courierCostKind: "sin_tarifa" }),
+      order({ orderId: "o3", orderNumber: "ORD-3", deliveryCost: 6, returnCost: 8, returnCostEstimated: true, courierCost: 14, courierCostKind: "estimado" }),
+    ];
+    const spec = guideStatementPdfSpec(detail(t5Guide, { orders }));
     const pedidos = table(spec);
     expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
-    expect(pedidos.rows.map((r) => r[7])).toEqual([`${soles(12)} (estimado)`, "Sin tarifa", soles(9)]);
+    expect(pedidos.rows.map((r) => r[7])).toEqual([soles(9), "Sin tarifa", `${soles(14)} (estimado)`]);
     expect(JSON.stringify(spec)).not.toMatch(/Margen|Cobrado al cliente|Envío cobrado/);
     expect(spec.landscape).toBeFalsy();
   });

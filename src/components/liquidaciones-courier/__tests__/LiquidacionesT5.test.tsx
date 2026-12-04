@@ -430,7 +430,7 @@ describe("exportar el estado de cuenta", () => {
     const spec = downloadPdf.mock.calls[0][0] as { tables: Array<{ title: string; head: string[]; rows: unknown[][] }> };
     const pedidos = spec.tables.find((t) => t.title === "Pedidos")!;
     expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
-    expect(pedidos.rows[0][7]).toBe(`${soles(9)} (estimado)`);
+    expect(pedidos.rows[0][7]).toBe(soles(9));
     expect(JSON.stringify(spec)).not.toMatch(/Margen|Cobrado al cliente|Envío cobrado/);
   });
 });
@@ -455,5 +455,37 @@ describe("revisión 04-12: «Según la ficha» y «costos reales»", () => {
     renderView();
     expect(await screen.findByText("costos reales")).toBeInTheDocument();
     expect(screen.queryByText("según tarifa")).not.toBeInTheDocument();
+  });
+});
+
+describe("revisión final 04-12", () => {
+  it("en una guía anterior al cambio no se acepta 0 (ms-courier lo rechaza)", async () => {
+    const { user, dialog } = await openGuide(guide({ ...T5_GUIDE, newRejectionRules: false }));
+    const input = within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" });
+    await user.clear(input);
+    await user.type(input, "0{Enter}");
+    expect(toast.error).toHaveBeenLastCalledWith("En las guías anteriores al cambio un costo 0 no se aplica: escribe un monto o déjalo vacío para usar la tarifa");
+    expect(service.setOrderCourierCost).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" })).toHaveValue("8.00");
+  });
+
+  it("«o escribe el costo abajo» solo si el pedido sin tarifa se puede editar", async () => {
+    const { dialog } = await openGuide(guide(T5_GUIDE), withOrder(1, { costEditable: false }));
+    expect(within(dialog).getByText(/Hay pedidos sin tarifa del courier/)).not.toHaveTextContent(/escribe el costo/);
+  });
+
+  it("el aviso al guardar la ida de un rechazado dice «ida»", async () => {
+    const g = guide(T5_GUIDE);
+    service.setOrderCourierCost.mockResolvedValue(detail(g, { orders: withOrder(1, { deliveryCost: 6, courierCost: 11, courierCostKind: "estimado" }) }));
+    const { user, dialog } = await openGuide(g);
+    await user.type(within(dialog).getByRole("textbox", { name: "Costo de ida de ORD-2" }), "6{Enter}");
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith(`ORD-2: ida ${soles(6)} · total ${soles(11)}`));
+  });
+
+  it("el detalle del pedido dice «Sin tarifa» si falta la tarifa de la entrega", async () => {
+    const { user, dialog } = await openGuide(guide(T5_GUIDE));
+    await user.click(within(dialog).getByRole("button", { name: "Ver pedido ORD-2" }));
+    const summary = within(dialog).getByRole("region", { name: "Detalle del pedido ORD-2" });
+    expect(within(summary).getByText("Costo de entrega").nextSibling).toHaveTextContent("Sin tarifa");
   });
 });
