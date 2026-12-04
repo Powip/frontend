@@ -129,7 +129,7 @@ jest.mock("@/components/modals/ReassignSellerModal", () => ({
 
 import axios from "axios";
 import { toast } from "sonner";
-import { openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
+import { buildReceiptsDocument, openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -263,6 +263,9 @@ describe("VentasPage — imprimir seleccionados en Ventas pendientes", () => {
       "http://ventas/order-header/o-1/receipt",
     ]);
     expect(mockedAxios.patch).not.toHaveBeenCalled();
+    // FEAT-40 F0: cada etiqueta de la vista previa sabe la tienda de su pedido.
+    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
+    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1"]);
   });
 
   it("cerrar la vista previa no cambia estados", async () => {
@@ -453,6 +456,9 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     ]);
     expect(toast.error).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
+    // FEAT-40 F0: la impresión directa también pasa la tienda de cada pedido.
+    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(printReceipts).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1", "store-1"]);
   });
 
   it("un usuario sin permiso de Atención puede abrir una venta confirmada sin redirección", async () => {

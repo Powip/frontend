@@ -121,6 +121,7 @@ import {
 import { SaleSecondaryDetails } from "@/components/ventas/SaleSecondaryDetails";
 import { StatusSelect } from "@/components/ventas/StatusSelect";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
+import { toLabelOrderContext } from "@/utils/printOrderLabel";
 import { BulkPrintPreviewDialog } from "@/components/ventas/BulkPrintPreviewDialog";
 import CommentsTimelineModal from "@/components/modals/CommentsTimelineModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
@@ -1033,7 +1034,7 @@ Estado: ${sale.status}
     if (printScope !== activePrintScope.current || epoch !== printEpoch.current)
       throw new Error("La sesión cambió. Vuelve a abrir la vista previa.");
     if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-    return res.data;
+    return { ...res.data, labelContext: toLabelOrderContext(currentSale) };
   }, [printScope, mutationSale]);
 
   // Confirmar impresión y cambiar estados
@@ -1128,7 +1129,7 @@ Estado: ${sale.status}
             saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, currentSale),
           );
           if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return res.data;
+          return { ...res.data, labelContext: toLabelOrderContext(currentSale) };
         }),
       );
 
