@@ -22,6 +22,13 @@ jest.mock("@/hooks/useSuperadminData", () => {
   const vacio = () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
   return { useClientPayments: vacio, useAdminActions: vacio, useUsersSummary: vacio };
 });
+const mockConexiones = jest.fn();
+jest.mock("@/hooks/usePartnerConnections", () => ({
+  useAdminPartnerConnections: (companyId: string | null) => {
+    mockConexiones(companyId);
+    return { data: [], isError: false, refetch: jest.fn() };
+  },
+}));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const NOW = new Date("2026-12-10T15:00:00Z");
@@ -34,6 +41,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  mockConexiones.mockReset();
   for (const fn of [eximir, quitarExencion, suspender, levantarSuspension]) (fn as jest.Mock).mockReset().mockResolvedValue([]);
 });
 
@@ -151,4 +159,32 @@ it("sin empresa no hay botones de empresa", () => {
   for (const nombre of ["Eximir", "Suspender", "Quitar exención", "Levantar suspensión"]) {
     expect(within(dialogo).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
   }
+});
+
+it("la ficha de una empresa muestra las integraciones con partners después de las tiendas, con su empresa y sus tiendas", () => {
+  const dialogo = ficha(fuente(), [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [{ id: "s1", name: "Tienda Norte" }] }]);
+  const tiendas = within(dialogo).getByRole("heading", { name: "Tiendas y canales" });
+  const partners = within(dialogo).getByRole("heading", { name: "Integraciones con partners" });
+  expect(tiendas.compareDocumentPosition(partners) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(mockConexiones).toHaveBeenCalledWith("c1");
+  // Con una sola tienda, el diálogo de «Conectar Wizybot» ya la trae elegida.
+  fireEvent.click(within(dialogo).getByRole("button", { name: "Conectar Wizybot" }));
+  expect(screen.getByLabelText("Tienda")).toHaveValue("s1");
+});
+
+it("sin empresa la ficha no muestra integraciones con partners ni las pide", () => {
+  const clients = fuente({
+    clients: [
+      {
+        userId: "u9", state: "PAYING", chargeInProgress: false, access: "OK", plan: "Basic", gateway: "FLOW",
+        startDate: "2026-11-25", endDate: "2026-12-24", autoRenewal: true, mrr: 99, nextChargeDate: "2026-12-25",
+        nextAmount: 99, pendingPlan: null, scheduled: null, addOns: [], extraRucs: [], firstPaymentAt: null,
+        lastPaymentAt: null, lastPaymentAmount: null, paymentsCount: 1, totalPaid: 99, lastFailedAt: null,
+        checkoutAttempts: 0, subscriptionId: null, flowCharging: null,
+      },
+    ],
+  });
+  const dialogo = ficha(clients, []);
+  expect(within(dialogo).queryByRole("heading", { name: "Integraciones con partners" })).not.toBeInTheDocument();
+  expect(mockConexiones).not.toHaveBeenCalled();
 });

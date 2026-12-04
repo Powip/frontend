@@ -35,6 +35,26 @@ export function Definicion({ termino, children }: { termino: string; children: R
   );
 }
 
+/** Sección de la ficha de un cliente: título en mayúsculas chicas y una línea arriba. */
+export function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2 border-t border-pc-border-soft pt-4">
+      <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{titulo}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Renglón «etiqueta … valor» de la ficha; va dentro de un `<dl>`. */
+export function Dato({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 text-[13px]">
+      <dt className="text-pc-text-muted">{label}</dt>
+      <dd className="text-right font-medium text-pc-text">{children || "—"}</dd>
+    </div>
+  );
+}
+
 export interface MetaKpi {
   actual: number;
   objetivo: number;

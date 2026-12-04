@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
 import { Pagination } from "@/components/ui/pagination";
@@ -17,7 +17,8 @@ import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog"
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
-import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
+import { PartnersFicha } from "./PartnersFicha";
+import { Dato, EstadoCliente, EstadoUso, Pastilla, Seccion } from "./ui";
 
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
 // pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo.
@@ -28,24 +29,6 @@ const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | 
   PENDING: { texto: "Pendiente", tono: "warn" },
   FAILED: { texto: "Rechazado", tono: "bad" },
 };
-
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2 border-t border-pc-border-soft pt-4">
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Dato({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-3 text-[13px]">
-      <dt className="text-pc-text-muted">{label}</dt>
-      <dd className="text-right font-medium text-pc-text">{children || "—"}</dd>
-    </div>
-  );
-}
 
 function textoContacto(row: ClientRow): string {
   return [
@@ -376,16 +359,19 @@ export function ClienteFicha({
             )}
 
             {row.company && (
-              <Seccion titulo="Tiendas y canales">
-                <p className="text-[13px]">
-                  {row.company.stores && row.company.stores.length > 0
-                    ? row.company.stores.map((s) => s.name).join(" · ")
-                    : "Sin tiendas"}
-                </p>
-                {row.company.sales_channels && row.company.sales_channels.length > 0 && (
-                  <p className="text-[12px] text-pc-text-muted">Canales: {row.company.sales_channels.join(", ")}</p>
-                )}
-              </Seccion>
+              <>
+                <Seccion titulo="Tiendas y canales">
+                  <p className="text-[13px]">
+                    {row.company.stores && row.company.stores.length > 0
+                      ? row.company.stores.map((s) => s.name).join(" · ")
+                      : "Sin tiendas"}
+                  </p>
+                  {row.company.sales_channels && row.company.sales_channels.length > 0 && (
+                    <p className="text-[12px] text-pc-text-muted">Canales: {row.company.sales_channels.join(", ")}</p>
+                  )}
+                </Seccion>
+                <PartnersFicha key={`partners-${row.key}`} companyId={row.company.id} stores={row.company.stores ?? []} />
+              </>
             )}
 
             {row.company && (

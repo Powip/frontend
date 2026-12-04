@@ -48,6 +48,9 @@ const clientes: AdminClients = {
 
 const mockHooks: Record<string, unknown> = {};
 const mockActionsArgs = jest.fn();
+jest.mock("@/hooks/usePartnerConnections", () => ({
+  useAdminPartnerConnections: () => ({ data: [], isError: false, refetch: jest.fn() }),
+}));
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminActions: (filtro: unknown) => {
     mockActionsArgs(filtro);

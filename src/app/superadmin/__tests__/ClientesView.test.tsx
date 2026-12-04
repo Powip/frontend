@@ -77,6 +77,9 @@ const mockPayments = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 
+jest.mock("@/hooks/usePartnerConnections", () => ({
+  useAdminPartnerConnections: () => ({ data: [], isError: false, refetch: jest.fn() }),
+}));
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminClients: () => mockHooks.clients,
   usePlatformUsage: () => mockHooks.usage,
