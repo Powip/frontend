@@ -20,8 +20,8 @@ import { draftToInput, ruleSummary, type RuleDraft } from "./ruleDraft";
 
 /**
  * FEAT-39 T3 (spec §6.3) — Envíos por canal: cuánto le cobra cada tienda al cliente por el envío, con una tarjeta para
- * «Toda la tienda» y una por canal. Registrar venta llena el envío con esta regla (T3b); Live la usa en las tiendas
- * prendidas (T3c). Una tarjeta por tienda, en columnas, con una fila compacta por canal.
+ * «Toda la tienda» y una por canal. Registrar venta (T3b) y Live (T3c) cobran el envío con esta regla. Una tarjeta por
+ * tienda, en columnas, con una fila compacta por canal.
  */
 export default function ShippingRulesTab({ companyId }: { companyId: string }) {
   const [data, setData] = useState<ShippingRulesList | null>(null);
@@ -90,7 +90,7 @@ export default function ShippingRulesTab({ companyId }: { companyId: string }) {
         <h2 className="font-semibold">Envíos por canal</h2>
         <p className="text-sm text-muted-foreground">
           Cuánto le cobras al cliente por el envío en cada tienda y canal. Un canal sin regla propia usa la de «Toda la tienda».
-          Registrar venta llena el envío con esta regla y Live la usa en las tiendas donde ya está activa.
+          Registrar venta y Live cobran el envío con esta regla; sin regla, el envío queda por coordinar.
         </p>
       </div>
 

@@ -43,7 +43,6 @@ import { useRouter } from "next/navigation";
 import { isSuperadmin, hasAdminAccess } from "@/config/permissions.config";
 
 interface Store {
-  deliverySettings?: { options: import("@/features/live/types").StoreDeliveryOption[] };
   id: string;
   company_id?: string;
   color?: string | null;
@@ -64,7 +63,6 @@ interface NewStore {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ShippingZonesTab from "@/features/shipping/ShippingZonesTab";
 import ShippingRulesTab from "@/features/shipping/rules/ShippingRulesTab";
-import LegacyLiveCoverages from "@/features/shipping/rules/LegacyLiveCoverages";
 
 import CatalogoMarcas from "@/components/brands/CatalogoMarcas";
 import GestionAlmacenes from "@/components/forms/GestionAlmacenes";
@@ -864,17 +862,6 @@ export default function TiendasPage() {
 
           <TabsContent value="envios" className="space-y-8">
             {companyId && <ShippingRulesTab companyId={companyId} />}
-            {/* FEAT-39 T3c: cerradas y de a una tienda; se quitan en T3c-5. */}
-            <LegacyLiveCoverages
-              stores={commercialStores
-                .filter((store) => store.id)
-                .map((store) => ({
-                  id: store.id!,
-                  name: store.name,
-                  coverages: store.deliverySettings?.options || [],
-                }))}
-              onSaved={() => void fetchStore()}
-            />
           </TabsContent>
           <TabsContent value="zonas">
             {companyId && <ShippingZonesTab companyId={companyId} />}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axios from "axios";
 import { useRouter } from "next/navigation";
@@ -22,10 +22,6 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/components/brands/CatalogoMarcas", () => ({
   __esModule: true,
   default: () => null,
-}));
-jest.mock("@/components/forms/StoreDeliverySettings", () => ({
-  __esModule: true,
-  default: (props: any) => <div data-testid={`delivery-${props.storeId}`}>Coberturas: {props.initial.length}</div>,
 }));
 jest.mock("@/components/forms/GestionAlmacenes", () => ({
   __esModule: true,
@@ -198,17 +194,13 @@ describe("Configuración de tiendas comerciales", () => {
   });
 });
 
-it("opens delivery coverage for commercial stores without exposing the inherited store", async () => {
+it("Envíos muestra solo las reglas por canal: sin el editor viejo de coberturas de Live (FEAT-39 T3c-5)", async () => {
   render(<TiendasPage />);
   await screen.findByText(shop.name);
   await userEvent.setup().click(screen.getByRole("tab", { name: "Envíos" }));
   expect(await screen.findByTestId("shipping-rules")).toHaveTextContent(`Envíos por canal de ${companyId}`);
-  // Las coberturas viejas de Live arrancan cerradas (antes eran un scroll enorme debajo de las reglas).
-  const legacyCoverages = screen.getByRole("region", { name: "Coberturas viejas de Live" });
-  expect(screen.queryByTestId(`delivery-${shop.id}`)).not.toBeInTheDocument();
-  await userEvent.setup().click(within(legacyCoverages).getByRole("button", { name: /Coberturas viejas de Live/ }));
-  expect(await screen.findByTestId(`delivery-${shop.id}`)).toHaveTextContent("Coberturas: 0");
-  expect(screen.queryByTestId(`delivery-${legacy.id}`)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Coberturas viejas de Live" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Coberturas viejas de Live/)).not.toBeInTheDocument();
 });
 
 describe("Shopify en Tiendas, con la sesión (FEAT-24 SEC)", () => {
