@@ -88,6 +88,7 @@ import {
   isMercourierCourier,
 } from "@/utils/courierNormalizer";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import { shalomPendingOrders } from "@/app/operaciones/guias/_components/guideProviderPending";
 
 export interface ShippingGuide {
   id: string;
@@ -214,6 +215,8 @@ interface GuideDetailsModalProps {
   defaultCourier?: string | null;
   onGuideUpdated?: () => void;
   isCourierView?: boolean;
+  /** FEAT-39 T6 (6.10): «shalom» = al cargar, elige los pedidos que faltan y abre Shalom Pro (una vez por apertura). */
+  initialAction?: "shalom";
 }
 
 const EMPTY_ORDERS: OrderDetail[] = [];
@@ -274,6 +277,7 @@ export default function GuideDetailsModal({
   defaultCourier,
   onGuideUpdated,
   isCourierView = false,
+  initialAction,
 }: GuideDetailsModalProps) {
   const invalidateBusinessData = useInvalidateBusinessData();
   const { auth } = useAuth();
@@ -446,6 +450,23 @@ export default function GuideDetailsModal({
       fetchGuide();
     }
   }, [open, orderId, guideId, fetchGuide]);
+
+  // FEAT-39 T6 (6.10): el atajo «Registrar en Shalom (N)» de Guías activas hace lo mismo que el botón de abajo, una
+  // sola vez por apertura (no vuelve a abrirse al recargar la guía después de registrar).
+  const initialActionScope = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      initialActionScope.current = null;
+      return;
+    }
+    if (initialAction !== "shalom" || !loaded || !guide || initialActionScope.current === readScope) return;
+    initialActionScope.current = readScope;
+    if (guide.status !== "APROBADA" || normalizeCourier(guide.courierName) !== "Shalom") return;
+    const pending = shalomPendingOrders(ordersDetails);
+    if (pending.length === 0) return;
+    setSelectedOrderIds(new Set(pending.map((o) => o.id)));
+    setShalomModalOpen(true);
+  }, [open, initialAction, loaded, guide, ordersDetails, readScope]);
 
   // Guardar tracking de un pedido individual
   const handleSaveOrderTracking = async (orderId: string) => {
@@ -2206,12 +2227,9 @@ export default function GuideDetailsModal({
                 guide.status === "APROBADA" &&
                 normalizeCourier(guide.courierName) === "Shalom" &&
                 (() => {
-                  // ✅ Calcular cuántos pedidos necesitan envío
-                  const needsShalom = ordersDetails.filter(
-                    (o) =>
-                      !o.shalomStatus || // Sin status
-                      o.shalomStatus === "FALLIDO", // Fallidos
-                  );
+                  // ✅ Calcular cuántos pedidos necesitan envío: sin status o fallidos (FEAT-39 T6: regla compartida
+                  // con «Registrar en Shalom (N)» de Guías activas).
+                  const needsShalom = shalomPendingOrders(ordersDetails);
 
                   // ✅ Solo mostrar botón si hay pedidos pendientes
                   if (needsShalom.length === 0) return null;
