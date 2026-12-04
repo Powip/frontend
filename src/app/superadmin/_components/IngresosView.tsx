@@ -143,10 +143,12 @@ function Contenido({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Tarjeta titulo={`Proyección de ${monthName(mesActual)}`} subtitulo="Lo cobrado más lo que Flow cobra solo en lo que queda del mes">
+        {/* Texto a revisar (Octa): lo automático suma lo que cobran solas Flow y Shopify. */}
+        <Tarjeta titulo={`Proyección de ${monthName(mesActual)}`} subtitulo="Lo cobrado más lo que Flow y Shopify cobran solos en lo que queda del mes">
           <div className="space-y-1.5 text-[13px]">
             <Linea label="Cobrado hasta hoy" valor={projection.collected} />
-            <Linea label="+ Cobros automáticos de Flow" valor={projection.automatic} />
+            {/* Texto a revisar (Octa) */}
+            <Linea label="+ Cobros automáticos de Flow y Shopify" valor={projection.automatic} />
             <Linea label="= Proyección" valor={projection.total} fuerte />
             <p className="pt-2 text-[12px] text-pc-text-muted">Aparte, sin sumar:</p>
             <Linea label="Manuales por cobrar" valor={projection.manualToCollect} />

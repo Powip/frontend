@@ -2,7 +2,7 @@
  * Tests: Resumen del superadmin — tarjetas con los valores de control, «Qué atender hoy», bloque caído y 403 de usuarios.
  * Datos inventados con los totales de control de tanda-1-diseno §4.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminOverview, PlatformUsage } from "@/lib/superadmin/types";
 import { ResumenView } from "../_components/ResumenView";
@@ -113,6 +113,19 @@ it("las tarjetas muestran los valores de control", () => {
   const bajas = screen.getByRole("region", { name: "Bajas de noviembre" });
   expect(within(bajas).getByText("5")).toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Cobrado en diciembre" })).getByText(/proyección S\/ 2,330/)).toBeInTheDocument();
+});
+
+it.each([
+  ["Cobrado en diciembre", "cobros automáticos (Flow y Shopify) que vencen en lo que queda del mes"],
+  ["Clientes que pagan", "Clientes con una suscripción de Flow, Shopify o manual pagada y vigente, o con el cobro automático en curso"],
+])("la definición de «%s» incluye a Shopify", async (tarjeta, texto) => {
+  pintar();
+  const boton = within(screen.getByRole("region", { name: tarjeta })).getByRole("button", { name: `Qué significa ${tarjeta}` });
+  fireEvent.focus(boton);
+
+  const definicion = (await screen.findAllByText(new RegExp(texto.replace(/[()]/g, "\\$&"))))[0];
+  expect(definicion).toBeInTheDocument();
+  expect(definicion.textContent).not.toMatch(/cobros automáticos de Flow|cobro de Flow en curso|suscripción de Flow o manual/);
 });
 
 it("arma «Qué atender hoy» y cada aviso lleva a su lista", () => {

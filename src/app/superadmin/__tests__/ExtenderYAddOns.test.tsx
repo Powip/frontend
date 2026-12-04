@@ -156,7 +156,7 @@ describe("Add-ons", () => {
     const onClose = jest.fn();
     conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
     expect(screen.getByRole("heading", { name: "Regalar add-on" })).toBeInTheDocument();
-    expect(screen.getByText(/El add-on pago en Flow llega más adelante/)).toBeInTheDocument();
+    expect(screen.getByText("El add-on pago llega más adelante. Por ahora, solo de cortesía.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
     expect(screen.queryByRole("option", { name: /Add-on viejo/ })).not.toBeInTheDocument();
@@ -173,6 +173,29 @@ describe("Add-ons", () => {
       until: "2027-01-10",
       reason: "Prueba de un mes",
     });
+  });
+
+  it("en Shopify también solo cortesía, y el aviso no nombra a Flow", async () => {
+    conQuery(<AddOnDialog client={client({ gateway: "SHOPIFY" })} onClose={jest.fn()} now={NOW} />);
+    expect(screen.getByRole("heading", { name: "Regalar add-on" })).toBeInTheDocument();
+    expect(screen.getByText("El add-on pago llega más adelante. Por ahora, solo de cortesía.")).toBeInTheDocument();
+    expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
+    await screen.findByRole("option", { name: "Asistente IA" });
+  });
+
+  it.each([
+    ["SHOPIFY", "Ese add-on ya lo paga con Shopify."],
+    ["FLOW", "Ese add-on ya lo paga con Flow."],
+  ])("un add-on que ya paga la pasarela (%s) lo dice con su nombre y no deja agregarlo", async (gateway, aviso) => {
+    const pago = { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false };
+    conQuery(<AddOnDialog client={client({ gateway, addOns: [pago] })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Prueba de un mes" } });
+
+    expect(screen.getByText(aviso)).toBeInTheDocument();
+    expect(confirmar()).toBeDisabled();
   });
 
   it("en manual se elige entre monto pactado y cortesía", async () => {

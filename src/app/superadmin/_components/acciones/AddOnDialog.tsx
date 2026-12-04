@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { esMontoValido } from "@/lib/superadmin/acciones";
+import { esMontoValido, pasarelaQueCobra } from "@/lib/superadmin/acciones";
 import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
@@ -19,8 +19,8 @@ import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
-// FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow (o
-// Mercado Pago): solo de cortesía; el add-on pago en Flow llega en la entrega 3.
+// FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow, Shopify (o
+// Mercado Pago): solo de cortesía; el add-on pago por la pasarela llega en la entrega 3.
 
 const CATALOGO_MS = 5 * 60_000;
 
@@ -77,7 +77,8 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
       guardando={guardando}
       onClose={onClose}
     >
-      {!manual && <Nota>El add-on pago en Flow llega más adelante. Por ahora, solo de cortesía.</Nota>}
+      {/* Texto a revisar (Octa): vale para Flow y para Shopify. */}
+      {!manual && <Nota>El add-on pago llega más adelante. Por ahora, solo de cortesía.</Nota>}
       <CamposAccion bloqueado={incierto}>
         <Campo id="addon-codigo" label="Add-on">
           <select
@@ -96,7 +97,8 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
           </select>
         </Campo>
         {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
-        {yaLoPagaEnFlow && <Nota tono="warn">Ese add-on ya lo paga con Flow.</Nota>}
+        {/* Texto a revisar (Octa): nombra la pasarela de la suscripción (Shopify o, si no, Flow). */}
+        {yaLoPagaEnFlow && <Nota tono="warn">{`Ese add-on ya lo paga con ${pasarelaQueCobra(client.gateway)}.`}</Nota>}
         {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
         {manual && (
           <fieldset className="flex gap-4">

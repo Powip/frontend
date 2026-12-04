@@ -93,6 +93,16 @@ it("la proyección suma cobrado y automático, y deja aparte lo manual y lo apag
   expect(within(proyeccion).getByText("S/ 159")).toBeInTheDocument();
 });
 
+it("los textos de lo automático nombran a Flow y a Shopify; RUC extra sigue siendo de Flow", () => {
+  pintar();
+  const proyeccion = screen.getByRole("region", { name: "Proyección de diciembre" });
+  expect(within(proyeccion).getByText("Lo cobrado más lo que Flow y Shopify cobran solos en lo que queda del mes")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("+ Cobros automáticos de Flow y Shopify")).toBeInTheDocument();
+  expect(within(proyeccion).queryByText("+ Cobros automáticos de Flow")).not.toBeInTheDocument();
+  // El RUC extra es una suscripción propia en Flow: no cambia.
+  expect(within(screen.getByRole("region", { name: "RUC extra" })).getByText("con suscripción propia en Flow")).toBeInTheDocument();
+});
+
 it("dice cómo se cobra cada vencimiento", () => {
   pintar();
   const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });

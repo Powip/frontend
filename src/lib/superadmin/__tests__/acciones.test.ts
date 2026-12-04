@@ -82,3 +82,15 @@ it("los medios de pago son los cinco del backend", () => {
   expect(MEDIOS.map((m) => m.value)).toEqual(["YAPE", "PLIN", "TRANSFERENCIA", "EFECTIVO", "OTRO"]);
   expect(MEDIOS[0].label).toBe("Yape");
 });
+
+describe("mensajeError de los add-ons de la pasarela", () => {
+  it("FLOW_PAID_ADDON_LATER no nombra a Flow: también vale para Shopify", () => {
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_PAID_ADDON_LATER" }))).toBe(
+      "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
+    );
+  });
+
+  it("ALREADY_ACTIVE nombra a las dos pasarelas", () => {
+    expect(mensajeError(errorConRespuesta(409, { code: "ALREADY_ACTIVE" }))).toBe("Ese add-on ya lo paga con Flow o Shopify.");
+  });
+});

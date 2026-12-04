@@ -45,8 +45,9 @@ const MENSAJES: Record<string, string> = {
   END_DATE_OUT_OF_RANGE: "El nuevo fin tiene que ser posterior al actual y como mucho 92 días después de hoy.",
   AMOUNT_REQUIRED: "Falta el monto pactado con el cliente.",
   UNTIL_IN_PAST: "La fecha de fin ya pasó.",
-  FLOW_PAID_ADDON_LATER: "El add-on pago en Flow llega más adelante. Por ahora, solo de cortesía.",
-  ALREADY_ACTIVE: "Ese add-on ya lo paga con Flow.",
+  // Texto a revisar (Octa): estos dos valen para Flow y para Shopify.
+  FLOW_PAID_ADDON_LATER: "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
+  ALREADY_ACTIVE: "Ese add-on ya lo paga con Flow o Shopify.",
   MANAGED_BY_FLOW: "Ese add-on lo cobra Flow: se da de baja desde su suscripción.",
   ADDON_NOT_FOUND: "Ese add-on no está contratado.",
   ALREADY_SUSPENDED: "La empresa ya está suspendida.",
