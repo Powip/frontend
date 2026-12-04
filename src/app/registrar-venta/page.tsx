@@ -2437,6 +2437,16 @@ function RegistrarVentaContent() {
     // Solo actualizar el valor numérico si es un número válido (no estados intermedios como "10.").
     if (text === "" || !text.endsWith(".")) setShippingTotal(text === "" ? 0 : Number(text));
   };
+  // «Volver al calculado» o el monto escrito y borrado (V5: vacío no vale): con la regla, la cotización vuelve a poner
+  // su monto (si no da monto —por coordinar, no disponible o error— se sigue pidiendo); sin cotizar, vuelve lo guardado
+  // (en una venta nueva, nada).
+  const backToCalculatedShipping = () => {
+    setShippingManual(false);
+    if (quoteEnabled) return;
+    const base = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
+    setShippingTotal(base);
+    setShippingTotalDisplay(base === 0 ? "" : String(base));
+  };
   const shippingIdleHint = !quotableCurrency
     ? "La regla de envío se aplica a ventas en soles: escribe el monto."
     : !hasQuoteDestination
@@ -4079,7 +4089,7 @@ function RegistrarVentaContent() {
                           disabled={isSubmitting}
                           idleHint={shippingIdleHint}
                           onAmountChange={handleShippingText}
-                          onBackToQuote={() => setShippingManual(false)}
+                          onBackToQuote={backToCalculatedShipping}
                           onRecalculate={() => {
                             setShippingManual(false);
                             setShippingRecalc(true);

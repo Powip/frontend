@@ -483,6 +483,60 @@ describe("Registrar venta — envío cobrado según la regla de envío", () => {
     expect(postedOrder()).toEqual(expect.objectContaining({ shippingTotal: 25, shippingRule: "Monto manual" }));
   }, 20000);
 
+  it("V5: borrar el monto en «Cambiar monto» vuelve a lo calculado (no guarda 0 como «Monto manual»)", async () => {
+    quoting(quoteState({}));
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(method(), "Motorizado");
+    await shippingBox().findByText("S/ 12.00");
+    await changeAmount(user);
+    await user.clear(shippingField());
+    await user.tab();
+    expect(shippingBox().queryByRole("textbox")).not.toBeInTheDocument();
+    expect(shippingBox().getByText("S/ 12.00")).toBeInTheDocument();
+    expect(screen.queryByText("Monto manual")).not.toBeInTheDocument();
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder()).toEqual(expect.objectContaining({ shippingTotal: 12, shippingRule: "Lima S/ 12.00" }));
+  }, 20000);
+
+  it("V5 al editar: borrar el monto vuelve al guardado; con «por coordinar» se sigue pidiendo", async () => {
+    responseOrder = {
+      ...existingOrder, deliveryType: "DOMICILIO", courier: "Motorizado", courierId: "courier-moto", shippingTotal: 9, shippingRule: "Lima S/ 9.00",
+    } as unknown as typeof existingOrder;
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    const view = mountPage();
+    const user = userEvent.setup();
+    expect(await screen.findByText("Regla guardada: Lima S/ 9.00")).toBeInTheDocument();
+    await changeAmount(user);
+    await user.clear(shippingField());
+    await user.tab();
+    expect(shippingBox().queryByRole("textbox")).not.toBeInTheDocument();
+    expect(shippingBox().getByText("S/ 9.00")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /actualizar venta/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ shippingTotal: 9 }));
+    expect(http.put.mock.calls[0][1]).not.toHaveProperty("shippingRule");
+    view.unmount();
+
+    // Venta nueva con «por coordinar»: borrar lo escrito no lo da por pagado.
+    mockSearchParams = new URLSearchParams();
+    quoting(quoteState({ status: "POR_COORDINAR", charged: null, rule: { kind: "MODO", label: "Envío por coordinar", scope: "STORE" }, estimate: undefined, margin: undefined }));
+    mountPage();
+    const seller = await fillSale();
+    await seller.selectOptions(method(), "Motorizado");
+    expect(await screen.findByText("Por coordinar")).toBeInTheDocument();
+    await seller.type(shippingField(), "5");
+    await seller.clear(shippingField());
+    await seller.tab();
+    expect(shippingField()).toHaveValue("");
+    expect(screen.getByText("Escribe el envío cobrado al cliente (la regla dice «por coordinar»)")).toBeInTheDocument();
+    expect(submitButton()).toBeDisabled();
+  }, 30000);
+
   it("«no envío» no deja registrar hasta que se escribe el monto a mano", async () => {
     quoting(quoteState({ status: "NO_ENVIO", charged: null, rule: { kind: "EXCEPCION_DISTRITO", label: "Excepción de distrito: no hay envío", scope: "STORE" } }));
     mountPage();

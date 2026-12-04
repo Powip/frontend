@@ -32,6 +32,10 @@ interface Props {
   idleHint?: string;
   /** Texto nuevo del campo (solo números con hasta un punto decimal). */
   onAmountChange: (text: string) => void;
+  /**
+   * Volver a lo calculado (la regla o, en una venta guardada, lo guardado): «Volver al calculado» o el monto escrito y
+   * borrado al salir del campo (V5: vacío no vale). Si no hay calculado, la página lo sigue pidiendo.
+   */
   onBackToQuote: () => void;
   onRecalculate: () => void;
 }
@@ -151,8 +155,15 @@ export default function SaleShippingBox(props: Props) {
               if (AMOUNT_PATTERN.test(text)) props.onAmountChange(text);
             }}
             onBlur={(event) => {
-              const normalized = normalizeAmountText(event.target.value);
-              if (normalized !== event.target.value) props.onAmountChange(normalized);
+              const text = event.target.value;
+              // Se borró lo escrito: vuelve lo calculado (no se guarda un 0 que nadie escribió). Mientras se escribe, no.
+              if (manual && !text.trim()) {
+                setOpen(false);
+                props.onBackToQuote();
+                return;
+              }
+              const normalized = normalizeAmountText(text);
+              if (normalized !== text) props.onAmountChange(normalized);
             }}
           />
         ) : (

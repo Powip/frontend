@@ -175,4 +175,64 @@ describe("SaleShippingBox", () => {
     await user.type(input()!, "a");
     expect(changes).not.toContain("12a");
   });
+
+  it("V5: el monto escrito y borrado vuelve a lo calculado al salir del campo (vacío no vale)", async () => {
+    const user = userEvent.setup();
+    const onBackToQuote = jest.fn();
+    function Harness({ editing = false }: { editing?: boolean }) {
+      const [text, setText] = useState(editing ? "9" : "15");
+      const [manual, setManual] = useState(false);
+      return (
+        <SaleShippingBox
+          {...base}
+          editing={editing}
+          quoting={!editing}
+          quote={editing ? null : quote()}
+          manual={manual}
+          amountText={text}
+          charged={Number(text) || 0}
+          onAmountChange={(value) => {
+            setManual(true);
+            setText(value);
+          }}
+          onBackToQuote={() => {
+            onBackToQuote();
+            setManual(false);
+            setText(editing ? "9" : "15");
+          }}
+        />
+      );
+    }
+    const view = render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Cambiar monto" }));
+    await user.clear(input()!);
+    // Mientras se escribe, vacío se deja (no se pisa con el calculado).
+    expect(input()).toHaveValue("");
+    expect(onBackToQuote).not.toHaveBeenCalled();
+    await user.tab();
+    expect(onBackToQuote).toHaveBeenCalledTimes(1);
+    expect(input()).not.toBeInTheDocument();
+    expect(screen.getByText("S/ 15.00")).toBeInTheDocument();
+    view.unmount();
+
+    // Edición: vuelve lo guardado.
+    render(<Harness editing />);
+    await user.click(screen.getByRole("button", { name: "Cambiar monto" }));
+    await user.clear(input()!);
+    await user.tab();
+    expect(onBackToQuote).toHaveBeenCalledTimes(2);
+    expect(input()).not.toBeInTheDocument();
+    expect(screen.getByText("S/ 9.00")).toBeInTheDocument();
+  });
+
+  it("por coordinar o error: borrar el monto deja el campo abierto pidiéndolo", async () => {
+    const user = userEvent.setup();
+    const { props } = mount({ quote: quote({ status: "POR_COORDINAR", charged: null }), manual: true, amountText: "", charged: 0 });
+    await user.click(input()!);
+    await user.tab();
+    expect(input()).toBeInTheDocument();
+    expect(screen.getByText("Escribe el monto acordado (0 si es gratis).")).toBeInTheDocument();
+    // La página decide (sin calculado, sigue pidiendo); la caja no inventa un monto.
+    expect(props.onAmountChange).not.toHaveBeenCalled();
+  });
 });
