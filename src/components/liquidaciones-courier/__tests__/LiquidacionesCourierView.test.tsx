@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,6 +50,8 @@ const toast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toast.success(...a), error: (...a: unknown[]) => toast.error(...a) } }));
 
 beforeAll(() => {
+  // jsdom 20 no trae crypto.randomUUID (el modal lo usa para el requestId del pago).
+  if (typeof globalThis.crypto.randomUUID !== "function") Object.defineProperty(globalThis.crypto, "randomUUID", { value: randomUUID, configurable: true });
   Element.prototype.scrollIntoView = jest.fn();
 });
 beforeEach(() => jest.clearAllMocks());

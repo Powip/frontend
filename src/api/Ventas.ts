@@ -229,3 +229,30 @@ export const getSellerSummary = async (companyId: string, fromDate?: string, toD
   );
   return data;
 };
+
+/** FEAT-39 T5 R8 — una edición del costo de envío de un pedido (montos en soles). */
+export interface ShippingCostHistoryEntry {
+  field: string;
+  oldValue: number | null;
+  newValue: number | null;
+  /** Fuente después del cambio. */
+  source: string | null;
+  /** Fuente anterior (solo en la fila `field: 'source'`). */
+  oldSource?: string | null;
+  actorId: string | null;
+  /** LIQUIDACION, GUIA o PAGO. */
+  origin: string;
+  createdAt: string;
+}
+
+// Historial de ediciones del costo de envío (Finanzas o VIEW_SHIPPING_COSTS). Sin la migración, ms-ventas devuelve [].
+export const getShippingCostHistory = async (
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<ShippingCostHistoryEntry[]> => {
+  const { data } = await axios.get(
+    `${API.ventas}/order-header/${encodeURIComponent(orderId)}/shipping-cost-history`,
+    { signal },
+  );
+  return Array.isArray(data) ? data : [];
+};

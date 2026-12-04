@@ -2,6 +2,7 @@ import type {
   ChargeKind,
   ChargeType,
   CodSubtype,
+  CourierCostKind,
   CourierScore,
   CourierSummary,
   GuideLiquidation,
@@ -143,6 +144,86 @@ export const BUCKET_INFO: Record<OrderBucket, { label: string; tag: string; row:
 export function orderBucketInfo(o: Pick<LiquidationOrder, "bucket" | "returnStatus">) {
   const info = BUCKET_INFO[o.bucket];
   return o.bucket === "retorno" && o.returnStatus === "DEVUELTO" ? { ...info, label: "Devuelto" } : info;
+}
+
+// ───────────── FEAT-39 T5: costo de envío por pedido ─────────────
+
+export const failedAttemptsLabel = (n: number) => `${n} ${n === 1 ? "intento fallido" : "intentos fallidos"}`;
+/** Pedido rechazado (también el original de un reasignado y el que vuelve): no cobra ni el envío. */
+export function isRejectedOrder(o: Pick<LiquidationOrder, "bucket">): boolean {
+  return o.bucket === "fallido" || o.bucket === "reasignado" || o.bucket === "retorno";
+}
+export const COURIER_COST_KIND_INFO: Record<CourierCostKind, { label: string; tag: string }> = {
+  real: { label: "real", tag: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
+  estimado: { label: "estimado", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300" },
+  sin_tarifa: { label: "sin tarifa", tag: "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300" },
+};
+/** Dónde se editó el costo (R8). */
+export const COST_ORIGIN_LABEL: Record<string, string> = {
+  LIQUIDACION: "en Liquidaciones",
+  GUIA: "al generar la guía",
+  PAGO: "al registrar el pago",
+};
+const COST_FIELD_LABEL: Record<string, string> = {
+  estimatedCost: "Costo estimado",
+  realCost: "Costo real",
+  operatorCost: "Costo de operador",
+  extraCost: "Fallidas y retorno",
+};
+export function costFieldLabel(field: string): string {
+  if (COST_FIELD_LABEL[field]) return COST_FIELD_LABEL[field];
+  if (/real/i.test(field)) return "Costo real";
+  if (/estimat|estimad/i.test(field)) return "Costo estimado";
+  return "Costo";
+}
+export interface CostHistoryRow {
+  field: string;
+  oldValue: number | null;
+  newValue: number | null;
+  source: string | null;
+  oldSource?: string | null;
+  actorId: string | null;
+  origin: string;
+  createdAt: string;
+}
+export interface CostHistoryGroup {
+  key: string;
+  actorId: string | null;
+  origin: string;
+  createdAt: string;
+  lines: string[];
+}
+const moneyOrDash = (value: number | null | undefined) => (value === null || value === undefined ? "—" : soles(value));
+/**
+ * Historial del costo (R8): ms-ventas guarda una fila por campo que cambia y otra para la fuente, todas con la misma hora.
+ * Se agrupan por cambio (hora, quién, dónde); la fuente se funde con el monto. Un estimado en 0 con la fuente pasando de
+ * MANUAL a nada es borrar lo escrito a mano: «vuelve al calculado».
+ */
+export function costHistoryGroups(rows: CostHistoryRow[]): CostHistoryGroup[] {
+  const groups = new Map<string, CostHistoryRow[]>();
+  for (const row of rows) {
+    const key = `${row.createdAt}|${row.actorId ?? ""}|${row.origin}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.entries()].map(([key, list]) => {
+    const sourceRow = list.find((r) => r.field === "source");
+    const amounts = list.filter((r) => r.field !== "source");
+    const reset = !!sourceRow && sourceRow.oldSource === "MANUAL" && !sourceRow.source;
+    const lines = amounts.map((r) =>
+      r.field === "estimatedCost" && reset && !r.newValue
+        ? `${costFieldLabel(r.field)}: ${moneyOrDash(r.oldValue)} → vuelve al calculado`
+        : `${costFieldLabel(r.field)}: ${moneyOrDash(r.oldValue)} → ${moneyOrDash(r.newValue)}`,
+    );
+    const resetShown = reset && amounts.some((r) => r.field === "estimatedCost");
+    if (sourceRow && !resetShown) {
+      const text = `Fuente: ${sourceRow.oldSource || "—"} → ${sourceRow.source || "—"}`;
+      const at = amounts.findIndex((r) => r.field === "estimatedCost" || r.field === "realCost");
+      if (at >= 0) lines[at] = `${lines[at]} · ${text}`;
+      else lines.push(text);
+    }
+    const first = list[0];
+    return { key, actorId: first.actorId, origin: first.origin, createdAt: first.createdAt, lines };
+  });
 }
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
