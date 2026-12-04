@@ -66,43 +66,29 @@ import {
   type ShalomShipmentTracking,
 } from "@/components/shalom/shalomBatchSend";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import {
+  DECLARACION_JURADA_NINGUNA,
+  DECLARACION_JURADA_OPTIONS,
+  SHALOM_PACKAGE_TYPES as PACKAGE_TYPES,
+} from "@/components/shalom/shalomPackageTypes";
+import { shipmentDefaultsFromCard } from "@/components/shalom/shalomCardDefaults";
 
-// Sentinel para representar el valor vacío "" que exige la API de Shalom.
-// Radix Select no admite value="" en SelectItem — usar este sentinel y mapear al enviar.
-const DECLARACION_JURADA_NINGUNA = "__ninguna__";
+/** Campos del paquete que precarga la ficha: al editar uno, el pedido pierde la pastilla «De la ficha de Shalom». */
+const CARD_PACKAGE_FIELDS: readonly string[] = ["content", "aereo", "weight", "height", "width", "length"];
 
-// Lista exacta del enum del OpenAPI de Shalom. NO agregar valores fuera de este set.
-const DECLARACION_JURADA_OPTIONS = [
-  { value: DECLARACION_JURADA_NINGUNA, label: "Ninguna" },
-  { value: "Artículos de uso personal", label: "Artículos de uso personal" },
-  { value: "Documentos", label: "Documentos" },
-  { value: "Ropa", label: "Ropa" },
-  { value: "Electrodomésticos", label: "Electrodomésticos" },
-] as const;
-
-const PACKAGE_TYPES = [
-  { label: "SOBRE (5x30x20 cm)", value: "SOBRE", h: 5, w: 30, l: 20 },
-  {
-    label: "PAQUETE XXS (10x15x10 cm)",
-    value: "PAQUETE XXS",
-    h: 10,
-    w: 15,
-    l: 10,
-  },
-  {
-    label: "PAQUETE XS (15x20x12 cm)",
-    value: "PAQUETE XS",
-    h: 15,
-    w: 20,
-    l: 12,
-  },
-  { label: "PAQUETE S (20x30x12 cm)", value: "PAQUETE S", h: 20, w: 30, l: 12 },
-  { label: "PAQUETE M (24x30x20 cm)", value: "PAQUETE M", h: 24, w: 30, l: 20 },
-  { label: "PAQUETE L (30x42x23 cm)", value: "PAQUETE L", h: 30, w: 42, l: 23 },
-  { label: "CAJA (30x30x30 cm)", value: "CAJA", h: 30, w: 30, l: 30 },
-  { label: "BULTO (40x40x40 cm)", value: "BULTO", h: 40, w: 40, l: 40 },
-  { label: "Mercadería General (Manual)", value: "MERCADERIA" },
-];
+/** FEAT-39 T6 (6.11) — pastilla de origen del dato («De la ficha de Shalom», «de la venta»), como en el mockup. */
+function SourcePill({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 type Agency = ShalomAgencyOption;
 
@@ -203,26 +189,6 @@ export const generateMissingSecurityCodes = (count: number, taken: string[]): st
   return codes;
 };
 
-/**
- * FEAT-39 T2 — lo que la ficha del courier (Shalom Pro) precarga en cada envío: tipo de paquete (si «Mercadería» es
- * uno de los tipos de Shalom), peso, medidas y aéreo. La declaración jurada de la ficha es un sí/no y Shalom pide
- * un tipo: no se adivina.
- */
-export function shipmentDefaultsFromCard(pro: ProDefaults | null | undefined) {
-  if (!pro) return null;
-  const pkg = PACKAGE_TYPES.find((p) => p.value === pro.content?.trim().toUpperCase());
-  const positive = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined);
-  return {
-    content: pkg?.value,
-    aereo: typeof pro.aereo === "boolean" ? pro.aereo : undefined,
-    weight: positive(pro.weightKg),
-    height: positive(pro.heightCm) ?? pkg?.h,
-    width: positive(pro.widthCm) ?? pkg?.w,
-    length: positive(pro.lengthCm) ?? pkg?.l,
-    originAgencyName: pro.originAgencyName?.trim() || undefined,
-  };
-}
-
 /** Agencia Shalom que el pedido ya trae guardada desde Registrar venta («Shalom — <nombre>»). */
 interface SavedAgency {
   name: string;
@@ -274,6 +240,13 @@ export default function SendToShalomModal({
   const [cardDefaults, setCardDefaults] = useState<ProDefaults | null>(null);
   const appliedCardDefaultsRef = useRef(false);
   const cardOriginRef = useRef(false);
+  // FEAT-39 T6 (6.11): lo que vino de la ficha (pastilla hasta que se edita) y de la venta (mientras sea la guardada).
+  const [cardOrigin, setCardOrigin] = useState<string | null>(null);
+  const [cardDeclaracion, setCardDeclaracion] = useState<string | null>(null);
+  const [cardPackageOrders, setCardPackageOrders] = useState<Record<string, boolean>>({});
+  const [saleAgencies, setSaleAgencies] = useState<Record<string, string>>({});
+  // Lo que el usuario ya tocó en esta apertura: la ficha que llega después no lo pisa.
+  const touchedRef = useRef({ origin: false, declaracion: false, packages: new Set<string>() });
   const [quoting, setQuoting] = useState(false);
   const [sending, setSending] = useState(false);
   // Avance del envío por grupos (solo con lotes grandes).
@@ -356,6 +329,7 @@ export default function SendToShalomModal({
         // del distrito del cliente; si no está, se busca una vez por el nombre de la agencia.
         const pending = pendingSavedAgencyRef.current[type];
         const saved = pending ? findSavedAgency(agencies, pending) : undefined;
+        if (saved) setSaleAgencies((prev) => ({ ...prev, [type]: saved.api_name }));
         let retryByName = "";
         if (pending) {
           if (saved || pending.triedName || pending.name.length < AGENCY_SEARCH_MIN_CHARS) {
@@ -414,6 +388,11 @@ export default function SendToShalomModal({
     setDeclaracionJurada(DECLARACION_JURADA_NINGUNA);
     appliedCardDefaultsRef.current = false;
     cardOriginRef.current = false;
+    setCardOrigin(null);
+    setCardDeclaracion(null);
+    setCardPackageOrders({});
+    setSaleAgencies({});
+    touchedRef.current = { origin: false, declaracion: false, packages: new Set<string>() };
 
     // Pre-fill origin: fetch perfil completo del usuario para obtener district/province
     const userId = auth?.user?.id;
@@ -476,24 +455,45 @@ export default function SendToShalomModal({
         if (card?.profile?.integration === "SHALOM") setCardDefaults(card.profile.proDefaults ?? null);
       })
       .catch(() => undefined);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // FEAT-39 T6: se vuelve a leer en cada apertura (y si cambia el courier, no se aplica la ficha de otro).
+      setCardDefaults(null);
+    };
   }, [open, companyId, guide?.courierId]);
 
-  // Se aplica una vez por apertura, cuando ya están los envíos armados (no pisa lo que se edite después).
+  // Se aplica una vez por apertura, cuando ya están los envíos armados. Solo a lo que sigue como al abrir: lo que el
+  // usuario ya tocó (origen, declaración o el paquete de un pedido) no se pisa.
   useEffect(() => {
     if (!open || appliedCardDefaultsRef.current || Object.keys(shipmentsData).length === 0) return;
     const defaults = shipmentDefaultsFromCard(cardDefaults);
     if (!defaults) return;
     appliedCardDefaultsRef.current = true;
-    if (defaults.originAgencyName) {
+    const touched = touchedRef.current;
+    if (defaults.originAgencyName && !touched.origin) {
       cardOriginRef.current = true;
       setOriginSearch(defaults.originAgencyName);
       setOriginAgency(defaults.originAgencyName);
+      setCardOrigin(defaults.originAgencyName);
       void fetchAgencies(defaults.originAgencyName, "origin");
     }
+    if (defaults.declaracion !== undefined && !touched.declaracion) {
+      const value = defaults.declaracion === "" ? DECLARACION_JURADA_NINGUNA : defaults.declaracion;
+      setDeclaracionJurada(value);
+      setCardDeclaracion(value);
+    }
+    const hasPackage =
+      !!defaults.content || defaults.aereo !== undefined || !!defaults.weight ||
+      !!defaults.height || !!defaults.width || !!defaults.length;
+    const packageOrderIds = hasPackage
+      ? orders.map((order) => String(order.id)).filter((id) => !touched.packages.has(id))
+      : [];
+    if (packageOrderIds.length === 0) return;
+    const apply = new Set(packageOrderIds);
     setShipmentsData((prev) => {
       const next = { ...prev };
       for (const [orderId, entry] of Object.entries(prev)) {
+        if (!apply.has(orderId)) continue;
         next[orderId] = {
           ...entry,
           ...(defaults.content ? { content: defaults.content } : {}),
@@ -509,6 +509,7 @@ export default function SendToShalomModal({
       }
       return next;
     });
+    setCardPackageOrders(Object.fromEntries(packageOrderIds.map((id) => [id, true])));
   }, [open, cardDefaults, shipmentsData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Propagar código global a todos los pedidos cuando cambia
@@ -557,11 +558,19 @@ export default function SendToShalomModal({
     });
   };
 
+  /** FEAT-39 T6: el usuario editó el paquete del pedido; la ficha ya no lo pisa y se va la pastilla. */
+  const markPackageEdited = (orderId: string, field: string) => {
+    if (!CARD_PACKAGE_FIELDS.includes(field)) return;
+    touchedRef.current.packages.add(orderId);
+    setCardPackageOrders((prev) => (prev[orderId] ? { ...prev, [orderId]: false } : prev));
+  };
+
   const updateShipmentField = (
     orderId: string,
     field: string,
     value: string | boolean | number | Agency[],
   ) => {
+    markPackageEdited(orderId, field);
     setShipmentsData((prev) => {
       const current = prev[orderId] ?? ({} as ShipmentEntry);
       const newShipment: ShipmentEntry = { ...current, [field]: value } as ShipmentEntry;
@@ -591,6 +600,7 @@ export default function SendToShalomModal({
   };
 
   const updatePackageDetail = (orderId: string, field: string, value: number) => {
+    markPackageEdited(orderId, field);
     setShipmentsData((prev) => ({
       ...prev,
       [orderId]: {
@@ -1457,21 +1467,31 @@ export default function SendToShalomModal({
                   )}
                   {/* Configuración Global */}
                   <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-6 mb-8 space-y-6">
-                    <AgencySelector
-                      label="Agencia de origen (tu tienda)"
-                      agencyLabel="Agencia (Origen)"
-                      searchPlaceholder="Lima, Arequipa, etc."
-                      agencies={originAgencies}
-                      searchValue={originSearch}
-                      selectedAgency={originAgency}
-                      onSearchChange={(val) => {
-                        setOriginSearch(val);
-                        scheduleFetchAgencies(val, "origin");
-                      }}
-                      onAgencyChange={setOriginAgency}
-                      isLoadingAgencies={loadingOrigins}
-                      error={!originAgency}
-                    />
+                    <div className="relative">
+                      {cardOrigin !== null && originAgency === cardOrigin && (
+                        <SourcePill className="absolute right-0 top-0">De la ficha de Shalom</SourcePill>
+                      )}
+                      <AgencySelector
+                        label="Agencia de origen (tu tienda)"
+                        agencyLabel="Agencia (Origen)"
+                        searchPlaceholder="Lima, Arequipa, etc."
+                        agencies={originAgencies}
+                        searchValue={originSearch}
+                        selectedAgency={originAgency}
+                        onSearchChange={(val) => {
+                          touchedRef.current.origin = true;
+                          setOriginSearch(val);
+                          scheduleFetchAgencies(val, "origin");
+                        }}
+                        onAgencyChange={(val) => {
+                          touchedRef.current.origin = true;
+                          setCardOrigin(null);
+                          setOriginAgency(val);
+                        }}
+                        isLoadingAgencies={loadingOrigins}
+                        error={!originAgency}
+                      />
+                    </div>
 
                     {/* Código de seguridad global */}
                     <div className="border-t dark:border-slate-700 pt-5">
@@ -1556,17 +1576,24 @@ export default function SendToShalomModal({
 
                         {/* Declaración jurada global */}
                         <div>
-                          <div className="mb-2">
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
                             <Label className="text-sm font-bold text-slate-700 dark:text-slate-200">
                               Declaración jurada{" "}
                               <span className="text-blue-500 text-xs font-medium">
                                 — aplica a todos los pedidos
                               </span>
                             </Label>
+                            {cardDeclaracion !== null && declaracionJurada === cardDeclaracion && (
+                              <SourcePill>De la ficha de Shalom</SourcePill>
+                            )}
                           </div>
                           <Select
                             value={declaracionJurada}
-                            onValueChange={setDeclaracionJurada}
+                            onValueChange={(val) => {
+                              touchedRef.current.declaracion = true;
+                              setCardDeclaracion(null);
+                              setDeclaracionJurada(val);
+                            }}
                           >
                             <SelectTrigger className="h-9 bg-white dark:bg-slate-700 dark:border-slate-600 dark:text-slate-100">
                               <SelectValue />
@@ -1756,34 +1783,45 @@ export default function SendToShalomModal({
 
                               {/* Selección Agencia */}
                               <div className="lg:col-span-5 space-y-6">
-                                <AgencySelector
-                                  label={`Agencia de Destino (${order.customer?.district || order.customer?.city || "Provincia"})`}
-                                  searchPlaceholder="Buscar distrito / provincia"
-                                  agencies={data.destinationAgencies || []}
-                                  searchValue={data.destinationSearch}
-                                  selectedAgency={data.destinationAgencyId}
-                                  onSearchChange={(val) =>
-                                    updateShipmentField(
-                                      order.id,
-                                      "destinationSearch",
-                                      val,
-                                    )
-                                  }
-                                  onAgencyChange={(id) =>
-                                    updateShipmentField(
-                                      order.id,
-                                      "destinationAgencyId",
-                                      id,
-                                    )
-                                  }
-                                  isLoadingAgencies={data.loadingAgencies}
-                                  error={!data.destinationAgencyId}
-                                />
+                                <div className="relative">
+                                  {!!data.destinationAgencyId &&
+                                    data.destinationAgencyId === saleAgencies[order.id] && (
+                                      <SourcePill className="absolute right-0 top-0">de la venta</SourcePill>
+                                    )}
+                                  <AgencySelector
+                                    label={`Agencia de Destino (${order.customer?.district || order.customer?.city || "Provincia"})`}
+                                    searchPlaceholder="Buscar distrito / provincia"
+                                    agencies={data.destinationAgencies || []}
+                                    searchValue={data.destinationSearch}
+                                    selectedAgency={data.destinationAgencyId}
+                                    onSearchChange={(val) =>
+                                      updateShipmentField(
+                                        order.id,
+                                        "destinationSearch",
+                                        val,
+                                      )
+                                    }
+                                    onAgencyChange={(id) =>
+                                      updateShipmentField(
+                                        order.id,
+                                        "destinationAgencyId",
+                                        id,
+                                      )
+                                    }
+                                    isLoadingAgencies={data.loadingAgencies}
+                                    error={!data.destinationAgencyId}
+                                  />
+                                </div>
 
                                 <div className="space-y-1.5">
-                                  <Label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
-                                    DETALLES DEL PAQUETE
-                                  </Label>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
+                                      DETALLES DEL PAQUETE
+                                    </Label>
+                                    {cardPackageOrders[order.id] && (
+                                      <SourcePill>De la ficha de Shalom</SourcePill>
+                                    )}
+                                  </div>
                                   <div className="grid grid-cols-2 gap-4 pt-1">
                                     <div className="space-y-1.5">
                                       <Label className="text-[9px] font-bold text-slate-400 dark:text-slate-500">
