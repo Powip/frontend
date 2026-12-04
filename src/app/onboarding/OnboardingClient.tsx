@@ -22,15 +22,18 @@ import ExistingSubscriptionNotice from "@/components/onboarding/ExistingSubscrip
 import FlowWidgetStep from "@/components/onboarding/FlowWidgetStep";
 import MigrationScheduledSuccess from "@/components/onboarding/MigrationScheduledSuccess";
 import PlanPicker from "@/components/onboarding/PlanPicker";
+import ShopifyBillingClaimNotice from "@/components/onboarding/ShopifyBillingClaimNotice";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   type CardRegistrationVia,
   type RegisterData,
   useOnboardingFlow,
 } from "@/hooks/useOnboardingFlow";
+import { useShopifyBillingClaim } from "@/hooks/useShopifyBillingClaim";
 import { firstChargePreview, formatLimaDate, limaToday } from "@/lib/flowMigration";
 import { counterpartPlan, isAnnualPlanName } from "@/lib/onboardingPlan";
 import { planDisplayName } from "@/lib/planCatalog";
+import { takeLinkCode } from "@/lib/shopifyLinkCode";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
 import {
   addOnPrice,
@@ -1205,6 +1208,24 @@ export default function OnboardingClient({
             ? 4
             : 3;
 
+  // Código con el que la app de Shopify abrió el alta (guardado al llegar o al iniciar sesión).
+  const [linkCode, setLinkCode] = useState<string | null>(null);
+  useEffect(() => {
+    setLinkCode(takeLinkCode(window));
+  }, []);
+  // El plan que se contrató en Shopify se asocia a la cuenta antes de elegir uno aquí. La sesión se renueva al
+  // activarlo y no cambia el paso ni el código, así que el aviso se mantiene.
+  const { state: shopifyClaim, retry: retryShopifyClaim } = useShopifyBillingClaim({
+    code: linkCode,
+    enabled: !isMigration && currentStep === 2 && !!linkCode,
+    onActivated: refreshSession,
+  });
+  const showShopifyClaim =
+    shopifyClaim.kind === "checking" ||
+    shopifyClaim.kind === "needs_plan" ||
+    shopifyClaim.kind === "activated" ||
+    (shopifyClaim.kind === "error" && !shopifyClaim.expired);
+
   // Ya en el pago: lo que se va a cobrar (guardado en el flujo). Antes: la selección en curso.
   const isBeforePayment = flowState.step === "REGISTRATION" || flowState.step === "ADDONS";
   const summary = summarizeSubscription(
@@ -1483,7 +1504,11 @@ export default function OnboardingClient({
             <OnboardingProgress currentStep={currentStep} steps={isMigration ? MIGRATION_STEPS : STEPS} />
           </header>
           <div className={styles.stepCard}>
-            {currentStep === 2 && (
+            {currentStep === 2 && showShopifyClaim && (
+              <ShopifyBillingClaimNotice state={shopifyClaim} onRetry={retryShopifyClaim} />
+            )}
+
+            {currentStep === 2 && !showShopifyClaim && (
               <Step2
                 plans={plans}
                 planId={flowState.planId}

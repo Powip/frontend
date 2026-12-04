@@ -8,21 +8,23 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { LINK_CODE_STORAGE_KEY } from "@/lib/shopifyLinkCode";
 import { useAuth } from "@/contexts/AuthContext";
 import { listWarehouses, type CompanyWarehouses } from "@/services/warehousesService";
-import { linkShopifyApp } from "@/services/shopifyService";
+import { claimShopifyBilling, linkShopifyApp } from "@/services/shopifyService";
 import ShopifyVincularPage from "../page";
 
 const CODE = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
+const PRICING_URL = "https://admin.shopify.com/store/tienda-1/charges/powip/pricing_plans";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockRouter = { replace: mockReplace, push: mockPush };
 type Session = Pick<ReturnType<typeof useAuth>, "auth" | "loading">;
 let mockSession: Session;
+const mockRefreshSession = jest.fn();
 
 jest.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => mockSession }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ ...mockSession, refreshSession: mockRefreshSession }) }));
 jest.mock("@/services/warehousesService", () => ({ listWarehouses: jest.fn() }));
-jest.mock("@/services/shopifyService", () => ({ linkShopifyApp: jest.fn() }));
+jest.mock("@/services/shopifyService", () => ({ linkShopifyApp: jest.fn(), claimShopifyBilling: jest.fn() }));
 jest.mock("@/components/shared/PowipPulseLoader", () => ({
   PowipPulseLoader: ({ label }: { label?: string }) => <p>{label ?? "Cargando"}</p>,
 }));
@@ -73,7 +75,7 @@ const WAREHOUSES: CompanyWarehouses = {
   ],
 };
 
-function sessionOf(opts: { role?: string; platformAdmin?: boolean; company?: unknown } = {}): Session {
+function sessionOf(opts: { role?: string; platformAdmin?: boolean; company?: unknown; subscription?: unknown } = {}): Session {
   return {
     loading: false,
     auth: {
@@ -87,7 +89,7 @@ function sessionOf(opts: { role?: string; platformAdmin?: boolean; company?: unk
         platformAdmin: opts.platformAdmin,
       },
       company: opts.company === undefined ? { id: "company-a", name: "Empresa A", stores: STORES } : opts.company,
-      subscription: null,
+      subscription: opts.subscription ?? null,
     } as unknown as Session["auth"],
   };
 }
@@ -108,6 +110,9 @@ beforeEach(() => {
   arriveWithCode();
   mockSession = sessionOf();
   jest.mocked(listWarehouses).mockResolvedValue(WAREHOUSES);
+  mockRefreshSession.mockReset().mockResolvedValue(true);
+  // Por defecto el cobro de Shopify está apagado: el alta sigue como siempre.
+  jest.mocked(claimShopifyBilling).mockReset().mockResolvedValue({ required: false, active: false, pricingUrl: null });
 });
 
 describe("Página para vincular una tienda de Shopify", () => {
@@ -430,5 +435,129 @@ describe("Página para vincular una tienda de Shopify", () => {
 
     expect(document.body.innerHTML).not.toContain(CODE);
     expect(inputsHoldingCode()).toHaveLength(0);
+  });
+});
+
+describe("Sin empresa y con un plan que cobra Shopify", () => {
+  const NO_COMPANY_TEXT =
+    "Tu usuario todavía no tiene una empresa en Powip. Termina de crearla y vuelve a tocar «Vincular con mi cuenta de Powip» en Shopify.";
+
+  beforeEach(() => {
+    mockSession = sessionOf({ company: null });
+  });
+
+  it("sin empresa y con plan de Shopify activo: llama a refreshSession y ofrece «Crear mi empresa»", async () => {
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: true, pricingUrl: null });
+    render(<ShopifyVincularPage />);
+
+    const createCompany = await screen.findByRole("button", { name: "Crear mi empresa" });
+    expect(claimShopifyBilling).toHaveBeenCalledTimes(1);
+    expect(claimShopifyBilling).toHaveBeenCalledWith(CODE);
+    expect(mockRefreshSession).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Vincular tienda" })).not.toBeInTheDocument();
+    expect(listWarehouses).not.toHaveBeenCalled();
+
+    fireEvent.click(createCompany);
+    expect(mockPush).toHaveBeenCalledWith("/new-company");
+  });
+
+  it("al renovarse la sesión tras activar (sigue sin empresa), el aviso sigue y no se reclama otra vez", async () => {
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: true, pricingUrl: null });
+    const page = render(<ShopifyVincularPage />);
+    await screen.findByRole("button", { name: "Crear mi empresa" });
+
+    // La sesión renovada trae el plan vigente en un objeto nuevo del mismo usuario, todavía sin empresa.
+    mockSession = sessionOf({ company: null, subscription: { id: "s1", status: "ACTIVE", gateway: "SHOPIFY" } });
+    await act(async () => {
+      page.rerender(<ShopifyVincularPage />);
+    });
+
+    expect(screen.getByRole("button", { name: "Crear mi empresa" })).toBeInTheDocument();
+    expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
+    expect(claimShopifyBilling).toHaveBeenCalledTimes(1);
+    expect(mockRefreshSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin empresa y cobro apagado: el mensaje de hoy", async () => {
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: false, active: false, pricingUrl: null });
+    render(<ShopifyVincularPage />);
+
+    expect(await screen.findByText(NO_COMPANY_TEXT)).toBeInTheDocument();
+    expect(claimShopifyBilling).toHaveBeenCalledWith(CODE);
+    expect(screen.queryByRole("button", { name: "Crear mi empresa" })).not.toBeInTheDocument();
+    expect(mockRefreshSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ir a Powip" }));
+    expect(mockPush).toHaveBeenCalledWith("/dashboard");
+  });
+
+  it("sin empresa y sin plan: enlace a la página de planes", async () => {
+    jest.mocked(claimShopifyBilling).mockResolvedValue({ required: true, active: false, pricingUrl: PRICING_URL });
+    render(<ShopifyVincularPage />);
+
+    const link = await screen.findByRole("link", { name: "Elegir plan en Shopify" });
+    expect(link).toHaveAttribute("href", PRICING_URL);
+    expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear mi empresa" })).not.toBeInTheDocument();
+    expect(mockRefreshSession).not.toHaveBeenCalled();
+  });
+
+  it("sin empresa, mientras revisa el plan no muestra el mensaje de «sin empresa»", async () => {
+    jest.mocked(claimShopifyBilling).mockReturnValue(new Promise(() => {}));
+    render(<ShopifyVincularPage />);
+
+    expect(await screen.findByText("Revisando tu plan de Shopify…")).toBeInTheDocument();
+    expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
+  });
+
+  it("sin empresa y un error que no es de código vencido (503): muestra el mensaje y deja reintentar", async () => {
+    jest
+      .mocked(claimShopifyBilling)
+      .mockRejectedValueOnce({ response: { status: 503, data: { message: "No pudimos verificar tu plan." } } })
+      .mockResolvedValue({ required: true, active: false, pricingUrl: PRICING_URL });
+    render(<ShopifyVincularPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos verificar tu plan.");
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+
+    expect(await screen.findByRole("link", { name: "Elegir plan en Shopify" })).toBeInTheDocument();
+    expect(claimShopifyBilling).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin empresa y código vencido (410) en el reclamo: muestra el aviso, borra el código y no ofrece reintentar", async () => {
+    jest.mocked(claimShopifyBilling).mockRejectedValue({ response: { status: 410 } });
+    render(<ShopifyVincularPage />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "El código venció o ya se usó. Vuelve a Shopify y toca «Vincular con mi cuenta de Powip» otra vez.",
+    );
+    expect(window.sessionStorage.getItem(LINK_CODE_STORAGE_KEY)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    expect(screen.queryByText(NO_COMPANY_TEXT)).not.toBeInTheDocument();
+    expect(claimShopifyBilling).toHaveBeenCalledTimes(1);
+  });
+
+  it("con empresa no llama al reclamo", async () => {
+    mockSession = sessionOf();
+    await renderForm();
+
+    expect(claimShopifyBilling).not.toHaveBeenCalled();
+  });
+
+  it("sin código no llama al reclamo", async () => {
+    arriveWithoutCode();
+    render(<ShopifyVincularPage />);
+
+    await screen.findByText(/No encontramos el código de vinculación/);
+    expect(claimShopifyBilling).not.toHaveBeenCalled();
+  });
+
+  it("sin sesión no llama al reclamo", async () => {
+    mockSession = { auth: null, loading: false };
+    render(<ShopifyVincularPage />);
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(claimShopifyBilling).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,7 @@ import { fetchUserCompany } from "@/services/companyService";
 import { Label } from "@/components/ui/label";
 import { BusinessQuestions } from "@/components/onboarding/BusinessQuestions";
 import { businessQuestionErrors, type BusinessQuestionAnswers } from "@/lib/onboardingQuestions";
+import { takeLinkCode } from "@/lib/shopifyLinkCode";
 
 interface FormData extends BusinessQuestionAnswers {
   companyName: string;
@@ -255,7 +256,8 @@ export default function NewCompanyPage() {
       // se actualiza en el próximo refresh de la página.
       await refreshSession().catch(() => false);
 
-      router.push("/dashboard");
+      // Quien llegó desde la app de Shopify sigue con la vinculación de su tienda (el código dura 10 minutos).
+      router.push(takeLinkCode(window) ? "/shopify/vincular" : "/dashboard");
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string | string[] } } };
       const serverMsg = axiosErr?.response?.data?.message;
