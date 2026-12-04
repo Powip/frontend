@@ -30,8 +30,6 @@ export const OlvaCardMarksContext = createContext<OlvaCardMarks>(NO_MARKS);
 
 export const useOlvaCardMarks = () => useContext(OlvaCardMarksContext);
 
-const CARD_STALE_TIME_MS = 60_000;
-
 interface UseOlvaCardDefaultsParams {
   companyId: string | undefined;
   /** Row (order id) → the courier of its guide. Rows without one are left as they are. */
@@ -42,7 +40,7 @@ interface UseOlvaCardDefaultsParams {
 }
 
 /**
- * Reads the card of each courier (cached by courier) and, once per opening, preloads the package of the rows that
+ * Reads the card of each courier (once per courier) and, once per opening, preloads the package of the rows that
  * are still as they started and the origin if none was chosen. If a card cannot be read, its rows stay as always.
  */
 export function useOlvaCardDefaults({
@@ -62,7 +60,9 @@ export function useOlvaCardDefaults({
       queryKey: ["courier-card", companyId, courierId],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         getCourierCard(companyId as string, courierId, signal),
-      staleTime: CARD_STALE_TIME_MS,
+      // Not kept between openings: a card edited meanwhile is read again (one read per courier while it is open)
+      staleTime: 0,
+      gcTime: 0,
       retry: false,
       refetchOnWindowFocus: false,
     })),
@@ -73,7 +73,7 @@ export function useOlvaCardDefaults({
   const appliedRef = useRef(false);
   const settled =
     courierIds.length > 0 &&
-    cards.every((card) => !card.isPending) &&
+    cards.every((card) => !card.isPending && !card.isFetching) &&
     !sizes.isPending &&
     !headquarters.isPending;
 

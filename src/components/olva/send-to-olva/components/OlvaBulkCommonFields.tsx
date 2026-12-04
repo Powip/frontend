@@ -48,8 +48,10 @@ export function OlvaBulkCommonFields() {
     getOlvaCommonValue(readRows("weightKg"), String(SEND_TO_OLVA_DEFAULT_WEIGHT_KG)),
   );
   const [weightText, setWeightText] = useState(weight);
-  // FEAT-39 T6: once touched here, the card no longer moves «Peso para todos»
-  const weightTouched = useRef(false);
+  // FEAT-39 T6: once committed here, the card no longer moves «Peso para todos»
+  const weightCommitted = useRef(false);
+  // Until it is committed, «Peso para todos» is still what it was on mount
+  const weightAtMount = useRef(weight);
   const cardMarks = useOlvaCardMarks();
   // Mounted again to retry, the rows already say what is common: only a card applied meanwhile moves it
   const packagesAtMount = useRef(cardMarks.packages);
@@ -71,9 +73,10 @@ export function OlvaBulkCommonFields() {
     if (onlyHeadquarter && !headquarterId) applyOrigin(onlyHeadquarter.id);
   }, [onlyHeadquarter, headquarterId, applyOrigin]);
 
-  // The card filled the weight of the rows that kept the default one: «Peso para todos» now follows those rows
+  // The card filled the weight of the rows: if every row now has that weight, «Peso para todos» follows them.
+  // What was being typed (not committed yet) stays in the field and, once committed, reaches those rows.
   useEffect(() => {
-    if (weightTouched.current || cardMarks.packages === packagesAtMount.current) return;
+    if (weightCommitted.current || cardMarks.packages === packagesAtMount.current) return;
 
     const fromCard = new Set(
       [...cardMarks.packages.values()].flatMap((mark) =>
@@ -84,10 +87,13 @@ export function OlvaBulkCommonFields() {
     if (fromCard.size !== 1) return;
 
     const [cardWeight] = fromCard;
+    const rows = getValues("items").map((item) => String(item.package.weightKg ?? ""));
+
+    if (getOlvaCommonValue(rows, "") !== cardWeight) return;
 
     setWeight(cardWeight);
-    setWeightText(cardWeight);
-  }, [cardMarks.packages]);
+    setWeightText((text) => (text === weightAtMount.current ? cardWeight : text));
+  }, [cardMarks.packages, getValues]);
 
   const applyToFollowers = (
     field: "articleId" | "weightKg",
@@ -106,7 +112,7 @@ export function OlvaBulkCommonFields() {
 
   // Not on every key: on the way to «2.5» it would be «2» and catch a row edited by hand to that
   const commitWeight = () => {
-    weightTouched.current = true;
+    weightCommitted.current = true;
     applyToFollowers("weightKg", weight, weightText);
     setWeight(weightText);
   };
@@ -191,10 +197,7 @@ export function OlvaBulkCommonFields() {
               id={weightId}
               inputMode="decimal"
               value={weightText}
-              onChange={(event) => {
-                weightTouched.current = true;
-                setWeightText(toDecimalText(event.target.value));
-              }}
+              onChange={(event) => setWeightText(toDecimalText(event.target.value))}
               onBlur={commitWeight}
               onKeyDown={(event) => event.key === "Enter" && commitWeight()}
             />

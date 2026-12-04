@@ -682,6 +682,33 @@ describe("SendToOlvaModal with the Olva courier card (FEAT-39 T6)", () => {
     expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
   });
 
+  it("reads the card again when the modal is opened again (an edited card is not stale)", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const modal = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <SendToOlvaModal
+          open={open}
+          orders={[firstOrder]}
+          guideId={GUIDE_ID}
+          companyId={COMPANY_ID}
+          guide={buildGuide({ courierId: COURIER_ID })}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 1.5 }));
+    const { rerender } = render(modal(true));
+    await waitFor(() => expect(screen.getByLabelText("Peso (kg)")).toHaveValue("1.5"));
+
+    rerender(modal(false));
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 2.5 }));
+    rerender(modal(true));
+
+    await waitFor(() => expect(screen.getByLabelText("Peso (kg)")).toHaveValue("2.5"));
+    expect(services.getCourierCard).toHaveBeenCalledTimes(2);
+  });
+
   it("works as before when the card cannot be read", async () => {
     services.getCourierCard.mockRejectedValue(new Error("ms-courier is down"));
     renderWithCourier();
