@@ -42,6 +42,8 @@ function setup(opts: { code?: string | null; enabled?: boolean; onActivated?: ()
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // Sin esto, una respuesta encolada y no usada pasa al test siguiente.
+  post.mockReset();
   window.sessionStorage.clear();
 });
 
@@ -75,6 +77,18 @@ describe("useShopifyBillingClaim", () => {
 
     await waitFor(() => expect(result.current.state).toEqual({ kind: "not_required" }));
     expect(onActivated).not.toHaveBeenCalled();
+  });
+
+  it("una respuesta sin cuerpo (null o vacía) → not_required, sin quedarse revisando", async () => {
+    for (const data of [null, undefined, ""]) {
+      post.mockReset();
+      post.mockResolvedValue({ data });
+      const { result, onActivated, unmount } = setup();
+
+      await waitFor(() => expect(result.current.state).toEqual({ kind: "not_required" }));
+      expect(onActivated).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
   it("un 404 del reclamo (el servicio todavía no lo tiene) → not_required", async () => {
@@ -280,16 +294,71 @@ describe("useShopifyBillingClaim", () => {
       expect(post).toHaveBeenCalledTimes(1);
     });
 
-    it("retry solo actúa si el estado es error", async () => {
-      post.mockResolvedValue({ data: { required: true, active: false, pricingUrl: PRICING_URL } });
+    it("retry no actúa si el plan ya está activado ni si no hace falta", async () => {
+      post.mockResolvedValue(ACTIVE);
+      const activated = setup();
+      await waitFor(() => expect(activated.result.current.state).toEqual({ kind: "activated" }));
+
+      act(() => activated.result.current.retry());
+      await act(async () => {});
+
+      expect(activated.result.current.state).toEqual({ kind: "activated" });
+      expect(post).toHaveBeenCalledTimes(1);
+
+      post.mockReset();
+      post.mockResolvedValue({ data: { required: false, active: false, pricingUrl: null } });
+      const notRequired = setup();
+      await waitFor(() => expect(notRequired.result.current.state).toEqual({ kind: "not_required" }));
+
+      act(() => notRequired.result.current.retry());
+      await act(async () => {});
+
+      expect(notRequired.result.current.state).toEqual({ kind: "not_required" });
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it("retry desde needs_plan vuelve a consultar", async () => {
+      post.mockResolvedValueOnce({ data: { required: true, active: false, pricingUrl: PRICING_URL } });
+      post.mockResolvedValueOnce({ data: { required: true, active: false, pricingUrl: PRICING_URL } });
+      const { result } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+      expect(post).toHaveBeenCalledTimes(1);
+
+      act(() => result.current.retry());
+
+      // Mientras revisa de nuevo, el aviso dice «revisando».
+      expect(result.current.state).toEqual({ kind: "checking" });
+      await waitFor(() => expect(result.current.state).toEqual({ kind: "needs_plan", pricingUrl: PRICING_URL }));
+      expect(post).toHaveBeenCalledTimes(2);
+    });
+
+    it("needs_plan → activated: llama a onActivated una vez", async () => {
+      post.mockResolvedValueOnce({ data: { required: true, active: false, pricingUrl: PRICING_URL } });
+      post.mockResolvedValueOnce(ACTIVE);
+      const { result, onActivated } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+      expect(onActivated).not.toHaveBeenCalled();
+
+      act(() => result.current.retry());
+
+      await waitFor(() => expect(result.current.state).toEqual({ kind: "activated" }));
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(onActivated).toHaveBeenCalledTimes(1);
+    });
+
+    it("retry repetido desde needs_plan, antes de que responda, manda una sola consulta", async () => {
+      post.mockResolvedValueOnce({ data: { required: true, active: false, pricingUrl: PRICING_URL } });
+      post.mockReturnValueOnce(new Promise(() => {}));
       const { result } = setup();
       await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
 
-      act(() => result.current.retry());
+      act(() => {
+        result.current.retry();
+        result.current.retry();
+      });
       await act(async () => {});
 
-      expect(result.current.state.kind).toBe("needs_plan");
-      expect(post).toHaveBeenCalledTimes(1);
+      expect(post).toHaveBeenCalledTimes(2);
     });
 
     it("el reintento tras un fallo de la sesión vuelve a pedir y a renovar", async () => {
@@ -303,6 +372,125 @@ describe("useShopifyBillingClaim", () => {
       await waitFor(() => expect(result.current.state).toEqual({ kind: "activated" }));
       expect(post).toHaveBeenCalledTimes(2);
       expect(onActivated).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("al volver a la pestaña", () => {
+    const NEEDS_PLAN = { data: { required: true, active: false, pricingUrl: PRICING_URL } };
+
+    function setVisibility(value: "visible" | "hidden") {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+
+    afterEach(() => {
+      // Vuelve al valor propio de jsdom.
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+    });
+
+    it("con needs_plan y la pestaña visible, vuelve a consultar", async () => {
+      post.mockResolvedValueOnce(NEEDS_PLAN);
+      post.mockResolvedValueOnce(NEEDS_PLAN);
+      const { result } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+
+      act(() => setVisibility("visible"));
+
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+    });
+
+    it("needs_plan → activated al volver: llama a onActivated", async () => {
+      post.mockResolvedValueOnce(NEEDS_PLAN);
+      post.mockResolvedValueOnce({ data: { required: true, active: true, pricingUrl: PRICING_URL } });
+      const { result, onActivated } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+
+      act(() => setVisibility("visible"));
+
+      await waitFor(() => expect(result.current.state).toEqual({ kind: "activated" }));
+      expect(onActivated).toHaveBeenCalledTimes(1);
+    });
+
+    it("con la pestaña oculta no consulta", async () => {
+      post.mockResolvedValue(NEEDS_PLAN);
+      const { result } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+
+      act(() => setVisibility("hidden"));
+      await act(async () => {});
+
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it("no consulta si el estado no es needs_plan (revisando, error, activado)", async () => {
+      // Revisando: la consulta sigue en camino y no se manda otra.
+      post.mockReturnValueOnce(new Promise(() => {}));
+      const checking = setup();
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+      expect(checking.result.current.state.kind).toBe("checking");
+      expect(post).toHaveBeenCalledTimes(1);
+      checking.unmount();
+
+      // Error: se reintenta solo con el botón, no al volver a la pestaña.
+      post.mockReset();
+      post.mockRejectedValue(httpError(503));
+      const failed = setup();
+      await waitFor(() => expect(failed.result.current.state.kind).toBe("error"));
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+      expect(failed.result.current.state.kind).toBe("error");
+      expect(post).toHaveBeenCalledTimes(1);
+      failed.unmount();
+
+      // Activado: ya no hay nada que revisar.
+      post.mockReset();
+      post.mockResolvedValue({ data: { required: true, active: true, pricingUrl: PRICING_URL } });
+      const activated = setup();
+      await waitFor(() => expect(activated.result.current.state).toEqual({ kind: "activated" }));
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+      expect(post).toHaveBeenCalledTimes(1);
+    });
+
+    it("varios avisos seguidos con la consulta en camino mandan una sola", async () => {
+      post.mockResolvedValueOnce(NEEDS_PLAN);
+      post.mockReturnValueOnce(new Promise(() => {}));
+      const { result } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+
+      act(() => {
+        setVisibility("visible");
+        setVisibility("visible");
+      });
+      await act(async () => {});
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+
+      expect(post).toHaveBeenCalledTimes(2);
+    });
+
+    it("sin código o deshabilitado no escucha la pestaña", async () => {
+      const { result } = setup({ code: null });
+
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+
+      expect(result.current.state).toEqual({ kind: "idle" });
+      expect(post).not.toHaveBeenCalled();
+    });
+
+    it("al desmontar deja de escuchar", async () => {
+      post.mockResolvedValue(NEEDS_PLAN);
+      const { result, unmount } = setup();
+      await waitFor(() => expect(result.current.state.kind).toBe("needs_plan"));
+      unmount();
+
+      act(() => setVisibility("visible"));
+      await act(async () => {});
+
+      expect(post).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -50,11 +50,22 @@ describe("ShopifyBillingClaimNotice", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
+  it("needs_plan: «Ya lo elegí: revisar de nuevo» llama a onRetry, con o sin pricingUrl", () => {
+    for (const pricingUrl of [PRICING_URL, null]) {
+      const { onRetry, unmount } = setup({ kind: "needs_plan", pricingUrl });
+
+      fireEvent.click(screen.getByRole("button", { name: "Ya lo elegí: revisar de nuevo" }));
+
+      expect(onRetry).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+  });
+
   it("activated: «Crear mi empresa» lleva a /new-company", () => {
     setup({ kind: "activated" });
 
     expect(
-      screen.getByText("Listo: tu plan lo cobra Shopify. Ahora crea tu empresa en Powip para vincular la tienda."),
+      screen.getByText("Listo: tu plan está activo. Ahora crea tu empresa en Powip para vincular la tienda."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Crear mi empresa" }));
 

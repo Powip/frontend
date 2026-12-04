@@ -11,13 +11,17 @@ const NEEDS_PLAN_TEXT =
 // Texto a revisar (Octa)
 const CHOOSE_PLAN_LABEL = "Elegir plan en Shopify";
 // Texto a revisar (Octa)
-const ACTIVATED_TEXT = "Listo: tu plan lo cobra Shopify. Ahora crea tu empresa en Powip para vincular la tienda.";
+const ACTIVATED_TEXT = "Listo: tu plan está activo. Ahora crea tu empresa en Powip para vincular la tienda.";
+// Texto a revisar (Octa)
+const RECHECK_LABEL = "Ya lo elegí: revisar de nuevo";
 // Texto a revisar (Octa)
 const CREATE_COMPANY_LABEL = "Crear mi empresa";
 // Texto a revisar (Octa)
 const RETRY_LABEL = "Reintentar";
 
 const PRIMARY_BUTTON_CLASS = "inline-block rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white";
+const SECONDARY_BUTTON_CLASS =
+  "inline-block rounded-xl border border-gray-300 px-5 py-3 text-sm font-semibold text-gray-700";
 
 /**
  * Aviso del plan de Shopify durante el alta. Con `idle` y `not_required` no muestra nada: quien lo usa
@@ -48,6 +52,12 @@ export default function ShopifyBillingClaimNotice({
               {CHOOSE_PLAN_LABEL}
             </a>
           )}
+          {/* Al volver de Shopify la página no se entera sola: quien ya eligió el plan pide revisar de nuevo. */}
+          <div>
+            <button type="button" onClick={onRetry} className={SECONDARY_BUTTON_CLASS}>
+              {RECHECK_LABEL}
+            </button>
+          </div>
         </section>
       );
     case "activated":

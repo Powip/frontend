@@ -59,7 +59,9 @@ interface Options {
  *
  * Cada código se pide una sola vez por vez: si el efecto se repite (StrictMode, o quien lo usa lo
  * deshabilita y lo vuelve a habilitar) se sigue la consulta que ya va en camino, y un plan ya activado no se
- * vuelve a pedir ni a renovar la sesión. `retry` solo actúa desde un error.
+ * vuelve a pedir ni a renovar la sesión. `retry` solo actúa desde un error o desde `needs_plan` (quien
+ * eligió el plan en Shopify vuelve a pedir que se revise). Con `needs_plan` también se revisa de nuevo
+ * solo cuando la pestaña vuelve a estar visible, sin mandar otra consulta si ya hay una en camino.
  */
 export function useShopifyBillingClaim({ code, enabled, onActivated }: Options): {
   state: ShopifyClaimState;
@@ -99,7 +101,8 @@ export function useShopifyBillingClaim({ code, enabled, onActivated }: Options):
           const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
           return status === 404 ? NOT_REQUIRED : errorState(error);
         }
-        if (!claim.required) return NOT_REQUIRED;
+        // Una respuesta sin cuerpo no trae nada que cobrar: el alta sigue como siempre.
+        if (!claim?.required) return NOT_REQUIRED;
         if (!claim.active) return { kind: "needs_plan", pricingUrl: claim.pricingUrl ?? null };
         let refreshed: unknown;
         try {
@@ -140,8 +143,21 @@ export function useShopifyBillingClaim({ code, enabled, onActivated }: Options):
   });
   // Un reintento mientras revisa cancelaría la consulta que va en camino para mandar otra igual.
   const retry = useCallback(() => {
-    if (kindRef.current === "error") setAttempt((n) => n + 1);
+    if (kindRef.current !== "error" && kindRef.current !== "needs_plan") return;
+    // El estado se actualiza al renderizar; hasta entonces un segundo aviso seguiría viendo el anterior.
+    kindRef.current = "checking";
+    setAttempt((n) => n + 1);
   }, []);
+
+  // Quien eligió el plan en Shopify vuelve a esta pestaña: se revisa de nuevo sin que toque nada.
+  useEffect(() => {
+    if (!active) return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && kindRef.current === "needs_plan") retry();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [active, retry]);
 
   return { state, retry };
 }
