@@ -137,7 +137,7 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       suspended: !!company && suspendidas.has(company.id),
       overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
-      renewalOff: state === "PAYING" && client?.gateway === "FLOW" && client.autoRenewal === false,
+      renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false,
       usage: usageRow,
       usageKnown: !!usageRow,
       lastSignInAt,
@@ -258,7 +258,7 @@ export function buildAvisos(f: {
   }
 
   if (f.clients) {
-    const n = f.clients.clients.filter((c) => c.state === "PAYING" && c.gateway === "FLOW" && c.autoRenewal === false).length;
+    const n = f.clients.clients.filter((c) => c.state === "PAYING" && cobraSola(c.gateway) && c.autoRenewal === false).length;
     if (n > 0)
       avisos.push({
         id: "renovacion",
@@ -316,7 +316,12 @@ export function blockProblem(error: unknown): "permiso" | "no-disponible" {
   return status === 401 || status === 403 ? "permiso" : "no-disponible";
 }
 
-const PASARELA: Record<string, string> = { FLOW: "Flow", MANUAL: "Manual", MERCADOPAGO: "Mercado Pago" };
+const PASARELA: Record<string, string> = { FLOW: "Flow", MANUAL: "Manual", MERCADOPAGO: "Mercado Pago", SHOPIFY: "Shopify" };
+
+/** Flow y Shopify cobran solas: la renovación la hace la pasarela, no Powip a mano. */
+function cobraSola(gateway: string | null | undefined): boolean {
+  return gateway === "FLOW" || gateway === "SHOPIFY";
+}
 
 /** "FLOW" → "Flow". */
 export function gatewayLabel(gateway: string | null | undefined): string {

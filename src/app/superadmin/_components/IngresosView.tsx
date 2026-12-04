@@ -41,6 +41,8 @@ function cuentaYMonto(n: number, monto: number): string {
 
 function comoSeCobra(e: AdminExpiring): string {
   if (e.gateway === "FLOW") return e.autoRenewal ? "Se cobra solo" : "Renovación apagada";
+  // Texto a revisar (Octa)
+  if (e.gateway === "SHOPIFY") return e.autoRenewal ? "Lo cobra Shopify" : "Renovación apagada en Shopify";
   if (e.gateway === "MANUAL") return e.scheduled ? "Programada" : "A mano";
   return "—";
 }
@@ -129,6 +131,7 @@ function Contenido({
   ];
 
   const { mrr, projection } = overview;
+  const conShopify = overview.payingByGateway.some((g) => g.gateway === "SHOPIFY");
 
   return (
     <div className="space-y-5">
@@ -213,6 +216,12 @@ function Contenido({
             ]}
             emptyMessage="Nadie paga hoy"
           />
+          {conShopify && (
+            // Texto a revisar (Octa)
+            <p className="mt-3 text-xs text-pc-text-muted">
+              Shopify cobra en dólares: acá se muestra en soles a S/ 3.471 por US$.
+            </p>
+          )}
         </Tarjeta>
       </div>
 
