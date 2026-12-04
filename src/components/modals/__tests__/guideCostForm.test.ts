@@ -1,13 +1,19 @@
 import {
   costInputValue,
   costSourceText,
+  courierChangeNotice,
   editedCarrierCosts,
   effectiveCostCents,
   guideCostTotals,
+  guideDestination,
   invalidCostOrderIds,
+  ordersSaleCourier,
   parseSoles,
+  preloadCourier,
+  saleAgencyLabel,
+  type PreloadInput,
 } from "../guideCostForm";
-import type { GuideEstimate, GuideOrderEstimate } from "@/features/shipping/types";
+import type { GuideEstimate, GuideOrderEstimate, GuideSaleOrder } from "@/features/shipping/types";
 
 const est = (orderId: string, patch: Partial<GuideOrderEstimate> = {}): GuideOrderEstimate => ({
   orderId, status: "OK", cents: 800, source: "TARIFA", label: "Lima S/ 8.00", tariffId: "t1", operatorCents: null, chargedCents: 1000, ...patch,
@@ -57,5 +63,151 @@ describe("guideCostForm", () => {
     );
     expect(costSourceText({}, est("o1", { status: "POR_VIAJE", cents: null, source: null }), "o1")).toBe("Escribe el monto del viaje");
     expect(costSourceText({}, undefined, "o1")).toBe("Escribe el costo");
+  });
+});
+
+// ── FEAT-39 T6 (6.7, 6.8) ───────────────────────────────────────────────────
+
+const saleOrder = (orderId: string, patch: Partial<GuideSaleOrder> = {}): GuideSaleOrder => ({
+  orderId, saleCourierId: "shalom", saleCourierName: "Shalom", deliveryType: "PUNTO_EXTERNO", agencyName: null, agencyId: null,
+  district: "Trujillo", region: "PROVINCIA", chargedCents: 1000, shippingRule: "Tarifa fija S/ 10.00", ...patch,
+});
+
+describe("saleAgencyLabel: la agencia de la venta sin el prefijo «Shalom — »", () => {
+  it.each([
+    ["Shalom — Trujillo Av. España", "Trujillo Av. España"],
+    ["shalom - Chimbote Av. Pardo", "Chimbote Av. Pardo"],
+    ["SHALOM – Virú Centro", "Virú Centro"],
+    ["Agencia Olva Centro", "Agencia Olva Centro"],
+    ["  Shalomtown  ", "Shalomtown"],
+    ["Shalom — ", null],
+    ["", null],
+    [null, null],
+    [undefined, null],
+  ] as const)("%s → %s", (input, expected) => {
+    expect(saleAgencyLabel(input)).toBe(expected);
+  });
+});
+
+describe("ordersSaleCourier: el courier de la venta si todos los pedidos tienen el mismo", () => {
+  it("mismo id → ese, aunque el nombre cambie", () => {
+    expect(ordersSaleCourier([{ courierId: "a", courier: "Shalom" }, { courierId: "a", courier: "SHALOM" }])).toEqual({ kind: "same", courierId: "a", name: "Shalom" });
+  });
+  it("sin id en alguno → por nombre normalizado", () => {
+    expect(ordersSaleCourier([{ courierId: "a", courier: "Olvá Courier" }, { courierId: null, courier: " olva  courier " }])).toEqual({ kind: "same", courierId: null, name: "Olvá Courier" });
+    expect(ordersSaleCourier([{ courier: "Otros" }, { courier: "otros" }])).toEqual({ kind: "same", courierId: null, name: "Otros" });
+  });
+  it("couriers distintos → mixed", () => {
+    expect(ordersSaleCourier([{ courierId: "a", courier: "Shalom" }, { courierId: "b", courier: "Olva" }])).toEqual({ kind: "mixed" });
+    expect(ordersSaleCourier([{ courier: "Shalom" }, { courier: "Olva" }, { courier: null }])).toEqual({ kind: "mixed" });
+  });
+  it("sin pedidos o alguno sin courier (y el resto igual) → none", () => {
+    expect(ordersSaleCourier([])).toEqual({ kind: "none" });
+    expect(ordersSaleCourier([{ courierId: "a", courier: "Shalom" }, { courierId: null, courier: "  " }])).toEqual({ kind: "none" });
+  });
+});
+
+describe("preloadCourier: solo cuando todos coinciden y el courier es ofrecible", () => {
+  const couriers = [
+    { id: "shalom", name: "Shalom" },
+    { id: "olva", name: "Olva Courier" },
+    { id: "falabella", name: "Falabella" },
+    { id: "eva", name: "EVA" },
+    { id: "dup1", name: "Moto" },
+    { id: "dup2", name: "moto" },
+  ];
+  const coverage = new Map([
+    ["shalom", { courierClass: "EMPRESA" as const }],
+    ["olva", { courierClass: "EMPRESA" as const }],
+    ["falabella", { courierClass: "MARKETPLACE" as const }],
+    ["dup1", { courierClass: "INDEPENDIENTE" as const }],
+    ["dup2", { courierClass: "INDEPENDIENTE" as const }],
+  ]);
+  const base: PreloadInput = { couriers, coverage, operatorIds: new Set(["eva"]), orders: [] };
+
+  it("1) el courier de la venta que manda ms-courier (C2)", () => {
+    expect(preloadCourier({ ...base, saleCourier: { courierId: "shalom", name: "Shalom" } })).toEqual({ value: "shalom", mixed: false });
+  });
+  it("mezcla → no precarga y avisa, aunque lleguen las props", () => {
+    expect(preloadCourier({ ...base, saleCouriersMixed: true, defaultCourierId: "olva" })).toEqual({ value: null, mixed: true });
+  });
+  it("2) sin C2 → las props (id o nombre)", () => {
+    expect(preloadCourier({ ...base, saleCourier: null, defaultCourierId: "olva" })).toEqual({ value: "olva", mixed: false });
+    expect(preloadCourier({ ...base, defaultCourierName: "olva courier" })).toEqual({ value: "olva", mixed: false });
+    expect(preloadCourier({ ...base, defaultCourierName: "Otros" })).toEqual({ value: "OTROS", mixed: false });
+  });
+  it("3) sin C2 ni props → los pedidos si todos coinciden", () => {
+    expect(preloadCourier({ ...base, orders: [{ courierId: "olva", courier: "Olva Courier" }, { courierId: "olva", courier: "Olva Courier" }] })).toEqual({ value: "olva", mixed: false });
+    expect(preloadCourier({ ...base, orders: [{ courier: "Shalom" }, { courier: "SHALOM" }] })).toEqual({ value: "shalom", mixed: false });
+    expect(preloadCourier({ ...base, orders: [{ courier: "Motorizado Propio" }] })).toEqual({ value: "MOTORIZADO_PROPIO", mixed: false });
+    expect(preloadCourier({ ...base, orders: [{ courier: "Otros" }, { courier: "otros" }] })).toEqual({ value: "OTROS", mixed: false });
+  });
+  it("pedidos con couriers distintos (sin C2) → no precarga y avisa", () => {
+    expect(preloadCourier({ ...base, orders: [{ courierId: "shalom", courier: "Shalom" }, { courierId: "olva", courier: "Olva Courier" }] })).toEqual({ value: null, mixed: true });
+  });
+  it("no ofrecibles: marketplace, operador, inactivo (fuera de la cobertura) o nombre repetido", () => {
+    expect(preloadCourier({ ...base, orders: [{ courierId: "falabella", courier: "Falabella" }] }).value).toBeNull();
+    expect(preloadCourier({ ...base, orders: [{ courierId: "eva", courier: "EVA" }] }).value).toBeNull();
+    expect(preloadCourier({ ...base, coverage: new Map([["olva", { courierClass: "EMPRESA" as const }]]), orders: [{ courierId: "shalom" }] }).value).toBeNull();
+    expect(preloadCourier({ ...base, orders: [{ courier: "Moto" }] }).value).toBeNull();
+    expect(preloadCourier({ ...base, orders: [{ courierId: "borrado", courier: "Shalom" }] }).value).toBeNull();
+  });
+  it("estimado no disponible (cobertura desconocida): precarga con la lista de couriers, sin operadores conocidos", () => {
+    expect(preloadCourier({ ...base, coverage: null, operatorIds: new Set(), defaultCourierId: "falabella" })).toEqual({ value: "falabella", mixed: false });
+    expect(preloadCourier({ ...base, coverage: null, operatorIds: new Set(), orders: [{ courierId: "shalom" }] })).toEqual({ value: "shalom", mixed: false });
+  });
+  it("C2 sin courier ofrecible: sigue con las props y los pedidos", () => {
+    expect(preloadCourier({ ...base, saleCourier: { courierId: "otro", name: "Otro" }, orders: [{ courierId: "olva" }] })).toEqual({ value: "olva", mixed: false });
+  });
+  it("nada que precargar", () => {
+    expect(preloadCourier(base)).toEqual({ value: null, mixed: false });
+  });
+});
+
+describe("courierChangeNotice: aviso cuando el courier elegido no es el de la venta", () => {
+  it("mismo courier (por id o por nombre) → sin aviso", () => {
+    expect(courierChangeNotice({ saleCourierId: "shalom", saleCourierName: "Shalom", chosenValue: "shalom", chosenName: "Shalom", chargedCents: 1000 })).toBeNull();
+    expect(courierChangeNotice({ saleCourierId: null, saleCourierName: "otros", chosenValue: "OTROS", chosenName: "Otros", chargedCents: 0 })).toBeNull();
+    expect(courierChangeNotice({ saleCourierId: null, saleCourierName: "SHALOM", chosenValue: "shalom", chosenName: "Shalom", chargedCents: 0 })).toBeNull();
+  });
+  it("otro courier → «La venta registró X: el cobro se mantiene en S/ Y; el costo se recalcula con Z.»", () => {
+    expect(courierChangeNotice({ saleCourierId: "shalom", saleCourierName: "Shalom", chosenValue: "olva", chosenName: "Olva Courier", chargedCents: 1000 })).toBe(
+      "La venta registró Shalom: el cobro se mantiene en S/ 10.00; el costo se recalcula con Olva Courier.",
+    );
+    expect(courierChangeNotice({ saleCourierId: null, saleCourierName: "Shalom", chosenValue: "MOTORIZADO_PROPIO", chosenName: "Motorizado Propio", chargedCents: 0 })).toBe(
+      "La venta registró Shalom: el cobro se mantiene en S/ 0.00; el costo se recalcula con Motorizado Propio.",
+    );
+  });
+  it("sin el cobro (estimado caído) no inventa un monto", () => {
+    expect(courierChangeNotice({ saleCourierId: "shalom", saleCourierName: "Shalom", chosenValue: "olva", chosenName: "Olva Courier", chargedCents: null })).toBe(
+      "La venta registró Shalom: el cobro al cliente no cambia; el costo se recalcula con Olva Courier.",
+    );
+  });
+  it("la venta sin courier o sin courier elegido → sin aviso", () => {
+    expect(courierChangeNotice({ saleCourierId: null, saleCourierName: " ", chosenValue: "olva", chosenName: "Olva", chargedCents: 0 })).toBeNull();
+    expect(courierChangeNotice({ saleCourierId: "shalom", saleCourierName: "Shalom", chosenValue: "", chosenName: null, chargedCents: 0 })).toBeNull();
+  });
+});
+
+describe("guideDestination: columna «Destino» (agencia de solo lectura, V6)", () => {
+  it("con agencia de la venta: sin el prefijo", () => {
+    expect(guideDestination(saleOrder("o1", { agencyName: "Shalom — Trujillo Av. España" }), "Trujillo", true)).toEqual({ kind: "agency", label: "Trujillo Av. España" });
+  });
+  it("courier que entrega en agencia y el pedido no tiene → se elige en Shalom Pro", () => {
+    expect(guideDestination(saleOrder("o1", { deliveryType: "DOMICILIO" }), "Trujillo", true)).toEqual({ kind: "missing-agency" });
+  });
+  it("a domicilio o recojo en agencia sin agencia de otro courier", () => {
+    expect(guideDestination(saleOrder("o1", { deliveryType: "DOMICILIO", district: "Miraflores" }), "x", false)).toEqual({ kind: "home", label: "A domicilio · Miraflores" });
+    expect(guideDestination(saleOrder("o1", { deliveryType: "PUNTO_EXTERNO", district: null }), "Huaral", false)).toEqual({ kind: "home", label: "Recojo en agencia · Huaral" });
+  });
+  it("sin datos de la venta (ms-courier viejo o caído): solo el distrito", () => {
+    expect(guideDestination(undefined, "Surco", true)).toEqual({ kind: "unknown", label: "Surco" });
+  });
+});
+
+describe("guideCostTotals con el cobro de la venta (C2) cuando no hay estimado del courier", () => {
+  it("toma chargedCents de la venta para cobrado y margen", () => {
+    const sale = [saleOrder("a", { chargedCents: 1000 }), saleOrder("b", { chargedCents: 1500 })];
+    expect(guideCostTotals({ a: "8" }, null, ["a", "b"], sale)).toEqual({ chargedCents: 2500, costCents: 800, operatorCents: 0, marginCents: 1700, missing: 1 });
   });
 });
