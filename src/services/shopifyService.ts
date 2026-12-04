@@ -70,3 +70,19 @@ export const linkShopifyApp = async ({
   });
   return response.data;
 };
+
+/** Respuesta de `POST /shopify/app/billing/claim`. */
+export interface ShopifyBillingClaim {
+  required: boolean;
+  active: boolean;
+  pricingUrl: string | null;
+}
+
+/**
+ * Asocia a la cuenta que inició sesión el plan que la tienda de Shopify contrató (la cuenta sale de la
+ * sesión). El cuerpo lleva solo el código con el que la app abrió el alta.
+ */
+export const claimShopifyBilling = async (code: string): Promise<ShopifyBillingClaim> => {
+  const response = await axiosAuth.post(`${API_INTEGRATIONS}/shopify/app/billing/claim`, { code });
+  return response.data;
+};
