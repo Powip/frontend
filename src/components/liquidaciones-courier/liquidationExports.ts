@@ -1,6 +1,6 @@
 import type { PdfDocSpec } from "@/lib/pdf/document";
 import type { SheetSpec, WorkbookSpec } from "@/lib/reports/excel";
-import type { CourierSummary, GuideLiquidation, LiquidationDetail } from "@/services/courierLiquidationsService";
+import type { CourierSummary, GuideLiquidation, LiquidationDetail, LiquidationOrder } from "@/services/courierLiquidationsService";
 import {
   CHARGE_KIND_LABEL,
   CHARGE_TYPE_INFO,
@@ -21,12 +21,28 @@ import {
 const MONEY = '"S/" #,##0.00';
 const r2 = (value: number) => Math.round(value * 100) / 100;
 
+/** FEAT-39 T5: el margen del envío se exporta (solo en el Excel interno) con Finanzas o VIEW_SHIPPING_COSTS. */
+export interface ShippingExportOptions {
+  canSeeShippingCosts?: boolean;
+}
+/** Costo del pedido en el estado de cuenta: el de T5 si lo manda ms-courier (marcado estimado o sin tarifa); si no, la suma de siempre. */
+// La suma de siempre: sin la parte del viaje (tiene su línea «Viaje») ni lo estimado de pedidos en camino.
+const orderCostText = (o: LiquidationOrder) => {
+  if (o.deliveryCostSource === "sin_tarifa") return "Sin tarifa";
+  const total = soles((o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission);
+  return o.returnCostEstimated ? `${total} (estimado)` : total;
+};
+
 /** Excel: una fila por guía con el desglose de costos (spec §10.2). */
 export function guidesWorkbookSpec(
   guides: GuideLiquidation[],
   filters: Array<[string, string]>,
   generatedBy: string,
+  { canSeeShippingCosts = false }: ShippingExportOptions = {},
 ): WorkbookSpec {
+  // FEAT-39 T5: solo si ms-courier ya los manda.
+  const withCharged = guides.some((g) => g.envioCobradoClientes !== undefined);
+  const withMargin = canSeeShippingCosts && guides.some((g) => g.margenEnvio !== undefined);
   const sheet: SheetSpec = {
     name: "Liquidaciones",
     columns: [
@@ -53,6 +69,8 @@ export function guidesWorkbookSpec(
       { header: "Neto", key: "neto", width: 13, numFmt: MONEY },
       { header: "Cobrado", key: "cobrado", width: 13, numFmt: MONEY },
       { header: "Saldo", key: "saldo", width: 13, numFmt: MONEY },
+      ...(withCharged ? [{ header: "Envío cobrado a clientes", key: "envio_cobrado", width: 14, numFmt: MONEY }] : []),
+      ...(withMargin ? [{ header: "Margen envío", key: "margen_envio", width: 13, numFmt: MONEY }] : []),
       { header: "Estado", key: "estado", width: 14 },
       { header: "Días", key: "dias", width: 9 },
       { header: "Vence", key: "vence", width: 12 },
@@ -82,6 +100,8 @@ export function guidesWorkbookSpec(
       neto: r2(g.neto),
       cobrado: r2(g.cobrado),
       saldo: r2(g.saldo),
+      ...(withCharged ? { envio_cobrado: g.envioCobradoClientes === undefined ? null : r2(g.envioCobradoClientes) } : {}),
+      ...(withMargin ? { margen_envio: g.margenEnvio === null || g.margenEnvio === undefined ? null : r2(g.margenEnvio) } : {}),
       estado: STATUS_INFO[g.status].label,
       dias: daysBadge(g).text,
       vence: dayLabel(g.dueDate),
@@ -179,7 +199,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
           soles(o.total),
           o.paidToBusiness ? soles(o.paidToBusiness) : "—",
           o.cobrar || o.porCobrar ? soles(o.cobrar || o.porCobrar) : "—",
-          soles(o.deliveryCost + o.failedCost + o.returnCost + o.commission),
+          orderCostText(o),
         ]),
         align: ["left", "left", "left", "left", "right", "right", "right", "right"],
       },

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { toInternationalPhone } from "@/lib/phone";
 import { toast } from "sonner";
 import { registrationErrorMessage } from "@/lib/authErrors";
 import { notifyAuthError } from "@/lib/authToast";
@@ -13,6 +12,7 @@ import {
   saveOnboardingState,
   validateStoredOnboardingState,
 } from "@/lib/onboardingStorage";
+import { toInternationalPhone } from "@/lib/phone";
 import {
   apiErrorCode,
   confirmFlowCheckout,
@@ -86,6 +86,8 @@ export interface UseOnboardingFlowReturn {
   checkPaymentAgain: () => Promise<void>;
   /** «Volver a verificar»: reconsulta /flow/confirm si nunca se confirmó la tarjeta; si no, la activación. */
   verifyPayment: () => Promise<void>;
+  /** «Usar otra tarjeta»: nuevo registro de tarjeta sobre la misma suscripción pendiente. */
+  retryWithAnotherCard: () => Promise<void>;
   restoreFromStorage: (stored: StoredOnboardingState) => void;
   retry: () => void;
   goBack: () => void;
@@ -483,114 +485,127 @@ export function useOnboardingFlow(
     [isCurrentPayment, showExistingSubscription],
   );
 
-  const initiateCardRegistration = useCallback(async (via: CardRegistrationVia = "widget", billingEmail?: string) => {
-    const revision = beginPayment();
-    if (revision === null) return;
-    lastViaRef.current = via;
-    const snapshot = stateRef.current;
-    const emailForFlow = billingEmail ?? snapshot.billingEmail ?? undefined;
-    dispatch({ type: "SET_LOADING", isLoading: true });
-    try {
-      if (!snapshot.userId || !snapshot.planId) {
-        dispatch({ type: "SET_ERROR", error: "Inicia sesión y elige un plan para continuar." });
-        return;
-      }
-      if (verifyExistingPaymentRef.current) {
-        dispatch({
-          type: "SET_STEP",
-          step:
-            snapshot.subscription && HAS_PLAN.has(snapshot.subscription.status)
-              ? "EXISTING_SUBSCRIPTION"
-              : "PAYMENT_PENDING",
+  const initiateCardRegistration = useCallback(
+    async (via: CardRegistrationVia = "widget", billingEmail?: string) => {
+      const revision = beginPayment();
+      if (revision === null) return;
+      lastViaRef.current = via;
+      const snapshot = stateRef.current;
+      const emailForFlow = billingEmail ?? snapshot.billingEmail ?? undefined;
+      dispatch({ type: "SET_LOADING", isLoading: true });
+      try {
+        if (!snapshot.userId || !snapshot.planId) {
+          dispatch({ type: "SET_ERROR", error: "Inicia sesión y elige un plan para continuar." });
+          return;
+        }
+        if (verifyExistingPaymentRef.current) {
+          dispatch({
+            type: "SET_STEP",
+            step:
+              snapshot.subscription && HAS_PLAN.has(snapshot.subscription.status)
+                ? "EXISTING_SUBSCRIPTION"
+                : "PAYMENT_PENDING",
+          });
+          return;
+        }
+        if (snapshot.cardToken) {
+          if (via === "redirect" && snapshot.redirectUrl) {
+            goToExternalPage(snapshot.redirectUrl);
+            return;
+          }
+          dispatch({ type: "SET_STEP", step: "CARD_WIDGET" });
+          return;
+        }
+        const checkoutOptions = {
+          ...(snapshot.migrate ? { migrate: true } : {}),
+          ...(emailForFlow ? { billingEmail: emailForFlow } : {}),
+        };
+        const checkout =
+          Object.keys(checkoutOptions).length > 0
+            ? await startFlowCheckout(snapshot.planId, snapshot.addOnIds, checkoutOptions)
+            : await startFlowCheckout(snapshot.planId, snapshot.addOnIds);
+        if (!isCurrentPayment(revision)) return;
+        if (
+          !checkout.cardToken ||
+          typeof checkout.cardToken !== "string" ||
+          !checkout.subscriptionId ||
+          typeof checkout.subscriptionId !== "string"
+        ) {
+          throw new Error("Checkout sin registro de tarjeta.");
+        }
+        saveOnboardingState({
+          planId: snapshot.planId,
+          planName: snapshot.planName,
+          price: snapshot.price,
+          addOnIds: snapshot.addOnIds,
+          userId: snapshot.userId,
+          cardToken: checkout.cardToken,
+          subscriptionId: checkout.subscriptionId,
+          ...(checkout.redirectUrl ? { redirectUrl: checkout.redirectUrl } : {}),
+          ...(snapshot.migrate ? { migrate: true as const } : {}),
         });
-        return;
-      }
-      if (snapshot.cardToken) {
-        if (via === "redirect" && snapshot.redirectUrl) {
-          goToExternalPage(snapshot.redirectUrl);
+        dispatch({
+          type: "SET_CHECKOUT",
+          cardToken: checkout.cardToken,
+          redirectUrl: checkout.redirectUrl,
+          subscriptionId: checkout.subscriptionId,
+        });
+        if (via === "redirect" && checkout.redirectUrl) {
+          goToExternalPage(checkout.redirectUrl);
           return;
         }
         dispatch({ type: "SET_STEP", step: "CARD_WIDGET" });
-        return;
-      }
-      const checkoutOptions = {
-        ...(snapshot.migrate ? { migrate: true } : {}),
-        ...(emailForFlow ? { billingEmail: emailForFlow } : {}),
-      };
-      const checkout =
-        Object.keys(checkoutOptions).length > 0
-          ? await startFlowCheckout(snapshot.planId, snapshot.addOnIds, checkoutOptions)
-          : await startFlowCheckout(snapshot.planId, snapshot.addOnIds);
-      if (!isCurrentPayment(revision)) return;
-      if (
-        !checkout.cardToken ||
-        typeof checkout.cardToken !== "string" ||
-        !checkout.subscriptionId ||
-        typeof checkout.subscriptionId !== "string"
-      ) {
-        throw new Error("Checkout sin registro de tarjeta.");
-      }
-      saveOnboardingState({
-        planId: snapshot.planId,
-        planName: snapshot.planName,
-        price: snapshot.price,
-        addOnIds: snapshot.addOnIds,
-        userId: snapshot.userId,
-        cardToken: checkout.cardToken,
-        subscriptionId: checkout.subscriptionId,
-        ...(checkout.redirectUrl ? { redirectUrl: checkout.redirectUrl } : {}),
-        ...(snapshot.migrate ? { migrate: true as const } : {}),
-      });
-      dispatch({
-        type: "SET_CHECKOUT",
-        cardToken: checkout.cardToken,
-        redirectUrl: checkout.redirectUrl,
-        subscriptionId: checkout.subscriptionId,
-      });
-      if (via === "redirect" && checkout.redirectUrl) {
-        goToExternalPage(checkout.redirectUrl);
-        return;
-      }
-      dispatch({ type: "SET_STEP", step: "CARD_WIDGET" });
-    } catch (err: unknown) {
-      if (!isCurrentPayment(revision)) return;
-      const code = apiErrorCode(err);
-      if (code === "INVALID_EMAIL") {
-        // FIX-flow-email-invalido: el cliente corrige el email en el mismo paso y reintenta.
-        dispatch({ type: "SET_INVALID_EMAIL", rejectedEmail: emailForFlow ?? null });
-        return;
-      }
-      if (code === "ALREADY_SUBSCRIBED" || code === "PAYMENT_IN_PROGRESS") {
-        verifyExistingPaymentRef.current = true;
-        const subscription = await fetchMySubscription().catch(() => null);
+      } catch (err: unknown) {
         if (!isCurrentPayment(revision)) return;
-        if (snapshot.migrate && subscription?.scheduledFlow) {
-          await completeScheduledMigration(revision, subscription.scheduledFlow.firstChargeDate, subscription);
+        const code = apiErrorCode(err);
+        if (code === "INVALID_EMAIL") {
+          // FIX-flow-email-invalido: el cliente corrige el email en el mismo paso y reintenta.
+          dispatch({ type: "SET_INVALID_EMAIL", rejectedEmail: emailForFlow ?? null });
           return;
         }
-        existingSubscriptionIdRef.current = subscription?.id ?? null;
-        if (subscription && HAS_PLAN.has(subscription.status)) {
-          showExistingSubscription(subscription);
-          return;
+        if (code === "ALREADY_SUBSCRIBED" || code === "PAYMENT_IN_PROGRESS") {
+          verifyExistingPaymentRef.current = true;
+          const subscription = await fetchMySubscription().catch(() => null);
+          if (!isCurrentPayment(revision)) return;
+          if (snapshot.migrate && subscription?.scheduledFlow) {
+            await completeScheduledMigration(
+              revision,
+              subscription.scheduledFlow.firstChargeDate,
+              subscription,
+            );
+            return;
+          }
+          existingSubscriptionIdRef.current = subscription?.id ?? null;
+          if (subscription && HAS_PLAN.has(subscription.status)) {
+            showExistingSubscription(subscription);
+            return;
+          }
+          if (subscription?.status === "PENDING_PAYMENT") {
+            dispatch({ type: "SET_SUBSCRIPTION", subscription });
+            dispatch({ type: "SET_STEP", step: "PAYMENT_PENDING" });
+            return;
+          }
         }
-        if (subscription?.status === "PENDING_PAYMENT") {
-          dispatch({ type: "SET_SUBSCRIPTION", subscription });
-          dispatch({ type: "SET_STEP", step: "PAYMENT_PENDING" });
-          return;
-        }
+        const message =
+          code === "PAYMENT_IN_PROGRESS"
+            ? "Ya hay un pago en proceso para tu cuenta. Espera unos minutos y vuelve a verificar."
+            : code === "PLAN_NOT_AVAILABLE_IN_FLOW"
+              ? "Este plan todavía no está disponible para pago online. Contacta a soporte."
+              : "No pudimos iniciar el registro del medio de pago. Intenta nuevamente.";
+        toast.error(message);
+        dispatch({ type: "SET_ERROR", error: message });
+      } finally {
+        endPayment(revision);
       }
-      const message =
-        code === "PAYMENT_IN_PROGRESS"
-          ? "Ya hay un pago en proceso para tu cuenta. Espera unos minutos y vuelve a verificar."
-          : code === "PLAN_NOT_AVAILABLE_IN_FLOW"
-            ? "Este plan todavía no está disponible para pago online. Contacta a soporte."
-            : "No pudimos iniciar el registro del medio de pago. Intenta nuevamente.";
-      toast.error(message);
-      dispatch({ type: "SET_ERROR", error: message });
-    } finally {
-      endPayment(revision);
-    }
-  }, [beginPayment, endPayment, isCurrentPayment, showExistingSubscription, completeScheduledMigration]);
+    },
+    [
+      beginPayment,
+      endPayment,
+      isCurrentPayment,
+      showExistingSubscription,
+      completeScheduledMigration,
+    ],
+  );
 
   const submitBillingEmail = useCallback(
     async (email: string) => {
@@ -601,6 +616,21 @@ export function useOnboardingFlow(
     [initiateCardRegistration],
   );
 
+  /** Olvida el checkout en curso (token, suscripción local, pago pendiente) para empezar uno nuevo. */
+  const resetCheckout = useCallback(() => {
+    verifyExistingPaymentRef.current = false;
+    existingSubscriptionIdRef.current = null;
+    clearOnboardingState(stateRef.current.userId ?? undefined);
+    const cleared = {
+      cardToken: null,
+      checkoutSubscriptionId: null,
+      redirectUrl: null,
+      subscription: null,
+    };
+    stateRef.current = { ...stateRef.current, ...cleared };
+    dispatch({ type: "RESTORE", state: cleared });
+  }, []);
+
   const confirmPayment = useCallback(async () => {
     const revision = beginPayment();
     if (revision === null) return;
@@ -609,7 +639,7 @@ export function useOnboardingFlow(
     if (!token) {
       dispatch({
         type: "SET_ERROR",
-        error: "No encontramos el registro de tu medio de pago. Volvé a intentarlo.",
+        error: "No encontramos el registro de tu medio de pago. Vuelve a intentarlo.",
       });
       endPayment(revision);
       return;
@@ -617,6 +647,7 @@ export function useOnboardingFlow(
     dispatch({ type: "SET_STEP", step: "CONFIRMING" });
     dispatch({ type: "SET_LOADING", isLoading: true });
 
+    let recheckedRejection = false;
     try {
       for (let attempt = 0; attempt < CONFIRM_MAX_ATTEMPTS; attempt++) {
         if (!isCurrentPayment(revision)) return;
@@ -658,7 +689,17 @@ export function useOnboardingFlow(
               await completeScheduledMigration(revision, subscription.startDate, subscription);
               return;
             }
-            const activated = await waitForActivation(subscription, revision, subscriptionId);
+            if (!recheckedRejection && subscription.status === "PENDING_PAYMENT") {
+              // Primer cobro sin aplicar: tras esperar, se reconsulta /flow/confirm una vez más
+              // (responde CARD_PAYMENT_REJECTED si el banco rechazó la tarjeta).
+              const activated = await waitForActivation(subscription, revision, subscriptionId);
+              if (activated || !isCurrentPayment(revision)) return;
+              recheckedRejection = true;
+              continue;
+            }
+            const activated = recheckedRejection
+              ? false
+              : await waitForActivation(subscription, revision, subscriptionId);
             if (!activated && isCurrentPayment(revision))
               dispatch({ type: "SET_STEP", step: "PAYMENT_PENDING" });
             return;
@@ -666,6 +707,13 @@ export function useOnboardingFlow(
         } catch (err: unknown) {
           if (!isCurrentPayment(revision)) return;
           const code = apiErrorCode(err);
+          if (code === "CARD_PAYMENT_REJECTED") {
+            // Flow registró la tarjeta pero el banco rechazó el cobro: el backend liberó la
+            // suscripción, así que «Usar otra tarjeta» abre un registro nuevo sobre la misma.
+            resetCheckout();
+            dispatch({ type: "SET_STEP", step: "CARD_REJECTED" });
+            return;
+          }
           if (
             code === "CARD_REJECTED" ||
             code === "SUBSCRIPTION_NOT_FOUND" ||
@@ -680,7 +728,11 @@ export function useOnboardingFlow(
                 subscriptionId &&
                 subscription?.scheduledFlow?.id === subscriptionId
               ) {
-                await completeScheduledMigration(revision, subscription.scheduledFlow.firstChargeDate, subscription);
+                await completeScheduledMigration(
+                  revision,
+                  subscription.scheduledFlow.firstChargeDate,
+                  subscription,
+                );
                 return;
               }
               const matches =
@@ -706,8 +758,8 @@ export function useOnboardingFlow(
             });
             const message =
               code === "CARD_REJECTED"
-                ? "Flow no pudo registrar tu medio de pago. Probá con otra tarjeta o con Yape."
-                : "Este registro del medio de pago ya no es válido. Volvé a intentarlo.";
+                ? "Flow no pudo registrar tu medio de pago. Prueba con otra tarjeta o con Yape."
+                : "Este registro del medio de pago ya no es válido. Vuelve a intentarlo.";
             toast.error(message);
             dispatch({ type: "SET_ERROR", error: message });
             return;
@@ -723,7 +775,26 @@ export function useOnboardingFlow(
     } finally {
       endPayment(revision);
     }
-  }, [beginPayment, endPayment, isCurrentPayment, waitForActivation, completeScheduledMigration]);
+  }, [
+    beginPayment,
+    endPayment,
+    isCurrentPayment,
+    waitForActivation,
+    completeScheduledMigration,
+    resetCheckout,
+  ]);
+
+  /**
+   * «Usar otra tarjeta» (tarjeta rechazada, o espera sin respuesta de Flow): descarta el checkout y
+   * pide uno nuevo. El backend reutiliza la MISMA suscripción local y solo crea la de Flow cuando la
+   * tarjeta nueva queda registrada, así que no hay segunda suscripción ni doble cobro. Si Flow
+   * todavía está cobrando, el backend responde PAYMENT_IN_PROGRESS y se vuelve a «en proceso».
+   */
+  const retryWithAnotherCard = useCallback(async () => {
+    invalidatePayment();
+    resetCheckout();
+    await initiateCardRegistration(lastViaRef.current);
+  }, [invalidatePayment, resetCheckout, initiateCardRegistration]);
 
   /** Desde PAYMENT_PENDING: vuelve a consultar si el cobro ya se aplicó. */
   const checkPaymentAgain = useCallback(async () => {
@@ -768,7 +839,11 @@ export function useOnboardingFlow(
    */
   const verifyPayment = useCallback(async () => {
     const current = stateRef.current;
-    if (current.cardToken && !current.subscription && !verifyExistingPaymentRef.current) {
+    if (
+      current.cardToken &&
+      (!current.subscription || current.subscription.status === "PENDING_PAYMENT") &&
+      !verifyExistingPaymentRef.current
+    ) {
       await confirmPayment();
       return;
     }
@@ -853,6 +928,7 @@ export function useOnboardingFlow(
     confirmPayment,
     checkPaymentAgain,
     verifyPayment,
+    retryWithAnotherCard,
     restoreFromStorage,
     retry,
     goBack,

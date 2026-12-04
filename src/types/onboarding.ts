@@ -5,6 +5,8 @@ export type OnboardingStep =
   | "CARD_WIDGET"
   | "CONFIRMING"
   | "PAYMENT_PENDING"
+  /** El banco rechazó el primer cobro: se ofrece «Usar otra tarjeta» sobre la misma suscripción. */
+  | "CARD_REJECTED"
   | "EXISTING_SUBSCRIPTION"
   /** Migración a Flow programada (FEAT-25): Flow cobra por primera vez al vencer lo ya pagado. */
   | "MIGRATION_SCHEDULED"

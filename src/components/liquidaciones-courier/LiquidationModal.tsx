@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import {
+  changeFailedAttempts,
   confirmAgencyReturned,
   createCharge,
   createPayment,
@@ -24,12 +25,14 @@ import {
   reviewPayment,
   setChargeType,
   setLiquidationStatus,
+  setOrderCourierCost,
   startAgencyReturn,
   validateProof,
   voidCharge,
   type ChargeKind,
   type ChargeType,
   type CodSubtype,
+  type CostCollection,
   type LiquidationDetail,
   type LiquidationOrder,
   type OrderBucket,
@@ -50,6 +53,7 @@ import {
   dayLabel,
   guideChargeMessage,
   isOverpaid,
+  isRejectedOrder,
   limaToday,
   METHOD_BADGE,
   methodsFor,
@@ -66,11 +70,13 @@ import {
   signedSoles,
   soles,
   STATUS_INFO,
+  toCents,
 } from "./liquidationFormat";
 import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
+import { hasShippingColumns, ShippingCostsTable } from "./ShippingCostsTable";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
 // Estructura y estilos del modal «Gestión de Cobro» de liqui.html (700 px, cabecera y pie fijos).
@@ -106,6 +112,8 @@ const EVENT_LABEL: Record<string, string> = {
   WHATSAPP_CLAVE_RECOJO: "Clave de recojo enviada",
 };
 export type LiquidationFocus = "agency" | "rejected" | "payment";
+/** Opción «Según la ficha» de «Cómo cobra su tarifa»: manda `costCollection: null`. */
+const FROM_PROFILE = "FICHA";
 const SECTION = "border-b border-border/60 px-5 py-2.5";
 const FIELD_LABEL = "text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground";
 const FIELD = "h-[34px] rounded-[7px] text-xs";
@@ -150,10 +158,14 @@ export interface LiquidationModalProps {
   focus?: LiquidationFocus;
   onClose: () => void;
   onChanged: () => void;
+  /** FEAT-39 T5: costo del courier, margen e historial por pedido (Finanzas o VIEW_SHIPPING_COSTS). */
+  canSeeCosts?: boolean;
+  /** FEAT-39 T5: editar el costo y los intentos fallidos (permiso de liquidaciones). */
+  canEditCosts?: boolean;
 }
 
 /** FEAT-36 v3 — Gestión de cobro de una guía (spec §11.1, 13 bloques; diseño de liqui.html). */
-export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged }: LiquidationModalProps) {
+export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged, canSeeCosts = false, canEditCosts = false }: LiquidationModalProps) {
   const { auth } = useAuth();
   const business = auth?.company?.name ?? "Tu negocio";
   const queryClient = useQueryClient();
@@ -283,6 +295,38 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       "Tipo de cobro actualizado",
     );
 
+  // FEAT-39 T5 R2: cómo cobra su tarifa (solo tipo A; null = la de la ficha). No cambia el saldo; va con el tipo y el subtipo actuales.
+  const changeCostCollection = (costCollection: CostCollection | null) =>
+    quiet(
+      "type",
+      () => setChargeType(companyId, guideId, { chargeType: "A", codSubtype: g?.codSubtype ?? "todo", costCollection }),
+      "Cobro de la tarifa actualizado",
+    );
+  // FEAT-39 T5 R5: costo de la entrega (o la ida) de un pedido; null borra lo escrito a mano. El aviso dice lo que devolvió
+  // ms-courier: vaciar un costo que no era manual no cambia nada.
+  const saveCourierCost = async (o: LiquidationOrder, cost: number | null) => {
+    await run(`cost:${o.orderId}`, async () => {
+      const next = await setOrderCourierCost(companyId, guideId, o.orderId, cost);
+      const after = next.orders?.find((x) => x.orderId === o.orderId);
+      const before = o.deliveryCost ?? null;
+      const value = after ? (after.deliveryCost ?? null) : before;
+      const same = value === null ? before === null : before !== null && toCents(value) === toCents(before);
+      toast.success(
+        same && after?.courierCost === o.courierCost
+          ? `${o.orderNumber}: sin cambios`
+          : `${o.orderNumber}: ${isRejectedOrder(o) ? "ida" : "entrega"} ${value === null ? "sin tarifa" : soles(value)}${after?.courierCost != null ? ` · total ${soles(after.courierCost)}` : ""}`,
+      );
+      return next;
+    });
+  };
+  // FEAT-39 T5 R4: «+1 intento» / «−1».
+  const changeAttempts = (o: LiquidationOrder, delta: 1 | -1) =>
+    void quiet(
+      `attempt:${o.orderId}`,
+      () => changeFailedAttempts(companyId, guideId, o.orderId, delta),
+      delta === 1 ? `${o.orderNumber}: intento fallido sumado` : `${o.orderNumber}: intento fallido quitado`,
+    );
+
   const submitPayment = async () => {
     if (!g || !method) return;
     const value = amount.trim();
@@ -370,7 +414,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
   const keyRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
-  const exportPdf = () => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
+  const exportPdf = () =>
+    detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
 
   const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? (z === "SIN_ZONA" ? "Sin zona" : z)).join(", ");
   const closedStatus = g && (g.status === "liquidado" || g.status === "incobrable");
@@ -561,7 +606,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 {/* 6. Tipo de cobro */}
                 <div className="mt-2 border-y border-border/60 bg-muted/30 px-5 py-[11px]">
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.05em] text-muted-foreground">
-                    Tipo de cobro de esta guía {g.chargeTypeSource === "default" && <span className="font-normal normal-case">(por defecto de la guía)</span>}
+                    Tipo de cobro de esta guía{" "}
+                    {g.chargeTypeSource === "default" && (
+                      <span className="font-normal normal-case">{g.chargeTypeFromProfile ? "(por defecto, de la ficha del courier)" : "(por defecto de la guía)"}</span>
+                    )}
                   </p>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                     {(["A", "B", "C"] as ChargeType[]).map((t) => {
@@ -620,6 +668,28 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         Cobra solo la diferencia (descontando adelantos)
                       </label>
                     </div>
+                    {g.costCollection !== undefined && (
+                      <div className="mt-[7px] flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">Cómo cobra su tarifa</span>
+                        <Select
+                          value={g.costCollectionFromProfile ? FROM_PROFILE : (g.costCollection ?? undefined)}
+                          disabled={busy === "type" || g.status === "incobrable"}
+                          onValueChange={(v) => {
+                            const current = g.costCollectionFromProfile ? FROM_PROFILE : g.costCollection;
+                            if (v !== current) changeCostCollection(v === FROM_PROFILE ? null : (v as CostCollection));
+                          }}
+                        >
+                          <SelectTrigger className="h-7 w-[210px] rounded-[7px] bg-card text-[11px]" aria-label="Cómo cobra su tarifa">
+                            <SelectValue placeholder="Según la ficha" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={FROM_PROFILE}>Según la ficha</SelectItem>
+                            <SelectItem value="DESCUENTA">Descuenta de la cobranza</SelectItem>
+                            <SelectItem value="APARTE">La cobra aparte</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -636,6 +706,48 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       tone={net === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
                     />
                   </div>
+                  {(g.envioCobradoClientes !== undefined || (canSeeCosts && g.margenEnvio !== undefined)) && (
+                    <div className="mt-[7px] flex flex-wrap gap-[7px]">
+                      {g.envioCobradoClientes !== undefined && (
+                        <MiniKpi label="Envío cobrado a clientes" value={soles(g.envioCobradoClientes)} tone="text-[#0369a1] dark:text-sky-300" />
+                      )}
+                      {canSeeCosts && g.margenEnvio !== undefined && (
+                        <MiniKpi
+                          label="Margen envío"
+                          value={g.margenEnvio === null ? "—" : signedSoles(g.margenEnvio)}
+                          tone={
+                            g.margenEnvio === null
+                              ? "text-muted-foreground"
+                              : g.margenEnvio < 0
+                                ? "text-[#dc2626] dark:text-red-400"
+                                : "text-[#15803d] dark:text-emerald-400"
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+                  {isA && g.costCollection === "APARTE" && (g.codARendir != null || g.fletePorPagar != null) && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#bae6fd] bg-[#f0f9ff] px-2.5 py-1.5 text-[11px] text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
+                      {g.courierName} cobra su tarifa aparte:{" "}
+                      {g.codARendir != null && <strong>Rinde todo el COD: {soles(g.codARendir)}</strong>}
+                      {g.codARendir != null && g.fletePorPagar != null && " · "}
+                      {g.fletePorPagar != null && <strong>Flete por pagar: {soles(g.fletePorPagar)}</strong>}
+                      <span className="text-[10px] opacity-80"> (el saldo neto es el mismo)</span>
+                    </p>
+                  )}
+                  {/* T5 I1: en C el negocio pagó el envío al registrar; no es una deuda. */}
+                  {g.chargeType === "C" && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#ddd6fe] bg-[#f5f3ff] px-2.5 py-1.5 text-[11px] text-[#6d28d9] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
+                      <strong>Flete (pagado al registrar): {soles(g.fletePorPagar ?? g.costs.total)}</strong>
+                      <span className="text-[10px] opacity-80"> (no queda deuda con el courier)</span>
+                    </p>
+                  )}
+                  {isA && g.costCollection === "DESCUENTA" && g.codARendir != null && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                      {g.courierName} descuenta su tarifa de la cobranza: <strong>Neto a cobrar: {signedSoles(g.codARendir)}</strong>
+                      <span className="text-[10px] opacity-80"> (COD − costos)</span>
+                    </p>
+                  )}
                   <p className="mt-1.5 text-[10px] text-muted-foreground">
                     Neto {signedSoles(g.neto)} · Cobrado {signedSoles(g.cobrado)}
                     {g.pendingPayments !== 0 && ` · Por aprobar ${signedSoles(g.pendingPayments)}`}
@@ -715,6 +827,24 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   </div>
                 </div>
 
+                {/* FEAT-39 T5: envío por pedido (cobrado, costo del courier, margen e intentos). */}
+                {hasShippingColumns(orders) && (
+                  <ShippingCostsTable
+                    companyId={companyId}
+                    orders={orders}
+                    chargeType={g.chargeType}
+                    courierName={g.courierName}
+                    courierId={g.courierId}
+                    canSeeCosts={canSeeCosts}
+                    canEdit={canEditCosts && !closedStatus}
+                    attemptsEditable={canEditCosts && !closedStatus && g.newRejectionRules === true}
+                    zeroCostAllowed={g.newRejectionRules === true}
+                    busy={busy}
+                    onSaveCost={saveCourierCost}
+                    onAttempt={changeAttempts}
+                  />
+                )}
+
                 {/* Flete a pagar (tipo B) */}
                 {g.chargeType === "B" && owesFreight && (
                   <div className="mx-5 mt-2.5 overflow-hidden rounded-[9px] border border-[#bae6fd] bg-[#f0f9ff] dark:border-sky-500/30 dark:bg-sky-500/10">
@@ -770,7 +900,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   )}
                   <div className="flex justify-between border-t-[1.5px] border-[#bbf7d0] bg-[#f0fdf4] px-3 py-[7px] dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <span className="text-xs font-bold text-[#15803d] dark:text-emerald-300">
-                      {g.chargeType === "C" ? "COSTOS DE LA GUÍA (PREPAGADA)" : net === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
+                      {g.chargeType === "C" ? "FLETE (PAGADO AL REGISTRAR)" : net === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
                     </span>
                     <span className="text-[13px] font-extrabold tabular-nums text-[#15803d] dark:text-emerald-300">
                       {g.chargeType === "C" ? soles(g.costs.total) : soles(Math.abs(g.neto))}
@@ -1284,7 +1414,7 @@ function OrderRowView({
   const tone = agencyTone(agencyDays);
   const disabled = busy === "order";
   const city = o.province || o.district || orderPlace(o);
-  const costs = o.deliveryCost + o.failedCost + o.returnCost + o.commission;
+  const costs = (o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission;
   const onTheWay = o.bucket === "en_agencia" || o.bucket === "en_envio" || o.bucket === "pendiente";
   // «Pagado ✓» solo si se entregó o si el cliente ya le pagó todo al negocio; un rechazado o anulado no cobra nada.
   const paid = o.bucket === "entregado" || (onTheWay && o.porCobrar <= 0 && o.paidToBusiness >= o.total);
@@ -1317,7 +1447,7 @@ function OrderRowView({
         )}
         {o.bucket === "retorno" && (
           <p className="mt-0.5 text-[10px] font-medium text-[#dc2626]">
-            ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}` : "El courier cobra retorno (tarifa variable por ciudad)"}
+            ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}${o.returnCostEstimated ? " (estimado)" : ""}` : "El courier cobra retorno (tarifa variable por ciudad)"}
             {o.returnStatus === "EN_RETORNO" && " · en camino al almacén"}
             {o.returnStatus === "DEVUELTO" && " · recibido"}
             {o.returnStatus === "TRACKING_DEVUELTO" && " · el courier lo marca devuelto: registra el retorno"}

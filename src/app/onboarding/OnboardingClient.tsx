@@ -126,7 +126,11 @@ const COMING_SOON_ADDONS: (AddOnCopy & { key: string; priceLabel: string })[] = 
     headline: "Vende por WhatsApp con IA",
     desc: "Conéctate con las mejores plataformas del ecosistema.",
     icon: "🤖",
-    benefits: ["IA que vende por ti", "Integraciones sin fricción", "Una sola plataforma, todo el control"],
+    benefits: [
+      "IA que vende por ti",
+      "Integraciones sin fricción",
+      "Una sola plataforma, todo el control",
+    ],
     priceLabel: "Único pago",
   },
 ];
@@ -480,7 +484,10 @@ function Step2({
               <ul className="mt-2 flex flex-col gap-1">
                 {config.benefits.map((benefit) => (
                   <li key={benefit} className="flex items-start gap-1.5 text-[11px] text-gray-600">
-                    <Check className="w-3 h-3 mt-0.5 shrink-0" style={{ color: "var(--primary)" }} />
+                    <Check
+                      className="w-3 h-3 mt-0.5 shrink-0"
+                      style={{ color: "var(--primary)" }}
+                    />
                     {benefit}
                   </li>
                 ))}
@@ -531,7 +538,10 @@ function Step2({
       {/* Total summary */}
       <div
         className="rounded-xl p-4 flex items-center justify-between mt-1"
-        style={{ background: "color-mix(in srgb, var(--primary) 3%, #fff)", border: "1px solid color-mix(in srgb, var(--primary) 18%, #fff)" }}
+        style={{
+          background: "color-mix(in srgb, var(--primary) 3%, #fff)",
+          border: "1px solid color-mix(in srgb, var(--primary) 18%, #fff)",
+        }}
       >
         <div className="text-gray-500 text-sm">
           Total {isAnnual ? "anual" : "mensual"}
@@ -649,6 +659,8 @@ interface Step3Props {
   onInitiate: (via?: CardRegistrationVia) => Promise<void>;
   onSubscribe: () => Promise<void>;
   onCheckAgain: () => Promise<void>;
+  /** «Usar otra tarjeta»: nuevo registro de tarjeta sobre la misma suscripción. */
+  onUseAnotherCard: () => Promise<void>;
   onRetry: () => void;
   onError: (msg: string) => void;
   /** Migración a Flow (FEAT-25): cuándo se cobra, en lugar de "Acceso inmediato al activar". */
@@ -674,6 +686,7 @@ function Step3({
   onInitiate,
   onSubscribe,
   onCheckAgain,
+  onUseAnotherCard,
   onRetry,
   onError,
   firstChargeNotice,
@@ -689,9 +702,34 @@ function Step3({
         <Loader2 className="h-10 w-10 animate-spin" style={{ color: "var(--primary)" }} />
         <p className="font-semibold text-gray-900">Tu pago se está confirmando...</p>
         <p className="text-sm text-gray-500">
-          Estamos registrando tu medio de pago y procesando el primer cobro. Puede tardar unos minutos:
-          no cierres esta página.
+          Estamos registrando tu medio de pago y procesando el primer cobro. Puede tardar unos
+          minutos: no cierres esta página.
         </p>
+      </div>
+    );
+  }
+
+  if (step === "CARD_REJECTED") {
+    return (
+      <div className="flex flex-col items-center gap-4 py-8 text-center" role="alert">
+        <div className="text-4xl">❌</div>
+        <div>
+          <p className="font-semibold text-gray-900">Tu tarjeta fue rechazada</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Tu banco no aprobó el cobro y no se te cobró nada. Prueba con otra tarjeta: seguimos con
+            la misma suscripción, sin cobros dobles.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onUseAnotherCard}
+          disabled={isLoading}
+          className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-70"
+          style={{ background: "var(--primary)" }}
+        >
+          {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+          Usar otra tarjeta
+        </button>
       </div>
     );
   }
@@ -716,6 +754,14 @@ function Step3({
         >
           {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
           Volver a verificar
+        </button>
+        <button
+          type="button"
+          onClick={onUseAnotherCard}
+          disabled={isLoading}
+          className="text-sm font-medium underline text-gray-500 hover:text-gray-700 disabled:opacity-70"
+        >
+          ¿Tarda mucho? Usar otra tarjeta
         </button>
       </div>
     );
@@ -787,11 +833,16 @@ function Step3({
       {/* Plan summary card */}
       <div
         className="rounded-xl p-4"
-        style={{ background: "color-mix(in srgb, var(--primary) 6%, #fff)", border: "1px solid color-mix(in srgb, var(--primary) 14%, #fff)" }}
+        style={{
+          background: "color-mix(in srgb, var(--primary) 6%, #fff)",
+          border: "1px solid color-mix(in srgb, var(--primary) 14%, #fff)",
+        }}
       >
         {/* Plan row */}
         <div className="flex items-center justify-between mb-2">
-          <span className="font-semibold text-gray-800 text-sm">Plan {planDisplayName(planName)}</span>
+          <span className="font-semibold text-gray-800 text-sm">
+            Plan {planDisplayName(planName)}
+          </span>
           <span className="font-bold text-sm" style={{ color: "var(--primary)" }}>
             S/ {price}/{period}
           </span>
@@ -815,7 +866,10 @@ function Step3({
         {/* Total */}
         <div
           className="flex items-center justify-between pt-3 mt-1"
-          style={{ borderTop: "1px solid color-mix(in srgb, var(--primary) 14%, #fff)", background: "transparent" }}
+          style={{
+            borderTop: "1px solid color-mix(in srgb, var(--primary) 14%, #fff)",
+            background: "transparent",
+          }}
         >
           <span className="font-bold text-gray-900">Total</span>
           <span className="font-black text-xl" style={{ color: "var(--primary)" }}>
@@ -842,8 +896,8 @@ function Step3({
             <>
               <p className="font-semibold">Qué incluye tu plan</p>
               <p className="mt-1 text-xs leading-relaxed" style={{ color: "#047857" }}>
-                Acceso inmediato al activar — todas las herramientas del plan {planDisplayName(planName)} disponibles
-                desde el primer día.
+                Acceso inmediato al activar — todas las herramientas del plan{" "}
+                {planDisplayName(planName)} disponibles desde el primer día.
               </p>
             </>
           )}
@@ -892,7 +946,11 @@ function Step3({
         onClick={() => void onInitiate("redirect")}
         disabled={isLoading}
         className="w-full h-12 rounded-xl font-semibold flex items-center justify-center gap-2 transition-opacity disabled:opacity-70"
-        style={{ color: "var(--primary)", border: "1.5px solid var(--primary)", background: "white" }}
+        style={{
+          color: "var(--primary)",
+          border: "1.5px solid var(--primary)",
+          background: "white",
+        }}
       >
         <Smartphone className="w-4 h-4" />
         Pagar con Yape
@@ -1005,7 +1063,10 @@ function StepSuccess({
       {/* Receipt ticket */}
       <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 overflow-hidden">
         {/* Ticket header */}
-        <div className="px-5 py-3 flex items-center gap-2" style={{ background: "color-mix(in srgb, var(--primary) 6%, #fff)" }}>
+        <div
+          className="px-5 py-3 flex items-center gap-2"
+          style={{ background: "color-mix(in srgb, var(--primary) 6%, #fff)" }}
+        >
           <span className="text-base">🎫</span>
           <span className="text-sm font-semibold" style={{ color: "var(--primary)" }}>
             Comprobante de suscripción
@@ -1089,7 +1150,10 @@ function StepSuccess({
       {/* Onboarding meeting CTA */}
       <div
         className="rounded-xl border p-4 flex flex-col gap-3"
-        style={{ background: "color-mix(in srgb, var(--primary) 3%, #fff)", borderColor: "color-mix(in srgb, var(--primary) 18%, #fff)" }}
+        style={{
+          background: "color-mix(in srgb, var(--primary) 3%, #fff)",
+          borderColor: "color-mix(in srgb, var(--primary) 18%, #fff)",
+        }}
       >
         <div className="flex items-start gap-3">
           <div
@@ -1100,10 +1164,10 @@ function StepSuccess({
           </div>
           <div>
             <p className="text-sm font-semibold text-gray-900">
-              ¿Querés sacarle el máximo a Powip?
+              ¿Quieres sacarle el máximo a Powip?
             </p>
             <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
-              Agendá una reunión de onboarding gratuita — un especialista te guiará por las
+              Agenda una reunión de onboarding gratuita — un especialista te guiará por las
               funciones clave de tu plan.
             </p>
           </div>
@@ -1164,6 +1228,7 @@ export default function OnboardingClient({
     submitBillingEmail,
     confirmPayment,
     verifyPayment,
+    retryWithAnotherCard,
     retry,
     goBack,
     setError,
@@ -1331,7 +1396,13 @@ export default function OnboardingClient({
   // Migración (FEAT-25): sus add-ons de hoy vienen marcados, una sola vez y si no eligió otros.
   const addOnHintAppliedRef = useRef(false);
   useEffect(() => {
-    if (!isMigration || addOnHintAppliedRef.current || addOns.length === 0 || !initialAddOnCodes?.length) return;
+    if (
+      !isMigration ||
+      addOnHintAppliedRef.current ||
+      addOns.length === 0 ||
+      !initialAddOnCodes?.length
+    )
+      return;
     addOnHintAppliedRef.current = true;
     if (latestFlow.current.step !== "ADDONS") return;
     const ids = addOns.filter((a) => initialAddOnCodes.includes(a.code)).map((a) => a.id);
@@ -1507,7 +1578,10 @@ export default function OnboardingClient({
                   : planLabel(displayPlanName, displayPrice, displayAnnual)}
               </p>
             )}
-            <OnboardingProgress currentStep={currentStep} steps={isMigration ? MIGRATION_STEPS : STEPS} />
+            <OnboardingProgress
+              currentStep={currentStep}
+              steps={isMigration ? MIGRATION_STEPS : STEPS}
+            />
           </header>
           <div className={styles.stepCard}>
             {currentStep === 2 && showShopifyClaim && (
@@ -1553,6 +1627,7 @@ export default function OnboardingClient({
                 onInitiate={initiateCardRegistration}
                 onSubscribe={confirmPayment}
                 onCheckAgain={verifyPayment}
+                onUseAnotherCard={retryWithAnotherCard}
                 onRetry={retry}
                 onError={setError}
                 firstChargeNotice={firstChargeNotice}
@@ -1564,7 +1639,11 @@ export default function OnboardingClient({
 
             {isMigration && currentStep === 4 && (
               <MigrationScheduledSuccess
-                firstChargeDate={flowState.step === "MIGRATION_SCHEDULED" ? (flowState.firstChargeDate ?? null) : null}
+                firstChargeDate={
+                  flowState.step === "MIGRATION_SCHEDULED"
+                    ? (flowState.firstChargeDate ?? null)
+                    : null
+                }
                 onGoToDashboard={handleGoToDashboard}
               />
             )}

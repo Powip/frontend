@@ -32,6 +32,7 @@ import { GuideOrderWarehouseSwitch } from "@/components/orders/GuideOrderWarehou
 import { STOCK_WAREHOUSE_PERMISSION } from "@/lib/orderStock";
 import { estimateGuide } from "@/features/shipping/shippingService";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import { chargeTypeFromProfile, effectiveChargeType } from "@/components/liquidaciones-courier/effectiveChargeType";
 import {
   costInputValue,
   costSourceText,
@@ -213,6 +214,15 @@ export default function CreateGuideModal({
   const invalidCosts = invalidCostOrderIds(carrierCosts, orderIds);
   const totals = guideCostTotals(carrierCosts, selectedEstimate, orderIds);
   const fichaChargeType = selectedCoverage?.defaultChargeType ?? null;
+  // FEAT-39 T5 R9 — tipo con el que se va a liquidar la guía (misma tabla de casos que ms-courier).
+  const guideCourierName =
+    selectedCourierId === "MOTORIZADO_PROPIO"
+      ? "Motorizado Propio"
+      : selectedCourierId === "OTROS"
+        ? "Otros"
+        : (couriers.find((c) => c.id === selectedCourierId)?.name ?? null);
+  const liquidationType = effectiveChargeType(chargeType, fichaChargeType, guideCourierName);
+  const liquidationFromProfile = chargeTypeFromProfile(chargeType, fichaChargeType);
   const costBlocked = tripMissing || tripInvalid || invalidCosts.length > 0;
 
   // Fecha de hoy formateada
@@ -369,12 +379,6 @@ export default function CreateGuideModal({
                     Reintentar
                   </Button>
                 </div>
-              )}
-              {fichaChargeType && (
-                <p className="text-xs text-muted-foreground">
-                  Liquidación: <span className="font-medium text-foreground">{CHARGE_TYPE_INFO[fichaChargeType].label}</span>{" "}
-                  (de la ficha del courier; se cambia en Liquidaciones).
-                </p>
               )}
             </div>
 
@@ -585,6 +589,12 @@ export default function CreateGuideModal({
                 </option>
               ))}
             </select>
+            {hasSelectedCourier && (
+              <p className="text-xs text-muted-foreground">
+                Liquidación: <span className="font-medium text-foreground">{CHARGE_TYPE_INFO[liquidationType].label}</span>
+                {liquidationFromProfile ? " (de la ficha)" : ""}. Se puede cambiar en Liquidaciones.
+              </p>
+            )}
           </div>
 
           {/* Notas */}
