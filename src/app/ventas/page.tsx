@@ -2762,6 +2762,8 @@ Estado: ${sale.status}
                 status: createGuideOrder.status,
                 stockState: createGuideOrder.stockState,
                 externalSource: createGuideOrder.externalSource,
+                courierId: createGuideOrder.courierId,
+                courier: createGuideOrder.courier,
               },
             ]}
             onConfirm={handleCreateGuide}
