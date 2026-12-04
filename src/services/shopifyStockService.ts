@@ -64,6 +64,8 @@ export interface ShopifyStockShop {
   stockPublishError: string | null;
   stockPublishErrorAt: string | null;
   stockAckOnlineLocations: string[] | null;
+  /** App que autorizó la tienda. Opcional: un backend viejo no lo manda (se trata como `custom_app`). */
+  authSource?: "custom_app" | "public_app";
   /** Última corrida terminada (la del reporte). */
   lastRun: ShopifyStockRun | null;
   /** Corrida en curso, si hay. */
