@@ -136,7 +136,9 @@ it("totales: por cobrar (COD), cobrado al cliente, costo estimado y margen", asy
   expect(value("Por cobrar (COD)")).toHaveTextContent("S/ 70.00");
   expect(value("Cobrado al cliente (envío)")).toHaveTextContent("S/ 25.00");
   expect(value("Costo de envío estimado")).toHaveTextContent("S/ 24.00");
+  // Margen solo de los pedidos con costo (lo mismo que las filas: −2 + 3); ORD-3 no atiende y se marca «faltan 1».
   expect(value("Margen de envío")).toHaveTextContent("S/ 1.00");
+  expect(within(totals).getByText("parcial · faltan 1")).toBeInTheDocument();
   expect(within(totals).getByText(/1 pedido sin costo/)).toBeInTheDocument();
 
   await user.selectOptions(screen.getByLabelText("Tipo de cobro"), "PREPAGADO");
@@ -149,4 +151,23 @@ it("los couriers marketplace no se ofrecen", async () => {
   await user.click(screen.getByRole("combobox", { name: "Courier" }));
   expect(await screen.findByRole("option", { name: /^Moto Juan/ })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: /^Falabella/ })).not.toBeInTheDocument();
+});
+
+it("con Otros y sin costos escritos: ni costo S/ 0.00 ni margen igual a todo lo cobrado", async () => {
+  const user = setup();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Courier" })).toHaveTextContent("Shalom"));
+  await user.click(screen.getByRole("combobox", { name: "Courier" }));
+  await user.click(await screen.findByRole("option", { name: "Otros" }));
+
+  const totals = screen.getByLabelText("Costo de la guía");
+  const value = (label: string) => within(totals).getByText(label).nextElementSibling;
+  await waitFor(() => expect(value("Costo de envío estimado")).toHaveTextContent(/^—$/));
+  expect(value("Margen de envío")).toHaveTextContent(/^—$/);
+  expect(value("Cobrado al cliente (envío)")).toHaveTextContent("S/ 25.00");
+  expect(within(rowOf("ORD-1")).getAllByText("—").length).toBeGreaterThan(0); // margen de la fila
+
+  await user.type(screen.getByLabelText("Costo de envío (logística) de ORD-1"), "4");
+  await waitFor(() => expect(value("Costo de envío estimado")).toHaveTextContent("S/ 4.00"));
+  expect(value("Margen de envío")).toHaveTextContent("S/ 6.00");
+  expect(within(totals).getByText("parcial · faltan 2")).toBeInTheDocument();
 });

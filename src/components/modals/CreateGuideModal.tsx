@@ -37,12 +37,14 @@ import {
   costInputValue,
   costSourceText,
   courierChangeNotice,
+  courierOfferable,
   editedCarrierCosts,
   effectiveCostCents,
   estimateInput,
   guideCostTotals,
   guideDestination,
   invalidCostOrderIds,
+  ordersSaleCourier,
   OTHERS_VALUE,
   OWN_MOTO_VALUE,
   parseSoles,
@@ -197,6 +199,9 @@ export default function CreateGuideModal({
     placeholderData: keepPreviousData,
   });
   const estimate = estimateQuery.data;
+  // El estimado de ESTOS pedidos: el de `keepPreviousData` puede ser de otra selección (el modal queda montado en
+  // NuevaGuiaDialog) y no sirve para precargar ni para avisar.
+  const freshEstimate = estimateQuery.isPlaceholderData ? undefined : estimate;
   const coverage = useMemo(() => new Map((estimate?.couriers ?? []).map((c) => [c.courierId, c])), [estimate]);
   const operators = useMemo(() => estimate?.operators ?? [], [estimate]);
   const operatorIds = useMemo(() => new Set(operators.map((o) => o.courierId)), [operators]);
@@ -233,46 +238,84 @@ export default function CreateGuideModal({
     day: "numeric",
   });
 
-  const selectCourier = (value: string) => {
+  // FEAT-39 T6 (6.7): estado de la precarga en esta apertura. `degraded` = se precargó sin el estimado (no se sabía la
+  // clase del courier); `touched` = el usuario eligió un courier (desde ahí no se le cambia nada).
+  const preload = useRef({ done: false, degraded: false, touched: false });
+
+  const applyCourier = (value: string) => {
     setSelectedCourierId(value);
     setDeliveryType(value === OWN_MOTO_VALUE ? "MOTO" : "COURIER");
   };
+  const selectCourier = (value: string) => {
+    preload.current.touched = true;
+    applyCourier(value);
+  };
 
-  // FEAT-39 T6 (6.7): precarga el courier de la venta una vez por apertura, cuando cargaron los couriers y el estimado
-  // (que trae el courier de la venta y la clase de cada courier) o se cansó de esperarlo.
-  const preloaded = useRef(false);
-  const [mixedSaleCouriers, setMixedSaleCouriers] = useState(false);
+  // Al cerrar (con «Cancelar» o desde el padre, que en NuevaGuiaDialog deja el modal montado) se reinicia la precarga y
+  // el formulario: la próxima apertura puede ser con otros pedidos.
   const [estimateWaitOver, setEstimateWaitOver] = useState(false);
   useEffect(() => {
+    preload.current = { done: false, degraded: false, touched: false };
+    setEstimateWaitOver(false);
     if (!open) {
-      preloaded.current = false;
-      setMixedSaleCouriers(false);
-      setEstimateWaitOver(false);
+      setSelectedCourierId("");
+      setDeliveryType("COURIER");
+      setChargeType("CONTRA_ENTREGA");
+      setNotes("");
+      setCarrierCosts({});
+      setTripText("");
+      setOperatorId("");
       return;
     }
     const timer = setTimeout(() => setEstimateWaitOver(true), PRELOAD_WAIT_MS);
     return () => clearTimeout(timer);
   }, [open]);
-  const estimateSettled = !estimateEnabled || estimate !== undefined || estimateQuery.isError || estimateWaitOver;
+
+  // Precarga una vez por apertura, cuando cargaron los couriers y el estimado de estos pedidos (que trae el courier de
+  // la venta y la clase de cada courier), o si falló o tardó demasiado.
+  const estimateSettled = !estimateEnabled || freshEstimate !== undefined || estimateQuery.isError || estimateWaitOver;
   useEffect(() => {
-    if (!open || preloaded.current || selectedCourierId || couriersLoading || couriersError || !estimateSettled) return;
-    preloaded.current = true;
+    const state = preload.current;
+    if (!open || state.done || state.touched || selectedCourierId || couriersLoading || couriersError || !estimateSettled) return;
+    state.done = true;
+    state.degraded = !freshEstimate;
     const result = preloadCourier({
       couriers,
-      coverage: estimate ? coverage : null,
+      coverage: freshEstimate ? coverage : null,
       operatorIds,
-      saleCourier: estimate?.saleCourier,
-      saleCouriersMixed: estimate?.saleCouriersMixed,
+      saleCourier: freshEstimate?.saleCourier,
+      saleCouriersMixed: freshEstimate?.saleCouriersMixed,
       defaultCourierId,
       defaultCourierName,
       orders: selectedOrders,
     });
-    setMixedSaleCouriers(result.mixed);
-    if (result.value) {
-      setSelectedCourierId(result.value);
-      setDeliveryType(result.value === OWN_MOTO_VALUE ? "MOTO" : "COURIER");
-    }
-  }, [open, selectedCourierId, couriersLoading, couriersError, estimateSettled, couriers, estimate, coverage, operatorIds, defaultCourierId, defaultCourierName, selectedOrders]);
+    if (result.value) applyCourier(result.value);
+  }, [open, selectedCourierId, couriersLoading, couriersError, estimateSettled, couriers, freshEstimate, coverage, operatorIds, defaultCourierId, defaultCourierName, selectedOrders]);
+
+  // Se precargó sin el estimado y ahora llegó: si nadie tocó el courier, se corrige con los datos reales (sin courier si
+  // el elegido no se puede ofrecer —marketplace, operador, inactivo— o si los pedidos son de couriers distintos).
+  useEffect(() => {
+    const state = preload.current;
+    if (!open || !state.done || !state.degraded || state.touched || !freshEstimate) return;
+    state.degraded = false;
+    const result = preloadCourier({
+      couriers,
+      coverage,
+      operatorIds,
+      saleCourier: freshEstimate.saleCourier,
+      saleCouriersMixed: freshEstimate.saleCouriersMixed,
+      defaultCourierId,
+      defaultCourierName,
+      orders: selectedOrders,
+    });
+    const keep = selectedCourierId && !result.mixed && courierOfferable(selectedCourierId, { couriers, coverage, operatorIds });
+    if (!keep && selectedCourierId !== (result.value ?? "")) applyCourier(result.value ?? "");
+  }, [open, freshEstimate, selectedCourierId, couriers, coverage, operatorIds, defaultCourierId, defaultCourierName, selectedOrders]);
+
+  // Aviso de couriers distintos: con el estimado de estos pedidos o, mientras no está, con los datos de los pedidos (se
+  // va al quitar el pedido distinto).
+  const localMixed = useMemo(() => ordersSaleCourier(selectedOrders).kind === "mixed", [selectedOrders]);
+  const mixedSaleCouriers = freshEstimate?.saleCouriersMixed ?? localMixed;
 
   const totalAmount = useMemo(() => {
     return selectedOrders.reduce((acc, o) => acc + o.pendingPayment, 0);
@@ -318,6 +361,9 @@ export default function CreateGuideModal({
     const confirmed = await onConfirm([guideData]);
     if (confirmed !== false) await invalidateBusinessData();
   };
+
+  // Margen de la guía solo con courier elegido y algún costo conocido (si no, «—»).
+  const marginShown = hasSelectedCourier ? totals.marginCents : null;
 
   const handleClose = () => {
     setChargeType("CONTRA_ENTREGA");
@@ -632,13 +678,18 @@ export default function CreateGuideModal({
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Costo de envío estimado</dt>
-              <dd className="font-semibold tabular-nums">{hasSelectedCourier ? soles(totals.costCents) : "—"}</dd>
+              <dd className="font-semibold tabular-nums">
+                {hasSelectedCourier && totals.costCents !== null ? soles(totals.costCents) : "—"}
+              </dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Margen de envío</dt>
-              <dd className={`font-semibold tabular-nums ${!hasSelectedCourier ? "" : totals.marginCents < 0 ? "text-red-600" : "text-green-700 dark:text-green-400"}`}>
-                {hasSelectedCourier ? soles(totals.marginCents) : "—"}
+              <dd className={`font-semibold tabular-nums ${marginShown === null ? "" : marginShown < 0 ? "text-red-600" : "text-green-700 dark:text-green-400"}`}>
+                {marginShown === null ? "—" : soles(marginShown)}
               </dd>
+              {marginShown !== null && totals.missing > 0 && (
+                <dd className="text-[11px] text-amber-700 dark:text-amber-300">parcial · faltan {totals.missing}</dd>
+              )}
             </div>
             {totals.operatorCents > 0 && (
               <div className="col-span-full text-xs text-muted-foreground">

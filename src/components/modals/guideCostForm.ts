@@ -45,17 +45,24 @@ export function invalidCostOrderIds(edited: Record<string, string>, orderIds: st
 }
 
 export interface GuideCostTotals {
+  /** Lo cobrado al cliente por envío, de todos los pedidos. */
   chargedCents: number;
-  costCents: number;
+  /** Suma de los costos conocidos; null si ningún pedido tiene costo. */
+  costCents: number | null;
   operatorCents: number;
-  marginCents: number;
+  /**
+   * Cobrado − costo − operador, solo de los pedidos con costo (lo mismo que suman las filas); null si ningún pedido
+   * tiene costo. Con `missing > 0` es parcial.
+   */
+  marginCents: number | null;
   /** Pedidos sin costo (ni estimado ni escrito). */
   missing: number;
 }
 
 /**
  * Totales de la guía. Lo cobrado sale del estimado del courier y, si no hay (motorizado propio, otros o sin ficha), de
- * los datos de la venta (FEAT-39 T6, C2).
+ * los datos de la venta (FEAT-39 T6, C2). El margen no cuenta lo cobrado de los pedidos sin costo: si no, un pedido que
+ * el courier no atiende sumaría todo su cobro como ganancia.
  */
 export function guideCostTotals(
   edited: Record<string, string>,
@@ -68,16 +75,29 @@ export function guideCostTotals(
   let chargedCents = 0;
   let costCents = 0;
   let operatorCents = 0;
+  let marginCents = 0;
   let missing = 0;
   for (const id of orderIds) {
     const estimate = byId.get(id);
-    chargedCents += estimate?.chargedCents ?? saleById.get(id)?.chargedCents ?? 0;
-    operatorCents += estimate?.operatorCents ?? 0;
+    const charged = estimate?.chargedCents ?? saleById.get(id)?.chargedCents ?? 0;
+    const operator = estimate?.operatorCents ?? 0;
+    chargedCents += charged;
+    operatorCents += operator;
     const cost = effectiveCostCents(edited, estimate, id);
     if (cost === null) missing += 1;
-    else costCents += cost;
+    else {
+      costCents += cost;
+      marginCents += charged - cost - operator;
+    }
   }
-  return { chargedCents, costCents, operatorCents, marginCents: chargedCents - costCents - operatorCents, missing };
+  const known = orderIds.length - missing;
+  return {
+    chargedCents,
+    costCents: known > 0 ? costCents : null,
+    operatorCents,
+    marginCents: known > 0 ? marginCents : null,
+    missing,
+  };
 }
 
 const SOURCE_LABEL: Record<NonNullable<GuideOrderEstimate["source"]>, string> = {
@@ -139,6 +159,24 @@ export function ordersSaleCourier(
   return distinct.size >= 2 ? { kind: "mixed" } : { kind: "none" };
 }
 
+/**
+ * FEAT-39 T6 (6.7/6.8) — el courier se puede ofrecer (y precargar): es de la empresa, activo, no operador de almacén ni
+ * marketplace. `coverage` null = el estimado no está y no se sabe la clase ni si está activo. Otros y Motorizado propio
+ * siempre.
+ */
+export function courierOfferable(
+  value: string,
+  ctx: Pick<PreloadInput, "couriers" | "coverage" | "operatorIds">,
+): boolean {
+  if (value === OTHERS_VALUE || value === OWN_MOTO_VALUE) return true;
+  const { couriers, coverage, operatorIds } = ctx;
+  return (
+    couriers.some((c) => c.id === value) &&
+    !operatorIds.has(value) &&
+    (coverage === null || (coverage.has(value) && coverage.get(value)!.courierClass !== "MARKETPLACE"))
+  );
+}
+
 export interface PreloadInput {
   /** Couriers de la empresa (los del selector). */
   couriers: readonly { id: string; name: string }[];
@@ -159,11 +197,8 @@ export interface PreloadInput {
  * empresa, activo, no operador de almacén ni marketplace) y nunca con pedidos de couriers distintos (`mixed`).
  */
 export function preloadCourier(input: PreloadInput): { value: string | null; mixed: boolean } {
-  const { couriers, coverage, operatorIds } = input;
-  const offerable = (id: string) =>
-    couriers.some((c) => c.id === id) &&
-    !operatorIds.has(id) &&
-    (coverage === null || (coverage.has(id) && coverage.get(id)!.courierClass !== "MARKETPLACE"));
+  const { couriers } = input;
+  const offerable = (id: string) => courierOfferable(id, input);
   const byName = (raw: string | null | undefined): string | null => {
     const name = normalizeCourierName(raw);
     if (!name) return null;

@@ -4,6 +4,7 @@ import {
   courierChangeNotice,
   editedCarrierCosts,
   effectiveCostCents,
+  courierOfferable,
   guideCostTotals,
   guideDestination,
   invalidCostOrderIds,
@@ -47,12 +48,24 @@ describe("guideCostForm", () => {
     expect(costSourceText(edited, est("o3"), "o3")).toBe("Tarifa · Lima S/ 8.00");
   });
 
-  it("totales: cobrado, costo (escrito ?? estimado), operador, margen y pedidos sin costo", () => {
+  it("totales: cobrado (todos), costo (escrito ?? estimado), operador y margen solo de los pedidos con costo", () => {
     const sel = selected([est("o1", { operatorCents: 250 }), est("o2"), est("o3", { status: "NO_ATIENDE", cents: null, source: null, chargedCents: 2000 })]);
+    // margen = (10 − 8 − 2.50) + (10 − 12); o3 no tiene costo y no entra (se marca «faltan 1»).
     expect(guideCostTotals({ o2: "12" }, sel, ["o1", "o2", "o3"])).toEqual({
-      chargedCents: 4000, costCents: 2000, operatorCents: 250, marginCents: 1750, missing: 1,
+      chargedCents: 4000, costCents: 2000, operatorCents: 250, marginCents: -250, missing: 1,
     });
-    expect(guideCostTotals({}, null, ["o1"])).toEqual({ chargedCents: 0, costCents: 0, operatorCents: 0, marginCents: 0, missing: 1 });
+  });
+
+  it("el margen total suma lo mismo que las filas: 2 pedidos de S/ 10, uno cuesta S/ 8 y el otro no atiende → S/ 2", () => {
+    const sel = selected([est("o1"), est("o2", { status: "NO_ATIENDE", cents: null, source: null })]);
+    expect(guideCostTotals({}, sel, ["o1", "o2"])).toMatchObject({ chargedCents: 2000, costCents: 800, marginCents: 200, missing: 1 });
+  });
+
+  it("sin ningún costo (motorizado u otros sin escribir): costo y margen null, no S/ 0.00 ni todo lo cobrado", () => {
+    expect(guideCostTotals({}, null, ["o1"])).toEqual({ chargedCents: 0, costCents: null, operatorCents: 0, marginCents: null, missing: 1 });
+    const sale = [saleOrder("a", { chargedCents: 1000 })];
+    expect(guideCostTotals({}, null, ["a"], sale)).toEqual({ chargedCents: 1000, costCents: null, operatorCents: 0, marginCents: null, missing: 1 });
+    expect(guideCostTotals({ a: "0" }, null, ["a"], sale)).toEqual({ chargedCents: 1000, costCents: 0, operatorCents: 0, marginCents: 1000, missing: 0 });
   });
 
   it("texto de la fuente", () => {
@@ -124,6 +137,19 @@ describe("preloadCourier: solo cuando todos coinciden y el courier es ofrecible"
     ["dup2", { courierClass: "INDEPENDIENTE" as const }],
   ]);
   const base: PreloadInput = { couriers, coverage, operatorIds: new Set(["eva"]), orders: [] };
+
+  it("courierOfferable: de la empresa, no operador ni marketplace; sin cobertura no se sabe la clase", () => {
+    const ctx = { couriers, coverage, operatorIds: new Set(["eva"]) };
+    expect(courierOfferable("shalom", ctx)).toBe(true);
+    expect(courierOfferable("falabella", ctx)).toBe(false);
+    expect(courierOfferable("eva", ctx)).toBe(false);
+    expect(courierOfferable("borrado", ctx)).toBe(false);
+    // Inactivo: la cobertura solo trae los activos.
+    expect(courierOfferable("dup1", { ...ctx, coverage: new Map([["shalom", { courierClass: "EMPRESA" as const }]]) })).toBe(false);
+    expect(courierOfferable("falabella", { ...ctx, coverage: null })).toBe(true);
+    expect(courierOfferable("OTROS", ctx)).toBe(true);
+    expect(courierOfferable("MOTORIZADO_PROPIO", ctx)).toBe(true);
+  });
 
   it("1) el courier de la venta que manda ms-courier (C2)", () => {
     expect(preloadCourier({ ...base, saleCourier: { courierId: "shalom", name: "Shalom" } })).toEqual({ value: "shalom", mixed: false });
@@ -208,6 +234,6 @@ describe("guideDestination: columna «Destino» (agencia de solo lectura, V6)", 
 describe("guideCostTotals con el cobro de la venta (C2) cuando no hay estimado del courier", () => {
   it("toma chargedCents de la venta para cobrado y margen", () => {
     const sale = [saleOrder("a", { chargedCents: 1000 }), saleOrder("b", { chargedCents: 1500 })];
-    expect(guideCostTotals({ a: "8" }, null, ["a", "b"], sale)).toEqual({ chargedCents: 2500, costCents: 800, operatorCents: 0, marginCents: 1700, missing: 1 });
+    expect(guideCostTotals({ a: "8" }, null, ["a", "b"], sale)).toEqual({ chargedCents: 2500, costCents: 800, operatorCents: 0, marginCents: 200, missing: 1 });
   });
 });
