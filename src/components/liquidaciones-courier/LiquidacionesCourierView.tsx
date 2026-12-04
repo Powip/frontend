@@ -299,7 +299,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const exportExcel = async () => {
     try {
       const { buildReportWorkbook, downloadWorkbook } = await import("@/lib/reports/excel");
-      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author)), `liquidaciones-courier-${period.from}-${period.to}`);
+      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author, { canSeeShippingCosts })), `liquidaciones-courier-${period.from}-${period.to}`);
     } catch {
       toast.error("No se pudo generar el Excel");
     }

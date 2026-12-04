@@ -24,7 +24,7 @@ import {
   soles,
 } from "../liquidationFormat";
 import { presetRange } from "../LiquidacionesCourierView";
-import { guidesSummaryPdfSpec, guideStatementPdfSpec } from "../liquidationExports";
+import { guidesSummaryPdfSpec, guideStatementPdfSpec, guidesWorkbookSpec } from "../liquidationExports";
 import { courier, detail, guide, order } from "./fixtures";
 
 describe("dirección del pago y métodos (spec §11.2)", () => {
@@ -281,5 +281,54 @@ describe("FEAT-39 T5 — costo de envío por pedido", () => {
     expect(costChangeText({ field: "estimatedCost", oldValue: 8, newValue: 9.5 })).toBe(`Costo estimado: ${soles(8)} → ${soles(9.5)}`);
     expect(costChangeText({ field: "estimatedCost", oldValue: 12, newValue: null })).toBe(`Costo estimado: ${soles(12)} → vuelve al calculado`);
     expect(costChangeText({ field: "realCost", oldValue: null, newValue: 10 })).toBe(`Costo real: — → ${soles(10)}`);
+  });
+});
+
+describe("FEAT-39 T5 — exportaciones con el envío por pedido", () => {
+  const t5Guide = guide({ envioCobradoClientes: 18, margenEnvio: -3, newRejectionRules: true });
+  const t5Detail = detail(t5Guide, {
+    orders: [
+      order({ shippingCharged: 8, courierCost: 12, courierCostKind: "estimado", shippingMargin: -4 }),
+      order({ orderId: "o2", orderNumber: "ORD-2", shippingCharged: 10, courierCost: null, courierCostKind: "sin_tarifa", shippingMargin: null }),
+    ],
+  });
+  const table = (spec: ReturnType<typeof guideStatementPdfSpec>) => spec.tables!.find((t) => t.title === "Pedidos")!;
+  const foot = (spec: ReturnType<typeof guideStatementPdfSpec>) => Object.fromEntries(spec.foot ?? []);
+
+  it("con permiso: por pedido cobrado al cliente, costo courier y margen; en el resumen, envío cobrado y margen", () => {
+    const spec = guideStatementPdfSpec(t5Detail, { canSeeShippingCosts: true });
+    const pedidos = table(spec);
+    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Cobrado al cliente (envío)", "Costo courier", "Margen"]);
+    expect(pedidos.rows[0].slice(7)).toEqual([soles(8), `${soles(12)} (estimado)`, `−${soles(4)}`]);
+    expect(pedidos.rows[1].slice(7)).toEqual([soles(10), "Sin tarifa", "—"]);
+    expect(foot(spec)["Envío cobrado a clientes"]).toBe(soles(18));
+    expect(foot(spec)["Margen envío"]).toBe(`−${soles(3)}`);
+    expect(spec.landscape).toBe(true);
+  });
+
+  it("sin permiso no exporta costo courier ni margen (sí lo cobrado al cliente)", () => {
+    const spec = guideStatementPdfSpec(t5Detail);
+    const pedidos = table(spec);
+    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo", "Cobrado al cliente (envío)"]);
+    expect(JSON.stringify(spec)).not.toMatch(/Costo courier|Margen/);
+    expect(foot(spec)["Envío cobrado a clientes"]).toBe(soles(18));
+  });
+
+  it("un ms-courier anterior exporta como antes", () => {
+    const spec = guideStatementPdfSpec(detail(), { canSeeShippingCosts: true });
+    expect(table(spec).head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
+    expect(JSON.stringify(spec.foot)).not.toMatch(/Envío cobrado|Margen/);
+    expect(spec.landscape).toBeFalsy();
+  });
+
+  it("Excel: envío cobrado por guía y el margen solo con permiso", () => {
+    const headers = (canSee: boolean) => guidesWorkbookSpec([t5Guide], [], "Tester", { canSeeShippingCosts: canSee }).sheets[0].columns.map((c) => c.header);
+    expect(headers(true)).toEqual(expect.arrayContaining(["Envío cobrado a clientes", "Margen envío"]));
+    expect(headers(false)).toContain("Envío cobrado a clientes");
+    expect(headers(false)).not.toContain("Margen envío");
+    const row = guidesWorkbookSpec([t5Guide, guide({ guideId: "g2", envioCobradoClientes: 5, margenEnvio: null })], [], "Tester", { canSeeShippingCosts: true }).sheets[0].rows;
+    expect(row[0]).toMatchObject({ envio_cobrado: 18, margen_envio: -3 });
+    expect(row[1]).toMatchObject({ envio_cobrado: 5, margen_envio: null });
+    expect(guidesWorkbookSpec([guide()], [], "Tester", { canSeeShippingCosts: true }).sheets[0].columns.map((c) => c.header)).not.toContain("Envío cobrado a clientes");
   });
 });

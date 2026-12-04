@@ -401,7 +401,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
   const keyRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
-  const exportPdf = () => detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
+  const exportPdf = () =>
+    detail && downloadPdf(guideStatementPdfSpec(detail, { canSeeShippingCosts: canSeeCosts })).catch(() => toast.error("No se pudo generar el PDF"));
 
   const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? (z === "SIN_ZONA" ? "Sin zona" : z)).join(", ");
   const closedStatus = g && (g.status === "liquidado" || g.status === "incobrable");
@@ -592,7 +593,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 {/* 6. Tipo de cobro */}
                 <div className="mt-2 border-y border-border/60 bg-muted/30 px-5 py-[11px]">
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.05em] text-muted-foreground">
-                    Tipo de cobro de esta guía {g.chargeTypeSource === "default" && <span className="font-normal normal-case">(por defecto de la guía)</span>}
+                    Tipo de cobro de esta guía{" "}
+                    {g.chargeTypeSource === "default" && (
+                      <span className="font-normal normal-case">{g.chargeTypeFromProfile ? "(por defecto, de la ficha del courier)" : "(por defecto de la guía)"}</span>
+                    )}
                   </p>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                     {(["A", "B", "C"] as ChargeType[]).map((t) => {
@@ -714,6 +718,13 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       <span className="text-[10px] opacity-80"> (el saldo neto es el mismo)</span>
                     </p>
                   )}
+                  {/* T5 I1: en C el negocio pagó el envío al registrar; no es una deuda. */}
+                  {g.chargeType === "C" && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#ddd6fe] bg-[#f5f3ff] px-2.5 py-1.5 text-[11px] text-[#6d28d9] dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-200">
+                      <strong>Flete (pagado al registrar): {soles(g.fletePorPagar ?? g.costs.total)}</strong>
+                      <span className="text-[10px] opacity-80"> (no queda deuda con el courier)</span>
+                    </p>
+                  )}
                   {isA && g.costCollection === "DESCUENTA" && g.codARendir != null && (
                     <p className="mt-1.5 rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
                       {g.courierName} descuenta su tarifa de la cobranza: <strong>Neto a cobrar: {signedSoles(g.codARendir)}</strong>
@@ -809,6 +820,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     courierId={g.courierId}
                     canSeeCosts={canSeeCosts}
                     canEdit={canEditCosts && !closedStatus}
+                    attemptsEditable={canEditCosts && !closedStatus && g.newRejectionRules === true}
                     busy={busy}
                     onSaveCost={saveCourierCost}
                     onAttempt={changeAttempts}
@@ -870,7 +882,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   )}
                   <div className="flex justify-between border-t-[1.5px] border-[#bbf7d0] bg-[#f0fdf4] px-3 py-[7px] dark:border-emerald-500/30 dark:bg-emerald-500/10">
                     <span className="text-xs font-bold text-[#15803d] dark:text-emerald-300">
-                      {g.chargeType === "C" ? "COSTOS DE LA GUÍA (PREPAGADA)" : net === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
+                      {g.chargeType === "C" ? "FLETE (PAGADO AL REGISTRAR)" : net === "negocio" ? "NETO A PAGAR AL COURIER" : "NETO A COBRAR AL COURIER"}
                     </span>
                     <span className="text-[13px] font-extrabold tabular-nums text-[#15803d] dark:text-emerald-300">
                       {g.chargeType === "C" ? soles(g.costs.total) : soles(Math.abs(g.neto))}
@@ -1417,7 +1429,7 @@ function OrderRowView({
         )}
         {o.bucket === "retorno" && (
           <p className="mt-0.5 text-[10px] font-medium text-[#dc2626]">
-            ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}` : "El courier cobra retorno (tarifa variable por ciudad)"}
+            ⚠ {o.returnCost > 0 ? `Retorno ${soles(o.returnCost)}${o.returnCostEstimated ? " (estimado)" : ""}` : "El courier cobra retorno (tarifa variable por ciudad)"}
             {o.returnStatus === "EN_RETORNO" && " · en camino al almacén"}
             {o.returnStatus === "DEVUELTO" && " · recibido"}
             {o.returnStatus === "TRACKING_DEVUELTO" && " · el courier lo marca devuelto: registra el retorno"}

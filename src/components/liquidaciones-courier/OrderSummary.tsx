@@ -26,7 +26,7 @@ export function OrderSummary({ o }: { o: LiquidationOrder }) {
         ["Cobró el courier", money(o.cobrar)],
         ["Costo de entrega", money(o.deliveryCost)],
         ["Costo del fallo", money(o.failedCost)],
-        ["Costo de retorno", money(o.returnCost)],
+        ["Costo de retorno", o.returnCost > 0 && o.returnCostEstimated ? `${soles(o.returnCost)} (estimado)` : money(o.returnCost)],
         ["Comisión", money(o.commission)],
       ],
     },

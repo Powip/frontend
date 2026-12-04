@@ -40,8 +40,9 @@ jest.mock("@/services/userService", () => ({ listCompanyUsers: (...args: unknown
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { company: { id: "company-1", name: "Mi Tienda" }, user: { id: "u1", name: "Octa", surname: "Admin" } } }),
 }));
+const downloadPdf = jest.fn();
 jest.mock("@/hooks/usePdfDownload", () => ({
-  usePdfDownload: () => jest.fn().mockResolvedValue(undefined),
+  usePdfDownload: () => (...args: unknown[]) => downloadPdf(...args),
   useReportAuthor: () => "Tester",
 }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
@@ -55,7 +56,10 @@ beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.releasePointerCapture = () => undefined;
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  downloadPdf.mockResolvedValue(undefined);
+});
 
 function renderView(permissions: { canSeeShippingCosts?: boolean; canEditShippingCosts?: boolean } = { canSeeShippingCosts: true, canEditShippingCosts: true }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -75,6 +79,8 @@ const T5_GUIDE: Partial<GuideLiquidation> = {
   envioCobradoClientes: 32,
   margenEnvio: -40,
   costsStatus: "tarifa",
+  newRejectionRules: true,
+  chargeTypeFromProfile: false,
 };
 const t5Orders = () => [
   order({ shippingCharged: 8, courierCost: 12, courierCostKind: "estimado", shippingMargin: -4, failedAttempts: 0, extraFailedAttempts: 0 }),
@@ -316,5 +322,78 @@ describe("Modal: resumen y «Cómo cobra su tarifa»", () => {
     const { dialog } = await openGuide(guide({ ...T5_GUIDE, chargeType: "B", costCollection: null, codARendir: null, neto: -72, saldo: -72 }));
     expect(within(dialog).queryByRole("combobox", { name: "Cómo cobra su tarifa" })).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Rinde todo el COD/)).not.toBeInTheDocument();
+  });
+});
+
+describe("ajustes al contrato de ms-courier (04-12)", () => {
+  it("en una guía anterior a la fecha de corte no se cargan intentos (ms-courier daría 409)", async () => {
+    const { dialog } = await openGuide(guide({ ...T5_GUIDE, newRejectionRules: false }));
+    expect(within(dialog).queryByRole("button", { name: /Sumar un intento fallido/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Quitar un intento fallido/ })).not.toBeInTheDocument();
+    expect(within(rowOf(dialog, "ORD-2")).getByText("2 intentos fallidos")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" })).toBeInTheDocument();
+  });
+
+  it("sin el dato de la fecha de corte tampoco se ofrecen", async () => {
+    const { dialog } = await openGuide(guide({ ...T5_GUIDE, newRejectionRules: undefined }));
+    expect(within(dialog).queryByRole("button", { name: /Sumar un intento fallido/ })).not.toBeInTheDocument();
+  });
+
+  it("los intentos solo se cargan en pedidos que salieron con la guía", async () => {
+    const orders = [...t5Orders(), order({ orderId: "o4", orderNumber: "ORD-4", bucket: "anulado", shippingCharged: 0, courierCost: 0, courierCostKind: "estimado", shippingMargin: 0, failedAttempts: 0, extraFailedAttempts: 0 })];
+    const { dialog } = await openGuide(guide(T5_GUIDE), orders);
+    expect(within(dialog).getByRole("button", { name: "Sumar un intento fallido a ORD-1" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Sumar un intento fallido a ORD-4" })).not.toBeInTheDocument();
+  });
+
+  it("si el tipo por defecto sale de la ficha, «Gestionar» lo dice", async () => {
+    const { dialog } = await openGuide(guide({ ...T5_GUIDE, chargeTypeSource: "default", chargeTypeFromProfile: true }));
+    expect(within(dialog).getByText("(por defecto, de la ficha del courier)")).toBeInTheDocument();
+    expect(within(dialog).queryByText("(por defecto de la guía)")).not.toBeInTheDocument();
+  });
+
+  it("el retorno estimado se marca «(estimado)» en el pedido y en su detalle", async () => {
+    const orders = [
+      order({ bucket: "retorno", status: "RECHAZADO", cobrar: 0, returnCost: 8, returnCostEstimated: true, shippingCharged: 0, courierCost: 20, courierCostKind: "estimado", shippingMargin: -20, failedAttempts: 1, extraFailedAttempts: 0 }),
+    ];
+    const { user, dialog } = await openGuide(guide(T5_GUIDE), orders);
+    expect(within(dialog).getByText((_, el) => el?.tagName === "P" && el.textContent === `⚠ Retorno ${soles(8)} (estimado)`)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Ver pedido ORD-1" }));
+    const summary = within(dialog).getByRole("region", { name: "Detalle del pedido ORD-1" });
+    expect(within(summary).getByText(`${soles(8)} (estimado)`)).toBeInTheDocument();
+  });
+
+  it("cambiar a tipo B no manda «cómo cobra su tarifa»", async () => {
+    const g = guide(T5_GUIDE);
+    service.setChargeType.mockResolvedValue(detail({ ...g, chargeType: "B", costCollection: null }, { orders: t5Orders() }));
+    const { user, dialog } = await openGuide(g);
+    await user.click(within(dialog).getByRole("button", { name: /Tipo B — Cliente al negocio/ }));
+    await waitFor(() => expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "B" }));
+  });
+
+  it("tipo C: «Flete (pagado al registrar)» sin tratarlo como deuda", async () => {
+    const c = guide({ ...T5_GUIDE, chargeType: "C", status: "sin_cod", costCollection: null, codARendir: null, fletePorPagar: 72, neto: 0, saldo: 0 });
+    const { dialog } = await openGuide(c);
+    expect(within(dialog).getByText(`Flete (pagado al registrar): ${soles(72)}`)).toBeInTheDocument();
+    expect(within(dialog).getByText("FLETE (PAGADO AL REGISTRAR)")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Flete por pagar/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Flete a pagar/)).not.toBeInTheDocument();
+  });
+});
+
+describe("exportar el estado de cuenta", () => {
+  const pedidosHead = () => (downloadPdf.mock.calls[0][0] as { tables: Array<{ title: string; head: string[] }> }).tables.find((t) => t.title === "Pedidos")!.head;
+
+  it("con permiso, el PDF lleva costo courier y margen por pedido", async () => {
+    const { user, dialog } = await openGuide(guide(T5_GUIDE));
+    await user.click(within(dialog).getByRole("button", { name: "Exportar PDF" }));
+    expect(pedidosHead()).toEqual(expect.arrayContaining(["Cobrado al cliente (envío)", "Costo courier", "Margen"]));
+  });
+
+  it("sin permiso, no", async () => {
+    const { user, dialog } = await openGuide(guide(T5_GUIDE), t5Orders(), { canSeeShippingCosts: false, canEditShippingCosts: true });
+    await user.click(within(dialog).getByRole("button", { name: "Exportar PDF" }));
+    expect(pedidosHead()).not.toContain("Costo courier");
+    expect(pedidosHead()).not.toContain("Margen");
   });
 });

@@ -105,6 +105,10 @@ export interface GuideLiquidation {
   /** null si a algún pedido le falta el costo. */
   margenEnvio?: number | null;
   costsStatus?: "tarifa" | "faltan";
+  /** true = creada desde la fecha de corte de T5: rechazado = ida + retorno + intentos y se cargan intentos extra. */
+  newRejectionRules?: boolean;
+  /** El tipo por defecto salió de la ficha del courier (R1). */
+  chargeTypeFromProfile?: boolean;
 }
 
 export interface WeekPoint {
@@ -218,6 +222,8 @@ export interface LiquidationOrder {
   failedAttempts?: number;
   /** Los sumados a mano con «+1 intento» (0 a 10). */
   extraFailedAttempts?: number;
+  /** El retorno es el estimado de la ficha (rechazado sin registro de retorno). */
+  returnCostEstimated?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -425,7 +431,10 @@ export async function setChargeType(
   guideId: string,
   body: { chargeType: ChargeType; codSubtype?: CodSubtype; collectDifference?: boolean | null; costCollection?: CostCollection | null },
 ) {
-  return (await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/charge-type`, body)).data;
+  // FEAT-39 T5: «cómo cobra su tarifa» solo existe con tipo A (con B o C ms-courier responde 400).
+  const { costCollection, ...rest } = body;
+  const payload = body.chargeType === "A" && costCollection !== undefined ? { ...rest, costCollection } : rest;
+  return (await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/charge-type`, payload)).data;
 }
 export async function setLiquidationStatus(
   companyId: string,

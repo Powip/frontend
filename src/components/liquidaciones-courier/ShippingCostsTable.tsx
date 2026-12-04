@@ -9,7 +9,7 @@ import { getShippingCostHistory } from "@/api/Ventas";
 import { parseSoles } from "@/components/modals/guideCostForm";
 import { useAuth } from "@/contexts/AuthContext";
 import { listCompanyUsers } from "@/services/userService";
-import type { ChargeType, LiquidationOrder } from "@/services/courierLiquidationsService";
+import type { ChargeType, LiquidationOrder, OrderBucket } from "@/services/courierLiquidationsService";
 import {
   amountText,
   COST_ORIGIN_LABEL,
@@ -28,6 +28,8 @@ import {
 
 /** Máximo de intentos sumados a mano por pedido (CHECK de `courier_failed_attempts`). */
 const MAX_EXTRA_ATTEMPTS = 10;
+/** Pedidos que salieron con la guía: los únicos que aceptan intentos extra (EXTRA_ATTEMPT_BUCKETS de ms-courier). */
+const ATTEMPT_BUCKETS: ReadonlySet<OrderBucket> = new Set(["entregado", "en_envio", "en_agencia", "fallido", "reasignado", "retorno"]);
 const TH = "whitespace-nowrap border-b border-border px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground/70";
 const TD = "border-b border-border/40 px-2 py-1.5 align-top";
 const ATTEMPT_BTN =
@@ -46,14 +48,28 @@ export interface ShippingCostsTableProps {
   courierId: string | null;
   /** Ver costo, margen e historial: Finanzas o VIEW_SHIPPING_COSTS. */
   canSeeCosts: boolean;
-  /** Editar costo e intentos: permiso de liquidaciones y guía abierta. */
+  /** Editar el costo: permiso de liquidaciones y guía abierta. */
   canEdit: boolean;
+  /** «+1 intento» / «−1»: además, guía creada desde la fecha de corte de T5 (si no, ms-courier responde 409). */
+  attemptsEditable: boolean;
   busy: string | null;
   onSaveCost: (order: LiquidationOrder, cost: number | null) => Promise<void>;
   onAttempt: (order: LiquidationOrder, delta: 1 | -1) => void;
 }
 
-export function ShippingCostsTable({ companyId, orders, chargeType, courierName, courierId, canSeeCosts, canEdit, busy, onSaveCost, onAttempt }: ShippingCostsTableProps) {
+export function ShippingCostsTable({
+  companyId,
+  orders,
+  chargeType,
+  courierName,
+  courierId,
+  canSeeCosts,
+  canEdit,
+  attemptsEditable,
+  busy,
+  onSaveCost,
+  onAttempt,
+}: ShippingCostsTableProps) {
   // Los pedidos que se liquidan en otra guía no suman acá.
   const rows = orders.filter((o) => o.bucket !== "otra_guia");
   const showCost = canSeeCosts && rows.some((o) => o.courierCost !== undefined);
@@ -96,6 +112,7 @@ export function ShippingCostsTable({ companyId, orders, chargeType, courierName,
                 showCost={showCost}
                 showMargin={showMargin}
                 canEdit={canEdit}
+                attemptsEditable={attemptsEditable && ATTEMPT_BUCKETS.has(o.bucket)}
                 busy={busy}
                 onSaveCost={onSaveCost}
                 onAttempt={onAttempt}
@@ -115,6 +132,7 @@ function ShippingRow({
   showCost,
   showMargin,
   canEdit,
+  attemptsEditable,
   busy,
   onSaveCost,
   onAttempt,
@@ -129,14 +147,14 @@ function ShippingRow({
         <span className="font-bold">{o.orderNumber}</span>
         {rejected && <span className="ml-1 rounded-[4px] bg-[#fee2e2] px-1 py-px text-[9px] font-semibold text-[#dc2626] dark:bg-red-500/15 dark:text-red-300">Rechazado</span>}
         <div className="text-[10px] text-muted-foreground">{o.customerName ?? "—"}</div>
-        {o.failedAttempts !== undefined && (o.failedAttempts > 0 || canEdit) && (
+        {o.failedAttempts !== undefined && (o.failedAttempts > 0 || attemptsEditable) && (
           <div className="mt-0.5 flex flex-wrap items-center gap-1">
             {o.failedAttempts > 0 && (
               <span className="rounded-[4px] bg-[#fef3c7] px-1.5 py-px text-[10px] font-semibold text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300">
                 {failedAttemptsLabel(o.failedAttempts)}
               </span>
             )}
-            {canEdit && (
+            {attemptsEditable && (
               <>
                 <button
                   type="button"
