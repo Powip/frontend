@@ -1,8 +1,8 @@
 import {
   agencyReminderMessage,
   COST_ORIGIN_LABEL,
-  costChangeText,
   costFieldLabel,
+  costHistoryGroups,
   failedAttemptsLabel,
   isRejectedOrder,
   agencyTone,
@@ -273,14 +273,44 @@ describe("FEAT-39 T5 — costo de envío por pedido", () => {
     expect(isRejectedOrder({ bucket: "entregado" })).toBe(false);
     expect(isRejectedOrder({ bucket: "en_agencia" })).toBe(false);
   });
-  it("texto de cada edición del historial", () => {
+  it("rótulo de cada campo del historial", () => {
     expect(costFieldLabel("realCost")).toBe("Costo real");
-    expect(costFieldLabel("estimated_cost")).toBe("Costo estimado");
+    expect(costFieldLabel("estimatedCost")).toBe("Costo estimado");
+    expect(costFieldLabel("operatorCost")).toBe("Costo de operador");
+    expect(costFieldLabel("extraCost")).toBe("Fallidas y retorno");
     expect(costFieldLabel("otro")).toBe("Costo");
     expect(COST_ORIGIN_LABEL.LIQUIDACION).toBe("en Liquidaciones");
-    expect(costChangeText({ field: "estimatedCost", oldValue: 8, newValue: 9.5 })).toBe(`Costo estimado: ${soles(8)} → ${soles(9.5)}`);
-    expect(costChangeText({ field: "estimatedCost", oldValue: 12, newValue: null })).toBe(`Costo estimado: ${soles(12)} → vuelve al calculado`);
-    expect(costChangeText({ field: "realCost", oldValue: null, newValue: 10 })).toBe(`Costo real: — → ${soles(10)}`);
+  });
+  it("historial: agrupa por cambio y funde la fuente con el monto", () => {
+    const at = "2026-12-04T15:30:00.000Z";
+    const row = (over: Partial<Parameters<typeof costHistoryGroups>[0][number]>) => ({
+      field: "estimatedCost", oldValue: null, newValue: null, source: null, oldSource: null, actorId: "u1", origin: "LIQUIDACION", createdAt: at, ...over,
+    });
+    const groups = costHistoryGroups([
+      row({ oldValue: 8, newValue: 12, source: "MANUAL" }),
+      row({ field: "source", source: "MANUAL", oldSource: "TARIFA" }),
+      row({ field: "operatorCost", oldValue: 2, newValue: 2.5, createdAt: "2026-12-03T10:00:00.000Z" }),
+      row({ field: "extraCost", oldValue: 0, newValue: 5, createdAt: "2026-12-03T10:00:00.000Z" }),
+      row({ field: "source", source: "TARIFA", oldSource: null, createdAt: "2026-12-02T10:00:00.000Z", actorId: null, origin: "GUIA" }),
+    ]);
+    expect(groups.map((g) => g.lines)).toEqual([
+      [`Costo estimado: ${soles(8)} → ${soles(12)} · Fuente: TARIFA → MANUAL`],
+      [`Costo de operador: ${soles(2)} → ${soles(2.5)}`, `Fallidas y retorno: ${soles(0)} → ${soles(5)}`],
+      ["Fuente: — → TARIFA"],
+    ]);
+    expect(groups[2]).toMatchObject({ actorId: null, origin: "GUIA" });
+  });
+  it("historial: estimado en 0 con la fuente de MANUAL a nada = vuelve al calculado", () => {
+    const at = "2026-12-04T16:00:00.000Z";
+    const groups = costHistoryGroups([
+      { field: "estimatedCost", oldValue: 12, newValue: 0, source: null, oldSource: null, actorId: "u1", origin: "LIQUIDACION", createdAt: at },
+      { field: "source", oldValue: null, newValue: null, source: null, oldSource: "MANUAL", actorId: "u1", origin: "LIQUIDACION", createdAt: at },
+    ]);
+    expect(groups.map((g) => g.lines)).toEqual([[`Costo estimado: ${soles(12)} → vuelve al calculado`]]);
+    // Un 0 escrito a mano (la fuente queda MANUAL) es un 0.
+    expect(
+      costHistoryGroups([{ field: "estimatedCost", oldValue: 12, newValue: 0, source: "MANUAL", actorId: "u1", origin: "LIQUIDACION", createdAt: at }])[0].lines,
+    ).toEqual([`Costo estimado: ${soles(12)} → ${soles(0)}`]);
   });
 });
 
@@ -295,30 +325,22 @@ describe("FEAT-39 T5 — exportaciones con el envío por pedido", () => {
   const table = (spec: ReturnType<typeof guideStatementPdfSpec>) => spec.tables!.find((t) => t.title === "Pedidos")!;
   const foot = (spec: ReturnType<typeof guideStatementPdfSpec>) => Object.fromEntries(spec.foot ?? []);
 
-  it("con permiso: por pedido cobrado al cliente, costo courier y margen; en el resumen, envío cobrado y margen", () => {
-    const spec = guideStatementPdfSpec(t5Detail, { canSeeShippingCosts: true });
+  it("el estado de cuenta (va al courier) queda como antes: sin margen ni cobrado al cliente; el costo dice si es estimado o sin tarifa", () => {
+    const withReal = detail(t5Guide, {
+      orders: [...t5Detail.orders, order({ orderId: "o3", orderNumber: "ORD-3", courierCost: 9, courierCostKind: "real", shippingMargin: 1, shippingCharged: 10 })],
+    });
+    const spec = guideStatementPdfSpec(withReal);
     const pedidos = table(spec);
-    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Cobrado al cliente (envío)", "Costo courier", "Margen"]);
-    expect(pedidos.rows[0].slice(7)).toEqual([soles(8), `${soles(12)} (estimado)`, `−${soles(4)}`]);
-    expect(pedidos.rows[1].slice(7)).toEqual([soles(10), "Sin tarifa", "—"]);
-    expect(foot(spec)["Envío cobrado a clientes"]).toBe(soles(18));
-    expect(foot(spec)["Margen envío"]).toBe(`−${soles(3)}`);
-    expect(spec.landscape).toBe(true);
-  });
-
-  it("sin permiso no exporta costo courier ni margen (sí lo cobrado al cliente)", () => {
-    const spec = guideStatementPdfSpec(t5Detail);
-    const pedidos = table(spec);
-    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo", "Cobrado al cliente (envío)"]);
-    expect(JSON.stringify(spec)).not.toMatch(/Costo courier|Margen/);
-    expect(foot(spec)["Envío cobrado a clientes"]).toBe(soles(18));
-  });
-
-  it("un ms-courier anterior exporta como antes", () => {
-    const spec = guideStatementPdfSpec(detail(), { canSeeShippingCosts: true });
-    expect(table(spec).head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
-    expect(JSON.stringify(spec.foot)).not.toMatch(/Envío cobrado|Margen/);
+    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
+    expect(pedidos.rows.map((r) => r[7])).toEqual([`${soles(12)} (estimado)`, "Sin tarifa", soles(9)]);
+    expect(JSON.stringify(spec)).not.toMatch(/Margen|Cobrado al cliente|Envío cobrado/);
     expect(spec.landscape).toBeFalsy();
+  });
+
+  it("con un ms-courier anterior el costo es la suma de siempre", () => {
+    const spec = guideStatementPdfSpec(detail(guide(), { orders: [order({ deliveryCost: 4, commission: 1 })] }));
+    expect(table(spec).rows[0][7]).toBe(soles(5));
+    expect(foot(spec)).not.toHaveProperty("Margen envío");
   });
 
   it("Excel: envío cobrado por guía y el margen solo con permiso", () => {

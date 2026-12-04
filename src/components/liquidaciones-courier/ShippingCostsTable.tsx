@@ -13,7 +13,7 @@ import type { ChargeType, LiquidationOrder, OrderBucket } from "@/services/couri
 import {
   amountText,
   COST_ORIGIN_LABEL,
-  costChangeText,
+  costHistoryGroups,
   COURIER_COST_KIND_INFO,
   dateTimeLabel,
   failedAttemptsLabel,
@@ -141,6 +141,9 @@ function ShippingRow({
   const extra = o.extraFailedAttempts ?? 0;
   const attemptBusy = busy === `attempt:${o.orderId}`;
   const kind = o.courierCostKind ? COURIER_COST_KIND_INFO[o.courierCostKind] : null;
+  // Se escribe solo la entrega (la ida, si fue rechazado); el total lo arma ms-courier. Sin `costEditable`, no se edita.
+  const costEditable = canEdit && o.costEditable === true;
+  const total = o.courierCost === null || o.courierCost === undefined ? "—" : soles(o.courierCost);
   return (
     <tr>
       <td className={TD}>
@@ -196,13 +199,23 @@ function ShippingRow({
       {showCost && (
         <td className={`${TD} text-right`}>
           <div className="flex items-center justify-end gap-1">
-            {canEdit ? (
-              <CostInput key={`${o.orderId}:${o.courierCost ?? "null"}`} o={o} disabled={busy === `cost:${o.orderId}`} onSave={(cost) => onSaveCost(o, cost)} />
+            {costEditable ? (
+              <label className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                {rejected ? "Ida" : "Entrega"}
+                <CostInput
+                  key={`${o.orderId}:${o.deliveryCost ?? "null"}`}
+                  o={o}
+                  label={`Costo de ${rejected ? "ida" : "entrega"} de ${o.orderNumber}`}
+                  disabled={busy === `cost:${o.orderId}`}
+                  onSave={(cost) => onSaveCost(o, cost)}
+                />
+              </label>
             ) : (
-              <span className="font-semibold tabular-nums">{o.courierCost === null || o.courierCost === undefined ? "—" : soles(o.courierCost)}</span>
+              <span className="font-semibold tabular-nums">{total}</span>
             )}
             <CostHistoryButton companyId={companyId} o={o} />
           </div>
+          {costEditable && <div className="mt-0.5 text-[10px] font-semibold tabular-nums text-foreground/80">Total {total}</div>}
           {kind && <span className={`mt-0.5 inline-block rounded-[4px] px-1.5 py-px text-[9px] font-semibold ${kind.tag}`}>{kind.label}</span>}
         </td>
       )}
@@ -223,9 +236,9 @@ function ShippingRow({
   );
 }
 
-/** Costo editable en línea: se guarda al salir del campo o con Enter. Vacío = vuelve al calculado con la tarifa. */
-function CostInput({ o, disabled, onSave }: { o: LiquidationOrder; disabled: boolean; onSave: (cost: number | null) => Promise<void> }) {
-  const current = o.courierCost ?? null;
+/** Costo de la entrega (o la ida) en línea: se guarda al salir del campo o con Enter. Vacío = borra lo escrito a mano. */
+function CostInput({ o, label, disabled, onSave }: { o: LiquidationOrder; label: string; disabled: boolean; onSave: (cost: number | null) => Promise<void> }) {
+  const current = o.deliveryCost ?? null;
   const initial = current === null ? "" : amountText(current);
   const [text, setText] = useState(initial);
   const commit = async () => {
@@ -245,8 +258,8 @@ function CostInput({ o, disabled, onSave }: { o: LiquidationOrder; disabled: boo
   };
   return (
     <input
-      aria-label={`Costo courier de ${o.orderNumber}`}
-      title="Vacío = el costo calculado con la tarifa"
+      aria-label={label}
+      title="Vacío = borra lo escrito a mano y vuelve a la tarifa"
       inputMode="decimal"
       placeholder="—"
       disabled={disabled}
@@ -318,15 +331,17 @@ function CostHistory({ companyId, orderId }: { companyId: string; orderId: strin
   if (!entries.length) return <p className="text-muted-foreground">Sin ediciones registradas.</p>;
   return (
     <ul className="max-h-60 space-y-1.5 overflow-y-auto">
-      {entries.map((e, i) => (
-        <li key={`${e.createdAt}-${e.field}-${i}`} className="border-b border-border/40 pb-1.5 last:border-b-0 last:pb-0">
+      {costHistoryGroups(entries).map((group) => (
+        <li key={group.key} className="border-b border-border/40 pb-1.5 last:border-b-0 last:pb-0">
           <p>
-            Editado por <strong>{nameOf(e.actorId)}</strong> el {dateTimeLabel(e.createdAt)}
+            Editado por <strong>{nameOf(group.actorId)}</strong> el {dateTimeLabel(group.createdAt)}
+            {COST_ORIGIN_LABEL[group.origin] ? ` ${COST_ORIGIN_LABEL[group.origin]}` : ""}
           </p>
-          <p className="text-muted-foreground">
-            {costChangeText(e)}
-            {COST_ORIGIN_LABEL[e.origin] ? ` · ${COST_ORIGIN_LABEL[e.origin]}` : ""}
-          </p>
+          {group.lines.map((line) => (
+            <p key={line} className="text-muted-foreground">
+              {line}
+            </p>
+          ))}
         </li>
       ))}
     </ul>

@@ -164,6 +164,7 @@ export function GuidesTable({
                   {/* FEAT-39 T5 R7 */}
                   {g.costsStatus === "tarifa" && <div className="mt-px text-[10px] font-normal text-muted-foreground">según tarifa</div>}
                   {g.costsStatus === "faltan" && <div className="mt-px text-[10px] font-medium text-[#d97706] dark:text-amber-400">faltan tarifas</div>}
+                  {g.costsStatus === "real" && <div className="mt-px text-[10px] font-medium text-[#15803d] dark:text-emerald-400">costos reales</div>}
                 </td>
                 <td className="whitespace-nowrap px-2 py-[9px] tabular-nums">
                   <NetoCell g={g} />

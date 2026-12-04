@@ -21,13 +21,16 @@ import {
 const MONEY = '"S/" #,##0.00';
 const r2 = (value: number) => Math.round(value * 100) / 100;
 
-/** FEAT-39 T5: costo del courier y margen se exportan solo con Finanzas o VIEW_SHIPPING_COSTS. */
+/** FEAT-39 T5: el margen del envío se exporta (solo en el Excel interno) con Finanzas o VIEW_SHIPPING_COSTS. */
 export interface ShippingExportOptions {
   canSeeShippingCosts?: boolean;
 }
-const courierCostText = (o: LiquidationOrder) =>
-  o.courierCost === null || o.courierCost === undefined ? "Sin tarifa" : `${soles(o.courierCost)}${o.courierCostKind === "estimado" ? " (estimado)" : ""}`;
-const marginText = (value: number | null | undefined) => (value === null || value === undefined ? "—" : signedSoles(value));
+/** Costo del pedido en el estado de cuenta: el de T5 si lo manda ms-courier (marcado estimado o sin tarifa); si no, la suma de siempre. */
+const orderCostText = (o: LiquidationOrder) => {
+  if (o.courierCost === undefined) return soles((o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission);
+  if (o.courierCost === null) return "Sin tarifa";
+  return `${soles(o.courierCost)}${o.courierCostKind === "estimado" ? " (estimado)" : ""}`;
+};
 
 /** Excel: una fila por guía con el desglose de costos (spec §10.2). */
 export function guidesWorkbookSpec(
@@ -168,15 +171,8 @@ export function guidesSummaryPdfSpec(guides: GuideLiquidation[], couriers: Couri
 const plain = (label: string) => label.replace(/^[^\p{L}]+/u, "");
 
 /** PDF «estado de cuenta» de una guía para mandarle al courier (spec §10.2). */
-export function guideStatementPdfSpec(detail: LiquidationDetail, { canSeeShippingCosts = false }: ShippingExportOptions = {}): PdfDocSpec {
+export function guideStatementPdfSpec(detail: LiquidationDetail): PdfDocSpec {
   const g = detail.liquidation;
-  // FEAT-39 T5: por pedido, lo cobrado al cliente; con permiso, además costo del courier y margen (reemplazan «Costo»).
-  const withCharged = detail.orders.some((o) => o.shippingCharged !== undefined);
-  const withCosts = canSeeShippingCosts && detail.orders.some((o) => o.courierCost !== undefined);
-  const shippingFoot: Array<[string, string]> = [
-    ...(g.envioCobradoClientes !== undefined ? ([["Envío cobrado a clientes", soles(g.envioCobradoClientes)]] as Array<[string, string]>) : []),
-    ...(canSeeShippingCosts && g.margenEnvio !== undefined ? ([["Margen envío", marginText(g.margenEnvio)]] as Array<[string, string]>) : []),
-  ];
   const direction = g.chargeType === "C" ? "Sin movimiento (prepagado)" : g.neto >= 0 && g.chargeType === "A" ? "El courier rinde al negocio" : "El negocio paga al courier";
   return {
     title: "Estado de cuenta de liquidación",
@@ -193,16 +189,7 @@ export function guideStatementPdfSpec(detail: LiquidationDetail, { canSeeShippin
     tables: [
       {
         title: "Pedidos",
-        head: [
-          "Pedido",
-          "Cliente",
-          "Destino",
-          "Estado",
-          "Total",
-          "Adelanto",
-          "A cobrar",
-          ...(withCosts ? ["Cobrado al cliente (envío)", "Costo courier", "Margen"] : withCharged ? ["Costo", "Cobrado al cliente (envío)"] : ["Costo"]),
-        ],
+        head: ["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"],
         rows: detail.orders.map((o) => [
           o.orderNumber,
           o.customerName ?? "—",
@@ -211,16 +198,9 @@ export function guideStatementPdfSpec(detail: LiquidationDetail, { canSeeShippin
           soles(o.total),
           o.paidToBusiness ? soles(o.paidToBusiness) : "—",
           o.cobrar || o.porCobrar ? soles(o.cobrar || o.porCobrar) : "—",
-          ...(withCosts
-            ? [o.shippingCharged === undefined ? "—" : soles(o.shippingCharged), courierCostText(o), marginText(o.shippingMargin)]
-            : [
-                soles(o.deliveryCost + o.failedCost + o.returnCost + o.commission),
-                ...(withCharged ? [o.shippingCharged === undefined ? "—" : soles(o.shippingCharged)] : []),
-              ]),
+          orderCostText(o),
         ]),
-        align: ["left", "left", "left", "left", "right", "right", "right", "right", ...(withCosts ? ["right", "right"] : withCharged ? ["right"] : [])] as Array<
-          "left" | "right"
-        >,
+        align: ["left", "left", "left", "left", "right", "right", "right", "right"],
       },
       {
         title: "Desglose de costos",
@@ -272,13 +252,11 @@ export function guideStatementPdfSpec(detail: LiquidationDetail, { canSeeShippin
       ["Neto", signedSoles(g.neto)],
       ["Cobrado / pagado", signedSoles(g.cobrado)],
       ["Saldo pendiente", signedSoles(g.saldo)],
-      ...shippingFoot,
     ],
     note:
       g.chargeType === "C"
         ? "Guía prepagada: los costos se pagaron al registrar el envío."
         : "Saldo positivo: el courier debe rendirlo al negocio. Saldo negativo: el negocio le debe el flete al courier.",
-    ...(withCharged ? { landscape: true } : {}),
     fileName: `estado-de-cuenta-${g.guideNumber}`,
   };
 }

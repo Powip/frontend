@@ -82,23 +82,28 @@ const T5_GUIDE: Partial<GuideLiquidation> = {
   newRejectionRules: true,
   chargeTypeFromProfile: false,
 };
+// Entregado: entrega 8 + comisión 1 = 9 (lo que se edita es la entrega; el total lo arma ms-courier).
 const t5Orders = () => [
-  order({ shippingCharged: 8, courierCost: 12, courierCostKind: "estimado", shippingMargin: -4, failedAttempts: 0, extraFailedAttempts: 0 }),
+  order({ deliveryCost: 8, commission: 1, shippingCharged: 8, courierCost: 9, courierCostKind: "estimado", shippingMargin: -1, failedAttempts: 0, extraFailedAttempts: 0, costEditable: true }),
   order({
     orderId: "o2",
     orderNumber: "ORD-2",
     bucket: "fallido",
     status: "RECHAZADO",
     cobrar: 0,
+    deliveryCost: null,
+    deliveryCostSource: "sin_tarifa",
     shippingCharged: 0,
     courierCost: null,
     courierCostKind: "sin_tarifa",
     shippingMargin: null,
     failedAttempts: 2,
     extraFailedAttempts: 1,
+    costEditable: true,
   }),
-  order({ orderId: "o3", orderNumber: "ORD-3", shippingCharged: 10, courierCost: 9, courierCostKind: "real", shippingMargin: 1, failedAttempts: 0, extraFailedAttempts: 0 }),
+  order({ orderId: "o3", orderNumber: "ORD-3", deliveryCost: 9, shippingCharged: 10, courierCost: 9, courierCostKind: "real", shippingMargin: 1, failedAttempts: 0, extraFailedAttempts: 0, costEditable: true }),
 ];
+const withOrder = (index: number, over: Partial<ReturnType<typeof order>>) => t5Orders().map((o, i) => (i === index ? { ...o, ...over } : o));
 
 async function openGuide(g: GuideLiquidation, orders = t5Orders(), permissions?: Parameters<typeof renderView>[0]) {
   service.getLiquidationOverview.mockResolvedValue(overview([g]));
@@ -153,19 +158,24 @@ describe("Liquidaciones: KPIs y columna Costos", () => {
 });
 
 describe("Modal: envío por pedido", () => {
-  it("muestra por cobrar, cobrado al cliente, costo con su badge y margen (rojo si es negativo)", async () => {
+  it("muestra por cobrar, cobrado al cliente, entrega editable, total con su badge y margen (rojo si es negativo)", async () => {
     const { dialog } = await openGuide(guide(T5_GUIDE));
     expect(within(dialog).getByRole("columnheader", { name: "Cobrado al cliente (envío)" })).toBeInTheDocument();
     const first = rowOf(dialog, "ORD-1");
     expect(within(first).getByText(soles(50))).toBeInTheDocument(); // por cobrar
     expect(within(first).getByText(soles(8))).toBeInTheDocument(); // envío cobrado
-    expect(within(first).getByRole("textbox", { name: "Costo courier de ORD-1" })).toHaveValue("12.00");
+    expect(within(first).getByRole("textbox", { name: "Costo de entrega de ORD-1" })).toHaveValue("8.00");
+    expect(within(first).getByText("Entrega")).toBeInTheDocument();
+    expect(within(first).getByText(`Total ${soles(9)}`)).toBeInTheDocument();
     expect(within(first).getByText("estimado")).toBeInTheDocument();
-    expect(within(first).getByText(`−${soles(4)}`)).toHaveClass("text-[#dc2626]");
+    expect(within(first).getByText(`−${soles(1)}`)).toHaveClass("text-[#dc2626]");
 
     const rejected = rowOf(dialog, "ORD-2");
     expect(within(rejected).getByText("no cobró")).toBeInTheDocument();
     expect(within(rejected).getByText("(rechazó)")).toBeInTheDocument();
+    expect(within(rejected).getByText("Ida")).toBeInTheDocument();
+    expect(within(rejected).getByRole("textbox", { name: "Costo de ida de ORD-2" })).toHaveValue("");
+    expect(within(rejected).getByText("Total —")).toBeInTheDocument();
     expect(within(rejected).getByText("sin tarifa")).toBeInTheDocument();
     expect(within(rejected).getByText("2 intentos fallidos")).toBeInTheDocument();
     expect(within(rejected).getByRole("cell", { name: "—" })).toBeInTheDocument(); // margen sin costo
@@ -174,42 +184,62 @@ describe("Modal: envío por pedido", () => {
     expect(within(rowOf(dialog, "ORD-3")).getByText("real")).toBeInTheDocument();
   });
 
-  it("guarda el costo escrito (Enter), vacío vuelve al calculado y rechaza montos inválidos", async () => {
+  it("entrega 8 + comisión 1: escribir 10 manda 10 y el total queda el que devuelve ms-courier (11)", async () => {
     const g = guide(T5_GUIDE);
-    const saved = t5Orders();
-    saved[0] = { ...saved[0], courierCost: 15.5, courierCostKind: "estimado", shippingMargin: -7.5 };
-    service.setOrderCourierCost.mockResolvedValue(detail(g, { orders: saved }));
+    service.setOrderCourierCost.mockResolvedValue(detail(g, { orders: withOrder(0, { deliveryCost: 10, courierCost: 11, shippingMargin: -3 }) }));
     const { user, dialog } = await openGuide(g);
-    const input = within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" });
+    const input = within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" });
 
     await user.clear(input);
-    await user.type(input, "15.5{Enter}");
-    await waitFor(() => expect(service.setOrderCourierCost).toHaveBeenCalledWith("company-1", "g1", "o1", 15.5));
-    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" })).toHaveValue("15.50"));
+    await user.type(input, "10{Enter}");
+    await waitFor(() => expect(service.setOrderCourierCost).toHaveBeenCalledWith("company-1", "g1", "o1", 10));
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" })).toHaveValue("10.00"));
+    expect(within(rowOf(dialog, "ORD-1")).getByText(`Total ${soles(11)}`)).toBeInTheDocument();
+    expect(toast.success).toHaveBeenLastCalledWith(`ORD-1: entrega ${soles(10)} · total ${soles(11)}`);
 
     for (const bad of ["-3", "1.234", "abc"]) {
-      const field = within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" });
+      const field = within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" });
       await user.clear(field);
       await user.type(field, `${bad}{Enter}`);
       expect(toast.error).toHaveBeenLastCalledWith("El costo debe ser un monto de 0 o más, con hasta 2 decimales.");
-      expect(field).toHaveValue("15.50");
+      expect(field).toHaveValue("10.00");
     }
     expect(service.setOrderCourierCost).toHaveBeenCalledTimes(1);
-
-    const field = within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" });
-    await user.clear(field);
-    await user.tab();
-    await waitFor(() => expect(service.setOrderCourierCost).toHaveBeenLastCalledWith("company-1", "g1", "o1", null));
   });
 
-  it("sin pedido sin tarifa no hay aviso; el que no tiene costo se puede escribir", async () => {
+  it("vaciar el campo manda null y avisa lo que devolvió ms-courier («sin cambios» si nada cambió)", async () => {
     const g = guide(T5_GUIDE);
-    service.setOrderCourierCost.mockResolvedValue(detail(g, { orders: t5Orders() }));
     const { user, dialog } = await openGuide(g);
-    const input = within(dialog).getByRole("textbox", { name: "Costo courier de ORD-2" });
-    expect(input).toHaveValue("");
-    await user.type(input, "0{Enter}");
+    // La entrega venía de la tarifa: vaciar no cambia nada.
+    service.setOrderCourierCost.mockResolvedValueOnce(detail(g, { orders: t5Orders() }));
+    await user.clear(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" }));
+    await user.tab();
+    await waitFor(() => expect(service.setOrderCourierCost).toHaveBeenLastCalledWith("company-1", "g1", "o1", null));
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith("ORD-1: sin cambios"));
+    expect(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" })).toHaveValue("8.00");
+    expect(toast.success).not.toHaveBeenCalledWith(expect.stringContaining("vuelve al costo calculado"));
+
+    // Era manual: vuelve a la tarifa y lo dice con el monto nuevo.
+    service.setOrderCourierCost.mockResolvedValueOnce(detail(g, { orders: withOrder(0, { deliveryCost: 7, courierCost: 8 }) }));
+    await user.clear(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" }));
+    await user.tab();
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith(`ORD-1: entrega ${soles(7)} · total ${soles(8)}`));
+  });
+
+  it("rechazado: se escribe la ida", async () => {
+    const g = guide(T5_GUIDE);
+    service.setOrderCourierCost.mockResolvedValue(detail(g, { orders: withOrder(1, { deliveryCost: 0, courierCost: 5, courierCostKind: "estimado" }) }));
+    const { user, dialog } = await openGuide(g);
+    await user.type(within(dialog).getByRole("textbox", { name: "Costo de ida de ORD-2" }), "0{Enter}");
     await waitFor(() => expect(service.setOrderCourierCost).toHaveBeenCalledWith("company-1", "g1", "o2", 0));
+    await waitFor(() => expect(within(rowOf(dialog, "ORD-2")).getByText(`Total ${soles(5)}`)).toBeInTheDocument());
+  });
+
+  it("sin costEditable (o si ms-courier no lo manda) no se ofrece editar", async () => {
+    const orders = t5Orders().map((o, i) => (i === 0 ? { ...o, costEditable: false } : { ...o, costEditable: undefined }));
+    const { dialog } = await openGuide(guide(T5_GUIDE), orders);
+    expect(within(dialog).queryByRole("textbox", { name: /Costo de (entrega|ida)/ })).not.toBeInTheDocument();
+    expect(within(rowOf(dialog, "ORD-1")).getByText(soles(9))).toBeInTheDocument();
   });
 
   it("«+1 intento» y «−1» (solo los sumados a mano)", async () => {
@@ -227,7 +257,7 @@ describe("Modal: envío por pedido", () => {
     const { dialog } = await openGuide(guide({ ...T5_GUIDE, status: "liquidado", saldo: 0, cobrado: 162 }));
     const first = rowOf(dialog, "ORD-1");
     expect(within(first).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(first).getByText(soles(12))).toBeInTheDocument();
+    expect(within(first).getByText(soles(9))).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Sumar un intento fallido/ })).not.toBeInTheDocument();
     expect(within(rowOf(dialog, "ORD-2")).getByText("2 intentos fallidos")).toBeInTheDocument();
   });
@@ -238,6 +268,7 @@ describe("Modal: envío por pedido", () => {
     expect(within(dialog).queryByRole("columnheader", { name: "Costo courier" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("columnheader", { name: "Margen" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Historial del costo/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox", { name: /Costo de (entrega|ida)/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Margen envío")).not.toBeInTheDocument();
     expect(within(dialog).getByText("Envío cobrado a clientes")).toBeInTheDocument();
     // Los intentos no son un costo: se siguen editando con el permiso de liquidaciones.
@@ -250,20 +281,31 @@ describe("Modal: envío por pedido", () => {
     expect(within(dialog).queryByRole("button", { name: /Sumar un intento fallido/ })).not.toBeInTheDocument();
   });
 
-  it("historial del costo: quién y cuándo, con «un usuario» si no se sabe", async () => {
+  it("historial del costo: quién, cuándo y dónde; la fuente fundida con el monto y «un usuario» si no se sabe", async () => {
+    const at = "2026-12-04T15:30:00.000Z";
     getShippingCostHistory.mockResolvedValue([
-      { field: "estimatedCost", oldValue: 8, newValue: 12, source: "MANUAL", actorId: "u2", origin: "LIQUIDACION", createdAt: "2026-12-04T15:30:00.000Z" },
-      { field: "estimatedCost", oldValue: null, newValue: 8, source: "MANUAL", actorId: null, origin: "GUIA", createdAt: "2026-12-03T15:30:00.000Z" },
-      { field: "realCost", oldValue: 12, newValue: 13, source: null, actorId: "u1", origin: "PAGO", createdAt: "2026-12-05T15:30:00.000Z" },
+      { field: "estimatedCost", oldValue: 8, newValue: 12, source: "MANUAL", oldSource: null, actorId: "u2", origin: "LIQUIDACION", createdAt: at },
+      { field: "source", oldValue: null, newValue: null, source: "MANUAL", oldSource: "TARIFA", actorId: "u2", origin: "LIQUIDACION", createdAt: at },
+      { field: "operatorCost", oldValue: null, newValue: 2.5, source: "TARIFA", oldSource: null, actorId: null, origin: "GUIA", createdAt: "2026-12-03T15:30:00.000Z" },
+      { field: "extraCost", oldValue: 0, newValue: 5, source: "TARIFA", oldSource: null, actorId: null, origin: "GUIA", createdAt: "2026-12-03T15:30:00.000Z" },
+      { field: "estimatedCost", oldValue: 12, newValue: 0, source: null, oldSource: null, actorId: "u1", origin: "LIQUIDACION", createdAt: "2026-12-05T15:30:00.000Z" },
+      { field: "source", oldValue: null, newValue: null, source: null, oldSource: "MANUAL", actorId: "u1", origin: "LIQUIDACION", createdAt: "2026-12-05T15:30:00.000Z" },
     ]);
     listCompanyUsers.mockResolvedValue([{ id: "u2", name: "Ana", surname: "Ruiz" }]);
     const { user, dialog } = await openGuide(guide(T5_GUIDE));
     await user.click(within(dialog).getByRole("button", { name: "Historial del costo de ORD-1" }));
     expect(getShippingCostHistory).toHaveBeenCalledWith("o1", expect.anything());
     expect(await screen.findByText("Ana Ruiz")).toBeInTheDocument();
-    expect(screen.getByText(`Costo estimado: ${soles(8)} → ${soles(12)} · en Liquidaciones`)).toBeInTheDocument();
-    expect(screen.getByText("un usuario")).toBeInTheDocument();
-    expect(screen.getByText("Octa Admin")).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent(/en Liquidaciones/);
+    expect(within(items[0]).getByText(`Costo estimado: ${soles(8)} → ${soles(12)} · Fuente: TARIFA → MANUAL`)).toBeInTheDocument();
+    expect(within(items[1]).getByText("un usuario")).toBeInTheDocument();
+    expect(items[1]).toHaveTextContent(/al generar la guía/);
+    expect(within(items[1]).getByText(`Costo de operador: — → ${soles(2.5)}`)).toBeInTheDocument();
+    expect(within(items[1]).getByText(`Fallidas y retorno: ${soles(0)} → ${soles(5)}`)).toBeInTheDocument();
+    expect(within(items[2]).getByText("Octa Admin")).toBeInTheDocument();
+    expect(within(items[2]).getByText(`Costo estimado: ${soles(12)} → vuelve al calculado`)).toBeInTheDocument();
     expect(listCompanyUsers).toHaveBeenCalledWith("company-1", expect.anything());
   });
 
@@ -331,7 +373,7 @@ describe("ajustes al contrato de ms-courier (04-12)", () => {
     expect(within(dialog).queryByRole("button", { name: /Sumar un intento fallido/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Quitar un intento fallido/ })).not.toBeInTheDocument();
     expect(within(rowOf(dialog, "ORD-2")).getByText("2 intentos fallidos")).toBeInTheDocument();
-    expect(within(dialog).getByRole("textbox", { name: "Costo courier de ORD-1" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Costo de entrega de ORD-1" })).toBeInTheDocument();
   });
 
   it("sin el dato de la fecha de corte tampoco se ofrecen", async () => {
@@ -382,18 +424,36 @@ describe("ajustes al contrato de ms-courier (04-12)", () => {
 });
 
 describe("exportar el estado de cuenta", () => {
-  const pedidosHead = () => (downloadPdf.mock.calls[0][0] as { tables: Array<{ title: string; head: string[] }> }).tables.find((t) => t.title === "Pedidos")!.head;
-
-  it("con permiso, el PDF lleva costo courier y margen por pedido", async () => {
+  it("el PDF (va al courier) no lleva margen ni cobrado al cliente, ni siquiera con permiso", async () => {
     const { user, dialog } = await openGuide(guide(T5_GUIDE));
     await user.click(within(dialog).getByRole("button", { name: "Exportar PDF" }));
-    expect(pedidosHead()).toEqual(expect.arrayContaining(["Cobrado al cliente (envío)", "Costo courier", "Margen"]));
+    const spec = downloadPdf.mock.calls[0][0] as { tables: Array<{ title: string; head: string[]; rows: unknown[][] }> };
+    const pedidos = spec.tables.find((t) => t.title === "Pedidos")!;
+    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
+    expect(pedidos.rows[0][7]).toBe(`${soles(9)} (estimado)`);
+    expect(JSON.stringify(spec)).not.toMatch(/Margen|Cobrado al cliente|Envío cobrado/);
+  });
+});
+
+describe("revisión 04-12: «Según la ficha» y «costos reales»", () => {
+  it("«Cómo cobra su tarifa» ofrece «Según la ficha» (manda null) y la marca si viene de la ficha", async () => {
+    const g = guide({ ...T5_GUIDE, costCollectionFromProfile: false, costCollection: "APARTE", codARendir: 234, fletePorPagar: 72 });
+    service.setChargeType.mockResolvedValue(detail({ ...g, costCollection: "DESCUENTA", costCollectionFromProfile: true, codARendir: 162, fletePorPagar: null }, { orders: t5Orders() }));
+    const { user, dialog } = await openGuide(g);
+    const select = within(dialog).getByRole("combobox", { name: "Cómo cobra su tarifa" });
+    expect(select).toHaveTextContent("La cobra aparte");
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "Según la ficha" }));
+    await waitFor(() =>
+      expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "A", codSubtype: "todo", costCollection: null }),
+    );
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Cómo cobra su tarifa" })).toHaveTextContent("Según la ficha"));
   });
 
-  it("sin permiso, no", async () => {
-    const { user, dialog } = await openGuide(guide(T5_GUIDE), t5Orders(), { canSeeShippingCosts: false, canEditShippingCosts: true });
-    await user.click(within(dialog).getByRole("button", { name: "Exportar PDF" }));
-    expect(pedidosHead()).not.toContain("Costo courier");
-    expect(pedidosHead()).not.toContain("Margen");
+  it("bajo Costos dice «costos reales» cuando ya llegaron", async () => {
+    service.getLiquidationOverview.mockResolvedValue(overview([guide({ ...T5_GUIDE, costsStatus: "real" })]));
+    renderView();
+    expect(await screen.findByText("costos reales")).toBeInTheDocument();
+    expect(screen.queryByText("según tarifa")).not.toBeInTheDocument();
   });
 });

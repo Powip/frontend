@@ -69,6 +69,7 @@ import {
   signedSoles,
   soles,
   STATUS_INFO,
+  toCents,
 } from "./liquidationFormat";
 import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
@@ -110,6 +111,8 @@ const EVENT_LABEL: Record<string, string> = {
   WHATSAPP_CLAVE_RECOJO: "Clave de recojo enviada",
 };
 export type LiquidationFocus = "agency" | "rejected" | "payment";
+/** Opción «Según la ficha» de «Cómo cobra su tarifa»: manda `costCollection: null`. */
+const FROM_PROFILE = "FICHA";
 const SECTION = "border-b border-border/60 px-5 py-2.5";
 const FIELD_LABEL = "text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground";
 const FIELD = "h-[34px] rounded-[7px] text-xs";
@@ -291,20 +294,29 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       "Tipo de cobro actualizado",
     );
 
-  // FEAT-39 T5 R2: cómo cobra su tarifa (solo tipo A). No cambia el saldo; se guarda con el tipo y el subtipo actuales.
-  const changeCostCollection = (costCollection: CostCollection) =>
+  // FEAT-39 T5 R2: cómo cobra su tarifa (solo tipo A; null = la de la ficha). No cambia el saldo; va con el tipo y el subtipo actuales.
+  const changeCostCollection = (costCollection: CostCollection | null) =>
     quiet(
       "type",
       () => setChargeType(companyId, guideId, { chargeType: "A", codSubtype: g?.codSubtype ?? "todo", costCollection }),
       "Cobro de la tarifa actualizado",
     );
-  // FEAT-39 T5 R5: costo del courier de un pedido (null vuelve al calculado con la tarifa).
+  // FEAT-39 T5 R5: costo de la entrega (o la ida) de un pedido; null borra lo escrito a mano. El aviso dice lo que devolvió
+  // ms-courier: vaciar un costo que no era manual no cambia nada.
   const saveCourierCost = async (o: LiquidationOrder, cost: number | null) => {
-    await run(
-      `cost:${o.orderId}`,
-      () => setOrderCourierCost(companyId, guideId, o.orderId, cost),
-      cost === null ? `${o.orderNumber}: vuelve al costo calculado` : `${o.orderNumber}: costo del courier guardado`,
-    );
+    await run(`cost:${o.orderId}`, async () => {
+      const next = await setOrderCourierCost(companyId, guideId, o.orderId, cost);
+      const after = next.orders?.find((x) => x.orderId === o.orderId);
+      const before = o.deliveryCost ?? null;
+      const value = after ? (after.deliveryCost ?? null) : before;
+      const same = value === null ? before === null : before !== null && toCents(value) === toCents(before);
+      toast.success(
+        same && after?.courierCost === o.courierCost
+          ? `${o.orderNumber}: sin cambios`
+          : `${o.orderNumber}: entrega ${value === null ? "sin tarifa" : soles(value)}${after?.courierCost != null ? ` · total ${soles(after.courierCost)}` : ""}`,
+      );
+      return next;
+    });
   };
   // FEAT-39 T5 R4: «+1 intento» / «−1».
   const changeAttempts = (o: LiquidationOrder, delta: 1 | -1) =>
@@ -402,7 +414,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
   const keyRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: pickupKeyMessage(o, business) }));
   const exportPdf = () =>
-    detail && downloadPdf(guideStatementPdfSpec(detail, { canSeeShippingCosts: canSeeCosts })).catch(() => toast.error("No se pudo generar el PDF"));
+    detail && downloadPdf(guideStatementPdfSpec(detail)).catch(() => toast.error("No se pudo generar el PDF"));
 
   const zones = g?.zones.map((z) => ZONE_LABELS[z] ?? (z === "SIN_ZONA" ? "Sin zona" : z)).join(", ");
   const closedStatus = g && (g.status === "liquidado" || g.status === "incobrable");
@@ -659,14 +671,18 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       <div className="mt-[7px] flex flex-wrap items-center gap-2">
                         <span className="text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">Cómo cobra su tarifa</span>
                         <Select
-                          value={g.costCollection ?? undefined}
+                          value={g.costCollectionFromProfile ? FROM_PROFILE : (g.costCollection ?? undefined)}
                           disabled={busy === "type" || g.status === "incobrable"}
-                          onValueChange={(v) => v !== g.costCollection && changeCostCollection(v as CostCollection)}
+                          onValueChange={(v) => {
+                            const current = g.costCollectionFromProfile ? FROM_PROFILE : g.costCollection;
+                            if (v !== current) changeCostCollection(v === FROM_PROFILE ? null : (v as CostCollection));
+                          }}
                         >
                           <SelectTrigger className="h-7 w-[210px] rounded-[7px] bg-card text-[11px]" aria-label="Cómo cobra su tarifa">
-                            <SelectValue placeholder="Según la ficha del courier" />
+                            <SelectValue placeholder="Según la ficha" />
                           </SelectTrigger>
                           <SelectContent>
+                            <SelectItem value={FROM_PROFILE}>Según la ficha</SelectItem>
                             <SelectItem value="DESCUENTA">Descuenta de la cobranza</SelectItem>
                             <SelectItem value="APARTE">La cobra aparte</SelectItem>
                           </SelectContent>
@@ -1396,7 +1412,7 @@ function OrderRowView({
   const tone = agencyTone(agencyDays);
   const disabled = busy === "order";
   const city = o.province || o.district || orderPlace(o);
-  const costs = o.deliveryCost + o.failedCost + o.returnCost + o.commission;
+  const costs = (o.deliveryCost ?? 0) + o.failedCost + o.returnCost + o.commission;
   const onTheWay = o.bucket === "en_agencia" || o.bucket === "en_envio" || o.bucket === "pendiente";
   // «Pagado ✓» solo si se entregó o si el cliente ya le pagó todo al negocio; un rechazado o anulado no cobra nada.
   const paid = o.bucket === "entregado" || (onTheWay && o.porCobrar <= 0 && o.paidToBusiness >= o.total);

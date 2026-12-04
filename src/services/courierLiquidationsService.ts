@@ -104,11 +104,13 @@ export interface GuideLiquidation {
   envioCobradoClientes?: number;
   /** null si a algún pedido le falta el costo. */
   margenEnvio?: number | null;
-  costsStatus?: "tarifa" | "faltan";
+  costsStatus?: "tarifa" | "faltan" | "real";
   /** true = creada desde la fecha de corte de T5: rechazado = ida + retorno + intentos y se cargan intentos extra. */
   newRejectionRules?: boolean;
   /** El tipo por defecto salió de la ficha del courier (R1). */
   chargeTypeFromProfile?: boolean;
+  /** «Cómo cobra su tarifa» sale de la ficha (la guía no tiene uno propio). */
+  costCollectionFromProfile?: boolean;
 }
 
 export interface WeekPoint {
@@ -191,7 +193,8 @@ export interface LiquidationOrder {
   otherGuide: string | null;
   bruto: number;
   adelanto: number;
-  deliveryCost: number;
+  /** Solo la entrega (la ida, si fue rechazado): es lo que escribe PATCH …/cost. null = falta la tarifa (FEAT-39 T5). */
+  deliveryCost: number | null;
   deliveryCostSource: "pedido" | "tarifa" | "sin_tarifa" | null;
   failedCost: number;
   returnCost: number;
@@ -224,6 +227,8 @@ export interface LiquidationOrder {
   extraFailedAttempts?: number;
   /** El retorno es el estimado de la ficha (rechazado sin registro de retorno). */
   returnCostEstimated?: boolean;
+  /** Se puede escribir el costo de la entrega (si falta, no se ofrece editar). */
+  costEditable?: boolean;
 }
 export interface LiquidationPayment {
   id: string;

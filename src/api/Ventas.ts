@@ -235,7 +235,10 @@ export interface ShippingCostHistoryEntry {
   field: string;
   oldValue: number | null;
   newValue: number | null;
+  /** Fuente después del cambio. */
   source: string | null;
+  /** Fuente anterior (solo en la fila `field: 'source'`). */
+  oldSource?: string | null;
   actorId: string | null;
   /** LIQUIDACION, GUIA o PAGO. */
   origin: string;
