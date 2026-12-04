@@ -161,6 +161,9 @@ export function GuidesTable({
                 <td className="whitespace-nowrap px-2 py-[9px] font-bold tabular-nums">{isA && g.codNeto ? soles(g.codNeto) : "—"}</td>
                 <td className="whitespace-nowrap px-2 py-[9px] font-semibold tabular-nums text-[#dc2626] dark:text-red-400">
                   {g.costs.total ? `−${soles(g.costs.total)}` : "—"}
+                  {/* FEAT-39 T5 R7 */}
+                  {g.costsStatus === "tarifa" && <div className="mt-px text-[10px] font-normal text-muted-foreground">según tarifa</div>}
+                  {g.costsStatus === "faltan" && <div className="mt-px text-[10px] font-medium text-[#d97706] dark:text-amber-400">faltan tarifas</div>}
                 </td>
                 <td className="whitespace-nowrap px-2 py-[9px] tabular-nums">
                   <NetoCell g={g} />

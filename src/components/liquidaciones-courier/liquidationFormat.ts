@@ -2,6 +2,7 @@ import type {
   ChargeKind,
   ChargeType,
   CodSubtype,
+  CourierCostKind,
   CourierScore,
   CourierSummary,
   GuideLiquidation,
@@ -143,6 +144,36 @@ export const BUCKET_INFO: Record<OrderBucket, { label: string; tag: string; row:
 export function orderBucketInfo(o: Pick<LiquidationOrder, "bucket" | "returnStatus">) {
   const info = BUCKET_INFO[o.bucket];
   return o.bucket === "retorno" && o.returnStatus === "DEVUELTO" ? { ...info, label: "Devuelto" } : info;
+}
+
+// ───────────── FEAT-39 T5: costo de envío por pedido ─────────────
+
+export const failedAttemptsLabel = (n: number) => `${n} ${n === 1 ? "intento fallido" : "intentos fallidos"}`;
+/** Pedido rechazado (también el original de un reasignado y el que vuelve): no cobra ni el envío. */
+export function isRejectedOrder(o: Pick<LiquidationOrder, "bucket">): boolean {
+  return o.bucket === "fallido" || o.bucket === "reasignado" || o.bucket === "retorno";
+}
+export const COURIER_COST_KIND_INFO: Record<CourierCostKind, { label: string; tag: string }> = {
+  real: { label: "real", tag: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
+  estimado: { label: "estimado", tag: "bg-zinc-100 text-zinc-600 dark:bg-zinc-500/15 dark:text-zinc-300" },
+  sin_tarifa: { label: "sin tarifa", tag: "bg-[#fef3c7] text-[#92400e] dark:bg-amber-500/15 dark:text-amber-300" },
+};
+/** Dónde se editó el costo (R8). */
+export const COST_ORIGIN_LABEL: Record<string, string> = {
+  LIQUIDACION: "en Liquidaciones",
+  GUIA: "al generar la guía",
+  PAGO: "al registrar el pago",
+};
+export function costFieldLabel(field: string): string {
+  if (/real/i.test(field)) return "Costo real";
+  if (/estimat|estimad/i.test(field)) return "Costo estimado";
+  return "Costo";
+}
+/** «Costo estimado: S/ 8.00 → S/ 9.50»; sin valor nuevo, el manual se borró y vuelve el calculado. */
+export function costChangeText(e: { field: string; oldValue: number | null; newValue: number | null }): string {
+  const before = e.oldValue === null || e.oldValue === undefined ? "—" : soles(e.oldValue);
+  const after = e.newValue === null || e.newValue === undefined ? "vuelve al calculado" : soles(e.newValue);
+  return `${costFieldLabel(e.field)}: ${before} → ${after}`;
 }
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {

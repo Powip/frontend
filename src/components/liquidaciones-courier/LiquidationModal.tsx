@@ -13,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePdfDownload } from "@/hooks/usePdfDownload";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import {
+  changeFailedAttempts,
   confirmAgencyReturned,
   createCharge,
   createPayment,
@@ -24,12 +25,14 @@ import {
   reviewPayment,
   setChargeType,
   setLiquidationStatus,
+  setOrderCourierCost,
   startAgencyReturn,
   validateProof,
   voidCharge,
   type ChargeKind,
   type ChargeType,
   type CodSubtype,
+  type CostCollection,
   type LiquidationDetail,
   type LiquidationOrder,
   type OrderBucket,
@@ -71,6 +74,7 @@ import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
+import { hasShippingColumns, ShippingCostsTable } from "./ShippingCostsTable";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
 // Estructura y estilos del modal «Gestión de Cobro» de liqui.html (700 px, cabecera y pie fijos).
@@ -150,10 +154,14 @@ export interface LiquidationModalProps {
   focus?: LiquidationFocus;
   onClose: () => void;
   onChanged: () => void;
+  /** FEAT-39 T5: costo del courier, margen e historial por pedido (Finanzas o VIEW_SHIPPING_COSTS). */
+  canSeeCosts?: boolean;
+  /** FEAT-39 T5: editar el costo y los intentos fallidos (permiso de liquidaciones). */
+  canEditCosts?: boolean;
 }
 
 /** FEAT-36 v3 — Gestión de cobro de una guía (spec §11.1, 13 bloques; diseño de liqui.html). */
-export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged }: LiquidationModalProps) {
+export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged, canSeeCosts = false, canEditCosts = false }: LiquidationModalProps) {
   const { auth } = useAuth();
   const business = auth?.company?.name ?? "Tu negocio";
   const queryClient = useQueryClient();
@@ -281,6 +289,29 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
           ...(chargeType === "A" && collectDifference !== undefined ? { collectDifference } : {}),
         }),
       "Tipo de cobro actualizado",
+    );
+
+  // FEAT-39 T5 R2: cómo cobra su tarifa (solo tipo A). No cambia el saldo; se guarda con el tipo y el subtipo actuales.
+  const changeCostCollection = (costCollection: CostCollection) =>
+    quiet(
+      "type",
+      () => setChargeType(companyId, guideId, { chargeType: "A", codSubtype: g?.codSubtype ?? "todo", costCollection }),
+      "Cobro de la tarifa actualizado",
+    );
+  // FEAT-39 T5 R5: costo del courier de un pedido (null vuelve al calculado con la tarifa).
+  const saveCourierCost = async (o: LiquidationOrder, cost: number | null) => {
+    await run(
+      `cost:${o.orderId}`,
+      () => setOrderCourierCost(companyId, guideId, o.orderId, cost),
+      cost === null ? `${o.orderNumber}: vuelve al costo calculado` : `${o.orderNumber}: costo del courier guardado`,
+    );
+  };
+  // FEAT-39 T5 R4: «+1 intento» / «−1».
+  const changeAttempts = (o: LiquidationOrder, delta: 1 | -1) =>
+    void quiet(
+      `attempt:${o.orderId}`,
+      () => changeFailedAttempts(companyId, guideId, o.orderId, delta),
+      delta === 1 ? `${o.orderNumber}: intento fallido sumado` : `${o.orderNumber}: intento fallido quitado`,
     );
 
   const submitPayment = async () => {
@@ -620,6 +651,24 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         Cobra solo la diferencia (descontando adelantos)
                       </label>
                     </div>
+                    {g.costCollection !== undefined && (
+                      <div className="mt-[7px] flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">Cómo cobra su tarifa</span>
+                        <Select
+                          value={g.costCollection ?? undefined}
+                          disabled={busy === "type" || g.status === "incobrable"}
+                          onValueChange={(v) => v !== g.costCollection && changeCostCollection(v as CostCollection)}
+                        >
+                          <SelectTrigger className="h-7 w-[210px] rounded-[7px] bg-card text-[11px]" aria-label="Cómo cobra su tarifa">
+                            <SelectValue placeholder="Según la ficha del courier" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="DESCUENTA">Descuenta de la cobranza</SelectItem>
+                            <SelectItem value="APARTE">La cobra aparte</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -636,6 +685,41 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       tone={net === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
                     />
                   </div>
+                  {(g.envioCobradoClientes !== undefined || (canSeeCosts && g.margenEnvio !== undefined)) && (
+                    <div className="mt-[7px] flex flex-wrap gap-[7px]">
+                      {g.envioCobradoClientes !== undefined && (
+                        <MiniKpi label="Envío cobrado a clientes" value={soles(g.envioCobradoClientes)} tone="text-[#0369a1] dark:text-sky-300" />
+                      )}
+                      {canSeeCosts && g.margenEnvio !== undefined && (
+                        <MiniKpi
+                          label="Margen envío"
+                          value={g.margenEnvio === null ? "—" : signedSoles(g.margenEnvio)}
+                          tone={
+                            g.margenEnvio === null
+                              ? "text-muted-foreground"
+                              : g.margenEnvio < 0
+                                ? "text-[#dc2626] dark:text-red-400"
+                                : "text-[#15803d] dark:text-emerald-400"
+                          }
+                        />
+                      )}
+                    </div>
+                  )}
+                  {isA && g.costCollection === "APARTE" && (g.codARendir != null || g.fletePorPagar != null) && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#bae6fd] bg-[#f0f9ff] px-2.5 py-1.5 text-[11px] text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
+                      {g.courierName} cobra su tarifa aparte:{" "}
+                      {g.codARendir != null && <strong>Rinde todo el COD: {soles(g.codARendir)}</strong>}
+                      {g.codARendir != null && g.fletePorPagar != null && " · "}
+                      {g.fletePorPagar != null && <strong>Flete por pagar: {soles(g.fletePorPagar)}</strong>}
+                      <span className="text-[10px] opacity-80"> (el saldo neto es el mismo)</span>
+                    </p>
+                  )}
+                  {isA && g.costCollection === "DESCUENTA" && g.codARendir != null && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                      {g.courierName} descuenta su tarifa de la cobranza: <strong>Neto a cobrar: {signedSoles(g.codARendir)}</strong>
+                      <span className="text-[10px] opacity-80"> (COD − costos)</span>
+                    </p>
+                  )}
                   <p className="mt-1.5 text-[10px] text-muted-foreground">
                     Neto {signedSoles(g.neto)} · Cobrado {signedSoles(g.cobrado)}
                     {g.pendingPayments !== 0 && ` · Por aprobar ${signedSoles(g.pendingPayments)}`}
@@ -714,6 +798,22 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     {!tabOrders.length && <p className="py-5 text-center text-xs text-muted-foreground">Sin pedidos en esta pestaña.</p>}
                   </div>
                 </div>
+
+                {/* FEAT-39 T5: envío por pedido (cobrado, costo del courier, margen e intentos). */}
+                {hasShippingColumns(orders) && (
+                  <ShippingCostsTable
+                    companyId={companyId}
+                    orders={orders}
+                    chargeType={g.chargeType}
+                    courierName={g.courierName}
+                    courierId={g.courierId}
+                    canSeeCosts={canSeeCosts}
+                    canEdit={canEditCosts && !closedStatus}
+                    busy={busy}
+                    onSaveCost={saveCourierCost}
+                    onAttempt={changeAttempts}
+                  />
+                )}
 
                 {/* Flete a pagar (tipo B) */}
                 {g.chargeType === "B" && owesFreight && (

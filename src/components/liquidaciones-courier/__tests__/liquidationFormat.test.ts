@@ -1,5 +1,10 @@
 import {
   agencyReminderMessage,
+  COST_ORIGIN_LABEL,
+  costChangeText,
+  costFieldLabel,
+  failedAttemptsLabel,
+  isRejectedOrder,
   agencyTone,
   courierChargeMessage,
   daysBadge,
@@ -254,4 +259,27 @@ it("el PDF de la tabla aclara que incluye las abiertas de antes", () => {
 it("un pedido devuelto ya no dice «Retornando»", () => {
   expect(orderBucketInfo(order({ bucket: "retorno", returnStatus: "EN_RETORNO" })).label).toBe("Retornando");
   expect(orderBucketInfo(order({ bucket: "retorno", returnStatus: "DEVUELTO" })).label).toBe("Devuelto");
+});
+
+describe("FEAT-39 T5 — costo de envío por pedido", () => {
+  it("intentos fallidos en singular y plural", () => {
+    expect(failedAttemptsLabel(1)).toBe("1 intento fallido");
+    expect(failedAttemptsLabel(3)).toBe("3 intentos fallidos");
+  });
+  it("un rechazado (fallido, reasignado o en retorno) no cobra; el resto sí", () => {
+    expect(isRejectedOrder({ bucket: "fallido" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "reasignado" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "retorno" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "entregado" })).toBe(false);
+    expect(isRejectedOrder({ bucket: "en_agencia" })).toBe(false);
+  });
+  it("texto de cada edición del historial", () => {
+    expect(costFieldLabel("realCost")).toBe("Costo real");
+    expect(costFieldLabel("estimated_cost")).toBe("Costo estimado");
+    expect(costFieldLabel("otro")).toBe("Costo");
+    expect(COST_ORIGIN_LABEL.LIQUIDACION).toBe("en Liquidaciones");
+    expect(costChangeText({ field: "estimatedCost", oldValue: 8, newValue: 9.5 })).toBe(`Costo estimado: ${soles(8)} → ${soles(9.5)}`);
+    expect(costChangeText({ field: "estimatedCost", oldValue: 12, newValue: null })).toBe(`Costo estimado: ${soles(12)} → vuelve al calculado`);
+    expect(costChangeText({ field: "realCost", oldValue: null, newValue: 10 })).toBe(`Costo real: — → ${soles(10)}`);
+  });
 });

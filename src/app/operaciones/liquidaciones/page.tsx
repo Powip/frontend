@@ -8,7 +8,11 @@ export default function LiquidacionesPage() {
   const { auth, hasPermission } = useAuth();
   const { can } = useOperationsRole();
   const companyId = auth?.company?.id;
-  if (!hasPermission("VIEW_FINANCES") && !can(OPS_PERMISSIONS.MANAGE_LIQUIDACIONES))
+  const finance = hasPermission("VIEW_FINANCES");
+  const manageLiquidations = finance || can(OPS_PERMISSIONS.MANAGE_LIQUIDACIONES);
+  // FEAT-39 T5: costo del courier, margen e historial por pedido, con Finanzas o VIEW_SHIPPING_COSTS (como en ms-courier).
+  const canSeeShippingCosts = finance || hasPermission("VIEW_SHIPPING_COSTS");
+  if (!manageLiquidations)
     return (
       <div className="rounded-xl border p-10 text-center">
         <h1 className="text-xl font-semibold">No tienes acceso a Liquidaciones</h1>
@@ -27,7 +31,12 @@ export default function LiquidacionesPage() {
           positivo, el courier rinde; negativo, el negocio le paga el flete.
         </p>
       </header>
-      <LiquidacionesCourierView key={companyId} companyId={companyId} />
+      <LiquidacionesCourierView
+        key={companyId}
+        companyId={companyId}
+        canSeeShippingCosts={canSeeShippingCosts}
+        canEditShippingCosts={manageLiquidations}
+      />
     </div>
   );
 }
