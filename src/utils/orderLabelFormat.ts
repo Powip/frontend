@@ -1,0 +1,125 @@
+/**
+ * FEAT-40 F0 — reglas de formato que comparten las etiquetas de pedido
+ * (picking: `printOrderLabel.ts`; despacho: `guideShippingLabels.ts`).
+ * Funciones puras: sin DOM, sin fetch, sin estado.
+ */
+
+export interface LabelBrandCompany {
+  name?: string;
+  cuit?: string;
+  logoUrl?: string;
+  stores?: { id: string; name: string }[];
+}
+
+export interface LabelBrand {
+  /** Marca de la tienda del pedido; si no se encuentra, la razón social. */
+  name: string;
+  logoUrl: string | null;
+  initials: string;
+  fromStore: boolean;
+  /** Solo cuando el encabezado cae a la razón social (como hoy). */
+  ruc: string | null;
+}
+
+const clean = (value: string | null | undefined): string => (value ?? "").trim();
+
+/** Primeras letras de las 2 primeras palabras con letras o números; `?` si no hay. */
+export function labelInitials(name: string | null | undefined): string {
+  const words = clean(name)
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(word));
+  const initials = words
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0].toUpperCase())
+    .join("");
+  return initials || "?";
+}
+
+/** Encabezado de la etiqueta: marca de la tienda del pedido → razón social con RUC. */
+export function labelBrand(
+  company: LabelBrandCompany | null | undefined,
+  storeId: string | null | undefined,
+): LabelBrand {
+  const store = storeId ? company?.stores?.find((s) => s.id === storeId) : undefined;
+  const storeName = clean(store?.name);
+  const logoUrl = clean(company?.logoUrl) || null;
+  if (storeName) {
+    return { name: storeName, logoUrl, initials: labelInitials(storeName), fromStore: true, ruc: null };
+  }
+  const name = clean(company?.name);
+  return {
+    name,
+    logoUrl,
+    initials: labelInitials(name),
+    fromStore: false,
+    ruc: clean(company?.cuit) || null,
+  };
+}
+
+/** Shopify guarda «S/SKU» cuando el producto no tiene SKU: eso no se imprime. */
+export function printableSku(sku: string | null | undefined): string | null {
+  const value = clean(sku);
+  if (!value || value === "-" || value.toUpperCase() === "S/SKU") return null;
+  return value;
+}
+
+export interface LabelPlace {
+  district?: string | null;
+  province?: string | null;
+  department?: string | null;
+}
+
+/** Distrito · Provincia · Departamento, sin niveles vacíos ni repetidos. */
+export function formatLabelLocation(place: LabelPlace): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of [place.district, place.province, place.department]) {
+    const value = clean(raw);
+    const key = value.toLocaleLowerCase("es");
+    if (!value || seen.has(key)) continue;
+    seen.add(key);
+    parts.push(value);
+  }
+  return parts.join(" · ");
+}
+
+export interface LabelDelivery {
+  type?: string | null;
+  agency?: string | null;
+}
+
+/**
+ * Agencia de recojo, una sola vez y sin anteponer el courier (antes salía
+ * «Shalom Shalom Nazca»). A domicilio no hay agencia.
+ */
+export function labelAgency(
+  delivery: LabelDelivery | null | undefined,
+  shippingOffice?: string | null,
+): string | null {
+  if (delivery?.type === "HOME") return null;
+  return clean(delivery?.agency) || clean(shippingOffice) || null;
+}
+
+export interface LabelTotalsInput {
+  productsTotal: number;
+  taxTotal: number;
+  shippingTotal: number;
+  discountTotal: number;
+}
+
+export interface LabelTotalsSegment {
+  label: "Productos" | "IGV" | "Envío" | "Desc";
+  amount: number;
+  negative: boolean;
+}
+
+/** Desglose de la línea de totales sin los montos en cero. */
+export function nonZeroTotalsSegments(totals: LabelTotalsInput): LabelTotalsSegment[] {
+  const segments: LabelTotalsSegment[] = [
+    { label: "Productos", amount: Number(totals.productsTotal), negative: false },
+    { label: "IGV", amount: Number(totals.taxTotal), negative: false },
+    { label: "Envío", amount: Number(totals.shippingTotal), negative: false },
+    { label: "Desc", amount: Number(totals.discountTotal), negative: true },
+  ];
+  return segments.filter((segment) => Number.isFinite(segment.amount) && segment.amount !== 0);
+}
