@@ -139,6 +139,30 @@ describe("ShopifyBillingView", () => {
     expect(screen.getByText("Rechazado")).toBeInTheDocument();
   });
 
+  it("dos pagos con la misma fecha, monto y estado se muestran los dos, sin claves repetidas", () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <ShopifyBillingView
+          billing={{
+            ...base,
+            payments: [
+              { date: "2026-11-30", amount: 55, status: "PAID" },
+              { date: "2026-11-30", amount: 55, status: "PAID" },
+            ],
+          }}
+        />,
+      );
+
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(screen.getAllByText("Pagado")).toHaveLength(2);
+      // React avisa por consola cuando dos elementos de una lista comparten la clave.
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("sin pagos no muestra el historial", () => {
     render(<ShopifyBillingView billing={base} />);
     expect(screen.queryByText("Historial de pagos")).not.toBeInTheDocument();

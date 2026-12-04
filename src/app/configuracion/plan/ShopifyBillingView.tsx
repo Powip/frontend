@@ -86,8 +86,9 @@ export default function ShopifyBillingView({ billing }: { billing: PlanBilling }
             <div className="space-y-2 pt-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Historial de pagos</p>
               <ul className="divide-y text-sm">
-                {payments.map((p) => (
-                  <li key={`${p.date}-${p.amount}-${p.status}`} className="flex justify-between py-2">
+                {payments.map((p, index) => (
+                  // La lista no cambia al renderizar y puede traer dos cobros iguales: el índice evita la clave repetida.
+                  <li key={`${p.date}-${p.amount}-${p.status}-${index}`} className="flex justify-between py-2">
                     <span>{day(p.date)}</span>
                     <span>{usd(p.amount)}</span>
                     <span className={p.status === "PAID" ? "text-teal-700 dark:text-teal-400" : "text-red-600 dark:text-red-400"}>
