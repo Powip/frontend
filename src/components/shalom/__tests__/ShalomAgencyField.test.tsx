@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 /** Buscador de agencias Shalom compartido (Registrar venta). HTTP con mock: nada sale a Shalom. */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn() } }));
@@ -33,7 +33,7 @@ jest.mock("@/components/ui/select", () => {
 });
 
 import axiosAuth from "@/lib/axiosAuth";
-import { ShalomAgencyField, SHALOM_AGENCY_FIELD_MAX_OPTIONS } from "../ShalomAgencyField";
+import { ShalomAgencyField, SHALOM_AGENCY_FIELD_MAX_OPTIONS, SHALOM_CATALOG_TIMEOUT_MS } from "../ShalomAgencyField";
 
 const get = axiosAuth.get as jest.Mock;
 const raw = (id: number, nombre: string, extra: Record<string, unknown> = {}) =>
@@ -308,6 +308,23 @@ describe("ShalomAgencyField — catálogo no disponible", () => {
     await loaded();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onCatalogUnavailable).not.toHaveBeenCalled();
+  });
+
+  it("si el catálogo no responde, avisa a los 8 s (y no antes)", () => {
+    jest.useFakeTimers();
+    try {
+      get.mockReturnValueOnce(new Promise(() => {}));
+      const onCatalogUnavailable = jest.fn();
+      mount({ onCatalogUnavailable });
+      act(() => { jest.advanceTimersByTime(SHALOM_CATALOG_TIMEOUT_MS - 1); });
+      expect(onCatalogUnavailable).not.toHaveBeenCalled();
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(onCatalogUnavailable).toHaveBeenCalledTimes(1);
+      act(() => { jest.advanceTimersByTime(SHALOM_CATALOG_TIMEOUT_MS * 2); });
+      expect(onCatalogUnavailable).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

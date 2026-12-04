@@ -18,6 +18,11 @@ import {
 
 /** Tope de opciones en el desplegable: el catálogo completo tiene cientos de agencias. */
 export const SHALOM_AGENCY_FIELD_MAX_OPTIONS = 100;
+/**
+ * FEAT-39 T6 (6.3): si el catálogo no terminó de cargar en este tiempo (ms-integrations colgado), se avisa como no
+ * disponible para que la página ofrezca escribir la agencia a mano.
+ */
+export const SHALOM_CATALOG_TIMEOUT_MS = 8_000;
 
 const CATALOG_KEY = "catalog";
 const SEARCH_KEY = "search";
@@ -35,8 +40,8 @@ interface ShalomAgencyFieldProps {
   /** Marca el campo como faltante mientras no haya agencia elegida. */
   required?: boolean;
   /**
-   * FEAT-39 T6 (6.3): el catálogo no se pudo cargar (error, respuesta sin éxito o 0 agencias). Se avisa una vez por
-   * carga, para que la página ofrezca escribir la agencia a mano.
+   * FEAT-39 T6 (6.3): el catálogo no se pudo cargar (error, respuesta sin éxito, 0 agencias o sin respuesta en
+   * `SHALOM_CATALOG_TIMEOUT_MS`). Se avisa una vez por carga, para que la página ofrezca escribir la agencia a mano.
    */
   onCatalogUnavailable?: () => void;
 }
@@ -80,8 +85,16 @@ export function ShalomAgencyField({
     void fetchAgencies("", CATALOG_KEY);
   }, [fetchAgencies]);
 
-  // Terminó de cargar y no hay agencias: falló, respondió sin éxito o vino vacío.
-  const catalogUnavailable = catalogSettled && catalog.length === 0;
+  // No terminó de cargar a tiempo: se da por no disponible (si llega después, ya no se avisa de nuevo).
+  const [catalogTimedOut, setCatalogTimedOut] = useState(false);
+  useEffect(() => {
+    if (catalogSettled) return;
+    const timer = setTimeout(() => setCatalogTimedOut(true), SHALOM_CATALOG_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [catalogSettled]);
+
+  // Terminó de cargar (o no a tiempo) y no hay agencias: falló, respondió sin éxito, vino vacío o no respondió.
+  const catalogUnavailable = (catalogSettled || catalogTimedOut) && catalog.length === 0;
   const onCatalogUnavailableRef = useRef(onCatalogUnavailable);
   onCatalogUnavailableRef.current = onCatalogUnavailable;
   useEffect(() => {
