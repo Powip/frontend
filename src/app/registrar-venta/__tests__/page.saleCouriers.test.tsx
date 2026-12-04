@@ -259,6 +259,21 @@ describe("Registrar venta — «Método de envío» con los couriers del canal (
     await waitFor(() => expect(http.put).toHaveBeenCalled());
     expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ deliveryType: "RETIRO_TIENDA", courier: null, shippingTotal: 0, shippingRule: null }));
   }, 20000);
+
+  it("edición: volver de «Retira en la tienda» a un courier recupera el envío y la regla guardados", async () => {
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Courier Viejo"));
+    await userEvent.selectOptions(method(), "RETIRO_TIENDA");
+    await userEvent.selectOptions(method(), "Motorizado");
+    expect(screen.getByText("Regla guardada: Lima S/ 10.00")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: /actualizar venta/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+    await waitFor(() => expect(http.put).toHaveBeenCalled());
+    expect(http.put.mock.calls[0][1]).toEqual(expect.objectContaining({ courier: "Motorizado", deliveryType: "DOMICILIO", shippingTotal: 10 }));
+    expect(http.put.mock.calls[0][1]).not.toHaveProperty("shippingRule");
+  }, 20000);
 });
 
 /** plan-T6, «Comportamiento degradado de Registrar venta»: nada impide vender si ms-courier no responde. */

@@ -2294,6 +2294,18 @@ function RegistrarVentaContent() {
       setShippingFromRule(false);
       return;
     }
+    // Edición: al volver de «Retira en la tienda» vuelve el envío guardado (y su regla, que no se manda), salvo que el
+    // pedido ya estuviera guardado como retiro o se esté recalculando (lo pone la regla).
+    if (
+      orderId && orderData && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA &&
+      orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && !shippingRecalc
+    ) {
+      const saved = Number(orderData.shippingTotal) || 0;
+      setShippingTotal(saved);
+      setShippingTotalDisplay(saved === 0 ? "" : String(saved));
+      setShippingManual(false);
+      setShippingFromRule(false);
+    }
     const mode = value === OTHER_COURIER
       ? "AMBOS"
       : (courierOptions.find((courier) => courier.name === value)?.deliveryMode ?? fallbackDeliveryMode(value));
