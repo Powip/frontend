@@ -64,9 +64,16 @@ export function computeGuideKpis(guides: readonly KpiGuide[], orders: readonly K
   const ordersById = new Map(orders.map((order) => [order.id, order]));
   let costoMes = 0;
   let costoFaltan = 0;
+  // Un pedido que está en dos guías del mes se cuenta una vez (con la primera). Si a una guía le sacamos pedidos ya
+  // contados, su cotizado (que es de la guía entera) no sirve: se suman sus pedidos.
+  const counted = new Set<string>();
   for (const guide of guides) {
     if (guide.status === "CANCELADA" || !isSameMonth(guide.created_at, now)) continue;
-    const cost = guideShippingCost(guide, ordersById);
+    const orderIds = (guide.orderIds ?? []).filter((id) => !counted.has(id));
+    if (orderIds.length === 0) continue;
+    const whole = orderIds.length === (guide.orderIds ?? []).length;
+    orderIds.forEach((id) => counted.add(id));
+    const cost = guideShippingCost({ quotedAmount: whole ? guide.quotedAmount : null, orderIds }, ordersById);
     costoMes += cost.amount ?? 0;
     costoFaltan += cost.missing;
   }

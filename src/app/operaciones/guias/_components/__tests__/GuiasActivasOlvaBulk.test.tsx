@@ -50,6 +50,7 @@ const guide = (n: number, over: Record<string, unknown> = {}) => ({
   storeId: "store-1",
   status: "APROBADA",
   courierName: "Olva Courier",
+  courierId: "olva-card",
   orderIds: [`o${n}`],
   created_at: `2026-11-${String(30 - n).padStart(2, "0")}T12:00:00.000Z`,
   ...over,
@@ -128,9 +129,10 @@ describe("GuiasActivasTab · registro masivo en Olva", () => {
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(modal.props!.companyId).toBe("company-1");
+    // courierId: el modal de varias guías lee la ficha de Olva con él (sin él funciona igual, sin precargar).
     expect(modal.props!.guides).toEqual([
-      { id: "g1", orderIds: ["o1"] },
-      { id: "g2", orderIds: ["o2"] },
+      { id: "g1", orderIds: ["o1"], courierId: "olva-card" },
+      { id: "g2", orderIds: ["o2"], courierId: "olva-card" },
     ]);
   });
 

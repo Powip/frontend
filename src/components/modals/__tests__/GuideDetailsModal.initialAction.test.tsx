@@ -3,7 +3,7 @@
  * con `initialAction="shalom"`, al cargar los pedidos se eligen los que faltan (misma regla que el botón de adentro) y
  * se abre `SendToShalomModal`, una vez por apertura.
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useAuth } from "@/contexts/AuthContext";
 import axios from "@/lib/axiosAuth";
 import GuideDetailsModal, { type OrderDetail, type ShippingGuide } from "../GuideDetailsModal";
@@ -41,13 +41,17 @@ const baseGuide: ShippingGuide = {
   id: "guide-1", companyId: "company-1", guideNumber: "GUIA-001", storeId: "store-1", courierName: "Shalom",
   orderIds: ["order-1", "order-2", "order-3"], status: "APROBADA", created_at: "2026-12-05T12:00:00Z", updated_at: "2026-12-05T12:00:00Z",
 };
-const receipt = (id: string, shalomStatus: string | null): OrderDetail => ({
-  id, orderId: id, companyId: "company-1", orderNumber: `PED-${id}`, status: "EN_ENVIO", grandTotal: 100, shalomStatus,
+const receipt = (id: string, shalomStatus: string | null, status = "EN_ENVIO"): OrderDetail => ({
+  id, orderId: id, companyId: "company-1", orderNumber: `PED-${id}`, status, grandTotal: 100, shalomStatus,
   customer: { fullName: "Cliente", phoneNumber: "999999999", address: "Dirección" }, payments: [],
   unitCatalogValidated: true, unitAssignmentStatus: "CONFIRMED", stockVersion: 1, confirmedStockVersion: 1,
   items: [{ productName: "Producto", sku: "P", quantity: 1, unitPrice: 100, trackingMode: "NONE" }],
 } as unknown as OrderDetail);
-const statuses: Record<string, string | null> = { "order-1": "EXITOSO", "order-2": "FALLIDO", "order-3": null };
+const statuses: Record<string, string | null> = { "order-1": "EXITOSO", "order-2": "FALLIDO", "order-3": null, "order-4": null };
+// order-4: entregado y registrado fuera de Powip (sin estado de Shalom).
+const orderStatuses: Record<string, string> = { "order-4": "ENTREGADO" };
+const auth = (accessToken: string) =>
+  ({ auth: { accessToken, company: { id: "company-1", name: "Empresa", stores: [] }, user: { id: "user-1" } } }) as unknown as ReturnType<typeof useAuth>;
 
 function setup(props: { initialAction?: "shalom"; guide?: Partial<ShippingGuide> } = {}) {
   const guide = { ...baseGuide, ...props.guide };
@@ -55,7 +59,7 @@ function setup(props: { initialAction?: "shalom"; guide?: Partial<ShippingGuide>
     const target = String(url);
     if (target.includes("shipping-guides")) return { data: guide };
     const id = target.match(/manual\/([^/]+)\/receipt/)![1];
-    return { data: receipt(id, statuses[id]) };
+    return { data: receipt(id, statuses[id], orderStatuses[id]) };
   });
   const onClose = jest.fn();
   const view = render(<GuideDetailsModal open guideId="guide-1" onClose={onClose} initialAction={props.initialAction} />);
@@ -65,7 +69,7 @@ function setup(props: { initialAction?: "shalom"; guide?: Partial<ShippingGuide>
 beforeEach(() => {
   jest.clearAllMocks();
   shalom.props = null;
-  jest.mocked(useAuth).mockReturnValue({ auth: { accessToken: "token", company: { id: "company-1", name: "Empresa", stores: [] }, user: { id: "user-1" } } } as unknown as ReturnType<typeof useAuth>);
+  jest.mocked(useAuth).mockReturnValue(auth("token"));
   process.env.NEXT_PUBLIC_API_VENTAS = "https://ventas.test";
   process.env.NEXT_PUBLIC_API_COURIER = "https://courier.test";
   jest.spyOn(console, "error").mockImplementation(() => undefined);
@@ -98,6 +102,43 @@ describe("GuideDetailsModal · initialAction=\"shalom\"", () => {
     await waitFor(() => expect(axios.get).toHaveBeenCalled());
     await screen.findByText("PED-order-1");
     expect(screen.queryByTestId("shalom-pro")).not.toBeInTheDocument();
+  });
+
+  it("no preselecciona un pedido ya entregado sin estado de Shalom (registrado fuera de Powip)", async () => {
+    setup({ initialAction: "shalom", guide: { orderIds: ["order-1", "order-2", "order-3", "order-4"] } });
+    expect(await screen.findByTestId("shalom-pro")).toHaveTextContent(/^order-2,order-3$/);
+  });
+
+  it("el botón de adentro (selección manual) sigue igual: no mira el estado del pedido", async () => {
+    setup({ guide: { orderIds: ["order-1", "order-2", "order-3", "order-4"] } });
+    await screen.findByText("PED-order-1");
+    fireEvent.click(screen.getByRole("button", { name: "Registrar en Shalom (3)" }));
+    expect(await screen.findByTestId("shalom-pro")).toHaveTextContent(/^order-2,order-3,order-4$/);
+  });
+
+  it("si se renueva el token no vuelve a abrir Shalom Pro", async () => {
+    const view = setup({ initialAction: "shalom" });
+    await screen.findByTestId("shalom-pro");
+    shalom.props!.onClose();
+    await waitFor(() => expect(screen.queryByTestId("shalom-pro")).not.toBeInTheDocument());
+    jest.mocked(axios.get).mockClear();
+    jest.mocked(useAuth).mockReturnValue(auth("token-renovado"));
+    view.rerender(<GuideDetailsModal open guideId="guide-1" onClose={view.onClose} initialAction="shalom" />);
+    // Recarga la guía y sus 3 pedidos con el token nuevo.
+    await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(4));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByText("PED-order-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("shalom-pro")).not.toBeInTheDocument();
+  });
+
+  it("al cerrar y volver a abrir «Gestionar» con el atajo, abre Shalom Pro otra vez", async () => {
+    const view = setup({ initialAction: "shalom" });
+    await screen.findByTestId("shalom-pro");
+    shalom.props!.onClose();
+    await waitFor(() => expect(screen.queryByTestId("shalom-pro")).not.toBeInTheDocument());
+    view.rerender(<GuideDetailsModal open={false} guideId="guide-1" onClose={view.onClose} initialAction="shalom" />);
+    view.rerender(<GuideDetailsModal open guideId="guide-1" onClose={view.onClose} initialAction="shalom" />);
+    expect(await screen.findByTestId("shalom-pro")).toHaveTextContent(/^order-2,order-3$/);
   });
 
   it("no hace nada si la guía no está aprobada, no es de Shalom o no le falta nada", async () => {

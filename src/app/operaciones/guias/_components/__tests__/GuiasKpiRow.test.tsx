@@ -39,7 +39,7 @@ const guides = [
   guide("cancelada", { status: "CANCELADA", orderIds: ["c1"] }),
 ];
 const orders = [
-  { id: "s1", shalomStatus: null, carrierShippingCost: "12.00" },
+  { id: "s1", status: "EN_ENVIO", shalomStatus: null, carrierShippingCost: "12.00" },
   { id: "s2", shalomStatus: "PENDIENTE", carrierShippingCost: "12.00" },
   { id: "s3", shalomStatus: "EXITOSO", carrierShippingCost: null },
   { id: "o1", status: "EN_ENVIO", externalTrackingNumber: null, carrierShippingCost: "0", shippingCostSource: "TARIFA" },
@@ -56,6 +56,21 @@ describe("computeGuideKpis", () => {
   it("sin enviar al courier = creadas + aprobadas de un courier integrado con pedidos sin registrar", () => {
     expect(kpis.sinAprobar).toBe(1);
     expect(kpis.sinRegistrar).toBe(2); // shalom-falta y olva-falta; shalom-ok ya está registrado y moto no es integrado
+  });
+
+  it("un pedido ya entregado sin estado de Shalom (registrado fuera de Powip) no es «sin registrar»", () => {
+    const delivered = [guide("g", { courierName: "Shalom", orderIds: ["x"] }), guide("e", { courierName: "EVA", orderIds: ["y"] })];
+    const rows = [{ id: "x", status: "ENTREGADO", shalomStatus: null }, { id: "y", status: "ENTREGADO", evaStatus: null }];
+    expect(computeGuideKpis(delivered as never, rows as never, NOW).sinRegistrar).toBe(0);
+  });
+
+  it("costo: un pedido que está en dos guías del mes se cuenta una vez", () => {
+    const twice = [guide("a", { orderIds: ["d1", "d2", "d3"] }), guide("b", { orderIds: ["d2", "d3"], quotedAmount: "30.00" }), guide("c", { orderIds: ["d2", "d4"], quotedAmount: "50.00" })];
+    const rows = [{ id: "d1", carrierShippingCost: "8.00" }, { id: "d2", carrierShippingCost: "5.00" }, { id: "d3" }, { id: "d4", carrierShippingCost: "7.00" }];
+    const result = computeGuideKpis(twice as never, rows as never, NOW);
+    // a: 8 + 5 (d3 falta); b: todos ya contados (su cotizado no se suma); c: solo d4 (sin el cotizado de la guía entera).
+    expect(result.costoMes).toBe(20);
+    expect(result.costoFaltan).toBe(1);
   });
 
   it("entregadas del mes (como «Cerradas este mes»)", () => {

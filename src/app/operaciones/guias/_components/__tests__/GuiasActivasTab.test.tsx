@@ -104,6 +104,12 @@ describe("columna Tipo", () => {
     expect(typeOf("GE-4")).toHaveTextContent(/^C$/);
   });
 
+  it("antes del corte, la regla del nombre usa el nombre de la ficha (como ms-courier), no el guardado en la guía", async () => {
+    state.guides = [guide(6, { courierId: "shalom", courierName: "Agencia S", chargeType: "PREPAGADO", created_at: BEFORE_T5 })];
+    renderTab();
+    await waitFor(() => expect(typeOf("GE-6")).toHaveTextContent(/^C$/));
+  });
+
   it("si la ficha no carga, el tipo sale por el nombre", async () => {
     jest.mocked(listCourierCards).mockRejectedValue(new Error("403"));
     state.guides = [guide(2, { courierId: "shalom", courierName: "Shalom", chargeType: "PREPAGADO" }), guide(5, { chargeType: "PREPAGADO" })];
@@ -172,11 +178,18 @@ describe("«Liquidar →»", () => {
 describe("«Registrar en Shalom (N)» en la fila", () => {
   beforeEach(() => {
     state.guides = [
-      guide(1, { courierId: "shalom", courierName: "Shalom", orderIds: ["s1", "s2", "s3"] }),
+      guide(1, { courierId: "shalom", courierName: "Shalom", orderIds: ["s1", "s2", "s3", "s4"] }),
       guide(2, { courierId: "shalom", courierName: "Shalom", orderIds: ["s3"] }),
       guide(3, { courierId: "shalom", courierName: "Shalom", status: "CREADA", orderIds: ["s1"] }),
+      // Aprobada pero ya entregada, registrada fuera de Powip: no hay nada que registrar (ni que pagar de nuevo).
+      guide(4, { courierId: "shalom", courierName: "Shalom", orderIds: ["s4"] }),
     ];
-    state.orders = [{ id: "s1", shalomStatus: null }, { id: "s2", shalomStatus: "FALLIDO" }, { id: "s3", shalomStatus: "EXITOSO" }];
+    state.orders = [
+      { id: "s1", status: "EN_ENVIO", shalomStatus: null },
+      { id: "s2", status: "ASIGNADO_A_GUIA", shalomStatus: "FALLIDO" },
+      { id: "s3", status: "EN_ENVIO", shalomStatus: "EXITOSO" },
+      { id: "s4", status: "ENTREGADO", shalomStatus: null },
+    ];
   });
 
   it("aparece en aprobadas de Shalom con pedidos que faltan y abre «Gestionar» ya en Shalom Pro", async () => {
@@ -185,6 +198,7 @@ describe("«Registrar en Shalom (N)» en la fila", () => {
 
     expect(within(rowOf("GE-2")).queryByRole("button", { name: /Registrar en Shalom/ })).not.toBeInTheDocument();
     expect(within(rowOf("GE-3")).queryByRole("button", { name: /Registrar en Shalom/ })).not.toBeInTheDocument();
+    expect(within(rowOf("GE-4")).queryByRole("button", { name: /Registrar en Shalom/ })).not.toBeInTheDocument();
     await user.click(within(rowOf("GE-1")).getByRole("button", { name: "Registrar en Shalom (2)" }));
 
     expect(screen.getByRole("dialog")).toHaveTextContent("Gestionar g1");

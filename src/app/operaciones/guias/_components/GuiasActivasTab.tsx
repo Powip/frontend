@@ -99,7 +99,8 @@ function hoursSince(dateStr: string): number {
   return (Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60);
 }
 
-type OlvaBulkGuide = { id: string; orderIds: string[] };
+/** `courierId`: el modal de varias guías lee la ficha de Olva con él (sin él funciona igual, sin precargar). */
+type OlvaBulkGuide = { id: string; orderIds: string[]; courierId?: string };
 
 const NO_GUIDES: OlvaBulkGuide[] = [];
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
@@ -231,7 +232,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   const showOlvaColumn = olvaOrderIds.size > 0;
   const selectedOlvaGuides: OlvaBulkGuide[] = filtered.flatMap((guide) => {
     const orderIds = selectedIds.has(guide.id) ? olvaOrderIds.get(guide.id) : undefined;
-    return orderIds ? [{ id: guide.id, orderIds }] : [];
+    return orderIds ? [{ id: guide.id, orderIds, courierId: guide.courierId ?? undefined }] : [];
   });
   const olvaOrderCount = toOlvaBulkGuideByOrder(selectedOlvaGuides).size;
   const tooManyOlvaOrders = olvaOrderCount > OLVA_BULK_SHIPMENTS_MAX_SIZE;
@@ -378,11 +379,13 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
               ) : (
                 pagedGuides.map((g) => {
                   const isStale = g.status === "CREADA" && hoursSince(g.created_at) > STALE_CREADA_HOURS;
+                  // La ficha y, para la regla del nombre, su nombre (como ms-courier); sin ficha, el de la guía.
+                  const card = cards ? guideCard(g, cards) : null;
                   const chargeType = listChargeType(
                     g.chargeType,
                     g.created_at,
-                    cards ? guideCard(g, cards)?.profile.defaultChargeType : null,
-                    g.courierName,
+                    card?.profile.defaultChargeType ?? null,
+                    card?.name ?? g.courierName,
                   );
                   const provider = guideProviderPending(g, ordersById);
                   const shalomPending = canManageGuides && provider.provider === "SHALOM" ? provider.pending : 0;

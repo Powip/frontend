@@ -88,7 +88,7 @@ import {
   isMercourierCourier,
 } from "@/utils/courierNormalizer";
 import { buildTrackingUrl } from "@/lib/trackingToken";
-import { shalomPendingOrders } from "@/app/operaciones/guias/_components/guideProviderPending";
+import { shalomPendingOrders, shalomRegistrableOrders } from "@/app/operaciones/guias/_components/guideProviderPending";
 
 export interface ShippingGuide {
   id: string;
@@ -451,22 +451,29 @@ export default function GuideDetailsModal({
     }
   }, [open, orderId, guideId, fetchGuide]);
 
-  // FEAT-39 T6 (6.10): el atajo «Registrar en Shalom (N)» de Guías activas hace lo mismo que el botón de abajo, una
-  // sola vez por apertura (no vuelve a abrirse al recargar la guía después de registrar).
-  const initialActionScope = useRef<string | null>(null);
+  // FEAT-39 T6 (6.10): el atajo «Registrar en Shalom (N)» de Guías activas abre Shalom Pro con lo que cuenta la fila
+  // (sin registrar o fallidos que todavía no salieron), una sola vez por apertura: no vuelve a abrirse al recargar la
+  // guía (después de registrar o al renovarse el token). Espera una carga de esta apertura, no la de la anterior.
+  const initialActionState = useRef({ done: false, sawLoading: false });
   useEffect(() => {
+    const state = initialActionState.current;
     if (!open) {
-      initialActionScope.current = null;
+      state.done = false;
+      state.sawLoading = false;
       return;
     }
-    if (initialAction !== "shalom" || !loaded || !guide || initialActionScope.current === readScope) return;
-    initialActionScope.current = readScope;
+    if (!loaded) {
+      state.sawLoading = true;
+      return;
+    }
+    if (initialAction !== "shalom" || !guide || state.done || !state.sawLoading) return;
+    state.done = true;
     if (guide.status !== "APROBADA" || normalizeCourier(guide.courierName) !== "Shalom") return;
-    const pending = shalomPendingOrders(ordersDetails);
+    const pending = shalomRegistrableOrders(ordersDetails);
     if (pending.length === 0) return;
     setSelectedOrderIds(new Set(pending.map((o) => o.id)));
     setShalomModalOpen(true);
-  }, [open, initialAction, loaded, guide, ordersDetails, readScope]);
+  }, [open, initialAction, loaded, guide, ordersDetails]);
 
   // Guardar tracking de un pedido individual
   const handleSaveOrderTracking = async (orderId: string) => {

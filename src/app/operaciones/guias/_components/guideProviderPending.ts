@@ -1,5 +1,5 @@
 import { isAliclikCourier, isEvaCourier, isOlvaCourier, isShalomCourier } from "@/utils/courierNormalizer";
-import { getOlvaBulkEligibleOrderIds } from "@/components/olva/send-to-olva/utils/olva-bulk-eligibility";
+import { getOlvaBulkEligibleOrderIds, isOlvaBulkEligibleOrder } from "@/components/olva/send-to-olva/utils/olva-bulk-eligibility";
 
 /**
  * FEAT-39 T6 (6.10) — pedidos de una guía que faltan registrar en el courier integrado. Es la regla de los botones
@@ -28,8 +28,25 @@ interface ProviderGuide {
 export const needsShalom = (order: { shalomStatus?: string | null }): boolean =>
   !order.shalomStatus || order.shalomStatus === "FALLIDO";
 
+/** Pedidos sin registrar o fallidos en Shalom, sin mirar su estado: el botón de «Gestionar» (selección manual). */
 export function shalomPendingOrders<T extends { shalomStatus?: string | null }>(orders: readonly T[]): T[] {
   return orders.filter(needsShalom);
+}
+
+/**
+ * El pedido está preparado y todavía no salió: los mismos estados que el registro masivo de Olva (sin mirar su guía de
+ * Olva). Una guía queda APROBADA después de entregarse: sin esto, un pedido ENTREGADO sin estado del courier (registrado
+ * fuera de Powip) contaría como «sin registrar» y el atajo lo registraría (y pagaría) de nuevo.
+ */
+export const isProviderSendableOrder = (order: { status?: string | null }): boolean =>
+  isOlvaBulkEligibleOrder({ status: order.status });
+
+/**
+ * Lo que cuentan el KPI, el «Registrar en Shalom (N)» de la fila y su preselección en «Gestionar»: sin registrar o
+ * fallido y en un estado enviable.
+ */
+export function shalomRegistrableOrders<T extends { status?: string | null; shalomStatus?: string | null }>(orders: readonly T[]): T[] {
+  return orders.filter((order) => needsShalom(order) && isProviderSendableOrder(order));
 }
 
 export function guideProvider(courierName: string | null | undefined): GuideProvider | null {
@@ -41,8 +58,8 @@ export function guideProvider(courierName: string | null | undefined): GuideProv
 }
 
 /**
- * Cuántos pedidos de una guía APROBADA faltan registrar en su courier integrado. Un pedido que no está en la lista
- * cargada no se cuenta (no se sabe si falta): el número exacto se ve en «Gestionar».
+ * Cuántos pedidos de una guía APROBADA faltan registrar en su courier integrado (y todavía no salieron). Un pedido que
+ * no está en la lista cargada no se cuenta (no se sabe si falta): el número exacto se ve en «Gestionar».
  */
 export function guideProviderPending(
   guide: ProviderGuide,
@@ -58,9 +75,9 @@ export function guideProviderPending(
   });
   const pending =
     provider === "SHALOM"
-      ? shalomPendingOrders(orders).length
+      ? shalomRegistrableOrders(orders).length
       : provider === "EVA"
-        ? orders.filter((o) => !o.evaStatus).length
-        : orders.filter((o) => !o.aliclikDispatchStatus).length;
+        ? orders.filter((o) => !o.evaStatus && isProviderSendableOrder(o)).length
+        : orders.filter((o) => !o.aliclikDispatchStatus && isProviderSendableOrder(o)).length;
   return { provider, pending };
 }
