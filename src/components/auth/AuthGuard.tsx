@@ -24,6 +24,8 @@ const PUBLIC_ROUTES = [
   "/c/",
   "/onboarding",
   "/p/",
+  // maneja la sesión en la página para conservar el código del enlace
+  "/shopify/vincular",
 ];
 
 /**
