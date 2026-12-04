@@ -38,6 +38,7 @@ import { advanceRowsFromSales } from "@/utils/guideOrderBalance";
 import { isDispatchStatus, usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
 import { exportSalesToExcel } from "@/utils/exportSalesExcel";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
+import { toLabelOrderContext } from "@/utils/printOrderLabel";
 import { describeReceiptError, summarizeReceiptFailures, type ReceiptFailure } from "@/utils/receipt-error-message";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
@@ -711,7 +712,7 @@ export function PedidosContent() {
       const failures: ReceiptFailure[] = [];
       results.forEach((result, i) => {
         if (result.status === "fulfilled") {
-          receipts.push(result.value.data);
+          receipts.push({ ...result.value.data, labelContext: toLabelOrderContext(selected[i]) });
           printedSales.push(selected[i]);
         } else {
           failures.push({ orderNumber: selected[i].orderNumber, reason: describeReceiptError(result.reason) });
