@@ -38,6 +38,29 @@ describe("mensajeError", () => {
     expect(texto).toContain("Flow");
   });
 
+  const flowCharging = { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } };
+
+  it("FLOW_CHARGING de un cliente de Shopify nombra a Shopify", () => {
+    expect(mensajeError(errorConRespuesta(409, flowCharging), "SHOPIFY")).toBe(
+      "Este cliente paga con Shopify: Shopify le cobra el 21-12. No se registra a mano.",
+    );
+  });
+
+  it("FLOW_CHARGING de Shopify sin fecha no inventa un día", () => {
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_CHARGING" }), "SHOPIFY")).toBe(
+      "Este cliente paga con Shopify. No se registra a mano.",
+    );
+  });
+
+  it("FLOW_CHARGING sigue diciendo Flow con Flow, con otra pasarela o sin saber cuál", () => {
+    const flow = "Este cliente paga con Flow: Flow le cobra el 21-12. No se registra a mano.";
+    expect(mensajeError(errorConRespuesta(409, flowCharging), "FLOW")).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, flowCharging), "MANUAL")).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, flowCharging), null)).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, flowCharging))).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_CHARGING" }))).toBe("Este cliente paga con Flow. No se registra a mano.");
+  });
+
   it("CANCELED_USE_ALTA pide usar Alta", () => {
     expect(mensajeError(errorConRespuesta(409, { code: "CANCELED_USE_ALTA" }))).toContain("dada de baja");
   });

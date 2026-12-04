@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { pasarelaQueCobra } from "@/lib/superadmin/acciones";
 import { diaCorto } from "@/lib/superadmin/fechas";
 
 // FEAT-37 tanda 2 — piezas comunes de los diálogos de acciones del superadmin.
@@ -130,21 +131,30 @@ export function Motivo({ id, value, onChange }: { id: string; value: string; onC
   );
 }
 
-/** Con una Flow que le va a cobrar, la acción manual no se ofrece: solo el aviso y Cerrar. */
+/**
+ * Con una Flow (o una Shopify) que le va a cobrar, la acción manual no se ofrece: solo el aviso y Cerrar. `gateway` es
+ * la pasarela del cliente; si no se conoce, el texto nombra a Flow.
+ */
 export function ConFlowCobrando({
   titulo,
   cuando,
   queNo,
+  gateway,
   onClose,
 }: {
   titulo: string;
   cuando: string | null;
   queNo: string;
+  gateway?: string | null;
   onClose: () => void;
 }) {
+  const pasarela = pasarelaQueCobra(gateway);
   return (
-    <DialogoAccion titulo={titulo} descripcion="Este cliente paga con Flow." guardando={false} onClose={onClose}>
-      <Nota tono="warn">{cuando ? `Flow le cobra el ${diaCorto(cuando)}. ${queNo}` : `Flow le va a cobrar. ${queNo}`}</Nota>
+    // Texto a revisar (Octa)
+    <DialogoAccion titulo={titulo} descripcion={`Este cliente paga con ${pasarela}.`} guardando={false} onClose={onClose}>
+      <Nota tono="warn">
+        {cuando ? `${pasarela} le cobra el ${diaCorto(cuando)}. ${queNo}` : `${pasarela} le va a cobrar. ${queNo}`}
+      </Nota>
       <Botones onClose={onClose} guardando={false} />
     </DialogoAccion>
   );

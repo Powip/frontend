@@ -71,17 +71,24 @@ export function esIncierto(error: unknown): boolean {
 export const AVISO_INCIERTO =
   "No sabemos si se guardó: reintentá sin cambiar nada (no se aplica dos veces) o cerrá y mirá el historial de la ficha.";
 
-/** Texto para la persona a partir del error de una acción. */
-export function mensajeError(error: unknown): string {
+/** La pasarela que está cobrando: Shopify si el cliente paga por ahí; si no se conoce, Flow como siempre. */
+export function pasarelaQueCobra(gateway?: string | null): "Shopify" | "Flow" {
+  return gateway === "SHOPIFY" ? "Shopify" : "Flow";
+}
+
+/** Texto para la persona a partir del error de una acción. `gateway` es la pasarela del cliente, si se conoce. */
+export function mensajeError(error: unknown, gateway?: string | null): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
   const code = typeof data.code === "string" ? data.code : null;
   if (code === "FLOW_CHARGING") {
     const fecha = typeof data.details?.nextChargeDate === "string" ? data.details.nextChargeDate : null;
+    // Texto a revisar (Octa)
+    const pasarela = pasarelaQueCobra(gateway);
     return fecha
-      ? `Este cliente paga con Flow: Flow le cobra el ${diaCorto(fecha)}. No se registra a mano.`
-      : "Este cliente paga con Flow. No se registra a mano.";
+      ? `Este cliente paga con ${pasarela}: ${pasarela} le cobra el ${diaCorto(fecha)}. No se registra a mano.`
+      : `Este cliente paga con ${pasarela}. No se registra a mano.`;
   }
   if (code && MENSAJES[code]) return MENSAJES[code];
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";

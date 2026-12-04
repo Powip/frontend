@@ -116,6 +116,33 @@ describe("Extender", () => {
     expect(screen.getByText("Flow le cobra el 21-12. No se extiende a mano.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
   });
+
+  it("con Shopify cobrando no se extiende y se nombra a Shopify", () => {
+    conQuery(
+      <ExtenderDialog
+        client={client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } })}
+        onClose={jest.fn()}
+        now={NOW}
+      />,
+    );
+    expect(screen.getByText("Este cliente paga con Shopify.")).toBeInTheDocument();
+    expect(screen.getByText("Shopify le cobra el 21-12. No se extiende a mano.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+  });
+
+  it("un 409 de un cliente de Shopify nombra a Shopify", async () => {
+    (extender as jest.Mock).mockRejectedValueOnce(
+      Object.assign(new Error("Request failed"), {
+        isAxiosError: true,
+        response: { status: 409, data: { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } } },
+      }),
+    );
+    conQuery(<ExtenderDialog client={client({ gateway: "SHOPIFY" })} onClose={jest.fn()} now={NOW} />);
+    fireEvent.change(screen.getByLabelText("Nuevo fin"), { target: { value: "2027-01-15" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Compensación por caída" } });
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este cliente paga con Shopify: Shopify le cobra el 21-12.");
+  });
 });
 
 describe("Add-ons", () => {

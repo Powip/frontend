@@ -152,6 +152,33 @@ it("con Flow cobrando no hay formulario", () => {
   expect(screen.getAllByRole("button", { name: "Cerrar" }).length).toBeGreaterThan(0);
 });
 
+it("con Shopify cobrando no hay formulario y se nombra a Shopify", () => {
+  pintar(client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } }));
+  expect(screen.getByText("Este cliente paga con Shopify.")).toBeInTheDocument();
+  expect(screen.getByText("Shopify le cobra el 21-12. No se registra a mano.")).toBeInTheDocument();
+  expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Monto (S/)")).not.toBeInTheDocument();
+});
+
+it("con Shopify cobrando sin fecha dice que le va a cobrar", () => {
+  pintar(client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: null } }));
+  expect(screen.getByText("Shopify le va a cobrar. No se registra a mano.")).toBeInTheDocument();
+});
+
+it("con Flow cobrando se sigue nombrando a Flow en la descripción", () => {
+  pintar(client({ gateway: "FLOW", flowCharging: { subscriptionId: "s9", nextChargeDate: null } }));
+  expect(screen.getByText("Este cliente paga con Flow.")).toBeInTheDocument();
+  expect(screen.getByText("Flow le va a cobrar. No se registra a mano.")).toBeInTheDocument();
+});
+
+it("un 409 de un cliente de Shopify nombra a Shopify y no cierra", async () => {
+  mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }));
+  const onClose = pintar(client({ gateway: "SHOPIFY" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Este cliente paga con Shopify: Shopify le cobra el 21-12. No se registra a mano.");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it("un 409 muestra el mensaje del backend y no cierra", async () => {
   mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }));
   const onClose = pintar();
