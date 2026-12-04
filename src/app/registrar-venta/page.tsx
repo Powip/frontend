@@ -348,6 +348,8 @@ function RegistrarVentaContent() {
   const [shalomCatalogDown, setShalomCatalogDown] = useState(false);
   // FEAT-39 T6 (6.1): courier que se sacó porque no está habilitado en la tienda o el canal elegidos (venta nueva).
   const [courierDropped, setCourierDropped] = useState<string | null>(null);
+  // FEAT-39 T6 (6.2): en un pedido sin entrega propia se eligió un courier que entrega en agencia y quedó a domicilio.
+  const [agencyForcedHome, setAgencyForcedHome] = useState(false);
   const [clientErrors, setClientErrors] = useState<
     Partial<Record<keyof typeof emptyClientForm, string>>
   >({});
@@ -767,6 +769,7 @@ function RegistrarVentaContent() {
     setShalomAgencyId("");
     setShalomCatalogDown(false);
     setCourierDropped(null);
+    setAgencyForcedHome(false);
     setSearchState("found");
 
     // --- Detalles de la venta ---
@@ -1241,6 +1244,7 @@ function RegistrarVentaContent() {
     setShalomAgencyId("");
     setShalomCatalogDown(false);
     setCourierDropped(null);
+    setAgencyForcedHome(false);
     setSalesRegion("LIMA");
     setSavedRegionPlace(null);
     setScheduleDelivery(false);
@@ -2286,8 +2290,8 @@ function RegistrarVentaContent() {
     orderDetails.deliveryType && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !deliveryChoices.includes(orderDetails.deliveryType)
       ? [DeliveryType.DOMICILIO, DeliveryType.PUNTO_EXTERNO].filter((type) => type === orderDetails.deliveryType || deliveryChoices.includes(type))
       : deliveryChoices;
-  // Pedido anterior a la entrega por agencia con un courier que entrega en agencia: se mantiene a domicilio.
-  const legacyAgencyNote = !agencyDeliveryAllowed && chosenMode === "AGENCIA";
+  // Pedido anterior a la entrega por agencia en el que se eligió un courier que entrega en agencia: queda a domicilio.
+  const legacyAgencyNote = agencyForcedHome && chosenMode === "AGENCIA";
   const shalomChosen = isShalomCourier(chosenCourier ?? (orderDetails.enviaPor && !chosenIsOther ? { name: orderDetails.enviaPor } : null));
   // El id va con la lista de C1 y, si el nombre no está ahí, con la de la empresa (como antes).
   const selectedCourierId = chosenCourier?.courierId ?? couriers.find((courier) => courier.name === orderDetails.enviaPor)?.id ?? null;
@@ -2303,6 +2307,7 @@ function RegistrarVentaContent() {
     setShalomCatalogDown(false);
     clearAgency();
     if (value === PICKUP_OPTION) {
+      setAgencyForcedHome(false);
       setOrderDetails((prev) => ({ ...prev, enviaPor: undefined, deliveryType: DeliveryType.RETIRO_TIENDA, entregaEn: "SUCURSAL" }));
       // Retira en la tienda = sin envío: el monto anterior (de la regla o escrito) no se cobra.
       setShippingTotal(0);
@@ -2327,6 +2332,7 @@ function RegistrarVentaContent() {
       ? "AMBOS"
       : (courierOptions.find((courier) => courier.name === value)?.deliveryMode ?? fallbackDeliveryMode(value));
     const choices = deliveryChoicesOf(mode, agencyDeliveryAllowed);
+    setAgencyForcedHome(mode === "AGENCIA" && !agencyDeliveryAllowed);
     setOrderDetails((prev) => ({
       ...prev,
       enviaPor: value,
@@ -2480,9 +2486,12 @@ function RegistrarVentaContent() {
   const deliveryChecklistMessage =
     !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
       ? "Elige el método de envío"
-      : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
-        ? "Elige la agencia de destino"
-        : "Configura el método de entrega";
+      : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
+        // Pedido antiguo guardado en agencia sin entrega propia: el campo de agencia no se ofrece (no se puede guardar).
+        ? "Este pedido no admite recojo en agencia: elige «A domicilio» u otro método de envío"
+        : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
+          ? "Elige la agencia de destino"
+          : "Configura el método de entrega";
 
   const handleShalomAgencySelect = (agency: ShalomAgencyOption) => {
     setShalomAgencyApiName(agency.api_name);

@@ -378,6 +378,29 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(screen.queryByRole("button", { name: "Recojo en agencia" })).not.toBeInTheDocument();
     expect(screen.queryByText("Agencia de Shalom (destino) *")).not.toBeInTheDocument();
   });
+
+  it("un pedido a domicilio guardado con Shalom no muestra la nota de pedido anterior (no se forzó nada)", async () => {
+    responseOrder = { ...existingOrder, deliveryType: "DOMICILIO", courier: "Shalom" } as unknown as typeof existingOrder;
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Shalom"));
+    expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();
+    expect(screen.queryByText(/Pedido anterior a la entrega por agencia/)).not.toBeInTheDocument();
+  });
+
+  it("un pedido antiguo en agencia sin entrega propia no pide una agencia que no se puede elegir", async () => {
+    responseOrder = { ...existingOrder, deliveryType: "PUNTO_EXTERNO", courier: "Motorizado" } as unknown as typeof existingOrder;
+    mockSearchParams = new URLSearchParams({ orderId: "order-existing" });
+    mountPage();
+    await waitFor(() => expect(method()).toHaveValue("Motorizado"));
+    expect(screen.queryByText("Agencia y sucursal de este pedido")).not.toBeInTheDocument();
+    expect(screen.queryByText("Elige la agencia de destino")).not.toBeInTheDocument();
+    expect(screen.getByText("Este pedido no admite recojo en agencia: elige «A domicilio» u otro método de envío")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /actualizar venta/i })).toBeDisabled();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "A domicilio" }));
+    expect(screen.queryByText(/no admite recojo en agencia/)).not.toBeInTheDocument();
+  });
 });
 
 /** FEAT-39 T3b/T6 (spec §6.4) — el envío cobrado lo calcula la regla de la tienda y el canal (ms-courier). */
