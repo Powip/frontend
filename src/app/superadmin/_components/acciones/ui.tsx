@@ -133,7 +133,7 @@ export function Motivo({ id, value, onChange }: { id: string; value: string; onC
 
 /**
  * Con una Flow (o una Shopify) que le va a cobrar, la acción manual no se ofrece: solo el aviso y Cerrar. `gateway` es
- * la pasarela del cliente; si no se conoce, el texto nombra a Flow.
+ * la pasarela de ese cobro (`flowCharging.gateway`); si no viene, el texto nombra a Flow.
  */
 export function ConFlowCobrando({
   titulo,

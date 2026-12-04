@@ -45,7 +45,6 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
         renew: renovar,
       }),
     (r) => (r.subscription.endDate ? `Pago registrado. Vence el ${diaCorto(r.subscription.endDate, true)}` : "Pago registrado"),
-    client.gateway,
   );
 
   const confirmar = async () => {
@@ -58,7 +57,7 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
         titulo="Registrar pago"
         cuando={client.flowCharging.nextChargeDate}
         queNo="No se registra a mano."
-        gateway={client.gateway}
+        gateway={client.flowCharging.gateway}
         onClose={onClose}
       />
     );

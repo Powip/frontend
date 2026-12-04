@@ -24,7 +24,6 @@ export function ExtenderDialog({ client, onClose, now }: { client: AdminClient; 
   const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) => extender(client.subscriptionId ?? "", { requestId, newEndDate: fecha, reason: motivo.trim() }),
     (r) => (r.endDate ? `Extendida hasta el ${diaCorto(r.endDate, true)}` : "Suscripción extendida"),
-    client.gateway,
   );
 
   if (client.flowCharging) {
@@ -33,7 +32,7 @@ export function ExtenderDialog({ client, onClose, now }: { client: AdminClient; 
         titulo="Extender"
         cuando={client.flowCharging.nextChargeDate}
         queNo="No se extiende a mano."
-        gateway={client.gateway}
+        gateway={client.flowCharging.gateway}
         onClose={onClose}
       />
     );

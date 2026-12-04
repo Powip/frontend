@@ -2,7 +2,7 @@
  * Tests: «Registrar pago» de un cliente manual (FEAT-37 tanda 2). Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AdminClient } from "@/lib/superadmin/types";
 import { registrarPago } from "@/services/superadminActions";
 import { RegistrarPagoDialog } from "../_components/acciones/RegistrarPagoDialog";
@@ -152,28 +152,32 @@ it("con Flow cobrando no hay formulario", () => {
   expect(screen.getAllByRole("button", { name: "Cerrar" }).length).toBeGreaterThan(0);
 });
 
-it("con Shopify cobrando no hay formulario y se nombra a Shopify", () => {
-  pintar(client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } }));
+it("con una Shopify cobrando (cliente manual) no hay formulario y se nombra a Shopify", () => {
+  pintar(client({ gateway: "MANUAL", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21", gateway: "SHOPIFY" } }));
   expect(screen.getByText("Este cliente paga con Shopify.")).toBeInTheDocument();
   expect(screen.getByText("Shopify le cobra el 21-12. No se registra a mano.")).toBeInTheDocument();
   expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Monto (S/)")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
 });
 
-it("con Shopify cobrando sin fecha dice que le va a cobrar", () => {
-  pintar(client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: null } }));
+it("con una Shopify cobrando sin fecha dice que le va a cobrar", () => {
+  pintar(client({ flowCharging: { subscriptionId: "s9", nextChargeDate: null, gateway: "SHOPIFY" } }));
   expect(screen.getByText("Shopify le va a cobrar. No se registra a mano.")).toBeInTheDocument();
 });
 
-it("con Flow cobrando se sigue nombrando a Flow en la descripción", () => {
-  pintar(client({ gateway: "FLOW", flowCharging: { subscriptionId: "s9", nextChargeDate: null } }));
+it("con una Flow cobrando, con o sin gateway en el cobro, se nombra a Flow", () => {
+  pintar(client({ flowCharging: { subscriptionId: "s9", nextChargeDate: null, gateway: "FLOW" } }));
   expect(screen.getByText("Este cliente paga con Flow.")).toBeInTheDocument();
   expect(screen.getByText("Flow le va a cobrar. No se registra a mano.")).toBeInTheDocument();
+  cleanup();
+  pintar(client({ flowCharging: { subscriptionId: "s9", nextChargeDate: null } }));
+  expect(screen.getByText("Este cliente paga con Flow.")).toBeInTheDocument();
 });
 
-it("un 409 de un cliente de Shopify nombra a Shopify y no cierra", async () => {
-  mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }));
-  const onClose = pintar(client({ gateway: "SHOPIFY" }));
+it("un 409 con details.gateway SHOPIFY nombra a Shopify y no cierra", async () => {
+  mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21", gateway: "SHOPIFY" } }));
+  const onClose = pintar();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Este cliente paga con Shopify: Shopify le cobra el 21-12. No se registra a mano.");
   expect(onClose).not.toHaveBeenCalled();

@@ -56,7 +56,7 @@ const MENSAJES: Record<string, string> = {
 
 interface RespuestaError {
   status?: number;
-  data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown } } | string;
+  data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown; gateway?: unknown } } | string;
 }
 
 /**
@@ -71,13 +71,13 @@ export function esIncierto(error: unknown): boolean {
 export const AVISO_INCIERTO =
   "No sabemos si se guardó: reintentá sin cambiar nada (no se aplica dos veces) o cerrá y mirá el historial de la ficha.";
 
-/** La pasarela que está cobrando: Shopify si el cliente paga por ahí; si no se conoce, Flow como siempre. */
+/** La pasarela que está cobrando: Shopify si así lo informa el backend; si no viene, Flow como siempre. */
 export function pasarelaQueCobra(gateway?: string | null): "Shopify" | "Flow" {
   return gateway === "SHOPIFY" ? "Shopify" : "Flow";
 }
 
-/** Texto para la persona a partir del error de una acción. `gateway` es la pasarela del cliente, si se conoce. */
-export function mensajeError(error: unknown, gateway?: string | null): string {
+/** Texto para la persona a partir del error de una acción. */
+export function mensajeError(error: unknown): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
@@ -85,7 +85,7 @@ export function mensajeError(error: unknown, gateway?: string | null): string {
   if (code === "FLOW_CHARGING") {
     const fecha = typeof data.details?.nextChargeDate === "string" ? data.details.nextChargeDate : null;
     // Texto a revisar (Octa)
-    const pasarela = pasarelaQueCobra(gateway);
+    const pasarela = pasarelaQueCobra(typeof data.details?.gateway === "string" ? data.details.gateway : null);
     return fecha
       ? `Este cliente paga con ${pasarela}: ${pasarela} le cobra el ${diaCorto(fecha)}. No se registra a mano.`
       : `Este cliente paga con ${pasarela}. No se registra a mano.`;

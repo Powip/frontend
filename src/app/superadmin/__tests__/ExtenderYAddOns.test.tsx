@@ -117,31 +117,36 @@ describe("Extender", () => {
     expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
   });
 
-  it("con Shopify cobrando no se extiende y se nombra a Shopify", () => {
+  it("con una Shopify cobrando (cliente manual) no se extiende y se nombra a Shopify", () => {
     conQuery(
       <ExtenderDialog
-        client={client({ gateway: "SHOPIFY", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } })}
+        client={client({ gateway: "MANUAL", flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21", gateway: "SHOPIFY" } })}
         onClose={jest.fn()}
         now={NOW}
       />,
     );
     expect(screen.getByText("Este cliente paga con Shopify.")).toBeInTheDocument();
     expect(screen.getByText("Shopify le cobra el 21-12. No se extiende a mano.")).toBeInTheDocument();
+    expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
   });
 
-  it("un 409 de un cliente de Shopify nombra a Shopify", async () => {
-    (extender as jest.Mock).mockRejectedValueOnce(
+  it("un 409 con details.gateway SHOPIFY nombra a Shopify; sin él, a Flow", async () => {
+    const error409 = (details: Record<string, unknown>) =>
       Object.assign(new Error("Request failed"), {
         isAxiosError: true,
-        response: { status: 409, data: { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } } },
-      }),
-    );
-    conQuery(<ExtenderDialog client={client({ gateway: "SHOPIFY" })} onClose={jest.fn()} now={NOW} />);
+        response: { status: 409, data: { code: "FLOW_CHARGING", details } },
+      });
+    (extender as jest.Mock)
+      .mockRejectedValueOnce(error409({ nextChargeDate: "2026-12-21", gateway: "SHOPIFY" }))
+      .mockRejectedValueOnce(error409({ nextChargeDate: "2026-12-21" }));
+    conQuery(<ExtenderDialog client={client()} onClose={jest.fn()} now={NOW} />);
     fireEvent.change(screen.getByLabelText("Nuevo fin"), { target: { value: "2027-01-15" } });
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Compensación por caída" } });
     fireEvent.click(confirmar());
     expect(await screen.findByRole("alert")).toHaveTextContent("Este cliente paga con Shopify: Shopify le cobra el 21-12.");
+    fireEvent.click(confirmar());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Este cliente paga con Flow: Flow le cobra el 21-12."));
   });
 });
 
