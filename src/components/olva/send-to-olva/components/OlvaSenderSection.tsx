@@ -15,6 +15,7 @@ import {
   type OlvaPaymentMethod,
   type OlvaWhoPays,
 } from "@/features/olva/shared/constants/olva-enums.constants";
+import { useOlvaCardMarks } from "../hooks/use-olva-card-defaults";
 import { useOlvaLotSettings } from "../hooks/use-olva-lot-settings";
 import { useSelectedOlvaHeadquarter } from "../hooks/use-selected-olva-headquarter";
 import { deriveOlvaLotPayer } from "../utils/derive-olva-lot-payer";
@@ -24,6 +25,7 @@ import {
 } from "../utils/olva-payment-methods";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
+import { OlvaFromCardPill } from "./OlvaFromCardPill";
 
 const OLVA_SETTINGS_HREF = "/configuracion/integraciones/olva";
 const DEFAULT_SENDER_LABEL = "Remitente predeterminado";
@@ -44,6 +46,9 @@ export function OlvaSenderSection() {
   const profiles = useOlvaSenderProfiles();
   const { headquarters, headquarterId, headquarter } = useSelectedOlvaHeadquarter();
   const { applyOrigin, applyWhoPays, applyPaymentMethod } = useOlvaLotSettings();
+  const cardMarks = useOlvaCardMarks();
+  const originFromCard =
+    Boolean(cardMarks.headquarterId) && headquarterId === cardMarks.headquarterId;
   const items = useWatch({ control, name: "items" });
   const lotPayer = deriveOlvaLotPayer(items ?? []);
   const whoPays = lotPayer?.whoPays;
@@ -114,6 +119,7 @@ export function OlvaSenderSection() {
           name="items.0.origin.headquarterId"
           label="Sede de origen"
           placeholder="Elige la sede"
+          badge={originFromCard ? <OlvaFromCardPill /> : undefined}
           options={headquarters.data.map((item) => ({
             value: item.id,
             label: item.headquarterName,

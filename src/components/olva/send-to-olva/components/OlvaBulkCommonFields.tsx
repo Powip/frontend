@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,11 +20,14 @@ import { findOlvaPaymentModality } from "@/features/olva/olva-catalog/utils/find
 import { useOlvaSenderProfiles } from "@/features/olva/olva-sender-profile/hooks/use-olva-sender-profiles";
 import { OLVA_WHO_PAYS_OPTIONS } from "@/features/olva/shared/constants/olva-enums.constants";
 import { SEND_TO_OLVA_DEFAULT_WEIGHT_KG } from "../constants/send-to-olva.constants";
+import { useOlvaCardMarks } from "../hooks/use-olva-card-defaults";
 import { useSelectedOlvaHeadquarter } from "../hooks/use-selected-olva-headquarter";
 import { getOlvaCommonValue, getOlvaRowsToUpdate } from "../utils/apply-olva-common-value";
+import { applyOlvaBulkOrigin } from "../utils/apply-olva-origin";
 import { toDecimalText } from "../utils/to-decimal-text";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
+import { OlvaFromCardPill } from "./OlvaFromCardPill";
 
 const OLVA_SETTINGS_HREF = "/configuracion/integraciones/olva";
 
@@ -45,6 +48,11 @@ export function OlvaBulkCommonFields() {
     getOlvaCommonValue(readRows("weightKg"), String(SEND_TO_OLVA_DEFAULT_WEIGHT_KG)),
   );
   const [weightText, setWeightText] = useState(weight);
+  // FEAT-39 T6: once touched here, the card no longer moves «Peso para todos»
+  const weightTouched = useRef(false);
+  const cardMarks = useOlvaCardMarks();
+  const originFromCard =
+    Boolean(cardMarks.headquarterId) && headquarterId === cardMarks.headquarterId;
   const categoryId = useId();
   const weightId = useId();
   const onlyHeadquarter = headquarters.data?.length === 1 ? headquarters.data[0] : undefined;
@@ -52,11 +60,7 @@ export function OlvaBulkCommonFields() {
     headquarter && !findOlvaPaymentModality(headquarter, OLVA_WHO_PAYS_OPTIONS.DESTINATION);
 
   const applyOrigin = useCallback(
-    (id: string) => {
-      getValues("items").forEach((_, index) => {
-        setValue(`items.${index}.origin.headquarterId`, id);
-      });
-    },
+    (id: string) => applyOlvaBulkOrigin({ getValues, setValue }, id),
     [getValues, setValue],
   );
 
@@ -64,6 +68,24 @@ export function OlvaBulkCommonFields() {
   useEffect(() => {
     if (onlyHeadquarter && !headquarterId) applyOrigin(onlyHeadquarter.id);
   }, [onlyHeadquarter, headquarterId, applyOrigin]);
+
+  // The card filled the weight of the rows that kept the default one: «Peso para todos» now follows those rows
+  useEffect(() => {
+    if (weightTouched.current) return;
+
+    const fromCard = new Set(
+      [...cardMarks.packages.values()].flatMap((mark) =>
+        mark.weightKg === undefined ? [] : [mark.weightKg],
+      ),
+    );
+
+    if (fromCard.size !== 1) return;
+
+    const [cardWeight] = fromCard;
+
+    setWeight(cardWeight);
+    setWeightText(cardWeight);
+  }, [cardMarks.packages]);
 
   const applyToFollowers = (
     field: "articleId" | "weightKg",
@@ -82,6 +104,7 @@ export function OlvaBulkCommonFields() {
 
   // Not on every key: on the way to «2.5» it would be «2» and catch a row edited by hand to that
   const commitWeight = () => {
+    weightTouched.current = true;
     applyToFollowers("weightKg", weight, weightText);
     setWeight(weightText);
   };
@@ -138,6 +161,7 @@ export function OlvaBulkCommonFields() {
             name="items.0.origin.headquarterId"
             label="Sede de origen"
             placeholder="Elige la sede"
+            badge={originFromCard ? <OlvaFromCardPill /> : undefined}
             options={headquarters.data.map((item) => ({
               value: item.id,
               label: item.headquarterName,
@@ -165,7 +189,10 @@ export function OlvaBulkCommonFields() {
               id={weightId}
               inputMode="decimal"
               value={weightText}
-              onChange={(event) => setWeightText(toDecimalText(event.target.value))}
+              onChange={(event) => {
+                weightTouched.current = true;
+                setWeightText(toDecimalText(event.target.value));
+              }}
               onBlur={commitWeight}
               onKeyDown={(event) => event.key === "Enter" && commitWeight()}
             />

@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { OlvaFieldHint } from "./olva-field-hint";
+import { OlvaFieldHint, OlvaFieldLabelRow } from "./olva-field-hint";
 import type { SendToOlvaFieldName, SendToOlvaFormValues } from "./olva-form-types";
 
 export interface OlvaSelectOption {
@@ -30,6 +30,8 @@ interface OlvaSelectFieldProps {
   disabled?: boolean;
   /** Short help shown in a tooltip next to the label (ⓘ icon). */
   hint?: ReactNode;
+  /** Shown next to the label, outside it (it does not change the field's name). */
+  badge?: ReactNode;
   onValueChange?: (value: string) => void;
 }
 
@@ -46,6 +48,7 @@ export function OlvaSelectField({
   clearToUndefined = false,
   disabled,
   hint,
+  badge,
   onValueChange,
 }: OlvaSelectFieldProps) {
   const { control } = useFormContext<SendToOlvaFormValues>();
@@ -57,10 +60,12 @@ export function OlvaSelectField({
       render={({ field }) => (
         // min-w-0: a long selected label must shrink inside its grid cell, not spill over the next field
         <FormItem className="min-w-0">
-          <FormLabel className="flex items-center gap-1">
-            {label}
-            {hint ? <OlvaFieldHint>{hint}</OlvaFieldHint> : null}
-          </FormLabel>
+          <OlvaFieldLabelRow badge={badge}>
+            <FormLabel className="flex items-center gap-1">
+              {label}
+              {hint ? <OlvaFieldHint>{hint}</OlvaFieldHint> : null}
+            </FormLabel>
+          </OlvaFieldLabelRow>
           <Select
             // Without an empty option, "" makes Radix show the placeholder
             value={

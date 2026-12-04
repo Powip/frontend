@@ -37,6 +37,7 @@ const services = vi.hoisted(() => ({
   calculateOlvaQuote: vi.fn(),
   getReceipt: vi.fn(),
   getOlvaPerson: vi.fn(),
+  getCourierCard: vi.fn(),
 }));
 
 vi.mock("@/features/olva/olva-shipment/services/olva-shipment.service", () => ({
@@ -76,6 +77,8 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 vi.mock("@/lib/axiosAuth", () => ({ default: { get: services.getReceipt } }));
+// FEAT-39 T6: the card of each guide's courier (only read when the guide has a courierId)
+vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services.getCourierCard }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -512,5 +515,111 @@ describe("SendGuidesToOlvaModal", () => {
     renderModal();
 
     expect(await screen.findByText(/No se pudieron cargar los pedidos/)).toBeInTheDocument();
+  });
+});
+
+describe("SendGuidesToOlvaModal with the Olva courier card (FEAT-39 T6)", () => {
+  const FROM_CARD = "De la ficha de Olva";
+  const COURIER_ID = "courier-olva";
+  const olvaCard = (proDefaults: Record<string, unknown>) => ({
+    profile: { integration: "OLVA", proDefaults },
+  });
+  const twoGuides = () => [
+    buildGuide({ id: "guide-1", orderIds: ["order-1"], courierId: COURIER_ID }),
+    buildGuide({ id: "guide-2", orderIds: ["order-2"], courierId: COURIER_ID }),
+  ];
+  const surco = () => ({
+    ...headquarterWithDestination(),
+    id: "13",
+    headquarterName: "Olva Courier Surco",
+  });
+
+  beforeEach(() => {
+    receipts = { "order-1": receipt("order-1"), "order-2": receipt("order-2") };
+    services.getReceipt.mockImplementation(async (url: string) => ({
+      data: receipts[url.split("/").at(-2) ?? ""],
+    }));
+    services.getOlvaShipments.mockResolvedValue(EMPTY_PAGE);
+    services.getOlvaHeadquarters.mockResolvedValue([headquarterWithDestination()]);
+    services.getOlvaStandardSizes.mockResolvedValue(
+      buildOlvaStandardSizesResponse().map(toOlvaStandardSize),
+    );
+    services.getOlvaArticleCategories.mockResolvedValue([
+      { id: 12, name: "Ropa", code: "ROP", groupCode: null },
+    ]);
+    services.getOlvaSenderProfiles.mockResolvedValue([buildSenderProfile()]);
+    services.getOlvaAgencyDepartments.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyProvinces.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyDistricts.mockResolvedValue([{ name: "MIRAFLORES", agencyCount: 1 }]);
+    services.getOlvaAgencies.mockResolvedValue([buildAgency()]);
+    services.getOlvaAgency.mockResolvedValue(buildAgency());
+    services.calculateOlvaQuote.mockResolvedValue({
+      amount: 12.5,
+      currency: "PEN",
+      excessWeightKg: 0,
+      deliveryType: "O",
+    });
+  });
+
+  it("reads the card once per courier and preloads every row and «Peso para todos»", async () => {
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 1.5 }));
+    renderModal(twoGuides());
+
+    await waitFor(() => expect(screen.getAllByText(/^1\.5 kg/)).toHaveLength(2), {
+      timeout: 5000,
+    });
+    expect(services.getCourierCard).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(2);
+    await waitFor(() => expect(screen.getByLabelText("Peso para todos (kg)")).toHaveValue("1.5"));
+  });
+
+  it("«Peso para todos» still reaches the rows the card filled, and their pill goes", async () => {
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 1.5 }));
+    const { user } = renderModal(twoGuides());
+
+    await waitFor(() => expect(screen.getAllByText(/^1\.5 kg/)).toHaveLength(2), {
+      timeout: 5000,
+    });
+    const common = screen.getByLabelText("Peso para todos (kg)");
+
+    await waitFor(() => expect(common).toHaveValue("1.5"));
+    await user.clear(common);
+    await user.type(common, "3");
+    await user.tab();
+
+    expect(screen.getAllByText(/^3 kg/)).toHaveLength(2);
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it("chooses the card's origin when there are several headquarters", async () => {
+    services.getOlvaHeadquarters.mockResolvedValue([headquarterWithDestination(), surco()]);
+    services.getCourierCard.mockResolvedValue(olvaCard({ originHeadquarterId: "13" }));
+    renderModal(twoGuides());
+
+    await waitFor(
+      () =>
+        expect(screen.getByRole("combobox", { name: "Sede de origen" })).toHaveTextContent(
+          "Olva Courier Surco",
+        ),
+      { timeout: 5000 },
+    );
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(1);
+  });
+
+  it("works as before when the card cannot be read", async () => {
+    services.getCourierCard.mockRejectedValue(new Error("ms-courier is down"));
+    renderModal(twoGuides());
+
+    await waitFor(() => expect(services.getCourierCard).toHaveBeenCalled());
+    expect(await screen.findAllByText(/^1 kg/, {}, { timeout: 5000 })).toHaveLength(2);
+    expect(screen.getByLabelText("Peso para todos (kg)")).toHaveValue("1");
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it("does not read a card when the guides carry no courier (as the list sends them today)", async () => {
+    renderModal([buildGuide({ id: "guide-1", orderIds: ["order-1", "order-2"] })]);
+
+    expect(await screen.findAllByText(/^1 kg/, {}, { timeout: 5000 })).toHaveLength(2);
+    expect(services.getCourierCard).not.toHaveBeenCalled();
   });
 });

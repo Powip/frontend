@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Form } from "@/components/ui/form";
 import { OLVA_SHIPMENT_ERROR_MESSAGES } from "@/features/olva/olva-shipment/utils/olva-shipment-error.util";
 import { SEND_TO_OLVA_VIEWS } from "../constants/send-to-olva.constants";
 import { useOlvaBulkSubmit } from "../hooks/use-olva-bulk-submit";
+import { OlvaCardMarksContext, useOlvaCardDefaults } from "../hooks/use-olva-card-defaults";
 import { useOlvaPrintOrders } from "../hooks/use-olva-print-orders";
 import { useOlvaWhatsappShare } from "../hooks/use-olva-whatsapp-share";
 import { usePrintOlvaLabels } from "../hooks/use-print-olva-labels";
 import { useSendToOlvaForm } from "../hooks/use-send-to-olva-form";
 import { useSendToOlvaPhase } from "../hooks/use-send-to-olva-phase";
+import { applyOlvaBulkOrigin } from "../utils/apply-olva-origin";
 import { buildOlvaBulkDefaults } from "../utils/build-olva-bulk-defaults";
 import { getOlvaUnresolvedItemKeys } from "../utils/get-olva-unresolved-item-keys";
 import type { OlvaBulkInterruption } from "../utils/send-olva-in-groups";
@@ -22,11 +24,15 @@ interface OlvaBulkBodyProps {
   /** The orders that can be sent, at most one lot. */
   orders: readonly OrderDetail[];
   guideIdByOrder: ReadonlyMap<string, string>;
+  /** FEAT-39 T6: order id → the courier of its guide, to preload what its card says. */
+  courierIdByOrder?: ReadonlyMap<string, string>;
   companyId?: string;
   onClose: () => void;
   onSuccess?: () => void;
   onBusyChange: (isBusy: boolean) => void;
 }
+
+const NO_COURIERS: ReadonlyMap<string, string> = new Map();
 
 const describeInterruption = ({ error, notSent }: OlvaBulkInterruption) => {
   const pending =
@@ -44,6 +50,7 @@ const describeInterruption = ({ error, notSent }: OlvaBulkInterruption) => {
 export function OlvaBulkBody({
   orders,
   guideIdByOrder,
+  courierIdByOrder = NO_COURIERS,
   companyId,
   onClose,
   onSuccess,
@@ -53,6 +60,14 @@ export function OlvaBulkBody({
   const [defaultValues] = useState(() => buildOlvaBulkDefaults(orders, guideIdByOrder));
   const [interruption, setInterruption] = useState<OlvaBulkInterruption | null>(null);
   const { form, fields, keepOnly } = useSendToOlvaForm(defaultValues);
+  // FEAT-39 T6 (6.12): the card of each guide's courier preloads the package and the origin
+  const applyOrigin = useCallback((id: string) => applyOlvaBulkOrigin(form, id), [form]);
+  const cardMarks = useOlvaCardDefaults({
+    companyId,
+    courierIdByItemKey: courierIdByOrder,
+    form,
+    applyOrigin,
+  });
   const phase = useSendToOlvaPhase();
   const { submit, progress } = useOlvaBulkSubmit(({ results, interrupted }) => {
     setInterruption(interrupted);
@@ -121,18 +136,20 @@ export function OlvaBulkBody({
         />
       ) : (
         <Form {...form}>
-          <OlvaBulkForm
-            itemKeys={itemKeys}
-            ordersById={ordersById}
-            previousErrors={previousErrors}
-            progress={progress}
-            onRemove={(index) => keepOnly(itemKeys.filter((_, position) => position !== index))}
-            onCancel={onClose}
-            onSubmit={(ready) => {
-              setInterruption(null);
-              void submit(ready);
-            }}
-          />
+          <OlvaCardMarksContext.Provider value={cardMarks}>
+            <OlvaBulkForm
+              itemKeys={itemKeys}
+              ordersById={ordersById}
+              previousErrors={previousErrors}
+              progress={progress}
+              onRemove={(index) => keepOnly(itemKeys.filter((_, position) => position !== index))}
+              onCancel={onClose}
+              onSubmit={(ready) => {
+                setInterruption(null);
+                void submit(ready);
+              }}
+            />
+          </OlvaCardMarksContext.Provider>
         </Form>
       )}
     </div>
