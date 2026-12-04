@@ -26,3 +26,23 @@ it("a un plan de Flow no le ofrece nada más", () => {
 
   expect(screen.queryByRole("link", { name: "Pasarme a Flow" })).not.toBeInTheDocument();
 });
+
+it("a un plan que cobra Shopify no le ofrece pasarse a Flow y le dice quién lo cobra", () => {
+  render(<ExistingSubscriptionNotice subscription={subscription("SHOPIFY")} continueHref="/" refreshSession={jest.fn()} />);
+
+  expect(screen.queryByRole("link", { name: "Pasarme a Flow" })).not.toBeInTheDocument();
+  expect(screen.getByText("Tu plan lo cobra Shopify.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Continuar con mi plan actual" })).toBeInTheDocument();
+});
+
+it.each(["FLOW", "MANUAL", "MERCADOPAGO"] as const)("a un plan de %s no le dice que lo cobra Shopify", (gateway) => {
+  render(<ExistingSubscriptionNotice subscription={subscription(gateway)} continueHref="/" refreshSession={jest.fn()} />);
+
+  expect(screen.queryByText("Tu plan lo cobra Shopify.")).not.toBeInTheDocument();
+});
+
+it.each(["MANUAL", "MERCADOPAGO"] as const)("a un plan de %s le sigue ofreciendo pasarse a Flow", (gateway) => {
+  render(<ExistingSubscriptionNotice subscription={subscription(gateway)} continueHref="/" refreshSession={jest.fn()} />);
+
+  expect(screen.getByRole("link", { name: "Pasarme a Flow" })).toHaveAttribute("href", "/pasate-a-flow");
+});

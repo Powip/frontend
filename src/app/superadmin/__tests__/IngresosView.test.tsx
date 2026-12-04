@@ -2,7 +2,7 @@
  * Tests: Ingresos del superadmin — proyección (total = cobrado + automático, manual y renovación apagada aparte),
  * cómo se cobra cada vencimiento, tabla mensual y Excel. Datos inventados.
  */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import type { AdminOverview } from "@/lib/superadmin/types";
@@ -93,6 +93,16 @@ it("la proyección suma cobrado y automático, y deja aparte lo manual y lo apag
   expect(within(proyeccion).getByText("S/ 159")).toBeInTheDocument();
 });
 
+it("los textos de lo automático nombran a Flow y a Shopify; RUC extra sigue siendo de Flow", () => {
+  pintar();
+  const proyeccion = screen.getByRole("region", { name: "Proyección de diciembre" });
+  expect(within(proyeccion).getByText("Lo cobrado más lo que Flow y Shopify cobran solos en lo que queda del mes")).toBeInTheDocument();
+  expect(within(proyeccion).getByText("+ Cobros automáticos de Flow y Shopify")).toBeInTheDocument();
+  expect(within(proyeccion).queryByText("+ Cobros automáticos de Flow")).not.toBeInTheDocument();
+  // El RUC extra es una suscripción propia en Flow: no cambia.
+  expect(within(screen.getByRole("region", { name: "RUC extra" })).getByText("con suscripción propia en Flow")).toBeInTheDocument();
+});
+
 it("dice cómo se cobra cada vencimiento", () => {
   pintar();
   const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
@@ -100,6 +110,61 @@ it("dice cómo se cobra cada vencimiento", () => {
   expect(fila("Empresa uno")).toHaveTextContent("A mano");
   expect(fila("Empresa dos")).toHaveTextContent("Programada");
   expect(fila("Empresa tres")).toHaveTextContent("Se cobra solo");
+});
+
+it("vencimientos: SHOPIFY con renovación dice «Lo cobra Shopify»; sin renovación, «Renovación apagada en Shopify»", () => {
+  const originales = overview.expiring;
+  overview.expiring = [
+    { ...originales[2], userId: "u1", subscriptionId: "s1", gateway: "SHOPIFY", autoRenewal: true },
+    { ...originales[2], userId: "u2", subscriptionId: "s2", gateway: "SHOPIFY", autoRenewal: false },
+    { ...originales[2], userId: "u3", subscriptionId: "s3", gateway: "FLOW", autoRenewal: false },
+  ];
+  try {
+    pintar();
+    const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
+    const fila = (empresa: string) => within(tabla).getByText(empresa).closest("tr") as HTMLElement;
+    expect(fila("Empresa uno")).toHaveTextContent("Shopify");
+    expect(fila("Empresa uno")).toHaveTextContent("Lo cobra Shopify");
+    expect(fila("Empresa dos")).toHaveTextContent("Renovación apagada en Shopify");
+    // Flow no cambia.
+    expect(fila("Empresa tres")).toHaveTextContent("Renovación apagada");
+    expect(fila("Empresa tres")).not.toHaveTextContent("Shopify");
+  } finally {
+    overview.expiring = originales;
+  }
+});
+
+it("vencimientos no ofrece registrar pago a quien cobra Shopify", () => {
+  const originales = overview.expiring;
+  overview.expiring = [{ ...originales[2], userId: "u1", subscriptionId: "s1", gateway: "SHOPIFY", autoRenewal: true }];
+  mockClientes = [{ userId: "u1", gateway: "SHOPIFY", subscriptionId: "s-u1" }];
+  try {
+    pintar();
+    expect(screen.queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+  } finally {
+    overview.expiring = originales;
+    mockClientes = [];
+  }
+});
+
+it("con una fila SHOPIFY en payingByGateway se ve la nota del tipo de cambio; sin SHOPIFY, no", () => {
+  const originales = overview.payingByGateway;
+  const NOTA = "Shopify cobra en dólares: acá se muestra en soles a S/ 3.471 por US$.";
+  try {
+    pintar();
+    expect(screen.queryByText(NOTA)).not.toBeInTheDocument();
+    cleanup();
+
+    overview.payingByGateway = [...originales, { gateway: "SHOPIFY", customers: 2, mrr: 381 }];
+    pintar();
+    const tabla = screen.getByRole("table", { name: "MRR por pasarela" });
+    const fila = within(tabla).getByText("Shopify").closest("tr") as HTMLElement;
+    expect(fila).toHaveTextContent("2");
+    expect(fila).toHaveTextContent("S/ 381");
+    expect(within(screen.getByRole("region", { name: "Por pasarela" })).getByText(NOTA)).toBeInTheDocument();
+  } finally {
+    overview.payingByGateway = originales;
+  }
 });
 
 it("vencimientos ofrece registrar pago solo a los manuales sin programar", () => {

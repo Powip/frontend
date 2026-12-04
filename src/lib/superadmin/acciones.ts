@@ -45,8 +45,9 @@ const MENSAJES: Record<string, string> = {
   END_DATE_OUT_OF_RANGE: "El nuevo fin tiene que ser posterior al actual y como mucho 92 días después de hoy.",
   AMOUNT_REQUIRED: "Falta el monto pactado con el cliente.",
   UNTIL_IN_PAST: "La fecha de fin ya pasó.",
-  FLOW_PAID_ADDON_LATER: "El add-on pago en Flow llega más adelante. Por ahora, solo de cortesía.",
-  ALREADY_ACTIVE: "Ese add-on ya lo paga con Flow.",
+  // Texto a revisar (Octa): estos dos valen para Flow y para Shopify.
+  FLOW_PAID_ADDON_LATER: "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
+  ALREADY_ACTIVE: "Ese add-on ya lo paga con Flow o Shopify.",
   MANAGED_BY_FLOW: "Ese add-on lo cobra Flow: se da de baja desde su suscripción.",
   ADDON_NOT_FOUND: "Ese add-on no está contratado.",
   ALREADY_SUSPENDED: "La empresa ya está suspendida.",
@@ -56,7 +57,7 @@ const MENSAJES: Record<string, string> = {
 
 interface RespuestaError {
   status?: number;
-  data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown } } | string;
+  data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown; gateway?: unknown } } | string;
 }
 
 /**
@@ -71,6 +72,11 @@ export function esIncierto(error: unknown): boolean {
 export const AVISO_INCIERTO =
   "No sabemos si se guardó: reintentá sin cambiar nada (no se aplica dos veces) o cerrá y mirá el historial de la ficha.";
 
+/** La pasarela que está cobrando: Shopify si así lo informa el backend; si no viene, Flow como siempre. */
+export function pasarelaQueCobra(gateway?: string | null): "Shopify" | "Flow" {
+  return gateway === "SHOPIFY" ? "Shopify" : "Flow";
+}
+
 /** Texto para la persona a partir del error de una acción. */
 export function mensajeError(error: unknown): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
@@ -79,9 +85,11 @@ export function mensajeError(error: unknown): string {
   const code = typeof data.code === "string" ? data.code : null;
   if (code === "FLOW_CHARGING") {
     const fecha = typeof data.details?.nextChargeDate === "string" ? data.details.nextChargeDate : null;
+    // Texto a revisar (Octa)
+    const pasarela = pasarelaQueCobra(typeof data.details?.gateway === "string" ? data.details.gateway : null);
     return fecha
-      ? `Este cliente paga con Flow: Flow le cobra el ${diaCorto(fecha)}. No se registra a mano.`
-      : "Este cliente paga con Flow. No se registra a mano.";
+      ? `Este cliente paga con ${pasarela}: ${pasarela} le cobra el ${diaCorto(fecha)}. No se registra a mano.`
+      : `Este cliente paga con ${pasarela}. No se registra a mano.`;
   }
   if (code && MENSAJES[code]) return MENSAJES[code];
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useAuth } from "@/contexts/AuthContext";
+import { formatLimaDate } from "@/lib/flowMigration";
 import { fetchMySubscription } from "@/services/onboardingService";
 import type { SubscriptionMe } from "@/types/onboarding";
 import type { SubscriptionAccess } from "@/types/subscriptionAccess";
@@ -91,6 +92,97 @@ it("con Flow vigente avisa que ya está en Flow", async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ir a Powip" })); });
   expect(refreshSession).toHaveBeenCalledTimes(1);
   expect(push).toHaveBeenCalledWith("/");
+});
+
+it("con un plan que cobra Shopify no ofrece la migración y manda a la app de Shopify", async () => {
+  // Un plan de Shopify vigente que se renueva (el de `manual` no: autoRenewal false).
+  renderWith({ ...aviso, state: "OK", deadline: null }, { ...manual, gateway: "SHOPIFY", autoRenewal: true });
+
+  expect(
+    await screen.findByText("Tu plan lo cobra Shopify. Para cambiarlo, entra a la app de Powip desde tu tienda Shopify."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Ya estás en Flow.")).not.toBeInTheDocument();
+  expect(onboardingProps).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ir a Powip" })); });
+  expect(refreshSession).toHaveBeenCalledTimes(1);
+  expect(push).toHaveBeenCalledWith("/");
+});
+
+describe("plan de Shopify que ya no se renueva (autoRenewal false)", () => {
+  const BILLED_TEXT =
+    "Tu plan lo cobra Shopify. Para cambiarlo, entra a la app de Powip desde tu tienda Shopify.";
+  const endsText = (date: string) =>
+    `Tu plan de Shopify termina el ${date}. Para seguir, elige un plan desde la app de Powip en tu tienda Shopify.`;
+
+  it.each(["ACTIVE", "PENDING_RENEWAL"] as const)(
+    "con el plan %s dice cuándo termina y manda a elegir un plan en la app de Shopify, sin ofrecer Flow",
+    async (status) => {
+      renderWith(
+        { ...aviso, state: "OK", deadline: null },
+        { ...manual, gateway: "SHOPIFY", status, autoRenewal: false, endDate: "2026-10-28" },
+      );
+
+      expect(await screen.findByText(endsText(formatLimaDate("2026-10-28")))).toBeInTheDocument();
+      expect(screen.queryByText(BILLED_TEXT)).not.toBeInTheDocument();
+      // Requisito 1.2: a quien paga por Shopify nunca se le ofrece Flow.
+      expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
+      expect(onboardingProps).not.toHaveBeenCalled();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Ir a Powip" })); });
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledWith("/");
+    },
+  );
+
+  it("una fecha con hora se muestra solo como día", async () => {
+    renderWith(
+      { ...aviso, state: "OK", deadline: null },
+      { ...manual, gateway: "SHOPIFY", autoRenewal: false, endDate: "2026-10-28T04:59:59.000Z" },
+    );
+
+    expect(await screen.findByText(endsText(formatLimaDate("2026-10-28")))).toBeInTheDocument();
+  });
+
+  it.each([true, null] as const)("con autoRenewal %s queda el texto de siempre", async (autoRenewal) => {
+    renderWith(
+      { ...aviso, state: "OK", deadline: null },
+      { ...manual, gateway: "SHOPIFY", autoRenewal, endDate: "2026-10-28" },
+    );
+
+    expect(await screen.findByText(BILLED_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/Tu plan de Shopify termina/)).not.toBeInTheDocument();
+    expect(onboardingProps).not.toHaveBeenCalled();
+  });
+
+  it("sin fecha de fin queda el texto de siempre (no hay qué decir en «termina el …»)", async () => {
+    renderWith(
+      { ...aviso, state: "OK", deadline: null },
+      { ...manual, gateway: "SHOPIFY", autoRenewal: false, endDate: null },
+    );
+
+    expect(await screen.findByText(BILLED_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/termina el/)).not.toBeInTheDocument();
+  });
+
+  it("con otra pasarela y autoRenewal false no cambia nada", async () => {
+    renderWith(aviso, { ...manual, gateway: "MANUAL", autoRenewal: false });
+
+    expect(await screen.findByText("onboarding en modo migration")).toBeInTheDocument();
+    expect(screen.queryByText(/Tu plan de Shopify termina/)).not.toBeInTheDocument();
+  });
+});
+
+it("con un plan de Shopify vencido el pago de siempre sigue disponible", async () => {
+  renderWith({ ...aviso, state: "BLOQUEADO" }, { ...manual, gateway: "SHOPIFY", status: "EXPIRED", endDate: "2026-09-30" });
+
+  expect(await screen.findByText("onboarding en modo migration")).toBeInTheDocument();
+  expect(screen.queryByText(/Tu plan lo cobra Shopify/)).not.toBeInTheDocument();
+});
+
+it.each(["MANUAL", "MERCADOPAGO"] as const)("con un plan de %s vigente abre el pago como hoy", async (gateway) => {
+  renderWith(aviso, { ...manual, gateway });
+
+  expect(await screen.findByText("onboarding en modo migration")).toBeInTheDocument();
+  expect(screen.queryByText(/Tu plan lo cobra Shopify/)).not.toBeInTheDocument();
 });
 
 it("con la migración programada muestra el primer cobro y no ofrece pagar otra vez", async () => {

@@ -324,7 +324,8 @@ export function ClienteFicha({
                       ? `${formatSolesDecimales(c.nextAmount)}${c.nextChargeDate ? ` el ${diaCorto(c.nextChargeDate, true)}` : ""}`
                       : "—"}
                   </Dato>
-                  {c.chargeInProgress && <Dato label="Cobro">en curso en Flow</Dato>}
+                  {/* Texto a revisar (Octa): el cobro en curso puede ser de Flow o de Shopify. */}
+                  {c.chargeInProgress && <Dato label="Cobro">en curso (cobro automático)</Dato>}
                   {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
                   {c.scheduled && (
                     <Dato label="Flow programada">

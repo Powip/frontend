@@ -173,6 +173,21 @@ it("la ficha se abre con los pagos del dueño y deja copiar el contacto", async 
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@example.test"));
 });
 
+it.each(["FLOW", "SHOPIFY"])("un cobro %s en curso se muestra como cobro automático, sin nombrar solo a Flow", (gateway) => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, gateway, chargeInProgress: true } : c)),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  const ficha = screen.getByRole("dialog");
+
+  expect(within(ficha).getByText("Cobro")).toBeInTheDocument();
+  expect(within(ficha).getByText("en curso (cobro automático)")).toBeInTheDocument();
+  expect(within(ficha).queryByText("en curso en Flow")).not.toBeInTheDocument();
+});
+
 it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
   const vista = pintar();
   fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));

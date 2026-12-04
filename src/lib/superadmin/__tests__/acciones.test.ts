@@ -38,6 +38,29 @@ describe("mensajeError", () => {
     expect(texto).toContain("Flow");
   });
 
+  const conPasarela = (gateway: unknown, fecha: string | null = "2026-12-21") =>
+    errorConRespuesta(409, { code: "FLOW_CHARGING", details: { ...(fecha ? { nextChargeDate: fecha } : {}), gateway } });
+
+  it("FLOW_CHARGING con details.gateway SHOPIFY nombra a Shopify", () => {
+    expect(mensajeError(conPasarela("SHOPIFY"))).toBe(
+      "Este cliente paga con Shopify: Shopify le cobra el 21-12. No se registra a mano.",
+    );
+  });
+
+  it("FLOW_CHARGING de Shopify sin fecha no inventa un día", () => {
+    expect(mensajeError(conPasarela("SHOPIFY", null))).toBe("Este cliente paga con Shopify. No se registra a mano.");
+  });
+
+  it("FLOW_CHARGING con details.gateway FLOW, sin él o con un valor raro sigue diciendo Flow", () => {
+    const flow = "Este cliente paga con Flow: Flow le cobra el 21-12. No se registra a mano.";
+    expect(mensajeError(conPasarela("FLOW"))).toBe(flow);
+    expect(mensajeError(conPasarela(undefined))).toBe(flow);
+    expect(mensajeError(conPasarela(null))).toBe(flow);
+    expect(mensajeError(conPasarela(7))).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }))).toBe(flow);
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_CHARGING" }))).toBe("Este cliente paga con Flow. No se registra a mano.");
+  });
+
   it("CANCELED_USE_ALTA pide usar Alta", () => {
     expect(mensajeError(errorConRespuesta(409, { code: "CANCELED_USE_ALTA" }))).toContain("dada de baja");
   });
@@ -58,4 +81,16 @@ describe("mensajeError", () => {
 it("los medios de pago son los cinco del backend", () => {
   expect(MEDIOS.map((m) => m.value)).toEqual(["YAPE", "PLIN", "TRANSFERENCIA", "EFECTIVO", "OTRO"]);
   expect(MEDIOS[0].label).toBe("Yape");
+});
+
+describe("mensajeError de los add-ons de la pasarela", () => {
+  it("FLOW_PAID_ADDON_LATER no nombra a Flow: también vale para Shopify", () => {
+    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_PAID_ADDON_LATER" }))).toBe(
+      "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
+    );
+  });
+
+  it("ALREADY_ACTIVE nombra a las dos pasarelas", () => {
+    expect(mensajeError(errorConRespuesta(409, { code: "ALREADY_ACTIVE" }))).toBe("Ese add-on ya lo paga con Flow o Shopify.");
+  });
 });

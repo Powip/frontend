@@ -21,13 +21,14 @@ import { cn } from "@/lib/utils";
 import { Bloque, type QueryBloque, SuperKpi } from "./ui";
 
 // FEAT-37 — Resumen (tanda-1-diseno §6.1): cinco tarjetas, «Qué atender hoy» y dos gráficos.
+// Texto a revisar (Octa): `cobrado` y `pagan` nombran a Flow y a Shopify, que cobran solas.
 
 const DEF = {
   mrr: "Lo que entra por mes de quienes pagan hoy: plan llevado a mes, add-ons vigentes con cobro y RUC extra con suscripción propia. No incluye mora. Se compara con el cierre del mes anterior, sin RUC extra en ninguno de los dos lados.",
   cobrado:
-    "Pagos aprobados del mes: plan, diferencias por subir de plan y RUC extra. Proyección = cobrado + cobros automáticos de Flow que vencen en lo que queda del mes. No suma manuales por cobrar ni renovaciones apagadas.",
+    "Pagos aprobados del mes: plan, diferencias por subir de plan y RUC extra. Proyección = cobrado + cobros automáticos (Flow y Shopify) que vencen en lo que queda del mes. No suma manuales por cobrar ni renovaciones apagadas.",
   pagan:
-    "Clientes con una suscripción de Flow o manual pagada y vigente, o con el cobro de Flow en curso (hasta 2 días después del vencimiento, sin rechazo).",
+    "Clientes con una suscripción de Flow, Shopify o manual pagada y vigente, o con el cobro automático en curso (hasta 2 días después del vencimiento, sin rechazo).",
   mora: "No pagan hoy, ya pagaron algún plan y tienen una suscripción vencida o esperando la renovación. Monto = el próximo cobro.",
   bajas:
     "Coberturas que terminaron ese mes y no se renovaron en 5 días; si se cancelaron, sin esperar. Monto por mes.",

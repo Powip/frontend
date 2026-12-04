@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import ShopifyBillingClaimNotice from "@/components/onboarding/ShopifyBillingClaimNotice";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
 import { hasAdminAccess } from "@/config/permissions.config";
+import { useShopifyBillingClaim } from "@/hooks/useShopifyBillingClaim";
 import { loginUrl } from "@/lib/sessionExpiry";
 import { clearLinkCode, linkErrorMessage, takeLinkCode } from "@/lib/shopifyLinkCode";
 import { linkShopifyApp } from "@/services/shopifyService";
@@ -90,7 +92,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function ShopifyVincularPage() {
   const router = useRouter();
-  const { auth, loading } = useAuth();
+  const { auth, loading, refreshSession } = useAuth();
   // `undefined` = todavía no se leyó; `null` = no hay código.
   const [code, setCode] = useState<string | null | undefined>(undefined);
   // Mensaje que reemplaza al de «sin código» cuando el código se gastó o venció en esta página.
@@ -107,6 +109,15 @@ export default function ShopifyVincularPage() {
   const company = auth?.company ?? null;
   const isAdmin = hasAdminAccess(auth?.user?.role);
   const canLink = !!code && !!company && isAdmin;
+
+  // Sin empresa, el plan que la tienda contrató en Shopify se asocia a la cuenta para que pueda crear la empresa.
+  // «Sin empresa» es el mismo criterio que el guard de rutas: ni `company` cargada ni `user.companyId`.
+  // Renovar la sesión no cambia el código ni la empresa, así que el aviso se mantiene.
+  const { state: claim, retry: retryClaim } = useShopifyBillingClaim({
+    code: code ?? null,
+    enabled: !!code && !!auth && !company && !auth.user?.companyId,
+    onActivated: refreshSession,
+  });
 
   // Primero se lee el código (queda guardado y sale de la URL); recién después puede mandar al login.
   useEffect(() => {
@@ -211,6 +222,23 @@ export default function ShopifyVincularPage() {
   }
 
   if (!company) {
+    // El código vencido no se puede reintentar: el aviso es solo el mensaje (el hook ya lo borró).
+    if (claim.kind === "error" && claim.expired) {
+      return (
+        <Shell>
+          <p role="alert" className="text-gray-600 dark:text-gray-300">
+            {claim.message}
+          </p>
+        </Shell>
+      );
+    }
+    if (claim.kind !== "idle" && claim.kind !== "not_required") {
+      return (
+        <Shell>
+          <ShopifyBillingClaimNotice state={claim} onRetry={retryClaim} />
+        </Shell>
+      );
+    }
     return (
       <Shell>
         <p className="text-gray-600 dark:text-gray-300">{NO_COMPANY_MESSAGE}</p>

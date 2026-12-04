@@ -4,6 +4,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import NewCompanyPage from "../page";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchUserCompany } from "@/services/companyService";
+import { LINK_CODE_STORAGE_KEY } from "@/lib/shopifyLinkCode";
 
 jest.mock("axios");
 // El alta de empresa va con el cliente que lleva la sesión y la renueva ante un 401.
@@ -26,6 +27,7 @@ describe("NewCompanyPage (onboarding, FEAT-11)", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    window.sessionStorage.clear();
     mockUseAuth.mockReturnValue({
       auth: { accessToken: "jwt", user: { id: "u1", email: "a@t.pe" } },
       updateCompany,
@@ -85,6 +87,50 @@ describe("NewCompanyPage (onboarding, FEAT-11)", () => {
     expect(updateCompany).toHaveBeenCalledWith(expect.objectContaining({ id: "c1" }));
     expect(setSelectedStore).toHaveBeenCalledWith("s1");
     expect(refreshSession).toHaveBeenCalled();
+  });
+
+  it("con código de Shopify guardado, al crear la empresa va a /shopify/vincular", async () => {
+    window.sessionStorage.setItem(
+      LINK_CODE_STORAGE_KEY,
+      JSON.stringify({ code: "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE", savedAt: Date.now() }),
+    );
+    mockedPost.mockResolvedValue({ status: 201 });
+    mockedFetchCompany.mockResolvedValue({ id: "c1", name: "Mi Empresa", stores: [{ id: "s1", name: "Principal" }] } as never);
+
+    renderBillingStep();
+    fireEvent.click(screen.getByRole("button", { name: /crear empresa/i }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/shopify/vincular"));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(refreshSession).toHaveBeenCalled();
+    // El código sigue guardado para que la página de vinculación lo lea.
+    expect(window.sessionStorage.getItem(LINK_CODE_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("con un código de Shopify vencido, al crear la empresa va a /dashboard", async () => {
+    window.sessionStorage.setItem(
+      LINK_CODE_STORAGE_KEY,
+      JSON.stringify({ code: "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE", savedAt: Date.now() - 11 * 60_000 }),
+    );
+    mockedPost.mockResolvedValue({ status: 201 });
+    mockedFetchCompany.mockResolvedValue(null);
+
+    renderBillingStep();
+    fireEvent.click(screen.getByRole("button", { name: /crear empresa/i }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin código, a /dashboard", async () => {
+    mockedPost.mockResolvedValue({ status: 201 });
+    mockedFetchCompany.mockResolvedValue(null);
+
+    renderBillingStep();
+    fireEvent.click(screen.getByRole("button", { name: /crear empresa/i }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("si ms-company rechaza (sin suscripción pagada) muestra el motivo y no navega", async () => {
