@@ -2252,7 +2252,8 @@ function RegistrarVentaContent() {
   const fallbackCouriers = useMemo(() => fallbackSaleCouriers(couriers), [couriers]);
   const courierOptions = saleCouriers.data?.couriers ?? fallbackCouriers;
   const usingFallbackCouriers = !saleCouriers.data;
-  const couriersListLoading = usingFallbackCouriers && isLoadingCouriers && !saleCouriers.failed;
+  // Sin la lista de C1, se espera la de la empresa (como antes); con C1, no.
+  const couriersListLoading = usingFallbackCouriers && isLoadingCouriers;
   const chosenCourier = courierOptions.find((courier) => courier.name === orderDetails.enviaPor) ?? null;
   const chosenIsOther = orderDetails.enviaPor === OTHER_COURIER;
   // Edición: el courier guardado se muestra aunque ya no esté en la lista (no se borra).
@@ -2269,7 +2270,7 @@ function RegistrarVentaContent() {
       ? [DeliveryType.DOMICILIO, DeliveryType.PUNTO_EXTERNO].filter((type) => type === orderDetails.deliveryType || deliveryChoices.includes(type))
       : deliveryChoices;
   // Pedido anterior a la entrega por agencia con un courier que entrega en agencia: se mantiene a domicilio.
-  const legacyAgencyNote = !agencyDeliveryAllowed && !!chosenMode && deliveryOptionsOf(chosenMode).includes(DeliveryType.PUNTO_EXTERNO);
+  const legacyAgencyNote = !agencyDeliveryAllowed && chosenMode === "AGENCIA";
   const shalomChosen = isShalomCourier(chosenCourier ?? (orderDetails.enviaPor && !chosenIsOther ? { name: orderDetails.enviaPor } : null));
   // El id va con la lista de C1 y, si el nombre no está ahí, con la de la empresa (como antes).
   const selectedCourierId = chosenCourier?.courierId ?? couriers.find((courier) => courier.name === orderDetails.enviaPor)?.id ?? null;
