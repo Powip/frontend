@@ -48,7 +48,7 @@ import { OperationsFilterBar } from "./OperationsFilterBar";
 import { OperationsTabHeading } from "./OperationsTabsHeader";
 import { HiddenSelectionNotice, StockIssueIcon, WhatsAppIcon, formatDateTime } from "./shared";
 import type { OperationsTabProps } from "./tabState";
-import { ITEMS_PER_PAGE, computeBulkAvailableStatuses, money, saleZoneLabel, type Sale } from "./types";
+import { ITEMS_PER_PAGE, computeBulkAvailableStatuses, money, type Sale } from "./types";
 import { saleAgencyLabel } from "@/components/modals/guideCostForm";
 import { usePedidosSelection } from "./usePedidosSelection";
 
@@ -405,9 +405,7 @@ export function PreparadosTab({
                 </TableCell>
                 <TableCell className="text-sm">
                   {sale.district || "—"}
-                  {saleZoneLabel(sale.city, sale.province) && (
-                    <div className="text-xs text-muted-foreground">{saleZoneLabel(sale.city, sale.province)}</div>
-                  )}
+                  {sale.deliveryZone && <div className="text-xs text-muted-foreground">{sale.deliveryZone}</div>}
                 </TableCell>
                 <TableCell className="text-sm">
                   {sale.courier || "—"}

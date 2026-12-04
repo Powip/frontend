@@ -765,11 +765,11 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
   it("courier con la agencia sin «Shalom — », envío con su regla y zona calculada", () => {
     renderTab([
       makeSale({
-        id: "a", orderNumber: "ORD-A", district: "Chimbote", city: "Áncash", province: "Santa", courier: "Shalom",
+        id: "a", orderNumber: "ORD-A", district: "Chimbote", deliveryZone: "Provincia", courier: "Shalom",
         deliveryAgency: "Shalom — Chimbote Av. Pardo", shippingCharged: 10, shippingRule: "Tarifa fija del canal",
       }),
-      makeSale({ id: "b", orderNumber: "ORD-B", district: "San Martín de Porres", city: "Lima", province: "Lima", courier: "Motorizado propio", shippingCharged: 0, shippingRule: "Envío gratis del canal" }),
-      makeSale({ id: "c", orderNumber: "ORD-C", district: "Bellavista", city: "Callao", province: "Callao", courier: null, shippingCharged: 0, shippingRule: null }),
+      makeSale({ id: "b", orderNumber: "ORD-B", district: "San Martín de Porres", deliveryZone: "Lima Metropolitana", courier: "Motorizado propio", shippingCharged: 0, shippingRule: "Envío gratis del canal" }),
+      makeSale({ id: "c", orderNumber: "ORD-C", district: "Bellavista", deliveryZone: "Callao", courier: null, shippingCharged: 0, shippingRule: null }),
     ]);
 
     expect(cell("ORD-A", "Distrito")).toHaveTextContent("ChimboteProvincia");
@@ -793,8 +793,8 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
     expect(cell("ORD-B", "Envío cobrado")).toHaveTextContent("S/ 15.00Sin regla: por coordinar");
   });
 
-  it("sin departamento no inventa la zona", () => {
-    renderTab([makeSale({ id: "a", orderNumber: "ORD-A", district: "Miraflores", city: "", province: "" })]);
+  it("sin zona calculada no la inventa", () => {
+    renderTab([makeSale({ id: "a", orderNumber: "ORD-A", district: "Miraflores", city: "Lima", province: "Lima", deliveryZone: null })]);
     expect(cell("ORD-A", "Distrito")).toHaveTextContent(/^Miraflores$/);
   });
 });

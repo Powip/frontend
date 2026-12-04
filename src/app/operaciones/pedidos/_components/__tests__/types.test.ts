@@ -68,6 +68,27 @@ describe("mapOrderToSale: datos de envío de la venta", () => {
   });
 });
 
+describe("mapOrderToSale: zona con la entrega del pedido y, campo por campo, con el cliente (como ms-courier)", () => {
+  const header = (patch: Partial<OrderHeader>): OrderHeader =>
+    ({ id: "o1", orderNumber: "ORD-1", grandTotal: "110", payments: [], items: [], ...patch }) as unknown as OrderHeader;
+  const snapshot = (department: string, province: string) => ({ department, province }) as never;
+
+  it("la entrega del pedido manda sobre el cliente", () => {
+    const order = header({ deliverySnapshot: snapshot("La Libertad", "Trujillo"), customer: { id: "c", city: "Lima", province: "Lima" } as never });
+    expect(mapOrderToSale(order).deliveryZone).toBe("Provincia");
+  });
+
+  it("vacío en la entrega → el del cliente, campo por campo", () => {
+    expect(mapOrderToSale(header({ deliverySnapshot: snapshot("", ""), customer: { id: "c", city: "Callao", province: "Callao" } as never })).deliveryZone).toBe("Callao");
+    expect(mapOrderToSale(header({ deliverySnapshot: snapshot("Lima", ""), customer: { id: "c", city: "", province: "Lima" } as never })).deliveryZone).toBe("Lima Metropolitana");
+  });
+
+  it("sin entrega: el cliente; sin datos: sin zona", () => {
+    expect(mapOrderToSale(header({ customer: { id: "c", city: "Junín", province: "Huancayo" } as never })).deliveryZone).toBe("Provincia");
+    expect(mapOrderToSale(header({ customer: { id: "c" } as never })).deliveryZone).toBeNull();
+  });
+});
+
 describe("saleZoneLabel: zona calculada con el departamento y la provincia (D5)", () => {
   it.each([
     ["Lima", "Lima", "Lima Metropolitana"],
