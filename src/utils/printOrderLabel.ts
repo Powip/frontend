@@ -421,6 +421,7 @@ async function buildOrderLabelHtml(
     Array.from(new Set(payments.map((p) => p.paymentMethod))).join(" / ") || "-";
   const totalUnidades = items.reduce((s, it) => s + it.quantity, 0);
   const fmtShort = (d: string | Date) => format(new Date(d), "dd/MM/yy");
+  const deliveryDate = context?.callbackAt ?? receipt.callbackAt;
   const destination = receipt.delivery ? {
     address: receipt.delivery.address, district: receipt.delivery.district,
     department: receipt.delivery.department, province: receipt.delivery.province,
@@ -450,7 +451,7 @@ async function buildOrderLabelHtml(
           <div class="order-number">${escapePrintHtml(receipt.orderNumber)}</div>
           <div class="order-dates">
             ${receipt.createdAt ? `<span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>` : ""}
-            ${context?.callbackAt ? `<span>Entrega: <b>${fmtShort(context.callbackAt)}</b></span>` : ""}
+            ${deliveryDate ? `<span>Entrega: <b>${fmtShort(deliveryDate)}</b></span>` : ""}
           </div>
           <div class="status-badge">${escapePrintHtml(statusInfo.label)}</div>
         </div>

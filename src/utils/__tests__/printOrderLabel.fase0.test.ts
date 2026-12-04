@@ -98,7 +98,7 @@ it("pedido viejo sin delivery: ubicación del cliente y agencia desde la oficina
 });
 
 it("un receipt sin items, pagos ni totales no rompe el documento", async () => {
-  const { items: _items, payments: _payments, totals: _totals, ...bare } = ord158663();
+  const bare: LabelReceipt = { ...ord158663(), items: undefined, payments: undefined, totals: undefined };
   const doc = parse(await buildOrderLabelDocument([{ receipt: bare }], company));
   expect(doc.querySelector(".cod-amount")!.textContent).toBe("Pago por verificar");
 });
