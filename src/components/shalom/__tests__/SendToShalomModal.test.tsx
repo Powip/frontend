@@ -2173,6 +2173,26 @@ describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
     expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
   });
 
+  it('una ficha que solo trae la modalidad la aplica sin la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ aereo: true }));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aéreo' })).toHaveClass('bg-sky-600'));
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('cambiar la modalidad no saca la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ ...CARD_PRO, aereo: false }));
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+
+    await user.click(screen.getByRole('button', { name: 'Aéreo' }));
+
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(3);
+  });
+
   it('la agencia de destino guardada en la venta lleva «de la venta» hasta que se cambia', async () => {
     getCourierCard.mockRejectedValue(new Error('sin ficha'));
     const user = userEvent.setup();

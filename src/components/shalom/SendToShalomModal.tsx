@@ -74,7 +74,10 @@ import {
 import { shipmentDefaultsFromCard } from "@/components/shalom/shalomCardDefaults";
 
 /** Campos del paquete que precarga la ficha: al editar uno, el pedido pierde la pastilla «De la ficha de Shalom». */
+/** Lo que el usuario edita del paquete: la ficha ya no lo pisa. */
 const CARD_PACKAGE_FIELDS: readonly string[] = ["content", "aereo", "weight", "height", "width", "length"];
+/** Lo que marca la pastilla «De la ficha» de «Detalles del paquete» (la modalidad no). */
+const CARD_PACKAGE_PILL_FIELDS: readonly string[] = ["content", "weight", "height", "width", "length"];
 
 /** FEAT-39 T6 (6.11) — pastilla de origen del dato («De la ficha de Shalom», «de la venta»), como en el mockup. */
 function SourcePill({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -483,11 +486,11 @@ export default function SendToShalomModal({
       setCardDeclaracion(value);
     }
     const hasPackage =
-      !!defaults.content || defaults.aereo !== undefined || !!defaults.weight ||
-      !!defaults.height || !!defaults.width || !!defaults.length;
-    const packageOrderIds = hasPackage
-      ? orders.map((order) => String(order.id)).filter((id) => !touched.packages.has(id))
-      : [];
+      !!defaults.content || !!defaults.weight || !!defaults.height || !!defaults.width || !!defaults.length;
+    const packageOrderIds =
+      hasPackage || defaults.aereo !== undefined
+        ? orders.map((order) => String(order.id)).filter((id) => !touched.packages.has(id))
+        : [];
     if (packageOrderIds.length === 0) return;
     const apply = new Set(packageOrderIds);
     setShipmentsData((prev) => {
@@ -509,7 +512,7 @@ export default function SendToShalomModal({
       }
       return next;
     });
-    setCardPackageOrders(Object.fromEntries(packageOrderIds.map((id) => [id, true])));
+    if (hasPackage) setCardPackageOrders(Object.fromEntries(packageOrderIds.map((id) => [id, true])));
   }, [open, cardDefaults, shipmentsData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Propagar código global a todos los pedidos cuando cambia
@@ -562,6 +565,7 @@ export default function SendToShalomModal({
   const markPackageEdited = (orderId: string, field: string) => {
     if (!CARD_PACKAGE_FIELDS.includes(field)) return;
     touchedRef.current.packages.add(orderId);
+    if (!CARD_PACKAGE_PILL_FIELDS.includes(field)) return;
     setCardPackageOrders((prev) => (prev[orderId] ? { ...prev, [orderId]: false } : prev));
   };
 
