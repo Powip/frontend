@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,11 +20,14 @@ import { findOlvaPaymentModality } from "@/features/olva/olva-catalog/utils/find
 import { useOlvaSenderProfiles } from "@/features/olva/olva-sender-profile/hooks/use-olva-sender-profiles";
 import { OLVA_WHO_PAYS_OPTIONS } from "@/features/olva/shared/constants/olva-enums.constants";
 import { SEND_TO_OLVA_DEFAULT_WEIGHT_KG } from "../constants/send-to-olva.constants";
+import { useOlvaCardMarks } from "../hooks/use-olva-card-defaults";
 import { useSelectedOlvaHeadquarter } from "../hooks/use-selected-olva-headquarter";
 import { getOlvaCommonValue, getOlvaRowsToUpdate } from "../utils/apply-olva-common-value";
+import { applyOlvaBulkOrigin } from "../utils/apply-olva-origin";
 import { toDecimalText } from "../utils/to-decimal-text";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
+import { OlvaFromCardPill } from "./OlvaFromCardPill";
 
 const OLVA_SETTINGS_HREF = "/configuracion/integraciones/olva";
 
@@ -45,6 +48,15 @@ export function OlvaBulkCommonFields() {
     getOlvaCommonValue(readRows("weightKg"), String(SEND_TO_OLVA_DEFAULT_WEIGHT_KG)),
   );
   const [weightText, setWeightText] = useState(weight);
+  // FEAT-39 T6: once committed here, the card no longer moves «Peso para todos»
+  const weightCommitted = useRef(false);
+  // Until it is committed, «Peso para todos» is still what it was on mount
+  const weightAtMount = useRef(weight);
+  const cardMarks = useOlvaCardMarks();
+  // Mounted again to retry, the rows already say what is common: only a card applied meanwhile moves it
+  const packagesAtMount = useRef(cardMarks.packages);
+  const originFromCard =
+    Boolean(cardMarks.headquarterId) && headquarterId === cardMarks.headquarterId;
   const categoryId = useId();
   const weightId = useId();
   const onlyHeadquarter = headquarters.data?.length === 1 ? headquarters.data[0] : undefined;
@@ -52,11 +64,7 @@ export function OlvaBulkCommonFields() {
     headquarter && !findOlvaPaymentModality(headquarter, OLVA_WHO_PAYS_OPTIONS.DESTINATION);
 
   const applyOrigin = useCallback(
-    (id: string) => {
-      getValues("items").forEach((_, index) => {
-        setValue(`items.${index}.origin.headquarterId`, id);
-      });
-    },
+    (id: string) => applyOlvaBulkOrigin({ getValues, setValue }, id),
     [getValues, setValue],
   );
 
@@ -64,6 +72,28 @@ export function OlvaBulkCommonFields() {
   useEffect(() => {
     if (onlyHeadquarter && !headquarterId) applyOrigin(onlyHeadquarter.id);
   }, [onlyHeadquarter, headquarterId, applyOrigin]);
+
+  // The card filled the weight of the rows: if every row now has that weight, «Peso para todos» follows them.
+  // What was being typed (not committed yet) stays in the field and, once committed, reaches those rows.
+  useEffect(() => {
+    if (weightCommitted.current || cardMarks.packages === packagesAtMount.current) return;
+
+    const fromCard = new Set(
+      [...cardMarks.packages.values()].flatMap((mark) =>
+        mark.weightKg === undefined ? [] : [mark.weightKg],
+      ),
+    );
+
+    if (fromCard.size !== 1) return;
+
+    const [cardWeight] = fromCard;
+    const rows = getValues("items").map((item) => String(item.package.weightKg ?? ""));
+
+    if (getOlvaCommonValue(rows, "") !== cardWeight) return;
+
+    setWeight(cardWeight);
+    setWeightText((text) => (text === weightAtMount.current ? cardWeight : text));
+  }, [cardMarks.packages, getValues]);
 
   const applyToFollowers = (
     field: "articleId" | "weightKg",
@@ -82,6 +112,7 @@ export function OlvaBulkCommonFields() {
 
   // Not on every key: on the way to «2.5» it would be «2» and catch a row edited by hand to that
   const commitWeight = () => {
+    weightCommitted.current = true;
     applyToFollowers("weightKg", weight, weightText);
     setWeight(weightText);
   };
@@ -138,6 +169,7 @@ export function OlvaBulkCommonFields() {
             name="items.0.origin.headquarterId"
             label="Sede de origen"
             placeholder="Elige la sede"
+            badge={originFromCard ? <OlvaFromCardPill /> : undefined}
             options={headquarters.data.map((item) => ({
               value: item.id,
               label: item.headquarterName,

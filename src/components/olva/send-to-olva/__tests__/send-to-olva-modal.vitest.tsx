@@ -2,8 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toOlvaHeadquarter } from "@/features/olva/olva-catalog/mappers/to-olva-headquarter";
 import { toOlvaStandardSize } from "@/features/olva/olva-catalog/mappers/to-olva-standard-size";
-import { buildOlvaStandardSizesResponse } from "@/features/olva/olva-catalog/test-utils/olva-catalog.fixtures";
+import {
+  buildOlvaHeadquarterResponse,
+  buildOlvaStandardSizesResponse,
+} from "@/features/olva/olva-catalog/test-utils/olva-catalog.fixtures";
 import { OLVA_SHIPMENT_STATUSES } from "@/features/olva/shared/constants/olva-enums.constants";
 import SendToOlvaModal from "../SendToOlvaModal";
 import {
@@ -37,6 +41,7 @@ const services = vi.hoisted(() => ({
   getOlvaSenderProfiles: vi.fn(),
   calculateOlvaQuote: vi.fn(),
   getOlvaPerson: vi.fn(),
+  getCourierCard: vi.fn(),
 }));
 
 vi.mock("@/features/olva/olva-shipment/services/olva-shipment.service", () => ({
@@ -80,6 +85,8 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 vi.mock("@/lib/axiosAuth", () => ({ default: {} }));
+// FEAT-39 T6: the card of the guide's courier (only read when the guide has a courierId)
+vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services.getCourierCard }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -96,7 +103,7 @@ const secondOrder = buildOrderDetail({
   customer: { ...firstOrder.customer, fullName: "Ana Ruiz", dni: "87654321" },
 });
 
-function renderModal(orders = [firstOrder]) {
+function renderModal(orders = [firstOrder], guide = buildGuide()) {
   const onClose = vi.fn();
   const onSuccess = vi.fn();
   const queryClient = new QueryClient({
@@ -110,7 +117,7 @@ function renderModal(orders = [firstOrder]) {
         orders={orders}
         guideId={GUIDE_ID}
         companyId={COMPANY_ID}
-        guide={buildGuide()}
+        guide={guide}
         onClose={onClose}
         onSuccess={onSuccess}
       />
@@ -570,3 +577,154 @@ describe("SendToOlvaModal home delivery", () => {
 
 // Keeps the import used while the status constant documents which shipments hold an order
 void OLVA_SHIPMENT_STATUSES;
+
+describe("SendToOlvaModal with the Olva courier card (FEAT-39 T6)", () => {
+  const FROM_CARD = "De la ficha de Olva";
+  const COURIER_ID = "courier-olva";
+  const SURCO = toOlvaHeadquarter(
+    buildOlvaHeadquarterResponse({
+      headquarterId: "13",
+      headquarterName: "Olva Courier Surco",
+      name: "Surco",
+    }),
+  );
+  const CARD_PRO = {
+    weightKg: 1.5,
+    lengthCm: 25,
+    widthCm: 18,
+    heightCm: 12,
+    originHeadquarterId: "13",
+  };
+  const olvaCard = (proDefaults: Record<string, unknown>) => ({
+    profile: { integration: "OLVA", proDefaults },
+  });
+  const renderWithCourier = () => renderModal([firstOrder], buildGuide({ courierId: COURIER_ID }));
+
+  beforeEach(() => {
+    services.getOlvaShipments.mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 100,
+      total: 0,
+      totalPages: 1,
+    });
+    services.getOlvaHeadquarters.mockResolvedValue([buildHeadquarter(), SURCO]);
+    services.getOlvaStandardSizes.mockResolvedValue(
+      buildOlvaStandardSizesResponse().map(toOlvaStandardSize),
+    );
+    services.getOlvaArticleCategories.mockResolvedValue(CATEGORIES);
+    services.getOlvaUbigeos.mockResolvedValue(buildUbigeos());
+    services.getOlvaSenderProfiles.mockResolvedValue([buildSenderProfile()]);
+    services.getOlvaAgencyDepartments.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyProvinces.mockResolvedValue([{ name: "LIMA", agencyCount: 5 }]);
+    services.getOlvaAgencyDistricts.mockResolvedValue([{ name: "MIRAFLORES", agencyCount: 5 }]);
+    services.getOlvaAgencies.mockResolvedValue([buildAgency()]);
+    services.getOlvaAgency.mockResolvedValue(buildAgency());
+    services.calculateOlvaQuote.mockResolvedValue({
+      amount: 12.5,
+      currency: "PEN",
+      excessWeightKg: 0,
+      deliveryType: "O",
+    });
+  });
+
+  it("preloads the weight, the size and the origin of the card, each with its pill", async () => {
+    services.getCourierCard.mockResolvedValue(olvaCard(CARD_PRO));
+    renderWithCourier();
+
+    await waitFor(() => expect(screen.getByLabelText("Peso (kg)")).toHaveValue("1.5"));
+    expect(services.getCourierCard).toHaveBeenCalledWith(COMPANY_ID, COURIER_ID, expect.anything());
+    // 25×18×12 cm and 1.5 kg: the smallest size that holds them is S (30×20×15 cm, up to 2 kg)
+    expect(screen.getByRole("combobox", { name: "Tamaño" })).toHaveTextContent(
+      "S · 30×20×15 cm · hasta 2 kg",
+    );
+    expect(screen.getByRole("combobox", { name: "Sede de origen" })).toHaveTextContent(
+      "Olva Courier Surco",
+    );
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(3);
+  });
+
+  it("drops the pill of a field once it is edited", async () => {
+    services.getCourierCard.mockResolvedValue(olvaCard(CARD_PRO));
+    const { user } = renderWithCourier();
+    const weight = await screen.findByLabelText("Peso (kg)");
+
+    await waitFor(() => expect(weight).toHaveValue("1.5"));
+    await user.clear(weight);
+    await user.type(weight, "2");
+
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(2);
+  });
+
+  it("does not overwrite what the user already chose when the card comes late", async () => {
+    let resolveCard: (card: unknown) => void = () => undefined;
+
+    services.getCourierCard.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCard = resolve;
+      }),
+    );
+    const { user } = renderWithCourier();
+    const weight = await screen.findByLabelText("Peso (kg)");
+
+    await user.clear(weight);
+    await user.type(weight, "3");
+    await user.click(screen.getByRole("combobox", { name: "Sede de origen" }));
+    await user.click(await screen.findByRole("option", { name: "Olva Courier Miraflores" }));
+    resolveCard(olvaCard(CARD_PRO));
+
+    await waitFor(() => expect(services.getCourierCard).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(weight).toHaveValue("3");
+    expect(screen.getByRole("combobox", { name: "Sede de origen" })).toHaveTextContent(
+      "Olva Courier Miraflores",
+    );
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it("reads the card again when the modal is opened again (an edited card is not stale)", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const modal = (open: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <SendToOlvaModal
+          open={open}
+          orders={[firstOrder]}
+          guideId={GUIDE_ID}
+          companyId={COMPANY_ID}
+          guide={buildGuide({ courierId: COURIER_ID })}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 1.5 }));
+    const { rerender } = render(modal(true));
+    await waitFor(() => expect(screen.getByLabelText("Peso (kg)")).toHaveValue("1.5"));
+
+    rerender(modal(false));
+    services.getCourierCard.mockResolvedValue(olvaCard({ weightKg: 2.5 }));
+    rerender(modal(true));
+
+    await waitFor(() => expect(screen.getByLabelText("Peso (kg)")).toHaveValue("2.5"));
+    expect(services.getCourierCard).toHaveBeenCalledTimes(2);
+  });
+
+  it("works as before when the card cannot be read", async () => {
+    services.getCourierCard.mockRejectedValue(new Error("ms-courier is down"));
+    renderWithCourier();
+
+    await waitFor(() => expect(services.getCourierCard).toHaveBeenCalled());
+    expect(await screen.findByLabelText("Peso (kg)")).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "Sede de origen" })).toHaveTextContent(
+      "Elige la sede",
+    );
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it("does not read a card when the guide has no courier", async () => {
+    renderModal();
+
+    expect(await screen.findByLabelText("Peso (kg)")).toHaveValue("1");
+    expect(services.getCourierCard).not.toHaveBeenCalled();
+  });
+});
