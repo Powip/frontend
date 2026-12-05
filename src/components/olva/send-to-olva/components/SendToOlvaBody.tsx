@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,14 @@ import { OLVA_BULK_SHIPMENTS_MAX_SIZE } from "@/features/olva/olva-shipment/cons
 import type { OlvaShipmentSummary } from "@/features/olva/olva-shipment/models/olva-shipment";
 import { OLVA_SHIPMENT_ERROR_MESSAGES } from "@/features/olva/olva-shipment/utils/olva-shipment-error.util";
 import { SEND_TO_OLVA_VIEWS } from "../constants/send-to-olva.constants";
+import { OlvaCardMarksContext, useOlvaCardDefaults } from "../hooks/use-olva-card-defaults";
 import { useOlvaPrintOrders } from "../hooks/use-olva-print-orders";
 import { useOlvaWhatsappShare } from "../hooks/use-olva-whatsapp-share";
 import { usePrintOlvaLabels } from "../hooks/use-print-olva-labels";
 import { useSendToOlvaForm } from "../hooks/use-send-to-olva-form";
 import { useSendToOlvaPhase } from "../hooks/use-send-to-olva-phase";
 import { useSendToOlvaSubmit } from "../hooks/use-send-to-olva-submit";
+import { applyOlvaLotOrigin } from "../utils/apply-olva-origin";
 import { buildOlvaFormDefaults } from "../utils/build-olva-form-defaults";
 import { getOlvaUnresolvedItemKeys } from "../utils/get-olva-unresolved-item-keys";
 import { OlvaAlreadyShippedNotice } from "./OlvaAlreadyShippedNotice";
@@ -51,6 +53,17 @@ export function SendToOlvaBody({
   // Frozen at mount: the guide's shipments refetch after sending, but the rows are the form's now
   const [defaultValues] = useState(() => buildOlvaFormDefaults(eligibleOrders, { guideId }));
   const { form, fields, keepOnly } = useSendToOlvaForm(defaultValues);
+  // FEAT-39 T6 (6.12): the card of the guide's courier preloads the package and the origin
+  const courierId = guide?.courierId;
+  const courierIdByItemKey = useMemo(
+    () =>
+      new Map(
+        courierId ? defaultValues.items.map((item) => [item.itemKey, courierId] as const) : [],
+      ),
+    [courierId, defaultValues],
+  );
+  const applyOrigin = useCallback((id: string) => applyOlvaLotOrigin(form, id), [form]);
+  const cardMarks = useOlvaCardDefaults({ companyId, courierIdByItemKey, form, applyOrigin });
   const phase = useSendToOlvaPhase();
   const { submit, isSubmitting } = useSendToOlvaSubmit({
     onResult: ({ summary, results }) => {
@@ -126,25 +139,27 @@ export function SendToOlvaBody({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
-        {eligibleOrders.length > OLVA_BULK_SHIPMENTS_MAX_SIZE ? (
-          <Alert>
-            <AlertDescription>
-              Olva registra hasta {OLVA_BULK_SHIPMENTS_MAX_SIZE} envíos por lote. Se envían los
-              primeros {OLVA_BULK_SHIPMENTS_MAX_SIZE}; vuelve a abrir este panel para el resto.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <OlvaAlreadyShippedNotice orders={orders} shipments={activeByOrder} />
-        <OlvaLotForm
-          itemKeys={itemKeys}
-          ordersById={ordersById}
-          previousErrors={previousErrors}
-          isSubmitting={isSubmitting}
-          onRemove={(index) => keepOnly(itemKeys.filter((_, position) => position !== index))}
-          onCancel={onClose}
-        />
-      </form>
+      <OlvaCardMarksContext.Provider value={cardMarks}>
+        <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
+          {eligibleOrders.length > OLVA_BULK_SHIPMENTS_MAX_SIZE ? (
+            <Alert>
+              <AlertDescription>
+                Olva registra hasta {OLVA_BULK_SHIPMENTS_MAX_SIZE} envíos por lote. Se envían los
+                primeros {OLVA_BULK_SHIPMENTS_MAX_SIZE}; vuelve a abrir este panel para el resto.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <OlvaAlreadyShippedNotice orders={orders} shipments={activeByOrder} />
+          <OlvaLotForm
+            itemKeys={itemKeys}
+            ordersById={ordersById}
+            previousErrors={previousErrors}
+            isSubmitting={isSubmitting}
+            onRemove={(index) => keepOnly(itemKeys.filter((_, position) => position !== index))}
+            onCancel={onClose}
+          />
+        </form>
+      </OlvaCardMarksContext.Provider>
     </Form>
   );
 }

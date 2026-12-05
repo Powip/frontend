@@ -9,11 +9,13 @@ import { useOlvaStandardSizes } from "@/features/olva/olva-catalog/hooks/use-olv
 import type { OlvaHeadquarter } from "@/features/olva/olva-catalog/models/olva-headquarter";
 import type { OlvaStandardSize } from "@/features/olva/olva-catalog/models/olva-standard-size";
 import { mayBeOlvaEnvelope } from "@/features/olva/olva-shipment/utils/olva-package-category.util";
+import { useOlvaCardMarks } from "../hooks/use-olva-card-defaults";
 import { toDecimalText } from "../utils/to-decimal-text";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaSelectField } from "./fields/olva-select-field";
 import { OlvaTextField } from "./fields/olva-text-field";
 import { OlvaCategoryForAllButton } from "./OlvaCategoryForAllButton";
+import { OlvaFromCardPill } from "./OlvaFromCardPill";
 
 interface OlvaPackageFieldsProps {
   index: number;
@@ -43,8 +45,15 @@ export function OlvaPackageFields({
   const sizes = useOlvaStandardSizes();
   const categories = useOlvaArticleCategories();
   const base = `items.${index}.package` as const;
-  const [weightKg, sizeId] = useWatch({ control, name: [`${base}.weightKg`, `${base}.sizeId`] });
+  const [weightKg, sizeId, itemKey] = useWatch({
+    control,
+    name: [`${base}.weightKg`, `${base}.sizeId`, `items.${index}.itemKey`],
+  });
   const isEnvelope = mayBeOlvaEnvelope({ sizeId, weightKg: Number(weightKg) });
+  // FEAT-39 T6: the pill stays while the value is still the one the card put
+  const fromCard = useOlvaCardMarks().packages.get(itemKey);
+  const weightFromCard = fromCard?.weightKg !== undefined && String(weightKg) === fromCard.weightKg;
+  const sizeFromCard = fromCard?.sizeId !== undefined && sizeId === fromCard.sizeId;
 
   // A category asked for before may not be needed anymore once the weight or the size changes
   useEffect(() => {
@@ -56,12 +65,14 @@ export function OlvaPackageFields({
       <OlvaTextField
         name={`${base}.weightKg`}
         label="Peso (kg)"
+        badge={weightFromCard ? <OlvaFromCardPill /> : undefined}
         inputMode="decimal"
         transform={toDecimalText}
       />
       <OlvaSelectField
         name={`${base}.sizeId`}
         label="Tamaño"
+        badge={sizeFromCard ? <OlvaFromCardPill /> : undefined}
         emptyLabel="Automático (según peso)"
         placeholder="Automático (según peso)"
         options={(sizes.data ?? []).map((size) => ({

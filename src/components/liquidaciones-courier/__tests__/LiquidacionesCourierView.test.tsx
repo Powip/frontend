@@ -45,7 +45,8 @@ jest.mock("@/hooks/usePdfDownload", () => ({
   useReportAuthor: () => "Tester",
 }));
 const router = { push: jest.fn() };
-jest.mock("next/navigation", () => ({ useRouter: () => router }));
+let searchParams = new URLSearchParams();
+jest.mock("next/navigation", () => ({ useRouter: () => router, useSearchParams: () => searchParams }));
 const toast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toast.success(...a), error: (...a: unknown[]) => toast.error(...a) } }));
 
@@ -54,7 +55,10 @@ beforeAll(() => {
   if (typeof globalThis.crypto.randomUUID !== "function") Object.defineProperty(globalThis.crypto, "randomUUID", { value: randomUUID, configurable: true });
   Element.prototype.scrollIntoView = jest.fn();
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  searchParams = new URLSearchParams();
+});
 
 function renderView() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -64,6 +68,17 @@ function renderView() {
 
 const pending = guide();
 const overdue = guide({ guideId: "g2", guideNumber: "GU-002", status: "vencido", overdueDays: 4, daysSinceFirstDelivery: 7, saldo: 40, neto: 40 });
+
+// FEAT-39 T6 (6.10): «Liquidar →» de Guías activas llega con ?guia=<N°> y la tabla abre filtrada por esa guía.
+it("con ?guia= arranca buscando esa guía", async () => {
+  searchParams = new URLSearchParams("guia=GU-002");
+  service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue]));
+  renderView();
+
+  expect(await screen.findByText("GU-002")).toBeInTheDocument();
+  expect(screen.queryByText("GU-001")).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Buscar guía o courier" })).toHaveValue("GU-002");
+});
 
 it("muestra KPIs, cards por courier y filtra la tabla por pestaña", async () => {
   service.getLiquidationOverview.mockResolvedValue(overview([pending, overdue], [courier({ overdueAmount: 40, maxOverdueDays: 4, estadoGeneral: "vencido" })]));

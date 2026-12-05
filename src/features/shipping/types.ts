@@ -54,8 +54,16 @@ export interface ProDefaults {
   widthCm?: number;
   lengthCm?: number;
   aereo?: boolean;
+  /** Ficha vieja (antes de T6): true = «sí» sin tipo. Se sigue leyendo; la ficha nueva guarda `declaracionTipo`. */
   declaracionJurada?: boolean;
+  /** FEAT-39 T6 (C3): declaración jurada por defecto para Shalom Pro. '' = Ninguna. Enum cerrado de Shalom. */
+  declaracionTipo?: ShalomDeclaracionTipo;
+  /** FEAT-39 T6 (C3): sede de origen de Olva por defecto (id de `useOlvaHeadquarters`). */
+  originHeadquarterId?: string;
 }
+
+/** Enum exacto de la declaración jurada del OpenAPI de Shalom ('' = Ninguna). No agregar valores. */
+export type ShalomDeclaracionTipo = "" | "Artículos de uso personal" | "Documentos" | "Ropa" | "Electrodomésticos";
 
 export interface CourierProfile {
   integration: Integration | null;
@@ -218,6 +226,33 @@ export interface GuideEstimate {
     totals: { estimatedCents: number; operatorCents: number; chargedCents: number; marginCents: number; missing: number };
   } | null;
   missingOrderIds: string[];
+  /**
+   * FEAT-39 T6 (C2): el courier de la venta si todos los pedidos tienen el mismo (activo, ofrecible). Opcional: un
+   * ms-courier anterior a T6 no lo manda (tratar `undefined` como null).
+   */
+  saleCourier?: { courierId: string; name: string } | null;
+  /** FEAT-39 T6 (C2): los pedidos tienen couriers distintos en la venta. */
+  saleCouriersMixed?: boolean;
+  /** FEAT-39 T6 (C2): datos de la venta por pedido (siempre, también sin `courierId`). */
+  orders?: GuideSaleOrder[];
+}
+
+/** FEAT-39 T6 (C2): lo que la venta registró para un pedido (courier, entrega, agencia, región y cobro). */
+export interface GuideSaleOrder {
+  orderId: string;
+  saleCourierId: string | null;
+  saleCourierName: string | null;
+  deliveryType: "DOMICILIO" | "PUNTO_EXTERNO" | "RETIRO_TIENDA" | null;
+  /** `delivery_snapshot.agency ?? shalom_destination_agency`, p. ej. «Shalom — Trujillo Av. España». */
+  agencyName: string | null;
+  /** `shalom_agency_id`. */
+  agencyId: string | null;
+  district: string | null;
+  /** D5 (`regionOf`). */
+  region: "LIMA" | "CALLAO" | "PROVINCIA";
+  /** Lo cobrado al cliente por el envío (`shippingTotal`), en céntimos. */
+  chargedCents: number;
+  shippingRule: string | null;
 }
 
 export interface EstimateQuery {
@@ -300,6 +335,29 @@ export interface RuleCard {
 }
 
 export type RuleTariffKind = "API" | "MANUAL" | "SIN_TARIFA";
+
+/** FEAT-39 T6 (C1): de dónde sale el tipo de entrega efectivo de un courier. */
+export type DeliveryModeFrom = "FICHA" | "NOMBRE" | "DEFECTO";
+
+/** FEAT-39 T6 (C1): un courier que la venta puede elegir en ese canal. */
+export interface SaleCourier {
+  courierId: string;
+  name: string;
+  integration: Integration | null;
+  /** Efectivo, nunca null: ficha → por nombre (shalom AGENCIA, olva AMBOS) → DOMICILIO. */
+  deliveryMode: DeliveryMode;
+  deliveryModeFrom: DeliveryModeFrom;
+  tariffKind: RuleTariffKind;
+}
+
+/** FEAT-39 T6 (C1): `GET /shipping-rules/company/:companyId/sale-couriers?storeId=&channelId=`. */
+export interface SaleCouriersResponse {
+  /** De dónde sale la regla (null = sin regla). */
+  ruleScope: "CHANNEL" | "STORE" | null;
+  /** true = la regla lista couriers; false = se ofrecen todos los de la empresa. */
+  restricted: boolean;
+  couriers: SaleCourier[];
+}
 
 export interface ShippingRulesList {
   stores: { storeId: string; storeName: string; cards: RuleCard[] }[];
