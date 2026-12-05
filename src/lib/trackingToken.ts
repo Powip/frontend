@@ -3,6 +3,8 @@
  * guarda por número de pedido para que cualquier lugar que arme el link (WhatsApp, copiar link, Excel) agregue
  * `?t=`. Con token el cliente ve su clave de envío; sin él el rastreo se ve pero sin clave.
  */
+import axios, { type AxiosInstance } from "axios";
+
 const MAX_TOKENS = 5000;
 const MAX_NODES = 20000;
 const MAX_DEPTH = 8;
@@ -53,3 +55,21 @@ export function buildTrackingUrl(
 export function resetTrackingTokens(): void {
   tokens.clear();
 }
+
+const captured = new WeakSet<object>();
+
+/**
+ * Guarda los `trackingToken` de cada respuesta de `instance`. Muchas pantallas cargan pedidos con el `axios` global
+ * (no con `axiosAuth`): sin esto el link de rastreo salía sin `?t=` y el cliente no veía su clave aunque estuviera
+ * pagado. Idempotente por instancia.
+ */
+export function installTrackingTokenCapture(instance: AxiosInstance | undefined = axios): void {
+  if (!instance || typeof instance.interceptors?.response?.use !== "function" || captured.has(instance)) return;
+  captured.add(instance);
+  instance.interceptors.response.use((response) => {
+    rememberTrackingTokens(response.data);
+    return response;
+  });
+}
+
+installTrackingTokenCapture();
