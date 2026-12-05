@@ -47,8 +47,9 @@ it("prints the accepted agency and delivery mode from the receipt even with an o
   const view = windowFixture();
   await printOrderLabel(receipt, { deliveryType: "DOMICILIO", shalomDestinationAgency: "Agencia anterior" } as OrderHeader);
   const document = view.document();
-  expect(document.body.textContent).toContain("<Shalom & Huaraz>");
-  expect(document.body.textContent).toContain("Av. Nueva 456");
+  // FEAT-40 F0 (doc §7.7): en recojo en agencia se imprime la agencia, no la dirección del cliente.
+  expect(document.body.textContent).toContain("Agencia: <Shalom & Huaraz>");
+  expect(document.body.textContent).not.toContain("Av. Nueva 456");
   expect(document.body.textContent).toContain("Recojo en tienda courier");
   expect(document.body.textContent).not.toContain("Agencia anterior");
   expect(document.querySelector("shalom")).toBeNull();

@@ -2,10 +2,18 @@ import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { OrderHeader, type OrderDeliveryDetails } from "@/interfaces/IOrder";
+import { type OrderDeliveryDetails } from "@/interfaces/IOrder";
 import { operationalStatus, receiptFinancialState } from "./orderState";
 import type { OrderStatus } from "@/interfaces/IOrder";
 import { renderReceiptCustomerNotesHtml } from "./receiptCustomerNotes";
+import {
+  formatLabelLocation,
+  labelAgency,
+  labelBrand,
+  nonZeroTotalsSegments,
+  printableSku,
+  type LabelBrandCompany,
+} from "./orderLabelFormat";
 import {
   renderPrintableUnitCodesHtml,
   escapePrintHtml,
@@ -82,12 +90,49 @@ export interface OrderReceipt extends PrintableReceiptTracking {
   externalSource?: string | null;
 }
 
-export interface PrintLabelCompany {
-  name?: string;
-  cuit?: string;
-  logoUrl?: string;
+export interface PrintLabelCompany extends LabelBrandCompany {
   billingAddress?: string;
-  stores?: { id: string; name: string }[];
+  phone?: string;
+}
+
+/**
+ * FEAT-40 F0 — datos del pedido que el receipt no trae (tienda, courier,
+ * almacén…). Los pone quien imprime: el OrderHeader en los modales, el `Sale`
+ * de la lista en los lotes. OrderHeader es asignable tal cual.
+ */
+export interface LabelOrderContext {
+  storeId?: string | null;
+  stockStoreName?: string | null;
+  courier?: string | null;
+  deliveryType?: string | null;
+  callbackAt?: string | null;
+  status?: string | null;
+}
+
+export function toLabelOrderContext(source: LabelOrderContext): LabelOrderContext {
+  const { storeId, stockStoreName, courier, deliveryType, callbackAt, status } = source;
+  return { storeId, stockStoreName, courier, deliveryType, callbackAt, status };
+}
+
+type LabelPayment = { paymentMethod: string; amount?: number; status?: string; id?: string; paymentDate?: string };
+
+/**
+ * Lo que lee la etiqueta. `OrderReceipt` (modales) y el `ReceiptData` del lote
+ * son asignables: en lote un receipt puede llegar sin items, pagos ni totales
+ * y no debe tumbar la impresión de todo el lote.
+ */
+export type LabelReceipt = Omit<OrderReceipt, "items" | "payments" | "totals" | "createdAt" | "status" | "customer"> & {
+  status?: string;
+  createdAt?: string;
+  customer: Partial<OrderReceipt["customer"]> & { fullName: string };
+  items?: OrderReceipt["items"];
+  payments?: LabelPayment[];
+  totals?: OrderReceipt["totals"];
+};
+
+export interface LabelEntry {
+  receipt: LabelReceipt;
+  context?: LabelOrderContext | null;
 }
 
 /**
@@ -316,6 +361,7 @@ const LABEL_STYLES = `
   .tracking-item { line-height: 1.25; }
   .tracking-label { color: #000; font-weight: 700; font-size: 10px; text-decoration: underline; }
   .tracking-value { font-weight: 700; display: block; color: #000; font-size: 12.5px; }
+  .totals, .tracking-section { break-inside: avoid; page-break-inside: avoid; }
 
   @media print {
     body { padding: 8px; }
@@ -323,15 +369,22 @@ const LABEL_STYLES = `
   }
 `;
 
+/** Monto con el formato de hoy; los que restan llevan «−» (U+2212). */
+const money = (amount: number, negative = false) => `${negative ? "−" : ""}S/ ${amount.toFixed(2)}`;
+
+function hasFinancialPayments(payments: LabelPayment[] | undefined): payments is (LabelPayment & { amount: number })[] {
+  return !!payments && payments.every((p) => p.amount !== undefined);
+}
+
 /**
  * Arma el contenido de UNA etiqueta (sin abrir ventana ni imprimir) — usado
- * tanto por `printOrderLabel` (una sola orden) como por
- * `printOrderLabelsBatch` (varias, una por página) para no mantener dos
- * plantillas divergentes.
+ * por `buildOrderLabelDocument`, que comparten la impresión individual, la
+ * de lote (`bulk-receipt-printer.ts`) y la vista previa del comprobante, para
+ * no mantener plantillas divergentes (FEAT-40 F0).
  */
 async function buildOrderLabelHtml(
-  receipt: OrderReceipt,
-  orderHeader: OrderHeader | null,
+  receipt: LabelReceipt,
+  context: LabelOrderContext | null | undefined,
   company?: PrintLabelCompany | null,
   pageBreakAfter = false,
 ): Promise<string> {
@@ -342,39 +395,53 @@ async function buildOrderLabelHtml(
   const qrDataUrl = await generateQR(trackingUrlForQr);
   const barcodeDataUrl = generateBarcode(receipt.orderNumber);
 
+  const items = receipt.items ?? [];
+  const payments = receipt.payments ?? [];
   // Approval, collection labels and key visibility share the same financial projection.
-  const { totalPaid, pendingAmount, isPaid } = receiptFinancialState(receipt);
+  const { totalPaid, pendingAmount, isPaid } = receiptFinancialState({
+    totals: receipt.totals ?? { grandTotal: Number.NaN },
+    payments: hasFinancialPayments(receipt.payments) ? receipt.payments : undefined,
+  });
   const keyLocked = !isPaid;
 
-  // "Almacén" = nombre de la tienda del pedido — no existe un concepto de
-  // almacén/bodega separado en el sistema hoy, es el dato más cercano.
-  const storeName = company?.stores?.find((s) => s.id === orderHeader?.storeId)?.name;
-  const hasTrackedItems = receipt.items.some(item => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI");
-  const rawStatus = operationalStatus((hasTrackedItems ? receipt.status : orderHeader?.status ?? receipt.status) as OrderStatus);
+  const brand = labelBrand(company, context?.storeId);
+  // "Almacén": el de salida si quien imprime lo conoce; si no, la tienda del
+  // pedido, como antes.
+  const storeName = company?.stores?.find((s) => s.id === context?.storeId)?.name;
+  const warehouseName = context?.stockStoreName || storeName;
+  const hasTrackedItems = items.some(item => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI");
+  const rawStatus = operationalStatus((hasTrackedItems ? receipt.status : context?.status ?? receipt.status) as OrderStatus);
   const statusInfo = PRINT_STATUS_LABEL[rawStatus] ?? { label: rawStatus };
   const deliveryLabel = receipt.delivery
     ? receipt.delivery.type === "AGENCY" ? "Recojo en tienda courier" : "Envío a domicilio"
-    : PRINT_DELIVERY_TYPE_LABEL[orderHeader?.deliveryType ?? ""] ??
-    orderHeader?.deliveryType ??
+    : PRINT_DELIVERY_TYPE_LABEL[context?.deliveryType ?? ""] ??
+    context?.deliveryType ??
     "-";
   const paymentMethods =
-    Array.from(new Set(receipt.payments.map((p) => p.paymentMethod))).join(" / ") || "-";
-  const totalUnidades = receipt.items.reduce((s, it) => s + it.quantity, 0);
+    Array.from(new Set(payments.map((p) => p.paymentMethod))).join(" / ") || "-";
+  const totalUnidades = items.reduce((s, it) => s + it.quantity, 0);
   const fmtShort = (d: string | Date) => format(new Date(d), "dd/MM/yy");
+  const deliveryDate = context?.callbackAt ?? receipt.callbackAt;
   const destination = receipt.delivery ? {
     address: receipt.delivery.address, district: receipt.delivery.district,
-    city: receipt.delivery.department, province: receipt.delivery.province,
-  } : receipt.customer;
+    department: receipt.delivery.department, province: receipt.delivery.province,
+  } : {
+    address: receipt.customer.address, district: receipt.customer.district,
+    department: receipt.customer.city, province: receipt.customer.province,
+  };
+  const agency = labelAgency(receipt.delivery, receipt.shippingOffice);
+  const location = formatLabelLocation(destination);
+  const totalsSegments = receipt.totals ? nonZeroTotalsSegments(receipt.totals) : [];
 
   return `
     <div class="label-page" style="${pageBreakAfter ? "page-break-after: always;" : ""}">
       <div class="company-header">
         <div class="logo-box">
-          ${company?.logoUrl ? `<img src="${escapePrintHtml(company.logoUrl)}" alt="Logo">` : "LOGO"}
+          ${brand.logoUrl ? `<img src="${escapePrintHtml(brand.logoUrl)}" alt="Logo">` : escapePrintHtml(brand.initials)}
         </div>
         <div>
-          <div class="company-name">${escapePrintHtml(company?.name ?? "-")}</div>
-          ${company?.cuit ? `<div class="company-meta">RUC ${escapePrintHtml(company.cuit)}</div>` : ""}
+          <div class="company-name">${escapePrintHtml(brand.name || "-")}</div>
+          ${brand.ruc ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc)}</div>` : ""}
         </div>
       </div>
 
@@ -383,8 +450,8 @@ async function buildOrderLabelHtml(
         <div>
           <div class="order-number">${escapePrintHtml(receipt.orderNumber)}</div>
           <div class="order-dates">
-            <span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>
-            ${orderHeader?.callbackAt ? `<span>Entrega: <b>${fmtShort(orderHeader.callbackAt)}</b></span>` : ""}
+            ${receipt.createdAt ? `<span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>` : ""}
+            ${deliveryDate ? `<span>Entrega: <b>${fmtShort(deliveryDate)}</b></span>` : ""}
           </div>
           <div class="status-badge">${escapePrintHtml(statusInfo.label)}</div>
         </div>
@@ -397,12 +464,12 @@ async function buildOrderLabelHtml(
           ? `
       <div class="cod-banner">
         <div class="cod-label">Por cobrar contra entrega<br/>Pago: ${escapePrintHtml(paymentMethods)}</div>
-        <div class="cod-amount">${Number.isFinite(pendingAmount) ? `S/ ${pendingAmount.toFixed(2)}` : "Pago por verificar"}</div>
+        <div class="cod-amount">${Number.isFinite(pendingAmount) ? money(pendingAmount) : "Pago por verificar"}</div>
       </div>`
           : `
       <div class="paid-banner">
         <span>✓ Pagado</span>
-        <span>S/ ${receipt.totals.grandTotal.toFixed(2)}</span>
+        <span>${money(receipt.totals?.grandTotal ?? 0)}</span>
       </div>`
       }
 
@@ -410,33 +477,35 @@ async function buildOrderLabelHtml(
         <div class="customer-info">
           <div><b>Cliente:</b> ${escapePrintHtml(receipt.customer.fullName)}</div>
           <div><b>Tel:</b> ${escapePrintHtml(receipt.customer.phoneNumber || "-")} · <b>DNI:</b> ${escapePrintHtml(receipt.customer.dni || "-")}</div>
-          <div><b>Dir:</b> ${escapePrintHtml(destination.address || "-")}</div>
-          ${receipt.delivery?.type === "AGENCY" && receipt.delivery.agency ? `<div><b>Agencia:</b> ${escapePrintHtml(receipt.delivery.agency)}</div>` : ""}
+          ${agency
+            ? `<div><b>Agencia:</b> ${escapePrintHtml(agency)}</div>`
+            : `<div><b>Dir:</b> ${escapePrintHtml(destination.address || "-")}</div>`}
           ${receipt.customer.reference ? `<div><b>Ref:</b> ${escapePrintHtml(receipt.customer.reference)}</div>` : ""}
         </div>
         <div class="location-info">
           ${destination.district ? `<div class="district-pill">${escapePrintHtml(destination.district)}</div>` : ""}
-          <div>${escapePrintHtml(destination.city || "-")}</div>
-          <div>Prov. ${escapePrintHtml(destination.province || "-")}</div>
+          ${location ? `<div class="location-line">${escapePrintHtml(location)}</div>` : ""}
           <div>Canal: ${escapePrintHtml(receipt.salesChannel || "-")}</div>
         </div>
       </div>
 
       <div class="courier-row">
-        <span><b>Courier:</b> ${escapePrintHtml(orderHeader?.courier || "-")}</span>
+        <span><b>Courier:</b> ${escapePrintHtml(context?.courier || "-")}</span>
         <span>${escapePrintHtml(deliveryLabel)}</span>
       </div>
 
       <div class="picking-header">
         <div class="picking-title">Preparar / Picking</div>
-        ${storeName ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(storeName)}</b></div>` : ""}
+        ${warehouseName ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(warehouseName)}</b></div>` : ""}
       </div>
 
-      ${receipt.items
+      ${items
         .map((item) => {
           const attrs = item.attributes
             ? Object.values(item.attributes).join(" / ")
             : "";
+          const sku = printableSku(item.sku);
+          const meta = [attrs ? escapePrintHtml(attrs) : "", sku ? `SKU: ${escapePrintHtml(sku)}` : ""].filter(Boolean).join(" · ");
           return `
         <div class="pick-item">
           <div class="pick-checkbox"></div>
@@ -446,29 +515,29 @@ async function buildOrderLabelHtml(
           </div>
           <div class="pick-body">
             <div class="pick-name">${escapePrintHtml(item.productName)}</div>
-            <div class="pick-meta">${attrs ? `${escapePrintHtml(attrs)} · ` : ""}${item.sku ? `SKU: ${escapePrintHtml(item.sku)}` : ""}</div>
+            <div class="pick-meta">${meta}</div>
             ${renderPrintableUnitCodesHtml(receipt, item)}
           </div>
-          <div class="pick-price">S/ ${Number(item.subtotal).toFixed(2)}</div>
+          <div class="pick-price">${money(Math.round(Number(item.unitPrice) * 100 * item.quantity) / 100)}</div>
         </div>`;
         })
         .join("")}
 
-      <div class="pick-summary">Total a preparar: ${receipt.items.length} ítem${receipt.items.length === 1 ? "" : "s"} · ${escapePrintHtml(totalUnidades)} unidad${totalUnidades === 1 ? "" : "es"}</div>
+      <div class="pick-summary">Total a preparar: ${items.length} ítem${items.length === 1 ? "" : "s"} · ${escapePrintHtml(totalUnidades)} unidad${totalUnidades === 1 ? "" : "es"}</div>
 
       ${renderReceiptCustomerNotesHtml(receipt.customerNotes)}
 
       <div class="totals">
-        <div class="totals-line">
-          Productos S/ ${receipt.totals.productsTotal.toFixed(2)} · IGV 18% S/ ${receipt.totals.taxTotal.toFixed(2)} · Envío S/ ${receipt.totals.shippingTotal.toFixed(2)} · Desc S/ ${receipt.totals.discountTotal.toFixed(2)}
-        </div>
+        ${totalsSegments.length > 0
+          ? `<div class="totals-line">${totalsSegments.map((segment) => `${segment.label} ${money(segment.amount, segment.negative)}`).join(" · ")}</div>`
+          : ""}
         <div class="total-main">
           <span class="label">Total</span>
-          <span class="value">S/ ${receipt.totals.grandTotal.toFixed(2)}</span>
+          <span class="value">${receipt.totals ? money(receipt.totals.grandTotal) : "-"}</span>
         </div>
         ${
           totalPaid > 0
-            ? `<div class="advance-line"><span>Adelanto pagado</span><span>- S/ ${totalPaid.toFixed(2)}</span></div>`
+            ? `<div class="advance-line"><span>Adelanto pagado</span><span>${money(totalPaid, true)}</span></div>`
             : ""
         }
       </div>
@@ -491,7 +560,7 @@ async function buildOrderLabelHtml(
               : ""
           }
           ${
-            receipt.shippingOffice
+            receipt.shippingOffice && receipt.shippingOffice.trim() !== agency
               ? `
           <div class="tracking-item">
             <span class="tracking-label">Oficina:</span>
@@ -530,26 +599,40 @@ async function buildOrderLabelHtml(
   `;
 }
 
-function openAndPrint(printWindow: Window, title: string, bodyHtml: string, isCurrent?: () => boolean, signal?: AbortSignal): Promise<void> {
+/**
+ * Documento completo de etiquetas de picking (una por página) — el mismo
+ * string que se previsualiza (iframe) y que se imprime (ventana o iframe).
+ */
+export async function buildOrderLabelDocument(
+  entries: LabelEntry[],
+  company?: PrintLabelCompany | null,
+  title = "Etiquetas",
+): Promise<string> {
+  const labels = await Promise.all(
+    entries.map(({ receipt, context }, index) =>
+      buildOrderLabelHtml(receipt, context, company, index < entries.length - 1),
+    ),
+  );
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${escapePrintHtml(title)}</title>
+  <style>${LABEL_STYLES}</style>
+</head>
+<body>
+  ${labels.join("")}
+</body>
+</html>`;
+}
+
+function openAndPrint(printWindow: Window, documentHtml: string, isCurrent?: () => boolean, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted || (isCurrent && !isCurrent())) {
     printWindow.close();
     return Promise.resolve();
   }
-  const printContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <title>${escapePrintHtml(title)}</title>
-        <style>${LABEL_STYLES}</style>
-      </head>
-      <body>
-        ${bodyHtml}
-      </body>
-      </html>
-    `;
 
-  printWindow.document.write(printContent);
+  printWindow.document.write(documentHtml);
   printWindow.document.close();
 
   // Esperar a que cargue el contenido y el QR antes de imprimir
@@ -580,7 +663,6 @@ function openAndPrint(printWindow: Window, title: string, bodyHtml: string, isCu
 }
 
 async function printBuiltLabelDocument(
-  title: string,
   build: () => Promise<string>,
   { isCurrent, signal }: PrintDocumentOptions = {},
 ): Promise<void> {
@@ -593,10 +675,10 @@ async function printBuiltLabelDocument(
   const cancelBuild = () => printWindow.close();
   signal?.addEventListener("abort", cancelBuild, { once: true });
   try {
-    const bodyHtml = await build();
+    const documentHtml = await build();
     signal?.removeEventListener("abort", cancelBuild);
     if (signal?.aborted) return;
-    await openAndPrint(printWindow, title, bodyHtml, isCurrent, signal);
+    await openAndPrint(printWindow, documentHtml, isCurrent, signal);
   } catch (error) {
     printWindow.close();
     throw error;
@@ -606,21 +688,20 @@ async function printBuiltLabelDocument(
 }
 
 /**
- * Arma y abre la etiqueta de despacho (10cm de ancho, alto automático) en una
+ * Arma y abre la etiqueta de picking (10cm de ancho, alto automático) en una
  * ventana nueva lista para imprimir/guardar como PDF desde el diálogo del
  * navegador. Compartida entre el modal de pedido (Ventas/Operaciones/CC) y el
  * modal de éxito de registro de venta, para que ambos generen exactamente la
  * misma etiqueta en vez de mantener dos plantillas divergentes.
  */
 export async function printOrderLabel(
-  receipt: OrderReceipt,
-  orderHeader: OrderHeader | null,
+  receipt: LabelReceipt,
+  orderHeader: LabelOrderContext | null,
   company?: PrintLabelCompany | null,
   options?: PrintDocumentOptions,
 ): Promise<void> {
   await printBuiltLabelDocument(
-    `Etiqueta - ${receipt.orderNumber}`,
-    () => buildOrderLabelHtml(receipt, orderHeader, company),
+    () => buildOrderLabelDocument([{ receipt, context: orderHeader }], company, `Etiqueta - ${receipt.orderNumber}`),
     options,
   );
 }
@@ -633,21 +714,18 @@ export async function printOrderLabel(
  * etiqueta distintos.
  */
 export async function printOrderLabelsBatch(
-  items: { receipt: OrderReceipt; orderHeader: OrderHeader | null }[],
+  items: { receipt: LabelReceipt; orderHeader: LabelOrderContext | null }[],
   company?: PrintLabelCompany | null,
   isCurrent?: () => boolean,
   signal?: AbortSignal,
 ): Promise<void> {
   if (items.length === 0) return;
   await printBuiltLabelDocument(
-    "Etiquetas de despacho",
-    async () => (
-      await Promise.all(
-        items.map(({ receipt, orderHeader }, index) =>
-          buildOrderLabelHtml(receipt, orderHeader, company, index < items.length - 1),
-        ),
-      )
-    ).join(""),
+    () => buildOrderLabelDocument(
+      items.map(({ receipt, orderHeader }) => ({ receipt, context: orderHeader })),
+      company,
+      "Etiquetas de despacho",
+    ),
     { isCurrent, signal },
   );
 }
