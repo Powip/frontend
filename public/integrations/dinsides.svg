@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="40" viewBox="0 0 160 40" role="img" aria-label="Dinsides">
+  <rect x="2" y="6" width="28" height="28" rx="7" fill="#0369a1"/>
+  <path d="M10 13h6.5a7 7 0 0 1 0 14H10z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+  <text x="38" y="27" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700" fill="#0c4a6e">Dinsides</text>
+</svg>
