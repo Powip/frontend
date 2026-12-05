@@ -86,6 +86,11 @@ interface EmitirComprobanteModalProps {
   onEmissionFinished?: (response: unknown) => void;
   /** Multi-RUC: RUC preselected in the facturación bar. Default profile otherwise. */
   issuerProfileId?: string;
+  /**
+   * `issuerProfileId` is the RUC the order bills with («Facturar con»): the
+   * modal emits only with it and never switches to another RUC.
+   */
+  lockIssuer?: boolean;
   /** «Volver a emitir» de un anticipo rechazado: abre la pestaña Anticipo con ese monto. */
   initialPrepaymentAmount?: number;
 }
@@ -160,13 +165,14 @@ export default function EmitirComprobanteModal({
   sale,
   onEmissionFinished,
   issuerProfileId,
+  lockIssuer = false,
   initialPrepaymentAmount,
 }: EmitirComprobanteModalProps) {
   const createSunatDocuments = useCreateSunatDocuments();
 
   // Multi-RUC: which RUC signs and numbers this document. Series below are
   // read from that RUC, never from another issuer.
-  const issuer = useIssuerSelection(issuerProfileId, isOpen);
+  const issuer = useIssuerSelection(issuerProfileId, isOpen, { locked: lockIssuer });
   const issuerProfileIdSelected = issuer.selected?.id;
   // Read by the reset effect without re-running it: changing the RUC must
   // not wipe what the user already edited in the form.
@@ -392,6 +398,11 @@ export default function EmitirComprobanteModal({
   async function handleSubmit(values: CreateSunatDocumentsFormValues) {
     // A fast double click fires twice before React re-renders the disabled button.
     if (isSubmittingRef.current) {
+      return;
+    }
+    // The order's RUC can't emit (inactive, expired or deleted): never fall
+    // back to another RUC, the backend would use the default one.
+    if (isIssuerBlocked || (lockIssuer && !issuerProfileIdRef.current)) {
       return;
     }
     isSubmittingRef.current = true;
@@ -995,6 +1006,7 @@ export default function EmitirComprobanteModal({
                       isPending ||
                       isMissingDefaultSequence ||
                       isIssuerBlocked ||
+                      (lockIssuer && !issuer.selected) ||
                       orderPrepayments.isLoading ||
                       isPrepaymentInvalid ||
                       isWaitingForPrepayments ||

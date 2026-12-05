@@ -313,6 +313,8 @@ export interface OrderHeader extends UnitAssignmentState {
   cancellationReason: string | null;
   notes: string | null;
   customerNotes?: string | null;
+  /** «Facturar con»: RUC emisor (perfil SUNAT) que factura el pedido; null = el predeterminado. */
+  billingSunatProfileId?: string | null;
   items: OrderItem[];
   payments: OrderPayment[];
   hasStockIssue?: boolean;

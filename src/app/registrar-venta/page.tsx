@@ -55,6 +55,7 @@ import {
   SaleChannelField,
 } from "@/components/registrar-venta/SaleChannelField";
 import { SaleOriginField } from "@/components/registrar-venta/SaleOriginField";
+import { BillingIssuerField } from "@/components/registrar-venta/BillingIssuerField";
 import {
   crmSalePayload,
   linkSaleToConversation,
@@ -463,6 +464,8 @@ function RegistrarVentaContent() {
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
 
   const [taxMode, setTaxMode] = useState<"AUTOMATICO" | "INCLUIDO">("INCLUIDO");
+  // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
+  const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
   const paymentProofInputRef = useRef<HTMLInputElement>(null);
@@ -841,6 +844,7 @@ function RegistrarVentaContent() {
     if (orderData.taxMode) {
       setTaxMode(orderData.taxMode as "AUTOMATICO" | "INCLUIDO");
     }
+    setBillingSunatProfileId(orderData.billingSunatProfileId ?? null);
 
     setOrderPayments(orderData.payments ?? []);
   }, [orderData]);
@@ -1268,6 +1272,7 @@ function RegistrarVentaContent() {
     setPendingProofUpload(null);
     if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
+    setBillingSunatProfileId(null);
 
     // Order data (para modo edición)
     setOrderData(null);
@@ -1687,6 +1692,7 @@ function RegistrarVentaContent() {
 
         // --- Modo de impuestos ---
         taxMode: taxMode,
+        billingSunatProfileId,
 
         // --- Notas ---
         customerNotes: orderDetails.customerNotes,
@@ -1866,6 +1872,9 @@ function RegistrarVentaContent() {
               ? { shippingRule: null }
               : {}),
             taxMode: taxMode,
+            ...(billingSunatProfileId !== (orderData.billingSunatProfileId ?? null)
+              ? { billingSunatProfileId }
+              : {}),
             ...(orderDetails.customerNotes !== (orderData.customerNotes ?? "")
               ? { customerNotes: orderDetails.customerNotes }
               : {}),
@@ -3798,6 +3807,11 @@ function RegistrarVentaContent() {
                         : "Los precios ya incluyen impuestos"}
                     </p>
                   </div>
+                  <BillingIssuerField
+                    value={billingSunatProfileId}
+                    onChange={setBillingSunatProfileId}
+                    disabled={isSubmitting}
+                  />
                 </CardContent>
               </Card>
 
