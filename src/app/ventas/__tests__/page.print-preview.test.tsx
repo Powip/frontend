@@ -268,6 +268,13 @@ describe("VentasPage — imprimir seleccionados en Ventas pendientes", () => {
     expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1"]);
   });
 
+  it("cada etiqueta de la vista previa lleva el courier de su pedido (FEAT-40 F0)", async () => {
+    useFixtureOrders(ORDERS.map((order) => ({ ...order, courier: "Shalom" })));
+    await openPreviewForAllPendientes();
+    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
+    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.courier)).toEqual(["Shalom", "Shalom"]);
+  });
+
   it("cerrar la vista previa no cambia estados", async () => {
     const { dialog } = await openPreviewForAllPendientes();
 
