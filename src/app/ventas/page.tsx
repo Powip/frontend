@@ -196,6 +196,8 @@ export interface Sale extends UnitAssignmentState {
   id: string;
   waLastNotice?: WhatsAppLastNotice | null;
   storeId: string;
+  /** FEAT-40 F0: courier del pedido, para la etiqueta del lote. */
+  courier?: string | null;
   inventoryId?: string | null;
   stockStoreId?: string | null;
   customerId: string;
@@ -373,6 +375,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
       order.payments.length > 0 ? order.payments[0].paymentMethod : "—",
     deliveryType: order.deliveryType.replace("_", " "),
     deliveryLabel: deliveryLabel(order),
+    courier: order.courier ?? null,
     salesRegion: order.salesRegion,
     district: order.customer.district ?? "",
     city: order.customer.city ?? "",
