@@ -45,7 +45,7 @@ jest.mock("@/hooks/usePdfDownload", () => ({
   usePdfDownload: () => (...args: unknown[]) => downloadPdf(...args),
   useReportAuthor: () => "Tester",
 }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 const toast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toast.success(...a), error: (...a: unknown[]) => toast.error(...a) } }));
 

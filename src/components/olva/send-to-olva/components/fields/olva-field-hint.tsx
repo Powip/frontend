@@ -27,3 +27,20 @@ export function OlvaFieldHint({ children }: OlvaFieldHintProps) {
     </TooltipProvider>
   );
 }
+
+interface OlvaFieldLabelRowProps {
+  badge?: ReactNode;
+  children: ReactNode;
+}
+
+/** The label of a field and, when there is one, a badge next to it (outside the label, so its name stays). */
+export function OlvaFieldLabelRow({ badge, children }: OlvaFieldLabelRowProps) {
+  if (!badge) return <>{children}</>;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {children}
+      {badge}
+    </div>
+  );
+}

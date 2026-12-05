@@ -165,7 +165,8 @@ async function fillRequired(channelChoice = "WHATSAPP") {
   await user.selectOptions(field(/método de pago/i).getByRole("combobox"), "EFECTIVO");
   await user.selectOptions(field(/canal de venta/i).getByRole("combobox"), channelChoice);
   await user.selectOptions(field(/canal de cierre/i).getByRole("combobox"), "WHATSAPP");
-  await user.selectOptions(field(/tipo de entrega/i).getByRole("combobox"), "RETIRO_TIENDA");
+  // FEAT-39 T6: «Retira en la tienda» es una opción del método de envío.
+  await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "RETIRO_TIENDA");
   return user;
 }
 async function waitContext() {

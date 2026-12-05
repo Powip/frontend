@@ -10,9 +10,11 @@ import { Button } from "@/components/ui/button";
 import type { OlvaHeadquarter } from "@/features/olva/olva-catalog/models/olva-headquarter";
 import { formatOlvaAmount } from "@/features/olva/olva-quote/utils/format-olva-amount";
 import { useOlvaAgencySuggestion } from "../hooks/use-olva-agency-suggestion";
+import { useOlvaCardMarks } from "../hooks/use-olva-card-defaults";
 import { useOlvaItemQuote } from "../hooks/use-olva-item-quote";
 import type { SendToOlvaFormValues } from "./fields/olva-form-types";
 import { OlvaAgencyPicker } from "./OlvaAgencyPicker";
+import { OlvaFromCardPill } from "./OlvaFromCardPill";
 import { OlvaPackageFields } from "./OlvaPackageFields";
 import { OlvaQuoteSummary } from "./OlvaQuoteSummary";
 import { OlvaRecipientFields } from "./OlvaRecipientFields";
@@ -49,6 +51,13 @@ export function OlvaBulkRow({
   const item = useWatch({ control, name: `items.${index}` });
   const itemSnapshot = JSON.stringify(item);
   const agencyCode = item?.destination.agencyCode;
+  // FEAT-39 T6: the package still holds what the card put (weight and/or size)
+  const fromCard = useOlvaCardMarks().packages.get(order.id);
+  const packageFromCard =
+    fromCard !== undefined &&
+    (fromCard.weightKg === undefined ||
+      String(item?.package.weightKg ?? "") === fromCard.weightKg) &&
+    (fromCard.sizeId === undefined || item?.package.sizeId === fromCard.sizeId);
   const { quote } = useOlvaItemQuote({
     headquarter,
     agencyCode,
@@ -82,10 +91,13 @@ export function OlvaBulkRow({
             {agencyCode ? item?.destination.agencyLabel : "Sin agencia"}
             {isSuggested ? <span className="text-muted-foreground"> (sugerida)</span> : null}
           </p>
-          <p className="text-muted-foreground">
-            {String(item?.package.weightKg ?? "")} kg
-            {quote.data ? ` · ${formatOlvaAmount(quote.data.amount, quote.data.currency)}` : ""}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2">
+            <p className="text-muted-foreground">
+              {String(item?.package.weightKg ?? "")} kg
+              {quote.data ? ` · ${formatOlvaAmount(quote.data.amount, quote.data.currency)}` : ""}
+            </p>
+            {packageFromCard ? <OlvaFromCardPill /> : null}
+          </div>
         </div>
         <Badge className="sm:justify-self-end" variant={missing ? "outline" : "secondary"}>
           {missing ?? "Listo"}
