@@ -235,12 +235,13 @@ describe('CustomerServiceModal: tracked status transitions', () => {
     const printShipping = require('@/utils/printCustomerShippingLabel').printCustomerShippingLabel;
     let finish!: () => void;
     printShipping.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
-    const view = setup(tracked, tracked);
+    const view = setup({ ...tracked, storeId: 'store-k' }, tracked);
     await screen.findByText('IMEI / series: 001234567890123');
     const shippingGuide = { id: 'guide-1', guideNumber: 'GS-1', courierName: 'Local', status: 'CREADA', chargeType: 'CONTRA_ENTREGA', amountToCollect: 100, created_at: '2026-10-17T15:00:00.000Z' } as any;
     view.rerender(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={shippingGuide} initialTab="seguimiento" />);
     fireEvent.click(await screen.findByTitle('Imprimir Comprobante de Envío'));
-    expect(printShipping).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'order-1' }), shippingGuide, expect.objectContaining({ id: 'company-a' }), expect.any(Object));
+    // FEAT-40 F0: el rótulo recibe la tienda del pedido para la marca del remitente.
+    expect(printShipping).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'order-1', storeId: 'store-k' }), shippingGuide, expect.objectContaining({ id: 'company-a' }), expect.any(Object));
     const operation = printShipping.mock.calls[0][3];
     view.rerender(<CustomerServiceModal open={false} orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={shippingGuide} />);
     expect(operation.signal.aborted).toBe(true);
