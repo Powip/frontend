@@ -19,9 +19,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { MY_PARTNER_CONNECTIONS_KEY, useMyPartnerConnections } from "@/hooks/usePartnerConnections";
 import {
   acceptConsent,
+  consentVersionFor,
   disconnectMyConnection,
   mensajeErrorPartner,
-  PARTNER_CONSENT_VERSION,
   type PartnerApiKey,
   type PartnerConnection,
 } from "@/services/partnerConnectionsService";
@@ -50,7 +50,7 @@ function formatear(formato: Intl.DateTimeFormat, iso: string): string {
 const nombreTienda = (c: PartnerConnection) => c.storeName ?? c.storeId;
 
 /**
- * El texto que el comerciante acepta. Tiene que decir lo mismo que la versión `PARTNER_CONSENT_VERSION` que se manda
+ * El texto que el comerciante acepta. Tiene que decir lo mismo que la versión `consentVersionFor(readScope)` que se manda
  * al aceptar: si cambia una palabra, cambia la versión (en el servicio y en el backend).
  */
 const textoConsentimiento = (tienda: string) =>
@@ -110,7 +110,7 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
     if (!aceptado || guardando) return;
     setGuardando(true);
     try {
-      await acceptConsent(conexion.id, PARTNER_CONSENT_VERSION);
+      await acceptConsent(conexion.id, consentVersionFor(conexion.readScope));
       toast.success("Wizybot conectado");
       await recargar();
     } catch (error) {

@@ -79,6 +79,7 @@ function conexion(parcial: Partial<PartnerConnection> = {}): PartnerConnection {
     storeId: "store-1",
     storeName: "Tienda Lima",
     status: "pending_consent",
+    readScope: "partner_orders",
     consent: null,
     createdAt: "2026-12-01T10:00:00.000Z",
     keys: [],
@@ -159,7 +160,7 @@ describe("Wizybot: pendiente de autorización", () => {
     await user.click(await screen.findByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
 
-    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v1"));
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-partner_orders"));
     expect(acceptMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wizybot conectado"));
     expect(await screen.findByText("Conectado ●")).toBeInTheDocument();
@@ -371,7 +372,7 @@ describe("Wizybot: suspendida y varias tiendas", () => {
 
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
-    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c2", "2026-12-v1"));
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c2", "2026-12-v2-partner_orders"));
   });
 
   it("ignora las conexiones desconectadas que lleguen en la lista", async () => {

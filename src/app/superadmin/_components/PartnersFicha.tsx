@@ -19,20 +19,24 @@ import {
   adminGenerateKey,
   adminRevokeKey,
   adminSetConnectionState,
+  adminSetReadScope,
   mensajeErrorPartner,
+  PARTNER_READ_SCOPE_LABEL,
   type PartnerApiKey,
   type PartnerConnection,
   type PartnerConnectionAction,
   type PartnerConnectionStatus,
+  type PartnerReadScope,
 } from "@/services/partnerConnectionsService";
 import { Botones, Campo, DialogoAccion, ESTILO_CAMPO, Nota } from "./acciones/ui";
 import { Dato, Seccion } from "./fichaUi";
 import { Pastilla } from "./ui";
 
-// FEAT-38 T1 — «Integraciones con partners» en la ficha de un cliente: conectar una tienda con Wizybot, emitir y
-// revocar sus claves, suspender o desconectar. Cada cambio pide confirmación y lo hace solo un superadmin (el
-// backend lo vuelve a comprobar). La clave completa existe una sola vez, en el diálogo que la muestra: vive en el
-// estado de este componente y nunca en la caché de React Query (por eso las acciones no usan `useMutation`).
+// FEAT-38 T1 — «Integraciones con partners» en la ficha de un cliente: conectar una tienda con Wizybot (y elegir qué
+// pedidos ve, T2), emitir y revocar sus claves, cambiar ese alcance, suspender o desconectar. Cada cambio pide
+// confirmación y lo hace solo un superadmin (el backend lo vuelve a comprobar). La clave completa existe una sola vez,
+// en el diálogo que la muestra: vive en el estado de este componente y nunca en la caché de React Query (por eso las
+// acciones no usan `useMutation`).
 
 const MAX_CLAVES_ACTIVAS = 2;
 
@@ -50,6 +54,51 @@ const BOTON =
   "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-pc-border disabled:hover:text-inherit";
 
 type Tienda = { id: string; name: string };
+
+const ALCANCES = Object.keys(PARTNER_READ_SCOPE_LABEL) as PartnerReadScope[];
+const esAlcance = (valor: string): valor is PartnerReadScope => (ALCANCES as string[]).includes(valor);
+
+/**
+ * Qué implica cada alcance, en chico, debajo del selector. Es una decisión de privacidad: se dice qué cambia al elegirla.
+ * La usan «Conectar» y «Cambiar alcance» para que los textos no se desfasen.
+ */
+const notaDeAlcance = (alcance: PartnerReadScope) =>
+  alcance === "all_store_orders"
+    ? "Wizybot tiene que mandar el teléfono del cliente para leer un pedido, y recibe por webhook los cambios de todos los pedidos de la tienda."
+    : "Hoy no ve ningún pedido: falta la atribución (T4).";
+
+/** El selector de alcance y su texto chico. Con `vacio`, arranca sin elegir y hay que elegir a conciencia. */
+function SelectorAlcance({
+  valor,
+  vacio,
+  guardando,
+  onChange,
+}: {
+  valor: PartnerReadScope | "";
+  vacio?: string;
+  guardando: boolean;
+  onChange: (alcance: PartnerReadScope | "") => void;
+}) {
+  return (
+    <Campo id="partner-alcance" label="Pedidos que Wizybot puede ver">
+      <select
+        id="partner-alcance"
+        value={valor}
+        onChange={(e) => onChange(esAlcance(e.target.value) ? e.target.value : "")}
+        disabled={guardando}
+        className={ESTILO_CAMPO}
+      >
+        {vacio && <option value="">{vacio}</option>}
+        {ALCANCES.map((a) => (
+          <option key={a} value={a}>
+            {PARTNER_READ_SCOPE_LABEL[a]}
+          </option>
+        ))}
+      </select>
+      {valor && <p className="text-[12px] text-pc-text-muted">{notaDeAlcance(valor)}</p>}
+    </Campo>
+  );
+}
 
 const nombreTienda = (c: PartnerConnection) => c.storeName ?? c.storeId;
 const claveCorta = (k: PartnerApiKey) => `${k.prefix}…${k.last4}`;
@@ -143,14 +192,16 @@ function ConectarDialog({
 }: {
   tiendas: Tienda[];
   guardando: boolean;
-  onConfirm: (storeId: string) => void;
+  onConfirm: (storeId: string, readScope: PartnerReadScope) => void;
   onClose: () => void;
 }) {
   const [storeId, setStoreId] = useState(tiendas.length === 1 ? tiendas[0].id : "");
+  // Sin alcance elegido de entrada: es una decisión de privacidad y se toma a conciencia.
+  const [readScope, setReadScope] = useState<PartnerReadScope | "">("");
   return (
     <DialogoAccion
       titulo="Conectar Wizybot"
-      descripcion="Elige la tienda que va a usar Wizybot. El cliente tiene que autorizarlo antes de que las claves funcionen."
+      descripcion="Elige la tienda que va a usar Wizybot y qué pedidos puede ver. El cliente tiene que autorizarlo antes de que las claves funcionen."
       guardando={guardando}
       onClose={onClose}
     >
@@ -164,7 +215,51 @@ function ConectarDialog({
           ))}
         </select>
       </Campo>
-      <Botones onClose={onClose} onConfirm={() => onConfirm(storeId)} guardando={guardando} deshabilitado={!storeId} />
+      <SelectorAlcance valor={readScope} vacio="Elige qué pedidos" guardando={guardando} onChange={setReadScope} />
+      <Botones
+        onClose={onClose}
+        onConfirm={() => readScope && onConfirm(storeId, readScope)}
+        guardando={guardando}
+        deshabilitado={!storeId || !readScope}
+      />
+    </DialogoAccion>
+  );
+}
+
+/** Cambiar qué pedidos ve Wizybot en una conexión. Ampliar pide que el cliente vuelva a autorizar; achicar no pide nada. */
+function AlcanceDialog({
+  conexion,
+  guardando,
+  onConfirm,
+  onClose,
+}: {
+  conexion: PartnerConnection;
+  guardando: boolean;
+  onConfirm: (readScope: PartnerReadScope) => void;
+  onClose: () => void;
+}) {
+  const [readScope, setReadScope] = useState<PartnerReadScope>(conexion.readScope);
+  const amplia = conexion.readScope === "partner_orders" && readScope === "all_store_orders";
+  const achica = conexion.readScope === "all_store_orders" && readScope === "partner_orders";
+  return (
+    <DialogoAccion
+      titulo="Pedidos que ve Wizybot"
+      descripcion={`Conexión de Wizybot con ${nombreTienda(conexion)}.`}
+      guardando={guardando}
+      onClose={onClose}
+    >
+      <SelectorAlcance valor={readScope} guardando={guardando} onChange={(a) => a && setReadScope(a)} />
+      {amplia && (
+        <Nota tono="warn">
+          El cliente tiene que volver a autorizar la conexión con el texto nuevo. Hasta que lo haga, las claves responden 403 y Wizybot no puede leer nada.
+        </Nota>
+      )}
+      {achica && (
+        <Nota>
+          Wizybot deja de ver los pedidos que no cerró desde la próxima llamada, y deja de recibir sus webhooks. No hace falta una nueva autorización.
+        </Nota>
+      )}
+      <Botones onClose={onClose} onConfirm={() => onConfirm(readScope)} guardando={guardando} deshabilitado={readScope === conexion.readScope} />
     </DialogoAccion>
   );
 }
@@ -265,6 +360,7 @@ function Conexion({
   onGenerar,
   onRevocar,
   onEstado,
+  onAlcance,
 }: {
   conexion: PartnerConnection;
   now: Date;
@@ -272,6 +368,7 @@ function Conexion({
   onGenerar: () => void;
   onRevocar: (clave: PartnerApiKey) => void;
   onEstado: (accion: PartnerConnectionAction) => void;
+  onAlcance: () => void;
 }) {
   const estado = ESTADO[conexion.status];
   const vigente = conexion.status !== "disconnected";
@@ -282,6 +379,7 @@ function Conexion({
       <dl className="space-y-1">
         <Dato label="Partner">{conexion.partnerLabel}</Dato>
         <Dato label="Tienda">{nombreTienda(conexion)}</Dato>
+        <Dato label="Pedidos que ve">{PARTNER_READ_SCOPE_LABEL[conexion.readScope]}</Dato>
         <Dato label="Estado">
           <Pastilla tono={estado.tono}>{estado.texto}</Pastilla>
         </Dato>
@@ -292,6 +390,9 @@ function Conexion({
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={ocupado || sinCupo} onClick={onGenerar} className={BOTON}>
               Generar clave
+            </button>
+            <button type="button" disabled={ocupado} onClick={onAlcance} className={BOTON}>
+              Cambiar alcance
             </button>
             {conexion.status === "suspended" ? (
               <button type="button" disabled={ocupado} onClick={() => onEstado("reactivate")} className={BOTON}>
@@ -316,6 +417,8 @@ function Conexion({
 export function PartnersFicha({ companyId, stores, now }: { companyId: string; stores: Tienda[]; now?: Date }) {
   const lista = useAdminPartnerConnections(companyId);
   const [conectando, setConectando] = useState(false);
+  // Solo el id: el diálogo lee la conexión de la lista, que se vuelve a pedir después de cada acción.
+  const [alcanceDe, setAlcanceDe] = useState<string | null>(null);
   const [pendiente, setPendiente] = useState<Pendiente | null>(null);
   const [claveNueva, setClaveNueva] = useState<{ clave: string; tienda: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -345,9 +448,14 @@ export function PartnersFicha({ companyId, stores, now }: { companyId: string; s
   // Una tienda con conexión viva no admite otra (409); las desconectadas sí pueden volver a conectarse.
   const conectadas = new Set((conexiones ?? []).filter((c) => c.status !== "disconnected").map((c) => c.storeId));
   const disponibles = stores.filter((s) => !conectadas.has(s.id));
+  const conexionDeAlcance = alcanceDe ? conexiones?.find((c) => c.id === alcanceDe) : undefined;
 
-  const conectar = async (storeId: string) => {
-    if (await correr(() => adminCreateConnection({ companyId, partner: "wizybot", storeId }), "Conexión creada")) setConectando(false);
+  const conectar = async (storeId: string, readScope: PartnerReadScope) => {
+    if (await correr(() => adminCreateConnection({ companyId, partner: "wizybot", storeId, readScope }), "Conexión creada")) setConectando(false);
+  };
+
+  const cambiarAlcance = async (c: PartnerConnection, readScope: PartnerReadScope) => {
+    if (await correr(() => adminSetReadScope(c.id, readScope), "Alcance actualizado")) setAlcanceDe(null);
   };
 
   const generar = async (c: PartnerConnection) => {
@@ -391,6 +499,7 @@ export function PartnersFicha({ companyId, stores, now }: { companyId: string; s
                   onGenerar={() => void generar(c)}
                   onRevocar={(clave) => setPendiente({ tipo: "revocar", conexion: c, clave })}
                   onEstado={(accion) => setPendiente({ tipo: "estado", conexion: c, accion })}
+                  onAlcance={() => setAlcanceDe(c.id)}
                 />
               ))}
             </div>
@@ -408,7 +517,22 @@ export function PartnersFicha({ companyId, stores, now }: { companyId: string; s
         </>
       )}
 
-      {conectando && <ConectarDialog tiendas={disponibles} guardando={ocupado} onConfirm={(storeId) => void conectar(storeId)} onClose={() => setConectando(false)} />}
+      {conectando && (
+        <ConectarDialog
+          tiendas={disponibles}
+          guardando={ocupado}
+          onConfirm={(storeId, readScope) => void conectar(storeId, readScope)}
+          onClose={() => setConectando(false)}
+        />
+      )}
+      {conexionDeAlcance && (
+        <AlcanceDialog
+          conexion={conexionDeAlcance}
+          guardando={ocupado}
+          onConfirm={(readScope) => void cambiarAlcance(conexionDeAlcance, readScope)}
+          onClose={() => setAlcanceDe(null)}
+        />
+      )}
       {pendiente && <ConfirmarDialog pendiente={pendiente} guardando={ocupado} onConfirm={() => void confirmar()} onClose={() => setPendiente(null)} />}
       {claveNueva && <ClaveNuevaDialog clave={claveNueva.clave} tienda={claveNueva.tienda} onClose={() => setClaveNueva(null)} />}
     </Seccion>
