@@ -374,13 +374,13 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
  * archivo) y completa el formulario con `fillValidForm`. Ver ese helper para
  * el detalle del flujo.
  */
-async function setupValidForm() {
+async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
   (axios.get as jest.Mock).mockResolvedValue({
     data: { success: true, data: [MOCK_AGENCY] },
   });
 
   const user = userEvent.setup();
-  await renderModal();
+  await renderModal(propOverrides);
 
   const { originSelect, destSelect } = await fillValidForm(user);
 
@@ -2285,5 +2285,52 @@ describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
       const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
       expect(sendCall?.[1]).toHaveProperty('declaracionJurada', 'Ropa (Uso personal)');
     });
+  });
+});
+
+describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» antes de enviar', () => {
+  const FAILED = { ...MOCK_ORDER, id: 'order-failed', orderNumber: 'ORD-002', shalomStatus: 'FALLIDO' };
+  const OK = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } };
+  const sendPayloads = () => mockAxiosPost.mock.calls
+    .filter(([url]) => String(url).includes('send-to-shalom'))
+    .map(([, payload]) => payload as { onlyOrderIds?: string[] });
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it.each([
+    ['solo uno de los pedidos de la guía', ['order-abc', 'order-otro'], ['order-abc']],
+    ['la guía entera', ['order-abc'], ['order-abc']],
+  ])('al enviar %s manda onlyOrderIds con los pedidos mostrados',async (_caso, guideOrderIds, expected) => {
+    mockAxiosPost.mockResolvedValue(OK);
+    const { user } = await setupValidForm({ guide: { id: 'guide-1', orderIds: guideOrderIds } } as never);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => expect(sendPayloads()).toHaveLength(1));
+    expect(sendPayloads()[0].onlyOrderIds).toEqual(expected);
+  });
+
+  it('guarda la guía de un pedido fallido sin enviar nada y lo saca del formulario', async () => {
+    mockAxiosPost.mockResolvedValue({ data: {} });
+    const user = userEvent.setup();
+    const onSuccess = jest.fn();
+    await renderModal({ orders: [MOCK_ORDER, FAILED], onSuccess });
+
+    expect(screen.getAllByRole('button', { name: 'Ya lo registré en Shalom' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    await user.type(screen.getByLabelText('Número de guía'), '12345678');
+    await user.type(screen.getByLabelText('Código'), 'AB12');
+    await user.click(screen.getByRole('button', { name: 'Guardar guía' }));
+
+    await waitFor(() => expect(screen.queryByText('#ORD-002')).not.toBeInTheDocument());
+    expect(screen.getByText('#ORD-001')).toBeInTheDocument();
+    expect(mockAxiosPost).toHaveBeenCalledWith('http://integrations/shalom/manual-register', {
+      orderId: 'order-failed', orderNumber: '12345678', orderCode: 'AB12',
+    });
+    expect(sendPayloads()).toHaveLength(0);
+    // El padre se recarga al cerrar, no mientras el formulario sigue abierto.
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });
