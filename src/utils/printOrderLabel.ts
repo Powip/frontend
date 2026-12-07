@@ -334,6 +334,7 @@ async function buildOrderLabelHtml(
   orderHeader: OrderHeader | null,
   company?: PrintLabelCompany | null,
   pageBreakAfter = false,
+  showMissing = false,
 ): Promise<string> {
   // El QR apunta al link público de rastreo (mismo que "Copiar link de
   // rastreo" en el modal) — antes codificaba el orderId crudo (un UUID), que
@@ -374,7 +375,7 @@ async function buildOrderLabelHtml(
         </div>
         <div>
           <div class="company-name">${escapePrintHtml(company?.name ?? "-")}</div>
-          ${company?.cuit ? `<div class="company-meta">RUC ${escapePrintHtml(company.cuit)}</div>` : ""}
+          ${company?.cuit || showMissing ? `<div class="company-meta">RUC ${escapePrintHtml(company?.cuit || "-")}</div>` : ""}
         </div>
       </div>
 
@@ -384,7 +385,7 @@ async function buildOrderLabelHtml(
           <div class="order-number">${escapePrintHtml(receipt.orderNumber)}</div>
           <div class="order-dates">
             <span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>
-            ${orderHeader?.callbackAt ? `<span>Entrega: <b>${fmtShort(orderHeader.callbackAt)}</b></span>` : ""}
+            ${orderHeader?.callbackAt ? `<span>Entrega: <b>${fmtShort(orderHeader.callbackAt)}</b></span>` : showMissing ? `<span>Entrega: <b>-</b></span>` : ""}
           </div>
           <div class="status-badge">${escapePrintHtml(statusInfo.label)}</div>
         </div>
@@ -412,7 +413,7 @@ async function buildOrderLabelHtml(
           <div><b>Tel:</b> ${escapePrintHtml(receipt.customer.phoneNumber || "-")} · <b>DNI:</b> ${escapePrintHtml(receipt.customer.dni || "-")}</div>
           <div><b>Dir:</b> ${escapePrintHtml(destination.address || "-")}</div>
           ${receipt.delivery?.type === "AGENCY" && receipt.delivery.agency ? `<div><b>Agencia:</b> ${escapePrintHtml(receipt.delivery.agency)}</div>` : ""}
-          ${receipt.customer.reference ? `<div><b>Ref:</b> ${escapePrintHtml(receipt.customer.reference)}</div>` : ""}
+          ${receipt.customer.reference || showMissing ? `<div><b>Ref:</b> ${escapePrintHtml(receipt.customer.reference || "-")}</div>` : ""}
         </div>
         <div class="location-info">
           ${destination.district ? `<div class="district-pill">${escapePrintHtml(destination.district)}</div>` : ""}
@@ -429,7 +430,7 @@ async function buildOrderLabelHtml(
 
       <div class="picking-header">
         <div class="picking-title">Preparar / Picking</div>
-        ${storeName ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(storeName)}</b></div>` : ""}
+        ${storeName || showMissing ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(storeName || "-")}</b></div>` : ""}
       </div>
 
       ${receipt.items
@@ -474,6 +475,7 @@ async function buildOrderLabelHtml(
       </div>
 
       ${
+        showMissing ||
         receipt.externalTrackingNumber ||
         receipt.shippingCode ||
         receipt.shippingKey ||
@@ -500,11 +502,11 @@ async function buildOrderLabelHtml(
               : ""
           }
           ${
-            receipt.shippingCode
+            receipt.shippingCode || showMissing
               ? `
           <div class="tracking-item">
             <span class="tracking-label">Código:</span>
-            <span class="tracking-value">${escapePrintHtml(receipt.shippingCode)}</span>
+            <span class="tracking-value">${escapePrintHtml(receipt.shippingCode || "-")}</span>
           </div>`
               : ""
           }
@@ -530,7 +532,20 @@ async function buildOrderLabelHtml(
   `;
 }
 
-function openAndPrint(printWindow: Window, title: string, bodyHtml: string, isCurrent?: () => boolean, signal?: AbortSignal): Promise<void> {
+// "size: 100mm auto" no es CSS válido y el navegador cae a Carta. Aquí se fija una
+// página de 100 mm de ancho y el alto de la etiqueta más larga (mínimo 150 mm).
+function fitLabelPage(doc: Document): void {
+  const width = doc.createElement("style");
+  width.textContent = ".label-page { width: 85mm; }";
+  doc.head.appendChild(width);
+  const tallest = Math.max(0, ...Array.from(doc.querySelectorAll<HTMLElement>(".label-page"), (page) => page.offsetHeight));
+  const height = Math.max(150, Math.ceil((tallest * 25.4) / 96) + 16);
+  const page = doc.createElement("style");
+  page.textContent = `@media print { @page { margin: 5mm; size: 100mm ${height}mm; } }`;
+  doc.head.appendChild(page);
+}
+
+function openAndPrint(printWindow: Window, title: string, bodyHtml: string, isCurrent?: () => boolean, signal?: AbortSignal, fitPage = false): Promise<void> {
   if (signal?.aborted || (isCurrent && !isCurrent())) {
     printWindow.close();
     return Promise.resolve();
@@ -568,6 +583,7 @@ function openAndPrint(printWindow: Window, title: string, bodyHtml: string, isCu
         return;
       }
       try {
+        if (fitPage) fitLabelPage(printWindow.document);
         printWindow.focus();
         printWindow.print();
         printWindow.close();
@@ -583,6 +599,7 @@ async function printBuiltLabelDocument(
   title: string,
   build: () => Promise<string>,
   { isCurrent, signal }: PrintDocumentOptions = {},
+  fitPage = false,
 ): Promise<void> {
   if (signal?.aborted || (isCurrent && !isCurrent())) return;
   const printWindow = window.open("", "_blank", "width=420,height=750");
@@ -596,7 +613,7 @@ async function printBuiltLabelDocument(
     const bodyHtml = await build();
     signal?.removeEventListener("abort", cancelBuild);
     if (signal?.aborted) return;
-    await openAndPrint(printWindow, title, bodyHtml, isCurrent, signal);
+    await openAndPrint(printWindow, title, bodyHtml, isCurrent, signal, fitPage);
   } catch (error) {
     printWindow.close();
     throw error;
@@ -649,5 +666,31 @@ export async function printOrderLabelsBatch(
       )
     ).join(""),
     { isCurrent, signal },
+  );
+}
+
+/**
+ * «Imprimir etiquetas» de Detalles de Guía: la misma etiqueta, pero los datos se
+ * cargan con la ventana ya abierta (si no, el navegador la bloquea) y los campos
+ * sin dato salen con «-».
+ */
+export async function printGuideOrderLabels(
+  load: () => Promise<{ receipt: OrderReceipt; orderHeader: OrderHeader | null }[]>,
+  company?: PrintLabelCompany | null,
+  options?: PrintDocumentOptions,
+): Promise<void> {
+  await printBuiltLabelDocument(
+    "Etiquetas de pedidos",
+    async () => {
+      const items = await load();
+      const labels = await Promise.all(
+        items.map(({ receipt, orderHeader }, index) =>
+          buildOrderLabelHtml(receipt, orderHeader, company, index < items.length - 1, true),
+        ),
+      );
+      return labels.join("");
+    },
+    options,
+    true,
   );
 }
