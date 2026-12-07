@@ -91,7 +91,7 @@ import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotific
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
-import { resolvePanelRole } from "@/features/panel-control/shared/utils/resolve-panel-role";
+import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
@@ -378,7 +378,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         ],
       },
       {
-        // Módulo Equipo (cuotas, comisiones, campañas, notas): solo la lista NEXT_PUBLIC_TEAM_MODULE_ACCESS_EMAILS.
+        // Módulo Equipo (cuotas, comisiones, campañas, notas): solo si ms-ventas lo abre (GET /equipo/acceso).
         name: "Equipo",
         icon: Trophy,
         children: [
@@ -520,10 +520,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const showWhatsAppBell =
     isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
 
-  const teamRole = auth?.user
-    ? resolvePanelRole({ platformAdmin: auth.user.platformAdmin, role: auth.user.role, permissions: auth.user.permissions })
-    : null;
-  const isTeamAdmin = teamRole?.status === "resuelto" && teamRole.role === "dueno";
+  // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
+  const equipoAcceso = useEquipoAcceso(!courierOnly);
+  const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
@@ -537,7 +536,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return isSuperadmin(auth?.user);
       }
 
-      if (item.name === "Equipo") return hasRouteAccess("/equipo", auth?.user);
+      if (item.name === "Equipo") return !!equipoAcceso.data;
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
@@ -564,7 +563,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
-              return hasRouteAccess(child.href, auth?.user) && isTeamAdmin;
+              return isTeamAdmin;
             if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no

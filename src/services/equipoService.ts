@@ -2,7 +2,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 
 // Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). API de ms-ventas: /equipo/*.
-// Lo abre la lista TEAM_MODULE_ACCESS_EMAILS (backend) y NEXT_PUBLIC_TEAM_MODULE_ACCESS_EMAILS (menú y rutas).
+// Lo abre la lista TEAM_MODULE_ACCESS_EMAILS de ms-ventas; el menú pregunta a GET /equipo/acceso (sin variable en Vercel).
 
 export type EquipoMetrica =
   | "pedidos"

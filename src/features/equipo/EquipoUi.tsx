@@ -17,7 +17,7 @@ import { getUsersByCompany } from "@/services/userService";
 import { ESTADO_META, iniciales, personasDeUsuarios } from "./equipoFormat";
 
 export const EQUIPO_KEYS = {
-  acceso: ["equipo", "acceso"] as const,
+  acceso: (userId?: string, companyId?: string) => ["equipo", "acceso", userId, companyId] as const,
   personas: (companyId?: string) => ["equipo", "personas", companyId] as const,
   resumen: (periodo: string) => ["equipo", "resumen", periodo] as const,
   colaboradores: (periodo: string) => ["equipo", "colaboradores", periodo] as const,
@@ -28,14 +28,18 @@ export const EQUIPO_KEYS = {
     ["equipo", "mi-resumen", userId ?? "yo", periodo] as const,
 };
 
-export function useEquipoAcceso() {
+/**
+ * Quién puede usar Equipo lo decide ms-ventas (lista TEAM_MODULE_ACCESS_EMAILS): 403 = no. El menú lo usa
+ * también, así que la clave va por usuario y empresa para no mostrar el acceso de otra sesión.
+ */
+export function useEquipoAcceso(enabled = true) {
   const { auth } = useAuth();
   return useQuery({
-    queryKey: EQUIPO_KEYS.acceso,
+    queryKey: EQUIPO_KEYS.acceso(auth?.user.id, auth?.company?.id),
     queryFn: getEquipoAcceso,
-    enabled: !!auth?.accessToken,
+    enabled: enabled && !!auth?.accessToken,
     retry: false,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 }
 

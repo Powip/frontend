@@ -75,7 +75,7 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
-  // Módulo Equipo: lo abre la lista TEAM_MODULE_ACCESS_EMAILS (canSeeTeamModule), no un permiso.
+  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
   "/equipo": [],
   // Administración financiera (gastos, utilidad, capital, flujo…): mismo permiso que Finanzas. Antes solo
   // se ocultaba en el sidebar y el layout ya pedía VIEW_FINANCES.
@@ -239,30 +239,17 @@ export const canSeeDeliveryModule = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
-/** Módulo Equipo (cuotas, comisiones, campañas y notas al equipo): menú, rutas y pantallas. */
-export const TEAM_MODULE_ROUTE = "/equipo";
-
 /**
- * Misma regla que TEAM_MODULE_ACCESS_EMAILS en ms-ventas: lista de correos separada por comas, comparada
- * tal cual. Sin variable (o vacía) no entra nadie: no hay correo por defecto en el código. "*" la abre a todos.
+ * Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). Quién lo ve no se decide aquí: lo dice
+ * ms-ventas en GET /equipo/acceso (lista TEAM_MODULE_ACCESS_EMAILS), sin variable en Vercel. El menú se
+ * oculta si esa llamada falla o responde que no (useEquipoAcceso), y las pantallas muestran el 403.
  */
-export const canSeeTeamModule = (
-  email?: string | null,
-  raw: string | undefined = process.env.NEXT_PUBLIC_TEAM_MODULE_ACCESS_EMAILS,
-): boolean => {
-  const list = (raw ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (list.includes("*")) return true;
-  return !!email && list.includes(email.trim());
-};
+export const TEAM_MODULE_ROUTE = "/equipo";
 
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
   if (DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) && !canSeeDeliveryModule(user?.email)) return false;
-  if (underRoute(pathname, TEAM_MODULE_ROUTE) && !canSeeTeamModule(user?.email)) return false;
   if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
