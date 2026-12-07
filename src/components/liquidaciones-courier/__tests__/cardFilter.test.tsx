@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { LiquidationOverview } from "@/services/courierLiquidationsService";
 import { cardSelection, cardTotal } from "../cardFilter";
-import { courierKind } from "../CourierProCard";
+import { courierKind, courierWho } from "../CourierProCard";
 import { guidesWorkbookSpec } from "../liquidationExports";
 import { LiquidacionesCourierView } from "../LiquidacionesCourierView";
 import { soles } from "../liquidationFormat";
@@ -126,6 +126,12 @@ it("el Excel lleva la columna de la tarjeta y suma su monto", () => {
 it("MERCourier y Dinsides son empresas courier, no motorizados independientes", () => {
   for (const name of ["MERCourier", "Mer Courier", "Dinsides"]) expect(courierKind(name).label).toBe("Empresa courier");
   expect(courierKind("Motorizado Propio").label).toBe("Independiente");
+});
+
+it("una guía sin courier no se presenta como un motorizado llamado «Sin courier»", () => {
+  expect(courierKind("Sin courier").label).toBe("Sin courier asignado");
+  expect(courierWho("Sin courier")).toBe("el courier");
+  expect(courierWho("Olva Courier")).toBe("Olva Courier");
 });
 
 it("un rango al revés avisa y no deja exportar montos de otro período", async () => {

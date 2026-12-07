@@ -13,8 +13,14 @@ const GENERAL_STATUS: Record<CourierSummary["estadoGeneral"], { label: string; p
 };
 const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclic?k|eva\b|dinet|serpost|99 ?minutos|mer ?courier|dinsides/i;
 
+/** Nombre que pone ms-courier a las guías que no tienen courier. */
+const UNASSIGNED = "Sin courier";
+/** Para frases como «¿Qué cobra … al cliente?»: una guía sin courier no tiene nombre que citar. */
+export const courierWho = (name: string, fallback = "el courier"): string => (name === UNASSIGNED ? fallback : name);
+
 /** Empresa courier (🚛) o motorizado independiente (🏍️), por el nombre. */
 export function courierKind(name: string): { icon: string; label: string } {
+  if (name === UNASSIGNED) return { icon: "❔", label: "Sin courier asignado" };
   return COMPANY.test(name) ? { icon: "🚛", label: "Empresa courier" } : { icon: "🏍️", label: "Independiente" };
 }
 function renditionClass(avg: number | null) {
