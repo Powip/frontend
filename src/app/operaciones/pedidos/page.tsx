@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { PedidosContent } from "./_components/PedidosContent";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
+import { ShalomDisconnectedBanner } from "@/components/shalom/ShalomDisconnectedBanner";
 
 /**
  * Pantalla "Pedidos" del módulo Operaciones nuevo — reemplaza la gestión de
@@ -13,6 +14,7 @@ import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 export default function PedidosPage() {
   return (
     <Suspense fallback={<PowipPulseLoader label="Cargando pedidos..." />}>
+      <ShalomDisconnectedBanner />
       <PedidosContent />
     </Suspense>
   );
