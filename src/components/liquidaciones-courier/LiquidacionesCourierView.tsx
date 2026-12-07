@@ -578,7 +578,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
             <div className="flex flex-wrap gap-[3px]">
               {TABLE_TABS.map((t) => {
                 const count = filtered.filter(t.match).length;
-                if (t.key === "incobrables" && !count) return null;
+                if (t.key === "incobrables" && !count && tab !== t.key) return null;
                 return (
                   <button
                     key={t.key}

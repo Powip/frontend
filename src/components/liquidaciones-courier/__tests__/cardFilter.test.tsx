@@ -140,3 +140,13 @@ it("un rango al revés avisa y no deja exportar montos de otro período", async 
   expect(screen.getByRole("button", { name: /Exportar Excel/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: "PDF" })).toBeDisabled();
 });
+
+it("la pestaña Incobrables no desaparece mientras está elegida, aunque quede en cero", async () => {
+  const user = userEvent.setup();
+  renderView(overview([guide({ status: "incobrable" })]));
+  await screen.findByText("GU-001");
+  await user.click(screen.getByRole("button", { name: /^Incobrables/ }));
+
+  await user.type(screen.getByRole("textbox", { name: "Buscar guía o courier" }), "zzz");
+  expect(screen.getByRole("button", { name: /^Incobrables 0/ })).toBeInTheDocument();
+});
