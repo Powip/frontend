@@ -60,8 +60,9 @@ export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGu
           ? "El número de guía ya está en el pedido: revísalo y escribe el código de 4 caracteres de Shalom Pro. Powip no vuelve a llamar a Shalom."
           : "Escribe la guía y el código que anotaste en Shalom Pro. Powip no vuelve a llamar a Shalom."}
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
-        <div className="space-y-1">
+      {/* Se acomoda al ancho del contenedor (el recuadro del modal es angosto), no al de la pantalla. */}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[9rem] flex-1 space-y-1">
           <Label
             htmlFor={`${idPrefix}-guide`}
             className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500"
@@ -77,7 +78,7 @@ export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGu
             className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"
           />
         </div>
-        <div className="space-y-1">
+        <div className="w-28 space-y-1">
           <Label
             htmlFor={`${idPrefix}-code`}
             className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500"

@@ -422,15 +422,6 @@ export function AtencionTab({
                         syncErrors={sale.syncErrors}
                       />
                     )}
-                    {subView === "registro-shalom" && (
-                      <ShalomManualRegisterForm
-                        idPrefix={`atencion-${sale.id}`}
-                                  initialGuideNumber={sale.externalTrackingNumber}
-                        onSubmit={async (guideNumber, trackingCode) => {
-                          if (await saveManualShalomGuide(sale, guideNumber, trackingCode)) onResolved?.();
-                        }}
-                      />
-                    )}
                   </TableCell>
                   {subView === "trabados" && (
                     <TableCell>
@@ -493,6 +484,18 @@ export function AtencionTab({
                       </Button>
                       <OrderDetailButton orderId={sale.id} orderNumber={sale.orderNumber} />
                     </div>
+                    {/* En la columna fija: en «Detalle» quedaba tapado y había que desplazar la tabla. */}
+                    {subView === "registro-shalom" && (
+                      <div className="ml-auto flex max-w-sm justify-end whitespace-normal">
+                        <ShalomManualRegisterForm
+                          idPrefix={`atencion-${sale.id}`}
+                          initialGuideNumber={sale.externalTrackingNumber}
+                          onSubmit={async (guideNumber, trackingCode) => {
+                            if (await saveManualShalomGuide(sale, guideNumber, trackingCode)) onResolved?.();
+                          }}
+                        />
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               );
