@@ -2,6 +2,7 @@ import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import {
   buildMercourierDraft,
   draftProblem,
+  limaDay,
   matchMercourierDistrict,
   mercourierPhone,
   registrableOrderIds,
@@ -92,6 +93,40 @@ describe("datos de MERCourier desde la venta", () => {
     const draft = buildMercourierDraft(order(), catalog);
     expect(draftProblem({ ...draft, recipientDistrict: "" })).toBe("Elige el distrito de entrega.");
     expect(draftProblem({ ...draft, recipientPhone: "12345" })).toBe("El celular debe tener 9 dígitos y empezar con 9.");
+  });
+});
+
+describe("fecha de entrega", () => {
+  // Lunes 7-dic-2026, 21:00 en Lima (en UTC ya es el día 8).
+  const now = new Date("2026-12-08T02:00:00.000Z");
+
+  it("usa el día de Perú", () => {
+    expect(limaDay(now)).toBe("2026-12-07");
+    expect(limaDay("2026-12-10T17:00:00.000Z")).toBe("2026-12-10");
+    expect(limaDay(null)).toBe("");
+    expect(limaDay("no es fecha")).toBe("");
+  });
+
+  it("precarga la entrega programada de la venta, incluido hoy", () => {
+    expect(buildMercourierDraft(order({ callbackAt: "2026-12-10T17:00:00.000Z" }), catalog, now).scheduledDeliveryDate).toBe("2026-12-10");
+    expect(buildMercourierDraft(order({ callbackAt: "2026-12-07T17:00:00.000Z" }), catalog, now).scheduledDeliveryDate).toBe("2026-12-07");
+  });
+
+  it("queda vacía si la venta no está programada o el día ya pasó", () => {
+    expect(buildMercourierDraft(order(), catalog, now).scheduledDeliveryDate).toBe("");
+    expect(buildMercourierDraft(order({ callbackAt: "2026-12-06T17:00:00.000Z" }), catalog, now).scheduledDeliveryDate).toBe("");
+  });
+
+  it("solo la envía cuando hay fecha", () => {
+    const draft = buildMercourierDraft(order(), catalog, now);
+    expect(toMercourierInput(order(), draft)).not.toHaveProperty("scheduledDeliveryDate");
+    expect(toMercourierInput(order(), { ...draft, scheduledDeliveryDate: "2026-12-10" }).scheduledDeliveryDate).toBe("2026-12-10");
+  });
+
+  it("no deja revisar una fecha pasada", () => {
+    const draft = buildMercourierDraft(order(), catalog, now);
+    expect(draftProblem({ ...draft, scheduledDeliveryDate: "2026-12-06" }, now)).toBe("La fecha de entrega no puede ser anterior a hoy.");
+    expect(draftProblem({ ...draft, scheduledDeliveryDate: "2026-12-07" }, now)).toBeNull();
   });
 });
 

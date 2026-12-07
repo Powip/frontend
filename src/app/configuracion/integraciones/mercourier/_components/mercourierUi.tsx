@@ -80,7 +80,13 @@ export const formatDay = (value: string | null | undefined): string => {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value || "—";
 };
 
-export const formatDateTime = (value: string | null | undefined): string => {
+/** Ayuda del campo «Fecha de entrega». Los días y horas de corte los decide MERCourier: su error se muestra tal cual. */
+export const deliveryDateHint = (nextServiceDate: string | null | undefined): string => {
+  const next = nextServiceDate ? ` (${formatDay(nextServiceDate)})` : "";
+  return `Si la dejas vacía, MERCourier la programa para su próximo día de servicio${next}. No entrega los domingos y para el mismo día tiene hora de corte.`;
+};
+
+export const formatDateTime =(value: string | null | undefined): string => {
   if (!value) return "—";
   // MERCourier ya manda día/mes/año; `new Date` lo leería como mes/día/año.
   if (/^\d{2}\/\d{2}\/\d{4}/.test(value)) return value;

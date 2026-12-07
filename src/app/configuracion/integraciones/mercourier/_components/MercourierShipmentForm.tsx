@@ -15,7 +15,8 @@ import {
   type MercourierShipmentInput,
   type MercourierUiError,
 } from "@/services/mercourierService";
-import { Card, CardTitle, CostLines, ErrorNotice, FieldError, FieldSelect, formatDay, formatSoles, PAYMENT_MODE_LABELS } from "./mercourierUi";
+import { isPastDeliveryDate, limaDay, PAST_DELIVERY_DATE } from "@/components/mercourier/mercourierGuide";
+import { Card, CardTitle, CostLines, deliveryDateHint, ErrorNotice, FieldError, FieldSelect, formatDay, formatSoles, PAYMENT_MODE_LABELS } from "./mercourierUi";
 
 interface Props {
   catalog: MercourierCatalog;
@@ -35,6 +36,8 @@ interface FormState {
   operationAmount: string;
   externalReference: string;
   packageNotes: string;
+  /** `AAAA-MM-DD`; vacío = la programa MERCourier. */
+  scheduledDeliveryDate: string;
 }
 
 const PAYMENT_MODES: MercourierPaymentMode[] = ["NO_COBRAR", "EFECTIVO", "YAPE_PLIN", "POS"];
@@ -58,6 +61,7 @@ const toInput = (form: FormState): MercourierShipmentInput => {
   if (form.recipientReference.trim()) input.recipientReference = form.recipientReference.trim();
   if (form.packageNotes.trim()) input.packageNotes = form.packageNotes.trim();
   if (form.pickupBranchId) input.pickupBranchId = Number(form.pickupBranchId);
+  if (form.scheduledDeliveryDate) input.scheduledDeliveryDate = form.scheduledDeliveryDate;
   return input;
 };
 
@@ -78,6 +82,7 @@ export function MercourierShipmentForm({ catalog, onCreated }: Props) {
     operationAmount: "",
     externalReference: "",
     packageNotes: "",
+    scheduledDeliveryDate: "",
   });
 
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -97,7 +102,9 @@ export function MercourierShipmentForm({ catalog, onCreated }: Props) {
 
   const charges = form.paymentMode !== "NO_COBRAR";
   const amountOk = !charges || (Number(form.operationAmount) > 0 && Number.isFinite(Number(form.operationAmount)));
+  const pastDate = isPastDeliveryDate(form.scheduledDeliveryDate);
   const complete =
+    !pastDate &&
     !!form.recipientName.trim() &&
     !!form.recipientPhone.trim() &&
     !!form.recipientAddress.trim() &&
@@ -231,6 +238,12 @@ export function MercourierShipmentForm({ catalog, onCreated }: Props) {
           <Label htmlFor="merc-external" className="mb-2 block">Número de pedido en tu tienda (opcional)</Label>
           <Input id="merc-external" value={form.externalReference} maxLength={100} onChange={(e) => set("externalReference", e.target.value)} aria-invalid={!!fieldErrors.external_reference} />
           <FieldError messages={fieldErrors.external_reference} />
+        </div>
+        <div className="md:col-span-2">
+          <Label htmlFor="merc-date" className="mb-2 block">Fecha de entrega (opcional)</Label>
+          <Input id="merc-date" type="date" className="md:max-w-xs" min={limaDay(new Date())} value={form.scheduledDeliveryDate} onChange={(e) => set("scheduledDeliveryDate", e.target.value)} aria-invalid={pastDate || !!fieldErrors.scheduled_delivery_date} />
+          <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">{deliveryDateHint(catalog.nextServiceDate)}</p>
+          <FieldError messages={pastDate ? [PAST_DELIVERY_DATE] : fieldErrors.scheduled_delivery_date} />
         </div>
         <div className="md:col-span-2">
           <Label htmlFor="merc-notes" className="mb-2 block">Indicaciones para el repartidor (opcional)</Label>
