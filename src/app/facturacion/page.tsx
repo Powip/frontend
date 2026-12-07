@@ -1,14 +1,15 @@
 "use client";
 
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { InactiveIssuersAlert } from "@/app/facturacion/components/InactiveIssuersAlert";
 import { IssuerAccessAlerts } from "@/app/facturacion/components/IssuerAccessAlerts";
 import { ALL_ISSUERS, IssuerFilterSelect } from "@/app/facturacion/components/IssuerFilterSelect";
 import { AddIssuerFlow } from "@/app/facturacion/components/modals/AddIssuerFlow";
 import NotaCreditoModal from "@/app/facturacion/components/modals/NotaCreditoModal";
+import { SolicitudesNotaCredito } from "@/app/facturacion/components/SolicitudesNotaCredito";
 import { AyudaTab } from "@/app/facturacion/components/tabs/AyudaTab";
 import { CertificadoTab } from "@/app/facturacion/components/tabs/CertificadoTab";
 import { EmisoresTab } from "@/app/facturacion/components/tabs/EmisoresTab";
@@ -20,6 +21,7 @@ import { abrirPdfNota, toNotaReporte } from "@/app/facturacion/lib/notas-credito
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { useExtraRucSummary } from "@/features/sunat/extra-ruc/hooks/use-extra-ruc-summary";
 import type { ExtraRucPurchase } from "@/features/sunat/extra-ruc/models/extra-ruc";
 import { DEFAULT_EXTRA_RUC_PRICE } from "@/features/sunat/extra-ruc/utils/ruc-slots";
@@ -35,6 +37,20 @@ import { useTaxDocuments } from "@/hooks/useTaxDocuments";
 import { cn } from "@/lib/utils";
 import { isPaidNotRenewing } from "./components/ExtraRucSlotsCard";
 import { TaxDocumentsTab } from "./components/tabs/TaxDocumentsTab";
+
+const TABS_FROM_LINK = new Set(["comprobantes", "guias", "nc", "reportes", "emisores"]);
+
+/**
+ * Abre la pestaña de `?tab=` (p. ej. el aviso de la campanita «Solicitud de nota de
+ * crédito» lleva a /facturacion?tab=nc). Reacciona también si ya estás en la página.
+ */
+function TabFromLink({ onTab }: { onTab: (tab: string) => void }) {
+  const tab = useSearchParams().get("tab");
+  useEffect(() => {
+    if (tab && TABS_FROM_LINK.has(tab)) onTab(tab);
+  }, [tab, onTab]);
+  return null;
+}
 
 export default function FacturacionPage() {
   const { auth, loading: authLoading } = useAuth();
@@ -130,6 +146,12 @@ export default function FacturacionPage() {
 
   const { mutateAsync: downloadSunatDocumentPdf } = useSunatDocumentPdf();
 
+  // «Notas de crédito requieren aprobación» (opción por empresa en ms-sunat). Quien no
+  // es la dueña solo envía solicitudes; el servidor lo vuelve a comprobar al emitir.
+  const { data: creditNoteApproval } = useCreditNoteApprovalSettings();
+  const approvalRequired = creditNoteApproval?.approvalRequired === true;
+  const needsCreditNoteApproval = approvalRequired && creditNoteApproval?.isOwner !== true;
+
   useEffect(() => {
     if (!authLoading && !auth?.company) {
       toast.error("No tienes una empresa asociada.");
@@ -184,6 +206,10 @@ export default function FacturacionPage() {
 
   return (
     <div className="facturacion-theme mx-auto max-w-7xl space-y-6 p-6">
+      <Suspense fallback={null}>
+        <TabFromLink onTab={setActiveTab} />
+      </Suspense>
+
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Facturación SUNAT</h1>
@@ -368,6 +394,17 @@ export default function FacturacionPage() {
             hasAceptados={aceptados.length > 0}
             onNuevaNota={() => openNotaCredito()}
             onImprimir={(nota) => abrirPdfNota(() => downloadSunatDocumentPdf(nota.id))}
+            nuevaNotaLabel={
+              needsCreditNoteApproval ? "Solicitar Nota de Crédito" : "Nueva Nota de Crédito"
+            }
+            solicitudes={
+              approvalRequired ? (
+                <SolicitudesNotaCredito
+                  isOwner={creditNoteApproval?.isOwner === true}
+                  documents={taxDocuments.documents}
+                />
+              ) : null
+            }
           />
         </TabsContent>
 
@@ -423,6 +460,8 @@ export default function FacturacionPage() {
         documents={taxDocuments.documents}
         profiles={activeProfiles}
         preselectId={ncPreselectId}
+        needsApproval={needsCreditNoteApproval}
+        onSolicitada={() => setActiveTab("nc")}
         onEmitida={() => {
           // The list query is not under `sunatDocumentKeys.all`: refresh it so the credited
           // balance (and a fully credited sale back to «Sin emitir») shows right away.

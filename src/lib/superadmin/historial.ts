@@ -1,0 +1,72 @@
+// FEAT-37 tanda 2 — texto de cada acción del historial del superadmin. El detalle lo arma ms-subscription
+// (`AdminActionsServiceImpl`); si falta algo, el texto se arma con lo que haya.
+import { formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
+import { MEDIOS } from "./acciones";
+import { diaCorto } from "./fechas";
+import type { AdminAction } from "./types";
+
+type Detalle = Record<string, unknown>;
+
+const objeto = (valor: unknown): Detalle => (valor && typeof valor === "object" ? (valor as Detalle) : {});
+const texto = (valor: unknown): string | null => (typeof valor === "string" && valor.trim() ? valor : null);
+const numero = (valor: unknown): number | null => (typeof valor === "number" && Number.isFinite(valor) ? valor : null);
+const soles = (n: number) => (Number.isInteger(n) ? formatSoles(n) : formatSolesDecimales(n));
+const medio = (valor: unknown) => MEDIOS.find((m) => m.value === valor)?.label ?? texto(valor);
+
+function pago(d: Detalle): string {
+  const p = objeto(d.payment);
+  const monto = numero(p.amount);
+  if (monto === null) return "Registró un pago";
+  const como = medio(p.method);
+  const base = `Registró un pago de ${soles(monto)}${como ? ` (${como})` : ""}`;
+  const fin = texto(objeto(d.after).endDate);
+  return p.renew === true && fin ? `${base} y renovó hasta el ${diaCorto(fin)}` : base;
+}
+
+function addOnAgregado(d: Detalle): string {
+  const nombre = texto(d.name) ?? texto(d.code) ?? "un add-on";
+  const despues = objeto(d.after);
+  if (despues.courtesy === true) {
+    const hasta = texto(despues.endDate);
+    return `Agregó ${nombre} de cortesía${hasta ? ` hasta el ${diaCorto(hasta)}` : ""}`;
+  }
+  const monto = numero(despues.amount);
+  return monto !== null && monto > 0 ? `Agregó ${nombre} (${soles(monto)})` : `Agregó ${nombre}`;
+}
+
+export function textoAccion(a: AdminAction): string {
+  const d = objeto(a.detail);
+  switch (a.action) {
+    case "PAYMENT_REGISTERED":
+      return pago(d);
+    case "SUBSCRIPTION_EXTENDED": {
+      const fin = texto(objeto(d.after).endDate);
+      return fin ? `Extendió hasta el ${diaCorto(fin)}` : "Extendió la suscripción";
+    }
+    case "ADDON_ADDED":
+      return addOnAgregado(d);
+    case "ADDON_REMOVED":
+      return `Quitó ${texto(d.name) ?? texto(d.code) ?? "un add-on"}`;
+    case "EXEMPTION_SET": {
+      const hasta = texto(objeto(d.after).until);
+      return hasta ? `Eximió hasta el ${diaCorto(hasta)}` : "Eximió sin fecha";
+    }
+    case "EXEMPTION_LIFTED":
+      return "Quitó la exención";
+    case "SUSPENSION_SET":
+      return "Suspendió";
+    case "SUSPENSION_LIFTED":
+      return "Levantó la suspensión";
+    default:
+      return a.action;
+  }
+}
+
+/** Grupos del filtro «Acción» de la sección Historial. */
+export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] = [
+  { id: "pagos", label: "Pagos", acciones: ["PAYMENT_REGISTERED"] },
+  { id: "extensiones", label: "Extensiones", acciones: ["SUBSCRIPTION_EXTENDED"] },
+  { id: "addons", label: "Add-ons", acciones: ["ADDON_ADDED", "ADDON_REMOVED"] },
+  { id: "exenciones", label: "Exenciones", acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] },
+  { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },
+];

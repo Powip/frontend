@@ -51,6 +51,8 @@ export function toOrder(dto: OrderResponseDto): Order {
 
     taxMode: dto.taxMode,
 
+    billingSunatProfileId: dto.billingSunatProfileId ?? null,
+
     callStatus: dto.callStatus,
     callAttempts: dto.callAttempts,
     callbackAt: toDate(dto.callbackAt),

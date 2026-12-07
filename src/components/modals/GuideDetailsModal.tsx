@@ -1,6 +1,8 @@
 "use client";
 
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
+import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
+import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { orderFinancialState, receiptFinancialState } from "@/utils/orderState";
 
@@ -71,6 +73,9 @@ import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
 import { OlvaOrderShipmentCell } from "@/components/olva/OlvaOrderShipmentCell";
 import SendToMercourierModal from "@/components/mercourier/SendToMercourierModal";
+import SendToDinsidesModal from "@/components/dinsides/SendToDinsidesModal";
+import { DinsidesOrderShipmentCell } from "@/components/dinsides/DinsidesOrderShipmentCell";
+import { DinsidesGuideButton } from "@/components/dinsides/DinsidesGuideButton";
 import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
@@ -84,7 +89,10 @@ import {
   isEvaCourier,
   isOlvaCourier,
   isMercourierCourier,
+  isDinsidesCourier,
 } from "@/utils/courierNormalizer";
+import { buildTrackingUrl } from "@/lib/trackingToken";
+import { shalomPendingOrders, shalomRegistrableOrders } from "@/app/operaciones/guias/_components/guideProviderPending";
 
 export interface ShippingGuide {
   id: string;
@@ -211,6 +219,8 @@ interface GuideDetailsModalProps {
   defaultCourier?: string | null;
   onGuideUpdated?: () => void;
   isCourierView?: boolean;
+  /** FEAT-39 T6 (6.10): «shalom» = al cargar, elige los pedidos que faltan y abre Shalom Pro (una vez por apertura). */
+  initialAction?: "shalom";
 }
 
 const EMPTY_ORDERS: OrderDetail[] = [];
@@ -271,6 +281,7 @@ export default function GuideDetailsModal({
   defaultCourier,
   onGuideUpdated,
   isCourierView = false,
+  initialAction,
 }: GuideDetailsModalProps) {
   const invalidateBusinessData = useInvalidateBusinessData();
   const { auth } = useAuth();
@@ -292,6 +303,8 @@ export default function GuideDetailsModal({
   const [olvaModalOpen, setOlvaModalOpen] = useState(false);
   // MERCourier modal
   const [mercourierModalOpen, setMercourierModalOpen] = useState(false);
+  // Dinsides modal
+  const [dinsidesModalOpen, setDinsidesModalOpen] = useState(false);
 
   // Aliclik modal
   const [aliclikModalOpen, setAliclikModalOpen] = useState(false);
@@ -342,6 +355,7 @@ export default function GuideDetailsModal({
   );
 
   // Estado para tracking por pedido (key = orderId)
+  const keyGate = useShippingKeyGate();
   const [orderTrackingFields, setOrderTrackingFields] = useState<
     Record<
       string,
@@ -443,6 +457,30 @@ export default function GuideDetailsModal({
     }
   }, [open, orderId, guideId, fetchGuide]);
 
+  // FEAT-39 T6 (6.10): el atajo «Registrar en Shalom (N)» de Guías activas abre Shalom Pro con lo que cuenta la fila
+  // (sin registrar o fallidos que todavía no salieron), una sola vez por apertura: no vuelve a abrirse al recargar la
+  // guía (después de registrar o al renovarse el token). Espera una carga de esta apertura, no la de la anterior.
+  const initialActionState = useRef({ done: false, sawLoading: false });
+  useEffect(() => {
+    const state = initialActionState.current;
+    if (!open) {
+      state.done = false;
+      state.sawLoading = false;
+      return;
+    }
+    if (!loaded) {
+      state.sawLoading = true;
+      return;
+    }
+    if (initialAction !== "shalom" || !guide || state.done || !state.sawLoading) return;
+    state.done = true;
+    if (guide.status !== "APROBADA" || normalizeCourier(guide.courierName) !== "Shalom") return;
+    const pending = shalomRegistrableOrders(ordersDetails);
+    if (pending.length === 0) return;
+    setSelectedOrderIds(new Set(pending.map((o) => o.id)));
+    setShalomModalOpen(true);
+  }, [open, initialAction, loaded, guide, ordersDetails]);
+
   // Guardar tracking de un pedido individual
   const handleSaveOrderTracking = async (orderId: string) => {
     const trackingData = orderTrackingFields[orderId];
@@ -457,7 +495,12 @@ export default function GuideDetailsModal({
         `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${orderId}`,
         {
           externalTrackingNumber: trackingData.externalTrackingNumber || null,
-          ...(trackingData.shippingKey || canRevealKey ? { shippingKey: trackingData.shippingKey || null } : {}),
+          // Con el candado puesto el campo va vacío porque la API oculta la clave: no se manda, o la borraría.
+          ...(keyGate.isPadlocked(currentOrder) && !trackingData.shippingKey
+            ? {}
+            : trackingData.shippingKey || canRevealKey
+              ? { shippingKey: trackingData.shippingKey || null }
+              : {}),
           trackingUrl: trackingData.trackingUrl || null,
           shippingOffice: trackingData.shippingOffice || null,
           shippingCode: trackingData.shippingCode || null,
@@ -681,7 +724,7 @@ export default function GuideDetailsModal({
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
     }
 
@@ -1008,7 +1051,7 @@ export default function GuideDetailsModal({
 
       const labelsData = await Promise.all(
         ordersDetails.map(async (order) => {
-          const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${order.orderNumber}`;
+          const trackingUrl = buildTrackingUrl(order.orderNumber);
           // Fuente en mayor resolución (200px) que el tamaño mostrado en la
           // etiqueta (~92px): al imprimir, un QR generado más grande y luego
           // achicado por CSS escanea mejor que uno nativo pequeño. El código
@@ -1756,6 +1799,13 @@ export default function GuideDetailsModal({
                                 </div>
                               )}
 
+                              {/* Envío Dinsides: número, estado y costo del envío */}
+                              {guide && isDinsidesCourier(guide.courierName) && (
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <DinsidesOrderShipmentCell orderIds={guide.orderIds} orderId={order.id} />
+                                </div>
+                              )}
+
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
@@ -1882,6 +1932,16 @@ export default function GuideDetailsModal({
                                   <label className="text-xs text-muted-foreground">
                                     Clave de Envío
                                   </label>
+                                  {!keyLocked && keyGate.isPadlocked(order) ? (
+                                    <ShippingKeyPadlock
+                                      orderId={order.id}
+                                      orderNumber={order.orderNumber}
+                                      onRevealed={(key) => {
+                                        keyGate.markRevealed(order.id, key);
+                                        updateOrderTrackingField(order.id, "shippingKey", key);
+                                      }}
+                                    />
+                                  ) : (
                                   <div className="relative">
                                     <input
                                       type={keyLocked ? "password" : "text"}
@@ -1911,6 +1971,7 @@ export default function GuideDetailsModal({
                                       onClick={(e) => e.stopPropagation()}
                                     />
                                   </div>
+                                  )}
                                 </div>
                                 <div className="space-y-1">
                                   <label className="text-xs text-muted-foreground">
@@ -2186,12 +2247,9 @@ export default function GuideDetailsModal({
                 guide.status === "APROBADA" &&
                 normalizeCourier(guide.courierName) === "Shalom" &&
                 (() => {
-                  // ✅ Calcular cuántos pedidos necesitan envío
-                  const needsShalom = ordersDetails.filter(
-                    (o) =>
-                      !o.shalomStatus || // Sin status
-                      o.shalomStatus === "FALLIDO", // Fallidos
-                  );
+                  // ✅ Calcular cuántos pedidos necesitan envío: sin status o fallidos (FEAT-39 T6: regla compartida
+                  // con «Registrar en Shalom (N)» de Guías activas).
+                  const needsShalom = shalomPendingOrders(ordersDetails);
 
                   // ✅ Solo mostrar botón si hay pedidos pendientes
                   if (needsShalom.length === 0) return null;
@@ -2323,6 +2381,19 @@ export default function GuideDetailsModal({
                     />
                   </div>
                 )}
+              {guide &&
+                guide.status === "APROBADA" &&
+                isDinsidesCourier(guide.courierName) &&
+                ordersDetails.length > 0 && (
+                  <div className="flex gap-2">
+                    <DinsidesGuideButton
+                      guideOrderIds={guide.orderIds}
+                      orderIds={(selectedOrderIds.size > 0 ? ordersDetails.filter((o) => selectedOrderIds.has(o.id)) : ordersDetails).map((o) => o.id)}
+                      hasSelection={selectedOrderIds.size > 0}
+                      onOpen={() => setDinsidesModalOpen(true)}
+                    />
+                  </div>
+                )}
               {guide && (
                 <>
                   <Button variant="outline" onClick={handleExportExcel}>
@@ -2430,6 +2501,26 @@ export default function GuideDetailsModal({
               : ordersDetails
           }
           onClose={() => setMercourierModalOpen(false)}
+          onSuccess={() => {
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
+
+      {/* Modal de Envío a Dinsides */}
+      {guide && isDinsidesCourier(guide.courierName) && (
+        <SendToDinsidesModal
+          open={dinsidesModalOpen}
+          guide={guide}
+          guideOrderIds={guide.orderIds}
+          orders={
+            selectedOrderIds.size > 0
+              ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))
+              : ordersDetails
+          }
+          onClose={() => setDinsidesModalOpen(false)}
           onSuccess={() => {
             fetchGuide();
             void invalidateBusinessData();

@@ -161,7 +161,7 @@ test("configuration remains editable while purchases are off and enable requires
   expect(toggle).toBeDisabled();
   expect(screen.getByRole("link", { name: /Configuración de tienda/ })).toHaveAttribute(
     "href",
-    "/configuracion/tiendas",
+    "/configuracion/tiendas?tab=envios",
   );
   expect(screen.getByRole("button", { name: "Guardar configuración" })).toBeDisabled();
   (getLiveConsole as jest.Mock).mockResolvedValue(fullConsole(true));
@@ -244,7 +244,7 @@ test("save shipping, enable purchases and save activation before opening; refres
   expect(toggle).toBeDisabled();
   expect(screen.getByRole("link", { name: /Configuración de tienda/ })).toHaveAttribute(
     "href",
-    "/configuracion/tiendas",
+    "/configuracion/tiendas?tab=envios",
   );
   // Shipping is saved in Store settings; a fresh readiness response unlocks activation.
   saved = {
@@ -410,7 +410,7 @@ test("administrator config links to centralized delivery settings without invent
   render(<LiveConsolePage />);
   expect(await screen.findByRole("link", { name: /Configuración de tienda/ })).toHaveAttribute(
     "href",
-    "/configuracion/tiendas",
+    "/configuracion/tiendas?tab=envios",
   );
   expect(screen.queryByLabelText("Envío a domicilio")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Envío a agencia")).not.toBeInTheDocument();

@@ -9,6 +9,9 @@ import type {
   CuentaNueva,
   CuentaServidor,
   EnTransitoAdministracion,
+  EnviosAdministracion,
+  FiltroPedidosEnvios,
+  PedidosEnvios,
   ImportacionLocal,
   MetasAdministracion,
   ObjetivosAdministracion,
@@ -121,5 +124,35 @@ export const getComprasAdministracion = async (
   signal?: AbortSignal,
 ): Promise<ComprasAdministracion> => {
   const { data } = await axios.get<ComprasAdministracion>(`${BASE()}/compras`, { params: { fromDate, toDate }, signal });
+  return data;
+};
+
+// ── FEAT-39 T4d: Envíos (Finanzas o «Ver costos de envío»; empresa del token) ──
+
+/** Entregados y rechazados del periodo: cobrado al cliente vs costo del courier, por canal, courier, zona y ticket. */
+export const getEnviosAdministracion = async (
+  fromDate: string,
+  toDate: string,
+  storeId?: string | null,
+  signal?: AbortSignal,
+): Promise<EnviosAdministracion> => {
+  const { data } = await axios.get<EnviosAdministracion>(`${API.ventas}/administracion/envios`, {
+    params: { fromDate, toDate, ...(storeId ? { storeId } : {}) },
+    signal,
+  });
+  return data;
+};
+
+/** Pedidos del periodo con cobrado, costo y resultado, filtrados por tarjeta o grupo (paginado). */
+export const getPedidosEnvios = async (
+  fromDate: string,
+  toDate: string,
+  filtro: FiltroPedidosEnvios,
+  signal?: AbortSignal,
+): Promise<PedidosEnvios> => {
+  const params = Object.fromEntries(
+    Object.entries({ fromDate, toDate, ...filtro }).filter(([, v]) => v !== undefined && v !== null && v !== ""),
+  );
+  const { data } = await axios.get<PedidosEnvios>(`${API.ventas}/administracion/envios/pedidos`, { params, signal });
   return data;
 };

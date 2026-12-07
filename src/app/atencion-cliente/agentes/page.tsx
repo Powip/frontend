@@ -91,7 +91,7 @@ export default function AgentesPage() {
   const isSupervisor = mySelf?.ccRol === "supervisor";
   const activosCount = agentes?.filter((a) => a.ccActivo).length ?? 0;
   const isAdmin =
-    isSuperadmin(auth.user?.email) || hasAdminAccess(auth.user?.role);
+    isSuperadmin(auth.user) || hasAdminAccess(auth.user?.role);
 
   return (
     <div className="flex flex-col h-full">

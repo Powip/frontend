@@ -43,7 +43,6 @@ import { useRouter } from "next/navigation";
 import { isSuperadmin, hasAdminAccess } from "@/config/permissions.config";
 
 interface Store {
-  deliverySettings?: { options: import("@/features/live/types").StoreDeliveryOption[] };
   id: string;
   company_id?: string;
   color?: string | null;
@@ -63,9 +62,9 @@ interface NewStore {
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ShippingZonesTab from "@/features/shipping/ShippingZonesTab";
+import ShippingRulesTab from "@/features/shipping/rules/ShippingRulesTab";
 
 import CatalogoMarcas from "@/components/brands/CatalogoMarcas";
-import StoreDeliverySettings from "@/components/forms/StoreDeliverySettings";
 import GestionAlmacenes from "@/components/forms/GestionAlmacenes";
 import ShopifyStockSection from "@/components/shopify-stock/ShopifyStockSection";
 import ReservationRulesSection from "@/components/stock-rules/ReservationRulesSection";
@@ -122,7 +121,7 @@ export default function TiendasPage() {
   const canAccess =
     !!auth?.user &&
     (hasAdminAccess(auth.user.role) ||
-      isSuperadmin(auth.user.email) ||
+      isSuperadmin(auth.user) ||
       canManageStoreChannels);
   const commercialStores = stores.filter(
     (store) => !store.is_legacy && store.is_active !== false,
@@ -861,7 +860,9 @@ export default function TiendasPage() {
             </Card>
           </TabsContent>
 
-          <TabsContent value="envios" className="space-y-5">{commercialStores.filter(store=>store.id).map(store=><div key={store.id}><h2 className="mb-3 font-semibold">{store.name}</h2><StoreDeliverySettings storeId={store.id!} initial={store.deliverySettings?.options || []} onSaved={()=>void fetchStore()}/></div>)}</TabsContent>
+          <TabsContent value="envios" className="space-y-8">
+            {companyId && <ShippingRulesTab companyId={companyId} />}
+          </TabsContent>
           <TabsContent value="zonas">
             {companyId && <ShippingZonesTab companyId={companyId} />}
           </TabsContent>

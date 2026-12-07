@@ -19,3 +19,22 @@ export async function revealShippingKey(orderId: string): Promise<string | null>
   );
   return data?.shippingKey ?? null;
 }
+
+export interface TrackingKeyView {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  ip: string | null;
+  userAgent: string | null;
+  userId: string | null;
+  userEmail: string | null;
+  createdAt: string;
+}
+
+/** Visitas al link del cliente que mostraron la clave. Solo responde al dueño del negocio (los demás reciben 403). */
+export async function fetchTrackingKeyViews(orderId?: string, limit = 100): Promise<TrackingKeyView[]> {
+  const { data } = await axios.get<TrackingKeyView[]>(`${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/tracking-key-views`, {
+    params: { ...(orderId ? { orderId } : {}), limit },
+  });
+  return Array.isArray(data) ? data : [];
+}

@@ -17,6 +17,8 @@ export interface DistrictMultiSelectProps {
   /** Clave de distrito → nombre de la zona donde ya está. */
   takenBy?: Record<string, string>;
   disabled?: boolean;
+  /** Alto de la lista de departamentos (tiene su propio scroll). */
+  listClassName?: string;
 }
 
 const ALL = allDistricts();
@@ -49,7 +51,13 @@ function group(districts: DistrictRef[]): Groups {
   return groups;
 }
 
-export default function DistrictMultiSelect({ value, onChange, takenBy = {}, disabled = false }: DistrictMultiSelectProps) {
+export default function DistrictMultiSelect({
+  value,
+  onChange,
+  takenBy = {},
+  disabled = false,
+  listClassName = "max-h-[50vh]",
+}: DistrictMultiSelectProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const selected = useMemo(() => new Set(value), [value]);
@@ -131,7 +139,7 @@ export default function DistrictMultiSelect({ value, onChange, takenBy = {}, dis
         )}
       </div>
 
-      <div className="max-h-[50vh] overflow-auto rounded-lg border px-3 py-1">
+      <div className={`${listClassName} overflow-auto rounded-lg border px-3 py-1`}>
         {groups.size === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Sin resultados</p>}
         {[...groups.entries()].map(([department, provinces]) => {
           const departmentKeys = [...provinces.values()].flat().map((d) => d.key);

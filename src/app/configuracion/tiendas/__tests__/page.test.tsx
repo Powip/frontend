@@ -23,10 +23,6 @@ jest.mock("@/components/brands/CatalogoMarcas", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("@/components/forms/StoreDeliverySettings", () => ({
-  __esModule: true,
-  default: (props: any) => <div data-testid={`delivery-${props.storeId}`}>Coberturas: {props.initial.length}</div>,
-}));
 jest.mock("@/components/forms/GestionAlmacenes", () => ({
   __esModule: true,
   default: () => null,
@@ -43,6 +39,10 @@ jest.mock("@/components/stock-rules/ReservationRulesSection", () => ({
 jest.mock("@/components/stock-rules/InventoryRulesSection", () => ({
   __esModule: true,
   default: () => null,
+}));
+jest.mock("@/features/shipping/rules/ShippingRulesTab", () => ({
+  __esModule: true,
+  default: (props: any) => <div data-testid="shipping-rules">Envíos por canal de {props.companyId}</div>,
 }));
 jest.mock("@/features/shipping/couriers/CourierCardsTable", () => ({
   __esModule: true,
@@ -194,12 +194,13 @@ describe("Configuración de tiendas comerciales", () => {
   });
 });
 
-it("opens delivery coverage for commercial stores without exposing the inherited store", async () => {
+it("Envíos muestra solo las reglas por canal: sin el editor viejo de coberturas de Live (FEAT-39 T3c-5)", async () => {
   render(<TiendasPage />);
   await screen.findByText(shop.name);
   await userEvent.setup().click(screen.getByRole("tab", { name: "Envíos" }));
-  expect(await screen.findByTestId(`delivery-${shop.id}`)).toHaveTextContent("Coberturas: 0");
-  expect(screen.queryByTestId(`delivery-${legacy.id}`)).not.toBeInTheDocument();
+  expect(await screen.findByTestId("shipping-rules")).toHaveTextContent(`Envíos por canal de ${companyId}`);
+  expect(screen.queryByRole("region", { name: "Coberturas viejas de Live" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Coberturas viejas de Live/)).not.toBeInTheDocument();
 });
 
 describe("Shopify en Tiendas, con la sesión (FEAT-24 SEC)", () => {

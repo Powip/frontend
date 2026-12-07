@@ -14,6 +14,8 @@ import { formatGoogleMapsClipboardLine } from "@/components/shared/MapsLink";
 import { operationalStatus, orderFinancialState } from "@/utils/orderState";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import type { SalesPhysicalOrderProjection } from "@/utils/commercialOrders";
+import { buildTrackingUrl } from "@/lib/trackingToken";
+import { normalizePlace, regionOf, type Region } from "@/features/shipping/ubigeo";
 
 /* -----------------------------------------------------------------------
    Modelo de fila para las tablas de Pedidos.
@@ -57,6 +59,14 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   notes: string;
   courier?: string | null;
   courierId?: string | null;
+  /** FEAT-39 T6 (6.9): agencia de destino de la venta (`deliverySnapshot.agency ?? shalomDestinationAgency`). */
+  deliveryAgency?: string | null;
+  /** FEAT-39 T6 (6.9): envío cobrado al cliente (`shippingTotal`, en soles). */
+  shippingCharged?: number;
+  /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
+  shippingRule?: string | null;
+  /** FEAT-39 T6 (6.9): zona calculada (Lima Metropolitana / Callao / Provincia) con el destino de la entrega. */
+  deliveryZone?: string | null;
   guideNumber?: string | null;
   hasStockIssue?: boolean;
   zone?: string;
@@ -158,6 +168,14 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     total,
     courier: order.courier ?? null,
     courierId: order.courierId ?? null,
+    deliveryAgency: order.deliverySnapshot?.agency?.trim() || order.shalomDestinationAgency?.trim() || null,
+    shippingCharged: Number.isFinite(Number(order.shippingTotal)) ? Number(order.shippingTotal || 0) : 0,
+    shippingRule: order.shippingRule ?? null,
+    // Como ms-courier: el departamento y la provincia de la entrega del pedido y, si vienen vacíos, los del cliente.
+    deliveryZone: saleZoneLabel(
+      order.deliverySnapshot?.department?.trim() || order.customer?.city,
+      order.deliverySnapshot?.province?.trim() || order.customer?.province,
+    ),
     status: operationalStatus(order.status),
     paymentMethod:
       order.payments?.length > 0 ? order.payments[0].paymentMethod : "—",
@@ -216,6 +234,18 @@ export function mapOrderToSale(order: OrderHeader): Sale {
       subtotal: Number(it.subtotal || 0),
     })),
   };
+}
+
+const ZONE_LABEL: Record<Region, string> = { LIMA: "Lima Metropolitana", CALLAO: "Callao", PROVINCIA: "Provincia" };
+
+/**
+ * FEAT-39 T6 (6.9) — zona calculada del pedido (D5, `regionOf`) con el departamento (`customer.city`) y la provincia.
+ * Sin departamento, o «Lima» sin provincia (no se sabe si es Lima Metropolitana), no se muestra.
+ */
+export function saleZoneLabel(department: string | null | undefined, province: string | null | undefined): string | null {
+  if (!department?.trim()) return null;
+  if (!province?.trim() && normalizePlace(department) === "LIMA") return null;
+  return ZONE_LABEL[regionOf(department, province)];
 }
 
 const SCHEDULED_DISPATCH_FORMAT = new Intl.DateTimeFormat("es-PE", {
@@ -313,7 +343,7 @@ export function buildTrackingWhatsAppMessage(
 ): string {
   let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
   if (orderNumber) {
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+    const trackingUrl = buildTrackingUrl(orderNumber);
     message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
   }
   return message;

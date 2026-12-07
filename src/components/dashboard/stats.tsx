@@ -268,7 +268,7 @@ const FunnelCOD: React.FC<{
     setDownloading(true);
     try {
       const scopedOrders = await getDashboardOrders(storeIds, fromDate, toDate, auth.accessToken, { currency });
-      const orders = (hasAdminAccess(auth.user.role) || isSuperadmin(auth.user.email))
+      const orders = (hasAdminAccess(auth.user.role) || isSuperadmin(auth.user))
         ? scopedOrders
         : scopedOrders.filter((order) => order.sellerId === auth.user.id);
 
@@ -658,7 +658,7 @@ export const Stats: React.FC<StatsProps> = ({ fromDate, toDate }) => {
   const accessToken = auth?.accessToken;
   const userId = auth?.user.id;
   const userRole = auth?.user.role;
-  const isAdmin = hasAdminAccess(userRole) || isSuperadmin(auth?.user.email);
+  const isAdmin = hasAdminAccess(userRole) || isSuperadmin(auth?.user);
   const [retryCount, setRetryCount] = useState(0);
   useEffect(() => {
     const changed = (event: Event) => {

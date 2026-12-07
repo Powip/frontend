@@ -410,20 +410,25 @@ function LineRow({
   );
 }
 
-function DiscountEditor({
+export function DiscountEditor({
   line,
   onApply,
   onSetPrice,
   onClear,
   onClose,
+  allowManual = true,
 }: {
   line: CartItem;
   onApply: (mode: "pct" | "amt", value: number) => void;
   onSetPrice: (v: number) => void;
   onClear: () => void;
   onClose: () => void;
+  /** Cotizaciones ya tiene «Precio unitario», así que oculta el modo Manual. */
+  allowManual?: boolean;
 }) {
-  const [mode, setMode] = useState<"pct" | "amt" | "man">(line.discMode ?? "pct");
+  const [mode, setMode] = useState<"pct" | "amt" | "man">(
+    line.discMode === "man" && !allowManual ? "pct" : (line.discMode ?? "pct"),
+  );
   const [value, setValue] = useState(() => {
     if (line.discMode === "pct" || line.discMode === "amt") {
       return line.discValue != null ? String(line.discValue) : "";
@@ -436,8 +441,8 @@ function DiscountEditor({
 
   return (
     <div className="mt-2 border border-dashed rounded-md p-2.5 bg-background space-y-2">
-      <div className="grid grid-cols-3 gap-1.5">
-        {(["pct", "amt", "man"] as const).map((m) => (
+      <div className={cn("grid gap-1.5", allowManual ? "grid-cols-3" : "grid-cols-2")}>
+        {(allowManual ? (["pct", "amt", "man"] as const) : (["pct", "amt"] as const)).map((m) => (
           <button
             key={m}
             type="button"

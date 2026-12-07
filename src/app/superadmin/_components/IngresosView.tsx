@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
 import { useAdminClients, useAdminOverview, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
@@ -8,6 +8,8 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
 import { buildClientRows, fullName, gatewayLabel, mesesConMovimiento } from "@/lib/superadmin/model";
 import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
+import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { IngresosIntegraciones } from "./IngresosIntegraciones";
 import { Bloque, BotonExcel, SuperKpi } from "./ui";
 
 // FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
@@ -52,7 +54,18 @@ function Linea({ label, valor, fuerte }: { label: string; valor: number; fuerte?
   );
 }
 
-function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOverview; nombrePorUsuario: Map<string, string>; enMora: AdminClient[] | null }) {
+function Contenido({
+  overview,
+  nombrePorUsuario,
+  enMora,
+  clientePorUsuario,
+}: {
+  overview: AdminOverview;
+  nombrePorUsuario: Map<string, string>;
+  enMora: AdminClient[] | null;
+  clientePorUsuario: Map<string, AdminClient>;
+}) {
+  const [pagar, setPagar] = useState<AdminClient | null>(null);
   const mesActual = overview.today.slice(0, 7);
   const meses = [...mesesConMovimiento(overview.months)].reverse();
   const nombre = (userId: string) => nombrePorUsuario.get(userId) ?? `Usuario ${userId.slice(0, 8)}`;
@@ -83,6 +96,27 @@ function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOver
     { id: "vence", header: "Vence", cell: (e) => diaCorto(e.endDate), sortValue: (e) => e.endDate },
     { id: "monto", header: "Monto", cell: (e) => formatSoles(e.amount), sortValue: (e) => e.amount },
     { id: "cobro", header: "Cobro", align: "left", cell: comoSeCobra, sortValue: comoSeCobra },
+    {
+      id: "accion",
+      header: "",
+      align: "right",
+      cell: (e) => {
+        const cliente = e.gateway === "MANUAL" && !e.scheduled ? clientePorUsuario.get(e.userId) : undefined;
+        if (!cliente?.subscriptionId) return null;
+        return (
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              setPagar(cliente);
+            }}
+            className="whitespace-nowrap rounded-lg border border-pc-border px-2 py-1 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
+          >
+            Registrar pago
+          </button>
+        );
+      },
+    },
   ];
 
   const columnasMora: ColumnaTabla<AdminClient>[] = [
@@ -332,6 +366,7 @@ function Contenido({ overview, nombrePorUsuario, enMora }: { overview: AdminOver
           <p className="text-pc-text-muted">sin datos de clientes</p>
         )}
       </Tarjeta>
+      {pagar && <RegistrarPagoDialog client={pagar} onClose={() => setPagar(null)} />}
     </div>
   );
 }
@@ -357,10 +392,15 @@ export function IngresosView() {
   }, [companies.data, clients.data, users.data]);
 
   const enMora = clients.data ? clients.data.clients.filter((c) => c.state === "OVERDUE") : null;
+  const clientePorUsuario = useMemo(() => new Map((clients.data?.clients ?? []).map((c) => [c.userId, c])), [clients.data]);
 
   return (
-    <Bloque query={overview} nombre="suscripciones" variante="kpis">
-      {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} />}
-    </Bloque>
+    <div className="space-y-5">
+      <Bloque query={overview} nombre="suscripciones" variante="kpis">
+        {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} clientePorUsuario={clientePorUsuario} />}
+      </Bloque>
+      {/* Aparte del bloque de suscripciones: carga y falla solo. */}
+      <IngresosIntegraciones />
+    </div>
   );
 }

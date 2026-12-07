@@ -12,10 +12,11 @@ function renderWith({
   status = "ACTIVE",
   email = "dueno@test.pe",
   hasCompany = true,
-}: { access: Access | null; endDate?: string | null; status?: string; email?: string; hasCompany?: boolean }) {
+  platformAdmin = false,
+}: { access: Access | null; endDate?: string | null; status?: string; email?: string; hasCompany?: boolean; platformAdmin?: boolean }) {
   jest.mocked(useAuth).mockReturnValue({
     auth: {
-      user: { id: "u1", email, companyId: hasCompany ? "c1" : null },
+      user: { id: "u1", email, companyId: hasCompany ? "c1" : null, platformAdmin },
       company: hasCompany ? { id: "c1", name: "29 Superfoods" } : null,
       subscription: { id: "s1", status, plan: { id: "p1", name: "Basic" }, gateway: "MANUAL", endDate },
       access,
@@ -64,7 +65,7 @@ it.each([
   ["una empresa al día", { access: { ...aviso, state: "OK" as const, deadline: null } }],
   ["una empresa bloqueada", { access: { ...aviso, state: "BLOQUEADO" as const } }],
   ["sin dato de acceso", { access: null }],
-  ["un superadmin", { access: aviso, email: "octatoledo7@gmail.com" }],
+  ["un superadmin", { access: aviso, email: "superadmin@test.pe", platformAdmin: true }],
   ["un usuario sin empresa (alta nueva en /sin-plan, partners)", { access: aviso, hasCompany: false }],
 ])("no se muestra para %s", (_label, props) => {
   const { container } = renderWith(props);

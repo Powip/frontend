@@ -2,7 +2,6 @@ import {
   canSeeWhatsAppTab,
   hasRouteAccess,
   isAccessGatedRoute,
-  SUPERADMIN_EMAILS,
 } from "../permissions.config";
 
 const JOEL = "joel@aranni.com.pe";
@@ -27,8 +26,9 @@ describe("Pestaña de WhatsApp: solo joel@aranni.com.pe", () => {
     (route) => {
       expect(hasRouteAccess(route, demo)).toBe(false);
       expect(hasRouteAccess(route, undefined)).toBe(false);
-      for (const email of SUPERADMIN_EMAILS.filter((item) => item !== JOEL)) {
-        expect(hasRouteAccess(route, { email })).toBe(false);
+      // Un superadmin (platformAdmin del token) no entra por serlo.
+      for (const superadmin of [{ email: "root@powip.test", platformAdmin: true }, { email: "otro@powip.test", platformAdmin: true }]) {
+        expect(hasRouteAccess(route, superadmin)).toBe(false);
       }
       expect(hasRouteAccess(route, { email: JOEL })).toBe(true);
     },

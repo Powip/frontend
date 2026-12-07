@@ -65,6 +65,7 @@ beforeEach(() => {
     initiateCardRegistration: jest.fn(),
     confirmPayment,
     checkPaymentAgain,
+    verifyPayment: checkPaymentAgain,
     restoreFromStorage,
     retry: jest.fn(),
     goBack: jest.fn(),

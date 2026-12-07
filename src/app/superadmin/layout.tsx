@@ -26,6 +26,7 @@ const SECCIONES = [
   { href: "/superadmin/clientes", label: "Clientes" },
   { href: "/superadmin/ingresos", label: "Ingresos" },
   { href: "/superadmin/usuarios", label: "Usuarios" },
+  { href: "/superadmin/historial", label: "Historial" },
   { href: "/superadmin/plataforma", label: "Plataforma" },
   { href: "/superadmin/crm", label: "CRM" },
 ];
@@ -59,7 +60,7 @@ export default function SuperadminLayout({ children }: { children: React.ReactNo
   const pathname = usePathname() ?? "/superadmin";
   const router = useRouter();
   const { auth, loading } = useAuth();
-  const permitido = !!auth && isSuperadmin(auth.user?.email);
+  const permitido = !!auth && isSuperadmin(auth.user);
 
   useEffect(() => {
     if (!loading && !permitido) router.replace("/");

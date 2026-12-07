@@ -84,6 +84,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ── Mocks de infraestructura ─────────────────────────────────────────────────
 
+// FEAT-39 T3b: la cotización del envío se prueba en page.agencyDelivery.test.tsx y useShippingQuote.test.ts; acá no sale.
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: () => ({ quote: null, error: null, loading: false, fresh: false }),
+}));
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: {
@@ -828,11 +833,10 @@ async function fillCommonRequiredFields() {
     "WHATSAPP",
   );
 
-  // Tipo de entrega: "Retiro en tienda" satisface hasValidDelivery sin
-  // necesitar elegir un courier (el Select de "Método de envío" solo
-  // aparece si el tipo de entrega es DOMICILIO).
+  // FEAT-39 T6: «Retira en la tienda» (opción de «Método de envío») satisface
+  // hasValidDelivery sin elegir un courier.
   await userEvent.selectOptions(
-    within(fieldByLabel(/tipo de entrega/i)).getByRole("combobox"),
+    within(fieldByLabel(/método de envío/i)).getByRole("combobox"),
     "RETIRO_TIENDA",
   );
 }
@@ -1889,7 +1893,10 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     const save = await screen.findByRole("button", { name: "Guardar datos del pedido" });
     await waitFor(() => expect(save).toBeEnabled());
     expect(screen.queryByRole("link", { name: /volver al lead/i })).not.toBeInTheDocument();
-    const shipping = within(fieldByLabel(/^Costo de envío$/)).getByRole("textbox");
+    // FEAT-39 T6 (6.4): en la edición se ve lo guardado; «Cambiar monto» abre el campo.
+    expect(within(fieldByLabel(/^Envío cobrado al cliente$/)).getByText("S/ 11.00")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cambiar monto" }));
+    const shipping = within(fieldByLabel(/^Envío cobrado al cliente$/)).getByRole("textbox");
     await userEvent.clear(shipping);
     await userEvent.type(shipping, "15");
     await userEvent.click(save);
@@ -1911,7 +1918,7 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     }));
     await userEvent.click(screen.getByRole("button", { name: "Editar pedido desde ficha" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ficha del pedido" })).not.toBeInTheDocument());
-    expect(await within(fieldByLabel(/^Costo de envío$/)).findByDisplayValue("15")).toBeInTheDocument();
+    expect(await within(fieldByLabel(/^Envío cobrado al cliente$/)).findByText("S/ 15.00")).toBeInTheDocument();
     expect(mockRouterPush).not.toHaveBeenCalled();
     expect(MOCK_AUTH.setSelectedStore).not.toHaveBeenCalled();
   });
@@ -1958,7 +1965,8 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     renderPage();
     await screen.findByDisplayValue(FOUND_CLIENT.fullName);
 
-    const shipping = within(fieldByLabel(/^Costo de envío$/)).getByRole("textbox");
+    await userEvent.click(await screen.findByRole("button", { name: "Cambiar monto" }));
+    const shipping = within(fieldByLabel(/^Envío cobrado al cliente$/)).getByRole("textbox");
     expect(shipping).toBeEnabled();
     await userEvent.clear(shipping);
     await userEvent.type(shipping, "15");

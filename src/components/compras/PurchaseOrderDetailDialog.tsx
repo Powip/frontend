@@ -269,6 +269,9 @@ export default function PurchaseOrderDetailDialog({ order: summary, access, ware
               {receptions.map((reception) => (
                 <li key={reception.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
                   <span className="font-mono">{reception.number}</span>
+                  {reception.supplierGuide ? (
+                    <span className="text-muted-foreground">Guía del proveedor: {reception.supplierGuide}</span>
+                  ) : null}
                   <span className="text-muted-foreground">
                     {formatPeruDateTime(reception.createdAt)}
                     {reception.userName || reception.userEmail ? ` · ${reception.userName || reception.userEmail}` : ""}

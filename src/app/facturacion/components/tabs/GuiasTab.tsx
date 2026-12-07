@@ -75,6 +75,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
   const [page, setPage] = useState(1);
   const [picking, setPicking] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const rangeProblem = dateFrom && dateTo && dateFrom > dateTo ? "La fecha «desde» no puede ser posterior a «hasta»." : null;
@@ -166,9 +167,14 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
             Inventario › Traslados).
           </p>
         </div>
-        <Button className="gap-1.5" onClick={() => setPicking(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
-          <Plus className="h-4 w-4" aria-hidden="true" /> Emitir guía de remisión
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="gap-1.5" onClick={() => setManual(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Guía manual
+          </Button>
+          <Button className="gap-1.5" onClick={() => setPicking(true)} disabled={Boolean(blockReason)} title={blockReason ?? undefined}>
+            <Plus className="h-4 w-4" aria-hidden="true" /> Emitir guía de remisión
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
@@ -215,6 +221,9 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
               <option value="">Todos los motivos</option>
               <option value="01">01 · {GRE_REASON_LABEL["01"]}</option>
               <option value="04">04 · {GRE_REASON_LABEL["04"]}</option>
+              <option value="07">07 · {GRE_REASON_LABEL["07"]}</option>
+              <option value="13">13 · {GRE_REASON_LABEL["13"]}</option>
+              <option value="17">17 · {GRE_REASON_LABEL["17"]}</option>
             </select>
             <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5" onClick={refresh} disabled={query.isFetching}>
               <RefreshCw className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} aria-hidden="true" /> Actualizar
@@ -347,6 +356,7 @@ export function GuiasTab({ comprobanteRows, issuer }: GuiasTabProps) {
       ) : null}
 
       {orderId ? <GreIssueDialog source={{ kind: "order", orderId }} onClose={() => setOrderId(null)} /> : null}
+      {manual ? <GreIssueDialog source={{ kind: "manual" }} onClose={() => setManual(false)} /> : null}
     </div>
   );
 }

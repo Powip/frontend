@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Clock, Loader2, Truck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Loader2, Plus, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,24 +16,34 @@ import {
   sendDespatchAdviceApi,
 } from "@/features/sunat/despatch-advice/api/despatch-advice.api";
 import { greKeys, useDespatchAdvices, useGreSettings } from "@/features/sunat/despatch-advice/hooks/use-despatch-advices";
-import type { DespatchAdvice, DespatchIdentityDocumentType } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
+import type { DespatchAdvice, DespatchIdentityDocumentType, DespatchUnitCode } from "@/features/sunat/despatch-advice/types/despatch-advice.types";
 import {
+  emptyGreManualItem,
   GRE_DOCUMENT_TYPE_LABEL,
+  GRE_MANUAL_MAX_CODE,
+  GRE_MANUAL_MAX_DESCRIPTION,
+  GRE_MANUAL_MAX_ITEMS,
+  GRE_MANUAL_MAX_REFERENCE,
+  GRE_MANUAL_REASONS,
+  GRE_MAX_REASON_DESCRIPTION,
   GRE_MODE,
   GRE_MODE_LABEL,
   GRE_REASON,
   GRE_REASON_LABEL,
   GRE_STATUS_LABEL,
+  GRE_UNIT_LABEL,
   type GreAddressNames,
   greEmissionBlockReason,
   greErrorMessage,
   type GreFormState,
   greFormFromOrder,
   greFormFromTransfer,
+  greFormManual,
   greFormProblems,
   greFormToRequest,
   greLastErrorText,
   type GreOrderInput,
+  greParseQuantity,
   isLiveDespatchAdvice,
 } from "@/features/sunat/despatch-advice/utils/gre-form";
 import { useActiveTaxDocumentForOrder } from "@/features/sunat/sunat-document/hooks/use-active-tax-document-for-order";
@@ -47,12 +57,15 @@ import { getWarehouseDetails, type Transfer, type WarehouseDetails } from "@/ser
 // - motivo 04 (traslado entre establecimientos) desde un traslado de H5:
 //   partida y llegada de las fichas de los dos almacenes; el destinatario es
 //   el propio emisor (lo completa ms-sunat).
+// - guía manual (motivo 01 o 04): sin pedido ni traslado; partida, llegada y
+//   los ítems (descripción, cantidad, unidad, código) se escriben a mano.
 // Las reglas SUNAT se validan aquí antes de pedir número (una guía rechazada
 // deja un hueco en la serie). Reemplaza el mock en memoria (H12-D6).
 
 export type GreSource =
   | { kind: "order"; orderId: string }
-  | { kind: "transfer"; transfer: Transfer; originName?: string; destinationName?: string };
+  | { kind: "transfer"; transfer: Transfer; originName?: string; destinationName?: string }
+  | { kind: "manual" };
 
 interface Props {
   source: GreSource;
@@ -99,6 +112,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
   const today = useMemo(() => todayInPeru(), []);
   const orderId = source.kind === "order" ? source.orderId : null;
   const transfer = source.kind === "transfer" ? source.transfer : null;
+  const isManual = source.kind === "manual";
 
   const settingsQuery = useGreSettings();
   const settings = settingsQuery.data;
@@ -140,7 +154,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
   const [result, setResult] = useState<DespatchAdvice | null>(null);
 
   const settled = (query: { isPending: boolean; fetchStatus: string }) => !query.isPending || query.fetchStatus === "idle";
-  const sourceReady = transfer ? true : Boolean(order);
+  const sourceReady = transfer || isManual ? true : Boolean(order);
   const dataReady = sourceReady && settled(originWarehouse) && settled(destinationWarehouse) && Boolean(settings);
 
   // Precarga una sola vez, cuando llegaron el pedido (o el traslado), las fichas y la configuración.
@@ -149,7 +163,9 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
     const origin: WarehouseDetails | undefined = originWarehouse.data;
     const destination: WarehouseDetails | undefined = destinationWarehouse.data;
     let next: GreFormState;
-    if (transfer) {
+    if (isManual) {
+      next = greFormManual(today);
+    } else if (transfer) {
       next = greFormFromTransfer(transfer, origin, destination, today);
     } else if (order) {
       const built = greFormFromOrder(order, origin, today);
@@ -170,17 +186,17 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
       next.relatedDocument = { documentType: taxDocument.taxDocumentType, number: `${taxDocument.series}-${Number(taxDocument.correlative)}` };
     }
     setForm(next);
-  }, [form, dataReady, settings, transfer, order, originWarehouse.data, destinationWarehouse.data, taxDocument, today]);
+  }, [form, dataReady, settings, isManual, transfer, order, originWarehouse.data, destinationWarehouse.data, taxDocument, today]);
 
   // El comprobante del pedido puede llegar después de la precarga: se agrega si no se escribió otro.
   useEffect(() => {
-    if (!form || transfer || form.relatedDocument || !taxDocument) return;
+    if (!form || transfer || isManual || form.relatedDocument || !taxDocument) return;
     if (taxDocument.taxDocumentType !== "01" && taxDocument.taxDocumentType !== "03") return;
     const documentType = taxDocument.taxDocumentType;
     setForm((value) =>
       value && !value.relatedDocument ? { ...value, relatedDocument: { documentType, number: `${taxDocument.series}-${Number(taxDocument.correlative)}` } } : value,
     );
-  }, [form, transfer, taxDocument]);
+  }, [form, transfer, isManual, taxDocument]);
 
   const profile = settings?.profiles.find((item) => item.sunatProfileId === form?.sunatProfileId) ?? null;
   const problems = form ? greFormProblems(form, { today, issuerRuc: profile?.ruc ?? null }) : {};
@@ -237,8 +253,13 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
     : settingsQuery.isError
       ? "No se pudo cargar la configuración de guías de remisión."
       : null;
-  const title = transfer ? `Traslado ${transfer.number}` : order ? `Pedido ${order.orderNumber}` : "Pedido";
-  const reasonText = transfer ? `${GRE_REASON.TRANSFER} · ${GRE_REASON_LABEL["04"]}` : `${GRE_REASON.SALE} · ${GRE_REASON_LABEL["01"]}`;
+  const title = isManual ? "Guía manual" : transfer ? `Traslado ${transfer.number}` : order ? `Pedido ${order.orderNumber}` : "Pedido";
+  const reasonText =
+    isManual && form
+      ? `${form.transferReason} · ${GRE_REASON_LABEL[form.transferReason]}`
+      : transfer
+        ? `${GRE_REASON.TRANSFER} · ${GRE_REASON_LABEL["04"]}`
+        : `${GRE_REASON.SALE} · ${GRE_REASON_LABEL["01"]}`;
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
@@ -311,8 +332,40 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
               </select>
             </Field>
 
-            {form.transferReason === GRE_REASON.SALE ? (
-              <Section title="Destinatario">
+            {isManual ? (
+              <Section title="Motivo del traslado">
+                {/* biome-ignore lint/a11y/useSemanticElements: mismo grupo de botones que la modalidad de transporte */}
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Motivo del traslado">
+                  {GRE_MANUAL_REASONS.map((reason) => (
+                    <button
+                      key={reason}
+                      type="button"
+                      aria-pressed={form.transferReason === reason}
+                      onClick={() => update((value) => ({ ...value, transferReason: reason }))}
+                      className={cn(
+                        "min-w-[10rem] flex-1 rounded-md border px-3 py-2 text-center text-xs font-semibold",
+                        form.transferReason === reason ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground",
+                      )}
+                    >
+                      {reason} · {GRE_REASON_LABEL[reason]}
+                    </button>
+                  ))}
+                </div>
+                {form.transferReason === GRE_REASON.OTHER ? (
+                  <Field id="gre-reason-description" label="¿Para qué es el traslado?" hint="SUNAT pide escribir el motivo cuando eliges «Otros»." error={visible("transferReasonDescription")}>
+                    <Input
+                      id="gre-reason-description"
+                      maxLength={GRE_MAX_REASON_DESCRIPTION}
+                      value={form.transferReasonDescription}
+                      onChange={(event) => update((value) => ({ ...value, transferReasonDescription: event.target.value }))}
+                    />
+                  </Field>
+                ) : null}
+              </Section>
+            ) : null}
+
+            {form.transferReason !== GRE_REASON.TRANSFER ? (
+              <Section title={form.transferReason === GRE_REASON.FOR_TRANSFORMATION ? "Destinatario (taller o proveedor)" : form.transferReason === GRE_REASON.COLLECTION ? "Destinatario (quien recibe las prendas)" : "Destinatario"}>
                 <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
                   <Field id="gre-recipient-type" label="Documento">
                     <select
@@ -363,7 +416,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
               <Field
                 id="gre-origin-establishment"
                 label="Código de establecimiento SUNAT"
-                hint={form.transferReason === GRE_REASON.TRANSFER ? undefined : "Opcional en una venta (0000 = domicilio fiscal)."}
+                hint={form.transferReason === GRE_REASON.TRANSFER ? undefined : "Opcional (0000 = domicilio fiscal)."}
                 error={visible("origin.establishmentCode")}
               >
                 <Input
@@ -534,6 +587,16 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
                   />
                 </Field>
               </div>
+              {isManual ? (
+                <Field id="gre-reference" label="Referencia (opcional)" hint="Un código tuyo para encontrar la guía en la lista." error={visible("externalReference")}>
+                  <Input
+                    id="gre-reference"
+                    maxLength={GRE_MANUAL_MAX_REFERENCE}
+                    value={form.externalReference}
+                    onChange={(event) => update((value) => ({ ...value, externalReference: event.target.value }))}
+                  />
+                </Field>
+              ) : null}
               <Field id="gre-note" label="Nota (opcional)" error={visible("note")}>
                 <Input id="gre-note" maxLength={250} value={form.note} onChange={(event) => update((value) => ({ ...value, note: event.target.value }))} />
               </Field>
@@ -571,6 +634,80 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
 
             <Section title={`Productos (${form.items.length})`}>
               {visible("items") ? <p className="text-xs text-destructive">{visible("items")}</p> : null}
+              {isManual ? (
+                <div className="space-y-2">
+                  {form.items.map((item, index) => {
+                    const row = (patch: Partial<typeof item>) =>
+                      update((value) => ({ ...value, items: value.items.map((current, at) => (at === index ? { ...current, ...patch } : current)) }));
+                    const itemError = (key: string) => visible(`items.${index}.${key}`);
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: filas editables sin id propio
+                      <div key={index} className="grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_6rem_9rem_8rem_auto]" data-testid={`gre-manual-item-${index}`}>
+                        <Field id={`gre-item-description-${index}`} label="Descripción" error={itemError("description")}>
+                          <Input
+                            id={`gre-item-description-${index}`}
+                            maxLength={GRE_MANUAL_MAX_DESCRIPTION}
+                            value={item.description}
+                            onChange={(event) => row({ description: event.target.value })}
+                          />
+                        </Field>
+                        <Field id={`gre-item-quantity-${index}`} label="Cantidad" error={itemError("quantity")}>
+                          <Input
+                            id={`gre-item-quantity-${index}`}
+                            inputMode="decimal"
+                            value={item.quantityText ?? String(item.quantity)}
+                            onChange={(event) => row({ quantityText: event.target.value, quantity: greParseQuantity(event.target.value) })}
+                          />
+                        </Field>
+                        <Field id={`gre-item-unit-${index}`} label="Unidad">
+                          <select
+                            id={`gre-item-unit-${index}`}
+                            className={SELECT_CLASS}
+                            value={item.unitCode ?? "NIU"}
+                            onChange={(event) => row({ unitCode: event.target.value as DespatchUnitCode })}
+                          >
+                            {(Object.keys(GRE_UNIT_LABEL) as DespatchUnitCode[]).map((unit) => (
+                              <option key={unit} value={unit}>
+                                {GRE_UNIT_LABEL[unit]}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field id={`gre-item-code-${index}`} label="Código (opcional)" error={itemError("code")}>
+                          <Input
+                            id={`gre-item-code-${index}`}
+                            maxLength={GRE_MANUAL_MAX_CODE}
+                            value={item.code ?? ""}
+                            onChange={(event) => row({ code: event.target.value })}
+                          />
+                        </Field>
+                        <div className="flex items-end">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Quitar ítem ${index + 1}`}
+                            disabled={form.items.length <= 1}
+                            onClick={() => update((value) => ({ ...value, items: value.items.filter((_, at) => at !== index) }))}
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={form.items.length >= GRE_MANUAL_MAX_ITEMS}
+                    onClick={() => update((value) => ({ ...value, items: [...value.items, emptyGreManualItem()] }))}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" /> Agregar ítem
+                  </Button>
+                </div>
+              ) : (
               <div className="max-h-48 overflow-y-auto rounded-md border">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50 text-xs text-muted-foreground">
@@ -593,6 +730,7 @@ export default function GreIssueDialog({ source, onClose, onIssued }: Props) {
                   </tbody>
                 </table>
               </div>
+              )}
             </Section>
 
             {showErrors && Object.keys(problems).length > 0 ? (

@@ -28,6 +28,10 @@ export type CourierScore = "ok" | "var" | "bad";
 export type PaymentDirection = "COURIER_TO_BUSINESS" | "BUSINESS_TO_COURIER";
 export type PaymentStatus = "PENDIENTE" | "APROBADO" | "RECHAZADO" | "ANULADO";
 export type ChargeKind = "almacenaje" | "penalidad" | "descuento" | "otro";
+/** FEAT-39 T5 R2 — cómo cobra el courier su tarifa (solo tipo A): la descuenta de la cobranza o la cobra aparte. */
+export type CostCollection = "DESCUENTA" | "APARTE";
+/** FEAT-39 T5 R6 — de dónde sale el costo del courier de un pedido. */
+export type CourierCostKind = "real" | "estimado" | "sin_tarifa";
 export type PaymentMethod =
   | "yape_negocio"
   | "plin_negocio"
@@ -91,6 +95,22 @@ export interface GuideLiquidation {
   manualStatusNotes: string | null;
   costsConfirmedAt: string | null;
   version: number;
+  // FEAT-39 T5 (R2, R6, R7). Pueden faltar si responde un ms-courier anterior: ausente = no se muestra.
+  /** null si la guía no es tipo A. */
+  costCollection?: CostCollection | null;
+  /** Lo que rinde el courier: todo el COD (aparte) o el COD menos los costos (descuenta). */
+  codARendir?: number | null;
+  fletePorPagar?: number | null;
+  envioCobradoClientes?: number;
+  /** null si a algún pedido le falta el costo. */
+  margenEnvio?: number | null;
+  costsStatus?: "tarifa" | "faltan" | "real";
+  /** true = creada desde la fecha de corte de T5: rechazado = ida + retorno + intentos y se cargan intentos extra. */
+  newRejectionRules?: boolean;
+  /** El tipo por defecto salió de la ficha del courier (R1). */
+  chargeTypeFromProfile?: boolean;
+  /** «Cómo cobra su tarifa» sale de la ficha (la guía no tiene uno propio). */
+  costCollectionFromProfile?: boolean;
 }
 
 export interface WeekPoint {
@@ -129,6 +149,10 @@ export interface LiquidationKpis {
   fletePorPagar: { amount: number; guides: number };
   /** Pedidos nuevos de una reasignación: total, entregados y todavía en camino. */
   reasignados: { count: number; delivered: number; active: number };
+  /** FEAT-39 T5 R7: costos de las guías activas sin liquidar; `faltanTarifas` = guías con algún pedido sin tarifa. */
+  costosPendientes?: { monto: number; guias: number; faltanTarifas: number };
+  /** FEAT-39 T5 R7: suma de los saldos positivos de las guías activas. */
+  netoPorCobrar?: { monto: number; guias: number };
 }
 export interface LiquidationOverview {
   capabilities: LiquidationCapabilities;
@@ -169,7 +193,8 @@ export interface LiquidationOrder {
   otherGuide: string | null;
   bruto: number;
   adelanto: number;
-  deliveryCost: number;
+  /** Solo la entrega (la ida, si fue rechazado): es lo que escribe PATCH …/cost. null = falta la tarifa (FEAT-39 T5). */
+  deliveryCost: number | null;
   deliveryCostSource: "pedido" | "tarifa" | "sin_tarifa" | null;
   failedCost: number;
   returnCost: number;
@@ -188,6 +213,22 @@ export interface LiquidationOrder {
   pickupKeySentAt: string | null;
   /** Productos del pedido (solo en el detalle). */
   items?: Array<{ name: string | null; quantity: number }>;
+  // FEAT-39 T5 (R4, R6), solo en el detalle. Pueden faltar si responde un ms-courier anterior.
+  /** Envío cobrado al cliente (0 si rechazó). */
+  shippingCharged?: number;
+  /** Entrega + comisión + fallidas + retorno; null si falta la tarifa. */
+  courierCost?: number | null;
+  courierCostKind?: CourierCostKind;
+  /** Cobrado − costo; null si el costo es null. */
+  shippingMargin?: number | null;
+  /** Intentos fallidos que paga (base + extra). */
+  failedAttempts?: number;
+  /** Los sumados a mano con «+1 intento» (0 a 10). */
+  extraFailedAttempts?: number;
+  /** El retorno es el estimado de la ficha (rechazado sin registro de retorno). */
+  returnCostEstimated?: boolean;
+  /** Se puede escribir el costo de la entrega (si falta, no se ofrece editar). */
+  costEditable?: boolean;
 }
 export interface LiquidationPayment {
   id: string;
@@ -393,9 +434,12 @@ export async function getAgencyPending(companyId: string, signal?: AbortSignal) 
 export async function setChargeType(
   companyId: string,
   guideId: string,
-  body: { chargeType: ChargeType; codSubtype?: CodSubtype; collectDifference?: boolean | null },
+  body: { chargeType: ChargeType; codSubtype?: CodSubtype; collectDifference?: boolean | null; costCollection?: CostCollection | null },
 ) {
-  return (await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/charge-type`, body)).data;
+  // FEAT-39 T5: «cómo cobra su tarifa» solo existe con tipo A (con B o C ms-courier responde 400).
+  const { costCollection, ...rest } = body;
+  const payload = body.chargeType === "A" && costCollection !== undefined ? { ...rest, costCollection } : rest;
+  return (await axiosAuth.patch<LiquidationDetail>(`${guidePath(companyId, guideId)}/charge-type`, payload)).data;
 }
 export async function setLiquidationStatus(
   companyId: string,
@@ -457,6 +501,14 @@ export async function voidCharge(companyId: string, guideId: string, chargeId: s
   return (
     await axiosAuth.post<LiquidationDetail>(`${guidePath(companyId, guideId)}/charges/${encodeURIComponent(chargeId)}/void`, { notes })
   ).data;
+}
+/** FEAT-39 T5 R4 — «+1 intento» / «−1» de un pedido. Devuelve el detalle de la guía. */
+export async function changeFailedAttempts(companyId: string, guideId: string, orderId: string, delta: 1 | -1) {
+  return (await axiosAuth.post<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/failed-attempts`, { delta })).data;
+}
+/** FEAT-39 T5 R5 — costo del courier escrito a mano (soles, 2 decimales, ≥ 0); null vuelve al calculado. */
+export async function setOrderCourierCost(companyId: string, guideId: string, orderId: string, cost: number | null) {
+  return (await axiosAuth.patch<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/cost`, { cost })).data;
 }
 export async function markPickedUp(companyId: string, guideId: string, orderId: string, notes?: string) {
   return (await axiosAuth.post<LiquidationDetail>(`${orderPath(companyId, guideId, orderId)}/agency/picked-up`, { notes })).data;

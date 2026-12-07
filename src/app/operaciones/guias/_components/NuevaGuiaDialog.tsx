@@ -143,6 +143,8 @@ export default function NuevaGuiaDialog({
           status: o.status,
           stockState: o.stockState,
           externalSource: o.externalSource,
+          courierId: o.courierId,
+          courier: o.courier,
         })),
     [orders, selectedIds],
   );
@@ -205,9 +207,7 @@ export default function NuevaGuiaDialog({
             status: "ASIGNADO_A_GUIA",
             courier: guideData.courierName,
             courierId: guideData.courierId || null,
-            ...(guideData.orderCarrierCosts?.[orderId] !== undefined
-              ? { carrierShippingCost: guideData.orderCarrierCosts[orderId] }
-              : {}),
+            // FEAT-39 T2: el costo de envío lo guarda ms-courier al crear la guía (ficha + lo editado en el modal).
           });
         }
         updatingGuide = null;

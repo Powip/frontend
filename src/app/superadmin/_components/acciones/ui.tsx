@@ -1,0 +1,151 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { diaCorto } from "@/lib/superadmin/fechas";
+
+// FEAT-37 tanda 2 — piezas comunes de los diálogos de acciones del superadmin.
+
+export const ESTILO_CAMPO =
+  "h-9 w-full rounded-lg border border-pc-border bg-pc-card px-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary";
+
+/** Diálogo que no se cierra mientras guarda (ni con Escape ni con clic afuera). */
+export function DialogoAccion({
+  titulo,
+  descripcion,
+  guardando,
+  onClose,
+  children,
+}: {
+  titulo: string;
+  descripcion: string;
+  guardando: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(abierto) => {
+        if (!abierto && !guardando) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{titulo}</DialogTitle>
+          <DialogDescription>{descripcion}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 text-[13px]">{children}</div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Campos del formulario; quedan bloqueados después de una falla sin respuesta clara (ver `useAccion`). */
+export function CamposAccion({ bloqueado, children }: { bloqueado: boolean; children: ReactNode }) {
+  return (
+    <fieldset disabled={bloqueado} className="m-0 min-w-0 space-y-3 border-0 p-0">
+      {children}
+    </fieldset>
+  );
+}
+
+export function Campo({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block font-medium">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+export function Nota({ tono = "neutro", children }: { tono?: "neutro" | "warn"; children: ReactNode }) {
+  const color = tono === "warn" ? "border-amber-300 bg-amber-50 text-amber-900" : "border-pc-border-soft bg-pc-bg text-pc-text-muted";
+  return <p className={`rounded-lg border px-3 py-2 text-[12px] ${color}`}>{children}</p>;
+}
+
+export function ErrorAccion({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[12px] text-red-800">
+      {error}
+    </p>
+  );
+}
+
+export function Botones({
+  onClose,
+  onConfirm,
+  guardando,
+  deshabilitado,
+  confirmar = "Confirmar",
+  peligro,
+}: {
+  onClose: () => void;
+  onConfirm?: () => void;
+  guardando: boolean;
+  deshabilitado?: boolean;
+  confirmar?: string;
+  peligro?: boolean;
+}) {
+  return (
+    <div className="flex justify-end gap-2 pt-1">
+      <button
+        type="button"
+        onClick={onClose}
+        disabled={guardando}
+        className="rounded-lg border border-pc-border px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50"
+      >
+        {onConfirm ? "Cancelar" : "Cerrar"}
+      </button>
+      {onConfirm && (
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={guardando || deshabilitado}
+          className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50 ${peligro ? "bg-red-600" : "bg-pc-primary"}`}
+        >
+          {guardando ? "Guardando…" : confirmar}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Motivo obligatorio de una acción (queda en el historial). */
+export function Motivo({ id, value, onChange }: { id: string; value: string; onChange: (valor: string) => void }) {
+  return (
+    <Campo id={id} label="Motivo">
+      <textarea
+        id={id}
+        rows={2}
+        maxLength={500}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-pc-border bg-pc-card px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+      />
+    </Campo>
+  );
+}
+
+/** Con una Flow que le va a cobrar, la acción manual no se ofrece: solo el aviso y Cerrar. */
+export function ConFlowCobrando({
+  titulo,
+  cuando,
+  queNo,
+  onClose,
+}: {
+  titulo: string;
+  cuando: string | null;
+  queNo: string;
+  onClose: () => void;
+}) {
+  return (
+    <DialogoAccion titulo={titulo} descripcion="Este cliente paga con Flow." guardando={false} onClose={onClose}>
+      <Nota tono="warn">{cuando ? `Flow le cobra el ${diaCorto(cuando)}. ${queNo}` : `Flow le va a cobrar. ${queNo}`}</Nota>
+      <Botones onClose={onClose} guardando={false} />
+    </DialogoAccion>
+  );
+}

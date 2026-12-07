@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import type { SendToOlvaFieldName, SendToOlvaFormValues } from "./olva-form-types";
-import { OlvaFieldHint } from "./olva-field-hint";
+import { OlvaFieldHint, OlvaFieldLabelRow } from "./olva-field-hint";
 
 interface OlvaTextFieldProps
   extends Omit<
@@ -28,6 +28,8 @@ interface OlvaTextFieldProps
   transform?: (value: string) => string;
   /** Short help shown in a tooltip next to the label (ⓘ icon). */
   hint?: ReactNode;
+  /** Shown next to the label, outside it (it does not change the field's name). */
+  badge?: ReactNode;
 }
 
 /** A labelled text input bound to the lot form, with its validation message. */
@@ -36,6 +38,7 @@ export function OlvaTextField({
   label,
   description,
   hint,
+  badge,
   required = false,
   transform,
   ...inputProps
@@ -48,15 +51,17 @@ export function OlvaTextField({
       name={name}
       render={({ field }) => (
         <FormItem className="min-w-0">
-          <FormLabel className="flex items-center gap-1">
-            {label}
-            {required ? (
-              <span aria-hidden="true" className="text-destructive">
-                {" *"}
-              </span>
-            ) : null}
-            {hint ? <OlvaFieldHint>{hint}</OlvaFieldHint> : null}
-          </FormLabel>
+          <OlvaFieldLabelRow badge={badge}>
+            <FormLabel className="flex items-center gap-1">
+              {label}
+              {required ? (
+                <span aria-hidden="true" className="text-destructive">
+                  {" *"}
+                </span>
+              ) : null}
+              {hint ? <OlvaFieldHint>{hint}</OlvaFieldHint> : null}
+            </FormLabel>
+          </OlvaFieldLabelRow>
           <FormControl>
             <Input
               {...inputProps}

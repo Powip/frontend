@@ -41,8 +41,6 @@ export function ShopifySyncConfigModal({
   const [chosenStoreId, setChosenStoreId] = useState('');
   const selectedStoreId = chosenStoreId || onlyStoreId;
   const targetStoreId = storeId || selectedStoreId;
-  const [checkoutsEnabled, setCheckoutsEnabled] = useState(false);
-  const [checkoutsStartDate, setCheckoutsStartDate] = useState('2025-01-01');
   const [productStrategy, setProductStrategy] = useState<'all' | 'from_orders'>('all');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -61,20 +59,16 @@ export function ShopifySyncConfigModal({
         {
           companyId,
           storeId: targetStoreId,
-          checkouts: {
-            enabled: checkoutsEnabled,
-            startDate: checkoutsEnabled
-              ? new Date(checkoutsStartDate).toISOString()
-              : undefined,
-          },
+          // Los carritos ya no se importan; el campo se sigue mandando porque la solicitud lo exige.
+          checkouts: { enabled: false },
           products: { strategy: productStrategy },
         },
       );
       setSuccess(true);
-      toast.success('Sincronizacion iniciada correctamente');
+      toast.success('Sincronización iniciada correctamente');
     } catch (err: unknown) {
       const fallback =
-        err instanceof Error ? err.message : 'Error al iniciar sincronizacion';
+        err instanceof Error ? err.message : 'Error al iniciar sincronización';
       toast.error(parseShopifySyncError(err, fallback));
     } finally {
       setLoading(false);
@@ -83,8 +77,6 @@ export function ShopifySyncConfigModal({
 
   const handleClose = () => {
     setSuccess(false);
-    setCheckoutsEnabled(false);
-    setCheckoutsStartDate('2025-01-01');
     setProductStrategy('all');
     onClose();
   };
@@ -94,7 +86,7 @@ export function ShopifySyncConfigModal({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold">
-            {success ? 'Sincronizacion iniciada' : 'Configurar sincronizacion inicial'}
+            {success ? 'Sincronización iniciada' : 'Configurar sincronización inicial'}
           </DialogTitle>
           {!success && (
             <p className="text-sm text-muted-foreground">Tienda: {shopUrl}</p>
@@ -104,7 +96,7 @@ export function ShopifySyncConfigModal({
         {success ? (
           <div className="py-4">
             <p className="text-gray-600">
-              Los datos se estan importando en segundo plano. Podes cerrar esta ventana.
+              Los datos se están importando en segundo plano. Puedes cerrar esta ventana.
             </p>
           </div>
         ) : (
@@ -141,7 +133,7 @@ export function ShopifySyncConfigModal({
             <div>
               <p className="text-sm font-medium text-gray-700 mb-1">Ventas</p>
               <p className="text-sm text-gray-600">
-                Las ventas se sincronizaran a partir de hoy{' '}
+                Las ventas se sincronizarán a partir de hoy{' '}
                 {new Date().toLocaleDateString('es-PE', {
                   timeZone: 'America/Lima',
                   day: '2-digit',
@@ -150,33 +142,6 @@ export function ShopifySyncConfigModal({
                 })}
                 .
               </p>
-            </div>
-
-            {/* Checkouts */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <input
-                  type="checkbox"
-                  id="checkouts-enabled"
-                  checked={checkoutsEnabled}
-                  onChange={(e) => setCheckoutsEnabled(e.target.checked)}
-                  className="rounded"
-                />
-                <label
-                  htmlFor="checkouts-enabled"
-                  className="text-sm font-medium text-gray-700 cursor-pointer"
-                >
-                  Importar carritos abandonados
-                </label>
-              </div>
-              {checkoutsEnabled && (
-                <input
-                  type="date"
-                  value={checkoutsStartDate}
-                  onChange={(e) => setCheckoutsStartDate(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              )}
             </div>
 
             {/* Productos */}
@@ -193,7 +158,7 @@ export function ShopifySyncConfigModal({
                     checked={productStrategy === 'all'}
                     onChange={() => setProductStrategy('all')}
                   />
-                  Importar todo el catalogo
+                  Importar todo el catálogo
                 </label>
                 <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
                   <input
@@ -234,7 +199,7 @@ export function ShopifySyncConfigModal({
                     Iniciando...
                   </>
                 ) : (
-                  'Iniciar sincronizacion'
+                  'Iniciar sincronización'
                 )}
               </Button>
             </>

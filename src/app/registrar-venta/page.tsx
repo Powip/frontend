@@ -55,6 +55,7 @@ import {
   SaleChannelField,
 } from "@/components/registrar-venta/SaleChannelField";
 import { SaleOriginField } from "@/components/registrar-venta/SaleOriginField";
+import { BillingIssuerField } from "@/components/registrar-venta/BillingIssuerField";
 import {
   crmSalePayload,
   linkSaleToConversation,
@@ -93,6 +94,27 @@ import { usePacksEngine } from "@/hooks/usePacksEngine";
 import { useSaleEngine } from "@/hooks/useSaleEngine";
 import { useSuggestedPrices } from "@/hooks/useSuggestedPrices";
 import { useCompanyCouriers } from "@/hooks/useCompanyCouriers";
+import { useShippingQuote } from "@/features/shipping/rules/useShippingQuote";
+import { useSaleCouriers } from "@/features/shipping/rules/useSaleCouriers";
+import {
+  DELIVERY_TYPE_LABEL,
+  MANUAL_SHIPPING_RULE,
+  ZONE_LABEL,
+  agencyNameOf,
+  chargedFromQuote,
+  deliveryOptionsOf,
+  fallbackDeliveryMode,
+  fallbackSaleCouriers,
+  isShalomCourier,
+  saleCourierSuffix,
+  salePlaceKey,
+  saleRegion,
+  saleZoneOf,
+  shippingNeedsAmount,
+  type ShippingAmountNeed,
+} from "@/features/shipping/rules/saleShipping";
+import type { DeliveryMode, ShippingQuoteInput } from "@/features/shipping/types";
+import SaleShippingBox from "@/features/shipping/rules/SaleShippingBox";
 import type { Client, ClientType, DocumentType } from "@/interfaces/ICliente";
 import type { CartItem, OrderHeader } from "@/interfaces/IOrder";
 import type { BundleProductRef, GiftOption, Pack, VolumePack } from "@/interfaces/IPack";
@@ -152,6 +174,24 @@ import {
 } from "@/utils/commercialOrders";
 
 type ClientSearchState = "idle" | "found" | "not_found" | "error";
+
+/* FEAT-39 T6 (6.1, 6.2): valores especiales de «Método de envío». */
+const OTHER_COURIER = "OTROS";
+/** «Retira en la tienda (sin envío)»: tipo de entrega RETIRO_TIENDA, sin courier. */
+const PICKUP_OPTION = "RETIRO_TIENDA";
+
+/** 6.5 (D-B): qué falta para registrar cuando el envío cobrado se tiene que escribir a mano. */
+const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
+  NO_ENVIO: "La regla de envío no envía a este destino: elige otro courier o escribe el monto a mano",
+  POR_COORDINAR: "Escribe el envío cobrado al cliente (la regla dice «por coordinar»)",
+  ERROR: "Escribe el envío cobrado al cliente (no se pudo calcular el envío)",
+};
+
+/** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
+function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
+  const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
+  return options.length ? options : [DeliveryType.DOMICILIO];
+}
 
 const CustomerServiceModal = dynamic(
   () => import("@/components/modals/CustomerServiceModal"),
@@ -305,6 +345,12 @@ function RegistrarVentaContent() {
   const [shalomAgencyApiName, setShalomAgencyApiName] = useState("");
   // `id_agencia` (ter_id) de la agencia elegida en el catálogo; se borra si se escribe el nombre a mano.
   const [shalomAgencyId, setShalomAgencyId] = useState("");
+  // FEAT-39 T6 (6.3): el catálogo de agencias Shalom no cargó; la agencia se escribe a mano.
+  const [shalomCatalogDown, setShalomCatalogDown] = useState(false);
+  // FEAT-39 T6 (6.1): courier que se sacó porque no está habilitado en la tienda o el canal elegidos (venta nueva).
+  const [courierDropped, setCourierDropped] = useState<string | null>(null);
+  // FEAT-39 T6 (6.2): en un pedido sin entrega propia se eligió un courier que entrega en agencia y quedó a domicilio.
+  const [agencyForcedHome, setAgencyForcedHome] = useState(false);
   const [clientErrors, setClientErrors] = useState<
     Partial<Record<keyof typeof emptyClientForm, string>>
   >({});
@@ -346,12 +392,15 @@ function RegistrarVentaContent() {
     salesChannel: undefined as SalesChannel | undefined,
     salesChannelId: undefined as string | undefined,
     closingChannel: undefined as SalesChannel | undefined,
-    deliveryType: DeliveryType.DOMICILIO as DeliveryType | undefined,
+    // FEAT-39 T6 (6.2): el tipo de entrega sale del método de envío; la venta nueva arranca sin tipo.
+    deliveryType: undefined as DeliveryType | undefined,
     entregaEn: "DOMICILIO" as "DOMICILIO" | "SUCURSAL" | undefined,
     enviaPor: undefined as string | undefined,
     customerNotes: "",
   });
   const [salesRegion, setSalesRegion] = useState<"LIMA" | "PROVINCIA">("LIMA");
+  // Edición: departamento y provincia con los que se cargó el pedido. Mientras no cambien, queda la región guardada.
+  const [savedRegionPlace, setSavedRegionPlace] = useState<string | null>(null);
 
   /* ---------------- Programar envío ----------------
      Mismo mecanismo que "Reprogramar" en Pedidos (RescheduleDialog /
@@ -392,6 +441,12 @@ function RegistrarVentaContent() {
   const [paymentMethod, setPaymentMethod] = useState("");
   const [shippingTotal, setShippingTotal] = useState(0);
   const [shippingTotalDisplay, setShippingTotalDisplay] = useState(""); // Para manejar input con decimales
+  // FEAT-39 T3b: el envío cobrado lo calcula la regla de la tienda y el canal; si el vendedor escribe el monto, queda
+  // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
+  const [shippingManual, setShippingManual] = useState(false);
+  const [shippingRecalc, setShippingRecalc] = useState(false);
+  // El monto del campo lo puso la regla: si la cotización falla o deja de aplicar, se saca (no se guarda uno viejo).
+  const [shippingFromRule, setShippingFromRule] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
   const [advancePaymentDisplay, setAdvancePaymentDisplay] = useState(""); // Para manejar input con decimales
   // Monto ya aprobado (pagos PAID) de una orden en edición: NO es editable y no
@@ -409,6 +464,8 @@ function RegistrarVentaContent() {
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
 
   const [taxMode, setTaxMode] = useState<"AUTOMATICO" | "INCLUIDO">("INCLUIDO");
+  // «Facturar con»: RUC emisor del pedido; null = el predeterminado.
+  const [billingSunatProfileId, setBillingSunatProfileId] = useState<string | null>(null);
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
   const paymentProofInputRef = useRef<HTMLInputElement>(null);
@@ -708,10 +765,14 @@ function RegistrarVentaContent() {
     const cust = orderData.customer;
     setClientFound(cust);
     setOriginalClient(cust);
-    setClientForm(clientToFormFields(cust));
+    const loadedClientForm = clientToFormFields(cust);
+    setClientForm(loadedClientForm);
     setOrderDeliveryAgency(orderData.deliverySnapshot?.agency ?? "");
     setShalomAgencyApiName("");
     setShalomAgencyId("");
+    setShalomCatalogDown(false);
+    setCourierDropped(null);
+    setAgencyForcedHome(false);
     setSearchState("found");
 
     // --- Detalles de la venta ---
@@ -727,6 +788,7 @@ function RegistrarVentaContent() {
     });
 
     setSalesRegion(orderData.salesRegion);
+    setSavedRegionPlace(salePlaceKey(loadedClientForm.department, loadedClientForm.province));
 
     // --- Programar envío (si el pedido ya venía reprogramado) ---
     if (orderData.callStatus === "SCHEDULED" && orderData.callbackAt) {
@@ -741,6 +803,9 @@ function RegistrarVentaContent() {
     const shippingValue = Number(orderData.shippingTotal) || 0;
     setShippingTotal(shippingValue);
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
+    setShippingManual(false);
+    setShippingRecalc(false);
+    setShippingFromRule(false);
 
     // --- Productos ---
     const mappedCart: CartItem[] = orderData.items.map((item) => {
@@ -779,6 +844,7 @@ function RegistrarVentaContent() {
     if (orderData.taxMode) {
       setTaxMode(orderData.taxMode as "AUTOMATICO" | "INCLUIDO");
     }
+    setBillingSunatProfileId(orderData.billingSunatProfileId ?? null);
 
     setOrderPayments(orderData.payments ?? []);
   }, [orderData]);
@@ -931,7 +997,7 @@ function RegistrarVentaContent() {
   };
 
   /* ---------------- Packs & Promos (solo UI) ---------------- */
-  const isAdmin = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const isAdmin = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const { packs: localPacks } = usePacks();
   // FEAT-24 H9: los regalos (GIFT) ya no salen del navegador. FEAT-32 M6a: en la venta nueva tampoco el
   // volumen (VOLUME): regalo y volumen los calcula el motor de ms-ventas (useSaleEngine).
@@ -1180,7 +1246,11 @@ function RegistrarVentaContent() {
     setOrderDeliveryAgency("");
     setShalomAgencyApiName("");
     setShalomAgencyId("");
+    setShalomCatalogDown(false);
+    setCourierDropped(null);
+    setAgencyForcedHome(false);
     setSalesRegion("LIMA");
+    setSavedRegionPlace(null);
     setScheduleDelivery(false);
     setScheduledDeliveryDate("");
 
@@ -1188,6 +1258,9 @@ function RegistrarVentaContent() {
     setPaymentMethod("");
     setShippingTotal(0);
     setShippingTotalDisplay("");
+    setShippingManual(false);
+    setShippingRecalc(false);
+    setShippingFromRule(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
     setMontoYaAprobado(0);
@@ -1199,6 +1272,7 @@ function RegistrarVentaContent() {
     setPendingProofUpload(null);
     if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
     setTaxMode("INCLUIDO");
+    setBillingSunatProfileId(null);
 
     // Order data (para modo edición)
     setOrderData(null);
@@ -1207,13 +1281,16 @@ function RegistrarVentaContent() {
     setMetaPubliId("");
   };
 
-  // Auto-calcular salesRegion basándose en el departamento del cliente
+  // Auto-calcular salesRegion con el departamento y la provincia del cliente (FEAT-39 D5: Lima Metropolitana y Callao
+  // son Lima; Huaral, Cañete y el resto, provincia). En la edición queda la guardada hasta que cambien.
   useEffect(() => {
-    if (clientForm.department) {
-      const autoRegion = clientForm.department.toUpperCase() === "LIMA" ? "LIMA" : "PROVINCIA";
-      setSalesRegion(autoRegion);
+    if (!clientForm.department) return;
+    if (savedRegionPlace !== null) {
+      if (savedRegionPlace === salePlaceKey(clientForm.department, clientForm.province)) return;
+      setSavedRegionPlace(null);
     }
-  }, [clientForm.department]);
+    setSalesRegion(saleRegion(clientForm.department, clientForm.province));
+  }, [clientForm.department, clientForm.province, savedRegionPlace]);
 
   // Auto-cargar productos cuando cambia el inventario (instantáneo, sin debounce).
   // OJO: no incluir `searchProducts` en las deps — su identidad cambia en cada
@@ -1247,6 +1324,10 @@ function RegistrarVentaContent() {
   }, [productQuery, selectedInventory]);
 
   const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingShopifyCodOrder);
+  const saleZone = saleZoneOf(clientForm.department, clientForm.province);
+  // Edición sin cambiar el lugar: si la región guardada no es la que da hoy la regla, se muestra la guardada.
+  const keptSavedRegion =
+    savedRegionPlace !== null && !!saleZone && saleRegion(clientForm.department, clientForm.province) !== salesRegion;
   const clientDocumentErrors = validateClientDocument(
     clientForm.documentType,
     clientForm.documentNumber,
@@ -1601,6 +1682,8 @@ function RegistrarVentaContent() {
         // --- Envío ---
         shippingTotal: shippingTotal ?? 0,
         courier: orderDetails.enviaPor ?? null,
+        ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
+        ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
         // «Recojo en agencia»: la agencia elegida queda como entrega propia del pedido.
         ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim()
           ? { delivery: { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } }
@@ -1609,6 +1692,7 @@ function RegistrarVentaContent() {
 
         // --- Modo de impuestos ---
         taxMode: taxMode,
+        billingSunatProfileId,
 
         // --- Notas ---
         customerNotes: orderDetails.customerNotes,
@@ -1779,7 +1863,18 @@ function RegistrarVentaContent() {
             salesRegion: salesRegion,
             shippingTotal: shippingTotal ?? 0,
             courier: orderDetails.enviaPor ?? null,
+            // FEAT-39 T3b: si cambió el courier, también su id (Otros = sin id); si no, queda el guardado.
+            ...((orderDetails.enviaPor ?? null) !== (orderData.courier ?? null) ? { courierId: selectedCourierId } : {}),
+            // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
+            ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+            // FEAT-39 T6 (6.2): pasó a «Retira en la tienda»: sin envío y sin regla.
+            ...(orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA
+              ? { shippingRule: null }
+              : {}),
             taxMode: taxMode,
+            ...(billingSunatProfileId !== (orderData.billingSunatProfileId ?? null)
+              ? { billingSunatProfileId }
+              : {}),
             ...(orderDetails.customerNotes !== (orderData.customerNotes ?? "")
               ? { customerNotes: orderDetails.customerNotes }
               : {}),
@@ -2172,6 +2267,210 @@ function RegistrarVentaContent() {
 
   const grandTotal = subtotal + taxes + shippingTotal;
 
+  /* ---------------- FEAT-39 T6 (6.1, 6.2): couriers del canal y tipo de entrega ---------------- */
+  // La agencia de recojo solo se puede guardar al registrar una venta nueva o en pedidos que ya
+  // tienen entrega propia; un pedido antiguo sin entrega propia no la admite.
+  const agencyDeliveryAllowed = !orderId || !!orderData?.deliverySnapshot;
+  // «Retira en la tienda» se ofrece donde antes se ofrecía «Retiro en tienda negocio»: venta nueva o pedido sin entrega propia.
+  const pickupOffered = !orderData?.deliverySnapshot;
+  const saleChannelId = orderDetails.salesChannelId || orderData?.salesChannelId || null;
+  // C1: los couriers habilitados en la tienda y el canal. Si no responde, la lista de la empresa (como antes).
+  const saleCouriers = useSaleCouriers(companyId, origin.storeId, saleChannelId);
+  const fallbackCouriers = useMemo(() => fallbackSaleCouriers(couriers), [couriers]);
+  const courierOptions = saleCouriers.data?.couriers ?? fallbackCouriers;
+  const usingFallbackCouriers = !saleCouriers.data;
+  // Sin la lista de C1, se espera la de la empresa (como antes); con C1, no.
+  const couriersListLoading = usingFallbackCouriers && isLoadingCouriers;
+  const chosenCourier = courierOptions.find((courier) => courier.name === orderDetails.enviaPor) ?? null;
+  const chosenIsOther = orderDetails.enviaPor === OTHER_COURIER;
+  // Venta nueva: cambió la tienda o el canal y la lista nueva no llegó (se ve la anterior). Con un courier de la lista no
+  // se registra hasta que llegue; si falla o tarda más que el tope, se usa la de la empresa (nunca traba para siempre).
+  const saleCouriersStale = !orderId && !!saleCouriers.data && !saleCouriers.fresh && !!orderDetails.enviaPor && !chosenIsOther;
+  // Edición: el courier guardado se muestra aunque ya no esté en la lista (no se borra).
+  const savedCourierOutside = !!orderId && !!orderDetails.enviaPor && !chosenIsOther && !chosenCourier ? orderDetails.enviaPor : null;
+  const chosenMode: DeliveryMode | null = !orderDetails.enviaPor
+    ? null
+    : chosenIsOther
+      ? "AMBOS"
+      : (chosenCourier?.deliveryMode ?? fallbackDeliveryMode(orderDetails.enviaPor));
+  const deliveryChoices = chosenMode ? deliveryChoicesOf(chosenMode, agencyDeliveryAllowed) : [];
+  // Un pedido guardado con un tipo que el courier ya no da lo sigue mostrando (no se cambia solo).
+  const visibleDeliveryChoices =
+    orderDetails.deliveryType && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !deliveryChoices.includes(orderDetails.deliveryType)
+      ? [DeliveryType.DOMICILIO, DeliveryType.PUNTO_EXTERNO].filter((type) => type === orderDetails.deliveryType || deliveryChoices.includes(type))
+      : deliveryChoices;
+  // Pedido anterior a la entrega por agencia en el que se eligió un courier que entrega en agencia: queda a domicilio.
+  const legacyAgencyNote = agencyForcedHome && chosenMode === "AGENCIA";
+  const shalomChosen = isShalomCourier(chosenCourier ?? (orderDetails.enviaPor && !chosenIsOther ? { name: orderDetails.enviaPor } : null));
+  // El id va con la lista de C1 y, si el nombre no está ahí, con la de la empresa (como antes).
+  const selectedCourierId = chosenCourier?.courierId ?? couriers.find((courier) => courier.name === orderDetails.enviaPor)?.id ?? null;
+
+  const clearAgency = () => {
+    setShalomAgencyApiName("");
+    setShalomAgencyId("");
+    if (!orderData?.deliverySnapshot) setOrderDeliveryAgency("");
+  };
+
+  const handleShippingMethodChange = (value: string) => {
+    setCourierDropped(null);
+    setShalomCatalogDown(false);
+    clearAgency();
+    if (value === PICKUP_OPTION) {
+      setAgencyForcedHome(false);
+      setOrderDetails((prev) => ({ ...prev, enviaPor: undefined, deliveryType: DeliveryType.RETIRO_TIENDA, entregaEn: "SUCURSAL" }));
+      // Retira en la tienda = sin envío: el monto anterior (de la regla o escrito) no se cobra.
+      setShippingTotal(0);
+      setShippingTotalDisplay("");
+      setShippingManual(false);
+      setShippingFromRule(false);
+      return;
+    }
+    // Edición: al volver de «Retira en la tienda» vuelve el envío guardado (y su regla, que no se manda), salvo que el
+    // pedido ya estuviera guardado como retiro o se esté recalculando (lo pone la regla).
+    if (
+      orderId && orderData && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA &&
+      orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && !shippingRecalc
+    ) {
+      const saved = Number(orderData.shippingTotal) || 0;
+      setShippingTotal(saved);
+      setShippingTotalDisplay(saved === 0 ? "" : String(saved));
+      setShippingManual(false);
+      setShippingFromRule(false);
+    }
+    const mode = value === OTHER_COURIER
+      ? "AMBOS"
+      : (courierOptions.find((courier) => courier.name === value)?.deliveryMode ?? fallbackDeliveryMode(value));
+    const choices = deliveryChoicesOf(mode, agencyDeliveryAllowed);
+    setAgencyForcedHome(mode === "AGENCIA" && !agencyDeliveryAllowed);
+    setOrderDetails((prev) => ({
+      ...prev,
+      enviaPor: value,
+      deliveryType: prev.deliveryType && choices.includes(prev.deliveryType) ? prev.deliveryType : choices[0],
+      entregaEn: "DOMICILIO",
+    }));
+  };
+
+  const handleDeliveryTypeChoice = (type: DeliveryType) => {
+    if (type === orderDetails.deliveryType) return;
+    if (type !== DeliveryType.PUNTO_EXTERNO) clearAgency();
+    setOrderDetails((prev) => ({ ...prev, deliveryType: type }));
+  };
+
+  // Venta nueva: si la tienda o el canal no habilitan el courier elegido, se saca (con la agencia) y se avisa; si el
+  // courier ya no da el tipo de entrega elegido (llegó su ficha), pasa al suyo.
+  useEffect(() => {
+    if (orderId || !orderDetails.enviaPor || orderDetails.enviaPor === OTHER_COURIER) return;
+    const name = orderDetails.enviaPor;
+    const option = courierOptions.find((courier) => courier.name === name);
+    if (!option) {
+      if (!saleCouriers.fresh) return;
+      setCourierDropped(name);
+      setShalomCatalogDown(false);
+      setShalomAgencyApiName("");
+      setShalomAgencyId("");
+      setOrderDeliveryAgency("");
+      setOrderDetails((prev) => ({ ...prev, enviaPor: undefined, deliveryType: undefined }));
+      return;
+    }
+    const choices = deliveryChoicesOf(option.deliveryMode, true);
+    if (orderDetails.deliveryType && !choices.includes(orderDetails.deliveryType)) {
+      if (choices[0] !== DeliveryType.PUNTO_EXTERNO) {
+        setShalomAgencyApiName("");
+        setShalomAgencyId("");
+        setOrderDeliveryAgency("");
+      }
+      setOrderDetails((prev) => ({ ...prev, deliveryType: choices[0] }));
+    }
+  }, [orderId, orderDetails.enviaPor, orderDetails.deliveryType, courierOptions, saleCouriers.fresh]);
+
+  /* ---------------- FEAT-39 T3b: envío cobrado según la regla de la tienda y el canal ---------------- */
+  const shipsToCustomer =
+    orderDetails.deliveryType === DeliveryType.DOMICILIO || orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const saleIsCod = leadId
+    ? leadCollectionCondition === "COD"
+    : ["CONTRA_ENTREGA", "CONTRAENTREGA"].includes(paymentMethod) || (!!orderId && orderData?.paymentCondition === "COD");
+  // Las reglas están en soles: una venta en otra moneda no se cotiza. En una venta guardada, solo con «Recalcular».
+  const quotableCurrency = !leadId || leadCurrency === "PEN";
+  const hasQuoteDestination =
+    !!origin.storeId && !!clientForm.department.trim() && !!clientForm.province.trim() && !!clientForm.district.trim();
+  const canQuote = shipsToCustomer && quotableCurrency && hasQuoteDestination;
+  const quoteEnabled = canQuote && (!orderId || shippingRecalc);
+  const atAgency = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim();
+  const shippingQuoteInput: ShippingQuoteInput | null = quoteEnabled
+    ? {
+        storeId: origin.storeId,
+        channelId: saleChannelId,
+        courierId: selectedCourierId,
+        destination: {
+          department: clientForm.department,
+          province: clientForm.province,
+          district: clientForm.district,
+          ...(atAgency ? { agencyKey: shalomAgencyId || null, agencyName: agencyNameOf(orderDeliveryAgency) } : {}),
+        },
+        purchaseAmount: Math.max(0, Math.round((subtotal + taxes) * 100) / 100),
+        cod: saleIsCod,
+      }
+    : null;
+  const shippingQuote = useShippingQuote(companyId, shippingQuoteInput);
+  const freshQuote = shippingQuote.fresh ? shippingQuote.quote : null;
+  // Lo que dice la regla va al campo, salvo que el vendedor haya escrito el monto. «Por coordinar» y «no envío» lo dejan vacío.
+  useEffect(() => {
+    if (!freshQuote || shippingManual) return;
+    const charged = chargedFromQuote(freshQuote);
+    setShippingTotal(charged ?? 0);
+    setShippingTotalDisplay(charged == null ? "" : String(charged));
+    setShippingFromRule(true);
+  }, [freshQuote, shippingManual]);
+  // Sin cotización vigente (falló, cambió el cliente, pasó a «Retiro en tienda»…), lo que había puesto la regla se saca:
+  // no se guarda el monto de otro destino sin su regla. Mientras calcula, queda (el registro está trabado).
+  useEffect(() => {
+    if (!shippingFromRule || shippingManual || freshQuote || (quoteEnabled && shippingQuote.loading)) return;
+    // Al editar vuelve lo guardado; en una venta nueva, vacío.
+    const fallback = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
+    setShippingTotal(fallback);
+    setShippingTotalDisplay(fallback === 0 ? "" : String(fallback));
+    setShippingFromRule(false);
+  }, [shippingFromRule, shippingManual, freshQuote, quoteEnabled, shippingQuote.loading, orderId, orderData?.shippingTotal]);
+  const shippingPending = quoteEnabled && !shippingManual && shippingQuote.loading;
+  // 6.5 (D-B): «no envío», «por coordinar» o la cotización caída piden el monto escrito («0» vale; borrar no cuenta).
+  const shippingNeed = shippingNeedsAmount({
+    shipsToCustomer,
+    quoteEnabled,
+    quote: freshQuote,
+    quoteError: shippingQuote.error,
+    manualText: shippingManual ? shippingTotalDisplay : null,
+  });
+  // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
+  const shippingRuleToSave: string | null | undefined = !shipsToCustomer
+    ? undefined
+    : shippingManual
+      ? MANUAL_SHIPPING_RULE
+      : freshQuote
+        ? freshQuote.rule.label.slice(0, 120)
+        : undefined;
+  const handleShippingText = (text: string) => {
+    // FEAT-39 T3b: lo escrito a mano manda; la regla ya no lo pisa.
+    setShippingManual(true);
+    setShippingTotalDisplay(text);
+    // Solo actualizar el valor numérico si es un número válido (no estados intermedios como "10.").
+    if (text === "" || !text.endsWith(".")) setShippingTotal(text === "" ? 0 : Number(text));
+  };
+  // «Volver al calculado» o el monto escrito y borrado (V5: vacío no vale): con la regla, la cotización vuelve a poner
+  // su monto (si no da monto —por coordinar, no disponible o error— se sigue pidiendo); sin cotizar, vuelve lo guardado
+  // (en una venta nueva, nada).
+  const backToCalculatedShipping = () => {
+    setShippingManual(false);
+    if (quoteEnabled) return;
+    const base = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
+    setShippingTotal(base);
+    setShippingTotalDisplay(base === 0 ? "" : String(base));
+  };
+  const shippingIdleHint = !quotableCurrency
+    ? "La regla de envío se aplica a ventas en soles: escribe el monto."
+    : !hasQuoteDestination
+      ? "Se calcula con la regla del canal cuando completes el destino del cliente."
+      : undefined;
+
   const pendingPayment = Math.max(grandTotal - (leadId ? leadApproved : montoYaAprobado) - advancePayment, 0);
 
   /* ---------------- Validaciones ---------------- */
@@ -2183,32 +2482,30 @@ function RegistrarVentaContent() {
   // FEAT-32 M6b (§7.17): un pack «a elegir» sin la talla y el color de cada unidad no se puede registrar.
   const linesMissingChoice = linesWithIncompleteChoice(cart);
 
-  // La agencia de recojo solo se puede guardar al registrar una venta nueva o en pedidos que ya
-  // tienen entrega propia; un pedido antiguo sin entrega propia no la admite.
-  const agencyDeliveryAllowed = !orderId || !!orderData?.deliverySnapshot;
-  const isShalomCourier = /shalom/i.test(orderDetails.enviaPor ?? "");
   const hasValidCourier = Boolean(orderDetails.enviaPor) &&
-    (Boolean(orderId) || orderDetails.enviaPor === "OTROS" ||
-      couriers.some((courier) => courier.name === orderDetails.enviaPor));
+    (Boolean(orderId) || chosenIsOther || !!chosenCourier);
+  const hasDeliveryAgency = !!orderDeliveryAgency.trim();
 
   const hasValidDelivery = orderData?.deliverySnapshot
     ? orderDetails.deliveryType === DeliveryType.DOMICILIO ||
-      (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim())
+      (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && hasDeliveryAgency)
     : orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ||
     (orderDetails.deliveryType === DeliveryType.DOMICILIO && hasValidCourier) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier &&
-      !!orderDeliveryAgency.trim());
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && hasDeliveryAgency);
+  const deliveryChecklistMessage =
+    !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
+      ? "Elige el método de envío"
+      : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
+        // Pedido antiguo guardado en agencia sin entrega propia: el campo de agencia no se ofrece (no se puede guardar).
+        ? "Este pedido no admite recojo en agencia: elige «A domicilio» u otro método de envío"
+        : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
+          ? "Elige la agencia de destino"
+          : "Configura el método de entrega";
 
   const handleShalomAgencySelect = (agency: ShalomAgencyOption) => {
     setShalomAgencyApiName(agency.api_name);
     setShalomAgencyId(String(agency.id_agencia));
     setOrderDeliveryAgency(`Shalom — ${agency.nombre_agencia}`.slice(0, 150));
-    // Shalom entrega en agencia: al elegir una, el pedido pasa a «Recojo en agencia».
-    setOrderDetails((prev) =>
-      prev.deliveryType === DeliveryType.PUNTO_EXTERNO
-        ? prev
-        : { ...prev, deliveryType: DeliveryType.PUNTO_EXTERNO },
-    );
   };
 
   const hasValidPayments = !!leadId || orderData?.commercialStage === "LEAD" || !!paymentMethod;
@@ -2248,7 +2545,10 @@ function RegistrarVentaContent() {
     hasValidPayments &&
     !linesMissingSku.length &&
     !linesMissingChoice.length &&
-    !packsEngine.pvsOpen;
+    !packsEngine.pvsOpen &&
+    !shippingPending &&
+    !shippingNeed &&
+    !saleCouriersStale;
 
   const checklist = [
     { ok: origin.hasStore, msg: "Selecciona la tienda de la venta" },
@@ -2272,7 +2572,10 @@ function RegistrarVentaContent() {
     { ok: !!orderDetails.orderType, msg: "Selecciona el tipo de orden" },
     { ok: hasValidSalesChannel, msg: "Selecciona el canal de venta de esta tienda" },
     { ok: !!orderDetails.closingChannel, msg: "Selecciona el canal de cierre" },
-    { ok: hasValidDelivery, msg: "Configura el método de entrega" },
+    { ok: hasValidDelivery, msg: deliveryChecklistMessage },
+    ...(saleCouriersStale ? [{ ok: false, msg: "Cargando los couriers del canal…" }] : []),
+    ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
+    ...(shippingNeed ? [{ ok: false, msg: SHIPPING_NEED_MESSAGE[shippingNeed] }] : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
   ];
   const checklistDone = checklist.filter((c) => c.ok).length;
@@ -2854,37 +3157,15 @@ function RegistrarVentaContent() {
                       </div>
                     </div>
 
-                    {/* Región de Venta - Toggle Pills */}
+                    {/* Zona calculada (FEAT-39 T6, 6.6): sale del departamento y la provincia, sin botón manual */}
                     <div className="space-y-2">
-                      <Label>Región de venta</Label>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSalesRegion("LIMA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
-                            salesRegion === "LIMA"
-                              ? "border-green-600 bg-green-600 text-white"
-                              : "border-border text-muted-foreground hover:border-green-600/40"
-                          }`}
-                        >
-                          Lima
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSalesRegion("PROVINCIA")}
-                          className={`rounded-full border-[1.5px] px-4 py-1.5 text-xs font-bold transition ${
-                            salesRegion === "PROVINCIA"
-                              ? "border-green-600 bg-green-600 text-white"
-                              : "border-border text-muted-foreground hover:border-green-600/40"
-                          }`}
-                        >
-                          Provincia
-                        </button>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Se calcula automáticamente según el departamento, pero puedes cambiarlo
-                        manualmente.
-                      </p>
+                      {saleZone && !keptSavedRegion ? (
+                        <p className="text-xs font-medium text-muted-foreground">{`Zona calculada: ${ZONE_LABEL[saleZone]}`}</p>
+                      ) : orderId ? (
+                        <p className="text-xs font-medium text-muted-foreground">
+                          {`Zona guardada: ${salesRegion === "LIMA" ? "Lima" : "Provincia"}`}
+                        </p>
+                      ) : null}
                       {salesRegion === "PROVINCIA" && (
                         <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-800 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
                           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -3343,36 +3624,6 @@ function RegistrarVentaContent() {
                   </div>
 
                   </div>
-                  {/* Costo de envío - envío a domicilio o recojo en agencia */}
-                  {(orderDetails.deliveryType === DeliveryType.DOMICILIO ||
-                    orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO) && (
-                    <div className="space-y-1">
-                      <Label>Costo de envío</Label>
-                      <Input
-                        type="text"
-                        inputMode="decimal"
-                        value={shippingTotalDisplay}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          // Permitir vacío, números enteros y decimales (incluyendo estados intermedios como "10.")
-                          if (val === "" || /^\d*\.?\d*$/.test(val)) {
-                            setShippingTotalDisplay(val);
-                            // Solo actualizar el valor numérico si es un número válido
-                            if (val === "" || !val.endsWith(".")) {
-                              setShippingTotal(val === "" ? 0 : Number(val));
-                            }
-                          }
-                        }}
-                        onBlur={(e) => {
-                          // Al perder el foco, asegurarse de que el valor sea un número válido
-                          const val = e.target.value;
-                          const numVal = parseFloat(val) || 0;
-                          setShippingTotal(numVal);
-                          setShippingTotalDisplay(numVal === 0 ? "" : String(numVal));
-                        }}
-                      />
-                    </div>
-                  )}
 
                   <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
@@ -3556,6 +3807,11 @@ function RegistrarVentaContent() {
                         : "Los precios ya incluyen impuestos"}
                     </p>
                   </div>
+                  <BillingIssuerField
+                    value={billingSunatProfileId}
+                    onChange={setBillingSunatProfileId}
+                    disabled={isSubmitting}
+                  />
                 </CardContent>
               </Card>
 
@@ -3688,43 +3944,92 @@ function RegistrarVentaContent() {
                       </Select>
                     </div>
 
-                    {/* Tipo de entrega */}
-                    <div className="space-y-1">
+                    {/* Método de envío (FEAT-39 T6, 6.1): los couriers del canal, «Otros» y «Retira en la tienda» */}
+                    <div className="md:col-span-2 space-y-1">
                       <Label>
-                        Tipo de entrega <span className="text-destructive">*</span>
+                        Método de envío <span className="text-destructive">*</span>
                       </Label>
                       <Select
-                        disabled={isSubmitting}
-                        value={orderDetails.deliveryType ?? ""}
-                        onValueChange={(v) => {
-                          setOrderDetails({
-                            ...orderDetails,
-                            deliveryType: v as DeliveryType,
-                            enviaPor: undefined,
-                          });
-                          setShalomAgencyApiName("");
-                          setShalomAgencyId("");
-                          if (!orderData?.deliverySnapshot) setOrderDeliveryAgency("");
-                        }}
+                        disabled={isSubmitting || couriersListLoading}
+                        value={orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ? PICKUP_OPTION : (orderDetails.enviaPor ?? "")}
+                        onValueChange={handleShippingMethodChange}
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar tipo de entrega" />
+                          <SelectValue
+                            placeholder={couriersListLoading ? "Cargando..." : "Seleccionar método de envío"}
+                          />
                         </SelectTrigger>
                         <SelectContent>
-                          {!orderData?.deliverySnapshot && (
-                            <SelectItem value={DeliveryType.RETIRO_TIENDA}>
-                              Retiro en tienda negocio
+                          {courierOptions.map((courier) => (
+                            <SelectItem key={courier.courierId} value={courier.name}>
+                              {courier.name}
+                              {saleCourierSuffix(courier, freshQuote)}
+                            </SelectItem>
+                          ))}
+                          {savedCourierOutside && (
+                            <SelectItem value={savedCourierOutside}>
+                              {savedCourierOutside}
+                              {usingFallbackCouriers ? "" : " — no habilitado en este canal"}
                             </SelectItem>
                           )}
-                          <SelectItem value={DeliveryType.DOMICILIO}>Envío a domicilio</SelectItem>
-                          {agencyDeliveryAllowed && (
-                            <SelectItem value={DeliveryType.PUNTO_EXTERNO}>Recojo en tienda courier</SelectItem>
-                          )}
+                          <SelectItem value={OTHER_COURIER}>Otros</SelectItem>
+                          {pickupOffered && <SelectItem value={PICKUP_OPTION}>Retira en la tienda (sin envío)</SelectItem>}
                         </SelectContent>
                       </Select>
+                      {courierDropped && (
+                        <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                          {courierDropped} no está habilitado en este canal: elige otro método de envío.
+                        </p>
+                      )}
+                      {saleCouriers.failed && (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          No se pudo leer la regla del canal: se muestran todos los couriers de la empresa.
+                        </p>
+                      )}
+                      {usingFallbackCouriers && couriersError && (
+                        <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+                          <span>No se pudieron cargar los métodos de envío.</span>
+                          <Button type="button" variant="outline" size="sm" onClick={() => void retryCouriers()}>
+                            Reintentar
+                          </Button>
+                        </div>
+                      )}
+
+                      {/* Tipo de entrega (6.2): sale del courier; con dos opciones se elige */}
+                      {orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ? (
+                        <p className="text-sm text-muted-foreground">
+                          Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[DeliveryType.RETIRO_TIENDA]}</span>
+                        </p>
+                      ) : visibleDeliveryChoices.length > 1 ? (
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="group" aria-label="Tipo de entrega">
+                          <span>Tipo de entrega:</span>
+                          {visibleDeliveryChoices.map((type) => (
+                            <Button
+                              key={type}
+                              type="button"
+                              size="sm"
+                              variant={orderDetails.deliveryType === type ? "default" : "outline"}
+                              className="h-7 rounded-full px-3 text-xs"
+                              aria-pressed={orderDetails.deliveryType === type}
+                              disabled={isSubmitting}
+                              onClick={() => handleDeliveryTypeChoice(type)}
+                            >
+                              {type === DeliveryType.DOMICILIO ? "A domicilio" : "Recojo en agencia"}
+                            </Button>
+                          ))}
+                        </div>
+                      ) : orderDetails.deliveryType ? (
+                        <p className="text-sm text-muted-foreground">
+                          Tipo de entrega: <span className="font-semibold text-foreground">{DELIVERY_TYPE_LABEL[orderDetails.deliveryType]}</span>
+                        </p>
+                      ) : null}
+                      {legacyAgencyNote && orderDetails.deliveryType === DeliveryType.DOMICILIO && (
+                        <p className="text-xs text-muted-foreground">Pedido anterior a la entrega por agencia: se mantiene a domicilio.</p>
+                      )}
                     </div>
 
-                    {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !isShalomCourier && (
+                    {/* Agencia de destino (6.3): obligatoria con «Recojo en agencia» */}
+                    {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !shalomChosen && (
                       <div className="md:col-span-2 space-y-1">
                         <Label htmlFor="order-delivery-agency">Agencia y sucursal de este pedido</Label>
                         <Input
@@ -3732,7 +4037,8 @@ function RegistrarVentaContent() {
                           value={orderDeliveryAgency}
                           maxLength={150}
                           disabled={isSubmitting}
-                          placeholder="Ej.: Shalom — agencia principal"
+                          placeholder="Ej.: Olva — sucursal Centro"
+                          aria-invalid={!hasDeliveryAgency}
                           onChange={(event) => {
                             setOrderDeliveryAgency(event.target.value);
                             setShalomAgencyId("");
@@ -3741,85 +4047,82 @@ function RegistrarVentaContent() {
                         />
                       </div>
                     )}
-
-                    {/* Método de envío */}
-                    {(orderDetails.deliveryType === DeliveryType.DOMICILIO ||
-                      (agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO)) && (
+                    {agencyDeliveryAllowed && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomChosen && (
                       <div className="md:col-span-2 space-y-1">
-                        <Label>
-                          Método de envío <span className="text-destructive">*</span>
-                        </Label>
-                        <Select
-                          disabled={isSubmitting || isLoadingCouriers}
-                          value={orderDetails.enviaPor ?? ""}
-                          onValueChange={(v) => {
-                            setOrderDetails({
-                              ...orderDetails,
-                              enviaPor: v,
-                            });
-                            setShalomAgencyApiName("");
-                            setShalomAgencyId("");
-                            if (!orderData?.deliverySnapshot) setOrderDeliveryAgency("");
-                          }}
-                        >
-                          <SelectTrigger>
-                            <SelectValue
-                              placeholder={
-                                isLoadingCouriers ? "Cargando..." : "Seleccionar método de envío"
-                              }
+                        {shalomCatalogDown ? (
+                          <>
+                            <Label htmlFor="order-shalom-agency-text">Agencia de Shalom (destino) *</Label>
+                            <Input
+                              id="order-shalom-agency-text"
+                              value={orderDeliveryAgency.replace(/^Shalom — /, "")}
+                              maxLength={140}
+                              disabled={isSubmitting}
+                              placeholder="Ej.: Trujillo Av. España"
+                              aria-invalid={!hasDeliveryAgency}
+                              onChange={(event) => {
+                                const text = event.target.value;
+                                setOrderDeliveryAgency(text.trim() ? `Shalom — ${text}`.slice(0, 150) : "");
+                                setShalomAgencyId("");
+                                setShalomAgencyApiName("");
+                              }}
                             />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {couriers.map((courier) => (
-                              <SelectItem key={courier.id} value={courier.name}>
-                                {courier.name}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value="OTROS">Otros</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        {couriersError && (
-                          <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-                            <span>No se pudieron cargar los métodos de envío.</span>
-                            <Button type="button" variant="outline" size="sm" onClick={() => void retryCouriers()}>
-                              Reintentar
-                            </Button>
-                          </div>
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              Escribe la agencia (no se pudo cargar el catálogo de Shalom).
+                            </p>
+                          </>
+                        ) : (
+                          <ShalomAgencyField
+                            label="Agencia de Shalom (destino) *"
+                            selectedAgency={shalomAgencyApiName}
+                            onSelect={handleShalomAgencySelect}
+                            onClear={() => {
+                              setShalomAgencyApiName("");
+                              setShalomAgencyId("");
+                              setOrderDeliveryAgency("");
+                            }}
+                            onCatalogUnavailable={() => setShalomCatalogDown(true)}
+                            location={{
+                              department: clientForm.department,
+                              province: clientForm.province,
+                              district: clientForm.district,
+                            }}
+                            disabled={isSubmitting}
+                            required={!hasDeliveryAgency}
+                          />
+                        )}
+                        {hasDeliveryAgency && (
+                          <p className="text-sm text-muted-foreground">
+                            Agencia elegida: <span className="font-medium text-foreground">{orderDeliveryAgency}</span>
+                          </p>
                         )}
                       </div>
                     )}
 
-                    {/* Agencia Shalom: catálogo de agencias cuando el método de envío es Shalom */}
-                    {agencyDeliveryAllowed && isShalomCourier &&
-                      (orderDetails.deliveryType === DeliveryType.DOMICILIO ||
-                        orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO) && (
-                      <div className="md:col-span-2 space-y-1">
-                        <ShalomAgencyField
-                          label="Agencia Shalom de recojo"
-                          selectedAgency={shalomAgencyApiName}
-                          onSelect={handleShalomAgencySelect}
-                          onClear={() => {
-                            setShalomAgencyApiName("");
-                            setShalomAgencyId("");
-                            setOrderDeliveryAgency("");
-                          }}
-                          location={{
-                            department: clientForm.department,
-                            province: clientForm.province,
-                            district: clientForm.district,
-                          }}
+                    {/* Envío cobrado al cliente (6.4): con domicilio o agencia */}
+                    {shipsToCustomer && (
+                      <div className="md:col-span-2">
+                        <SaleShippingBox
+                          editing={!!orderId && !shippingRecalc}
+                          canRecalculate={canQuote}
+                          quoting={quoteEnabled}
+                          loading={shippingQuote.loading}
+                          error={shippingQuote.error}
+                          quote={freshQuote}
+                          manual={shippingManual}
+                          amountText={shippingTotalDisplay}
+                          charged={shippingTotal}
+                          savedRule={orderData?.shippingRule ?? null}
+                          courierName={chosenIsOther ? null : (orderDetails.enviaPor ?? null)}
+                          moneyPrefix={moneyPrefix}
                           disabled={isSubmitting}
-                          required={orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderDeliveryAgency.trim()}
+                          idleHint={shippingIdleHint}
+                          onAmountChange={handleShippingText}
+                          onBackToQuote={backToCalculatedShipping}
+                          onRecalculate={() => {
+                            setShippingManual(false);
+                            setShippingRecalc(true);
+                          }}
                         />
-                        {orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim() ? (
-                          <p className="text-sm text-muted-foreground">
-                            Agencia elegida: <span className="font-medium text-foreground">{orderDeliveryAgency}</span>
-                          </p>
-                        ) : orderDetails.deliveryType === DeliveryType.DOMICILIO ? (
-                          <p className="text-sm text-muted-foreground">
-                            Al elegir una agencia, el tipo de entrega cambia a «Recojo en tienda courier».
-                          </p>
-                        ) : null}
                       </div>
                     )}
                   </div>
@@ -3939,7 +4242,7 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   <div className="flex justify-between py-0.5 text-muted-foreground">
-                    <span>Costo de envío</span>
+                    <span>Envío cobrado al cliente</span>
                     <span className="text-foreground">{moneyPrefix} {shippingTotal.toFixed(2)}</span>
                   </div>
                   {montoYaAprobado > 0 && (

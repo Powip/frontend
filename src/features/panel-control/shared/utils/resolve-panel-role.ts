@@ -6,7 +6,8 @@ import {
 } from "../models/panel-role.model";
 
 interface RoleInput {
-  email?: string | null;
+  /** Dato del token de ms-auth (FEAT-37 T3-1): la lista única de superadmins. */
+  platformAdmin?: boolean | null;
   role?: string | null;
   permissions?: string[] | null;
 }
@@ -32,13 +33,13 @@ const ROLES_SIN_EQUIVALENCIA: Record<string, string> = {
   COURIER: "La especificación no define una vista para Courier",
 };
 
-export function resolvePanelRole({ email, role, permissions }: RoleInput): PanelRoleResolution {
-  if (isSuperadmin(email ?? undefined)) {
+export function resolvePanelRole({ platformAdmin, role, permissions }: RoleInput): PanelRoleResolution {
+  if (isSuperadmin({ platformAdmin })) {
     return {
       status: "resuelto",
       role: "dueno",
       source: "superadmin",
-      evidencia: "Email en la lista SUPERADMIN_EMAILS",
+      evidencia: "platformAdmin en el token de ms-auth (lista única de superadmins)",
     };
   }
 

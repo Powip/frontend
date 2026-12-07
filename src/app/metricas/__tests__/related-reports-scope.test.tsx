@@ -174,11 +174,41 @@ it.each([
 });
 
 it("cuenta una guía compartida por su id una sola vez en el resumen del negocio", async () => {
+  // FEAT-39 T4a: el costo es lo cotizado (10 y 20); contada dos veces, la compartida daría S/ 13.33.
+  const quoted = [{ ...guides[0], quotedAmount: 10 }, { ...guides[1], quotedAmount: 20 }];
   mockGet.mockImplementation(async (url) => ({
-    data: String(url).includes("/shipping-guides/store/store-empty") ? [guides[0]] : dataFor(String(url)),
+    data: String(url).includes("/shipping-guides/store/store-empty")
+      ? [quoted[0]]
+      : String(url).includes("/shipping-guides/store/store-web") ? quoted : dataFor(String(url)),
   }));
   renderMetrics(CouriersPage);
   await waitFor(() => expect(metricCard("Envíos del Mes").getByText("2")).toBeInTheDocument());
   expect(metricCard("Tasa Entrega Global").getByText("50%")).toBeInTheDocument();
-  expect(metricCard("Costo Promedio Envío").getByText("S/ 30.00")).toBeInTheDocument();
+  expect(metricCard("Costo Promedio Envío").getByText("S/ 15.00")).toBeInTheDocument();
+});
+
+/** FEAT-39 T4a — el monto contra entrega (`amountToCollect`) no es un costo: el costo es lo cotizado por el courier. */
+it("couriers: el costo promedio sale de lo cotizado y no del monto contra entrega", async () => {
+  const priced = [
+    { ...guides[0], quotedAmount: "12.50" },
+    { ...guides[1], quotedAmount: null },
+  ];
+  mockGet.mockImplementation(async (url) => ({
+    data: String(url).includes("/shipping-guides/store/store-web") ? priced : dataFor(String(url)),
+  }));
+  renderMetrics(CouriersPage);
+  await waitFor(() => expect(metricCard("Costo Promedio Envío").getByText("S/ 12.50")).toBeInTheDocument());
+  expect(metricCard("Costo Promedio Envío").getByText("Cotizado en 1 de 2 guías")).toBeInTheDocument();
+  const row = screen.getByText("Courier A").closest("tr")!;
+  expect(within(row).getByText("S/ 12.50")).toHaveAttribute("title", "Promedio de 1 guías cotizadas");
+  // Antes: (20 + 40) / 2 = S/ 30.00 de «costo» con la plata contra entrega.
+  expect(screen.queryByText("S/ 30.00")).not.toBeInTheDocument();
+});
+
+it("couriers: sin guías cotizadas no inventa un costo", async () => {
+  renderMetrics(CouriersPage);
+  await waitFor(() => expect(metricCard("Envíos del Mes").getByText("2")).toBeInTheDocument());
+  expect(metricCard("Costo Promedio Envío").getByText("—")).toBeInTheDocument();
+  expect(metricCard("Costo Promedio Envío").getByText("Sin guías cotizadas en el periodo")).toBeInTheDocument();
+  expect(within(screen.getByText("Courier A").closest("tr")!).getByText("Sin cotización")).toBeInTheDocument();
 });

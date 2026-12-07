@@ -19,6 +19,7 @@ import type {
   LiveSellerSales,
   LiveSellersData,
   LiveSession,
+  LiveShippingOptions,
 } from "./types";
 
 const BASE = `${GATEWAY.ventas}/live`;
@@ -319,6 +320,23 @@ export async function quoteLivePurchase(storeId: string, visitor: string, input:
   };
   return (
     await axios.post<LiveQuote>(`${publicPath(storeId)}/quote`, quote, anonymousOptions(visitor))
+  ).data;
+}
+/**
+ * FEAT-39 T3c: domicilio y agencias de un destino con lo que cobra la regla de la tienda (precio de lista: «gratis desde»
+ * lo muestra la cotización).
+ */
+export async function liveShippingOptions(
+  storeId: string,
+  visitor: string,
+  destination: { department: string; province: string; district: string },
+) {
+  const { channel } = liveEntryContext();
+  return (
+    await axios.get<LiveShippingOptions>(`${publicPath(storeId)}/shipping-options`, {
+      ...anonymousOptions(visitor),
+      params: { channel, ...destination },
+    })
   ).data;
 }
 export async function checkoutLivePurchase(

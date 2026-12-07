@@ -30,11 +30,10 @@ export default function CallbackClient() {
   const initialized = useRef<string | null>(null);
   const started = useRef<string | null>(null);
 
-  const { state, confirmPayment, checkPaymentAgain, restoreFromStorage } = useOnboardingFlow(
-    { planId: "", planName: "", price: 0, initialUserId: userId },
-    login,
-    () => refreshSession(),
-  );
+  const { state, confirmPayment, checkPaymentAgain, verifyPayment, restoreFromStorage } =
+    useOnboardingFlow({ planId: "", planName: "", price: 0, initialUserId: userId }, login, () =>
+      refreshSession(),
+    );
 
   useEffect(() => {
     if (loading) return;
@@ -145,13 +144,16 @@ export default function CallbackClient() {
   // "Pasate a Flow" (FEAT-25): programada o cobrada en el momento, vuelve a Powip (ya tiene empresa).
   if (
     initStatus === "ready" &&
-    ((state.step === "MIGRATION_SCHEDULED" && state.firstChargeDate) || (state.step === "DONE" && state.migrate))
+    ((state.step === "MIGRATION_SCHEDULED" && state.firstChargeDate) ||
+      (state.step === "DONE" && state.migrate))
   ) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 bg-[#f8f7fc]">
         <div className="w-full max-w-md bg-white rounded-2xl border border-gray-200 p-8">
           <MigrationScheduledSuccess
-            firstChargeDate={state.step === "MIGRATION_SCHEDULED" ? (state.firstChargeDate ?? null) : null}
+            firstChargeDate={
+              state.step === "MIGRATION_SCHEDULED" ? (state.firstChargeDate ?? null) : null
+            }
             onGoToDashboard={() => {
               void refreshSession().finally(() => router.push("/"));
             }}
@@ -194,16 +196,31 @@ export default function CallbackClient() {
               Elegir mi plan
             </Link>
           </>
+        ) : state.step === "CARD_REJECTED" ? (
+          <>
+            <h1 className="text-xl font-bold text-gray-900">Tu tarjeta fue rechazada</h1>
+            <p className="text-sm text-gray-500">
+              Tu banco no aprobó el cobro y no se te cobró nada. Prueba con otra tarjeta: seguimos
+              con la misma suscripción, sin cobros dobles.
+            </p>
+            <Link
+              href={choosePlanHref}
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-primary"
+            >
+              Usar otra tarjeta
+            </Link>
+          </>
         ) : state.step === "PAYMENT_PENDING" ? (
           <>
             <h1 className="text-xl font-bold text-gray-900">Tu pago está en proceso</h1>
             <p className="text-sm text-gray-500">
-              Estamos esperando la confirmación de Flow. Puedes verificar otra vez sin iniciar un
+              Flow todavía no confirma el cobro. No pasa nada: apenas se confirme te llegará un
+              correo y podrás entrar a tu cuenta de Powip. Puedes verificar otra vez sin iniciar un
               nuevo pago.
             </p>
             <button
               type="button"
-              onClick={() => void checkPaymentAgain()}
+              onClick={() => void verifyPayment()}
               disabled={state.isLoading}
               className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-primary disabled:opacity-70"
             >
@@ -235,9 +252,10 @@ export default function CallbackClient() {
         ) : (
           <>
             <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto" aria-hidden="true" />
-            <h1 className="text-xl font-bold text-gray-900">Confirmando tu pago</h1>
+            <h1 className="text-xl font-bold text-gray-900">Tu pago se está confirmando</h1>
             <p className="text-sm text-gray-500">
-              Estamos verificando tu medio de pago y activando tu suscripción.
+              Estamos verificando tu medio de pago y activando tu suscripción. Puede tardar unos
+              minutos: no cierres esta página.
             </p>
           </>
         )}

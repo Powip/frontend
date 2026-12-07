@@ -50,6 +50,8 @@ import {
 import { lookupVariantsByCodes, type VariantCodeMatch } from "@/services/variantCodesService";
 import { Money } from "./PurchaseBits";
 
+const SUPPLIER_GUIDE_MAX = 50;
+
 // FEAT-24 H3-E (H3-D11) — recibir una orden de compra, en partes o completa:
 // por línea, cuántas unidades llegan ahora, sin pasar de lo pendiente (el
 // servidor también lo rechaza con 409). Acepta el lector USB: cada escaneo suma
@@ -109,6 +111,7 @@ export default function ReceivePurchaseOrderDialog({
     setLinesState(next);
   };
   const [operationId] = useState(() => newOperationId());
+  const [supplierGuide, setSupplierGuide] = useState("");
   const [scanCode, setScanCode] = useState("");
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanInfo, setScanInfo] = useState<string | null>(null);
@@ -175,6 +178,8 @@ export default function ReceivePurchaseOrderDialog({
   const receive = useMutation({
     mutationFn: async (): Promise<WriteResult<ReceivePurchaseOrderResult>> => {
       const body: ReceivePurchaseOrderBody = { lines: buildReceiveLines(linesRef.current), operationId };
+      const guide = supplierGuide.trim();
+      if (guide) body.supplierGuide = guide;
       if (submit) return submit(body);
       return { status: "done", result: await receivePurchaseOrder(order.id, body) };
     },
@@ -340,6 +345,19 @@ export default function ReceivePurchaseOrderDialog({
             );
           })}
         </ul>
+
+        <div className="space-y-1">
+          <Label htmlFor="purchase-receive-supplier-guide">Guía del proveedor (opcional)</Label>
+          <Input
+            id="purchase-receive-supplier-guide"
+            autoComplete="off"
+            placeholder="Ej.: T001-00045"
+            maxLength={SUPPLIER_GUIDE_MAX}
+            value={supplierGuide}
+            disabled={busy}
+            onChange={(e) => setSupplierGuide(e.target.value)}
+          />
+        </div>
 
         <div className="flex gap-2 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
           <Info className="h-4 w-4 shrink-0" aria-hidden="true" />

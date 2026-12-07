@@ -330,4 +330,78 @@ describe("GreIssueDialog", () => {
 
     expect(await within(scope).findByRole("alert")).toHaveTextContent("La guía de remisión electrónica todavía no está habilitada para tu empresa.");
   });
+  it("guía manual: escribe ítems a mano y manda el payload con unidad, código y referencia", async () => {
+    jest.mocked(issueDespatchAdviceApi).mockResolvedValue(advice({ status: "ACCEPTED", externalReference: "LOTE-9" }));
+    jest.mocked(refreshDespatchAdviceStatusApi).mockResolvedValue(advice({ status: "ACCEPTED" }));
+    const { user } = setup({ kind: "manual" });
+    const scope = await dialog();
+
+    expect(await within(scope).findByLabelText("Nombre o razón social")).toBeInTheDocument();
+    expect(within(scope).getByText(/Guía manual/)).toBeInTheDocument();
+    expect(getOrderForGreApi).not.toHaveBeenCalled();
+    await user.click(within(scope).getByRole("button", { name: "Emitir guía" }));
+    expect(within(scope).getByText("Ítem 1: falta la descripción.")).toBeInTheDocument();
+    expect(issueDespatchAdviceApi).not.toHaveBeenCalled();
+
+    await user.type(within(scope).getByLabelText("Nombre o razón social"), "Taller S.A.C.");
+    await user.type(within(scope).getByLabelText("Número de documento"), "45678912");
+    await user.type(within(scope).getByLabelText("Dirección de partida"), "Jr. Puno 890");
+    await user.type(within(scope).getByLabelText("Dirección de llegada"), "Av. Larco 123");
+    for (const id of ["Ubigeo de partida", "Ubigeo de llegada"]) {
+      await user.selectOptions(within(scope).getByLabelText(`${id}: departamento`), "15");
+      await waitFor(() => expect(within(scope).getByLabelText(`${id}: provincia`)).not.toBeDisabled());
+      await user.selectOptions(within(scope).getByLabelText(`${id}: provincia`), "1501");
+      await waitFor(() => expect(within(scope).getByLabelText(`${id}: distrito`)).not.toBeDisabled());
+    }
+    await user.selectOptions(within(scope).getByLabelText("Ubigeo de partida: distrito"), "150101");
+    await user.selectOptions(within(scope).getByLabelText("Ubigeo de llegada: distrito"), "150122");
+    await user.type(within(scope).getByLabelText("Referencia (opcional)"), "LOTE-9");
+    await fillPublicCarrier(user, scope);
+
+    await user.type(within(scope).getByLabelText("Descripción"), "Tela a corte");
+    await user.clear(within(scope).getByLabelText("Cantidad"));
+    await user.type(within(scope).getByLabelText("Cantidad"), "3,5");
+    await user.selectOptions(within(scope).getByLabelText("Unidad"), "KGM");
+    await user.type(within(scope).getByLabelText("Código (opcional)"), "T-1");
+    await user.click(within(scope).getByRole("button", { name: "Agregar ítem" }));
+    expect(within(scope).getByTestId("gre-manual-item-1")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: "Quitar ítem 2" }));
+    expect(within(scope).queryByTestId("gre-manual-item-1")).not.toBeInTheDocument();
+
+    await user.click(within(scope).getByRole("button", { name: "Emitir guía" }));
+    await waitFor(() => expect(issueDespatchAdviceApi).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(issueDespatchAdviceApi).mock.calls[0][0]).toMatchObject({
+      externalReference: "LOTE-9",
+      transferReason: "01",
+      recipient: { name: "Taller S.A.C.", identityDocumentNumber: "45678912" },
+      origin: { ubigeo: "150101", address: "Jr. Puno 890" },
+      destination: { ubigeo: "150122", address: "Av. Larco 123" },
+      items: [{ description: "Tela a corte", quantity: 3.5, unitCode: "KGM", code: "T-1" }],
+    });
+  });
+
+  it("guía manual con motivo 04 oculta el destinatario", async () => {
+    const { user } = setup({ kind: "manual" });
+    const scope = await dialog();
+    expect(await within(scope).findByLabelText("Nombre o razón social")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /04 · / }));
+    expect(within(scope).queryByLabelText("Nombre o razón social")).not.toBeInTheDocument();
+  });
+
+  it("guía manual con motivo 17 y 13: muestra destinatario y la descripción solo con «Otros»", async () => {
+    const { user } = setup({ kind: "manual" });
+    const scope = await dialog();
+    expect(await within(scope).findByLabelText("Nombre o razón social")).toBeInTheDocument();
+    expect(within(scope).queryByLabelText("¿Para qué es el traslado?")).not.toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /17 · / }));
+    expect(within(scope).getByLabelText("Nombre o razón social")).toBeInTheDocument();
+    expect(within(scope).queryByLabelText("¿Para qué es el traslado?")).not.toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /07 · / }));
+    expect(within(scope).getByLabelText("Nombre o razón social")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: /13 · / }));
+    expect(within(scope).getByLabelText("¿Para qué es el traslado?")).toBeInTheDocument();
+    await user.click(within(scope).getByRole("button", { name: "Emitir guía" }));
+    expect(within(scope).getByText("Con el motivo «Otros» SUNAT pide decir para qué es el traslado.")).toBeInTheDocument();
+    expect(issueDespatchAdviceApi).not.toHaveBeenCalled();
+  });
 });

@@ -10,6 +10,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// FEAT-39 T3b: la cotización del envío se prueba en page.agencyDelivery.test.tsx y useShippingQuote.test.ts; acá no sale.
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: () => ({ quote: null, error: null, loading: false, fresh: false }),
+}));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: {
   get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn(),
 } }));
@@ -173,7 +178,8 @@ async function fillRequired() {
   await user.selectOptions(field(/método de pago/i).getByRole("combobox"), "EFECTIVO");
   await user.selectOptions(field(/canal de venta/i).getByRole("combobox"), "WHATSAPP");
   await user.selectOptions(field(/canal de cierre/i).getByRole("combobox"), "WHATSAPP");
-  await user.selectOptions(field(/tipo de entrega/i).getByRole("combobox"), "RETIRO_TIENDA");
+  // FEAT-39 T6: «Retira en la tienda» es una opción del método de envío.
+  await user.selectOptions(field(/método de envío/i).getByRole("combobox"), "RETIRO_TIENDA");
   return user;
 }
 /** Elige en la ventana abierta: la primera unidad del jean (las demás arrancan iguales), la segunda si se pide, y el polo. */

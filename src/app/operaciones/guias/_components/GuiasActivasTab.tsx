@@ -5,8 +5,8 @@ import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import { useBusinessGuides } from "@/hooks/useBusinessGuides";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import axios from "@/lib/axiosAuth";
-import { toast } from "sonner";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Eye, Loader2, RefreshCw, Search, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,46 @@ import {
 } from "@/components/olva/send-to-olva/utils/olva-bulk-eligibility";
 import { OLVA_BULK_SHIPMENTS_MAX_SIZE } from "@/features/olva/olva-shipment/constants/olva-shipment.constants";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
-import { guideShippingCost } from "./guideShippingCost";
+import { listCourierCards } from "@/features/shipping/shippingService";
+import type { CourierCard } from "@/features/shipping/types";
+import { listChargeType } from "@/components/liquidaciones-courier/effectiveChargeType";
+import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import { guideShippingCost, type GuideShippingCost } from "./guideShippingCost";
+import { guideProviderPending } from "./guideProviderPending";
+
+/** FEAT-39 T2/T6 — de dónde sale el costo de envío de la guía (columna «Costo envío», etiquetas del mockup). */
+function guideCostLabel(cost: GuideShippingCost): string {
+  if (cost.kind === "real") return "real (liquidado)";
+  if (cost.kind === "cotizado") return "cotizado";
+  if (cost.kind === "parcial") return `parcial · faltan ${cost.missing}`;
+  return "estimado por tarifa";
+}
+
+/** Guías que se liquidan en Liquidaciones COD (FEAT-39 T6, «Liquidar →»). */
+const LIQUIDABLE_STATUSES = new Set(["ENTREGADA", "PARCIAL"]);
+
+const normalizeName = (value: string | null | undefined) =>
+  (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Ficha del courier de una guía, como la busca ms-courier al liquidar (`resolveCourier`): por id y, si no, por nombre
+ * cuando hay un solo courier activo con ese nombre.
+ */
+function guideCard(guide: Pick<ShippingGuide, "courierId" | "courierName">, cards: readonly CourierCard[]): CourierCard | null {
+  if (guide.courierId) {
+    const byId = cards.find((c) => c.id === guide.courierId);
+    if (byId) return byId;
+  }
+  const name = normalizeName(guide.courierName);
+  if (!name) return null;
+  const matches = cards.filter((c) => c.isActive && normalizeName(c.name) === name);
+  return matches.length === 1 ? matches[0] : null;
+}
 
 /* -----------------------------------------------------------------------
    Guías Activas — tabla de guías de la tienda con filtros por estado
@@ -60,7 +99,8 @@ function hoursSince(dateStr: string): number {
   return (Date.now() - new Date(dateStr).getTime()) / (1000 * 60 * 60);
 }
 
-type OlvaBulkGuide = { id: string; orderIds: string[] };
+/** `courierId`: el modal de varias guías lee la ficha de Olva con él (sin él funciona igual, sin precargar). */
+type OlvaBulkGuide = { id: string; orderIds: string[]; courierId?: string };
 
 const NO_GUIDES: OlvaBulkGuide[] = [];
 const NOTHING_SELECTED: ReadonlySet<string> = new Set();
@@ -112,7 +152,20 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   const { storeIds } = useBusinessScope();
   const storeKey = storeIds.join(",");
   const { can } = useOperationsRole();
+  const { auth, hasPermission } = useAuth();
   const canManageGuides = can(OPS_PERMISSIONS.MANAGE_GUIDES);
+  // FEAT-39 T6: «Liquidar →» con el mismo acceso que la pantalla de Liquidaciones.
+  const canLiquidate = hasPermission("VIEW_FINANCES") || can(OPS_PERMISSIONS.MANAGE_LIQUIDACIONES);
+  // FEAT-39 T6 (6.10): fichas de los couriers para la columna «Tipo». Si fallan, el tipo sale sin ficha.
+  const companyId = auth?.company?.id;
+  const cardsQuery = useQuery({
+    queryKey: ["courier-cards", companyId, "guias-activas"],
+    queryFn: ({ signal }) => listCourierCards(companyId!, signal),
+    enabled: Boolean(companyId),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const cards = cardsQuery.data?.couriers;
 
   const guideQuery = useBusinessGuides<ShippingGuide>();
   const orderQuery = useBusinessOrders();
@@ -125,7 +178,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   const [courierFilter, setCourierFilter] = useState<string>("ALL");
   const [page, setPage] = useState(1);
   // La fecha de venta se resuelve desde los pedidos del mismo alcance.
-  // Respaldo del costo de la guía: suma de carrierShippingCost de sus pedidos (FEAT-26).
+  // Costo de la guía: real ?? cotizado ?? estimado de sus pedidos (FEAT-26, FEAT-39 T2).
   const ordersById = useMemo(
     () => new Map(orderQuery.orders.map((order) => [order.id, order])),
     [orderQuery.orders],
@@ -137,6 +190,8 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsGuideId, setDetailsGuideId] = useState<string | null>(null);
+  // FEAT-39 T6 (V7): «Registrar en Shalom (N)» abre «Gestionar» ya en Shalom Pro.
+  const [detailsAction, setDetailsAction] = useState<"shalom" | undefined>(undefined);
 
   const courierOptions = useMemo(() => {
     const names = new Set<string>();
@@ -177,7 +232,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   const showOlvaColumn = olvaOrderIds.size > 0;
   const selectedOlvaGuides: OlvaBulkGuide[] = filtered.flatMap((guide) => {
     const orderIds = selectedIds.has(guide.id) ? olvaOrderIds.get(guide.id) : undefined;
-    return orderIds ? [{ id: guide.id, orderIds }] : [];
+    return orderIds ? [{ id: guide.id, orderIds, courierId: guide.courierId ?? undefined }] : [];
   });
   const olvaOrderCount = toOlvaBulkGuideByOrder(selectedOlvaGuides).size;
   const tooManyOlvaOrders = olvaOrderCount > OLVA_BULK_SHIPMENTS_MAX_SIZE;
@@ -201,8 +256,9 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
     page * ITEMS_PER_PAGE,
   );
 
-  const openDetails = (guideId: string) => {
+  const openDetails = (guideId: string, action?: "shalom") => {
     setDetailsGuideId(guideId);
+    setDetailsAction(action);
     setDetailsOpen(true);
   };
 
@@ -303,6 +359,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                 <th className="px-3 py-2">N° Guía</th>
                 <th className="px-3 py-2">Estado</th>
                 <th className="px-3 py-2">Courier</th>
+                <th className="px-3 py-2">Tipo</th>
                 <th className="px-3 py-2 text-center">Pedidos</th>
                 <th className="px-3 py-2">Zonas</th>
                 <th className="px-3 py-2 text-right">Por cobrar</th>
@@ -315,13 +372,23 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={showOlvaColumn ? 11 : 10} className="py-10 text-center text-muted-foreground">
+                  <td colSpan={showOlvaColumn ? 12 : 11} className="py-10 text-center text-muted-foreground">
                     No hay guías para los filtros seleccionados.
                   </td>
                 </tr>
               ) : (
                 pagedGuides.map((g) => {
                   const isStale = g.status === "CREADA" && hoursSince(g.created_at) > STALE_CREADA_HOURS;
+                  // La ficha y, para la regla del nombre, su nombre (como ms-courier); sin ficha, el de la guía.
+                  const card = cards ? guideCard(g, cards) : null;
+                  const chargeType = listChargeType(
+                    g.chargeType,
+                    g.created_at,
+                    card?.profile.defaultChargeType ?? null,
+                    card?.name ?? g.courierName,
+                  );
+                  const provider = guideProviderPending(g, ordersById);
+                  const shalomPending = canManageGuides && provider.provider === "SHALOM" ? provider.pending : 0;
                   return (
                     <tr key={g.id} className={`border-t hover:bg-muted/30 ${isStale ? "bg-amber-50/60 dark:bg-amber-500/5" : ""}`}>
                       {showOlvaColumn && (
@@ -347,6 +414,16 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                         </Badge>
                       </td>
                       <td className="px-3 py-2">{g.courierName || "Sin asignar"}</td>
+                      <td className="px-3 py-2">
+                        <Badge
+                          variant="outline"
+                          data-testid="guide-charge-type"
+                          className="text-[11px]"
+                          title={`${CHARGE_TYPE_INFO[chargeType].label}. El tipo exacto se ve en Liquidaciones.`}
+                        >
+                          {chargeType}
+                        </Badge>
+                      </td>
                       <td className="px-3 py-2 text-center tabular-nums">{g.orderIds?.length ?? 0}</td>
                       <td className="px-3 py-2">
                         {(() => {
@@ -376,7 +453,21 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                         {money(g.amountToCollect)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
-                        {money(guideShippingCost(g, ordersById))}
+                        {(() => {
+                          const cost = guideShippingCost(g, ordersById);
+                          if (cost.kind === "sin_tarifa")
+                            return (
+                              <span data-testid="guide-shipping-cost" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                — sin tarifa
+                              </span>
+                            );
+                          return (
+                            <div data-testid="guide-shipping-cost" className="flex flex-col items-end leading-tight">
+                              <span>{money(cost.amount)}</span>
+                              <span className="text-[10px] text-muted-foreground">{guideCostLabel(cost)}</span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap text-xs text-muted-foreground">
                         {saleDates[g.id]
@@ -387,15 +478,32 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                         {new Date(g.created_at).toLocaleDateString("es-PE")}
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="gap-1.5"
-                          onClick={() => openDetails(g.id)}
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          {canManageGuides ? "Gestionar" : "Ver"}
-                        </Button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          {shalomPending > 0 && (
+                            <Button
+                              size="sm"
+                              className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600"
+                              onClick={() => openDetails(g.id, "shalom")}
+                            >
+                              <Truck className="h-3.5 w-3.5" />
+                              Registrar en Shalom ({shalomPending})
+                            </Button>
+                          )}
+                          {canLiquidate && LIQUIDABLE_STATUSES.has(g.status) && (
+                            <Button asChild size="sm" variant="outline">
+                              <Link href={`/operaciones/liquidaciones?guia=${encodeURIComponent(g.guideNumber)}`}>Liquidar →</Link>
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="gap-1.5"
+                            onClick={() => openDetails(g.id)}
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {canManageGuides ? "Gestionar" : "Ver"}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -418,6 +526,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
         open={detailsOpen}
         onClose={() => setDetailsOpen(false)}
         guideId={detailsGuideId || undefined}
+        initialAction={detailsAction}
         onGuideUpdated={load}
       />
     </div>

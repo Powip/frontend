@@ -16,6 +16,19 @@ import { WhatsAppResourceState } from "./WhatsAppResourceState";
 
 export interface WhatsAppInAppNotification extends WhatsAppRecentAlert {
   readAt: Date | null;
+  /**
+   * Ruta interna del aviso cuando no es una pestaña de WhatsApp (p. ej. una solicitud de
+   * nota de crédito lleva a `/facturacion?tab=nc`). Solo rutas que empiezan con «/».
+   */
+  link?: string | null;
+}
+
+/** Enlace de «Ver»: la pestaña de WhatsApp si la hay; si no, la ruta interna del aviso. */
+export function notificationHref(item: Pick<WhatsAppInAppNotification, "relatedTab" | "link">) {
+  const whatsAppHref = buildWhatsAppTabHref(item.relatedTab);
+  if (whatsAppHref) return whatsAppHref;
+  const link = item.link?.trim();
+  return link?.startsWith("/") && !link.startsWith("//") ? link : null;
 }
 
 export interface WhatsAppNotificationsFeed {
@@ -73,7 +86,7 @@ export function WhatsAppNotificationsList({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Alertas de WhatsApp</h2>
+        <h2 className="text-sm font-semibold">Notificaciones</h2>
         {feed.kind === "ready" && feed.data.items.length > 0 && (
           <BlockedActionButton
             variant="ghost"
@@ -109,8 +122,9 @@ export function WhatsAppNotificationsList({
         {(data) => (
           <ul className="divide-y rounded-lg border">
             {data.items.map((item) => {
-              const href = buildWhatsAppTabHref(item.relatedTab);
+              const href = notificationHref(item);
               const tab = parseWhatsAppTab(item.relatedTab);
+              const tabLabel = tab ? TAB_LABELS.get(tab) : null;
               return (
                 <li
                   key={item.id}
@@ -133,7 +147,7 @@ export function WhatsAppNotificationsList({
                       {formatLimaDayLabel(item.createdAt, now)} {formatLimaTime(item.createdAt)}
                     </time>
                   </span>
-                  {href && tab ? (
+                  {href ? (
                     <Link
                       href={href}
                       onClick={() => {
@@ -142,7 +156,9 @@ export function WhatsAppNotificationsList({
                       className="shrink-0 text-sm font-medium text-primary hover:underline"
                     >
                       Ver
-                      <span className="sr-only"> en {TAB_LABELS.get(tab)}</span>
+                      <span className="sr-only">
+                        {tabLabel ? ` en ${tabLabel}` : `: ${item.message}`}
+                      </span>
                     </Link>
                   ) : (
                     <span className="text-xs text-muted-foreground">Sin pestaña relacionada</span>
@@ -165,7 +181,7 @@ export function WhatsAppNotificationsButton(props: WhatsAppNotificationsListProp
         <Button type="button" variant="ghost" size="icon" className="relative">
           <Bell className="h-5 w-5" aria-hidden="true" />
           <span className="sr-only">
-            Alertas de WhatsApp{unread !== null ? `, ${unread} sin leer` : ""}
+            Notificaciones{unread !== null ? `, ${unread} sin leer` : ""}
           </span>
           {unread !== null && unread > 0 && (
             <span

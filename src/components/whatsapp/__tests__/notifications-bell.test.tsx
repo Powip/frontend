@@ -91,7 +91,7 @@ describe("campanita de alertas de WhatsApp (X5, C-31)", () => {
     const user = userEvent.setup();
     renderBell();
 
-    const bell = await screen.findByRole("button", { name: "Alertas de WhatsApp, 1 sin leer" });
+    const bell = await screen.findByRole("button", { name: "Notificaciones, 1 sin leer" });
     await user.click(bell);
     expect(await screen.findByText(/Meta bajó el límite/)).toBeInTheDocument();
 
@@ -106,7 +106,7 @@ describe("campanita de alertas de WhatsApp (X5, C-31)", () => {
     listMock.mockRejectedValue(new Error("Sin conexión"));
     const user = userEvent.setup();
     renderBell();
-    const bell = await screen.findByRole("button", { name: "Alertas de WhatsApp" });
+    const bell = await screen.findByRole("button", { name: "Notificaciones" });
     await user.click(bell);
     expect(await screen.findByText("No se pudieron cargar las alertas")).toBeInTheDocument();
   });

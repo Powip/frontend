@@ -17,7 +17,7 @@ export default function FlowMigrationBanner() {
   const { auth } = useAuth();
   const access = auth?.access;
   if (access?.state !== "AVISO" || !access.owner || !access.deadline) return null;
-  if (isSuperadmin(auth?.user?.email)) return null;
+  if (isSuperadmin(auth?.user)) return null;
   if (!auth?.company && !auth?.user?.companyId) return null;
 
   const subscription = auth?.subscription;

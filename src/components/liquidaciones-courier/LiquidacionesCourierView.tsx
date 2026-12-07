@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -138,8 +138,23 @@ function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: Gu
   );
 }
 
-/** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones y /finanzas. */
-export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
+// FEAT-39 T5: con los 2 KPIs nuevos la fila pasa de 5 a 7 (en pantallas medianas, en dos filas).
+const KPI_GRID: Record<number, string> = {
+  5: "lg:grid-cols-5",
+  6: "lg:grid-cols-3 2xl:grid-cols-6",
+  7: "lg:grid-cols-4 2xl:grid-cols-7",
+};
+
+export interface LiquidacionesCourierViewProps {
+  companyId: string;
+  /** FEAT-39 T5: ver costo, margen e historial por pedido (Finanzas o VIEW_SHIPPING_COSTS). */
+  canSeeShippingCosts?: boolean;
+  /** FEAT-39 T5: editar costo e intentos fallidos (permiso de liquidaciones). */
+  canEditShippingCosts?: boolean;
+}
+
+/** FEAT-36 v3 — Liquidaciones COD por courier (liquidación neta por guía). Se usa en /operaciones/liquidaciones. */
+export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = false, canEditShippingCosts = false }: LiquidacionesCourierViewProps) {
   const { auth } = useAuth();
   const router = useRouter();
   const business = auth?.company?.name ?? "Tu negocio";
@@ -153,7 +168,9 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const period = presetRange(preset, today, custom);
   const [type, setType] = useState<ChargeType | "all">("all");
   const [courier, setCourier] = useState<string>("all");
-  const [search, setSearch] = useState("");
+  // FEAT-39 T6 (6.10): «Liquidar →» de Guías activas llega con ?guia=<N°> y abre la tabla buscando esa guía.
+  const searchParams = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams?.get("guia")?.trim() ?? "");
   const [tab, setTab] = useState<TableTab>("todas");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<{ guideId: string; focus?: LiquidationFocus } | null>(null);
@@ -284,7 +301,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
   const exportExcel = async () => {
     try {
       const { buildReportWorkbook, downloadWorkbook } = await import("@/lib/reports/excel");
-      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author)), `liquidaciones-courier-${period.from}-${period.to}`);
+      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author, { canSeeShippingCosts })), `liquidaciones-courier-${period.from}-${period.to}`);
     } catch {
       toast.error("No se pudo generar el Excel");
     }
@@ -302,6 +319,10 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       : overdueCouriers.length === 1
         ? `${overdueCouriers[0].courierName} · ${overdueCouriers[0].maxOverdueDays} días sin rendir`
         : `${k.vencido.guides} guía(s) · hasta ${k.vencido.maxDays} días sin rendir`;
+  // FEAT-39 T5 R7 (ausentes si responde un ms-courier anterior).
+  const pendingCosts = k?.costosPendientes;
+  const netToCollect = k?.netoPorCobrar;
+  const kpiCount = 5 + (pendingCosts ? 1 : 0) + (netToCollect ? 1 : 0);
 
   return (
     <div className="animate-in fade-in pb-12 text-[13px] duration-300">
@@ -315,7 +336,7 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
       )}
 
       {/* KPIs */}
-      <div className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+      <div className={`mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${KPI_GRID[kpiCount]}`}>
         <Kpi
           label="COD pendiente"
           value={k ? soles(k.codPendiente.amount) : "…"}
@@ -323,6 +344,24 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
           accent="border-t-[#f59e0b]"
           tone="text-[#d97706] dark:text-amber-400"
         />
+        {pendingCosts && (
+          <Kpi
+            label="Costos courier (pendientes)"
+            value={soles(pendingCosts.monto)}
+            sub={pendingCosts.faltanTarifas ? plural(pendingCosts.faltanTarifas, "guía con faltantes", "guías con faltantes") : "calculados con la tarifa"}
+            accent="border-t-[#ef4444]"
+            tone="text-[#dc2626] dark:text-red-400"
+          />
+        )}
+        {netToCollect && (
+          <Kpi
+            label="Neto por cobrar"
+            value={soles(netToCollect.monto)}
+            sub={plural(netToCollect.guias, "guía", "guías")}
+            accent="border-t-[#027778]"
+            tone="text-foreground"
+          />
+        )}
         <Kpi
           label="En agencia (recojo)"
           value={k ? soles(k.enAgencia.amount) : "…"}
@@ -504,6 +543,8 @@ export function LiquidacionesCourierView({ companyId }: { companyId: string }) {
         focus={open?.focus}
         onClose={() => setOpen(null)}
         onChanged={refresh}
+        canSeeCosts={canSeeShippingCosts}
+        canEditCosts={canEditShippingCosts}
       />
       <WhatsAppMessageModal
         open={!!wa}

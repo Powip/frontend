@@ -5,9 +5,9 @@
  * tipo de entrega de un pedido configurado como retiro en tienda.
  *
  * Comportamiento verificado:
- * 1. Se muestra el tipo de entrega actual y, al pasar a DOMICILIO, el form
- *    exige "Método de envío" (validación existente) antes de habilitar
- *    "Actualizar venta".
+ * 1. Se muestra el tipo de entrega actual y, al elegir un courier en
+ *    "Método de envío" (FEAT-39 T6: el tipo de entrega sale del courier), el
+ *    pedido pasa a DOMICILIO y se habilita "Actualizar venta".
  * 2. Guardado correcto: un único PUT /order-header/manual/:id/full con el nuevo
  *    deliveryType y luego `router.replace(returnTo + "&updated=<id>")` (sin
  *    abrir el recibo). Mientras guarda muestra "Procesando..." y no permite
@@ -29,6 +29,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ── Mocks de infraestructura ─────────────────────────────────────────────────
 
+// FEAT-39 T3b: la cotización del envío se prueba en page.agencyDelivery.test.tsx y useShippingQuote.test.ts; acá no sale.
+jest.mock("@/features/shipping/rules/useShippingQuote", () => ({
+  SALE_QUOTE_DEBOUNCE_MS: 0,
+  useShippingQuote: () => ({ quote: null, error: null, loading: false, fresh: false }),
+}));
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: {
@@ -352,8 +357,9 @@ function fieldByLabel(labelText: RegExp): HTMLElement {
   return label.parentElement as HTMLElement;
 }
 
+// FEAT-39 T6 (6.2): ya no hay select de tipo de entrega; «Retira en la tienda» es una opción del método de envío.
 const deliveryTypeSelect = () =>
-  within(fieldByLabel(/tipo de entrega/i)).getByRole("combobox") as HTMLSelectElement;
+  within(fieldByLabel(/método de envío/i)).getByRole("combobox") as HTMLSelectElement;
 
 async function renderLoaded() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -363,14 +369,10 @@ async function renderLoaded() {
 
 async function switchToDomicilio() {
   const user = userEvent.setup();
-  await user.selectOptions(deliveryTypeSelect(), "DOMICILIO");
   const submit = screen.getByRole("button", { name: /actualizar venta/i });
-  // Validación existente: DOMICILIO exige método de envío.
-  expect(submit).toBeDisabled();
-  await user.selectOptions(
-    within(fieldByLabel(/método de envío/i)).getByRole("combobox"),
-    "Courier Uno",
-  );
+  // Elegir el courier pone su tipo de entrega (sin ficha ni regla: a domicilio).
+  await user.selectOptions(deliveryTypeSelect(), "Courier Uno");
+  expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();
   await waitFor(() => expect(submit).toBeEnabled());
   return { user, submit };
 }
@@ -384,7 +386,8 @@ describe("RegistrarVentaPage — editar tipo de entrega desde la revisión de gu
     const options = Array.from(deliveryTypeSelect().options)
       .map((o) => o.value)
       .filter(Boolean);
-    expect(options).toEqual(["RETIRO_TIENDA", "DOMICILIO"]);
+    expect(options).toEqual(["Courier Uno", "OTROS", "RETIRO_TIENDA"]);
+    expect(screen.getByText("Retira en la tienda del negocio")).toBeInTheDocument();
     expect(
       screen.getByText(/al guardar volverás a por despachar/i),
     ).toBeInTheDocument();
@@ -444,7 +447,8 @@ describe("RegistrarVentaPage — editar tipo de entrega desde la revisión de gu
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockToast.success).not.toHaveBeenCalled();
-    expect(deliveryTypeSelect().value).toBe("DOMICILIO");
+    expect(deliveryTypeSelect().value).toBe("Courier Uno");
+    expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /actualizar venta/i }),
     ).toBeEnabled();
@@ -472,7 +476,7 @@ describe("RegistrarVentaPage — editar tipo de entrega desde la revisión de gu
   it("'Volver' sin guardar lleva al returnTo sin marca de guardado (no reabre la revisión ni anuncia éxito)", async () => {
     await renderLoaded();
     const user = userEvent.setup();
-    await user.selectOptions(deliveryTypeSelect(), "DOMICILIO");
+    await user.selectOptions(deliveryTypeSelect(), "Courier Uno");
 
     const back = screen.getByRole("link", { name: /volver/i });
     expect(back).toHaveAttribute("href", RETURN_TO);

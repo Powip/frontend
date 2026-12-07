@@ -16,14 +16,21 @@ function isAccepted(row: TaxDocumentRow): boolean {
 }
 
 /**
+ * RUC that will bill a sale not emitted yet («Facturar con» of the order).
+ * `undefined` when it can't be told (e.g. RUC profiles still loading).
+ */
+export type BillingRucOf = (row: TaxDocumentRow) => string | undefined;
+
+/**
  * Rows that belong to one issuer RUC, with only that RUC's anticipos and
- * cancelled documents. Sales without a document have no issuer yet (any RUC
- * can still bill them), so they are kept, unless an anticipo in force ties
- * them to another RUC only.
+ * cancelled documents. Sales without a document are kept, unless an anticipo
+ * in force ties them to another RUC only, or `billingRucOf` says the order
+ * bills with another RUC («Facturar con»).
  */
 export function filterRowsByIssuerRuc(
   rows: TaxDocumentRow[],
   issuerRuc: string | undefined,
+  billingRucOf?: BillingRucOf,
 ): TaxDocumentRow[] {
   if (!issuerRuc) {
     return rows;
@@ -38,6 +45,11 @@ export function filterRowsByIssuerRuc(
     const takenByOtherRuc =
       !row.taxDocument && !prepayments?.length && row.prepayments?.some(countsAsIssued);
     if (takenByOtherRuc) return [];
+
+    if (!row.taxDocument && !row.prepayments?.some(countsAsIssued) && billingRucOf) {
+      const billingRuc = billingRucOf(row);
+      if (billingRuc && billingRuc !== issuerRuc) return [];
+    }
 
     return [{ ...row, prepayments, cancelledDocuments: row.cancelledDocuments?.filter(isOwn) }];
   });
@@ -54,8 +66,9 @@ export function computeTaxDocumentKpis(
   allRows: TaxDocumentRow[],
   now = new Date(),
   issuerRuc?: string,
+  billingRucOf?: BillingRucOf,
 ): TaxDocumentKpis {
-  const rows = filterRowsByIssuerRuc(allRows, issuerRuc);
+  const rows = filterRowsByIssuerRuc(allRows, issuerRuc, billingRucOf);
 
   const isSameMonth = (date: Date) =>
     date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();

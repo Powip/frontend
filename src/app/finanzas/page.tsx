@@ -71,6 +71,7 @@ import type { PaymentReceipt } from "@/types/crmOrderPanel";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import { exportSalesToExcel, SaleExportData } from "@/utils/exportSalesExcel";
 import { saleReceiptUrl, type UnitAssignmentState } from "@/services/saleTrackingService";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 /* -----------------------------------------
    Types
@@ -555,7 +556,7 @@ function FinanzasContent() {
 
     let message = `Hola${clientName ? ` ${clientName}` : ""}! `;
     if (orderNumber) {
-      const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${orderNumber}`;
+      const trackingUrl = buildTrackingUrl(orderNumber);
       message += `Te contactamos por tu pedido ${orderNumber}.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}\n\n`;
     }
     if (pendingAmount && pendingAmount > 0) {

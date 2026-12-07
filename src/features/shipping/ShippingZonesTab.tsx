@@ -159,7 +159,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
       )}
       {data && !canManage && (
         <p className="text-xs text-muted-foreground">
-          Solo puedes ver las zonas: editarlas requiere permiso de tarifario, liquidaciones o finanzas.
+          Solo puedes ver las zonas: las editan el Administrador y Operaciones.
         </p>
       )}
 
@@ -244,15 +244,15 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
       )}
 
       <Dialog open={!!editor} onOpenChange={(open) => !open && setEditor(null)}>
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[90vh] flex-col gap-0 p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b px-6 py-4 pr-12">
             <DialogTitle>{editor?.zoneId ? "Editar zona" : "Nueva zona"}</DialogTitle>
             <DialogDescription>
               Un distrito está en una sola zona: si eliges uno que ya está en otra, se mueve a esta.
             </DialogDescription>
           </DialogHeader>
           {editor && (
-            <div className="space-y-3">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
               <div className="space-y-1.5">
                 <Label htmlFor="shipping-zone-name">Nombre de la zona</Label>
                 <Input
@@ -262,7 +262,12 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
                   onChange={(event) => setEditor({ ...editor, name: event.target.value })}
                 />
               </div>
-              <DistrictMultiSelect value={editor.keys} onChange={(keys) => setEditor({ ...editor, keys })} takenBy={takenBy} />
+              <DistrictMultiSelect
+                value={editor.keys}
+                onChange={(keys) => setEditor({ ...editor, keys })}
+                takenBy={takenBy}
+                listClassName="max-h-[42vh]"
+              />
               {error && (
                 <p className="text-sm text-red-700" role="alert">
                   {error}
@@ -270,7 +275,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
               )}
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="border-t px-6 py-3">
             <Button variant="outline" onClick={() => setEditor(null)}>
               Cancelar
             </Button>

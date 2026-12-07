@@ -1,5 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 
+import {
+  IDENTITY_COOKIE,
+  IDENTITY_COOKIE_MAX_AGE,
+  IDENTITY_COOKIE_PATH,
+  identityFromAccessToken,
+  signIdentity,
+} from "@/lib/server/trackingIdentity";
+
 type AuthAction = "login" | "refresh" | "logout";
 type SessionTokens = { accessToken: string; refreshToken: string };
 
@@ -36,6 +44,12 @@ function cookieOptions(request: NextRequest) {
 function clearSessionCookie(response: NextResponse, request: NextRequest) {
   response.cookies.set(REFRESH_COOKIE, "", {
     ...cookieOptions(request),
+    maxAge: 0,
+    expires: new Date(0),
+  });
+  response.cookies.set(IDENTITY_COOKIE, "", {
+    ...cookieOptions(request),
+    path: IDENTITY_COOKIE_PATH,
     maxAge: 0,
     expires: new Date(0),
   });
@@ -245,6 +259,18 @@ export async function proxyAuthRequest(
 
     const response = json({ accessToken: tokens.accessToken });
     response.cookies.set(REFRESH_COOKIE, tokens.refreshToken, cookieOptions(request));
+    // Para el registro de visitas del rastreo: identidad firmada tomada del token que entregó ms-auth.
+    const identity = identityFromAccessToken(tokens.accessToken);
+    const signed = identity
+      ? signIdentity(identity, Math.floor(Date.now() / 1000) + IDENTITY_COOKIE_MAX_AGE)
+      : null;
+    if (signed) {
+      response.cookies.set(IDENTITY_COOKIE, signed, {
+        ...cookieOptions(request),
+        path: IDENTITY_COOKIE_PATH,
+        maxAge: IDENTITY_COOKIE_MAX_AGE,
+      });
+    }
     return response;
   } catch {
     const response = controller.signal.aborted

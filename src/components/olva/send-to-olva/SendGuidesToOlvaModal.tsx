@@ -17,11 +17,16 @@ import { OlvaBulkBody } from "./components/OlvaBulkBody";
 import { useOlvaBulkActiveShipments } from "./hooks/use-olva-bulk-active-shipments";
 import { useOlvaBulkOrders } from "./hooks/use-olva-bulk-orders";
 import { isOlvaBulkEligibleOrder, toOlvaBulkGuideByOrder } from "./utils/olva-bulk-eligibility";
+import { toOlvaCourierByOrder } from "./utils/olva-card-defaults";
 
 interface SendGuidesToOlvaModalProps {
   open: boolean;
-  /** The guides as they were when the modal was opened (with only the orders to send). */
-  guides: readonly Pick<ShippingGuide, "id" | "orderIds">[];
+  /**
+   * The guides as they were when the modal was opened (with only the orders to send). With `courierId`, the card of
+   * that courier preloads the package and the origin (FEAT-39 T6); without it, the rows start as always.
+   */
+  guides: readonly (Pick<ShippingGuide, "id" | "orderIds"> &
+    Partial<Pick<ShippingGuide, "courierId">>)[];
   companyId?: string;
   onClose: () => void;
   /** Called as soon as Olva registered something, so the list can refresh behind the modal. */
@@ -43,6 +48,10 @@ export default function SendGuidesToOlvaModal({
 }: SendGuidesToOlvaModalProps) {
   const [isBusy, setIsBusy] = useState(false);
   const guideIdByOrder = useMemo(() => toOlvaBulkGuideByOrder(guides), [guides]);
+  const courierIdByOrder = useMemo(
+    () => toOlvaCourierByOrder(guides, guideIdByOrder),
+    [guides, guideIdByOrder],
+  );
   const orderIds = useMemo(() => [...guideIdByOrder.keys()], [guideIdByOrder]);
   const guideIds = useMemo(() => guides.map(({ id }) => id), [guides]);
   const orders = useOlvaBulkOrders({ open, companyId, orderIds });
@@ -69,6 +78,7 @@ export default function SendGuidesToOlvaModal({
             isSettled={isSettled}
             activeByOrder={activeByOrder}
             guideIdByOrder={guideIdByOrder}
+            courierIdByOrder={courierIdByOrder}
             companyId={companyId}
             onClose={onClose}
             onSuccess={onSuccess}
@@ -85,6 +95,7 @@ interface ContentProps {
   isSettled: boolean;
   activeByOrder: ReturnType<typeof useOlvaBulkActiveShipments>["activeByOrder"];
   guideIdByOrder: ReadonlyMap<string, string>;
+  courierIdByOrder: ReadonlyMap<string, string>;
   companyId?: string;
   onClose: () => void;
   onSuccess?: () => void;
@@ -96,6 +107,7 @@ function Content({
   isSettled,
   activeByOrder,
   guideIdByOrder,
+  courierIdByOrder,
   companyId,
   onClose,
   onSuccess,
@@ -114,6 +126,7 @@ function Content({
       <LoadedContent
         loaded={loaded}
         guideIdByOrder={guideIdByOrder}
+        courierIdByOrder={courierIdByOrder}
         companyId={companyId}
         onClose={onClose}
         onSuccess={onSuccess}
@@ -150,6 +163,7 @@ interface LoadedContentProps extends Omit<ContentProps, "orders" | "isSettled" |
 function LoadedContent({
   loaded: { orders, active },
   guideIdByOrder,
+  courierIdByOrder,
   companyId,
   onClose,
   onSuccess,
@@ -179,6 +193,7 @@ function LoadedContent({
         <OlvaBulkBody
           orders={sendable}
           guideIdByOrder={guideIdByOrder}
+          courierIdByOrder={courierIdByOrder}
           companyId={companyId}
           onClose={onClose}
           onSuccess={onSuccess}

@@ -167,7 +167,7 @@ export default function PacksView() {
   const companyId = auth?.company?.id ?? "";
   const seeCosts = canSeeProductCosts(auth?.user);
   const canManage = canManagePacks(auth?.user);
-  const isAdmin = isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+  const isAdmin = isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");

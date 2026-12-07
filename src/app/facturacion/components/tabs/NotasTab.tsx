@@ -1,7 +1,7 @@
 "use client";
 
 import { Ban, FileMinus, Loader2, Plus, Printer } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 import { DarDeBajaModal } from "@/app/facturacion/components/modals/DarDeBajaModal";
 import {
@@ -38,6 +38,10 @@ interface NotasTabProps {
   onNuevaNota: () => void;
   /** Abre el PDF real de la nota (representación impresa del backend). */
   onImprimir: (nota: SunatDocument) => Promise<void>;
+  /** Solicitudes de nota de crédito (empresas que piden aprobación de la dueña). */
+  solicitudes?: ReactNode;
+  /** Texto del botón: «Solicitar Nota de Crédito» cuando hace falta aprobación. */
+  nuevaNotaLabel?: string;
 }
 
 export function NotasTab({
@@ -46,6 +50,8 @@ export function NotasTab({
   hasAceptados,
   onNuevaNota,
   onImprimir,
+  solicitudes,
+  nuevaNotaLabel = "Nueva Nota de Crédito",
 }: NotasTabProps) {
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [bajaNota, setBajaNota] = useState<SunatDocument | null>(null);
@@ -78,9 +84,11 @@ export function NotasTab({
           disabled={!hasAceptados}
         >
           <Plus className="h-4 w-4" />
-          Nueva Nota de Crédito
+          {nuevaNotaLabel}
         </Button>
       </div>
+
+      {solicitudes}
 
       <Card>
         <CardHeader>

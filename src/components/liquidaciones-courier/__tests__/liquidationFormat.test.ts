@@ -1,5 +1,10 @@
 import {
   agencyReminderMessage,
+  COST_ORIGIN_LABEL,
+  costFieldLabel,
+  costHistoryGroups,
+  failedAttemptsLabel,
+  isRejectedOrder,
   agencyTone,
   courierChargeMessage,
   daysBadge,
@@ -19,7 +24,7 @@ import {
   soles,
 } from "../liquidationFormat";
 import { presetRange } from "../LiquidacionesCourierView";
-import { guidesSummaryPdfSpec, guideStatementPdfSpec } from "../liquidationExports";
+import { guidesSummaryPdfSpec, guideStatementPdfSpec, guidesWorkbookSpec } from "../liquidationExports";
 import { courier, detail, guide, order } from "./fixtures";
 
 describe("dirección del pago y métodos (spec §11.2)", () => {
@@ -254,4 +259,94 @@ it("el PDF de la tabla aclara que incluye las abiertas de antes", () => {
 it("un pedido devuelto ya no dice «Retornando»", () => {
   expect(orderBucketInfo(order({ bucket: "retorno", returnStatus: "EN_RETORNO" })).label).toBe("Retornando");
   expect(orderBucketInfo(order({ bucket: "retorno", returnStatus: "DEVUELTO" })).label).toBe("Devuelto");
+});
+
+describe("FEAT-39 T5 — costo de envío por pedido", () => {
+  it("intentos fallidos en singular y plural", () => {
+    expect(failedAttemptsLabel(1)).toBe("1 intento fallido");
+    expect(failedAttemptsLabel(3)).toBe("3 intentos fallidos");
+  });
+  it("un rechazado (fallido, reasignado o en retorno) no cobra; el resto sí", () => {
+    expect(isRejectedOrder({ bucket: "fallido" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "reasignado" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "retorno" })).toBe(true);
+    expect(isRejectedOrder({ bucket: "entregado" })).toBe(false);
+    expect(isRejectedOrder({ bucket: "en_agencia" })).toBe(false);
+  });
+  it("rótulo de cada campo del historial", () => {
+    expect(costFieldLabel("realCost")).toBe("Costo real");
+    expect(costFieldLabel("estimatedCost")).toBe("Costo estimado");
+    expect(costFieldLabel("operatorCost")).toBe("Costo de operador");
+    expect(costFieldLabel("extraCost")).toBe("Fallidas y retorno");
+    expect(costFieldLabel("otro")).toBe("Costo");
+    expect(COST_ORIGIN_LABEL.LIQUIDACION).toBe("en Liquidaciones");
+  });
+  it("historial: agrupa por cambio y funde la fuente con el monto", () => {
+    const at = "2026-12-04T15:30:00.000Z";
+    const row = (over: Partial<Parameters<typeof costHistoryGroups>[0][number]>) => ({
+      field: "estimatedCost", oldValue: null, newValue: null, source: null, oldSource: null, actorId: "u1", origin: "LIQUIDACION", createdAt: at, ...over,
+    });
+    const groups = costHistoryGroups([
+      row({ oldValue: 8, newValue: 12, source: "MANUAL" }),
+      row({ field: "source", source: "MANUAL", oldSource: "TARIFA" }),
+      row({ field: "operatorCost", oldValue: 2, newValue: 2.5, createdAt: "2026-12-03T10:00:00.000Z" }),
+      row({ field: "extraCost", oldValue: 0, newValue: 5, createdAt: "2026-12-03T10:00:00.000Z" }),
+      row({ field: "source", source: "TARIFA", oldSource: null, createdAt: "2026-12-02T10:00:00.000Z", actorId: null, origin: "GUIA" }),
+    ]);
+    expect(groups.map((g) => g.lines)).toEqual([
+      [`Costo estimado: ${soles(8)} → ${soles(12)} · Fuente: TARIFA → MANUAL`],
+      [`Costo de operador: ${soles(2)} → ${soles(2.5)}`, `Fallidas y retorno: ${soles(0)} → ${soles(5)}`],
+      ["Fuente: — → TARIFA"],
+    ]);
+    expect(groups[2]).toMatchObject({ actorId: null, origin: "GUIA" });
+  });
+  it("historial: estimado en 0 con la fuente de MANUAL a nada = vuelve al calculado", () => {
+    const at = "2026-12-04T16:00:00.000Z";
+    const groups = costHistoryGroups([
+      { field: "estimatedCost", oldValue: 12, newValue: 0, source: null, oldSource: null, actorId: "u1", origin: "LIQUIDACION", createdAt: at },
+      { field: "source", oldValue: null, newValue: null, source: null, oldSource: "MANUAL", actorId: "u1", origin: "LIQUIDACION", createdAt: at },
+    ]);
+    expect(groups.map((g) => g.lines)).toEqual([[`Costo estimado: ${soles(12)} → vuelve al calculado`]]);
+    // Un 0 escrito a mano (la fuente queda MANUAL) es un 0.
+    expect(
+      costHistoryGroups([{ field: "estimatedCost", oldValue: 12, newValue: 0, source: "MANUAL", actorId: "u1", origin: "LIQUIDACION", createdAt: at }])[0].lines,
+    ).toEqual([`Costo estimado: ${soles(12)} → ${soles(0)}`]);
+  });
+});
+
+describe("FEAT-39 T5 — exportaciones con el envío por pedido", () => {
+  const t5Guide = guide({ envioCobradoClientes: 18, margenEnvio: -3, newRejectionRules: true });
+  const table = (spec: ReturnType<typeof guideStatementPdfSpec>) => spec.tables!.find((t) => t.title === "Pedidos")!;
+  const foot = (spec: ReturnType<typeof guideStatementPdfSpec>) => Object.fromEntries(spec.foot ?? []);
+
+  it("el estado de cuenta (va al courier) queda como antes: la suma de siempre, «Sin tarifa» y el retorno «(estimado)»", () => {
+    const orders = [
+      order({ deliveryCost: 8, commission: 1, courierCost: 20, courierCostKind: "estimado", shippingCharged: 8 }),
+      order({ orderId: "o2", orderNumber: "ORD-2", deliveryCost: null, deliveryCostSource: "sin_tarifa", failedCost: 3, courierCost: null, courierCostKind: "sin_tarifa" }),
+      order({ orderId: "o3", orderNumber: "ORD-3", deliveryCost: 6, returnCost: 8, returnCostEstimated: true, courierCost: 14, courierCostKind: "estimado" }),
+    ];
+    const spec = guideStatementPdfSpec(detail(t5Guide, { orders }));
+    const pedidos = table(spec);
+    expect(pedidos.head).toEqual(["Pedido", "Cliente", "Destino", "Estado", "Total", "Adelanto", "A cobrar", "Costo"]);
+    expect(pedidos.rows.map((r) => r[7])).toEqual([soles(9), "Sin tarifa", `${soles(14)} (estimado)`]);
+    expect(JSON.stringify(spec)).not.toMatch(/Margen|Cobrado al cliente|Envío cobrado/);
+    expect(spec.landscape).toBeFalsy();
+  });
+
+  it("con un ms-courier anterior el costo es la suma de siempre", () => {
+    const spec = guideStatementPdfSpec(detail(guide(), { orders: [order({ deliveryCost: 4, commission: 1 })] }));
+    expect(table(spec).rows[0][7]).toBe(soles(5));
+    expect(foot(spec)).not.toHaveProperty("Margen envío");
+  });
+
+  it("Excel: envío cobrado por guía y el margen solo con permiso", () => {
+    const headers = (canSee: boolean) => guidesWorkbookSpec([t5Guide], [], "Tester", { canSeeShippingCosts: canSee }).sheets[0].columns.map((c) => c.header);
+    expect(headers(true)).toEqual(expect.arrayContaining(["Envío cobrado a clientes", "Margen envío"]));
+    expect(headers(false)).toContain("Envío cobrado a clientes");
+    expect(headers(false)).not.toContain("Margen envío");
+    const row = guidesWorkbookSpec([t5Guide, guide({ guideId: "g2", envioCobradoClientes: 5, margenEnvio: null })], [], "Tester", { canSeeShippingCosts: true }).sheets[0].rows;
+    expect(row[0]).toMatchObject({ envio_cobrado: 18, margen_envio: -3 });
+    expect(row[1]).toMatchObject({ envio_cobrado: 5, margen_envio: null });
+    expect(guidesWorkbookSpec([guide()], [], "Tester", { canSeeShippingCosts: true }).sheets[0].columns.map((c) => c.header)).not.toContain("Envío cobrado a clientes");
+  });
 });

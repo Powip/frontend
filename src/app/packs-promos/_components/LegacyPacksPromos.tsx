@@ -71,7 +71,7 @@ export function PacksPromosContent({ bundlesOnly = false }: { bundlesOnly?: bool
   const warehouseQuery = useBusinessInventories();
   const inventories = warehouseQuery.inventories;
   const realIsAdmin =
-    isSuperadmin(auth?.user?.email) || hasAdminAccess(auth?.user?.role);
+    isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
   const [devRole, setDevRole] = useState<"admin" | "vendedor" | null>(null);
   const isAdmin = isDev && devRole ? devRole === "admin" : realIsAdmin;
   const companyId = auth?.company?.id;

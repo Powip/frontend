@@ -727,6 +727,7 @@ export default function PublicLivePage({ storeId }: { storeId: string }) {
           reservations={reservations}
           promoDiscount={promoDiscount}
           options={data.deliveryOptions || []}
+          shippingRules={!!data.shippingRules}
           methods={data.paymentMethods || []}
           onClose={() => setPay(false)}
           onYape={(s) => {

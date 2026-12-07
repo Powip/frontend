@@ -139,7 +139,7 @@ describe("Sección de Guías", () => {
   });
 });
 
-describe("Alertas de WhatsApp", () => {
+describe("Notificaciones", () => {
   it("sin C-31 no muestra contadores y «Ver» solo lleva a pestañas válidas", () => {
     const { rerender } = render(
       <WhatsAppNotificationsList
@@ -172,7 +172,7 @@ describe("Alertas de WhatsApp", () => {
         now={INTEGRATIONS_FIXTURE_NOW}
       />,
     );
-    expect(screen.getByRole("button", { name: "Alertas de WhatsApp" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Notificaciones" })).toBeInTheDocument();
     rerender(
       <WhatsAppNotificationsButton
         feed={{ kind: "ready", data: notificationsFeedFixture }}
@@ -180,7 +180,7 @@ describe("Alertas de WhatsApp", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Alertas de WhatsApp, 2 sin leer" }),
+      screen.getByRole("button", { name: "Notificaciones, 2 sin leer" }),
     ).toBeInTheDocument();
   });
 });

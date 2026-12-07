@@ -41,3 +41,32 @@ export const getShopifyProducts = async (shopUrl: string): Promise<any[]> => {
   );
   return response.data;
 };
+
+export interface LinkShopifyAppInput {
+  code: string;
+  storeId: string;
+  inventoryId: string;
+}
+
+export interface LinkedShopifyApp {
+  shopUrl: string;
+  storeId: string;
+  inventoryId: string;
+}
+
+/**
+ * Vincula la tienda de Shopify que abrió la app con una tienda y un almacén de la empresa (la empresa sale de
+ * la sesión). El cuerpo lleva solo estos tres campos.
+ */
+export const linkShopifyApp = async ({
+  code,
+  storeId,
+  inventoryId,
+}: LinkShopifyAppInput): Promise<LinkedShopifyApp> => {
+  const response = await axiosAuth.post(`${API_INTEGRATIONS}/shopify/app/link`, {
+    code,
+    storeId,
+    inventoryId,
+  });
+  return response.data;
+};

@@ -47,6 +47,8 @@ export const PANEL_TABS: PanelTabDefinition[] = [
     subtabs: [
       { id: "cola", label: "Cola y tiempos" },
       { id: "couriers", label: "Couriers" },
+      // FEAT-39 T4d (spec §6.11): cobrado vs costo del courier y ticket por zona; lee /administracion/envios.
+      { id: "envios", label: "Envíos", capability: "ver_costos" },
       { id: "inventario", label: "Inventario" },
     ],
   },

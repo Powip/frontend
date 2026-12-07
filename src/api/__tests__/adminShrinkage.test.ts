@@ -1,9 +1,12 @@
 import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
 import { createShrinkage, getShrinkageList, getShrinkageSummary } from "../Admin";
 
-jest.mock("axios");
-const mockedGet = axios.get as jest.Mock;
-const mockedPost = axios.post as jest.Mock;
+// Las mermas se piden con el cliente que lleva la sesión y la renueva ante un 401.
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock("axios", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+const mockedGet = axiosAuth.get as jest.Mock;
+const mockedPost = axiosAuth.post as jest.Mock;
 
 // FEAT-24 SEC: las mermas van por la fachada con JWT de ms-products; la empresa y el autor salen del token.
 describe("mermas por la fachada de ms-products", () => {
@@ -39,5 +42,14 @@ describe("mermas por la fachada de ms-products", () => {
     expect(url).not.toContain("company-1");
     expect(body).toEqual({ shrinkageType: "otro", quantity: 2, unitCost: 5, recoveredAmount: 0, notes: "caja rota" });
     expect(config).toEqual({ headers: { Authorization: "Bearer jwt" } });
+  });
+
+  it("ninguna de las tres usa axios directo", async () => {
+    await getShrinkageList("company-1", "2026-11-01", "2026-11-30", "jwt");
+    await getShrinkageSummary("company-1", "2026-11-01", "2026-11-30", "jwt");
+    await createShrinkage("company-1", { shrinkageType: "otro", quantity: 1, unitCost: 1 }, "jwt");
+
+    expect(axios.get).not.toHaveBeenCalled();
+    expect(axios.post).not.toHaveBeenCalled();
   });
 });

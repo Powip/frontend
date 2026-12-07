@@ -11,6 +11,9 @@ import type { SunatProfile } from "@/features/sunat/sunat-profile/models/sunat-p
 
 jest.mock("@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences");
 jest.mock("@/features/sunat/sunat-document/hooks/use-create-sunat-documents");
+jest.mock("@/features/sunat/credit-note-request/use-credit-note-requests", () => ({
+  useCreateCreditNoteRequest: () => ({ mutateAsync: jest.fn(), isPending: false }),
+}));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const factura = {

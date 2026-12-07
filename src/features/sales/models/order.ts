@@ -51,6 +51,9 @@ export interface Order {
 
   taxMode: TaxMode;
 
+  /** «Facturar con»: SUNAT profile (RUC emisor) chosen for this order. null = default RUC. */
+  billingSunatProfileId: string | null;
+
   callStatus: string | null;
   callAttempts: number;
   callbackAt: Date | null;

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { getDinsidesConnection } from "@/services/dinsidesService";
 import { getMercourierConnection } from "@/services/mercourierService";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Badge } from "@/components/ui/badge";
@@ -157,6 +158,20 @@ const INTEGRATIONS: IntegrationDef[] = [
     bgColor: "bg-red-50 dark:bg-red-950/40",
     // Letras azules oscuras: el chip blanco por defecto lo mantiene legible en tema oscuro.
     logo: "/integrations/mercourier.png",
+    category: "courier",
+    categoryLabel: "Courier",
+    methodTag: "OAuth",
+  },
+  {
+    id: "dinsides",
+    title: "Dinsides",
+    description:
+      "Conecta la cuenta de tu tienda para cotizar, registrar envíos (también a agencias Shalom), descargar etiquetas y ver el seguimiento.",
+    icon: Truck,
+    href: "/configuracion/integraciones/dinsides",
+    color: "text-sky-700 dark:text-sky-400",
+    bgColor: "bg-sky-50 dark:bg-sky-950/40",
+    logo: "/integrations/dinsides.svg",
     category: "courier",
     categoryLabel: "Courier",
     methodTag: "OAuth",
@@ -374,7 +389,7 @@ export default function IntegracionesHubPage() {
     let cancelled = false;
 
     (async () => {
-      const [shalom, olvaSenderProfiles, aliclik, eva, yavendio, shopify, mercourier] =
+      const [shalom, olvaSenderProfiles, aliclik, eva, yavendio, shopify, mercourier, dinsides] =
         await Promise.allSettled([
           getShalomConfig(token, companyId),
           getOlvaSenderProfiles(),
@@ -387,6 +402,7 @@ export default function IntegracionesHubPage() {
             })
             .then((res) => res.data),
           getMercourierConnection(),
+          getDinsidesConnection(),
         ]);
       if (cancelled) return;
 
@@ -402,6 +418,7 @@ export default function IntegracionesHubPage() {
         olva: hasOlvaConfigured,
         eva: eva.status === "fulfilled" && !!eva.value?.isActive,
         mercourier: mercourier.status === "fulfilled" && mercourier.value?.connected === true,
+        dinsides: dinsides.status === "fulfilled" && dinsides.value?.connected === true,
         yavendio: yavendio.status === "fulfilled" && !!yavendio.value?.isActive,
         shopify:
           shopify.status === "fulfilled" &&

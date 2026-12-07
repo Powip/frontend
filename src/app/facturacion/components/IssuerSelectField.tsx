@@ -20,20 +20,24 @@ interface IssuerSelectFieldProps {
 
 /**
  * "Emisor (RUC)" field of the emission modals. Multi-RUC companies pick the
- * RUC; single-RUC companies just see which RUC will be used.
+ * RUC; single-RUC companies just see which RUC will be used. When the order
+ * already chose its RUC («Facturar con»), the RUC is shown and can't change.
  */
 export function IssuerSelectField({ selection, hint, disabled }: IssuerSelectFieldProps) {
-  const { issuers, selected, selectIssuer, blockReason, isMultiRuc } = selection;
+  const { issuers, selected, selectIssuer, blockReason, isMultiRuc, locked } = selection;
 
-  if (issuers.length === 0) {
+  if (issuers.length === 0 && blockReason === null) {
     return null;
   }
+
+  const lockedHint =
+    locked && isMultiRuc && selected ? "Elegido en «Facturar con» del pedido." : null;
 
   return (
     <div className="grid gap-2">
       <Label htmlFor="issuer-select">Emisor (RUC)</Label>
 
-      {isMultiRuc ? (
+      {isMultiRuc && !locked ? (
         <Select value={selected?.id ?? ""} onValueChange={selectIssuer} disabled={disabled}>
           <SelectTrigger id="issuer-select" aria-label="Emisor (RUC)">
             <SelectValue placeholder="Selecciona el RUC emisor" />
@@ -48,9 +52,11 @@ export function IssuerSelectField({ selection, hint, disabled }: IssuerSelectFie
           </SelectContent>
         </Select>
       ) : (
-        <p className="text-sm font-medium">
-          {selected?.razonSocial} · RUC {selected?.ruc}
-        </p>
+        selected && (
+          <p className="text-sm font-medium">
+            {selected.razonSocial} · RUC {selected.ruc}
+          </p>
+        )
       )}
 
       {blockReason ? (
@@ -58,7 +64,13 @@ export function IssuerSelectField({ selection, hint, disabled }: IssuerSelectFie
           {ISSUER_BLOCK_MESSAGES[blockReason]}
         </p>
       ) : (
-        hint && <p className="text-xs text-muted-foreground">{hint}</p>
+        (lockedHint || hint) && (
+          <p className="text-xs text-muted-foreground">
+            {lockedHint}
+            {lockedHint && hint ? " " : null}
+            {hint}
+          </p>
+        )
       )}
     </div>
   );

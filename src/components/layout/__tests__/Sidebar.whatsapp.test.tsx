@@ -6,6 +6,12 @@ import { Sidebar } from "../Sidebar";
 let mockEmail = "joel@aranni.com.pe";
 const mockCompanyOwner = "otro-dueno";
 let mockRole = "ADMINISTRADOR";
+let mockApprovalRequired = false;
+jest.mock("@/features/sunat/credit-note-request/use-credit-note-requests", () => ({
+  useCreditNoteApprovalSettings: (enabled = true) => ({
+    data: enabled ? { approvalRequired: mockApprovalRequired, isOwner: false } : undefined,
+  }),
+}));
 jest.mock("@/lib/liveAvailability", () => ({
   getLiveAvailability: async () => ({ available: false }),
 }));
@@ -82,6 +88,19 @@ it("un no administrador no ve la campanita ni el enlace de WhatsApp", () => {
     expect(screen.queryByTestId("wa-bell")).not.toBeInTheDocument();
   } finally {
     mockRole = "ADMINISTRADOR";
+  }
+});
+
+it("un no administrador ve la campanita si su empresa pide aprobar notas de crédito", () => {
+  mockRole = "VENDEDOR";
+  mockApprovalRequired = true;
+  try {
+    mount("vendedor@tienda.pe");
+    expect(whatsappLinks()).toHaveLength(0);
+    expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
+  } finally {
+    mockRole = "ADMINISTRADOR";
+    mockApprovalRequired = false;
   }
 });
 

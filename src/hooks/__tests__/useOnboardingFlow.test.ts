@@ -556,6 +556,52 @@ describe("useOnboardingFlow", () => {
     expect(onActivated).not.toHaveBeenCalled();
   });
 
+  it("confirm: Flow tarda ~2 min en asentar la tarjeta y aun así activa, sin mostrar error", async () => {
+    const { result, onActivated } = setup();
+    await reachWidget(result);
+    // 30 consultas pendientes (~2 min con 3 s las 10 primeras y 5 s el resto), luego confirma.
+    for (let i = 0; i < 30; i++)
+      mocked.confirmFlowCheckout.mockResolvedValueOnce({ pending: true });
+    mocked.confirmFlowCheckout.mockResolvedValueOnce({ pending: false, subscription: active });
+
+    await act(async () => {
+      const p = result.current.confirmPayment();
+      await jest.advanceTimersByTimeAsync(10 * 3000 + 20 * 5000 + 1000);
+      await p;
+    });
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(31);
+    expect(result.current.state.step).toBe("DONE");
+    expect(result.current.state.error).toBeNull();
+    expect(onActivated).toHaveBeenCalled();
+  });
+
+  it("confirm: si Flow no confirma en ~3 min queda en PAYMENT_PENDING (no en error) y se puede reintentar", async () => {
+    const { result, onActivated } = setup();
+    await reachWidget(result);
+    mocked.confirmFlowCheckout.mockResolvedValue({ pending: true });
+
+    await act(async () => {
+      const p = result.current.confirmPayment();
+      await jest.advanceTimersByTimeAsync(10 * 3000 + 30 * 5000 + 1000);
+      await p;
+    });
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(40);
+    expect(result.current.state.step).toBe("PAYMENT_PENDING");
+    expect(result.current.state.error).toBeNull();
+    expect(onActivated).not.toHaveBeenCalled();
+
+    // Flow confirma después: «Volver a verificar» (verifyPayment) vuelve a consultar /confirm.
+    mocked.confirmFlowCheckout.mockReset();
+    mocked.confirmFlowCheckout.mockResolvedValue({ pending: false, subscription: active });
+    await act(() => result.current.verifyPayment());
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(1);
+    expect(result.current.state.step).toBe("DONE");
+    expect(onActivated).toHaveBeenCalled();
+  });
+
   it("confirm: tarjeta rechazada corta el flujo con error", async () => {
     const { result } = setup();
     await reachWidget(result);
@@ -565,6 +611,82 @@ describe("useOnboardingFlow", () => {
 
     expect(result.current.state.step).toBe("ERROR");
     expect(result.current.state.error).toMatch(/otra tarjeta/);
+  });
+
+  it("confirm: el banco rechaza el cobro (CARD_PAYMENT_REJECTED) → CARD_REJECTED y checkout limpio", async () => {
+    const { result } = setup();
+    await reachWidget(result);
+    mocked.confirmFlowCheckout.mockRejectedValue(apiError(422, "CARD_PAYMENT_REJECTED"));
+
+    await act(() => result.current.confirmPayment());
+
+    expect(result.current.state.step).toBe("CARD_REJECTED");
+    expect(result.current.state.cardToken).toBeNull();
+    expect(result.current.state.checkoutSubscriptionId).toBeNull();
+    expect(getStoredOnboardingState("u1")).toBeNull();
+  });
+
+  it("confirm: cobro pendiente y, tras esperar, Flow informa rechazo → CARD_REJECTED", async () => {
+    const { result } = setup();
+    await reachWidget(result);
+    const pending: SubscriptionMe = { ...active, status: "PENDING_PAYMENT" };
+    mocked.fetchMySubscription.mockResolvedValue(pending);
+    mocked.confirmFlowCheckout
+      .mockResolvedValueOnce({ pending: false, subscription: pending })
+      .mockRejectedValueOnce(apiError(422, "CARD_PAYMENT_REJECTED"));
+
+    const run = act(() => result.current.confirmPayment());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await run;
+
+    expect(mocked.confirmFlowCheckout).toHaveBeenCalledTimes(2);
+    expect(result.current.state.step).toBe("CARD_REJECTED");
+  });
+
+  it("«Usar otra tarjeta» pide un registro nuevo sobre el mismo plan", async () => {
+    const { result } = setup();
+    await reachWidget(result);
+    mocked.confirmFlowCheckout.mockRejectedValue(apiError(422, "CARD_PAYMENT_REJECTED"));
+    await act(() => result.current.confirmPayment());
+    mocked.startFlowCheckout.mockClear();
+    mocked.startFlowCheckout.mockResolvedValue({
+      subscriptionId: "s1",
+      status: "PENDING_PAYMENT",
+      redirectUrl: "u2",
+      cardToken: "tk2",
+    });
+
+    await act(() => result.current.retryWithAnotherCard());
+
+    expect(mocked.startFlowCheckout).toHaveBeenCalledTimes(1);
+    expect(result.current.state.cardToken).toBe("tk2");
+    expect(result.current.state.checkoutSubscriptionId).toBe("s1");
+    expect(result.current.state.step).toBe("CARD_WIDGET");
+  });
+
+  it("«Usar otra tarjeta» desde PAYMENT_PENDING sin respuesta de Flow reabre el registro", async () => {
+    const { result } = setup();
+    await reachWidget(result);
+    mocked.confirmFlowCheckout.mockResolvedValue({ pending: true });
+    const run = act(() => result.current.confirmPayment());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(400_000);
+    });
+    await run;
+    expect(result.current.state.step).toBe("PAYMENT_PENDING");
+    mocked.startFlowCheckout.mockResolvedValue({
+      subscriptionId: "s1",
+      status: "PENDING_PAYMENT",
+      redirectUrl: "u3",
+      cardToken: "tk3",
+    });
+
+    await act(() => result.current.retryWithAnotherCard());
+
+    expect(result.current.state.cardToken).toBe("tk3");
+    expect(result.current.state.step).toBe("CARD_WIDGET");
   });
 
   it("volver a verificar desde PAYMENT_PENDING activa cuando el cobro ya se aplicó", async () => {

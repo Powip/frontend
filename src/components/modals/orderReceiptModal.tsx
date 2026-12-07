@@ -22,6 +22,7 @@ import { printOrderLabel } from "@/utils/printOrderLabel";
 import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { OrderHeader } from "@/interfaces/IOrder";
 import { operationalStatus } from "@/utils/orderState";
+import { buildTrackingUrl } from "@/lib/trackingToken";
 
 interface Props {
   open: boolean;
@@ -187,7 +188,7 @@ export default function OrderReceiptModal({
 
     const cleanPhone = toWhatsAppDigits(receipt.customer.phoneNumber);
 
-    const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${receipt.orderNumber}`;
+    const trackingUrl = buildTrackingUrl(receipt.orderNumber);
     const message = `Hola ${receipt.customer.fullName}, tu pedido N° ${receipt.orderNumber} se está procesando. A la brevedad se te enviará el comprobante de venta por este medio.\n\nPuedes rastrear tu pedido aquí: ${trackingUrl}`;
 
     window.open(
@@ -244,7 +245,7 @@ export default function OrderReceiptModal({
             variant="outline"
             disabled={!receipt}
             onClick={() => {
-              const trackingUrl = `${process.env.NEXT_PUBLIC_LANDING_URL}/rastreo/${receipt.orderNumber}`;
+              const trackingUrl = buildTrackingUrl(receipt.orderNumber);
               window.open(trackingUrl, "_blank");
             }}
           >

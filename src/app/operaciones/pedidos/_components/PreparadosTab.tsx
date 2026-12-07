@@ -49,6 +49,7 @@ import { OperationsTabHeading } from "./OperationsTabsHeader";
 import { HiddenSelectionNotice, StockIssueIcon, WhatsAppIcon, formatDateTime } from "./shared";
 import type { OperationsTabProps } from "./tabState";
 import { ITEMS_PER_PAGE, computeBulkAvailableStatuses, money, type Sale } from "./types";
+import { saleAgencyLabel } from "@/components/modals/guideCostForm";
 import { usePedidosSelection } from "./usePedidosSelection";
 
 const STATUS_OPTIONS: OrderStatus[] = ["PREPARADO", "LLAMADO"];
@@ -352,6 +353,8 @@ export function PreparadosTab({
               <TableHead>Fecha de Venta</TableHead>
               <TableHead>Cliente</TableHead>
               <TableHead>Distrito</TableHead>
+              <TableHead>Courier de la venta</TableHead>
+              <TableHead className="text-right">Envío cobrado</TableHead>
               <TableHead>Total / Saldo</TableHead>
               <TableHead>Subestado</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
@@ -360,14 +363,14 @@ export function PreparadosTab({
           <TableBody>
             {data.loading && (
               <TableRow>
-                <TableCell colSpan={8 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={10 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
                   Cargando pedidos…
                 </TableCell>
               </TableRow>
             )}
             {!data.loading && data.sales.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={10 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
                   Sin pedidos preparados
                 </TableCell>
               </TableRow>
@@ -400,7 +403,19 @@ export function PreparadosTab({
                   <div className="truncate font-medium">{sale.clientName}</div>
                   <div className="truncate text-xs text-muted-foreground">{sale.phoneNumber}</div>
                 </TableCell>
-                <TableCell className="text-sm">{sale.district || "—"}</TableCell>
+                <TableCell className="text-sm">
+                  {sale.district || "—"}
+                  {sale.deliveryZone && <div className="text-xs text-muted-foreground">{sale.deliveryZone}</div>}
+                </TableCell>
+                <TableCell className="text-sm">
+                  {sale.courier || "—"}
+                  {saleAgencyLabel(sale.deliveryAgency) && (
+                    <div className="text-xs text-muted-foreground">Agencia {saleAgencyLabel(sale.deliveryAgency)}</div>
+                  )}
+                </TableCell>
+                <TableCell className="text-right text-sm tabular-nums">
+                  <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} />
+                </TableCell>
                 <TableCell className="text-sm tabular-nums">
                   {money(sale.total)}
                   <div className="mt-1">
@@ -509,5 +524,20 @@ export function PreparadosTab({
         />
       )}
     </div>
+  );
+}
+
+/** FEAT-39 T6 (6.9): «Envío cobrado» con la regla; un 0 «por coordinar» se marca en ámbar (el monto falta acordarlo). */
+function ShippingChargedCell({ charged, rule }: { charged: number; rule?: string | null }) {
+  const pending = charged === 0 && /por coordinar/i.test(rule ?? "");
+  return (
+    <>
+      {money(charged)}
+      {pending ? (
+        <div className="text-xs font-medium text-amber-700 dark:text-amber-300">Por coordinar</div>
+      ) : (
+        rule && <div className="text-xs text-muted-foreground">{rule}</div>
+      )}
+    </>
   );
 }

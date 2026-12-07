@@ -37,6 +37,10 @@ import { PanelShell } from "../shell/PanelShell";
 
 const toastInfo = jest.fn();
 const toastSuccess = jest.fn();
+jest.mock("../views/equipo/ComisionVendedorasPanel", () => ({
+  ComisionVendedorasPanel: () => null,
+}));
+
 jest.mock("sonner", () => ({
   toast: {
     info: (...args: unknown[]) => toastInfo(...args),
