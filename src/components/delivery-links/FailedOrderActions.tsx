@@ -1,19 +1,22 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Repeat2, Undo2 } from "lucide-react";
+import { Copy, Link2, Loader2, MessageCircle, Repeat2, Undo2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   type DeliveryFailedOrderActionResult,
   type DeliveryLinkSummary,
   deliveryLinkError,
+  deliveryLinkMessage,
   listDeliveryLinks,
   reassignDeliveryLinkOrder,
+  renewDeliveryLinkOrder,
   returnDeliveryLinkOrderToPrepared,
+  whatsappUrl,
 } from "@/services/deliveryLinksService";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 
 interface FailedOrderActionsProps {
   link: DeliveryLinkSummary;
@@ -32,6 +35,8 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>("idle");
   const [targetId, setTargetId] = useState("");
+  // Entrega validada (A): link nuevo creado desde aquí cuando el del pedido venció o se cerró.
+  const [renewed, setRenewed] = useState<{ link: DeliveryLinkSummary; url: string } | null>(null);
   // Cerrojo síncrono: el estado de la mutación tarda un render en bloquear el botón y un doble clic rápido pasaría dos veces.
   const sending = useRef(false);
 
@@ -80,12 +85,65 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
     onSuccess: onDone,
     onError: onFail("No se pudo devolver el pedido a preparado."),
   });
-  const busy = reassign.isPending || giveBack.isPending;
+  // Link vencido o cerrado sin otro activo: se crea un link nuevo solo con este pedido (mismo repartidor) y se mueve.
+  const renew = useMutation({
+    mutationFn: () => renewDeliveryLinkOrder(link.id, orderId),
+    onSuccess: (result) => {
+      sending.current = false;
+      toast.success(`${orderNumber} pasó a un link nuevo. Envíalo al repartidor.`);
+      setRenewed(result);
+      refresh();
+    },
+    onError: onFail("No se pudo crear el link nuevo."),
+  });
+  const canRenew = link.status !== "ACTIVE";
+  const busy = reassign.isPending || giveBack.isPending || renew.isPending;
   const send = (action: () => void) => {
     if (sending.current) return;
     sending.current = true;
     action();
   };
+
+  if (renewed) {
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(renewed.url);
+        toast.success("Link copiado");
+      } catch {
+        toast.error("No se pudo copiar. Cópialo a mano.");
+      }
+    };
+    return (
+      <div
+        className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
+        data-testid="failed-order-renewed"
+      >
+        <p>
+          Link nuevo para <strong>{renewed.link.driverName}</strong> con {orderNumber}:
+        </p>
+        <p className="break-all font-mono text-xs" data-testid="failed-order-renewed-url">
+          {renewed.url}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
+            <Copy className="size-4" /> Copiar
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <a
+              href={whatsappUrl(
+                renewed.link.driverPhone,
+                deliveryLinkMessage(renewed.link, renewed.url),
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageCircle className="size-4" /> WhatsApp
+            </a>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (mode === "idle") {
     return (
@@ -148,7 +206,9 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
           <span className="block text-red-700">No se pudieron cargar los links activos.</span>
         ) : options.length === 0 ? (
           <span className="block text-muted-foreground">
-            No hay otro link activo. Crea uno nuevo para este pedido.
+            {canRenew
+              ? "No hay otro link activo. Crea un link nuevo aquí mismo y el pedido pasa ahí."
+              : "No hay otro link activo. Crea uno nuevo para este pedido."}
           </span>
         ) : (
           <select
@@ -167,7 +227,7 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
           </select>
         )}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           size="sm"
@@ -176,6 +236,23 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
         >
           {reassign.isPending && <Loader2 className="size-4 animate-spin" />} Reasignar
         </Button>
+        {canRenew && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => send(() => renew.mutate())}
+            data-testid="failed-order-renew"
+          >
+            {renew.isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Link2 className="size-4" />
+            )}{" "}
+            Crear link nuevo y mover
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"

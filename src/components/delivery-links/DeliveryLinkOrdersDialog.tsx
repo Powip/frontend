@@ -1,18 +1,25 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { ImageIcon, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DELIVERY_FAILURE_REASON_LABEL,
   DELIVERY_LINK_ORDER_STATUS,
+  type DeliveryLinkSummary,
   getDeliveryLink,
   paymentMethodTag,
-  type DeliveryLinkSummary,
 } from "@/services/deliveryLinksService";
+import { DELIVERY_REVIEW_STATUS } from "@/services/deliveryReviewService";
+import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 import { FailedOrderActions } from "./FailedOrderActions";
 
 interface DeliveryLinkOrdersDialogProps {
@@ -21,9 +28,28 @@ interface DeliveryLinkOrdersDialogProps {
 }
 
 const dateTime = (value: string) =>
-  new Date(value).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(value).toLocaleString("es-PE", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 const money = (value: number) => `S/ ${value.toFixed(2)}`;
+
+/**
+ * Qué falta cobrar del pedido. Entrega validada (B): lo que el repartidor ya declaró (efectivo o voucher) y la tienda
+ * aún no valida no es «nada por cobrar»: se muestra aparte para que la tienda y el portal digan lo mismo.
+ */
+export function orderCollectionText(order: { missing?: number; pendingDriver?: number }): string {
+  const missing = order.missing ?? 0;
+  const pendingDriver = order.pendingDriver ?? 0;
+  const parts: string[] = [];
+  if (missing > 0) parts.push(`Falta cobrar ${money(missing)}`);
+  if (pendingDriver > 0)
+    parts.push(`${money(pendingDriver)} cobrado por el repartidor · por validar`);
+  return parts.length ? parts.join(" · ") : "Nada por cobrar";
+}
 
 /** Pedidos del link (parte 2): qué entregó y qué no, con el motivo, la nota y las fotos que dejó el repartidor. */
 export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDialogProps) {
@@ -45,7 +71,8 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
             Pedidos de {link?.driverName} · {link?.label}
           </DialogTitle>
           <DialogDescription>
-            Un pedido no entregado sigue en la ruta del repartidor hasta que lo reasignes a otro link o lo devuelvas a preparado.
+            Un pedido no entregado sigue en la ruta del repartidor hasta que lo reasignes a otro
+            link o lo devuelvas a preparado.
           </DialogDescription>
         </DialogHeader>
 
@@ -61,11 +88,16 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
             </Button>
           </div>
         ) : orders.length === 0 ? (
-          <p className="p-8 text-center text-sm text-muted-foreground">Este link no tiene pedidos.</p>
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            Este link no tiene pedidos.
+          </p>
         ) : (
           <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-xl border">
             {orders.map((order) => {
-              const state = DELIVERY_LINK_ORDER_STATUS[order.status] ?? { label: order.status, badge: "info" as const };
+              const state = DELIVERY_LINK_ORDER_STATUS[order.status] ?? {
+                label: order.status,
+                badge: "info" as const,
+              };
               const methodTag = paymentMethodTag(order.payment);
               const deliveryPhoto = order.photos?.find((photo) => photo.type === "DELIVERY");
               return (
@@ -75,7 +107,11 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                     <div className="flex items-center gap-1.5">
                       <Badge variant={state.badge}>{state.label}</Badge>
                       {methodTag && (
-                        <Badge variant="default" className="uppercase" data-testid="delivery-link-method-tag">
+                        <Badge
+                          variant="default"
+                          className="uppercase"
+                          data-testid="delivery-link-method-tag"
+                        >
                           {methodTag}
                         </Badge>
                       )}
@@ -85,12 +121,14 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                     <div className="space-y-0.5 text-sm" data-testid="delivery-link-order-info">
                       <p className="font-medium">{order.customerName}</p>
                       {order.address && <p className="text-muted-foreground">{order.address}</p>}
-                      {order.dni && <p className="text-xs text-muted-foreground">DNI {order.dni}</p>}
+                      {order.dni && (
+                        <p className="text-xs text-muted-foreground">DNI {order.dni}</p>
+                      )}
                       {order.grandTotal !== undefined && (
                         <p className="text-xs text-muted-foreground">
                           Total {money(order.grandTotal)}
                           {(order.advance ?? 0) > 0 && ` · Adelanto ${money(order.advance ?? 0)}`}
-                          {` · ${(order.missing ?? 0) > 0 ? `Falta cobrar ${money(order.missing ?? 0)}` : "Nada por cobrar"}`}
+                          {` · ${orderCollectionText(order)}`}
                         </p>
                       )}
                     </div>
@@ -98,23 +136,50 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                   {order.status === "FAILED" && (
                     <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                       <p className="font-semibold">
-                        {order.failureReason ? DELIVERY_FAILURE_REASON_LABEL[order.failureReason] : "Sin motivo"}
+                        {order.failureReason
+                          ? DELIVERY_FAILURE_REASON_LABEL[order.failureReason]
+                          : "Sin motivo"}
                         {order.failedAt ? ` · ${dateTime(order.failedAt)}` : ""}
                       </p>
                       {order.failureNote && <p className="mt-0.5">{order.failureNote}</p>}
                     </div>
                   )}
-                  {link && (order.status === "FAILED" || (order.status === "ASSIGNED" && liveLink?.status !== "ACTIVE")) && (
-                    <FailedOrderActions link={liveLink ?? link} orderId={order.orderId} orderNumber={order.orderNumber} />
-                  )}
+                  {link &&
+                    (order.status === "FAILED" ||
+                      (order.status === "ASSIGNED" && liveLink?.status !== "ACTIVE")) && (
+                      <FailedOrderActions
+                        link={liveLink ?? link}
+                        orderId={order.orderId}
+                        orderNumber={order.orderNumber}
+                      />
+                    )}
                   {order.status === "REASSIGNED" && (
-                    <p className="text-xs text-muted-foreground">Pasó al link de otro repartidor.</p>
+                    <p className="text-xs text-muted-foreground">
+                      Pasó al link de otro repartidor.
+                    </p>
                   )}
                   {order.status === "REMOVED" && (
-                    <p className="text-xs text-muted-foreground">Volvió a preparado y salió de la guía.</p>
+                    <p className="text-xs text-muted-foreground">
+                      Volvió a preparado y salió de la guía.
+                    </p>
                   )}
                   {order.status === "DELIVERED" && order.deliveredAt && (
-                    <p className="text-xs text-muted-foreground">Entregado el {dateTime(order.deliveredAt)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Entregado el {dateTime(order.deliveredAt)}
+                    </p>
+                  )}
+                  {order.reviewStatus && (
+                    <div
+                      className="flex flex-wrap items-center gap-2 text-xs"
+                      data-testid="delivery-link-review"
+                    >
+                      <Badge variant={DELIVERY_REVIEW_STATUS[order.reviewStatus].badge}>
+                        {DELIVERY_REVIEW_STATUS[order.reviewStatus].label}
+                      </Badge>
+                      {order.reviewStatus === "REJECTED" && order.reviewReason && (
+                        <span className="text-red-700">Motivo: {order.reviewReason}</span>
+                      )}
+                    </div>
                   )}
                   {(order.voucherUrl || deliveryPhoto?.url) && (
                     <div className="flex flex-wrap gap-2">
@@ -144,10 +209,18 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                             target="_blank"
                             rel="noopener noreferrer"
                             className="block overflow-hidden rounded-lg border"
-                            title={photo.type === "DELIVERY_FAILED" ? "Foto de no entrega" : "Foto de entrega"}
+                            title={
+                              photo.type === "DELIVERY_FAILED"
+                                ? "Foto de no entrega"
+                                : "Foto de entrega"
+                            }
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element -- URL firmada temporal del storage */}
-                            <img src={photo.url} alt="Foto del repartidor" className="size-20 object-cover" />
+                            <img
+                              src={photo.url}
+                              alt="Foto del repartidor"
+                              className="size-20 object-cover"
+                            />
                           </a>
                         ) : (
                           <span
