@@ -404,13 +404,17 @@ describe("Pedidos — receipt batch identity and scope", () => {
     jest.mocked(printReceipts).mockResolvedValue(undefined);
   });
   it("prints confirmed tracked and NONE receipts through their corresponding routes", async () => {
-    const selected = mockOrders.slice(0, 2).map((order, i) => ({ ...order, unitAssignmentStatus: i === 0 ? "CONFIRMED" : "NONE", unitCatalogValidated: true, stockVersion: 1, confirmedStockVersion: 1 }));
+    const selected = mockOrders.slice(0, 2).map((order, i) => ({ ...order, courier: i === 0 ? "Shalom" : null, unitAssignmentStatus: i === 0 ? "CONFIRMED" : "NONE", unitCatalogValidated: true, stockVersion: 1, confirmedStockVersion: 1 }));
     jest.mocked(axios.get).mockImplementation(async (url) => ({ data: { orderId: url.match(/order-header\/(?:manual\/)?([^/]+)\/receipt/)![1], orderNumber: "ORD", customer: { fullName: "Cliente" } } }));
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint(selected as unknown as Sale[]); });
     expect(axios.get).toHaveBeenCalledWith(expect.stringContaining("/manual/order-1/receipt"));
     expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/order-header\/order-2\/receipt$/));
     expect(jest.mocked(printReceipts).mock.calls[0][0].map(receipt => receipt.orderId)).toEqual(["order-1", "order-2"]);
+    // FEAT-40 F0: cada etiqueta del lote sabe su tienda y su courier.
+    expect(jest.mocked(printReceipts).mock.calls[0][0][0].labelContext).toEqual(
+      expect.objectContaining({ storeId: "store-a", courier: "Shalom" }),
+    );
   });
   it("never prints a fulfilled response belonging to another order", async () => {
     const errors = jest.spyOn(console, "error").mockImplementation(() => {});

@@ -774,7 +774,8 @@ export default function CustomerServiceModal({
     if (!receipt || !shippingGuide) return;
     const operation = beginPrint();
     try {
-      await printCustomerShippingLabel(receipt, shippingGuide, auth?.company, operation);
+      // FEAT-40 F0: la tienda del pedido define la marca del remitente.
+      await printCustomerShippingLabel({ ...receipt, storeId: orderHeader?.storeId }, shippingGuide, auth?.company, operation);
     } finally { operation.release(); }
   };
 

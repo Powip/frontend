@@ -61,6 +61,7 @@ import CancellationModal, {
 } from "@/components/modals/CancellationModal";
 import { getAvailableStatuses, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
+import { toLabelOrderContext } from "@/utils/printOrderLabel";
 import CommentsTimelineModal from "@/components/modals/CommentsTimelineModal";
 import { ReviewDialog } from "@/features/live/LiveYapeReviews";
 import { canReviewLivePayments, getLiveYapeReviews } from "@/features/live/liveService";
@@ -702,7 +703,7 @@ Estado: ${sale.status}
             saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, sale),
           );
           if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return res.data;
+          return { ...res.data, labelContext: toLabelOrderContext(sale) };
         }),
       );
 

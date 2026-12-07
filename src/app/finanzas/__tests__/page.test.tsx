@@ -746,6 +746,13 @@ describe('Finanzas — lectura segura de comprobantes para lotes', () => {
     await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
     expect(mockedAxios.get).toHaveBeenCalledWith('http://ventas/order-header/manual/order-1/receipt');
   });
+  it('cada etiqueta del lote lleva la tienda y el courier de su pedido (FEAT-40 F0)', async () => {
+    await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', unitAssignmentStatus: 'NONE', courier: 'Shalom' })], receiptResult);
+    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(printReceipts).mock.calls[0][0][0].labelContext).toEqual(
+      expect.objectContaining({ storeId: 'store-1', courier: 'Shalom' }),
+    );
+  });
   it('rechaza un comprobante de otra orden sin imprimirlo', async () => {
     const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
     await selectAndPrint([makeOrderHeader({ status: 'ENTREGADO', ...tracked })], async () => ({ data: { orderId: 'other-order' } }));

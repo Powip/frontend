@@ -70,6 +70,19 @@ describe("buildReceiptsDocument", () => {
   it("rechaza una lista vacía", async () => {
     await expect(buildReceiptsDocument([], COMPANY)).rejects.toThrow("No receipts to print");
   });
+  it("cada etiqueta del lote lleva la marca de su propia tienda", async () => {
+    const company = { name: "Corp SAC", stores: [{ id: "s1", name: "KUNCA" }, { id: "s2", name: "LIVII" }] };
+    const doc = new DOMParser().parseFromString(await buildReceiptsDocument([
+      { ...receipt("ORD-1"), labelContext: { storeId: "s1", courier: "Shalom" } },
+      { ...receipt("ORD-2"), labelContext: { storeId: "s2", courier: "Olva Courier" } },
+    ], company), "text/html");
+    expect([...doc.querySelectorAll(".company-name")].map(n => n.textContent)).toEqual(["KUNCA", "LIVII"]);
+    expect(doc.body.textContent).toContain("Courier: Shalom");
+    expect(doc.body.textContent).toContain("Courier: Olva Courier");
+  });
+  it("no usa rellenos de color en el estado (térmica)", async () => {
+    expect(await buildReceiptsDocument(RECEIPTS, COMPANY)).not.toMatch(/#e0e7ff|#cffafe|#dcfce7|#fee2e2/);
+  });
   it("conserva todos los códigos largos por producto y todos los comprobantes del lote", async () => {
     const html = await buildReceiptsDocument([trackedReceipt(), receipt("NORMAL-002")], COMPANY);
     const doc = new DOMParser().parseFromString(html, "text/html");
