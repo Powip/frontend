@@ -2303,8 +2303,8 @@ describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» ant
 
   it.each([
     ['solo uno de los pedidos de la guía', ['order-abc', 'order-otro'], ['order-abc']],
-    ['la guía entera', ['order-abc'], undefined],
-  ])('al enviar %s manda onlyOrderIds según corresponda', async (_caso, guideOrderIds, expected) => {
+    ['la guía entera', ['order-abc'], ['order-abc']],
+  ])('al enviar %s manda onlyOrderIds con los pedidos mostrados',async (_caso, guideOrderIds, expected) => {
     mockAxiosPost.mockResolvedValue(OK);
     const { user } = await setupValidForm({ guide: { id: 'guide-1', orderIds: guideOrderIds } } as never);
     await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
