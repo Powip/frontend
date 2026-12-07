@@ -154,19 +154,17 @@ describe("Entrega validada (A): link vencido sin otro activo", () => {
     );
   });
 
-  it("la URL del link nuevo sigue visible cuando la recarga ya muestra el pedido como reasignado", async () => {
+  it("la URL del link nuevo sigue visible cuando la recarga ya no trae el pedido movido", async () => {
     const expired = link({ status: "EXPIRED" });
-    getLink.mockResolvedValue({ link: expired, url: null, orders });
+    const other = { orderId: "o-2", orderNumber: "ORD-10", status: "DELIVERED", orderStatus: "ENTREGADO", photos: [] };
+    getLink.mockResolvedValue({ link: expired, url: null, orders: [...orders, other] });
     listLinks.mockResolvedValue({
       items: [],
       kpis: { activeLinks: 0, ordersInRoute: 0, deliveredToday: 0, failedToday: 0 },
     });
     renew.mockImplementation(async () => {
-      getLink.mockResolvedValue({
-        link: expired,
-        url: null,
-        orders: [{ ...orders[0], status: "REASSIGNED" }],
-      });
+      // Igual que ms-ventas: el detalle del link omite los pedidos reasignados.
+      getLink.mockResolvedValue({ link: expired, url: null, orders: [other] });
       return { link: link({ id: "l-9", label: "OLV-08DIC" }), url: "http://localhost:3063/rep/tok-2" };
     });
     render(withQuery(<DeliveryLinkOrdersDialog link={expired} onClose={jest.fn()} />));

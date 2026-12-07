@@ -63,17 +63,19 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
   });
   const orders = query.data?.orders ?? [];
   const liveLink = query.data?.link;
-  // Entrega validada (A): links nuevos creados en este modal, por pedido. Siguen visibles después de recargar, cuando el
-  // pedido ya figura como «Pasó al link de otro repartidor».
-  const [renewed, setRenewed] = useState<{ linkId?: string; byOrder: Record<string, RenewedDeliveryLink> }>({
-    byOrder: {},
-  });
-  const renewedFor = (orderId: string) =>
-    renewed.linkId === link?.id ? renewed.byOrder[orderId] : undefined;
-  const rememberRenewed = (orderId: string) => (result: RenewedDeliveryLink) =>
+  // Entrega validada (A): links nuevos creados en este modal. Se muestran arriba de la lista porque, al recargar, el
+  // pedido movido ya no viene en los pedidos de este link (el detalle omite los reasignados) y su fila desaparece.
+  type Renewed = RenewedDeliveryLink & { orderId: string; orderNumber: string };
+  const [renewed, setRenewed] = useState<{ linkId?: string; items: Renewed[] }>({ items: [] });
+  const renewedItems = renewed.linkId === link?.id ? renewed.items : [];
+  const renewedFor = (orderId: string) => renewedItems.some((item) => item.orderId === orderId);
+  const rememberRenewed = (orderId: string, orderNumber: string) => (result: RenewedDeliveryLink) =>
     setRenewed((current) => ({
       linkId: link?.id,
-      byOrder: { ...(current.linkId === link?.id ? current.byOrder : {}), [orderId]: result },
+      items: [
+        ...(current.linkId === link?.id ? current.items : []).filter((item) => item.orderId !== orderId),
+        { ...result, orderId, orderNumber },
+      ],
     }));
 
   return (
@@ -88,6 +90,14 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
             link o lo devuelvas a preparado.
           </DialogDescription>
         </DialogHeader>
+
+        {renewedItems.length > 0 && (
+          <div className="space-y-2" data-testid="delivery-link-renewed-list">
+            {renewedItems.map((item) => (
+              <RenewedLinkCard key={item.orderId} renewed={item} orderNumber={item.orderNumber} />
+            ))}
+          </div>
+        )}
 
         {query.isPending ? (
           <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
@@ -157,12 +167,6 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                       {order.failureNote && <p className="mt-0.5">{order.failureNote}</p>}
                     </div>
                   )}
-                  {renewedFor(order.orderId) && (
-                    <RenewedLinkCard
-                      renewed={renewedFor(order.orderId)!}
-                      orderNumber={order.orderNumber}
-                    />
-                  )}
                   {link &&
                     !renewedFor(order.orderId) &&
                     (order.status === "FAILED" ||
@@ -171,7 +175,7 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                         link={liveLink ?? link}
                         orderId={order.orderId}
                         orderNumber={order.orderNumber}
-                        onRenewed={rememberRenewed(order.orderId)}
+                        onRenewed={rememberRenewed(order.orderId, order.orderNumber)}
                       />
                     )}
                   {order.status === "REASSIGNED" && !renewedFor(order.orderId) && (
