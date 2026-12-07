@@ -228,7 +228,7 @@ const findSavedAgency = (agencies: Agency[], saved: SavedAgency): Agency | undef
 export default function SendToShalomModal({
   open,
   onClose,
-  orders,
+  orders: allOrders,
   onSuccess,
   guideId,
   companyId: providedCompanyId,
@@ -236,6 +236,13 @@ export default function SendToShalomModal({
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
+  // Pedidos guardados con «Ya lo registré en Shalom» antes de enviar: salen del formulario y no se mandan.
+  const [savedManually, setSavedManually] = useState<ReadonlySet<string>>(new Set());
+  const refreshOnClose = useRef(false);
+  const orders = useMemo(
+    () => allOrders.filter((order) => !savedManually.has(order.id)),
+    [allOrders, savedManually],
+  );
   const [originAgencies, setOriginAgencies] = useState<Agency[]>([]);
   const [originSearch, setOriginSearch] = useState<string>("");
   const [originAgency, setOriginAgency] = useState<string>("");
@@ -382,8 +389,10 @@ export default function SendToShalomModal({
   // closure con su valor vigente; solo NO deben disparar una re-ejecución del
   // reset por sí solos.
   useEffect(() => {
-    if (!open || orders.length === 0) return;
+    if (!open || allOrders.length === 0) return;
 
+    setSavedManually(new Set());
+    refreshOnClose.current = false;
     setIsSuccess(false);
     setSuccessSummary(null);
     setRegisteredShipments([]);
@@ -419,7 +428,7 @@ export default function SendToShalomModal({
     }
 
     const initialData: Record<string, ShipmentEntry> = {};
-    orders.forEach((order) => {
+    allOrders.forEach((order) => {
       const savedAgency = savedAgencyOfOrder(order);
       const customerPlace =
         order.customer?.district || order.customer?.city || order.city || "";
@@ -978,6 +987,36 @@ export default function SendToShalomModal({
     }
   };
 
+  // El aviso al padre se deja para el cierre: recargar la guía ahora cambiaría los pedidos del formulario.
+  const handleClose = () => {
+    if (refreshOnClose.current) {
+      refreshOnClose.current = false;
+      onSuccess?.();
+    }
+    onClose();
+  };
+
+  // «Ya lo registré en Shalom» antes de enviar, para un pedido que ya había fallado.
+  const handleManualBeforeSend = async (order: { id: string; orderNumber: string }, guideNumber: string, trackingCode: string) => {
+    try {
+      await axiosAuth.post(`${API.integrations}/shalom/manual-register`, {
+        orderId: order.id,
+        orderNumber: guideNumber,
+        orderCode: trackingCode,
+      });
+      toast.success(`Pedido ${order.orderNumber} marcado como registrado en Shalom.`);
+      refreshOnClose.current = true;
+      if (orders.length === 1) {
+        handleClose();
+        return;
+      }
+      setSavedManually((prev) => new Set(prev).add(order.id));
+    } catch (error: any) {
+      const message = error.response?.data?.message;
+      toast.error(typeof message === "string" ? message : "No se pudo guardar la guía de Shalom");
+    }
+  };
+
   const renderShalomErrors = (errors: ShalomShipmentError[]) =>
     errors.map((e, idx: number) => {
       const sentDoc =
@@ -1272,7 +1311,7 @@ export default function SendToShalomModal({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-6xl max-h-[90vh] p-0 bg-white dark:bg-slate-900 overflow-visible">
         {/* Wrapper interno que maneja el layout — DialogContent mantiene su comportamiento nativo de Radix UI */}
         <div
@@ -1454,7 +1493,7 @@ export default function SendToShalomModal({
                       Imprimir guía
                     </Button>
                     <Button
-                      onClick={onClose}
+                      onClick={handleClose}
                       className="bg-slate-900 hover:bg-black dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white px-12 h-12 font-bold rounded-2xl shadow-xl shadow-slate-200 transition hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
                     >
                       Entendido, cerrar
@@ -1650,6 +1689,18 @@ export default function SendToShalomModal({
                                   <h4 className="font-bold text-lg text-slate-800 dark:text-slate-100">
                                     #{order.orderNumber}
                                   </h4>
+                                  {order.shalomStatus === "FALLIDO" && (
+                                    <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                                      Este pedido ya falló antes. Si lo registraste a mano en Shalom Pro, guarda
+                                      la guía aquí y no lo envíes: se crearía una guía duplicada.
+                                      <ShalomManualRegisterForm
+                                        idPrefix={`shalom-pre-${order.id}`}
+                          initialGuideNumber={order.externalTrackingNumber || order.external_tracking_number}
+                                        disabled={sending}
+                                        onSubmit={(guideNumber, code) => handleManualBeforeSend(order, guideNumber, code)}
+                                      />
+                                    </div>
+                                  )}
                                   <div className="mt-1.5 space-y-0.5">
                                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                                       {order.customer?.fullName || "—"}

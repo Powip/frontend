@@ -11,6 +11,8 @@ export interface ShalomManualRegisterFormProps {
   idPrefix: string;
   /** Deshabilita el formulario mientras otro envío está en curso. */
   disabled?: boolean;
+  /** Número de guía que el pedido ya tiene escrito; precarga el campo para no teclearlo otra vez. */
+  initialGuideNumber?: string | null;
   /** Guarda la guía que el usuario creó a mano en Shalom Pro. No llama a Shalom. */
   onSubmit: (guideNumber: string, trackingCode: string) => Promise<void>;
 }
@@ -23,9 +25,10 @@ export const isValidManualTrackingCode = (value: string): boolean => value.trim(
  * «Ya lo registré en Shalom»: aparece debajo de un pedido que falló. Pide el número de guía y el
  * código de seguimiento que el usuario sacó a mano en Shalom Pro, y guarda la guía en Powip.
  */
-export default function ShalomManualRegisterForm({ idPrefix, disabled, onSubmit }: ShalomManualRegisterFormProps) {
+export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGuideNumber, onSubmit }: ShalomManualRegisterFormProps) {
   const [open, setOpen] = useState(false);
-  const [guideNumber, setGuideNumber] = useState("");
+  const prefill = initialGuideNumber && isValidManualGuideNumber(initialGuideNumber) ? initialGuideNumber.trim() : "";
+  const [guideNumber, setGuideNumber] = useState(prefill);
   const [trackingCode, setTrackingCode] = useState("");
   const [sending, setSending] = useState(false);
   const valid = isValidManualGuideNumber(guideNumber) && isValidManualTrackingCode(trackingCode);
@@ -53,7 +56,9 @@ export default function ShalomManualRegisterForm({ idPrefix, disabled, onSubmit 
   return (
     <div className="mt-2 space-y-1.5 text-left" data-testid={`${idPrefix}-manual-register`}>
       <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-        Escribe la guía y el código que anotaste en Shalom Pro. Powip no vuelve a llamar a Shalom.
+        {prefill
+          ? "El número de guía ya está en el pedido: revísalo y escribe el código de 4 caracteres de Shalom Pro. Powip no vuelve a llamar a Shalom."
+          : "Escribe la guía y el código que anotaste en Shalom Pro. Powip no vuelve a llamar a Shalom."}
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
         <div className="space-y-1">
