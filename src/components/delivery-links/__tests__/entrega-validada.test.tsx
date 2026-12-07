@@ -154,6 +154,34 @@ describe("Entrega validada (A): link vencido sin otro activo", () => {
     );
   });
 
+  it("la URL del link nuevo sigue visible cuando la recarga ya muestra el pedido como reasignado", async () => {
+    const expired = link({ status: "EXPIRED" });
+    getLink.mockResolvedValue({ link: expired, url: null, orders });
+    listLinks.mockResolvedValue({
+      items: [],
+      kpis: { activeLinks: 0, ordersInRoute: 0, deliveredToday: 0, failedToday: 0 },
+    });
+    renew.mockImplementation(async () => {
+      getLink.mockResolvedValue({
+        link: expired,
+        url: null,
+        orders: [{ ...orders[0], status: "REASSIGNED" }],
+      });
+      return { link: link({ id: "l-9", label: "OLV-08DIC" }), url: "http://localhost:3063/rep/tok-2" };
+    });
+    render(withQuery(<DeliveryLinkOrdersDialog link={expired} onClose={jest.fn()} />));
+    fireEvent.click(await screen.findByRole("button", { name: /Reasignar a otro link/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Crear link nuevo y mover/ }));
+    await waitFor(() => expect(getLink.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(await screen.findByTestId("failed-order-renewed-url")).toHaveTextContent(
+      "http://localhost:3063/rep/tok-2",
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Reasignar a otro link/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("failed-order-renewed")).toBeInTheDocument();
+  });
+
   it("con el link todavía activo no ofrece link nuevo (se reasigna o sigue ahí)", async () => {
     getLink.mockResolvedValue({
       link: link(),

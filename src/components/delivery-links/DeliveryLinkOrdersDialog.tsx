@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ImageIcon, Loader2 } from "lucide-react";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/services/deliveryLinksService";
 import { DELIVERY_REVIEW_STATUS } from "@/services/deliveryReviewService";
 import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
-import { FailedOrderActions } from "./FailedOrderActions";
+import { FailedOrderActions, RenewedLinkCard, type RenewedDeliveryLink } from "./FailedOrderActions";
 
 interface DeliveryLinkOrdersDialogProps {
   link: DeliveryLinkSummary | null;
@@ -62,6 +63,18 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
   });
   const orders = query.data?.orders ?? [];
   const liveLink = query.data?.link;
+  // Entrega validada (A): links nuevos creados en este modal, por pedido. Siguen visibles después de recargar, cuando el
+  // pedido ya figura como «Pasó al link de otro repartidor».
+  const [renewed, setRenewed] = useState<{ linkId?: string; byOrder: Record<string, RenewedDeliveryLink> }>({
+    byOrder: {},
+  });
+  const renewedFor = (orderId: string) =>
+    renewed.linkId === link?.id ? renewed.byOrder[orderId] : undefined;
+  const rememberRenewed = (orderId: string) => (result: RenewedDeliveryLink) =>
+    setRenewed((current) => ({
+      linkId: link?.id,
+      byOrder: { ...(current.linkId === link?.id ? current.byOrder : {}), [orderId]: result },
+    }));
 
   return (
     <Dialog open={Boolean(link)} onOpenChange={(open) => !open && onClose()}>
@@ -144,16 +157,24 @@ export function DeliveryLinkOrdersDialog({ link, onClose }: DeliveryLinkOrdersDi
                       {order.failureNote && <p className="mt-0.5">{order.failureNote}</p>}
                     </div>
                   )}
+                  {renewedFor(order.orderId) && (
+                    <RenewedLinkCard
+                      renewed={renewedFor(order.orderId)!}
+                      orderNumber={order.orderNumber}
+                    />
+                  )}
                   {link &&
+                    !renewedFor(order.orderId) &&
                     (order.status === "FAILED" ||
                       (order.status === "ASSIGNED" && liveLink?.status !== "ACTIVE")) && (
                       <FailedOrderActions
                         link={liveLink ?? link}
                         orderId={order.orderId}
                         orderNumber={order.orderNumber}
+                        onRenewed={rememberRenewed(order.orderId)}
                       />
                     )}
-                  {order.status === "REASSIGNED" && (
+                  {order.status === "REASSIGNED" && !renewedFor(order.orderId) && (
                     <p className="text-xs text-muted-foreground">
                       Pasó al link de otro repartidor.
                     </p>

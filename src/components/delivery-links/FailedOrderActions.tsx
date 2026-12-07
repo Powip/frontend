@@ -18,10 +18,20 @@ import {
 } from "@/services/deliveryLinksService";
 import { DELIVERY_POLL_OPTIONS } from "./delivery-polling";
 
+export interface RenewedDeliveryLink {
+  link: DeliveryLinkSummary;
+  url: string;
+}
+
 interface FailedOrderActionsProps {
   link: DeliveryLinkSummary;
   orderId: string;
   orderNumber: string;
+  /**
+   * Entrega validada (A): el link nuevo se guarda en quien abre el modal. Al recargar, el pedido queda «REASSIGNED» y
+   * este componente deja de verse; sin esto la tienda perdía la URL que debe mandar al repartidor.
+   */
+  onRenewed?: (result: RenewedDeliveryLink) => void;
 }
 
 type Mode = "idle" | "reassign" | "return";
@@ -31,12 +41,17 @@ type Mode = "idle" | "reassign" | "return";
  * preparado. Las dos acciones piden confirmación, se bloquean mientras se envían (doble clic) y refrescan el modal,
  * la lista de links y el cierre del día.
  */
-export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderActionsProps) {
+export function FailedOrderActions({
+  link,
+  orderId,
+  orderNumber,
+  onRenewed,
+}: FailedOrderActionsProps) {
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>("idle");
   const [targetId, setTargetId] = useState("");
   // Entrega validada (A): link nuevo creado desde aquí cuando el del pedido venció o se cerró.
-  const [renewed, setRenewed] = useState<{ link: DeliveryLinkSummary; url: string } | null>(null);
+  const [renewed, setRenewed] = useState<RenewedDeliveryLink | null>(null);
   // Cerrojo síncrono: el estado de la mutación tarda un render en bloquear el botón y un doble clic rápido pasaría dos veces.
   const sending = useRef(false);
 
@@ -91,7 +106,8 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
     onSuccess: (result) => {
       sending.current = false;
       toast.success(`${orderNumber} pasó a un link nuevo. Envíalo al repartidor.`);
-      setRenewed(result);
+      if (onRenewed) onRenewed(result);
+      else setRenewed(result);
       refresh();
     },
     onError: onFail("No se pudo crear el link nuevo."),
@@ -104,46 +120,7 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
     action();
   };
 
-  if (renewed) {
-    const copy = async () => {
-      try {
-        await navigator.clipboard.writeText(renewed.url);
-        toast.success("Link copiado");
-      } catch {
-        toast.error("No se pudo copiar. Cópialo a mano.");
-      }
-    };
-    return (
-      <div
-        className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
-        data-testid="failed-order-renewed"
-      >
-        <p>
-          Link nuevo para <strong>{renewed.link.driverName}</strong> con {orderNumber}:
-        </p>
-        <p className="break-all font-mono text-xs" data-testid="failed-order-renewed-url">
-          {renewed.url}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
-            <Copy className="size-4" /> Copiar
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <a
-              href={whatsappUrl(
-                renewed.link.driverPhone,
-                deliveryLinkMessage(renewed.link, renewed.url),
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <MessageCircle className="size-4" /> WhatsApp
-            </a>
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  if (renewed) return <RenewedLinkCard renewed={renewed} orderNumber={orderNumber} />;
 
   if (mode === "idle") {
     return (
@@ -261,6 +238,51 @@ export function FailedOrderActions({ link, orderId, orderNumber }: FailedOrderAc
           onClick={() => setMode("idle")}
         >
           Cancelar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Link nuevo ya creado: URL para copiar o mandar por WhatsApp al repartidor. */
+export function RenewedLinkCard({
+  renewed,
+  orderNumber,
+}: {
+  renewed: RenewedDeliveryLink;
+  orderNumber: string;
+}) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(renewed.url);
+      toast.success("Link copiado");
+    } catch {
+      toast.error("No se pudo copiar. Cópialo a mano.");
+    }
+  };
+  return (
+    <div
+      className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
+      data-testid="failed-order-renewed"
+    >
+      <p>
+        Link nuevo para <strong>{renewed.link.driverName}</strong> con {orderNumber}:
+      </p>
+      <p className="break-all font-mono text-xs" data-testid="failed-order-renewed-url">
+        {renewed.url}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
+          <Copy className="size-4" /> Copiar
+        </Button>
+        <Button asChild variant="outline" size="sm">
+          <a
+            href={whatsappUrl(renewed.link.driverPhone, deliveryLinkMessage(renewed.link, renewed.url))}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MessageCircle className="size-4" /> WhatsApp
+          </a>
         </Button>
       </div>
     </div>
