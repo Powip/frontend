@@ -18,7 +18,7 @@ import {
   AlertTriangle, Phone, FileText, CheckCircle2, Copy 
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { createPlatformUser, deleteUser } from "@/services/userService";
+import { createPlatformUser } from "@/services/userService";
 import { createCompany, deleteCompany } from "@/services/companyService";
 import { createSubscription, deleteSubscription } from "@/services/subscriptionService";
 
@@ -267,10 +267,10 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
       console.error("[LeadActivation] Error en flujo de alta:", error);
 
       // ROLLBACK platform entities (user/subscription/company creation failed)
+      // El usuario creado no se borra: ms-auth no tiene un endpoint para eliminar usuarios.
       try {
         if (createdBusinessId) await deleteCompany(auth.accessToken, createdBusinessId);
         if (createdSubscriptionId) await deleteSubscription(auth.accessToken, createdSubscriptionId);
-        if (createdUserId) await deleteUser(createdUserId, auth.accessToken);
       } catch (rollbackError) {
         console.error("[LeadActivation] Error during rollback:", rollbackError);
       }

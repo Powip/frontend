@@ -22,6 +22,7 @@ import {
 } from "@/services/userService";
 
 import { useCompanyRoles } from "@/features/users/useCompanyRoles";
+import { userSaveMessage } from "@/features/users/userErrors";
 
 import ubigeos from "@/utils/json/ubigeos.json";
 
@@ -70,7 +71,8 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         phoneNumber: user.phoneNumber || "",
         password: "", // No mostrar contraseña al editar
         address: user.address || "",
-        department: user.department || "",
+        // ms-auth devuelve el departamento en `city`
+        department: user.city || user.department || "",
         province: user.province || "",
         district: user.district || "",
         roleName: user.role?.name || "",
@@ -166,23 +168,7 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
       }
       onUserSaved();
     } catch (error: any) {
-      // Extraer mensaje de error específico del backend
-      let message = "Error al guardar usuario";
-
-      if (error?.response?.data) {
-        const data = error.response.data;
-        // Errores de validación de Spring (MethodArgumentNotValidException)
-        if (data.errors && Array.isArray(data.errors)) {
-          message = data.errors.map((e: any) => e.defaultMessage || e.message).join(". ");
-        } else if (data.message) {
-          message = data.message;
-        } else if (typeof data === "string") {
-          message = data;
-        }
-      } else if (error?.message) {
-        message = error.message;
-      }
-
+      const message = userSaveMessage(error);
       toast.error(message);
     } finally {
       setLoading(false);

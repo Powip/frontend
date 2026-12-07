@@ -12,9 +12,12 @@ export interface User {
   email: string;
   address?: string;
   department?: string;
+  /** Departamento tal como lo devuelve ms-auth. */
+  city?: string;
   province?: string;
   district?: string;
   phoneNumber?: string;
   status: boolean;
+  lastSignInAt?: string | null;
   role: Role | null;
 }

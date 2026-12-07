@@ -15,7 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Search, Edit, UserCheck, UserX, Loader2, ShieldCheck, User as UserIcon } from "lucide-react";
+import { Download, Plus, Search, Edit, UserCheck, UserX, Loader2, ShieldCheck, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserModal from "@/components/modals/UserModal";
 import { User } from "@/interfaces/IUser";
@@ -26,11 +26,14 @@ import { getUsersByCompany, updateUserStatus } from "@/services/userService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import RolesPanel from "@/features/users/RolesPanel";
 import { useCompanyRoles } from "@/features/users/useCompanyRoles";
+import UserChangesPanel from "@/features/users/UserChangesPanel";
+import { buildUsersCsv, downloadCsv, formatLastAccess } from "@/features/users/usersCsv";
 
 const ITEMS_PER_PAGE = 10;
 
 export default function UsuariosPage() {
-  const { auth } = useAuth();
+  const { auth, hasPermission } = useAuth();
+  const canSeeHistory = hasPermission?.("MANAGE_USERS") === true;
   const roleState = useCompanyRoles();
   const [tab, setTab] = useState("users");
   const [searchQuery, setSearchQuery] = useState("");
@@ -80,6 +83,24 @@ export default function UsuariosPage() {
       ).includes(q)
     );
   });
+
+  const roleLabel = (u: User) =>
+    roleState.roles.find((role) => role.id === u.role?.id || role.assignmentName === u.role?.name)
+      ?.name ||
+    u.role?.name ||
+    "Sin rol";
+
+  const activeCount = users.filter((u) => u.status).length;
+  const inactiveCount = users.length - activeCount;
+
+  const handleExport = () => {
+    if (!filtered.length) {
+      toast.error("No hay usuarios para exportar.");
+      return;
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    downloadCsv(`usuarios-${date}.csv`, buildUsersCsv(filtered, roleLabel));
+  };
 
   // Pagination
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
@@ -171,7 +192,7 @@ export default function UsuariosPage() {
     <div className="flex h-screen w-full overflow-hidden">
       <main className="flex-1 p-4 md:p-6 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="relative mb-4">
+        <div className="relative mb-4 flex flex-col gap-3 sm:block">
           <div className="text-center">
             <HeaderConfig
               title="Usuarios y roles"
@@ -181,7 +202,7 @@ export default function UsuariosPage() {
           {tab === "users" ? (
             <Button
               size="sm"
-              className="absolute right-0 top-1/2 -translate-y-1/2 bg-teal-600 hover:bg-teal-700"
+              className="self-center sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2"
               onClick={() => {
                 setSelectedUser(null);
                 setOpenModal(true);
@@ -201,6 +222,7 @@ export default function UsuariosPage() {
           <TabsList aria-label="Gestión de usuarios y roles" className="mb-3 shrink-0">
             <TabsTrigger value="users">Usuarios</TabsTrigger>
             <TabsTrigger value="roles">Roles y permisos</TabsTrigger>
+            {canSeeHistory ? <TabsTrigger value="history">Historial</TabsTrigger> : null}
           </TabsList>
           <TabsContent
             value="users"
@@ -208,8 +230,24 @@ export default function UsuariosPage() {
           >
             <Card className="min-h-0 flex-1 overflow-hidden">
               <CardContent className="p-4 flex flex-col h-full">
-                {/* Search */}
-                <div className="mb-4">
+                {/* Conteo */}
+                <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3" data-testid="users-summary">
+                  {[
+                    { label: "Total", value: users.length, tone: "text-foreground" },
+                    { label: "Activos", value: activeCount, tone: "text-green-700" },
+                    { label: "Inactivos", value: inactiveCount, tone: "text-gray-600" },
+                  ].map((card) => (
+                    <div key={card.label} className="rounded-xl border bg-card px-3 py-2 sm:px-4 sm:py-3">
+                      <p className="text-xs text-muted-foreground">{card.label}</p>
+                      <p className={`text-xl font-semibold sm:text-2xl ${card.tone}`}>
+                        {loading ? "—" : card.value}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Search + export */}
+                <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div className="relative w-full md:w-80">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
@@ -219,6 +257,15 @@ export default function UsuariosPage() {
                       className="pl-9"
                     />
                   </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExport}
+                    disabled={loading || filtered.length === 0}
+                  >
+                    <Download className="mr-2 h-4 w-4" />
+                    Exportar CSV
+                  </Button>
                 </div>
 
                 {/* Table */}
@@ -233,6 +280,7 @@ export default function UsuariosPage() {
                         <TableHead className="border-r">Ubicación</TableHead>
                         <TableHead className="border-r">Rol</TableHead>
                         <TableHead className="border-r w-24">Estado</TableHead>
+                        <TableHead className="border-r whitespace-nowrap">Último acceso</TableHead>
                         <TableHead className="text-center w-28">Acciones</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -261,6 +309,9 @@ export default function UsuariosPage() {
                             </TableCell>
                             <TableCell className="border-r">
                               <Skeleton className="h-5 w-16" />
+                            </TableCell>
+                            <TableCell className="border-r">
+                              <Skeleton className="h-4 w-28" />
                             </TableCell>
                             <TableCell>
                               <Skeleton className="h-8 w-16 mx-auto" />
@@ -311,6 +362,10 @@ export default function UsuariosPage() {
                               </Badge>
                             </TableCell>
 
+                            <TableCell className="border-r whitespace-nowrap text-xs text-muted-foreground">
+                              {formatLastAccess(u.lastSignInAt)}
+                            </TableCell>
+
                             <TableCell>
                               <div className="flex justify-center gap-1">
                                 <Button
@@ -351,7 +406,7 @@ export default function UsuariosPage() {
                         ))
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={7} className="text-center py-6 text-muted-foreground">
+                          <TableCell colSpan={9} className="text-center py-6 text-muted-foreground">
                             No se encontraron usuarios.
                           </TableCell>
                         </TableRow>
@@ -376,6 +431,11 @@ export default function UsuariosPage() {
           <TabsContent value="roles" className="min-h-0 flex-1 overflow-y-auto pb-6">
             <RolesPanel key={`${auth.user.id}:${auth.company?.id || ""}`} state={roleState} />
           </TabsContent>
+          {canSeeHistory ? (
+            <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto pb-6">
+              <UserChangesPanel key={`${auth.user.id}:${auth.company?.id || ""}`} />
+            </TabsContent>
+          ) : null}
         </Tabs>
       </main>
 

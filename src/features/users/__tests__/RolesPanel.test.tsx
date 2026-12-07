@@ -140,7 +140,7 @@ test("edit includes version and keeps draft open on assigned-role conflict", asy
 });
 test.each([
   ["system", { isCustom: false, isSystem: true, userCount: 0 }],
-  ["assigned", { userCount: 2, canEditPermissions: true }],
+  ["server-locked", { userCount: 2, canEditPermissions: false }],
 ])("%s profiles remain immutable even if DTO advertises editability", async (_, patch) => {
   render(<RolesPanel state={state({ roles: [{ ...role, ...patch }] })} />);
   await waitFor(() => expect(screen.getByRole("button", { name: "Ver permisos" })).toBeEnabled());
@@ -151,6 +151,33 @@ test.each([
   expect(screen.queryByRole("button", { name: "Guardar rol" })).not.toBeInTheDocument();
   expect(deleteCompanyRole).not.toHaveBeenCalled();
 });
+test("assigned custom role is editable and warns about closing sessions before saving", async () => {
+  jest.mocked(updateCompanyRole).mockResolvedValue({ ...role, userCount: 2 });
+  render(<RolesPanel state={state({ roles: [{ ...role, userCount: 2 }] })} />);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Editar permisos" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Editar permisos" }));
+  await screen.findByRole("checkbox", { name: "Ver en Productos" });
+  const warning = screen.getByTestId("role-session-warning");
+  expect(warning).toHaveTextContent("lo usan 2 usuarios");
+  expect(warning).toHaveTextContent("se cerrará su sesión");
+  fireEvent.click(screen.getByRole("button", { name: "Guardar rol" }));
+  await waitFor(() =>
+    expect(updateCompanyRole).toHaveBeenCalledWith("role", expect.objectContaining({ version: 4 })),
+  );
+});
+
+test("role without users shows no session warning", async () => {
+  render(<RolesPanel state={state()} />);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Editar permisos" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Editar permisos" }));
+  await screen.findByRole("checkbox", { name: "Ver en Productos" });
+  expect(screen.queryByTestId("role-session-warning")).not.toBeInTheDocument();
+});
+
 test("copy of assigned profile loads its grants and creates a separate editable profile", async () => {
   jest.mocked(getRolePermissions).mockResolvedValue({
     roleId: "role",
