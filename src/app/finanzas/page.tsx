@@ -330,6 +330,11 @@ function FinanzasContent() {
     useState<Sale | null>(null);
 
   const { auth } = useAuth();
+  // Rol con «Aprobar pagos» y sin Finanzas: solo la cola de pagos por validar.
+  const approveOnly = Boolean(
+    auth?.user?.permissions?.includes("APPROVE_PAYMENTS") &&
+      !auth.user.permissions.includes("VIEW_FINANCES"),
+  );
   const printScope = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}`;
   const activePrintScope = useRef(printScope);
   activePrintScope.current = printScope;
@@ -1167,14 +1172,16 @@ Estado: ${sale.status}
           ) : loadError ? (
             <div role="alert" className="space-y-3"><p>No se pudieron cargar los datos de Finanzas del alcance seleccionado.</p><Button onClick={fetchOrders}>Reintentar</Button></div>
           ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <Tabs value={approveOnly ? "pagosPendientes" : activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="mb-4">
               <TabsTrigger value="pagosPendientes">
                 Pagos por validar ({pagosPendientes.length})
               </TabsTrigger>
-              <TabsTrigger value="entregados">
-                Entregados ({entregados.length})
-              </TabsTrigger>
+              {!approveOnly && (
+                <TabsTrigger value="entregados">
+                  Entregados ({entregados.length})
+                </TabsTrigger>
+              )}
             </TabsList>
 
             {/* Tab Pagos por validar (FEAT-33 B1: la única cola de pagos del negocio) */}
@@ -1200,7 +1207,7 @@ Estado: ${sale.status}
                       ))}
                     </div>
                   </div>
-                  <div className="flex flex-col lg:flex-row gap-2 w-full lg:w-auto">
+                  {!approveOnly && <div className="flex flex-col lg:flex-row gap-2 w-full lg:w-auto">
                     <Button
                       variant="outline"
                       className="w-full lg:w-auto bg-green-50 text-green-700 hover:bg-green-100 border-green-200"
@@ -1230,7 +1237,7 @@ Estado: ${sale.status}
                         Exportar Excel
                       </Button>
                     )}
-                  </div>
+                  </div>}
                 </CardHeader>
                 <CardContent>
                   {crmAllowed && crmPauQuery.isError && (paymentOrigin === "todos" || paymentOrigin === "pau") && (
@@ -1391,7 +1398,7 @@ Estado: ${sale.status}
                               : "-"}
                           </TableCell>
                           <TableCell className="w-[100px] min-w-[100px]">
-                            {sale.withoutOrder && !receipts?.[0].orderId ? "-" : (
+                            {approveOnly || (sale.withoutOrder && !receipts?.[0].orderId) ? "-" : (
                               <OrderDetailButton
                                 orderId={sale.id}
                                 orderNumber={sale.orderNumber}
@@ -1400,7 +1407,7 @@ Estado: ${sale.status}
                           </TableCell>
                           <TableCell className="text-right lg:sticky w-[140px] min-w-[140px] lg:z-10 bg-background border-l">
                             <div className={receipts ? "ml-auto flex max-w-[130px] flex-wrap justify-end gap-1" : "flex gap-1 justify-end"}>
-                              {sale.phoneNumber && <Button
+                              {!approveOnly && sale.phoneNumber && <Button
                                 size="icon"
                                 variant="outline"
                                 className="bg-green-500 hover:bg-green-600 text-white border-green-600"
@@ -1417,7 +1424,7 @@ Estado: ${sale.status}
                               >
                                 <WhatsAppIcon className="h-4 w-4" />
                               </Button>}
-                              {!sale.withoutOrder && (
+                              {!approveOnly && !sale.withoutOrder && (
                                 <ReenviarPdfWhatsAppButton
                                   orderId={sale.id}
                                   phone={sale.phoneNumber}
@@ -1443,6 +1450,9 @@ Estado: ${sale.status}
                                     Rechazar comprobante
                                   </Button>
                                 </>
+                              ) : approveOnly && sale.isLive ? (
+                                // El comprobante Live se valida con su propio flujo, que exige Finanzas.
+                                <span className="text-xs text-muted-foreground">Lo valida Finanzas</span>
                               ) : (
                                 <Button
                                   size="sm"

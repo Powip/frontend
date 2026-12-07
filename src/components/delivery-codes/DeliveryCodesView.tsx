@@ -1,15 +1,24 @@
 "use client";
 
-import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
 import { Eye, Info, Loader2, Lock, MessageCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
+import { OrderDetailButton } from "@/components/orders/OrderDetailModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DELIVERY_CODE_MAX_ATTEMPTS,
+  type DeliveryCodeRow,
+  type DeliveryCodesTab,
   deliveryCodeCustomerMessage,
   deliveryCodeState,
   getDeliveryCodeCustomerLink,
@@ -17,10 +26,9 @@ import {
   regenerateDeliveryCode,
   rejectDeliveryCodeRelease,
   revealDeliveryCode,
-  type DeliveryCodeRow,
-  type DeliveryCodesTab,
 } from "@/services/deliveryCodesService";
 import { deliveryLinkError, whatsappUrl } from "@/services/deliveryLinksService";
+import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
 import { LiberarCodigoDialog } from "./LiberarCodigoDialog";
 
 const TABS: Array<{ value: DeliveryCodesTab; label: string }> = [
@@ -30,9 +38,17 @@ const TABS: Array<{ value: DeliveryCodesTab; label: string }> = [
 ];
 
 const time = (value: string | null) =>
-  value ? new Date(value).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+  value
+    ? new Date(value).toLocaleString("es-PE", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "–";
 
-export const deliveryCodesQueryKey = (companyId: string, tab: DeliveryCodesTab) => ["delivery-codes", companyId, tab] as const;
+export const deliveryCodesQueryKey = (companyId: string, tab: DeliveryCodesTab) =>
+  ["delivery-codes", companyId, tab] as const;
 
 interface DeliveryCodesViewProps {
   companyId: string;
@@ -59,7 +75,11 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
   const kpis = query.data?.kpis;
   const items = query.data?.items ?? [];
 
-  const run = async <T,>(row: DeliveryCodeRow, action: () => Promise<T>, fallback: string): Promise<T | null> => {
+  const run = async <T,>(
+    row: DeliveryCodeRow,
+    action: () => Promise<T>,
+    fallback: string,
+  ): Promise<T | null> => {
     setBusyId(row.orderId);
     try {
       return await action();
@@ -77,7 +97,11 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
   };
 
   const regenerate = async (row: DeliveryCodeRow) => {
-    const data = await run(row, () => regenerateDeliveryCode(row.orderId), "No se pudo regenerar el código.");
+    const data = await run(
+      row,
+      () => regenerateDeliveryCode(row.orderId),
+      "No se pudo regenerar el código.",
+    );
     setRegenerating(null);
     if (!data) return;
     setShown({ orderNumber: data.orderNumber, code: data.code, regenerated: true });
@@ -85,7 +109,11 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
   };
 
   const reject = async (row: DeliveryCodeRow) => {
-    const data = await run(row, () => rejectDeliveryCodeRelease(row.orderId), "No se pudo rechazar la solicitud.");
+    const data = await run(
+      row,
+      () => rejectDeliveryCodeRelease(row.orderId),
+      "No se pudo rechazar la solicitud.",
+    );
     if (!data) return;
     toast.success(`Solicitud rechazada: ${row.orderNumber}`);
     void refresh();
@@ -95,12 +123,19 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
     // La ventana se abre antes del await para que el navegador no la bloquee.
     const popup = window.open("about:blank", "_blank");
     if (popup) popup.opener = null;
-    const data = await run(row, () => getDeliveryCodeCustomerLink(row.orderId), "No se pudo obtener el link del cliente.");
+    const data = await run(
+      row,
+      () => getDeliveryCodeCustomerLink(row.orderId),
+      "No se pudo obtener el link del cliente.",
+    );
     if (!data) {
       popup?.close();
       return;
     }
-    const target = whatsappUrl(data.phone, deliveryCodeCustomerMessage(data.customerName, data.orderNumber, data.url));
+    const target = whatsappUrl(
+      data.phone,
+      deliveryCodeCustomerMessage(data.customerName, data.orderNumber, data.url),
+    );
     if (popup) popup.location.href = target;
     else window.location.href = target;
     void refresh();
@@ -111,8 +146,9 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
       <div className="flex items-start gap-3 rounded-lg border border-secondary/30 bg-secondary/10 p-4 text-sm text-foreground">
         <Info className="mt-0.5 size-4 shrink-0 text-secondary" />
         <p>
-          Cada pedido en ruta tiene un código de 4 dígitos. El cliente lo ve en su link privado de rastreo y se lo dicta al
-          repartidor al recibir. Con {DELIVERY_CODE_MAX_ATTEMPTS} errores el código se bloquea: solo tú lo liberas o lo regeneras.
+          Cada pedido en ruta tiene un código de 4 dígitos. El cliente lo ve en su link privado de
+          rastreo y se lo dicta al repartidor al recibir. Con {DELIVERY_CODE_MAX_ATTEMPTS} errores
+          el código se bloquea: solo tú lo liberas o lo regeneras.
         </p>
       </div>
 
@@ -124,7 +160,9 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
           { label: "Bloqueados", value: kpis?.locked, tone: "text-red-700" },
         ].map((kpi) => (
           <div key={kpi.label} className="rounded-xl border bg-card p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{kpi.label}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {kpi.label}
+            </p>
             <p className={`mt-1 font-heading text-2xl font-bold ${kpi.tone}`}>{kpi.value ?? "–"}</p>
           </div>
         ))}
@@ -142,7 +180,9 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
           >
             {label}
             {value === "requests" && (kpis?.requests ?? 0) > 0 && (
-              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{kpis?.requests}</span>
+              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                {kpis?.requests}
+              </span>
             )}
           </button>
         ))}
@@ -177,7 +217,9 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                 <th className="px-4 py-3 font-medium">Repartidor</th>
                 <th className="px-4 py-3 font-medium">Estado</th>
                 <th className="px-4 py-3 font-medium">Intentos</th>
-                <th className="px-4 py-3 font-medium">{tab === "requests" ? "Pedido el" : "Validado"}</th>
+                <th className="px-4 py-3 font-medium">
+                  {tab === "requests" ? "Pedido el" : "Validado"}
+                </th>
                 <th className="px-4 py-3 text-right font-medium">Acciones</th>
               </tr>
             </thead>
@@ -187,15 +229,31 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                 const busy = busyId === row.orderId;
                 const open = row.status === "ACTIVE";
                 return (
-                  <tr key={row.orderId} className="border-b last:border-0" data-testid="delivery-code-row">
-                    <td className="px-4 py-3 font-semibold">{row.orderNumber}</td>
+                  <tr
+                    key={row.orderId}
+                    className="border-b last:border-0"
+                    data-testid="delivery-code-row"
+                  >
+                    <td className="px-4 py-3 font-semibold">
+                      <div className="flex items-center gap-2">
+                        <span>{row.orderNumber}</span>
+                        {/* Entrega validada (7-dic): el detalle del pedido en todas las pestañas. */}
+                        <OrderDetailButton orderId={row.orderId} orderNumber={row.orderNumber} />
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       <p>{row.customerName ?? "–"}</p>
-                      {row.sentAt && <p className="text-xs text-muted-foreground">Link enviado {time(row.sentAt)}</p>}
+                      {row.sentAt && (
+                        <p className="text-xs text-muted-foreground">
+                          Link enviado {time(row.sentAt)}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <p>{row.driverName ?? "Sin link"}</p>
-                      {row.linkLabel && <p className="text-xs text-muted-foreground">{row.linkLabel}</p>}
+                      {row.linkLabel && (
+                        <p className="text-xs text-muted-foreground">{row.linkLabel}</p>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={state.badge}>
@@ -203,16 +261,25 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                         {state.label}
                       </Badge>
                       {row.status === "RELEASED" && row.releaseReason && (
-                        <p className="mt-1 max-w-48 text-xs text-muted-foreground" title={row.releaseReason}>
+                        <p
+                          className="mt-1 max-w-48 text-xs text-muted-foreground"
+                          title={row.releaseReason}
+                        >
                           {row.releaseReason}
                         </p>
                       )}
                     </td>
-                    <td className={`px-4 py-3 ${row.failedAttempts > 0 ? "font-semibold text-red-700" : ""}`}>
+                    <td
+                      className={`px-4 py-3 ${row.failedAttempts > 0 ? "font-semibold text-red-700" : ""}`}
+                    >
                       {row.failedAttempts}/{DELIVERY_CODE_MAX_ATTEMPTS}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {time(tab === "requests" ? row.releaseRequestedAt : (row.validatedAt ?? row.releasedAt))}
+                      {time(
+                        tab === "requests"
+                          ? row.releaseRequestedAt
+                          : (row.validatedAt ?? row.releasedAt),
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       {open ? (
@@ -222,24 +289,50 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                               <Button size="sm" onClick={() => setReleasing(row)} disabled={busy}>
                                 <ShieldCheck /> Liberar
                               </Button>
-                              <Button variant="ghost" size="sm" onClick={() => reject(row)} disabled={busy}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => reject(row)}
+                                disabled={busy}
+                              >
                                 <X /> Rechazar
                               </Button>
                             </>
                           )}
-                          <Button variant="outline" size="sm" onClick={() => reveal(row)} disabled={busy} aria-label={`Ver código de ${row.orderNumber}`}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => reveal(row)}
+                            disabled={busy}
+                            aria-label={`Ver código de ${row.orderNumber}`}
+                          >
                             <Eye /> Ver código
                           </Button>
                           {tab !== "requests" && (
                             <>
-                              <Button variant="secondary" size="sm" onClick={() => sendToCustomer(row)} disabled={busy}>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => sendToCustomer(row)}
+                                disabled={busy}
+                              >
                                 <MessageCircle /> Enviar al cliente
                               </Button>
-                              <Button variant="ghost" size="sm" onClick={() => setRegenerating(row)} disabled={busy}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setRegenerating(row)}
+                                disabled={busy}
+                              >
                                 <RefreshCw /> Regenerar
                               </Button>
                               {row.releaseStatus !== "REQUESTED" && (
-                                <Button variant="ghost" size="sm" onClick={() => setReleasing(row)} disabled={busy}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setReleasing(row)}
+                                  disabled={busy}
+                                >
                                   <ShieldCheck /> Liberar
                                 </Button>
                               )}
@@ -248,7 +341,11 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                         </div>
                       ) : (
                         <p className="text-right text-xs text-muted-foreground">
-                          {row.deliveredVia === "OWNER_RELEASE" ? "Entregado sin código" : row.status === "VALIDATED" ? "Entregado con código" : "–"}
+                          {row.deliveredVia === "OWNER_RELEASE"
+                            ? "Entregado sin código"
+                            : row.status === "VALIDATED"
+                              ? "Entregado con código"
+                              : "–"}
                         </p>
                       )}
                     </td>
@@ -272,7 +369,10 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                 : "Quedó registrado que lo viste. Díctalo solo si confirmaste con el cliente."}
             </DialogDescription>
           </DialogHeader>
-          <p className="text-center font-heading text-5xl font-bold tracking-[0.4em] text-primary" data-testid="delivery-code-shown">
+          <p
+            className="text-center font-heading text-5xl font-bold tracking-[0.4em] text-primary"
+            data-testid="delivery-code-shown"
+          >
             {shown?.code}
           </p>
           <DialogFooter>
@@ -281,19 +381,28 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(regenerating)} onOpenChange={(value) => !value && setRegenerating(null)}>
+      <Dialog
+        open={Boolean(regenerating)}
+        onOpenChange={(value) => !value && setRegenerating(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-heading">Regenerar código de {regenerating?.orderNumber}</DialogTitle>
+            <DialogTitle className="font-heading">
+              Regenerar código de {regenerating?.orderNumber}
+            </DialogTitle>
             <DialogDescription>
-              Se crea un código nuevo y el anterior deja de servir. Los intentos vuelven a 0 y se quita el bloqueo.
+              Se crea un código nuevo y el anterior deja de servir. Los intentos vuelven a 0 y se
+              quita el bloqueo.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRegenerating(null)}>
               Volver
             </Button>
-            <Button onClick={() => regenerating && regenerate(regenerating)} disabled={busyId === regenerating?.orderId}>
+            <Button
+              onClick={() => regenerating && regenerate(regenerating)}
+              disabled={busyId === regenerating?.orderId}
+            >
               {busyId === regenerating?.orderId && <Loader2 className="animate-spin" />}
               Regenerar
             </Button>
@@ -301,7 +410,11 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
         </DialogContent>
       </Dialog>
 
-      <LiberarCodigoDialog row={releasing} onClose={() => setReleasing(null)} onReleased={() => void refresh()} />
+      <LiberarCodigoDialog
+        row={releasing}
+        onClose={() => setReleasing(null)}
+        onReleased={() => void refresh()}
+      />
     </div>
   );
 }
