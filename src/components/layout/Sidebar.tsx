@@ -49,6 +49,11 @@ import {
   Smartphone,
   Barcode,
   BadgeDollarSign,
+  Trophy,
+  Target,
+  StickyNote,
+  SlidersHorizontal,
+  TrendingUp,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -86,6 +91,7 @@ import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotific
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
+import { resolvePanelRole } from "@/features/panel-control/shared/utils/resolve-panel-role";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
@@ -372,6 +378,18 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         ],
       },
       {
+        // Módulo Equipo (cuotas, comisiones, campañas, notas): solo la lista NEXT_PUBLIC_TEAM_MODULE_ACCESS_EMAILS.
+        name: "Equipo",
+        icon: Trophy,
+        children: [
+          { name: "Cuotas y comisiones", href: "/equipo/cuotas", icon: Target },
+          { name: "Campañas", href: "/equipo/campanas", icon: Trophy },
+          { name: "Notas al equipo", href: "/equipo/notas", icon: StickyNote },
+          { name: "Config. colaboradores", href: "/equipo/configuracion", icon: SlidersHorizontal },
+          { name: "Mi rendimiento", href: "/equipo/mi-rendimiento", icon: TrendingUp },
+        ],
+      },
+      {
         name: "Configuración",
         icon: Settings,
         children: [
@@ -502,6 +520,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const showWhatsAppBell =
     isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
 
+  const teamRole = auth?.user
+    ? resolvePanelRole({ platformAdmin: auth.user.platformAdmin, role: auth.user.role, permissions: auth.user.permissions })
+    : null;
+  const isTeamAdmin = teamRole?.status === "resuelto" && teamRole.role === "dueno";
+
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
     .filter((item: NavigationItem) => {
@@ -513,6 +536,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       if (item.name === "Super Admin") {
         return isSuperadmin(auth?.user);
       }
+
+      if (item.name === "Equipo") return hasRouteAccess("/equipo", auth?.user);
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
@@ -537,6 +562,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           children: item.children.filter((child: { name: string; href?: string }) => {
             if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
+            // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
+            if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
+              return hasRouteAccess(child.href, auth?.user) && isTeamAdmin;
             if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no

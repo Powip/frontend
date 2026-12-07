@@ -75,6 +75,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
+  // Módulo Equipo: lo abre la lista TEAM_MODULE_ACCESS_EMAILS (canSeeTeamModule), no un permiso.
+  "/equipo": [],
   // Administración financiera (gastos, utilidad, capital, flujo…): mismo permiso que Finanzas. Antes solo
   // se ocultaba en el sidebar y el layout ya pedía VIEW_FINANCES.
   "/administracion": ["VIEW_FINANCES"],
@@ -237,10 +239,30 @@ export const canSeeDeliveryModule = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
+/** Módulo Equipo (cuotas, comisiones, campañas y notas al equipo): menú, rutas y pantallas. */
+export const TEAM_MODULE_ROUTE = "/equipo";
+
+/**
+ * Misma regla que TEAM_MODULE_ACCESS_EMAILS en ms-ventas: lista de correos separada por comas, comparada
+ * tal cual. Sin variable (o vacía) no entra nadie: no hay correo por defecto en el código. "*" la abre a todos.
+ */
+export const canSeeTeamModule = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_TEAM_MODULE_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim());
+};
+
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
   if (DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) && !canSeeDeliveryModule(user?.email)) return false;
+  if (underRoute(pathname, TEAM_MODULE_ROUTE) && !canSeeTeamModule(user?.email)) return false;
   if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
@@ -250,7 +272,13 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
 };
 
 // Rutas por permiso cuyo enlace del sidebar se oculta a quien no puede abrirlas.
-const SIDEBAR_HIDDEN_WITHOUT_ACCESS = ["/finanzas", "/administracion", WHATSAPP_TAB_ROUTE, ...DELIVERY_MODULE_ROUTES];
+const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
+  "/finanzas",
+  "/administracion",
+  WHATSAPP_TAB_ROUTE,
+  ...DELIVERY_MODULE_ROUTES,
+  TEAM_MODULE_ROUTE,
+];
 
 /**
  * ¿El sidebar debe ocultar el enlace de esta ruta a quien no puede abrirla? Sí para las que se deciden
