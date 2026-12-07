@@ -51,7 +51,14 @@ export interface DeliveryLinkKpis {
   failedToday: number;
 }
 
-export type DeliveryFailureReason = "NO_CONTESTA" | "DIRECCION_ERRADA" | "RECHAZO" | "REPROGRAMAR" | "OTRO";
+export type DeliveryFailureReason =
+  | "NO_CONTESTA"
+  | "DIRECCION_ERRADA"
+  | "RECHAZO"
+  | "REPROGRAMAR"
+  | "OTRO"
+  // Entrega validada: la tienda marcó la entrega «No conforme» y el pedido se reabrió.
+  | "STORE_REJECTED";
 
 /** Foto que subió el repartidor desde su link; la URL firmada dura 10 minutos (null si el storage falló). */
 export interface DeliveryLinkPhoto {
@@ -78,8 +85,13 @@ export interface DeliveryLinkOrderRow {
   grandTotal?: number;
   /** Adelanto ya pagado (en línea o validado). */
   advance?: number;
-  /** Lo que falta cobrar. */
+  /** Lo que falta cobrar y el repartidor aún no declaró. */
   missing?: number;
+  /** Lo que el repartidor ya declaró (efectivo o voucher) y está por validar: no es «nada por cobrar». */
+  pendingDriver?: number;
+  /** Entrega validada: PENDING = «Entregado, por validar»; null en links sin revisión. */
+  reviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | null;
+  reviewReason?: string | null;
   /** Último pago del pedido; null si aún no hay. */
   payment?: { method: string; status: string; amount: number; hasVoucher: boolean } | null;
   /** URL firmada del voucher que subió el repartidor (solo si lo hay). */
@@ -111,9 +123,13 @@ export const DELIVERY_FAILURE_REASON_LABEL: Record<DeliveryFailureReason, string
   RECHAZO: "Rechazó el pedido",
   REPROGRAMAR: "Pidió reprogramar",
   OTRO: "Otro motivo",
+  STORE_REJECTED: "La tienda la marcó no conforme",
 };
 
-export const DELIVERY_LINK_ORDER_STATUS: Record<string, { label: string; badge: "success" | "info" | "error" | "warning" | "tag" }> = {
+export const DELIVERY_LINK_ORDER_STATUS: Record<
+  string,
+  { label: string; badge: "success" | "info" | "error" | "warning" | "tag" }
+> = {
   ASSIGNED: { label: "Pendiente", badge: "tag" },
   DELIVERED: { label: "Entregado", badge: "success" },
   FAILED: { label: "No entregado", badge: "error" },
@@ -134,12 +150,17 @@ export interface CreateDeliveryLinkInput {
 const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-links`;
 
 export async function listDeliveryLinks(status: "active" | "history" = "active") {
-  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[]; kpis: DeliveryLinkKpis }>(base(), { params: { status } });
+  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[]; kpis: DeliveryLinkKpis }>(
+    base(),
+    { params: { status } },
+  );
   return data;
 }
 
 export async function listGuideDeliveryLinks(guideId: string) {
-  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[] }>(`${base()}/by-guide/${encodeURIComponent(guideId)}`);
+  const { data } = await axiosAuth.get<{ items: DeliveryLinkSummary[] }>(
+    `${base()}/by-guide/${encodeURIComponent(guideId)}`,
+  );
   return data.items;
 }
 
@@ -150,14 +171,19 @@ export async function createDeliveryLink(input: CreateDeliveryLinkInput) {
 
 /** Detalle con la URL del link (solo si sigue activo). Cada consulta queda auditada en ms-ventas. */
 export async function getDeliveryLink(id: string) {
-  const { data } = await axiosAuth.get<{ link: DeliveryLinkSummary; url: string | null; orders: DeliveryLinkOrderRow[] }>(
-    `${base()}/${encodeURIComponent(id)}`,
-  );
+  const { data } = await axiosAuth.get<{
+    link: DeliveryLinkSummary;
+    url: string | null;
+    orders: DeliveryLinkOrderRow[];
+  }>(`${base()}/${encodeURIComponent(id)}`);
   return data;
 }
 
 export async function cancelDeliveryLink(id: string, reason: string) {
-  const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary }>(`${base()}/${encodeURIComponent(id)}/cancel`, { reason });
+  const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary }>(
+    `${base()}/${encodeURIComponent(id)}/cancel`,
+    { reason },
+  );
   return data.link;
 }
 
@@ -207,9 +233,20 @@ export interface DeliveryLinkClosingView {
   /** null mientras el día sigue abierto: entonces `figures` es la vista previa. */
   closing: DeliveryLinkClosing | null;
   figures: DeliveryLinkClosingFigures;
-  failedOrders: Array<{ orderId: string; orderNumber: string; failureReason: DeliveryFailureReason | null; failureNote: string | null }>;
+  failedOrders: Array<{
+    orderId: string;
+    orderNumber: string;
+    failureReason: DeliveryFailureReason | null;
+    failureNote: string | null;
+  }>;
   pendingOrders: Array<{ orderId: string; orderNumber: string }>;
-  payments: Array<{ id: string; orderNumber: string; method: string; amount: number; status: string }>;
+  payments: Array<{
+    id: string;
+    orderNumber: string;
+    method: string;
+    amount: number;
+    status: string;
+  }>;
   canClose: boolean;
   canReceiveCash: boolean;
   /** Pedidos no entregados que ya se resolvieron desde el panel. */
@@ -225,24 +262,32 @@ export const DELIVERY_CLOSED_BY_LABEL: Record<DeliveryClosingActor, string> = {
 };
 
 export async function getDeliveryLinkClosing(id: string) {
-  const { data } = await axiosAuth.get<DeliveryLinkClosingView>(`${base()}/${encodeURIComponent(id)}/closing`);
+  const { data } = await axiosAuth.get<DeliveryLinkClosingView>(
+    `${base()}/${encodeURIComponent(id)}/closing`,
+  );
   return data;
 }
 
 /** Cierra el día desde el panel. Los pedidos sin entregar quedan libres para otro link. */
 export async function closeDeliveryLinkDay(id: string, note?: string) {
   const trimmed = note?.trim();
-  const { data } = await axiosAuth.post(`${base()}/${encodeURIComponent(id)}/close`, trimmed ? { note: trimmed } : {});
+  const { data } = await axiosAuth.post(
+    `${base()}/${encodeURIComponent(id)}/close`,
+    trimmed ? { note: trimmed } : {},
+  );
   return data;
 }
 
 /** Finanzas recibe el efectivo del repartidor: aprueba en bloque sus cobros en efectivo por validar. */
 export async function receiveDeliveryLinkCash(id: string, amount: number, note?: string) {
   const trimmed = note?.trim();
-  const { data } = await axiosAuth.post(`${base()}/${encodeURIComponent(id)}/closing/receive-cash`, {
-    amount,
-    ...(trimmed ? { note: trimmed } : {}),
-  });
+  const { data } = await axiosAuth.post(
+    `${base()}/${encodeURIComponent(id)}/closing/receive-cash`,
+    {
+      amount,
+      ...(trimmed ? { note: trimmed } : {}),
+    },
+  );
   return data;
 }
 
@@ -274,10 +319,30 @@ export interface DeliveryFailedOrderActionResult {
 }
 
 /** Pasa un pedido no entregado a otro link activo (el código de entrega no cambia). */
-export async function reassignDeliveryLinkOrder(linkId: string, orderId: string, targetLinkId: string) {
+export async function reassignDeliveryLinkOrder(
+  linkId: string,
+  orderId: string,
+  targetLinkId: string,
+) {
   const { data } = await axiosAuth.post<DeliveryFailedOrderActionResult>(
     `${base()}/${encodeURIComponent(linkId)}/orders/${encodeURIComponent(orderId)}/reassign`,
     { targetLinkId },
+  );
+  return data;
+}
+
+/**
+ * Entrega validada (A): el link del pedido venció o se cerró y no hay otro activo. Crea un link nuevo solo con este
+ * pedido (mismo repartidor salvo que se cambie) y lo mueve ahí. Devuelve el link y su URL para enviarlo.
+ */
+export async function renewDeliveryLinkOrder(
+  linkId: string,
+  orderId: string,
+  input: { driverName?: string; driverPhone?: string; validity?: DeliveryLinkValidity } = {},
+) {
+  const { data } = await axiosAuth.post<{ link: DeliveryLinkSummary; url: string }>(
+    `${base()}/${encodeURIComponent(linkId)}/orders/${encodeURIComponent(orderId)}/new-link`,
+    input,
   );
   return data;
 }
@@ -292,15 +357,19 @@ export async function returnDeliveryLinkOrderToPrepared(linkId: string, orderId:
 
 /** Revisa la guía del link y, si todos sus pedidos están entregados, la marca ENTREGADA. */
 export async function settleDeliveryLinkGuide(linkId: string) {
-  const { data } = await axiosAuth.post<DeliveryGuideSettlement>(`${base()}/${encodeURIComponent(linkId)}/settle-guide`);
+  const { data } = await axiosAuth.post<DeliveryGuideSettlement>(
+    `${base()}/${encodeURIComponent(linkId)}/settle-guide`,
+  );
   return data;
 }
 
 /** Mensaje del backend (400/409) o uno genérico. */
 export function deliveryLinkError(error: unknown, fallback: string): string {
-  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+  const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data
+    ?.message;
   if (Array.isArray(message) && typeof message[0] === "string") return message[0];
-  if (typeof message === "string" && message.trim() && message !== "Bad Request Exception") return message;
+  if (typeof message === "string" && message.trim() && message !== "Bad Request Exception")
+    return message;
   return fallback;
 }
 
@@ -312,7 +381,10 @@ export function whatsappUrl(phone: string | null | undefined, text: string): str
   return number ? `https://wa.me/${number}?${query}` : `https://wa.me/?${query}`;
 }
 
-export function deliveryLinkMessage(link: Pick<DeliveryLinkSummary, "driverName" | "validity" | "counts">, url: string): string {
+export function deliveryLinkMessage(
+  link: Pick<DeliveryLinkSummary, "driverName" | "validity" | "counts">,
+  url: string,
+): string {
   const validity = link.validity === "TODAY" ? "solo hoy" : "48 horas";
   return `Hola ${link.driverName}, este es tu link de pedidos (${link.counts.orders}). Válido ${validity}: ${url}`;
 }
@@ -324,7 +396,10 @@ export const DELIVERY_LINK_STATUS_LABEL: Record<DeliveryLinkStatus, string> = {
   EXPIRED: "Vencido",
 };
 
-export const DELIVERY_LINK_STATUS_BADGE: Record<DeliveryLinkStatus, "success" | "info" | "error" | "warning"> = {
+export const DELIVERY_LINK_STATUS_BADGE: Record<
+  DeliveryLinkStatus,
+  "success" | "info" | "error" | "warning"
+> = {
   ACTIVE: "success",
   CLOSED: "info",
   CANCELLED: "error",

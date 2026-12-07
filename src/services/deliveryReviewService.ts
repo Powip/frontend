@@ -1,0 +1,253 @@
+import axiosAuth from "@/lib/axiosAuth";
+import { GATEWAY } from "@/lib/gateway";
+
+// Entrega validada (7-dic): «¿La entrega está conforme?». Lo que registra el repartidor queda «Entregado, por validar»
+// hasta que la tienda lo aprueba o lo rechaza con un motivo. API de ms-ventas: /delivery-links/settings, /reviews y
+// /deposits. Solo cuentas de NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS (el servidor aplica la misma lista).
+
+export type DeliveryReviewMode = "DIRECT" | "DOUBLE_CHECK";
+export type DeliveryReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type CashDepositStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface DeliverySettings {
+  reviewMode: DeliveryReviewMode;
+  updatedAt: string | null;
+  updatedByEmail: string | null;
+}
+
+export interface DeliveryReviewListItem {
+  orderId: string;
+  orderNumber: string;
+  clientName: string | null;
+  linkId: string;
+  linkLabel: string;
+  driverName: string;
+  courierName: string;
+  deliveredAt: string | null;
+  deliveredVia: string | null;
+  reviewStatus: DeliveryReviewStatus;
+  reviewedAt: string | null;
+  reviewedByEmail: string | null;
+  reviewReason: string | null;
+  clientConfirmedAt: string | null;
+  pendingPayments: number;
+  photos: number;
+}
+
+export interface CashDeposit {
+  id: string;
+  amount: number;
+  method: string;
+  proofUrl: string;
+  status: CashDepositStatus;
+  createdAt: string;
+  reviewedAt: string | null;
+  reviewedByEmail: string | null;
+  reviewReason: string | null;
+}
+
+export interface CashDepositSummary {
+  cashExpected: number;
+  deposited: number;
+  approved: number;
+  missing: number;
+  deposits: CashDeposit[];
+}
+
+export interface UploadCheck {
+  kind: "DELIVERY" | "VOUCHER" | "DEPOSIT";
+  serverAt: string;
+  phoneTakenAt: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  mapsUrl: string | null;
+  timeMismatch: boolean;
+}
+
+export interface DeliveryReviewDetail {
+  order: {
+    orderId: string;
+    orderNumber: string;
+    orderStatus: string;
+    total: number;
+    balance: number;
+    pendingDriver: number;
+    clientName: string | null;
+    clientPhone: string | null;
+    address: string | null;
+    reference: string | null;
+    mapsUrl: string | null;
+  };
+  link: {
+    id: string;
+    label: string;
+    status: string;
+    driverName: string;
+    driverPhone: string | null;
+    courierName: string;
+    reviewMode: DeliveryReviewMode | null;
+  };
+  delivery: {
+    status: string;
+    deliveredAt: string | null;
+    deliveredVia: string | null;
+    failedAt: string | null;
+    failureReason: string | null;
+    failureNote: string | null;
+    reviewStatus: DeliveryReviewStatus | null;
+    reviewedAt: string | null;
+    reviewedByEmail: string | null;
+    reviewReason: string | null;
+  };
+  code: {
+    status: string;
+    releaseStatus: string | null;
+    releasedAt: string | null;
+    releaseReason: string | null;
+    validatedAt: string | null;
+    failedAttempts: number;
+  } | null;
+  clientConfirmation: { via: "KEY" | "PHONE"; createdAt: string } | null;
+  photos: Array<{ type: string; createdAt: string; fromThisLink: boolean; url: string | null }>;
+  payments: Array<{
+    id: string;
+    amount: number;
+    status: string;
+    method: string;
+    fromDriver: boolean;
+    kind: string | null;
+    proofUrl: string | null;
+    createdAt: string;
+  }>;
+  uploadChecks: UploadCheck[];
+  deposits: CashDepositSummary;
+  history: Array<{
+    actor: string;
+    action: string;
+    createdAt: string;
+    reason: string | null;
+    via: string | null;
+  }>;
+  canApprove: boolean;
+  canReject: boolean;
+  blockers: string[];
+}
+
+const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-links`;
+
+export async function getDeliverySettings() {
+  const { data } = await axiosAuth.get<DeliverySettings>(`${base()}/settings`);
+  return data;
+}
+
+export async function updateDeliverySettings(reviewMode: DeliveryReviewMode) {
+  const { data } = await axiosAuth.put<DeliverySettings>(`${base()}/settings`, { reviewMode });
+  return data;
+}
+
+export async function listDeliveryReviews(scope: "pending" | "all" = "pending") {
+  const { data } = await axiosAuth.get<{ items: DeliveryReviewListItem[]; pending: number }>(
+    `${base()}/reviews`,
+    {
+      params: { scope },
+    },
+  );
+  return data;
+}
+
+export async function getDeliveryReview(orderId: string) {
+  const { data } = await axiosAuth.get<DeliveryReviewDetail>(`${base()}/reviews/${orderId}`);
+  return data;
+}
+
+export async function approveDeliveryReview(orderId: string) {
+  const { data } = await axiosAuth.post<DeliveryReviewDetail>(
+    `${base()}/reviews/${orderId}/approve`,
+    {},
+  );
+  return data;
+}
+
+export async function rejectDeliveryReview(orderId: string, reason: string) {
+  const { data } = await axiosAuth.post<DeliveryReviewDetail>(
+    `${base()}/reviews/${orderId}/reject`,
+    { reason },
+  );
+  return data;
+}
+
+export async function approveCashDeposit(depositId: string) {
+  const { data } = await axiosAuth.post(`${base()}/deposits/${depositId}/approve`, {});
+  return data;
+}
+
+export async function rejectCashDeposit(depositId: string, reason: string) {
+  const { data } = await axiosAuth.post(`${base()}/deposits/${depositId}/reject`, { reason });
+  return data;
+}
+
+export const DELIVERY_REVIEW_MODE_LABEL: Record<DeliveryReviewMode, string> = {
+  DOUBLE_CHECK: "La tienda revisa cada entrega",
+  DIRECT: "Entregado directo",
+};
+
+export const DELIVERY_REVIEW_STATUS: Record<
+  DeliveryReviewStatus,
+  { label: string; badge: "warning" | "success" | "error" }
+> = {
+  PENDING: { label: "Entregado · por validar", badge: "warning" },
+  APPROVED: { label: "Conforme", badge: "success" },
+  REJECTED: { label: "No conforme", badge: "error" },
+};
+
+export const DELIVERED_VIA_LABEL: Record<string, string> = {
+  CODE: "Con el código del cliente",
+  OWNER_RELEASE: "Liberada por la tienda (sin código)",
+};
+
+export const CASH_DEPOSIT_STATUS: Record<
+  CashDepositStatus,
+  { label: string; badge: "warning" | "success" | "error" }
+> = {
+  PENDING: { label: "Por validar", badge: "warning" },
+  APPROVED: { label: "Aprobado", badge: "success" },
+  REJECTED: { label: "Rechazado", badge: "error" },
+};
+
+/** Texto simple de cada evento del historial de la entrega (lo no listado se muestra tal cual). */
+export const DELIVERY_EVENT_LABEL: Record<string, string> = {
+  CREATE: "Se creó el link",
+  OPEN: "El repartidor abrió el link",
+  DELIVER_CODE: "Entregó con el código del cliente",
+  DELIVER_RELEASED: "Entregó con liberación de la tienda",
+  CODE_WRONG: "Código incorrecto",
+  RELEASE_REQUEST: "Pidió liberar sin código",
+  RELEASE_CODE: "La tienda liberó la entrega",
+  REJECT_RELEASE: "La tienda no liberó la entrega",
+  REVEAL_CODE: "La tienda vio el código",
+  REGENERATE_CODE: "La tienda cambió el código",
+  CUSTOMER_LINK: "Se envió el link al cliente",
+  FAILED: "Marcó no entregado",
+  CASH: "Registró efectivo",
+  VOUCHER: "Subió el voucher del cliente",
+  DEPOSIT: "Subió el comprobante del depósito",
+  DEPOSIT_APPROVED: "Depósito aprobado",
+  DEPOSIT_REJECTED: "Depósito rechazado",
+  RECEIVE_CASH: "La tienda recibió el efectivo",
+  CLIENT_RECEIVED: "El cliente tocó «Recibí»",
+  REVIEW_APPROVED: "La tienda aprobó la entrega",
+  REVIEW_REJECTED: "La tienda rechazó la entrega",
+  REASSIGN_IN: "Llegó desde otro link",
+  REASSIGN_OUT: "Pasó a otro link",
+  RETURN_TO_PREPARED: "Volvió a preparado",
+  CLOSE: "Se cerró el día",
+  EXPIRE: "El link venció",
+  CANCEL: "Se anuló el link",
+};
+
+export const DELIVERY_ACTOR_LABEL: Record<string, string> = {
+  DRIVER: "Repartidor",
+  USER: "Tienda",
+  SYSTEM: "Sistema",
+};
