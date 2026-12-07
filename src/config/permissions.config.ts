@@ -76,6 +76,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
+  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
+  "/equipo": [],
   // Administración financiera (gastos, utilidad, capital, flujo…): mismo permiso que Finanzas. Antes solo
   // se ocultaba en el sidebar y el layout ya pedía VIEW_FINANCES.
   "/administracion": ["VIEW_FINANCES"],
@@ -253,6 +255,13 @@ export const canSeeDeliveryModule = (
 };
 
 /**
+ * Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). Quién lo ve no se decide aquí: lo dice
+ * ms-ventas en GET /equipo/acceso (lista TEAM_MODULE_ACCESS_EMAILS), sin variable en Vercel. El menú se
+ * oculta si esa llamada falla o responde que no (useEquipoAcceso), y las pantallas muestran el 403.
+ */
+export const TEAM_MODULE_ROUTE = "/equipo";
+
+/**
  * Entrega validada (7-dic): «Entregas por validar» y el modo de revisión. Misma regla que canSeeDeliveryModule con su
  * propia variable (NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS); sin variable o vacía solo joel@aranni.com.pe. ms-ventas
  * aplica la misma lista (DELIVERY_REVIEW_ACCESS_EMAILS) a /delivery-links/settings, /reviews y /deposits.
@@ -296,6 +305,7 @@ const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
   "/administracion",
   WHATSAPP_TAB_ROUTE,
   ...DELIVERY_MODULE_ROUTES,
+  TEAM_MODULE_ROUTE,
   DELIVERY_REVIEW_ROUTE,
 ];
 
