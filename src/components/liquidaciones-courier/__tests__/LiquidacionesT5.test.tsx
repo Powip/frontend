@@ -413,6 +413,14 @@ describe("ajustes al contrato de ms-courier (04-12)", () => {
     await waitFor(() => expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "B" }));
   });
 
+  it("volver de tipo B a tipo A cobra todo, no hereda «No cobra nada»", async () => {
+    const b = guide({ ...T5_GUIDE, chargeType: "B", codSubtype: "nada", costCollection: null });
+    service.setChargeType.mockResolvedValue(detail(guide(T5_GUIDE), { orders: t5Orders() }));
+    const { user, dialog } = await openGuide(b);
+    await user.click(within(dialog).getByRole("button", { name: /Tipo A — Courier cobra/ }));
+    await waitFor(() => expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "A", codSubtype: "todo" }));
+  });
+
   it("tipo C: «Flete (pagado al registrar)» sin tratarlo como deuda", async () => {
     const c = guide({ ...T5_GUIDE, chargeType: "C", status: "sin_cod", costCollection: null, codARendir: null, fletePorPagar: 72, neto: 0, saldo: 0 });
     const { dialog } = await openGuide(c);

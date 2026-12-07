@@ -289,7 +289,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       () =>
         setChargeType(companyId, guideId, {
           chargeType,
-          ...(chargeType === "A" ? { codSubtype: codSubtype ?? g?.codSubtype ?? "todo" } : {}),
+          // En B y C ms-courier devuelve «nada»: al volver a A no se hereda, o el COD desaparecería.
+          ...(chargeType === "A" ? { codSubtype: codSubtype ?? (g?.chargeType === "A" ? g.codSubtype : "todo") } : {}),
           ...(chargeType === "A" && collectDifference !== undefined ? { collectDifference } : {}),
         }),
       "Tipo de cobro actualizado",
