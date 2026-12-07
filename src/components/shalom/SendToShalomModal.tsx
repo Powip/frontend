@@ -64,7 +64,10 @@ import {
   type ShalomSendResponse,
   type ShalomShipmentError,
   type ShalomShipmentTracking,
+  type ShalomThrottleWaitState,
 } from "@/components/shalom/shalomBatchSend";
+import { ShalomSendStatus } from "@/components/shalom/ShalomSendStatus";
+import { confirmShalomModality, type ShalomModalityItem } from "@/components/shalom/shalomModalityCheck";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 import {
   DECLARACION_JURADA_NINGUNA,
@@ -268,6 +271,31 @@ export default function SendToShalomModal({
   const [sending, setSending] = useState(false);
   // Avance del envío por grupos (solo con lotes grandes).
   const [sendProgress, setSendProgress] = useState<{ done: number; total: number } | null>(null);
+  // Espera pedida por Shalom (429) y control para detener el envío en marcha.
+  const [throttleWait, setThrottleWait] = useState<ShalomThrottleWaitState | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const batchRunning = useRef(false);
+  const sendAbort = useRef<AbortController | null>(null);
+  const modalAbort = useRef<AbortController | null>(null);
+
+  // Al cerrar o desmontar no se manda ni se consulta nada más.
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    modalAbort.current = controller;
+    return () => {
+      controller.abort();
+      sendAbort.current?.abort();
+    };
+  }, [open]);
+
+  // Recargar o salir de la página corta el envío: el navegador pregunta antes.
+  useEffect(() => {
+    if (!sending) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [sending]);
   const {
     guard: guardAdvance,
     dismiss: dismissAdvanceWarning,
@@ -726,9 +754,64 @@ export default function SendToShalomModal({
     return res.data;
   };
 
+  // Confirma después la modalidad que Shalom no dejó verificar. No bloquea y se corta al cerrar.
+  const checkModalityLater = (
+    unverified: ShalomRegisteredShipment[],
+    trackingData: Record<string, ShalomShipmentTracking>,
+    signal: AbortSignal,
+  ) => {
+    const items: ShalomModalityItem[] = unverified.flatMap((r) => {
+      const tracking = r.orderId ? trackingData[r.orderId] : undefined;
+      return r.orderId && tracking?.orderNumber && tracking.orderCode
+        ? [{ orderId: r.orderId, orderNumber: tracking.orderNumber, orderCode: tracking.orderCode }]
+        : [];
+    });
+    void confirmShalomModality({
+      items,
+      signal,
+      track: async (item) =>
+        (
+          await axiosAuth.post(`${API.integrations}/shalom/track`, {
+            companyId: auth?.company?.id,
+            orderNumber: item.orderNumber,
+            orderCode: item.orderCode,
+            refresh: true,
+          })
+        ).data,
+      onConfirmed: (orderId, aereo) => {
+        const shipment = unverified.find((r) => r.orderId === orderId);
+        setAereoUnverifiedShipments((prev) => prev.filter((r) => r.orderId !== orderId));
+        if (shipment && aereo && !shipmentsData[orderId]?.aereo) {
+          setAereoChangedShipments((prev) => [...prev, shipment]);
+          toast.warning("Algunos envíos fueron cambiados a aéreo por Shalom, no por Powip.");
+        }
+      },
+    });
+  };
+
+  /** Número de guía para los avisos de modalidad. */
+  const shipmentLabel = (s: ShalomRegisteredShipment, idx: number) =>
+    s.trackingNumber ||
+    s.guideNumber ||
+    s.numero_guia ||
+    (s.orderId ? registeredTrackingData[s.orderId]?.orderNumber : undefined) ||
+    `Envío ${idx + 1}`;
+
+  const stopSending = () => {
+    setStopping(true);
+    sendAbort.current?.abort();
+  };
+
   const handleSend = async () => {
+    // Un solo lote a la vez: un doble clic lanzaría dos.
+    if (batchRunning.current) return;
+    batchRunning.current = true;
+    const abort = new AbortController();
+    sendAbort.current = abort;
+    const modalSignal = modalAbort.current?.signal;
     try {
       setSending(true);
+      setStopping(false);
 
       // "Cotizar Envío" es un botón separado y opcional — si el usuario
       // fue directo a "Confirmar y enviar" sin cotizar, `totalQuoted` queda
@@ -746,12 +829,19 @@ export default function SendToShalomModal({
         // Siempre se manda qué pedidos van: el modal puede tener solo los marcados de la guía y, sin la
         // lista, ms-courier toma todos los de la guía (los no marcados fallan por falta de agencia).
         send: (onlyOrderIds) =>
-          postToShalom(onlyOrderIds ?? orderIds, {
+          postToShalom(onlyOrderIds, {
             quotedAmount: quotedTotal || undefined,
-            onlyOrderIds: onlyOrderIds ?? orderIds,
+            onlyOrderIds,
           }),
         onProgress: (done, total) => setSendProgress({ done, total }),
+        onWait: setThrottleWait,
+        signal: abort.signal,
       });
+      // Se cerró la ventana durante el envío: no queda dónde mostrar el resultado.
+      if (modalSignal?.aborted) {
+        if (summary.successful > 0) onSuccess?.();
+        return;
+      }
 
       // No usar `success` de la respuesta como gate: ms-courier lo calcula como
       // `successCount > 0`, así que en un fallo total (0 envíos exitosos)
@@ -811,10 +901,8 @@ export default function SendToShalomModal({
         (r) => r.aereoVerificado === false && r.shalomChangedToAereo !== true,
       );
       setAereoUnverifiedShipments(unverified);
-      if (unverified.length > 0) {
-        toast.warning(
-          "No se pudo verificar la modalidad de algunos envíos. Revisá en Shalom Pro.",
-        );
+      if (unverified.length > 0 && modalSignal) {
+        checkModalityLater(unverified, trackingData, modalSignal);
       }
 
       // Éxito total = hubo al menos un envío exitoso Y no vino ningún error.
@@ -859,8 +947,10 @@ export default function SendToShalomModal({
         error.response?.data?.message || "No se pudieron registrar las guías";
       toast.error(errorMessage);
     } finally {
+      batchRunning.current = false;
       setSending(false);
       setSendProgress(null);
+      setThrottleWait(null);
     }
   };
 
@@ -989,6 +1079,11 @@ export default function SendToShalomModal({
 
   // El aviso al padre se deja para el cierre: recargar la guía ahora cambiaría los pedidos del formulario.
   const handleClose = () => {
+    // Con el lote en marcha no se cierra sin querer (Escape o clic fuera): primero hay que detenerlo.
+    if (batchRunning.current) {
+      toast.info("Todavía estamos enviando. Para cerrar, primero cancela la espera o detén el envío.");
+      return;
+    }
     if (refreshOnClose.current) {
       refreshOnClose.current = false;
       onSuccess?.();
@@ -1375,7 +1470,7 @@ export default function SendToShalomModal({
                               <span className="font-mono text-amber-600 dark:text-amber-400">•</span>
                               <span>
                                 <span className="font-semibold font-mono">
-                                  {s.trackingNumber || s.guideNumber || s.numero_guia || `Envío ${idx + 1}`}
+                                  {shipmentLabel(s, idx)}
                                 </span>{" "}
                                 — Este envío fue cambiado a aéreo por Shalom, no por Powip.
                               </span>
@@ -1391,14 +1486,15 @@ export default function SendToShalomModal({
                           Modalidad no confirmada
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                          No se pudo confirmar si estos envíos quedaron terrestres o aéreos. Verificá en Shalom Pro.
+                          Las guías ya están creadas. Estamos confirmando de a una si quedaron terrestres o aéreas; las
+                          que sigan aquí al cerrar, revísalas en Shalom Pro.
                         </p>
                         <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1 max-h-32 overflow-y-auto">
                           {aereoUnverifiedShipments.map((s, idx: number) => (
                             <div key={idx} className="flex items-start gap-2">
                               <span className="font-mono text-slate-400 dark:text-slate-500">•</span>
                               <span className="font-mono font-semibold">
-                                {s.trackingNumber || s.guideNumber || s.numero_guia || `Envío ${idx + 1}`}
+                                {shipmentLabel(s, idx)}
                               </span>
                             </div>
                           ))}
@@ -2065,6 +2161,10 @@ export default function SendToShalomModal({
                           {orders.length} pedidos
                         </span>
                       </div>
+                    )}
+
+                    {sending && (throttleWait || sendProgress) && (
+                      <ShalomSendStatus wait={throttleWait} stopping={stopping} onStop={stopSending} />
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
