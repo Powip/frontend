@@ -9,23 +9,45 @@ import type { ShalomDeclaracionTipo } from "@/features/shipping/types";
 // Radix Select no admite value="" en SelectItem — usar este sentinel y mapear al enviar.
 export const DECLARACION_JURADA_NINGUNA = "__ninguna__";
 
-/** Enum exacto de la declaración jurada del OpenAPI de Shalom ('' = Ninguna). NO agregar valores fuera de este set. */
+/**
+ * Declaración jurada que acepta Shalom Pro ('' = Ninguna), con el texto exacto de Shalom. La lista la define Shalom:
+ * el 2026-12-04 la cambió a estos valores y dejó de aceptar los anteriores («Artículos de uso personal», «Ropa»…).
+ */
 export const SHALOM_DECLARACION_TIPOS: readonly ShalomDeclaracionTipo[] = [
   "",
-  "Artículos de uso personal",
-  "Documentos",
-  "Ropa",
-  "Electrodomésticos",
+  "Documentos (Uso personal)",
+  "Ropa (Uso personal)",
+  "Electrodomésticos (Uso personal)",
+  "Calzado (Uso personal)",
+  "Repuestos (Uso personal)",
+  "Juguetes (Uso personal)",
+  "Cosméticos / Bisutería (Uso personal)",
+  "Herramientas / Ferretería (Uso personal)",
 ];
 
 export const isShalomDeclaracionTipo = (value: unknown): value is ShalomDeclaracionTipo =>
   typeof value === "string" && (SHALOM_DECLARACION_TIPOS as readonly string[]).includes(value);
 
-// Lista exacta del enum del OpenAPI de Shalom. NO agregar valores fuera de este set.
+// Opciones del select: la lista de Shalom con «Ninguna» como sentinel.
 export const DECLARACION_JURADA_OPTIONS = SHALOM_DECLARACION_TIPOS.map((value) => ({
   value: value === "" ? DECLARACION_JURADA_NINGUNA : value,
   label: value === "" ? "Ninguna" : value,
 }));
+
+/**
+ * Qué hacer cuando Shalom rechaza el envío por la declaración jurada; `null` si el error es otro.
+ * «Debe seleccionar una opción…»: ese envío la exige. «Seleccione una opción válida…»: no acepta la elegida.
+ */
+export const declaracionJuradaErrorHint = (message: string | null | undefined): string | null => {
+  if (!message || !/declaraci[oó]n\s+jurada/i.test(message)) return null;
+  if (/debe\s+seleccionar/i.test(message)) {
+    return "Shalom exige declaración jurada para este envío: elige una en «Declaración jurada» y vuelve a enviar.";
+  }
+  if (/opci[oó]n\s+v[aá]lida/i.test(message)) {
+    return "Shalom no acepta esa declaración jurada: elige una de la lista y vuelve a enviar.";
+  }
+  return null;
+};
 
 export interface ShalomPackageType {
   label: string;

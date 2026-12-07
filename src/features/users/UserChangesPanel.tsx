@@ -29,12 +29,20 @@ const ACTION_LABELS: Record<string, { label: string; className: string }> = {
     label: "Estado",
     className: "bg-amber-100 text-amber-800 hover:bg-amber-100",
   },
+  PASSWORD_RESET: {
+    label: "Contraseña",
+    className: "bg-slate-100 text-slate-700 hover:bg-slate-100",
+  },
 };
 
 function describeChange(change: UserChange): string {
   const field = FIELD_LABELS[change.field ?? ""] ?? change.field ?? "";
   if (change.action === "USER_CREATED")
     return `Se creó el usuario${change.newValue ? ` con el rol ${change.newValue}` : ""}.`;
+  if (change.action === "PASSWORD_RESET")
+    return change.newValue === "TEMPORARY"
+      ? "El administrador puso una contraseña temporal."
+      : "El administrador envió un enlace para restablecer la contraseña.";
   const before = change.oldValue || "vacío";
   const after = change.newValue || "vacío";
   return `${field}: ${before} → ${after}`;

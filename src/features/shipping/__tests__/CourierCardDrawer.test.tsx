@@ -253,10 +253,14 @@ describe("FEAT-39 T6: Shalom Pro y Olva en la ficha", () => {
     expect(declaracion.tagName).toBe("SELECT");
     expect(Array.from(declaracion.options).map((o) => o.text)).toEqual([
       "Ninguna",
-      "Artículos de uso personal",
-      "Documentos",
-      "Ropa",
-      "Electrodomésticos",
+      "Documentos (Uso personal)",
+      "Ropa (Uso personal)",
+      "Electrodomésticos (Uso personal)",
+      "Calzado (Uso personal)",
+      "Repuestos (Uso personal)",
+      "Juguetes (Uso personal)",
+      "Cosméticos / Bisutería (Uso personal)",
+      "Herramientas / Ferretería (Uso personal)",
     ]);
     expect(declaracion.value).toBe("");
     expect(Array.from(content.options).map((o) => o.value)).toEqual(
@@ -264,14 +268,14 @@ describe("FEAT-39 T6: Shalom Pro y Olva en la ficha", () => {
     );
 
     fireEvent.change(content, { target: { value: "PAQUETE S" } });
-    fireEvent.change(declaracion, { target: { value: "Ropa" } });
+    fireEvent.change(declaracion, { target: { value: "Ropa (Uso personal)" } });
     fireEvent.change(screen.getByLabelText("Modalidad"), { target: { value: "AEREO" } });
 
-    expect(await saveAndGetPro()).toEqual({ content: "PAQUETE S", declaracionTipo: "Ropa", aereo: true });
+    expect(await saveAndGetPro()).toEqual({ content: "PAQUETE S", declaracionTipo: "Ropa (Uso personal)", aereo: true });
   });
 
   it("Shalom: «Ninguna» se guarda como declaración vacía", async () => {
-    (getCourierCard as jest.Mock).mockResolvedValue(withPro("SHALOM", { declaracionTipo: "Ropa" }));
+    (getCourierCard as jest.Mock).mockResolvedValue(withPro("SHALOM", { declaracionTipo: "Ropa (Uso personal)" }));
     open("liquida");
 
     fireEvent.change(await screen.findByLabelText("Declaración jurada"), { target: { value: "" } });
@@ -297,10 +301,10 @@ describe("FEAT-39 T6: Shalom Pro y Olva en la ficha", () => {
     (getCourierCard as jest.Mock).mockResolvedValue(withPro("SHALOM", { declaracionJurada: true }));
     open("liquida");
 
-    fireEvent.change(await screen.findByLabelText("Declaración jurada"), { target: { value: "Documentos" } });
+    fireEvent.change(await screen.findByLabelText("Declaración jurada"), { target: { value: "Documentos (Uso personal)" } });
     expect(screen.queryByText("La ficha decía sí; elige cuál.")).not.toBeInTheDocument();
 
-    expect(JSON.parse(JSON.stringify(await saveAndGetPro()))).toEqual({ declaracionTipo: "Documentos" });
+    expect(JSON.parse(JSON.stringify(await saveAndGetPro()))).toEqual({ declaracionTipo: "Documentos (Uso personal)" });
   });
 
   it("ficha vieja con «no»: se ve «Ninguna»", async () => {

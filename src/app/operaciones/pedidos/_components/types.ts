@@ -91,6 +91,7 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   evaSyncedAt?: string | null;
   shalomStatus?: string | null;
   shalomError?: string | null;
+  externalTrackingNumber?: string | null;
   syncErrors?: Record<string, string> | null;
   createdAt: string;
   updatedAt: string;
@@ -219,6 +220,7 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     evaSyncedAt: order.evaSyncedAt ?? null,
     shalomStatus: order.shalomStatus ?? null,
     shalomError: order.shalomError ?? null,
+    externalTrackingNumber: order.externalTrackingNumber ?? null,
     syncErrors: order.syncErrors ?? null,
     createdAt: order.created_at,
     updatedAt: order.updated_at,

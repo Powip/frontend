@@ -10,6 +10,7 @@ import { isPublicLiveRoute } from "@/lib/liveRoutes";
 import { resolveSubscriptionRedirect } from "@/lib/subscriptionGate";
 import { resolveBusinessQuestionsRedirect } from "@/lib/businessQuestionsGate";
 import { loginUrl, wasManualLogout } from "@/lib/sessionExpiry";
+import ForcedPasswordChange from "./ForcedPasswordChange";
 
 interface AuthGuardProps {
   children: ReactNode;
@@ -19,6 +20,7 @@ interface AuthGuardProps {
 const PUBLIC_ROUTES = [
   "/login",
   "/restablecer-contrasena",
+  "/invitacion",
   "/subscriptions",
   "/rastreo",
   "/c/",
@@ -149,5 +151,5 @@ export default function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  return <>{children}</>;
+  return <ForcedPasswordChange>{children}</ForcedPasswordChange>;
 }

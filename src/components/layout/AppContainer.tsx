@@ -12,7 +12,7 @@ import { BusinessScopeProvider, useBusinessScope } from "@/contexts/BusinessScop
 import { isPublicLiveRoute } from "@/lib/liveRoutes";
 import { isBusinessScopeRoute, shouldResetBusinessView } from "@/lib/businessScopeRoutes";
 
-const publicAuthFlowRoutes = ["/onboarding", "/login", "/restablecer-contrasena"];
+const publicAuthFlowRoutes = ["/onboarding", "/login", "/restablecer-contrasena", "/invitacion"];
 const advertisingCallbackRoute = "/configuracion/integraciones/publicidad/callback";
 
 export default function AppContainer({ children }: { children: React.ReactNode }) {
@@ -52,6 +52,7 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
   const noSidebarRoutes = [
     "/login",
     "/restablecer-contrasena",
+    "/invitacion",
     "/new-company",
     "/completar-negocio",
     "/subscriptions",
