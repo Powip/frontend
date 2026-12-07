@@ -510,7 +510,12 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
             <Input type="date" aria-label="Hasta" className="h-8 w-[140px] text-xs" max={today} value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
           </div>
         )}
-        <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!tabGuides.length}>
+        {!validCustom && (
+          <p role="alert" className="w-full text-[11px] font-medium text-[#b91c1c] dark:text-red-400">
+            Elige las dos fechas, con «Desde» igual o anterior a «Hasta». Los montos siguen siendo del rango anterior.
+          </p>
+        )}
+        <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!validCustom || !tabGuides.length}>
           <Download className="h-3 w-3" /> Exportar Excel
         </button>
         <button type="button" className={BTN_EXPORT} onClick={() => router.push("/operaciones/guias?tab=config")}>
@@ -598,7 +603,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
                 💵 Pago conjunto ({selectedGuides.length})
               </button>
             )}
-            <button type="button" className={BTN_EXPORT} onClick={exportPdf} disabled={!tabGuides.length}>
+            <button type="button" className={BTN_EXPORT} onClick={exportPdf} disabled={!validCustom || !tabGuides.length}>
               <FileText className="h-3 w-3" /> PDF
             </button>
           </div>

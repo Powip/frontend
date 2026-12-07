@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -126,4 +126,17 @@ it("el Excel lleva la columna de la tarjeta y suma su monto", () => {
 it("MERCourier y Dinsides son empresas courier, no motorizados independientes", () => {
   for (const name of ["MERCourier", "Mer Courier", "Dinsides"]) expect(courierKind(name).label).toBe("Empresa courier");
   expect(courierKind("Motorizado Propio").label).toBe("Independiente");
+});
+
+it("un rango al revés avisa y no deja exportar montos de otro período", async () => {
+  const user = userEvent.setup();
+  renderView(overview([first]));
+  await screen.findByText("GU-001");
+
+  await user.click(screen.getByRole("button", { name: "Personalizado" }));
+  fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2000-01-01" } });
+
+  expect(screen.getByRole("alert")).toHaveTextContent("«Desde» igual o anterior a «Hasta»");
+  expect(screen.getByRole("button", { name: /Exportar Excel/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "PDF" })).toBeDisabled();
 });
