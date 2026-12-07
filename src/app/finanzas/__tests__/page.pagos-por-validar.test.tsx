@@ -532,3 +532,36 @@ describe("Finanzas › Pagos por validar (FEAT-33 B1)", () => {
     );
   });
 });
+
+describe("Rol con «Aprobar pagos» y sin Finanzas", () => {
+  beforeEach(() => {
+    mockUseAuth.mockReturnValue({
+      ...MOCK_AUTH,
+      auth: {
+        ...MOCK_AUTH.auth,
+        user: { ...MOCK_AUTH.auth.user, role: "CUSTOM_aprobador", permissions: ["APPROVE_PAYMENTS"] },
+      },
+    } as unknown as ReturnType<typeof useAuth>);
+  });
+
+  it("solo ve la cola de pagos por validar, aunque la URL pida Entregados", async () => {
+    mockSearch = "tab=entregados";
+    mockQueue([manualOrder()]);
+    render(<FinanzasPage />);
+
+    expect(await screen.findByText("Juan Manual")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Gestionar Pagos/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Entregados/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /WhatsApp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Exportar Excel/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ver detalle del pedido/ })).not.toBeInTheDocument();
+  });
+
+  it("no gestiona un comprobante Live: lo valida Finanzas", async () => {
+    mockQueue([liveOrder()], [review]);
+    render(<FinanzasPage />);
+
+    expect(await screen.findByText("Lo valida Finanzas")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Gestionar Pagos|Revisar y validar/ })).not.toBeInTheDocument();
+  });
+});

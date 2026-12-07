@@ -141,6 +141,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
   grandTotal: number;
   salesChannel?: string;
   delivery?: OrderDeliveryDetails;
+  /** Entrega programada de la venta («Programar venta para otra fecha»). */
+  callbackAt?: string | null;
   customer: {
     fullName: string;
     phoneNumber: string;

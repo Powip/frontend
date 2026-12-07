@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import {
   CostLines,
+  deliveryDateHint,
   ErrorNotice,
   FieldSelect,
+  formatDay,
   formatSoles,
   PAYMENT_MODE_LABELS,
   ShipmentStatusBadge,
@@ -33,7 +35,7 @@ import {
   validateMercourierShipment,
 } from "@/services/mercourierService";
 import { useMercourierGuideShipments } from "./MercourierOrderShipmentCell";
-import { buildMercourierDraft, draftProblem, type MercourierDraft, mercourierGuideShipmentsKey, toMercourierInput } from "./mercourierGuide";
+import { buildMercourierDraft, draftProblem, isPastDeliveryDate, limaDay, type MercourierDraft, mercourierGuideShipmentsKey, toMercourierInput } from "./mercourierGuide";
 
 // El rótulo trae su propio botón «Imprimir», que necesita scripts y aquí no funciona: se oculta esa barra.
 const HIDE_LABEL_TOOLBAR = "<style>.bar{display:none!important}</style>";
@@ -200,6 +202,7 @@ function MercourierOrderRow({ order, catalog, existing, onChanged, onLabel }: Ro
     setDraft((current) => ({ ...current, [key]: value }));
     setReview(null);
     setQuote(null);
+    setError(null);
   };
 
   const run = async (kind: Exclude<Busy, null>, action: () => Promise<void>, fallback: string) => {
@@ -274,6 +277,7 @@ function MercourierOrderRow({ order, catalog, existing, onChanged, onLabel }: Ro
               ? `${formatSoles(existing.operationAmount)} · ${PAYMENT_MODE_LABELS[existing.paymentMode] ?? existing.paymentMode}`
               : "No se cobra"}
           </span>
+          {existing.scheduledDate && <span>Entrega: {formatDay(existing.scheduledDate)}</span>}
           {existing.totalCost != null && (
             <span>
               Pagas a MERCourier: <b className="text-primary">{formatSoles(existing.totalCost)}</b>
@@ -326,6 +330,7 @@ function MercourierOrderRow({ order, catalog, existing, onChanged, onLabel }: Ro
 
   const charges = draft.paymentMode !== "NO_COBRAR";
   const id = (name: string) => `merc-${name}-${order.id}`;
+  const saleDay = limaDay(order.callbackAt);
 
   return (
     <section className="rounded-lg border p-4 text-sm" data-testid={`merc-row-${order.orderNumber}`}>
@@ -403,6 +408,25 @@ function MercourierOrderRow({ order, catalog, existing, onChanged, onLabel }: Ro
           </Label>
           <Input id={id("notes")} value={draft.packageNotes} maxLength={500} onChange={(event) => set("packageNotes", event.target.value)} />
         </div>
+        <div className="md:col-span-3">
+          <Label htmlFor={id("date")} className="mb-1 block">
+            Fecha de entrega (opcional)
+          </Label>
+          <Input
+            id={id("date")}
+            type="date"
+            className="md:max-w-xs"
+            min={limaDay(new Date())}
+            value={draft.scheduledDeliveryDate}
+            onChange={(event) => set("scheduledDeliveryDate", event.target.value)}
+          />
+          {isPastDeliveryDate(saleDay) && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+              La venta estaba programada para el {formatDay(saleDay)}, que ya pasó.
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">{deliveryDateHint(catalog?.nextServiceDate)}</p>
+        </div>
       </div>
 
       {problem && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{problem}</p>}
@@ -424,6 +448,8 @@ function MercourierOrderRow({ order, catalog, existing, onChanged, onLabel }: Ro
           <div className="rounded-lg bg-primary/5 px-3 py-2 dark:bg-primary/15" data-testid="merc-guide-review">
             <p className="font-semibold text-primary">El pedido está correcto. Aún no se registró.</p>
             <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4">
+              <dt className="text-muted-foreground">Fecha de entrega</dt>
+              <dd>{formatDay(review.scheduled_date)}</dd>
               <dt className="text-muted-foreground">Cobro al entregar</dt>
               <dd>{charges ? formatSoles(review.payment?.operation_amount ?? draft.operationAmount) : "No se cobra"}</dd>
               <CostLines payment={review.payment} />
