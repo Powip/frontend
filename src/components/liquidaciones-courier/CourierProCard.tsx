@@ -1,6 +1,7 @@
 "use client";
 
 import type { CourierSummary } from "@/services/courierLiquidationsService";
+import type { CourierMetric } from "./cardFilter";
 import { miniChartBars, SCORE_INFO, soles } from "./liquidationFormat";
 
 // Estructura y colores de liqui.html (.cc): cabecera con avatar, score y estado; 3 métricas; mini gráfico; pie con acciones.
@@ -64,12 +65,32 @@ export function MiniChart({ history }: { history: CourierSummary["historialSeman
   );
 }
 
+/** Monto de la tarjeta; con `onClick` filtra la tabla por las guías que lo forman. */
+function Metric({ label, value, tone, active, onClick, divider }: { label: string; value: string | number; tone: string; active?: boolean; onClick?: () => void; divider?: boolean }) {
+  const className = `px-2.5 py-2 text-center ${divider ? "border-r border-border/40" : ""} ${active ? "bg-[#027778]/10" : ""}`;
+  const body = (
+    <>
+      <span className={`block text-xs font-bold tabular-nums ${tone}`}>{value}</span>
+      <span className="mt-px block text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">{label}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" aria-pressed={!!active} title="Ver las guías de este monto" className={`${className} hover:bg-muted/40`} onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+}
+
 export function CourierProCard({
   courier,
   active,
   onFilter,
   onCharge,
   onRegister,
+  activeMetric = null,
+  onMetric,
 }: {
   courier: CourierSummary;
   active: boolean;
@@ -77,6 +98,8 @@ export function CourierProCard({
   onCharge: () => void;
   /** Registrar lo que el courier ya pagó de sus guías vencidas. */
   onRegister?: () => void;
+  activeMetric?: CourierMetric | null;
+  onMetric?: (metric: CourierMetric) => void;
 }) {
   const score = SCORE_INFO[courier.score];
   const status = GENERAL_STATUS[courier.estadoGeneral];
@@ -123,23 +146,37 @@ export function CourierProCard({
         </div>
       </div>
       <div className="grid grid-cols-3 border-t border-border/40">
-        <div className="border-r border-border/40 px-2.5 py-2 text-center">
-          <div className={`text-xs font-bold tabular-nums ${codTone}`}>{soles(courier.codPendiente)}</div>
-          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">COD pend.</div>
-        </div>
-        <div className="border-r border-border/40 px-2.5 py-2 text-center">
-          <div className={`text-xs font-bold ${courier.enAgencia > 0 ? "text-[#3b82f6]" : ""}`}>{courier.enAgencia > 0 ? courier.enAgencia : "—"}</div>
-          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">En agencia</div>
-        </div>
-        <div className="px-2.5 py-2 text-center">
-          <div className="text-xs font-bold">{courier.guiasMes}</div>
-          <div className="mt-px text-[9px] uppercase tracking-[.04em] text-muted-foreground/70">Guías</div>
-        </div>
+        <Metric
+          divider
+          label="COD pend."
+          value={soles(courier.codPendiente)}
+          tone={codTone}
+          active={activeMetric === "codPendiente"}
+          onClick={onMetric && (() => onMetric("codPendiente"))}
+        />
+        <Metric
+          divider
+          label="En agencia"
+          value={courier.enAgencia > 0 ? courier.enAgencia : "—"}
+          tone={courier.enAgencia > 0 ? "text-[#3b82f6]" : ""}
+          active={activeMetric === "enAgencia"}
+          onClick={onMetric && (() => onMetric("enAgencia"))}
+        />
+        <Metric label="Guías del mes" value={courier.guiasMes} tone="" />
       </div>
+      <p className="border-t border-border/40 px-3.5 py-1.5 text-center text-[10px] leading-snug text-muted-foreground">
+        COD pend. = cobrado al cliente − costos (si los descuenta) − pagos
+      </p>
       {courier.fletePorPagar > 0 && (
-        <p className="border-t border-border/40 bg-[#f0f9ff] px-3.5 py-1.5 text-center text-[11px] text-[#0369a1] dark:bg-sky-500/10 dark:text-sky-300">
+        <button
+          type="button"
+          disabled={!onMetric}
+          aria-pressed={activeMetric === "fletePorPagar"}
+          className="block w-full border-t border-border/40 bg-[#f0f9ff] px-3.5 py-1.5 text-center text-[11px] text-[#0369a1] enabled:hover:underline dark:bg-sky-500/10 dark:text-sky-300"
+          onClick={() => onMetric?.("fletePorPagar")}
+        >
           💸 Flete por pagar al courier: <strong>{soles(courier.fletePorPagar)}</strong>
-        </p>
+        </button>
       )}
       <MiniChart history={courier.historialSemanal} />
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-border/40 px-3.5 py-2">

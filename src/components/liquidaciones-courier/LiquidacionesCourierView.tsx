@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FileText, Loader2, RefreshCcw, Search, Settings2, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import {
   type GuideLiquidation,
 } from "@/services/courierLiquidationsService";
 import { BatchPaymentDialog } from "./BatchPaymentDialog";
+import { cardSelection, cardTotal, KPI_CARDS, sameCard, type CardKey, type KpiKey } from "./cardFilter";
 import { CourierProCard } from "./CourierProCard";
 import { GuidesTable } from "./GuidesTable";
 import { LiquidationModal, type LiquidationFocus } from "./LiquidationModal";
@@ -80,12 +81,44 @@ export function presetRange(preset: Preset, today: string, custom: { from: strin
   return { from: `${lastPrev.slice(0, 7)}-01`, to: lastPrev };
 }
 
-function Kpi({ label, value, sub, accent, tone }: { label: string; value: string; sub: string; accent: string; tone: string }) {
+interface KpiProps {
+  value: string;
+  sub: string;
+  accent: string;
+  tone: string;
+  label: string;
+  formula: string;
+  active: boolean;
+  /** Sin onClick (ms-courier sin detalle) la tarjeta solo informa. */
+  onClick?: () => void;
+  extra?: ReactNode;
+}
+
+function Kpi({ label, value, sub, formula, accent, tone, active, onClick, extra }: KpiProps) {
+  const body = (
+    <>
+      <span className="mb-[3px] block text-[10px] uppercase tracking-[.04em] text-muted-foreground">{label}</span>
+      <span className={`block text-lg font-bold tabular-nums ${tone}`}>{value}</span>
+      <span className="mt-0.5 block text-[10px] text-muted-foreground">{sub}</span>
+      <span className="mt-1.5 block border-t border-border/60 pt-1.5 text-[10px] leading-snug text-muted-foreground">{formula}</span>
+    </>
+  );
   return (
-    <div className={`rounded-[10px] border border-t-[3px] border-border bg-card px-3.5 py-3 ${accent}`}>
-      <div className="mb-[3px] text-[10px] uppercase tracking-[.04em] text-muted-foreground">{label}</div>
-      <div className={`text-lg font-bold tabular-nums ${tone}`}>{value}</div>
-      <div className="mt-0.5 text-[10px] text-muted-foreground">{sub}</div>
+    <div className={`flex flex-col rounded-[10px] border border-t-[3px] bg-card ${active ? "border-[#027778] ring-1 ring-[#027778]" : "border-border"} ${accent}`}>
+      {onClick ? (
+        <button
+          type="button"
+          aria-pressed={active}
+          title={active ? "Quitar filtro" : "Ver las guías de este monto"}
+          className="flex flex-1 flex-col items-stretch justify-start rounded-[7px] px-3.5 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-[#027778]"
+          onClick={onClick}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="px-3.5 py-3">{body}</div>
+      )}
+      {extra}
     </div>
   );
 }
@@ -184,6 +217,9 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const [batchOpen, setBatchOpen] = useState(false);
   // Pago conjunto desde la tarjeta de un courier: sus guías vencidas, sin tocar lo marcado en la tabla.
   const [batchCourier, setBatchCourier] = useState<string | null>(null);
+  // Tarjeta de monto tocada: la tabla muestra las guías que la forman.
+  const [card, setCard] = useState<CardKey | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   const validCustom = preset !== "custom" || (!!custom.from && !!custom.to && custom.from <= custom.to);
   const query = useQuery({
@@ -195,20 +231,20 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
   const data = query.data;
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "overview"] });
 
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return (data?.guides ?? []).filter(
-      (g) =>
-        (type === "all" || g.chargeType === type) &&
-        (courier === "all" || g.courierKey === courier) &&
-        (!needle || g.guideNumber.toLowerCase().includes(needle) || g.courierName.toLowerCase().includes(needle)),
-    );
-  }, [data, type, courier, search]);
+  const allGuides = useMemo(() => [...(data?.guides ?? []), ...(data?.otherGuides ?? [])], [data]);
+  const picked = data && card ? cardSelection(data, card) : null;
+  const needle = search.trim().toLowerCase();
+  const matchesFilters = (g: GuideLiquidation) =>
+    (type === "all" || g.chargeType === type) &&
+    (courier === "all" || g.courierKey === courier) &&
+    (!needle || g.guideNumber.toLowerCase().includes(needle) || g.courierName.toLowerCase().includes(needle));
+  const inPeriod = (data?.guides ?? []).filter(matchesFilters);
+  const filtered = picked ? allGuides.filter((g) => picked.amounts.has(g.guideId) && matchesFilters(g)) : inPeriod;
   const tabGuides = filtered.filter(TABLE_TABS.find((t) => t.key === tab)!.match);
   // Una guía que se cerró o salió de la lista deja de contar para el pago conjunto.
-  const selectedGuides = (data?.guides ?? []).filter((g) => selected.has(g.guideId) && g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status));
+  const selectedGuides = allGuides.filter((g) => selected.has(g.guideId) && g.chargeType !== "C" && !CLOSED_STATUSES.includes(g.status));
   const overdueOf = (courierKey: string) =>
-    (data?.guides ?? [])
+    allGuides
       .filter((g) => g.courierKey === courierKey && g.status === "vencido" && courierOwed(g) > 0)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .slice(0, MAX_BATCH_GUIDES);
@@ -297,17 +333,35 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
     ["Courier", courier === "all" ? "Todos" : (courierOptions.find(([key]) => key === courier)?.[1] ?? courier)],
     ["Pestaña", TABLE_TABS.find((t) => t.key === tab)!.label],
     ["Búsqueda", search.trim() || "—"],
+    ...(picked ? [["Tarjeta", picked.label] as [string, string]] : []),
   ];
   const exportExcel = async () => {
     try {
       const { buildReportWorkbook, downloadWorkbook } = await import("@/lib/reports/excel");
-      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author, { canSeeShippingCosts })), `liquidaciones-courier-${period.from}-${period.to}`);
+      await downloadWorkbook(buildReportWorkbook(guidesWorkbookSpec(tabGuides, filterRows(), author, { canSeeShippingCosts, card: picked })), `liquidaciones-courier-${period.from}-${period.to}`);
     } catch {
       toast.error("No se pudo generar el Excel");
     }
   };
   const exportPdf = () =>
     downloadPdf(guidesSummaryPdfSpec(tabGuides, data?.couriers ?? [], period)).catch(() => toast.error("No se pudo generar el PDF"));
+
+  const toggleCard = (next: CardKey) => {
+    if (sameCard(card, next)) return setCard(null);
+    // Se limpian los demás filtros para que se vean todas las guías del monto.
+    setCard(next);
+    setType("all");
+    setCourier("all");
+    setSearch("");
+    setTab("todas");
+    requestAnimationFrame(() => tableRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+  };
+  const kpiCard = (kpi: KpiKey) => ({
+    label: KPI_CARDS[kpi].label,
+    formula: KPI_CARDS[kpi].formula,
+    active: card?.kind === "kpi" && card.kpi === kpi,
+    onClick: data?.kpis[kpi]?.detalle ? () => toggleCard({ kind: "kpi", kpi }) : undefined,
+  });
 
   const k = data?.kpis;
   const monthLabel = k ? `${MONTHS[Number(k.liquidadoMes.month.slice(5, 7)) - 1] ?? ""} ${k.liquidadoMes.month.slice(0, 4)}` : "";
@@ -338,7 +392,19 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
       {/* KPIs */}
       <div className={`mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${KPI_GRID[kpiCount]}`}>
         <Kpi
-          label="COD pendiente"
+          {...kpiCard("codPendiente")}
+          extra={
+            k?.fletePorPagar.detalle && k.fletePorPagar.amount > 0 ? (
+              <button
+                type="button"
+                aria-pressed={card?.kind === "kpi" && card.kpi === "fletePorPagar"}
+                className="border-t border-border/60 px-3.5 py-1.5 text-left text-[10px] font-semibold text-[#0369a1] hover:underline dark:text-sky-300"
+                onClick={() => toggleCard({ kind: "kpi", kpi: "fletePorPagar" })}
+              >
+                Ver flete por pagar {soles(k.fletePorPagar.amount)} →
+              </button>
+            ) : null
+          }
           value={k ? soles(k.codPendiente.amount) : "…"}
           sub={k ? `${k.codPendiente.couriers} courier(s) · ${k.codPendiente.guides} guía(s)${k.fletePorPagar.amount ? ` · flete ${soles(k.fletePorPagar.amount)}` : ""}` : ""}
           accent="border-t-[#f59e0b]"
@@ -346,7 +412,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         />
         {pendingCosts && (
           <Kpi
-            label="Costos courier (pendientes)"
+            {...kpiCard("costosPendientes")}
             value={soles(pendingCosts.monto)}
             sub={pendingCosts.faltanTarifas ? plural(pendingCosts.faltanTarifas, "guía con faltantes", "guías con faltantes") : "calculados con la tarifa"}
             accent="border-t-[#ef4444]"
@@ -355,7 +421,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         )}
         {netToCollect && (
           <Kpi
-            label="Neto por cobrar"
+            {...kpiCard("netoPorCobrar")}
             value={soles(netToCollect.monto)}
             sub={plural(netToCollect.guias, "guía", "guías")}
             accent="border-t-[#027778]"
@@ -363,22 +429,22 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
           />
         )}
         <Kpi
-          label="En agencia (recojo)"
+          {...kpiCard("enAgencia")}
           value={k ? soles(k.enAgencia.amount) : "…"}
           sub={k ? `${k.enAgencia.orders} pedido(s) ≤30d${k.enAgencia.expiringSoon ? ` · ${k.enAgencia.expiringSoon} por vencer` : ""}` : ""}
           accent="border-t-[#3b82f6]"
           tone="text-[#3b82f6]"
         />
-        <Kpi label="Vencido" value={k ? soles(k.vencido.amount) : "…"} sub={overdueSub} accent="border-t-[#ef4444]" tone="text-[#dc2626] dark:text-red-400" />
+        <Kpi {...kpiCard("vencido")} value={k ? soles(k.vencido.amount) : "…"} sub={overdueSub} accent="border-t-[#ef4444]" tone="text-[#dc2626] dark:text-red-400" />
         <Kpi
-          label="Liquidado este mes"
+          {...kpiCard("liquidadoMes")}
           value={k ? soles(k.liquidadoMes.amount) : "…"}
           sub={k ? `${k.liquidadoMes.guides !== undefined ? `${k.liquidadoMes.guides} guía(s) · ` : ""}${monthLabel}` : ""}
           accent="border-t-[#22c55e]"
           tone="text-[#15803d] dark:text-emerald-400"
         />
         <Kpi
-          label="Reasignados activos"
+          {...kpiCard("reasignados")}
           value={k ? String(k.reasignados.active) : "…"}
           sub={k ? `En camino al nuevo cliente${k.reasignados.delivered ? ` · ${k.reasignados.delivered} entregado(s)` : ""}` : ""}
           accent="border-t-[#8b5cf6]"
@@ -386,7 +452,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         />
       </div>
 
-      <Alerts guides={filtered} onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })} />
+      <Alerts guides={inPeriod} onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })} />
 
       {/* Tipo */}
       <div className={`${BOX} mb-[11px] flex flex-wrap items-center gap-1.5 px-3.5 py-[9px]`}>
@@ -468,7 +534,12 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
                 key={c.courierKey}
                 courier={c}
                 active={courier === c.courierKey}
-                onFilter={() => setCourier(courier === c.courierKey ? "all" : c.courierKey)}
+                onFilter={() => {
+                  setCard(null);
+                  setCourier(courier === c.courierKey ? "all" : c.courierKey);
+                }}
+                activeMetric={card?.kind === "courier" && card.courierKey === c.courierKey ? card.metric : null}
+                onMetric={c.detalle ? (metric) => toggleCard({ kind: "courier", courierKey: c.courierKey, metric }) : undefined}
                 onCharge={() => chargeCourier(c)}
                 onRegister={overdueOf(c.courierKey).length ? () => registerCourier(c.courierKey) : undefined}
               />
@@ -478,7 +549,22 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
       )}
 
       {/* Tabla */}
-      <div className="overflow-hidden rounded-[10px] border border-border bg-card">
+      <div ref={tableRef} className="overflow-hidden rounded-[10px] border border-border bg-card">
+        {picked && (
+          <div role="status" aria-label="Filtro por tarjeta" className="flex flex-wrap items-center justify-between gap-2 border-b border-[#027778]/30 bg-[#027778]/10 px-4 py-2 text-[12px]">
+            <span>
+              Filtro: <strong>{picked.label}</strong> · {plural(tabGuides.length, "guía", "guías")} ·{" "}
+              <strong className="tabular-nums">
+                {picked.unit === "soles"
+                  ? soles(cardTotal(picked, tabGuides.map((g) => g.guideId)))
+                  : plural(cardTotal(picked, tabGuides.map((g) => g.guideId)), "pedido", "pedidos")}
+              </strong>
+            </span>
+            <button type="button" className={BTN_EXPORT} onClick={() => setCard(null)}>
+              Quitar filtro
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border/60 px-4 py-[11px]">
           <div className="flex items-center gap-1.5 text-[13px] font-semibold">
             <Truck className="h-[13px] w-[13px]" /> Guías con liquidación
@@ -528,7 +614,8 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         />
         <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 px-3.5 py-[9px] text-[11px] text-muted-foreground">
           <span>
-            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} · {dayLabel(period.from)} al {dayLabel(period.to)} + abiertas de los últimos 60 días
+            Mostrando {tabGuides.length} guía{tabGuides.length === 1 ? "" : "s"} ·{" "}
+            {picked ? `las que forman «${picked.label}»` : `${dayLabel(period.from)} al ${dayLabel(period.to)} + abiertas de los últimos 60 días`}
           </span>
           <span className="flex flex-wrap gap-3">
             {freightTotal > 0 && <span className="font-semibold text-[#0369a1] dark:text-sky-300">Flete por pagar: {soles(freightTotal)}</span>}
