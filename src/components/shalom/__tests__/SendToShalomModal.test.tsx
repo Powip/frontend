@@ -39,6 +39,10 @@ import userEvent from '@testing-library/user-event';
 
 // ── Mocks de infraestructura ──────────────────────────────────────────────────
 
+import { shalomSleep } from '../shalomSleep';
+// Sin esperar de verdad entre grupos ni en las esperas por el freno de Shalom.
+jest.mock('../shalomSleep', () => ({ shalomSleep: jest.fn(async () => undefined) }));
+
 jest.mock('axios', () => ({
   default: {
     get: jest.fn(),
@@ -2034,6 +2038,57 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
   beforeEach(() => {
     mockAxiosPost.mockReset();
     mockAuthPatch.mockReset();
+  });
+
+  /** Shalom frena en `order-3` la primera vez: ese y los que siguen no crearon guía. */
+  const mockThrottledOnce = () => {
+    mockCourier();
+    const ok = mockAxiosPost.getMockImplementation()!;
+    let sends = 0;
+    mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
+      if (!String(url).includes('send-to-shalom') || sends++ > 0) return ok(url, body);
+      const [first, second, ...rest] = Object.keys((body as Payload).orderDestinations);
+      return {
+        data: {
+          success: true,
+          summary: { total: rest.length + 2, successful: 2, failed: rest.length },
+          data: [first, second].map((orderId) => ({ orderId, success: true })),
+          errors: rest.map((orderId) => ({ orderId, error: '429', throttled: true, retrySafe: true })),
+        },
+      };
+    });
+  };
+
+  it('ante el freno de Shalom avisa cuánto falta, sigue solo y no repite las guías creadas', async () => {
+    mockThrottledOnce();
+    let resume: () => void = () => undefined;
+    jest.mocked(shalomSleep).mockImplementationOnce(() => new Promise<void>((r) => (resume = r)));
+    const { send } = await openWith(4);
+    await send();
+
+    expect(await screen.findByText(/Shalom pidió esperar, seguimos en/)).toBeInTheDocument();
+    expect(screen.getByText(/Van 2 de 4\. Faltan 2\./)).toBeInTheDocument();
+    await act(async () => resume());
+
+    expect(await screen.findByText('¡Registro Exitoso!')).toBeInTheDocument();
+    expect(sendPayloads().map((p) => p.onlyOrderIds)).toEqual([
+      ['order-1', 'order-2', 'order-3', 'order-4'],
+      ['order-3', 'order-4'],
+    ]);
+  });
+
+  it('«Cancelar espera» no manda más y deja los pendientes a la vista', async () => {
+    mockThrottledOnce();
+    jest.mocked(shalomSleep).mockImplementationOnce(
+      (_ms, signal) => new Promise<void>((r) => signal?.addEventListener('abort', () => r())),
+    );
+    const { user, send } = await openWith(4);
+    await send();
+    await user.click(await screen.findByRole('button', { name: 'Cancelar espera' }));
+
+    expect(await screen.findByText('¡Registro Parcial!')).toBeInTheDocument();
+    expect(screen.getAllByText(/detuviste el envío/).length).toBeGreaterThan(0);
+    expect(sendPayloads()).toHaveLength(1);
   });
 
   it('con más de 5 pedidos manda grupos con solo sus pedidos y muestra el avance', async () => {
