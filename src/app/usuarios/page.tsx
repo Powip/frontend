@@ -15,7 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Download, Plus, Search, Edit, UserCheck, UserX, Loader2, ShieldCheck, User as UserIcon } from "lucide-react";
+import { Download, Plus, Search, Edit, UserCheck, UserX, Loader2, ShieldCheck, User as UserIcon, Mail, KeyRound } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import UserModal from "@/components/modals/UserModal";
 import { User } from "@/interfaces/IUser";
@@ -28,6 +28,19 @@ import RolesPanel from "@/features/users/RolesPanel";
 import { useCompanyRoles } from "@/features/users/useCompanyRoles";
 import UserChangesPanel from "@/features/users/UserChangesPanel";
 import { buildUsersCsv, downloadCsv, formatLastAccess } from "@/features/users/usersCsv";
+import { useUsersMockupAccess } from "@/features/users/useUsersMockupAccess";
+import {
+  getUsersPage,
+  type Invitation,
+  listInvitations,
+  PAGE_SIZES,
+  type PageSize,
+  type StatusFilter,
+  type UsersPageCounts,
+} from "@/features/users/usersMockupService";
+import InviteUserDialog from "@/features/users/InviteUserDialog";
+import InvitationsPanel from "@/features/users/InvitationsPanel";
+import ResetPasswordDialog from "@/features/users/ResetPasswordDialog";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -44,30 +57,77 @@ export default function UsuariosPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [statusUpdatingIds, setStatusUpdatingIds] = useState<Set<string>>(() => new Set());
   const pendingStatusIds = useRef(new Set<string>());
+  // Funciones nuevas del mockup: solo para las cuentas en prueba (USERS_MOCKUP_ACCESS_EMAILS en ms-auth).
+  const mockupAccess = useUsersMockupAccess();
+  const mockup = mockupAccess.enabled;
+  const [pageSize, setPageSize] = useState<PageSize>(50);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [serverTotals, setServerTotals] = useState<{ total: number; totalPages: number; counts: UsersPageCounts } | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [resetUser, setResetUser] = useState<User | null>(null);
+  const usersRequest = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchUsers = useCallback(async (showLoading = true) => {
     if (!auth?.company?.id || !auth?.accessToken) {
       setLoading(false);
       return;
     }
+    if (mockupAccess.loading) return;
+    const sequence = ++usersRequest.current;
 
     if (showLoading) setLoading(true);
     try {
-      const usersData = await getUsersByCompany(auth.company.id, auth.accessToken);
-      setUsers(usersData);
+      if (mockup) {
+        const result = await getUsersPage({
+          page: currentPage,
+          pageSize,
+          q: debouncedQuery,
+          status: statusFilter,
+          roleId: roleFilter || undefined,
+        });
+        if (sequence !== usersRequest.current) return;
+        setUsers(result.items);
+        setServerTotals({ total: result.total, totalPages: result.totalPages, counts: result.counts });
+      } else {
+        const usersData = await getUsersByCompany(auth.company.id, auth.accessToken);
+        if (sequence !== usersRequest.current) return;
+        setUsers(usersData);
+      }
     } catch (error) {
       console.error("Error al cargar usuarios:", error);
       toast.error("Error al cargar usuarios");
     } finally {
-      if (showLoading) setLoading(false);
+      if (showLoading && sequence === usersRequest.current) setLoading(false);
     }
-  }, [auth?.company?.id, auth?.accessToken]);
+  }, [auth?.company?.id, auth?.accessToken, mockupAccess.loading, mockup, currentPage, pageSize, debouncedQuery, statusFilter, roleFilter]);
+
+  const fetchInvitations = useCallback(async () => {
+    if (!mockup) return setInvitations([]);
+    try {
+      setInvitations(await listInvitations());
+    } catch {
+      setInvitations([]);
+    }
+  }, [mockup]);
+
+  useEffect(() => {
+    void fetchInvitations();
+  }, [fetchInvitations]);
 
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
 
-  const filtered = users.filter((u) => {
+  // Con el mockup el servidor ya filtra y pagina; sin él, se filtra aquí como siempre.
+  const filtered = mockup ? users : users.filter((u) => {
     const q = searchQuery.toLowerCase();
     return (
       u.name.toLowerCase().includes(q) ||
@@ -90,28 +150,57 @@ export default function UsuariosPage() {
     u.role?.name ||
     "Sin rol";
 
-  const activeCount = users.filter((u) => u.status).length;
-  const inactiveCount = users.length - activeCount;
+  const activeCount = mockup && serverTotals ? serverTotals.counts.active : users.filter((u) => u.status).length;
+  const totalCount = mockup && serverTotals ? serverTotals.counts.total : users.length;
+  const inactiveCount = mockup && serverTotals ? serverTotals.counts.inactive : users.length - activeCount;
+  const customRolesCount = serverTotals?.counts.customRoles ?? roleState.roles.filter((role) => role.isCustom).length;
 
-  const handleExport = () => {
-    if (!filtered.length) {
+  /** Con paginación del servidor, el CSV pide todas las páginas con los mismos filtros. */
+  const exportRows = async () => {
+    if (!mockup) return filtered;
+    const rows: User[] = [];
+    for (let page = 1; ; page += 1) {
+      const result = await getUsersPage({
+        page,
+        pageSize: 50,
+        q: debouncedQuery,
+        status: statusFilter,
+        roleId: roleFilter || undefined,
+      });
+      rows.push(...result.items);
+      if (page >= result.totalPages) break;
+    }
+    return rows;
+  };
+
+  const handleExport = async () => {
+    let rows: User[];
+    try {
+      rows = await exportRows();
+    } catch {
+      toast.error("No se pudo preparar el CSV. Inténtalo de nuevo.");
+      return;
+    }
+    if (!rows.length) {
       toast.error("No hay usuarios para exportar.");
       return;
     }
     const date = new Date().toISOString().slice(0, 10);
-    downloadCsv(`usuarios-${date}.csv`, buildUsersCsv(filtered, roleLabel));
+    downloadCsv(`usuarios-${date}.csv`, buildUsersCsv(rows, roleLabel));
   };
 
   // Pagination
-  const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = startIndex + ITEMS_PER_PAGE;
-  const paginatedUsers = filtered.slice(startIndex, endIndex);
+  const itemsPerPage = mockup ? pageSize : ITEMS_PER_PAGE;
+  const totalItems = mockup ? (serverTotals?.total ?? 0) : filtered.length;
+  const totalPages = mockup ? (serverTotals?.totalPages ?? 0) : Math.ceil(filtered.length / ITEMS_PER_PAGE);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedUsers = mockup ? users : filtered.slice(startIndex, endIndex);
 
-  // Reset to page 1 when search changes
+  // Reset to page 1 when search or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery]);
+  }, [searchQuery, pageSize, statusFilter, roleFilter]);
 
   const handleUserSaved = () => {
     setOpenModal(false);
@@ -200,17 +289,24 @@ export default function UsuariosPage() {
             />
           </div>
           {tab === "users" ? (
-            <Button
-              size="sm"
-              className="self-center sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2"
-              onClick={() => {
-                setSelectedUser(null);
-                setOpenModal(true);
-              }}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Nuevo usuario
-            </Button>
+            <div className="flex gap-2 self-center sm:absolute sm:right-0 sm:top-1/2 sm:-translate-y-1/2">
+              {mockup ? (
+                <Button size="sm" variant="outline" onClick={() => setInviteOpen(true)}>
+                  <Mail className="mr-2 h-4 w-4" />
+                  Invitar por email
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                onClick={() => {
+                  setSelectedUser(null);
+                  setOpenModal(true);
+                }}
+              >
+                <Plus className="mr-2 h-4 w-4" />
+                Nuevo usuario
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -220,8 +316,12 @@ export default function UsuariosPage() {
           className="flex flex-1 min-h-0 flex-col overflow-hidden"
         >
           <TabsList aria-label="Gestión de usuarios y roles" className="mb-3 shrink-0">
-            <TabsTrigger value="users">Usuarios</TabsTrigger>
-            <TabsTrigger value="roles">Roles y permisos</TabsTrigger>
+            <TabsTrigger value="users">
+              {mockup ? `👥 Usuarios (${loading ? "…" : totalCount})` : "Usuarios"}
+            </TabsTrigger>
+            <TabsTrigger value="roles">
+              {mockup ? `🔑 Roles y permisos (${roleState.loading ? "…" : roleState.roles.length})` : "Roles y permisos"}
+            </TabsTrigger>
             {canSeeHistory ? <TabsTrigger value="history">Historial</TabsTrigger> : null}
           </TabsList>
           <TabsContent
@@ -231,11 +331,17 @@ export default function UsuariosPage() {
             <Card className="min-h-0 flex-1 overflow-hidden">
               <CardContent className="p-4 flex flex-col h-full">
                 {/* Conteo */}
-                <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3" data-testid="users-summary">
+                <div
+                  className={`mb-4 grid gap-2 sm:gap-3 ${mockup ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}
+                  data-testid="users-summary"
+                >
                   {[
-                    { label: "Total", value: users.length, tone: "text-foreground" },
-                    { label: "Activos", value: activeCount, tone: "text-green-700" },
+                    { label: mockup ? "Total usuarios" : "Total", value: totalCount, tone: "text-foreground" },
+                    { label: mockup ? "Activos ahora" : "Activos", value: activeCount, tone: "text-green-700" },
                     { label: "Inactivos", value: inactiveCount, tone: "text-gray-600" },
+                    ...(mockup
+                      ? [{ label: "Roles personalizados", value: customRolesCount, tone: "text-primary" }]
+                      : []),
                   ].map((card) => (
                     <div key={card.label} className="rounded-xl border bg-card px-3 py-2 sm:px-4 sm:py-3">
                       <p className="text-xs text-muted-foreground">{card.label}</p>
@@ -248,25 +354,58 @@ export default function UsuariosPage() {
 
                 {/* Search + export */}
                 <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="relative w-full md:w-80">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      placeholder="Buscar por nombre, email o documento..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-9"
-                    />
+                  <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="relative w-full md:w-80">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Buscar por nombre, email o documento..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-9"
+                      />
+                    </div>
+                    {mockup ? (
+                      <>
+                        <select
+                          aria-label="Filtrar por rol"
+                          value={roleFilter}
+                          onChange={(event) => setRoleFilter(event.target.value)}
+                          className="h-10 rounded-md border bg-background px-3 text-sm"
+                        >
+                          <option value="">Todos los roles</option>
+                          {roleState.roles.map((role) => (
+                            <option key={role.id} value={role.id}>
+                              {role.name}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Filtrar por estado"
+                          value={statusFilter}
+                          onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+                          className="h-10 rounded-md border bg-background px-3 text-sm"
+                        >
+                          <option value="all">Todos los estados</option>
+                          <option value="active">Activos</option>
+                          <option value="inactive">Inactivos</option>
+                        </select>
+                      </>
+                    ) : null}
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleExport}
+                    onClick={() => void handleExport()}
                     disabled={loading || filtered.length === 0}
                   >
                     <Download className="mr-2 h-4 w-4" />
                     Exportar CSV
                   </Button>
                 </div>
+
+                {mockup ? (
+                  <InvitationsPanel invitations={invitations} onChanged={() => void fetchInvitations()} />
+                ) : null}
 
                 {/* Table */}
                 <div className="rounded-md border overflow-y-auto max-h-[calc(100vh-350px)]">
@@ -326,7 +465,11 @@ export default function UsuariosPage() {
                             </TableCell>
                             <TableCell className="border-r">
                               <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center text-teal-700">
+                                <div
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                                    mockup ? "bg-primary/10 text-primary" : "bg-teal-100 text-teal-700"
+                                  }`}
+                                >
                                   <UserIcon className="w-4 h-4" />
                                 </div>
                                 <span>
@@ -380,6 +523,19 @@ export default function UsuariosPage() {
                                 >
                                   <Edit className="h-4 w-4" />
                                 </Button>
+                                {mockup ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    aria-label={`Restablecer contraseña de ${u.name} ${u.surname}`}
+                                    title="Restablecer contraseña"
+                                    disabled={u.id === auth?.user.id}
+                                    onClick={() => setResetUser(u)}
+                                  >
+                                    <KeyRound className="h-4 w-4" />
+                                  </Button>
+                                ) : null}
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -420,16 +576,46 @@ export default function UsuariosPage() {
                 <Pagination
                   currentPage={currentPage}
                   totalPages={totalPages}
-                  totalItems={filtered.length}
-                  itemsPerPage={ITEMS_PER_PAGE}
+                  totalItems={totalItems}
+                  itemsPerPage={itemsPerPage}
                   onPageChange={setCurrentPage}
                   itemName="usuarios"
                 />
               )}
+              {mockup ? (
+                <div className="flex items-center justify-end gap-2 px-4 pb-3 text-xs text-muted-foreground">
+                  <label htmlFor="users-page-size">Por página</label>
+                  <select
+                    id="users-page-size"
+                    value={pageSize}
+                    onChange={(event) => setPageSize(Number(event.target.value) as PageSize)}
+                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </Card>
           </TabsContent>
           <TabsContent value="roles" className="min-h-0 flex-1 overflow-y-auto pb-6">
-            <RolesPanel key={`${auth.user.id}:${auth.company?.id || ""}`} state={roleState} />
+            <RolesPanel
+              key={`${auth.user.id}:${auth.company?.id || ""}`}
+              state={roleState}
+              onViewUsers={
+                mockup
+                  ? (role) => {
+                      setRoleFilter(role.id);
+                      setStatusFilter("all");
+                      setSearchQuery("");
+                      setTab("users");
+                    }
+                  : undefined
+              }
+            />
           </TabsContent>
           {canSeeHistory ? (
             <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto pb-6">
@@ -447,7 +633,23 @@ export default function UsuariosPage() {
         }}
         user={selectedUser}
         onUserSaved={handleUserSaved}
+        mockup={mockup}
       />
+      {mockup ? (
+        <>
+          <InviteUserDialog
+            open={inviteOpen}
+            onClose={() => setInviteOpen(false)}
+            roles={roleState.roles}
+            companyName={auth.company?.name}
+            onInvited={() => {
+              setInviteOpen(false);
+              void fetchInvitations();
+            }}
+          />
+          <ResetPasswordDialog key={resetUser?.id ?? "none"} user={resetUser} onClose={() => setResetUser(null)} />
+        </>
+      ) : null}
     </div>
   );
 }
