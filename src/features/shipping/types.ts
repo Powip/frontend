@@ -62,8 +62,20 @@ export interface ProDefaults {
   originHeadquarterId?: string;
 }
 
-/** Enum exacto de la declaración jurada del OpenAPI de Shalom ('' = Ninguna). No agregar valores. */
-export type ShalomDeclaracionTipo = "" | "Artículos de uso personal" | "Documentos" | "Ropa" | "Electrodomésticos";
+/**
+ * Declaración jurada de Shalom Pro ('' = Ninguna). La lista la define Shalom: desde el 2026-12-04 son estos 8
+ * valores con «(Uso personal)» y ya no acepta los anteriores. Copiar el texto tal como lo muestra Shalom.
+ */
+export type ShalomDeclaracionTipo =
+  | ""
+  | "Documentos (Uso personal)"
+  | "Ropa (Uso personal)"
+  | "Electrodomésticos (Uso personal)"
+  | "Calzado (Uso personal)"
+  | "Repuestos (Uso personal)"
+  | "Juguetes (Uso personal)"
+  | "Cosméticos / Bisutería (Uso personal)"
+  | "Herramientas / Ferretería (Uso personal)";
 
 export interface CourierProfile {
   integration: Integration | null;

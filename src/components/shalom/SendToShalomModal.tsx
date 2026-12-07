@@ -69,6 +69,7 @@ import { buildTrackingUrl } from "@/lib/trackingToken";
 import {
   DECLARACION_JURADA_NINGUNA,
   DECLARACION_JURADA_OPTIONS,
+  declaracionJuradaErrorHint,
   SHALOM_PACKAGE_TYPES as PACKAGE_TYPES,
 } from "@/components/shalom/shalomPackageTypes";
 import { shipmentDefaultsFromCard } from "@/components/shalom/shalomCardDefaults";
@@ -131,7 +132,7 @@ interface SendToShalomModalProps {
   guide?: ShippingGuide | null;
 }
 
-const extractShalomErrorMessage = (rawError: string): string => {
+const extractRawShalomErrorMessage = (rawError: string): string => {
   if (!rawError) return "Error desconocido";
   try {
     const jsonMatch = rawError.match(/\{[\s\S]*\}/);
@@ -143,6 +144,12 @@ const extractShalomErrorMessage = (rawError: string): string => {
   } catch {}
   // Quitar el prefijo "Error en Shalom API: " si existe
   return rawError.replace(/^Error en Shalom API:\s*/i, "").trim();
+};
+
+/** Motivo para el usuario: el de Shalom o, si es por la declaración jurada, qué hacer. */
+const extractShalomErrorMessage = (rawError: string): string => {
+  const message = extractRawShalomErrorMessage(rawError);
+  return declaracionJuradaErrorHint(message) ?? message;
 };
 
 export const isValidSecurityCode = (code: string): boolean => {
@@ -727,10 +734,12 @@ export default function SendToShalomModal({
       const orderIds: string[] = orders.map((order) => order.id);
       const { summary, data: rawResults, errors: rawErrors, trackingData } = await sendShalomInGroups({
         orderIds,
+        // Siempre se manda qué pedidos van: el modal puede tener solo los marcados de la guía y, sin la
+        // lista, ms-courier toma todos los de la guía (los no marcados fallan por falta de agencia).
         send: (onlyOrderIds) =>
           postToShalom(onlyOrderIds ?? orderIds, {
             quotedAmount: quotedTotal || undefined,
-            ...(onlyOrderIds ? { onlyOrderIds } : {}),
+            onlyOrderIds: onlyOrderIds ?? orderIds,
           }),
         onProgress: (done, total) => setSendProgress({ done, total }),
       });
