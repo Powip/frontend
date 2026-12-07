@@ -18,6 +18,8 @@ export interface CreateCompanyUserRequest {
   district?: string;
   phoneNumber?: string;
   roleName: string;
+  /** Clave temporal: ms-auth obliga a cambiarla al primer ingreso (solo cuentas en prueba). */
+  temporaryPassword?: boolean;
 }
 
 export interface Role {

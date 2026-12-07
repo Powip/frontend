@@ -23,21 +23,36 @@ import {
 
 import { useCompanyRoles } from "@/features/users/useCompanyRoles";
 import { userSaveMessage } from "@/features/users/userErrors";
+import RoleCardPicker, {
+  EMPTY_ROLE_SELECTION,
+  type RoleSelection,
+  resolveRoleSelection,
+  selectionError,
+} from "@/features/users/RoleCardPicker";
+import {
+  isValidTemporaryPassword,
+  MIN_TEMPORARY_PASSWORD,
+  ROLE_CHANGE_WARNING,
+} from "@/features/users/usersMockupService";
 
 import ubigeos from "@/utils/json/ubigeos.json";
 
 interface UserFormProps {
   user: User | null;
   onUserSaved: () => void;
+  /** Funciones nuevas del mockup (solo cuentas en prueba): tarjetas de rol y clave temporal. */
+  mockup?: boolean;
 }
 
-export default function UserForm({ user, onUserSaved }: UserFormProps) {
+export default function UserForm({ user, onUserSaved, mockup = false }: UserFormProps) {
   const { auth } = useAuth();
   const [loading, setLoading] = useState(false);
   const roleState = useCompanyRoles();
   const roles = roleState.roles;
   const isSelf = !!user && user.id === auth?.user.id;
   const rolesReady = !roleState.loading && !roleState.error && roleState.access?.canRead === true;
+  const cardPicker = mockup && !user;
+  const [roleSelection, setRoleSelection] = useState<RoleSelection>(EMPTY_ROLE_SELECTION);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -94,6 +109,7 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         roleName: "",
         status: true,
       });
+      setRoleSelection(EMPTY_ROLE_SELECTION);
     }
   }, [user]);
 
@@ -115,13 +131,27 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
     }
     const selectedRole = roles.find((role) => role.assignmentName === formData.roleName);
     const unchangedRole = !!user && formData.roleName === user.role?.name;
-    if ((!selectedRole || !selectedRole.assignable) && !unchangedRole) {
-      toast.error("Selecciona un perfil disponible de este negocio.");
-      return;
-    }
-    if (!formData.roleName) {
-      toast.error("Selecciona un rol para el usuario");
-      return;
+    if (cardPicker) {
+      const problem = selectionError(roleSelection, roles);
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+      if (!isValidTemporaryPassword(formData.password)) {
+        toast.error(
+          `La contraseña temporal debe tener al menos ${MIN_TEMPORARY_PASSWORD} caracteres, una letra minúscula y un número.`,
+        );
+        return;
+      }
+    } else {
+      if ((!selectedRole || !selectedRole.assignable) && !unchangedRole) {
+        toast.error("Selecciona un perfil disponible de este negocio.");
+        return;
+      }
+      if (!formData.roleName) {
+        toast.error("Selecciona un rol para el usuario");
+        return;
+      }
     }
 
     if (!user && !formData.password) {
@@ -130,6 +160,7 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
     }
 
     setLoading(true);
+    let rollbackRole: (() => Promise<unknown>) | null = null;
 
     try {
       if (user) {
@@ -149,6 +180,12 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         toast.success("Usuario actualizado exitosamente");
       } else {
         // Crear nuevo usuario
+        let roleName = formData.roleName;
+        if (cardPicker) {
+          const resolved = await resolveRoleSelection(roleSelection, roles);
+          roleName = resolved.assignmentName;
+          rollbackRole = resolved.rollback;
+        }
         const request: CreateCompanyUserRequest = {
           identityDocument: formData.identityDocument,
           name: formData.name,
@@ -160,14 +197,18 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
           province: formData.province,
           district: formData.district,
           phoneNumber: formData.phoneNumber,
-          roleName: formData.roleName,
+          roleName,
+          ...(cardPicker && { temporaryPassword: true }),
         };
 
         await createCompanyUser(auth.company.id, request, auth.accessToken);
+        rollbackRole = null;
         toast.success("Usuario creado exitosamente");
       }
       onUserSaved();
     } catch (error: any) {
+      // A profile made only for this user must not stay behind when the user was not created.
+      if (rollbackRole) await rollbackRole();
       const message = userSaveMessage(error);
       toast.error(message);
     } finally {
@@ -236,25 +277,40 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         </div>
         {!user ? (
           <div className="space-y-2">
-            <Label htmlFor="password">Contraseña</Label>
+            <Label htmlFor="password">{cardPicker ? "Contraseña temporal *" : "Contraseña"}</Label>
             <Input
               id="password"
               name="password"
               type="password"
               autoComplete="new-password"
-              placeholder="Mínimo 6 caracteres"
+              placeholder={cardPicker ? `Mínimo ${MIN_TEMPORARY_PASSWORD} caracteres` : "Mínimo 6 caracteres"}
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               required
             />
-            <p className="text-[10px] text-muted-foreground mt-1">
-              La contraseña debe tener al menos 6 caracteres, una letra minúscula y un número.
-            </p>
+            {cardPicker ? (
+              <p className="text-xs text-muted-foreground mt-1">
+                💡 El colaborador deberá cambiar su contraseña al primer ingreso. Mínimo{" "}
+                {MIN_TEMPORARY_PASSWORD} caracteres, una letra minúscula y un número.
+              </p>
+            ) : (
+              <p className="text-[10px] text-muted-foreground mt-1">
+                La contraseña debe tener al menos 6 caracteres, una letra minúscula y un número.
+              </p>
+            )}
           </div>
         ) : null}
       </div>
 
-      <div className="space-y-2">
+      {cardPicker ? (
+        <RoleCardPicker
+          roles={roles}
+          value={roleSelection}
+          onChange={setRoleSelection}
+          disabled={loading || !rolesReady}
+        />
+      ) : null}
+      <div className={cardPicker ? "hidden" : "space-y-2"}>
         <Label htmlFor="role">Rol</Label>
         <select
           id="role"
@@ -280,6 +336,14 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         </select>
         {isSelf ? (
           <p className="text-xs text-muted-foreground">No puedes cambiar tu propio rol.</p>
+        ) : null}
+        {mockup && user && !isSelf ? (
+          <p
+            role="note"
+            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
+            ⚠️ {ROLE_CHANGE_WARNING}
+          </p>
         ) : null}
         {roleState.error || (!roleState.loading && !roleState.access?.canRead) ? (
           <div role="alert" className="text-sm text-red-700">
@@ -379,7 +443,7 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         </Button>
         <Button
           type="submit"
-          className="bg-teal-600 hover:bg-teal-700"
+          className={mockup ? undefined : "bg-teal-600 hover:bg-teal-700"}
           disabled={loading || !rolesReady}
         >
           {loading ? "Guardando..." : user ? "Actualizar Usuario" : "Crear Usuario"}
