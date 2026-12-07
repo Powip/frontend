@@ -267,6 +267,7 @@ export const LeadActivationFlow: React.FC<LeadActivationFlowProps> = ({
       console.error("[LeadActivation] Error en flujo de alta:", error);
 
       // ROLLBACK platform entities (user/subscription/company creation failed)
+      // El usuario creado no se borra: ms-auth no tiene un endpoint para eliminar usuarios.
       try {
         if (createdBusinessId) await deleteCompany(auth.accessToken, createdBusinessId);
         if (createdSubscriptionId) await deleteSubscription(auth.accessToken, createdSubscriptionId);
