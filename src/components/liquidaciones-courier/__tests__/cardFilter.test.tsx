@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { LiquidationOverview } from "@/services/courierLiquidationsService";
 import { cardSelection, cardTotal } from "../cardFilter";
+import { courierKind } from "../CourierProCard";
 import { guidesWorkbookSpec } from "../liquidationExports";
 import { LiquidacionesCourierView } from "../LiquidacionesCourierView";
 import { soles } from "../liquidationFormat";
@@ -120,4 +121,9 @@ it("el Excel lleva la columna de la tarjeta y suma su monto", () => {
   expect(sheet.columns.at(-1)).toMatchObject({ header: "COD pendiente", key: "tarjeta" });
   expect(sheet.rows.map((r) => r.tarjeta)).toEqual([100.1, 200.2]);
   expect(selection && cardTotal(selection, ["g1", "g2"])).toBe(300.3);
+});
+
+it("MERCourier y Dinsides son empresas courier, no motorizados independientes", () => {
+  for (const name of ["MERCourier", "Mer Courier", "Dinsides"]) expect(courierKind(name).label).toBe("Empresa courier");
+  expect(courierKind("Motorizado Propio").label).toBe("Independiente");
 });

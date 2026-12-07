@@ -11,7 +11,7 @@ const GENERAL_STATUS: Record<CourierSummary["estadoGeneral"], { label: string; p
   sin_cod: { label: "Sin COD", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
   al_dia: { label: "✓ Al día", pill: "bg-[#dcfce7] text-[#15803d] dark:bg-emerald-500/15 dark:text-emerald-300" },
 };
-const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclic?k|eva\b|dinet|serpost|99 ?minutos/i;
+const COMPANY = /shalom|olva|marvisur|flores|urbano|scharff|chazki|savar|cruz del sur|civa|ittsa|oltursa|nirex|aliclic?k|eva\b|dinet|serpost|99 ?minutos|mer ?courier|dinsides/i;
 
 /** Empresa courier (🚛) o motorizado independiente (🏍️), por el nombre. */
 export function courierKind(name: string): { icon: string; label: string } {
