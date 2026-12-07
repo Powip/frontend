@@ -40,8 +40,11 @@ export interface TrackingBrandDomain {
 export interface TrackingBrandView {
   appearance: TrackingBrandAppearance;
   domain: TrackingBrandDomain | null;
-  /** `simulado` = no se conecta a ningún hosting real (local y pruebas). */
-  domainMode: "vercel" | "simulado";
+  /**
+   * `simulado` = no se conecta a ningún hosting real (local y pruebas).
+   * `apagado` = el hosting no está configurado: el dominio propio no se ofrece todavía.
+   */
+  domainMode: "vercel" | "simulado" | "apagado";
 }
 
 const BASE = `${GATEWAY.ventas}/tracking-brand`;

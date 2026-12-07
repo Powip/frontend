@@ -410,7 +410,12 @@ export function TrackingBrandSettings() {
                 Modo de prueba: no se conecta a ningún hosting real. El estado se simula.
               </p>
             ) : null}
-            {!domain ? (
+            {!domain && view.domainMode === "apagado" ? (
+              <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                Muy pronto. Todavía no puedes conectar tu propio dominio. Mientras tanto, tus clientes
+                ven el rastreo con tu marca en powip.lat.
+              </p>
+            ) : !domain ? (
               <div className="grid max-w-xl gap-2 text-sm font-medium">
                 <label htmlFor="tracking-domain">Dirección que quieres usar</label>
                 <div className="flex flex-wrap gap-2">

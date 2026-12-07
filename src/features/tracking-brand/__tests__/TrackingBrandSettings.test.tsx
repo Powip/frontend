@@ -131,6 +131,15 @@ describe("Marca del rastreo (Configuración)", () => {
     expect(await screen.findByLabelText("Dirección que quieres usar")).toBeInTheDocument();
   });
 
+  it("sin hosting configurado (apagado) no ofrece conectar dominio", async () => {
+    jest.mocked(service.getTrackingBrand).mockResolvedValue({ ...empty, domainMode: "apagado" });
+    render(<TrackingBrandSettings />);
+    expect(await screen.findByText(/Todavía no puedes conectar tu propio dominio/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Dirección que quieres usar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Conectar dominio" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Modo de prueba/)).not.toBeInTheDocument();
+  });
+
   it("muestra el error del servidor si el dominio ya es de otra empresa", async () => {
     jest.mocked(service.getTrackingBrand).mockResolvedValue(empty);
     jest.mocked(service.setTrackingBrandDomain).mockRejectedValue({
