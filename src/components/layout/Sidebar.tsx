@@ -35,6 +35,7 @@ import {
   History,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
   FileSpreadsheet,
   Wallet,
   Zap,
@@ -332,6 +333,13 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             name: "Códigos de entrega",
             href: CODIGOS_ENTREGA_HREF,
             icon: KeyRound,
+          },
+          {
+            // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Solo la lista
+            // NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS (el servidor también lo valida).
+            name: "Entregas por validar",
+            href: "/operaciones/entregas-por-validar",
+            icon: ClipboardCheck,
           },
         ],
       },
