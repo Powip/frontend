@@ -71,7 +71,8 @@ export default function UserForm({ user, onUserSaved }: UserFormProps) {
         phoneNumber: user.phoneNumber || "",
         password: "", // No mostrar contraseña al editar
         address: user.address || "",
-        department: user.department || "",
+        // ms-auth devuelve el departamento en `city`
+        department: user.city || user.department || "",
         province: user.province || "",
         district: user.district || "",
         roleName: user.role?.name || "",
