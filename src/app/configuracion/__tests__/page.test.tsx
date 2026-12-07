@@ -43,4 +43,14 @@ describe("Configuración (hub)", () => {
     render(<ConfiguracionPage />);
     expect(screen.queryByText("Notificaciones por WhatsApp")).not.toBeInTheDocument();
   });
+
+  it("solo joel@aranni.com.pe ve la tarjeta «Marca del rastreo»", () => {
+    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
+    const { unmount } = render(<ConfiguracionPage />);
+    expect(screen.getByText("Marca del rastreo").closest("a")).toHaveAttribute("href", "/configuracion/rastreo-marca");
+    unmount();
+    asRole("ADMINISTRADOR", "demo@tienda.pe");
+    render(<ConfiguracionPage />);
+    expect(screen.queryByText("Marca del rastreo")).not.toBeInTheDocument();
+  });
 });
