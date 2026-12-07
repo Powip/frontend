@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton, OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
-import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderHeader } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
@@ -51,7 +51,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
-import { generateQR, generateBarcode } from "@/utils/printOrderLabel";
+import { generateQR, generateBarcode, printGuideOrderLabels, type OrderReceipt } from "@/utils/printOrderLabel";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
@@ -992,6 +992,38 @@ export default function GuideDetailsModal({
       await printShippingGuide(guide, ordersDetails, auth?.company, operation);
     } catch {
       if (operation.isCurrent?.()) toast.error("No se pudo imprimir la guía");
+    } finally {
+      operation.release();
+    }
+  };
+
+  // «Imprimir etiquetas»: ticket de 100 mm por pedido seleccionado (preparar y
+  // entregar). El comprobante ya está cargado; del pedido se leen courier y tienda.
+  const handlePrintOrderLabels = async () => {
+    const selected = ordersDetails.filter((o) => selectedOrderIds.has(o.id));
+    if (selected.length === 0) {
+      toast.warning("Selecciona al menos un pedido para imprimir");
+      return;
+    }
+    const operation = beginPrint();
+    try {
+      await printGuideOrderLabels(
+        () => Promise.all(selected.map(async (order) => {
+          const { data } = await axios.get<OrderHeader>(
+            `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/manual/${order.id}`,
+            { signal: operation.signal, headers: { Authorization: `Bearer ${token}` } },
+          );
+          if (data.id !== order.id) throw new Error("El pedido no corresponde a la etiqueta");
+          return {
+            receipt: order as unknown as OrderReceipt,
+            orderHeader: { ...data, courier: data.courier || guide?.courierName || null },
+          };
+        })),
+        auth?.company,
+        operation,
+      );
+    } catch {
+      if (operation.isCurrent?.()) toast.error("No se pudieron imprimir las etiquetas");
     } finally {
       operation.release();
     }
@@ -2396,6 +2428,12 @@ export default function GuideDetailsModal({
                 )}
               {guide && (
                 <>
+                  {authenticated && (
+                    <Button variant="outline" onClick={handlePrintOrderLabels}>
+                      <Printer className="h-4 w-4 mr-2" />
+                      Imprimir etiquetas
+                    </Button>
+                  )}
                   <Button variant="outline" onClick={handleExportExcel}>
                     <FileSpreadsheet className="h-4 w-4 mr-2" />
                     Exportar Excel
