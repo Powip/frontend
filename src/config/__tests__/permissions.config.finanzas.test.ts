@@ -33,8 +33,17 @@ const RUTAS_ADMINISTRACION = ["/administracion", "/administracion/resumen", "/ad
 const TODAS = [...RUTAS_FINANZAS, ...RUTAS_ADMINISTRACION];
 
 describe("hasRouteAccess · /finanzas y /administracion por permiso", () => {
-  it.each(TODAS)("%s exige el permiso VIEW_FINANCES", (pathname) => {
+  it.each(TODAS.filter((p) => p !== "/finanzas" && p !== "/finanzas/"))("%s exige el permiso VIEW_FINANCES", (pathname) => {
     expect(getRoutePermissions(pathname)).toEqual(["VIEW_FINANCES"]);
+  });
+
+  it("«Aprobar pagos» abre solo la pantalla /finanzas: ni sus subrutas ni Administración", () => {
+    const approver = user("CUSTOM_aprobador", ["APPROVE_PAYMENTS"]);
+    expect(hasRouteAccess("/finanzas", approver)).toBe(true);
+    expect(hasRouteAccess("/finanzas/", approver)).toBe(true);
+    for (const pathname of ["/finanzas/liquidaciones", ...RUTAS_ADMINISTRACION]) {
+      expect(hasRouteAccess(pathname, approver)).toBe(false);
+    }
   });
 
   it.each(TODAS)("quien tiene VIEW_FINANCES (Administrador) entra a %s", (pathname) => {

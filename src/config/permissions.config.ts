@@ -134,6 +134,9 @@ export const hasAdminAccess = (role?: string): boolean => {
 
 // Get required permissions for a route
 export const getRoutePermissions = (pathname: string): string[] => {
+  // APPROVE_PAYMENTS («Aprobar pagos» en un rol personalizado) abre solo la pantalla /finanzas, no sus
+  // subrutas. Sin VIEW_FINANCES esa pantalla muestra únicamente la cola de pagos por validar.
+  if (pathname === "/finanzas" || pathname === "/finanzas/") return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
   const route = Object.keys(ROUTE_PERMISSIONS).find(
     (route) => pathname === route || pathname.startsWith(route + "/"),
   );

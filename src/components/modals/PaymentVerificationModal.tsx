@@ -946,7 +946,7 @@ export default function PaymentVerificationModal({
                                 {formatCurrency(Number(payment.amount))} -{" "}
                                 {payment.paymentMethod}
                               </p>
-                              {finalCanApprove && (
+                              {finalCanApprove && (payment.leadId || hasPermission("VIEW_FINANCES")) && (
                                 <button
                                   type="button"
                                   className="text-xs text-amber-700 hover:underline flex items-center gap-0.5"
