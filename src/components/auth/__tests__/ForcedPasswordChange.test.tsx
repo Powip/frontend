@@ -4,8 +4,9 @@ import ForcedPasswordChange from "../ForcedPasswordChange";
 
 const logout = jest.fn().mockResolvedValue(undefined);
 const replace = jest.fn();
+let mockUser: { id: string; companyId?: string } = { id: "u-1", companyId: "c-1" };
 jest.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ auth: { user: { id: "u-1" } }, logout }),
+  useAuth: () => ({ auth: { user: mockUser }, logout }),
 }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -24,7 +25,10 @@ beforeAll(() => {
 afterAll(() => {
   process.env.NEXT_PUBLIC_API_USERS = previousApi;
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUser = { id: "u-1", companyId: "c-1" };
+});
 
 const page = () =>
   render(
@@ -38,6 +42,14 @@ it("sin clave temporal deja ver la página", async () => {
   page();
   await waitFor(() => expect(get).toHaveBeenCalled());
   expect(screen.getByText("Página privada")).toBeInTheDocument();
+});
+
+it("sin empresa (alta o pago del plan) no consulta ms-auth", async () => {
+  mockUser = { id: "u-1" };
+  page();
+  expect(screen.getByText("Página privada")).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(get).not.toHaveBeenCalled();
 });
 
 it("si la consulta falla no bloquea", async () => {

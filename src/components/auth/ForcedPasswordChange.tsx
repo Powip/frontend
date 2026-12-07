@@ -21,11 +21,14 @@ const apiBase = () => process.env.NEXT_PUBLIC_API_USERS;
  * Clave temporal (alta con contraseña temporal o restablecida por el administrador): ms-auth marca
  * mustChangePassword y el colaborador debe elegir una propia antes de usar Powip. Se consulta una vez
  * por usuario; si la consulta falla se deja pasar (el servidor no bloquea por esta marca).
+ * Solo para usuarios con empresa: la clave temporal la pone el administrador de una empresa, y quien
+ * aún no tiene empresa está en el alta/pago (/sin-plan, /onboarding), donde no se llama a ms-auth.
  */
 export default function ForcedPasswordChange({ children }: { children: ReactNode }) {
   const { auth, logout } = useAuth();
   const router = useRouter();
   const userId = auth?.user?.id;
+  const hasCompany = !!auth?.company || !!auth?.user?.companyId;
   const [checked, setChecked] = useState<{ userId?: string; mustChange: boolean }>({
     mustChange: false,
   });
@@ -35,7 +38,7 @@ export default function ForcedPasswordChange({ children }: { children: ReactNode
 
   useEffect(() => {
     const api = apiBase();
-    if (!userId || !api) return;
+    if (!userId || !hasCompany || !api) return;
     const controller = new AbortController();
     axiosAuth
       .get<{ mustChangePassword?: boolean }>(`${api}/auth/user/me`, { signal: controller.signal })
@@ -44,7 +47,7 @@ export default function ForcedPasswordChange({ children }: { children: ReactNode
         if (!controller.signal.aborted) setChecked({ userId, mustChange: false });
       });
     return () => controller.abort();
-  }, [userId]);
+  }, [userId, hasCompany]);
 
   if (!userId || checked.userId !== userId || !checked.mustChange) return <>{children}</>;
 
