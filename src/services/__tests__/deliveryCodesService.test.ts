@@ -33,6 +33,14 @@ describe("deliveryCodesService", () => {
     expect(get).toHaveBeenCalledWith(`${API}/delivery-codes`, { params: { tab: "requests" } });
   });
 
+  it("manda solo los filtros con valor", async () => {
+    get.mockResolvedValue({ data: { tab: "active", items: [], couriers: [] } });
+    await listDeliveryCodes("active", { courier: "Shalom", from: "2026-12-01", to: "" });
+    expect(get).toHaveBeenCalledWith(`${API}/delivery-codes`, {
+      params: { tab: "active", courier: "Shalom", from: "2026-12-01" },
+    });
+  });
+
   it("acciones del dueño usan el pedido en la ruta", async () => {
     post.mockResolvedValue({ data: { orderId: ORDER, code: "0420" } });
     await expect(revealDeliveryCode(ORDER)).resolves.toMatchObject({ code: "0420" });
