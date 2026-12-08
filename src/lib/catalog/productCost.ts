@@ -19,18 +19,32 @@ export type ProductCostSummary =
   | { kind: "single"; value: number }
   | { kind: "range"; min: number; max: number };
 
-/** Costo del producto según sus variantes vivas: uno solo si coinciden, si no el rango. */
+/**
+ * Variantes cuyo costo se muestra y se edita: las vivas; si no queda ninguna (todas desactivadas), las desactivadas
+ * que no están unificadas (una unificada no se edita: ms-products responde 409).
+ */
+export function costVariants<T extends CatalogVariantLike>(variants: T[] | null | undefined): T[] {
+  const live = liveVariants(variants);
+  return live.length > 0 ? live : (variants ?? []).filter((variant) => !variant.mergedInto);
+}
+
+/** Costo del producto según sus variantes (`costVariants`): uno solo si coinciden, si no el rango. */
 export function productCostSummary(product: CatalogProductLike): ProductCostSummary {
-  const costs = liveVariants(product.variants).map(variantCost);
+  const costs = costVariants(product.variants).map(variantCost);
   if (costs.length === 0) return { kind: "none" };
   const min = Math.min(...costs);
   const max = Math.max(...costs);
   return toCents(min) === toCents(max) ? { kind: "single", value: min } : { kind: "range", min, max };
 }
 
-/** El costo de un pack lo calcula ms-products con sus componentes: no se edita (responde 400). */
+/**
+ * Un pack no guarda costo (`priceBase` siempre 0): se calcula al leer con el de sus componentes, y ms-products
+ * rechaza editarlo (400).
+ */
+export const isPack = (product: CatalogProductLike) => productKind(product) === "pack";
+
 export const isCostEditable = (product: CatalogProductLike) =>
-  productKind(product) !== "pack" && liveVariants(product.variants).length > 0;
+  !isPack(product) && costVariants(product.variants).length > 0;
 
 /** Mayor a 0, con hasta 2 decimales (acepta coma). `null` si no es válido. */
 export function parseCost(raw: string): number | null {
