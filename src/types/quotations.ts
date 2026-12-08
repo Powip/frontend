@@ -171,6 +171,10 @@ export interface Quotation {
   discounts?: QuotationDiscount[];
   subtotal?: number;
   discountTotal?: number;
+  /** Flete / envío que se cobra con la cotización (backends anteriores no lo mandan = 0). */
+  shippingTotal?: number;
+  /** Total a pagar = `total` (productos con descuentos) + flete. */
+  grandTotal?: number;
   history?: QuotationHistoryEntry[];
   address?: QuotationAddress | null;
   internalNote?: string | null;
@@ -193,6 +197,8 @@ export interface CreateQuotationInput {
   validityHours?: number;
   expiresAt?: string;
   internalNote?: string;
+  /** Flete / envío (S/); 0 = sin flete. */
+  shippingTotal?: number;
 }
 
 export interface ConvertQuotationInput extends QuotationAddress {
@@ -333,6 +339,8 @@ export interface PublicQuotation {
   discounts?: QuotationDiscount[];
   subtotal?: number;
   discountTotal?: number;
+  shippingTotal?: number;
+  grandTotal?: number;
   issuer?: QuotationIssuer;
   createdAt?: string;
   address?: QuotationAddress | null;

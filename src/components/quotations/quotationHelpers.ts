@@ -59,16 +59,34 @@ export function formatExpiry(quotation: StatusInput) {
   return minutes < 60 ? `Vence en ${minutes} min` : `Vence en ${Math.ceil(minutes / 60)} h`;
 }
 
+/** Flete / envío de la cotización (0 si no tiene o el backend no lo manda). */
+export function quotationShipping(quotation: { shippingTotal?: number | null }): number {
+  const value = Number(quotation.shippingTotal);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** Total a pagar: productos (con descuentos) + flete. */
+export function quotationGrandTotal(quotation: { total: number; shippingTotal?: number | null; grandTotal?: number | null }): number {
+  const grand = Number(quotation.grandTotal);
+  if (quotation.grandTotal != null && Number.isFinite(grand)) return grand;
+  return Math.round((Number(quotation.total || 0) + quotationShipping(quotation)) * 100) / 100;
+}
+
 export function quotationWhatsAppMessage(
   quotation: Pick<Quotation, "customerName" | "publicUrl" | "number"> & {
     total?: number;
+    shippingTotal?: number;
+    grandTotal?: number;
     expiresAt?: string;
   },
 ) {
   const first = quotation.customerName.trim().split(/\s+/)[0] || quotation.customerName;
+  const shipping = quotationShipping(quotation);
   const rows = [
     `Hola ${first}, te comparto tu cotización ${quotation.number}.`,
-    quotation.total != null ? `Total: ${money(quotation.total)}` : "",
+    quotation.total != null
+      ? `Total: ${money(quotationGrandTotal({ ...quotation, total: quotation.total }))}${shipping > 0 ? ` (incluye flete ${money(shipping)})` : ""}`
+      : "",
     quotation.expiresAt
       ? `Válida hasta: ${new Date(quotation.expiresAt).toLocaleString("es-PE", { dateStyle: "medium", timeStyle: "short" })}`
       : "",

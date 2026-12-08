@@ -37,7 +37,9 @@ import {
   formatExpiry,
   money,
   quotationHasStockIssue,
+  quotationGrandTotal,
   quotationHasUnlinkedLines,
+  quotationShipping,
   quotationStatus,
   quotationTab,
   quotationWhatsAppUrl,
@@ -696,7 +698,12 @@ function QuotationsContent() {
                           )}
                         </td>
                         <td className="p-3 font-semibold whitespace-nowrap">
-                          {money(quotation.total)}
+                          {money(quotationGrandTotal(quotation))}
+                          {quotationShipping(quotation) > 0 && (
+                            <span className="block text-xs font-normal text-muted-foreground">
+                              incluye flete {money(quotationShipping(quotation))}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3">
                           {deposit > 0 ? (

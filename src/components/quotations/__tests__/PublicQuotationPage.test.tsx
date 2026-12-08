@@ -82,6 +82,22 @@ describe("PublicQuotationPage", () => {
     expect(api.confirmPublicQuotation).not.toHaveBeenCalled();
   });
 
+  it("shows the freight apart and asks the full payment including it", async () => {
+    api.getPublicQuotation.mockResolvedValue(quotation({ shippingTotal: 18, grandTotal: 118, pendingBalance: 118 }));
+    const user = userEvent.setup({ delay: null });
+    render(<PublicQuotationPage token="public-token" />);
+
+    expect(await screen.findByTestId("public-quotation-shipping")).toHaveTextContent("S/18.00");
+    expect(screen.getByText("Total de productos")).toBeInTheDocument();
+    expect(screen.getByText("Total a pagar")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pagar S/118.00 ahora" }));
+    expect(screen.getByLabelText("Monto pagado (S/)")).toHaveValue(118);
+    fireEvent.change(screen.getByLabelText("Monto pagado (S/)"), { target: { value: "100" } });
+    await user.click(screen.getByRole("button", { name: "Ya pagué, avisar al vendedor" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("pago completo de S/118.00");
+    expect(api.registerPublicQuotationPayment).not.toHaveBeenCalled();
+  });
+
   it("reports a full payment and proof as pending without claiming approval", async () => {
     const user = userEvent.setup({ delay: null });
     api.uploadPublicQuotationProof.mockResolvedValue("https://proof.example/receipt.pdf");

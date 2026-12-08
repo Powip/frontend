@@ -172,6 +172,10 @@ export default function QuotationForm({
     quotation?.suggestedDeposit != null ? String(quotation.suggestedDeposit) : "",
   );
   const [note, setNote] = useState(quotation?.internalNote || "");
+  // Flete / envío: sale en la cotización, el link y el PDF, y se suma al total a pagar.
+  const [shipping, setShipping] = useState(
+    quotation?.shippingTotal ? Number(quotation.shippingTotal).toFixed(2) : "",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const { packs: localPacks } = usePacks();
@@ -231,6 +235,13 @@ export default function QuotationForm({
     combos.reduce((sum, combo) => sum + combo.quantity * combo.unitPrice, 0);
   const discountTotal = discounts.reduce((sum, discount) => sum + discount.amount, 0);
   const total = Math.round((subtotal - discountTotal) * 100) / 100;
+  const shippingValue = shipping.trim() === "" ? 0 : Number(shipping.replace(",", "."));
+  const shippingInvalid =
+    !Number.isFinite(shippingValue) ||
+    shippingValue < 0 ||
+    shippingValue > 999999999 ||
+    !/^\d*([.,]\d{0,2})?$/.test(shipping.trim());
+  const grandTotal = Math.round((total + (shippingInvalid ? 0 : shippingValue)) * 100) / 100;
   const promotionsQuery = useQuery({
     queryKey: ["quotation-gift-promos"],
     queryFn: ({ signal }) => listPromotions(signal),
@@ -719,6 +730,8 @@ export default function QuotationForm({
       return setError("Hay productos sin stock suficiente. Reduce la cantidad o quita la línea.");
     if (!expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())
       return setError("La fecha de vigencia debe ser posterior a ahora.");
+    if (shippingInvalid)
+      return setError("Ingresa un flete válido: S/ 0 o más, con hasta 2 decimales.");
     const deposit = suggested === "" ? Math.round(total * 30) / 100 : Number(suggested);
     if (paymentType === "ADELANTO" && (!Number.isFinite(deposit) || deposit <= 0))
       return setError("Ingresa un adelanto sugerido mayor a cero.");
@@ -734,6 +747,7 @@ export default function QuotationForm({
         ? { expiresAt: expiresAt.toISOString() }
         : { validityHours: Number(validity) }),
       internalNote: note.trim(),
+      shippingTotal: Math.round(shippingValue * 100) / 100,
       lines: cart
         .map(
           (line): QuotationLine => ({
@@ -1571,6 +1585,25 @@ export default function QuotationForm({
                   Otro producto
                 </Button>
               </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="quote-shipping">Flete / envío (S/)</Label>
+                <Input
+                  id="quote-shipping"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  className="max-w-40"
+                  value={shipping}
+                  aria-invalid={shippingInvalid || undefined}
+                  onChange={(event) => setShipping(event.target.value)}
+                />
+                <p className={`text-xs ${shippingInvalid ? "text-destructive" : "text-muted-foreground"}`}>
+                  {shippingInvalid
+                    ? "Un monto de 0 en adelante, con hasta 2 decimales."
+                    : "Opcional. Sale en la cotización, el link y el PDF, y se suma al total a pagar."}
+                </p>
+              </div>
               <div className="space-y-1 rounded-xl bg-primary/10 p-4">
                 {discounts.length > 0 && (
                   <>
@@ -1591,11 +1624,28 @@ export default function QuotationForm({
                   </>
                 )}
                 <p className="flex items-center justify-between">
-                  <span className="font-medium">Total cotizado</span>
-                  <strong data-testid="quotation-total" className="text-xl text-primary">
+                  <span className="font-medium">{grandTotal > total ? "Total productos" : "Total cotizado"}</span>
+                  <strong
+                    data-testid="quotation-total"
+                    className={grandTotal > total ? "font-semibold" : "text-xl text-primary"}
+                  >
                     {money(total)}
                   </strong>
                 </p>
+                {grandTotal > total && (
+                  <>
+                    <p className="flex justify-between text-sm">
+                      <span>Flete / envío</span>
+                      <span data-testid="quotation-shipping">{money(grandTotal - total)}</span>
+                    </p>
+                    <p className="flex items-center justify-between border-t border-primary/20 pt-1">
+                      <span className="font-medium">Total a pagar</span>
+                      <strong data-testid="quotation-grand-total" className="text-xl text-primary">
+                        {money(grandTotal)}
+                      </strong>
+                    </p>
+                  </>
+                )}
               </div>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-medium">Vigencia de la cotización</legend>
