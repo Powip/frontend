@@ -262,8 +262,18 @@ function Formulario({
 function SupuestosDelMes({ mes }: { mes: string }) {
   const query = useUnitEconomicsInputs(mes);
   const [guardado, setGuardado] = useState<{ vez: number; data: UnitEconomicsInputs } | null>(null);
+  // Un error de fondo (la relectura que dispara useAccion tras una falla incierta, con la red caída) deja `isError`
+  // con los datos puestos: no se tapa el formulario, que perdería lo escrito, el bloqueo, el aviso y el requestId.
+  const visto = {
+    data: query.data,
+    isPending: query.isPending,
+    isError: query.isError && query.data === undefined,
+    isFetching: query.isFetching,
+    error: query.error,
+    refetch: query.refetch,
+  };
   return (
-    <Bloque query={query} nombre="los supuestos" variante="tabla">
+    <Bloque query={visto} nombre="los supuestos" variante="tabla">
       {(cargado) => (
         <Formulario
           key={`${mes}:${guardado?.vez ?? 0}`}

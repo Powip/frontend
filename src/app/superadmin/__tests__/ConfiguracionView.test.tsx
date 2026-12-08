@@ -20,14 +20,16 @@ jest.mock("next/navigation", () => ({
 }));
 
 const mockPorMes: Record<string, UnitEconomicsInputs> = {};
+/** Un pedido de fondo fallido: React Query deja `status: error` pero conserva `data`. */
+let mockErrorDeFondo = false;
 let mockUsuarios: UserSummary[] | undefined;
 jest.mock("@/hooks/useSuperadminData", () => ({
   useUnitEconomicsInputs: (mes: string | null) => ({
     data: mes ? mockPorMes[mes] : undefined,
     isPending: false,
-    isError: false,
+    isError: mockErrorDeFondo,
     isFetching: false,
-    error: null,
+    error: mockErrorDeFondo ? new Error("Network Error") : null,
     refetch: jest.fn(),
   }),
   useUsersSummary: () => ({ data: mockUsuarios }),
@@ -110,6 +112,7 @@ beforeAll(() => {
 beforeEach(() => {
   queryClient = new QueryClient();
   mockQuery = "mes=2026-12";
+  mockErrorDeFondo = false;
   mockReplace.mockClear();
   mockGuardar.mockReset();
   mockLeer.mockReset();
@@ -264,6 +267,36 @@ it("fallaInciertaBloqueaCampos", async () => {
   expect(campo("Meta Ads")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Copiar del mes anterior" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
+});
+
+it("un error de fondo al releer el mes no tapa el formulario ni el bloqueo después de una falla incierta", async () => {
+  mockGuardar.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce(inputs("2026-12"));
+  const vista = pintar();
+  escribir("Soporte", "5");
+  guardar();
+  expect(await screen.findByRole("alert")).toHaveTextContent(AVISO_INCIERTO);
+
+  // useAccion relee el mes y, con la red caída, esa lectura falla: `isError` con los datos todavía puestos.
+  mockErrorDeFondo = true;
+  vista.rerender(arbol());
+
+  expect(screen.queryByText(/No se pudo leer los supuestos/)).not.toBeInTheDocument();
+  expect(campo("Soporte")).toHaveValue("5");
+  expect(campo("Soporte")).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(AVISO_INCIERTO);
+
+  // Se puede reintentar lo mismo con el requestId de antes.
+  guardar();
+  await waitFor(() => expect(mockGuardar).toHaveBeenCalledTimes(2));
+  expect(mockGuardar.mock.calls[1][1].requestId).toBe(mockGuardar.mock.calls[0][1].requestId);
+});
+
+it("si el primer pedido del mes falla y no hay datos, se ve el error con Reintentar y no el formulario", () => {
+  mockErrorDeFondo = true;
+  delete mockPorMes["2026-12"];
+  pintar();
+  expect(screen.getByText(/No se pudo leer los supuestos/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Soporte")).not.toBeInTheDocument();
 });
 
 it("reintentar después de una falla incierta manda el mismo requestId", async () => {
