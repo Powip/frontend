@@ -19,6 +19,8 @@ export interface BusinessProduct {
     attributeValues?: Record<string, unknown> | null;
     companySku?: string | null;
     skuConflict?: boolean;
+    /** Precio costo de la variante (`decimal`: llega como texto). */
+    priceBase?: number | string | null;
   }>;
   // FEAT-24 H4 (catálogo pro): categoría propia, marca, tipo, canal y foto.
   brandId?: string | null;
@@ -40,6 +42,19 @@ export async function fetchBusinessProducts({ companyId, accessToken, signal }: 
   }
   return [...new Map<string, BusinessProduct>(data.data.map((product: BusinessProduct) => [product.id, product])).values()]
     .sort((a, b) => a.name.localeCompare(b.name, "es") || a.id.localeCompare(b.id));
+}
+
+/**
+ * Cambia solo el precio costo de una variante (el mismo `PATCH` que usa «Editar producto»; la empresa sale del
+ * token). Devuelve el costo guardado.
+ */
+export async function updateVariantPriceBase(variantId: string, priceBase: number): Promise<number> {
+  const { data } = await axiosAuth.patch(
+    `${process.env.NEXT_PUBLIC_API_PRODUCTOS || GATEWAY.products}/product-variant/${encodeURIComponent(variantId)}`,
+    { priceBase },
+  );
+  const saved = Number(data?.priceBase);
+  return Number.isFinite(saved) ? saved : priceBase;
 }
 
 export function scopeBusinessProducts(products: BusinessProduct[], rows: BusinessInventoryItem[], scope: "business" | "store", search: string) {
