@@ -1,6 +1,7 @@
 import type { PdfDocSpec } from "@/lib/pdf/document";
 import type { SheetSpec, WorkbookSpec } from "@/lib/reports/excel";
 import type { CourierSummary, GuideLiquidation, LiquidationDetail, LiquidationOrder } from "@/services/courierLiquidationsService";
+import type { CardSelection } from "./cardFilter";
 import {
   CHARGE_KIND_LABEL,
   CHARGE_TYPE_INFO,
@@ -38,7 +39,7 @@ export function guidesWorkbookSpec(
   guides: GuideLiquidation[],
   filters: Array<[string, string]>,
   generatedBy: string,
-  { canSeeShippingCosts = false }: ShippingExportOptions = {},
+  { canSeeShippingCosts = false, card = null }: ShippingExportOptions & { card?: CardSelection | null } = {},
 ): WorkbookSpec {
   // FEAT-39 T5: solo si ms-courier ya los manda.
   const withCharged = guides.some((g) => g.envioCobradoClientes !== undefined);
@@ -75,8 +76,11 @@ export function guidesWorkbookSpec(
       { header: "Días", key: "dias", width: 9 },
       { header: "Vence", key: "vence", width: 12 },
       { header: "Liquidado el", key: "liquidado", width: 12 },
+      // Con una tarjeta filtrando, cuánto aporta cada guía: la columna suma el monto de la tarjeta.
+      ...(card ? [{ header: `${card.label}${card.unit === "pedidos" ? " (pedidos)" : ""}`, key: "tarjeta", width: 26, ...(card.unit === "soles" ? { numFmt: MONEY } : {}) }] : []),
     ],
     rows: guides.map((g) => ({
+      ...(card ? { tarjeta: card.amounts.get(g.guideId) ?? 0 } : {}),
       guia: g.guideNumber,
       courier: g.courierName,
       tipo: CHARGE_TYPE_INFO[g.chargeType].short,

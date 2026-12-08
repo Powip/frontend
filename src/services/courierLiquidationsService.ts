@@ -119,6 +119,11 @@ export interface WeekPoint {
   due: number;
   paid: number;
 }
+/** Guía que forma parte de un monto y cuánto aporta (soles, o pedidos en las tarjetas que cuentan pedidos). */
+export interface CardAmount {
+  guideId: string;
+  amount: number;
+}
 export interface CourierSummary {
   courierKey: string;
   courierId: string | null;
@@ -140,19 +145,21 @@ export interface CourierSummary {
   guiasMes: number;
   estadoGeneral: "vencido" | "sin_cod" | "pendiente" | "al_dia";
   historialSemanal: WeekPoint[];
+  /** Guías detrás de cada monto de la tarjeta. Ausente si responde un ms-courier anterior. */
+  detalle?: { codPendiente: CardAmount[]; fletePorPagar: CardAmount[]; enAgencia: CardAmount[] };
 }
 export interface LiquidationKpis {
-  codPendiente: { amount: number; guides: number; couriers: number };
-  enAgencia: { orders: number; amount: number; expiringSoon: number; guides: number };
-  vencido: { amount: number; guides: number; maxDays: number };
-  liquidadoMes: { amount: number; month: string; guides?: number };
-  fletePorPagar: { amount: number; guides: number };
+  codPendiente: { amount: number; guides: number; couriers: number; detalle?: CardAmount[] };
+  enAgencia: { orders: number; amount: number; expiringSoon: number; guides: number; detalle?: CardAmount[] };
+  vencido: { amount: number; guides: number; maxDays: number; detalle?: CardAmount[] };
+  liquidadoMes: { amount: number; month: string; guides?: number; detalle?: CardAmount[] };
+  fletePorPagar: { amount: number; guides: number; detalle?: CardAmount[] };
   /** Pedidos nuevos de una reasignación: total, entregados y todavía en camino. */
-  reasignados: { count: number; delivered: number; active: number };
+  reasignados: { count: number; delivered: number; active: number; detalle?: CardAmount[] };
   /** FEAT-39 T5 R7: costos de las guías activas sin liquidar; `faltanTarifas` = guías con algún pedido sin tarifa. */
-  costosPendientes?: { monto: number; guias: number; faltanTarifas: number };
+  costosPendientes?: { monto: number; guias: number; faltanTarifas: number; detalle?: CardAmount[] };
   /** FEAT-39 T5 R7: suma de los saldos positivos de las guías activas. */
-  netoPorCobrar?: { monto: number; guias: number };
+  netoPorCobrar?: { monto: number; guias: number; detalle?: CardAmount[] };
 }
 export interface LiquidationOverview {
   capabilities: LiquidationCapabilities;
@@ -160,6 +167,8 @@ export interface LiquidationOverview {
   kpis: LiquidationKpis;
   couriers: CourierSummary[];
   guides: GuideLiquidation[];
+  /** Guías que forman algún monto y no están en el período elegido. */
+  otherGuides?: GuideLiquidation[];
 }
 
 export interface AgencyInfo {
