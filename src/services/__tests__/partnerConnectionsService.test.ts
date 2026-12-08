@@ -181,12 +181,12 @@ describe("webhook de una conexión (FEAT-38 T3)", () => {
     expect(post).toHaveBeenCalledWith(`${RUTA}/test`);
   });
 
-  it("las entregas piden hasta 50 y devuelven la lista (también si viene en items)", async () => {
+  it("las entregas piden hasta 50 y devuelven el arreglo tal cual", async () => {
     get.mockResolvedValueOnce({ data: [{ id: "d1" }] });
     expect(await adminListWebhookDeliveries("c1")).toEqual([{ id: "d1" }]);
     expect(get).toHaveBeenLastCalledWith(`${RUTA}/deliveries`, { params: { limit: 50 } });
-    get.mockResolvedValueOnce({ data: { items: [{ id: "d2" }] } });
-    expect(await adminListWebhookDeliveries("c1", 10)).toEqual([{ id: "d2" }]);
+    get.mockResolvedValueOnce({ data: [] });
+    expect(await adminListWebhookDeliveries("c1", 10)).toEqual([]);
     expect(get).toHaveBeenLastCalledWith(`${RUTA}/deliveries`, { params: { limit: 10 } });
   });
 

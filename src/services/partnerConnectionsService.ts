@@ -148,8 +148,8 @@ export interface PartnerWebhookDelivery {
   eventId: string;
   /** `order.created` u `order.status_changed`. */
   eventType: string;
-  /** Estado del pedido en el aviso. */
-  status: string;
+  /** Estado del pedido en el aviso; puede faltar (columna nula). */
+  status: string | null;
   previousStatus: string | null;
   /** Estado de la entrega. */
   state: PartnerWebhookDeliveryState;
@@ -221,11 +221,10 @@ export async function adminTestWebhook(connectionId: string): Promise<PartnerWeb
 /** Las últimas entregas (hasta 50), de la más nueva a la más vieja. */
 export async function adminListWebhookDeliveries(connectionId: string, limit = 50): Promise<PartnerWebhookDelivery[]> {
   const { data } = await axiosAuth.get(`${rutaWebhook(connectionId)}/deliveries`, { params: { limit } });
-  // El contrato dice «las entregas recientes»: un arreglo. Si el backend las envolviera en `items`, tampoco rompe.
-  return Array.isArray(data) ? data : (data?.items ?? []);
+  return data;
 }
 
-/** Solo `dead`, `failed` y `skipped`; el resto responde 409 con su motivo. */
+/** Solo `dead`, `failed` y `skipped`; el resto responde 409 con su motivo. Responde 200 `{ ok: true }`: no se usa el cuerpo. */
 export async function adminResendWebhookDelivery(connectionId: string, deliveryId: string): Promise<void> {
   await axiosAuth.post(`${rutaWebhook(connectionId)}/deliveries/${segmento(deliveryId)}/resend`);
 }

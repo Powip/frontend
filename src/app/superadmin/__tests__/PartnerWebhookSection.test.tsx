@@ -487,6 +487,18 @@ describe("rotar el secreto", () => {
     expect(adminRotateWebhookSecret).not.toHaveBeenCalled();
   });
 
+  it("si el backend no devuelve el secreto, lo avisa y deja la confirmación abierta (no se cierra en silencio)", async () => {
+    (adminRotateWebhookSecret as jest.Mock).mockResolvedValue(undefined);
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Rotar secreto" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Rotar" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no devolvió el secreto nuevo")));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("si el backend rechaza, muestra su mensaje y no abre el diálogo del secreto", async () => {
     (adminRotateWebhookSecret as jest.Mock).mockRejectedValue(errorHttp(503, "Falta configurar la clave secreta de los partners."));
     montar();
@@ -522,6 +534,39 @@ describe("Enviar prueba", () => {
     const s = await seccion();
     fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
     expect(await s.findByText(/La prueba falló: no se pudo conectar con la URL \(3001 ms\)/)).toBeInTheDocument();
+  });
+
+  it("una respuesta correcta sin código no inventa uno: dice solo los ms", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: true, latencyMs: 143 });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("Respondió en 143 ms.")).toBeInTheDocument();
+    expect(s.queryByText(/200/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["http_error", "el servidor respondió con error"],
+    ["timeout", "la URL no respondió a tiempo"],
+    ["network_error", "no se pudo conectar con la URL"],
+    ["ssrf_blocked", "la URL se bloqueó por seguridad"],
+    ["decrypt_failed", "no se pudo leer el secreto guardado"],
+    ["header_invalid", "el header guardado ya no es válido; vuelve a cargarlo"],
+  ])("el error %s de la prueba se traduce al español", async (error, texto) => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 12, error });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText(`La prueba falló: ${texto} (12 ms).`)).toBeInTheDocument();
+    expect(s.queryByText(new RegExp(error))).not.toBeInTheDocument();
+  });
+
+  it("un error que la pantalla no conoce sale tal cual, sin cambiarle las mayúsculas", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 50, error: "CODIGO_RARO" });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("La prueba falló: CODIGO_RARO (50 ms).")).toBeInTheDocument();
   });
 
   it("si el backend rechaza (límite de pruebas) muestra su mensaje", async () => {
@@ -663,6 +708,68 @@ describe("entregas", () => {
     const f = await fila("evt_8");
     expect(f.getByText("RAROESTADO")).toBeInTheDocument();
     expect(f.getByText("motivo_nuevo")).toBeInTheDocument();
+  });
+
+  // Los `last_error` que escribe el despachador de ms-integrations, con el estado en que los deja.
+  it.each([
+    ["dead", "expired", "Venció antes de entregarse"],
+    ["dead", "connection_inactive", "Descartada: la conexión no estaba activa"],
+    ["skipped", "order_not_visible", "El pedido no es visible para Wizybot"],
+    ["failed", "awaiting_confirmation", "Esperando que se confirme el pedido"],
+    ["skipped", "lead_not_confirmed", "El pedido no se confirmó a tiempo"],
+    ["skipped", "lead_superseded", "Incluido en el aviso de confirmación"],
+    ["skipped", "status_filtered", "El estado no está entre los que se avisan"],
+    ["failed", "build_failed", "No se pudo armar el aviso"],
+    ["failed", "decrypt_failed", "No se pudo leer el secreto guardado"],
+    ["failed", "header_invalid", "El header guardado ya no es válido; vuelve a cargarlo"],
+    ["dead", "ssrf_blocked", "La URL se bloqueó por seguridad"],
+    ["failed", "ventas_unavailable", "Powip no pudo leer el pedido; se reintenta solo"],
+    ["failed", "attribution_unavailable", "Powip no pudo comprobar de quién es el pedido; se reintenta solo"],
+    ["failed", "internal_error", "Error interno de Powip"],
+    ["failed", "http_error", "El servidor respondió con error"],
+    ["failed", "network_error", "No se pudo conectar con la URL"],
+    ["dead", "timeout", "La URL no respondió a tiempo"],
+  ])("una entrega %s con %s se lee en español y no muestra el código", async (state, lastError, texto) => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+      entrega({ id: "dx", eventId: "evt_x", state: state as PartnerWebhookDelivery["state"], lastError, lastStatusCode: null }),
+    ]);
+    montar();
+    const f = await fila("evt_x");
+    expect(f.getByText(texto)).toBeInTheDocument();
+    expect(f.queryByText(lastError)).not.toBeInTheDocument();
+  });
+
+  it("un 410 llega como http_error con el código 410 y se lee «La URL ya no existe (410)»", async () => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+      entrega({ id: "d10", eventId: "evt_410", state: "dead", lastError: "http_error", lastStatusCode: 410, attempts: 1, succeededAt: null }),
+    ]);
+    montar();
+    const f = await fila("evt_410");
+    expect(f.getByText("La URL ya no existe (410)")).toBeInTheDocument();
+    expect(f.getByText("410")).toBeInTheDocument();
+    expect(f.queryByText("El servidor respondió con error")).not.toBeInTheDocument();
+    expect(f.getByRole("button", { name: "Reenviar evt_410" })).toBeEnabled();
+  });
+
+  it("un http_error con otro código no se lee como 410", async () => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+      entrega({ id: "d11", eventId: "evt_502", state: "failed", lastError: "http_error", lastStatusCode: 502 }),
+    ]);
+    montar();
+    const f = await fila("evt_502");
+    expect(f.getByText("El servidor respondió con error")).toBeInTheDocument();
+    expect(f.queryByText(/ya no existe/)).not.toBeInTheDocument();
+  });
+
+  it("si el estado del pedido viene nulo, muestra «—» y no rompe la fila", async () => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+      entrega({ id: "dn", eventId: "evt_null", status: null, previousStatus: null }),
+      entrega({ id: "dm", eventId: "evt_null2", status: null, previousStatus: "PENDIENTE" }),
+    ]);
+    montar();
+    const f = await fila("evt_null");
+    expect(f.getAllByText("—")).toHaveLength(1);
+    expect((await fila("evt_null2")).getByText("Pendiente → —")).toBeInTheDocument();
   });
 
   it("si las entregas no cargan, lo dice y permite reintentar sin tapar el resto", async () => {

@@ -113,21 +113,43 @@ const ESTADO_ENTREGA: Record<string, { texto: string; tono: Tono }> = {
   skipped: { texto: "Omitida", tono: "neutro" },
 };
 
-/** Motivos en código del backend, en español. Uno que no está acá se muestra tal cual (nunca queda vacío). */
+/**
+ * Motivos en código (`last_error`) que escribe el despachador de ms-integrations, y los códigos de error de «Enviar
+ * prueba», en español. Uno que no está acá se muestra tal cual (nunca queda vacío). Los de D-LEAD y la conexión inactiva
+ * tienen su propia lectura en `describirEntrega`; acá van también, por si salen con otro estado.
+ */
 const MOTIVO_ENTREGA: Record<string, string> = {
   expired: "Venció antes de entregarse",
+  connection_inactive: "Descartada: la conexión no estaba activa",
   order_not_visible: "El pedido no es visible para Wizybot",
+  awaiting_confirmation: "Esperando que se confirme el pedido",
+  lead_not_confirmed: "El pedido no se confirmó a tiempo",
+  lead_superseded: "Incluido en el aviso de confirmación",
   status_filtered: "El estado no está entre los que se avisan",
   build_failed: "No se pudo armar el aviso",
   decrypt_failed: "No se pudo leer el secreto guardado",
+  header_invalid: "El header guardado ya no es válido; vuelve a cargarlo",
   ssrf_blocked: "La URL se bloqueó por seguridad",
-  blocked: "La URL se bloqueó por seguridad",
+  ventas_unavailable: "Powip no pudo leer el pedido; se reintenta solo",
+  attribution_unavailable: "Powip no pudo comprobar de quién es el pedido; se reintenta solo",
+  internal_error: "Error interno de Powip",
   http_error: "El servidor respondió con error",
   network_error: "No se pudo conectar con la URL",
   timeout: "La URL no respondió a tiempo",
 };
 
-const motivoEnEspanol = (codigo: string): string => MOTIVO_ENTREGA[codigo] ?? codigo;
+/** Un 410 es la URL que ya no existe: el backend lo guarda como `http_error` con el código 410. */
+function motivoDeEntrega(e: PartnerWebhookDelivery): string | null {
+  if (!e.lastError) return null;
+  if (e.lastError === "http_error" && e.lastStatusCode === 410) return "La URL ya no existe (410)";
+  return MOTIVO_ENTREGA[e.lastError] ?? e.lastError;
+}
+
+/** Estado del pedido en el aviso, «Anterior → Actual». El actual puede faltar (columna nula): sale «—». */
+function estadoDelPedido(e: PartnerWebhookDelivery): string {
+  const actual = e.status ? etiquetaPedido(e.status) : "—";
+  return e.previousStatus ? `${etiquetaPedido(e.previousStatus)} → ${actual}` : actual;
+}
 
 interface DescripcionEntrega {
   texto: string;
@@ -159,7 +181,7 @@ function describirEntrega(e: PartnerWebhookDelivery): DescripcionEntrega {
   const base = ESTADO_ENTREGA[e.state] ?? { texto: e.state, tono: "neutro" as const };
   return {
     ...base,
-    motivo: error ? motivoEnEspanol(error) : null,
+    motivo: motivoDeEntrega(e),
     reenviable: e.state === "dead" || e.state === "failed" || e.state === "skipped",
   };
 }
@@ -192,9 +214,7 @@ function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWeb
                   </span>
                   <span className="block font-mono text-[11px] text-pc-text-muted">{e.eventId}</span>
                 </td>
-                <td className="py-1.5 pr-2">
-                  {e.previousStatus ? `${etiquetaPedido(e.previousStatus)} → ${etiquetaPedido(e.status)}` : etiquetaPedido(e.status)}
-                </td>
+                <td className="py-1.5 pr-2">{estadoDelPedido(e)}</td>
                 <td className="py-1.5 pr-2">
                   <Pastilla tono={d.tono} className="whitespace-normal">
                     {d.texto}
@@ -223,9 +243,11 @@ function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWeb
 // ─── Prueba ──────────────────────────────────────────────────────────────────
 
 function textoDePrueba(r: PartnerWebhookTestResult): string {
-  if (r.ok) return `Respondió ${r.status ?? 200} en ${r.latencyMs} ms.`;
+  if (r.ok) return r.status === undefined ? `Respondió en ${r.latencyMs} ms.` : `Respondió ${r.status} en ${r.latencyMs} ms.`;
   if (r.status !== undefined) return `La prueba falló: respondió ${r.status} en ${r.latencyMs} ms.`;
-  const motivo = r.error ? minuscula(motivoEnEspanol(r.error)) : "sin respuesta";
+  // Se baja la inicial solo del texto traducido; un código que la pantalla no conoce sale como llegó.
+  const traducido = r.error ? MOTIVO_ENTREGA[r.error] : undefined;
+  const motivo = traducido ? minuscula(traducido) : (r.error ?? "sin respuesta");
   return `La prueba falló: ${motivo} (${r.latencyMs} ms).`;
 }
 
@@ -523,8 +545,13 @@ export function PartnerWebhookSection({ conexion, now }: { conexion: PartnerConn
   const rotar = async () => {
     const r = await correr(() => adminRotateWebhookSecret(conexion.id), ["config"]);
     if (!r) return;
+    if (!r.valor) {
+      // Sin el secreto no hay nada que mostrar: no se cierra la confirmación en silencio, se avisa y se puede volver a rotar.
+      toast.error("El servidor no devolvió el secreto nuevo. Si se rotó, el anterior ya no sirve: rótalo otra vez para ver el nuevo.");
+      return;
+    }
     setRotando(false);
-    if (r.valor) setSecreto(r.valor);
+    setSecreto(r.valor);
   };
 
   const cambiarActivo = async (activo: boolean) => {
