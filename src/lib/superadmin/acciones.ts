@@ -60,6 +60,11 @@ const MENSAJES: Record<string, string> = {
   INVALID_PERCENT: "Usá un porcentaje de 0 a 100",
   MONTH_IN_FUTURE: "No se pueden cargar supuestos de un mes que no empezó",
   MONTH_NOT_AVAILABLE: "Ese mes no tiene datos",
+  // FEAT-37 T4-2: ofertas de add-ons.
+  ADDON_NOT_OFFERABLE: "Ese add-on no se puede ofrecer: no está en el catálogo o está apagado",
+  INVALID_OFFER_CHANNEL: "Elegí un canal de la lista",
+  INVALID_DISCOUNT: "Elegí un descuento de la lista",
+  REQUEST_ID_REUSED: "Este envío ya se usó para otro cliente: cerrá el diálogo y abrilo de nuevo",
 };
 
 interface RespuestaError {
