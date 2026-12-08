@@ -36,6 +36,8 @@ export interface ClientRow {
   owner: UserSummary | null;
   team: UserSummary[];
   client: AdminClient | null;
+  /** T4-1: código del canal por el que llegó el cliente; null = sin canal (o sin suscripción que lo traiga). */
+  acquisitionChannel: string | null;
   /** null = no llegaron las suscripciones. */
   state: ClientState | null;
   exempt: boolean;
@@ -132,6 +134,7 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       owner,
       team,
       client,
+      acquisitionChannel: client?.acquisitionChannel ?? null,
       state,
       exempt: !!company && exentas.has(company.id),
       suspended: !!company && suspendidas.has(company.id),

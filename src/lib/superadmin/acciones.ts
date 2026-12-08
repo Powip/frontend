@@ -53,6 +53,13 @@ const MENSAJES: Record<string, string> = {
   ALREADY_SUSPENDED: "La empresa ya está suspendida.",
   EXEMPT_BY_CONFIG: "Esta exención viene de la configuración del servicio: se quita ahí, no desde el panel.",
   VALIDATION_ERROR: "Revisá los datos del formulario.",
+  // FEAT-37 T4-1: Unit Economics.
+  INVALID_CHANNEL: "Elegí un canal de la lista",
+  PARTNER_CODE_ONLY_REFERRAL: "El código de partner va solo con Referido / Partner",
+  INVALID_AMOUNT: "Usá un número de 0 o más, con hasta 2 decimales",
+  INVALID_PERCENT: "Usá un porcentaje de 0 a 100",
+  MONTH_IN_FUTURE: "No se pueden cargar supuestos de un mes que no empezó",
+  MONTH_NOT_AVAILABLE: "Ese mes no tiene datos",
 };
 
 interface RespuestaError {

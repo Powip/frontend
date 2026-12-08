@@ -1,7 +1,7 @@
 /**
  * Tests: texto de cada acción del historial del superadmin (FEAT-37 tanda 2). Datos inventados.
  */
-import { textoAccion } from "../historial";
+import { textoAccion, TIPOS_ACCION } from "../historial";
 import type { AdminAction } from "../types";
 
 const accion = (action: string, detail: Record<string, unknown> | null = null): AdminAction => ({
@@ -51,4 +51,45 @@ it("un detalle incompleto no rompe el texto", () => {
   expect(textoAccion(accion("PAYMENT_REGISTERED", null))).toBe("Registró un pago");
   expect(textoAccion(accion("ADDON_ADDED", { code: "COURIER" }))).toBe("Agregó COURIER");
   expect(textoAccion(accion("SUBSCRIPTION_EXTENDED", {}))).toBe("Extendió la suscripción");
+});
+
+it("texto del canal de adquisición y de los supuestos de Unit Economics", () => {
+  expect(
+    textoAccion(accion("SET_ACQUISITION_CHANNEL", { before: null, after: { channel: "META_ADS", partnerCode: null } })),
+  ).toBe("Canal de adquisición: Meta Ads");
+  expect(
+    textoAccion(
+      accion("SET_ACQUISITION_CHANNEL", {
+        before: { channel: "META_ADS", partnerCode: null },
+        after: { channel: "REFERRAL_PARTNER", partnerCode: "PARTNER-1" },
+      }),
+    ),
+  ).toBe("Canal de adquisición: Referido / Partner");
+  expect(textoAccion(accion("SET_UNIT_ECONOMICS_INPUTS", { month: "2026-12" }))).toBe("Cambió los supuestos de diciembre 2026");
+});
+
+it("el canal del historial usa las mismas etiquetas que el backend", () => {
+  const etiqueta = (channel: string) => textoAccion(accion("SET_ACQUISITION_CHANNEL", { after: { channel, partnerCode: null } }));
+  expect(etiqueta("META_ADS")).toBe("Canal de adquisición: Meta Ads");
+  expect(etiqueta("GOOGLE_LANDING")).toBe("Canal de adquisición: Google / Landing");
+  expect(etiqueta("WHATSAPP_DIRECT")).toBe("Canal de adquisición: WhatsApp directo");
+  expect(etiqueta("REFERRAL_PARTNER")).toBe("Canal de adquisición: Referido / Partner");
+  expect(etiqueta("GOOGLE_FORM")).toBe("Canal de adquisición: Google Form");
+  expect(etiqueta("OTHER")).toBe("Canal de adquisición: Otro");
+  // Un código nuevo que este front todavía no conoce se muestra tal cual.
+  expect(etiqueta("TIKTOK")).toBe("Canal de adquisición: TIKTOK");
+});
+
+it("un detalle incompleto de Unit Economics no rompe el texto", () => {
+  expect(textoAccion(accion("SET_ACQUISITION_CHANNEL", null))).toBe("Canal de adquisición");
+  expect(textoAccion(accion("SET_ACQUISITION_CHANNEL", { before: null, after: { channel: null } }))).toBe("Canal de adquisición");
+  expect(textoAccion(accion("SET_UNIT_ECONOMICS_INPUTS", {}))).toBe("Cambió los supuestos");
+});
+
+it("el filtro del historial tiene el grupo Unit Economics", () => {
+  expect(TIPOS_ACCION.find((t) => t.id === "unit-economics")).toEqual({
+    id: "unit-economics",
+    label: "Unit Economics",
+    acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"],
+  });
 });

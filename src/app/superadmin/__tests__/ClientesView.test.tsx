@@ -4,8 +4,10 @@
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { AdminClient, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import { buildClientRows } from "@/lib/superadmin/model";
+import type { AdminClient, AdminClients, ChannelOption, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
 import { descargarTabla } from "@/lib/superadmin/excel";
+import { ClienteFicha } from "../_components/ClienteFicha";
 import { ClientesView } from "../_components/ClientesView";
 
 let mockQuery = "";
@@ -48,8 +50,16 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   checkoutAttempts: 0,
   subscriptionId: null,
   flowCharging: null,
+  acquisitionChannel: null,
+  acquisitionPartnerCode: null,
   ...over,
 });
+
+const CANALES: ChannelOption[] = [
+  { code: "META_ADS", label: "Meta Ads" },
+  { code: "REFERRAL_PARTNER", label: "Referido / Partner" },
+  { code: "OTHER", label: "Otro" },
+];
 
 const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
   id,
@@ -108,6 +118,7 @@ beforeEach(() => {
     suspendedCompanyIds: [],
     accessOverrides: [],
     accessWithoutSubscription: null,
+    acquisitionChannels: CANALES,
     clients: [
       client("u1"),
       client("u2", { state: "OVERDUE", mrr: 0 }),
@@ -130,7 +141,7 @@ const filas = () => within(screen.getByRole("table", { name: "Clientes" })).getA
 
 it("cada filtro muestra cuántas filas tiene", () => {
   pintar();
-  for (const nombre of ["Todos 5", "Pagan 2", "En mora 1", "Se fueron 1", "Sin plan 1", "Cortesía 0", "Sin empresa 1"]) {
+  for (const nombre of ["Todos 5", "Pagan 2", "En mora 1", "Se fueron 1", "Sin plan 1", "Cortesía 0", "Sin empresa 1", "Sin canal 4"]) {
     expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
   }
   expect(filas()).toHaveLength(5);
@@ -139,6 +150,30 @@ it("cada filtro muestra cuántas filas tiene", () => {
 it("el filtro llega desde la URL", () => {
   mockQuery = "filtro=mora";
   pintar();
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Empresa c2");
+});
+
+const conClientes = (clients: AdminClient[]) => {
+  const actual = (mockHooks.clients as { data: AdminClients }).data;
+  mockHooks.clients = ok({ ...actual, clients });
+};
+
+it("filtroSinCanal", () => {
+  conClientes([client("u1", { acquisitionChannel: "META_ADS" }), client("u2"), client("u9")]);
+  mockQuery = "filtro=sin-canal";
+  pintar();
+  // u3 y u4 no tienen suscripción: sin renglón de cliente no hay canal que mostrar ni que pedir.
+  expect(filas()).toHaveLength(2);
+  expect(filas().map((f) => f.textContent).join("|")).toContain("Empresa c2");
+  expect(filas().map((f) => f.textContent).join("|")).toContain("Nombre u9 Prueba");
+  expect(screen.getByRole("button", { name: "Sin canal 2" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("el chip Sin canal deja afuera a quien nunca pagó", () => {
+  conClientes([client("u1", { state: "NEVER_PAID", paymentsCount: 0 }), client("u2")]);
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Sin canal 1" }));
   expect(filas()).toHaveLength(1);
   expect(filas()[0]).toHaveTextContent("Empresa c2");
 });
@@ -270,6 +305,56 @@ it("los diálogos de la ficha toman el día en que se abren, no el de cuando se 
   }
 });
 
+it("muestraElCanalYCambiar", () => {
+  conClientes([
+    client("u1", { acquisitionChannel: "REFERRAL_PARTNER", acquisitionPartnerCode: "PARTNER-1" }),
+    client("u2", { acquisitionChannel: "META_ADS" }),
+    client("u9"),
+  ]);
+  const vista = pintar();
+
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  let ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Canal de adquisición")).toBeInTheDocument();
+  expect(within(ficha).getByText("Referido / Partner · código PARTNER-1")).toBeInTheDocument();
+  fireEvent.click(within(ficha).getByRole("button", { name: "Cambiar" }));
+  const dialogo = screen.getByRole("dialog", { name: "Canal de adquisición" });
+  expect(within(dialogo).getByRole("radio", { name: "Referido / Partner" })).toBeChecked();
+  expect(within(dialogo).getByLabelText("Código de partner (opcional)")).toHaveValue("PARTNER-1");
+  fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+  expect(screen.queryByRole("dialog", { name: "Canal de adquisición" })).not.toBeInTheDocument();
+  vista.unmount();
+
+  // Un canal sin código de partner, y quien no tiene canal («Sin canal»).
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+  ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Meta Ads")).toBeInTheDocument();
+  expect(within(ficha).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
+});
+
+it("quien paga sin empresa y no tiene canal dice «Sin canal» y se puede cambiar", () => {
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Nombre u9 Prueba" }));
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Canal de adquisición").closest("div")).toHaveTextContent("Sin canal");
+  expect(within(ficha).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
+});
+
+it("sinDuenoNoHayBoton", () => {
+  const clients = (mockHooks.clients as { data: AdminClients }).data;
+  const [row] = buildClientRows({
+    companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }],
+    clients,
+    users: [],
+    usage: null,
+    now: NOW,
+  });
+  render(<ClienteFicha row={{ ...row, ownerId: null }} clients={clients} now={NOW} onOpenChange={jest.fn()} />);
+  expect(screen.getByText("Canal de adquisición")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cambiar" })).not.toBeInTheDocument();
+});
+
 it("la ficha se abre desde la URL", () => {
   mockQuery = "ficha=c2";
   pintar();
@@ -292,7 +377,7 @@ const caido = { data: undefined, isPending: false, isError: true, isFetching: fa
 it("sin suscripciones, los chips de estado no inventan un cero", () => {
   mockHooks.clients = caido;
   pintar();
-  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —"]) {
+  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —", "Sin canal —"]) {
     expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
   }
 });

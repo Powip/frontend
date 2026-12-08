@@ -50,6 +50,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   checkoutAttempts: 0,
   subscriptionId: null,
   flowCharging: null,
+  acquisitionChannel: null,
+  acquisitionPartnerCode: null,
   ...over,
 });
 
@@ -63,6 +65,7 @@ const clients = (list: AdminClient[], over: Partial<AdminClients> = {}): AdminCl
   accessOverrides: [],
   accessWithoutSubscription: "AVISO",
   clients: list,
+  acquisitionChannels: [],
   ...over,
 });
 
@@ -142,6 +145,15 @@ describe("buildClientRows", () => {
   it("una empresa sin renglón de suscripciones es «Sin plan»; si no llegaron, el estado queda sin dato", () => {
     expect(buildClientRows({ ...base, companies: [company("c1", "u1")] })[0].state).toBe("NEVER_PAID");
     expect(buildClientRows({ ...base, companies: [company("c1", "u1")], clients: null })[0].state).toBeNull();
+  });
+
+  it("copia el canal de adquisición del cliente; sin cliente queda en null", () => {
+    const rows = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1"), company("c2", "u2"), company("c3", "u3")],
+      clients: clients([client("u1", { acquisitionChannel: "META_ADS" }), client("u2")]),
+    });
+    expect(rows.map((r) => r.acquisitionChannel)).toEqual(["META_ADS", null, null]);
   });
 
   it("marca exenta y renovación apagada (solo Flow y Shopify, no manual)", () => {

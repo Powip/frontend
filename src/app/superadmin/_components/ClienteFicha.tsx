@@ -12,7 +12,9 @@ import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
 import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { CanalDialog } from "./acciones/CanalDialog";
 import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
@@ -209,6 +211,34 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   );
 }
 
+/** Canal por el que llegó el cliente (T4-1): el texto y, si hay dueño, «Cambiar». */
+function CanalAdquisicion({ row, client, clients }: { row: ClientRow; client: AdminClient; clients: AdminClients | null }) {
+  const [abierto, setAbierto] = useState(false);
+  const canales = clients?.acquisitionChannels ?? [];
+  const texto = etiquetaCanal(client.acquisitionChannel, canales);
+  return (
+    <>
+      <Dato label="Canal de adquisición">
+        {client.acquisitionChannel && client.acquisitionPartnerCode ? `${texto} · código ${client.acquisitionPartnerCode}` : texto}
+        {row.ownerId && (
+          <button type="button" onClick={() => setAbierto(true)} className={`ml-2 ${BOTON_ACCION}`}>
+            Cambiar
+          </button>
+        )}
+      </Dato>
+      {abierto && row.ownerId && (
+        <CanalDialog
+          userId={row.ownerId}
+          actual={client.acquisitionChannel}
+          partnerCode={client.acquisitionPartnerCode}
+          canales={canales}
+          onClose={() => setAbierto(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
   const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
   return (
@@ -335,6 +365,7 @@ export function ClienteFicha({
                   {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
                   <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
                   {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
+                  <CanalAdquisicion key={`canal-${row.key}`} row={row} client={c} clients={clients} />
                 </dl>
               ) : (
                 <p className="text-pc-text-muted">

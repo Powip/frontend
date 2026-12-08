@@ -21,7 +21,7 @@ import { BotonExcel, ESTADO_CLIENTE, ESTADO_USO, EstadoCliente, EstadoUso, Pasti
 
 // FEAT-37 — Clientes (tanda-1-diseno §6.2): una fila por empresa más las de quienes pagaron sin empresa.
 
-type Filtro = "todos" | "pagan" | "mora" | "se-fueron" | "sin-plan" | "cortesia" | "sin-empresa" | "renovacion-apagada";
+type Filtro = "todos" | "pagan" | "mora" | "se-fueron" | "sin-plan" | "cortesia" | "sin-empresa" | "sin-canal" | "renovacion-apagada";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
 // `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
@@ -35,6 +35,13 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
   { id: "sin-plan", label: "Sin plan", cumple: (r) => r.state === "NEVER_PAID", necesita: ["suscripciones", "empresas"] },
   { id: "cortesia", label: "Cortesía", cumple: (r) => r.state === "COURTESY", necesita: ["suscripciones"] },
   { id: "sin-empresa", label: "Sin empresa", cumple: (r) => r.paidWithoutCompany, necesita: ["suscripciones", "empresas"] },
+  // T4-1: con suscripción y sin canal cargado. Quien nunca pagó no cuenta: no entra al CAC.
+  {
+    id: "sin-canal",
+    label: "Sin canal",
+    cumple: (r) => r.client !== null && r.state !== "NEVER_PAID" && r.acquisitionChannel === null,
+    necesita: ["suscripciones"],
+  },
 ];
 const RENOVACION_APAGADA = {
   id: "renovacion-apagada" as const,

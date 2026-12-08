@@ -69,6 +69,16 @@ describe("mensajeError", () => {
     expect(mensajeError(errorConRespuesta(422, { code: "OTRO", error: "Algo del backend" }))).toBe("Algo del backend");
   });
 
+  it("los errores de Unit Economics tienen su texto", () => {
+    const texto = (code: string) => mensajeError(errorConRespuesta(422, { code, error: "Texto del backend" }));
+    expect(texto("INVALID_CHANNEL")).toBe("Elegí un canal de la lista");
+    expect(texto("PARTNER_CODE_ONLY_REFERRAL")).toBe("El código de partner va solo con Referido / Partner");
+    expect(texto("INVALID_AMOUNT")).toBe("Usá un número de 0 o más, con hasta 2 decimales");
+    expect(texto("INVALID_PERCENT")).toBe("Usá un porcentaje de 0 a 100");
+    expect(texto("MONTH_IN_FUTURE")).toBe("No se pueden cargar supuestos de un mes que no empezó");
+    expect(texto("MONTH_NOT_AVAILABLE")).toBe("Ese mes no tiene datos");
+  });
+
   it("sin respuesta es un problema de conexión", () => {
     expect(mensajeError(new Error("Network Error"))).toBe("No se pudo conectar. Probá de nuevo");
   });

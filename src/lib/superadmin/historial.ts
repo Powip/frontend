@@ -2,7 +2,7 @@
 // (`AdminActionsServiceImpl`); si falta algo, el texto se arma con lo que haya.
 import { formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { MEDIOS } from "./acciones";
-import { diaCorto } from "./fechas";
+import { diaCorto, monthLabel } from "./fechas";
 import type { AdminAction } from "./types";
 
 type Detalle = Record<string, unknown>;
@@ -11,6 +11,15 @@ const objeto = (valor: unknown): Detalle => (valor && typeof valor === "object" 
 const texto = (valor: unknown): string | null => (typeof valor === "string" && valor.trim() ? valor : null);
 const numero = (valor: unknown): number | null => (typeof valor === "number" && Number.isFinite(valor) ? valor : null);
 const soles = (n: number) => (Number.isInteger(n) ? formatSoles(n) : formatSolesDecimales(n));
+/** Etiquetas de los canales de adquisición: las mismas del backend (`AcquisitionChannel`); el historial no recibe la lista. */
+const CANALES: Record<string, string> = {
+  META_ADS: "Meta Ads",
+  GOOGLE_LANDING: "Google / Landing",
+  WHATSAPP_DIRECT: "WhatsApp directo",
+  REFERRAL_PARTNER: "Referido / Partner",
+  GOOGLE_FORM: "Google Form",
+  OTHER: "Otro",
+};
 const medio = (valor: unknown) => MEDIOS.find((m) => m.value === valor)?.label ?? texto(valor);
 
 function pago(d: Detalle): string {
@@ -57,6 +66,14 @@ export function textoAccion(a: AdminAction): string {
       return "Suspendió";
     case "SUSPENSION_LIFTED":
       return "Levantó la suspensión";
+    case "SET_ACQUISITION_CHANNEL": {
+      const canal = texto(objeto(d.after).channel);
+      return canal ? `Canal de adquisición: ${CANALES[canal] ?? canal}` : "Canal de adquisición";
+    }
+    case "SET_UNIT_ECONOMICS_INPUTS": {
+      const mes = texto(d.month);
+      return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
+    }
     default:
       return a.action;
   }
@@ -69,4 +86,5 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "addons", label: "Add-ons", acciones: ["ADDON_ADDED", "ADDON_REMOVED"] },
   { id: "exenciones", label: "Exenciones", acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] },
   { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },
+  { id: "unit-economics", label: "Unit Economics", acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"] },
 ];
