@@ -104,3 +104,132 @@ describe("mensajeError de los add-ons de la pasarela", () => {
     expect(mensajeError(errorConRespuesta(409, { code: "ALREADY_ACTIVE" }))).toBe("Ese add-on ya lo paga con Flow o Shopify.");
   });
 });
+
+// FEAT-37 E2: alta completa. ms-auth contesta {code, message, details?}; ms-subscription {code, error, details?}.
+describe("mensajeError del alta completa", () => {
+  const auth = (status: number, code: string, details?: Record<string, unknown>) =>
+    errorConRespuesta(status, { code, message: "Texto de ms-auth que no se muestra", ...(details ? { details } : {}) });
+  const subs = (status: number, code: string, details?: Record<string, unknown>) =>
+    errorConRespuesta(status, { code, error: "Texto de ms-subscription que no se muestra", ...(details ? { details } : {}) });
+
+  it("mensajeDeAuthUsaMessage: sin texto propio para el código, se muestra el message de ms-auth", () => {
+    expect(mensajeError(errorConRespuesta(500, { code: "OTRO_DE_AUTH", message: "Algo de ms-auth" }))).toBe(
+      "Algo de ms-auth",
+    );
+  });
+
+  it("mensajeDeAuthUsaMessage: el message tiene prioridad sobre error y acepta la lista de Nest", () => {
+    expect(mensajeError(errorConRespuesta(400, { message: "Dato inválido", error: "Bad Request" }))).toBe("Dato inválido");
+    expect(
+      mensajeError(errorConRespuesta(400, { message: ["name should not be empty", "phone must be a string"], error: "Bad Request" })),
+    ).toBe("name should not be empty");
+  });
+
+  it("mensajeDeAuthUsaMessage: la validación 400 de ms-auth ({campo: mensaje}) muestra el primer mensaje", () => {
+    expect(
+      mensajeError(errorConRespuesta(400, { email: "Email invalido.", firstName: "Nombre es obligatorio." })),
+    ).toBe("Email invalido.");
+  });
+
+  it("un 400 con cuerpo vacío o sin textos sigue siendo el error genérico", () => {
+    expect(mensajeError(errorConRespuesta(400, {}))).toBe("No se pudo guardar (error 400).");
+    expect(mensajeError(errorConRespuesta(400, { campo: 3 }))).toBe("No se pudo guardar (error 400).");
+  });
+
+  it("cada código del contrato tiene su texto (no cae al texto del backend)", () => {
+    const codigos: [number, string, (s: number, c: string) => unknown][] = [
+      [400, "QUERY_TOO_SHORT", auth],
+      [404, "USER_NOT_FOUND", auth],
+      [409, "HAS_COMPANY", auth],
+      [409, "PROTECTED_ROLE", auth],
+      [409, "ACCOUNT_DISABLED", auth],
+      [400, "EMAIL_DOMAIN_NO_MAIL", auth],
+      [409, "DOCUMENT_IN_USE", auth],
+      [409, "EMAIL_IN_USE", auth],
+      [409, "REQUEST_ID_REUSED", auth],
+      [429, "TOO_SOON", auth],
+      [502, "EMAIL_SEND_FAILED", auth],
+      [409, "ALREADY_HAS_PLAN", subs],
+      [422, "ANNUAL_NOT_SUPPORTED", subs],
+      [422, "COURTESY_REQUIRED", subs],
+      [422, "ACQUISITION_REQUIRED", subs],
+      [422, "START_DATE_OUT_OF_RANGE", subs],
+      [422, "DUPLICATE_ADDON", subs],
+      [422, "PAID_ON_OUT_OF_RANGE", subs],
+      [422, "END_DATE_OUT_OF_RANGE", subs],
+    ];
+    for (const [status, code, hacer] of codigos) {
+      const texto = mensajeError(hacer(status, code));
+      expect(texto).not.toContain("no se muestra");
+      expect(texto.length).toBeGreaterThan(10);
+    }
+  });
+
+  it("los textos fijos del alta", () => {
+    expect(mensajeError(auth(409, "ACCOUNT_DISABLED", { userId: "u-1" }))).toBe(
+      "La cuenta está desactivada. Reactivala en Usuarios",
+    );
+    expect(mensajeError(auth(502, "EMAIL_SEND_FAILED"))).toBe("No se pudo mandar el correo. Probá de nuevo");
+    expect(mensajeError(auth(429, "TOO_SOON", { retryAfterSeconds: 42 }))).toBe("Esperá un minuto antes de volver a mandarlo");
+    expect(mensajeError(auth(409, "HAS_COMPANY"))).toContain("ya tiene una empresa");
+    expect(mensajeError(auth(409, "PROTECTED_ROLE"))).toContain("rol");
+    expect(mensajeError(auth(400, "EMAIL_DOMAIN_NO_MAIL"))).toContain("correo");
+    expect(mensajeError(subs(422, "ANNUAL_NOT_SUPPORTED"))).toContain("anuales");
+    expect(mensajeError(subs(422, "COURTESY_REQUIRED"))).toContain("cortesía");
+    expect(mensajeError(subs(422, "ACQUISITION_REQUIRED"))).toContain("por dónde llegó");
+  });
+
+  it("documentoUsadoDiceSiTieneEmpresa: el 409 de documento dice si la otra cuenta tiene empresa", () => {
+    const con = mensajeError(auth(409, "DOCUMENT_IN_USE", { userId: "u-1", hasCompany: true }));
+    const sin = mensajeError(auth(409, "DOCUMENT_IN_USE", { userId: "u-1", hasCompany: false }));
+    expect(con).toContain("documento");
+    expect(con).toContain("ya tiene una empresa");
+    expect(sin).toContain("documento");
+    expect(sin).toContain("sin empresa");
+    expect(con).not.toBe(sin);
+  });
+
+  it("documentoUsadoDiceSiTieneEmpresa: lo mismo con el correo", () => {
+    const con = mensajeError(auth(409, "EMAIL_IN_USE", { userId: "u-1", hasCompany: true }));
+    const sin = mensajeError(auth(409, "EMAIL_IN_USE", { userId: "u-1", hasCompany: false }));
+    expect(con).toContain("correo");
+    expect(con).toContain("ya tiene una empresa");
+    expect(sin).toContain("correo");
+    expect(sin).toContain("sin empresa");
+  });
+
+  it("documentoUsadoDiceSiTieneEmpresa: sin details (choque entre dos altas a la vez) no inventa nada", () => {
+    const texto = mensajeError(auth(409, "DOCUMENT_IN_USE"));
+    expect(texto).toContain("documento");
+    expect(texto).not.toContain("sin empresa");
+    expect(texto).not.toContain("ya tiene una empresa");
+  });
+
+  it("yaTienePlanDiceCual: dice con qué pasarela ya tiene plan", () => {
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { subscriptionId: "s-1", gateway: "FLOW" }))).toContain("Flow");
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { subscriptionId: "s-1", gateway: "MANUAL" }))).toContain("manual");
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { subscriptionId: "s-1", gateway: "SHOPIFY" }))).toContain("Shopify");
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { subscriptionId: "s-1", gateway: "MERCADOPAGO" }))).toContain(
+      "Mercado Pago",
+    );
+  });
+
+  it("yaTienePlanDiceCual: sin gateway conocido igual avisa que ya tiene plan", () => {
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN"))).toContain("ya tiene un plan");
+    expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { gateway: "OTRA" }))).toContain("ya tiene un plan");
+  });
+
+  it("END_DATE_OUT_OF_RANGE habla de la cortesía solo en el alta (en Extender sigue hablando del nuevo fin)", () => {
+    const error = subs(422, "END_DATE_OUT_OF_RANGE");
+    expect(mensajeError(error)).toContain("nuevo fin");
+    expect(mensajeError(error, "alta")).toContain("cortesía");
+    expect(mensajeError(subs(422, "PAID_ON_OUT_OF_RANGE"), "alta")).toContain("pago");
+  });
+
+  it("los 401 y 403 del alta siguen siendo sesión y permiso", () => {
+    expect(mensajeError(errorConRespuesta(401, { message: "Unauthorized" }))).toBe("La sesión venció. Volvé a entrar.");
+    expect(mensajeError(errorConRespuesta(403, { error: "Access Denied", message: "No tienes permisos suficientes" }))).toBe(
+      "No tenés permiso para esta acción.",
+    );
+  });
+});

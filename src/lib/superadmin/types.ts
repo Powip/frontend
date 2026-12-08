@@ -396,3 +396,116 @@ export interface AcquisitionChange {
   /** Instante (…Z). */
   updatedAt: string;
 }
+
+// --- FEAT-37 E2: alta completa del cliente (cuenta del dueño, suscripción manual, empresa, link para la clave). ---
+
+/**
+ * Una cuenta que coincide con la búsqueda del paso 1. Espejo de `UserLookupDto` de ms-auth
+ * (`GET /api/v1/auth/admin/users/lookup`). No trae documento ni teléfono. Una cuenta con `active = false` no se puede usar.
+ */
+export interface CuentaEncontrada {
+  id: string;
+  name: string | null;
+  surname: string | null;
+  email: string;
+  /** Ojo: se llama `roleName` (como en `UserSummary`), no `role`. */
+  roleName: string | null;
+  /** null = la cuenta no tiene empresa todavía. */
+  companyId: string | null;
+  /** Instante (…Z). */
+  createdAt: string | null;
+  active: boolean;
+}
+
+/** Los cinco datos del dueño de una cuenta nueva (los pide el backend solo sin `existingUserId`). */
+export interface DatosDueño {
+  email: string;
+  firstName: string;
+  lastName: string;
+  document: string;
+  phone: string;
+}
+
+/**
+ * Cuerpo de `POST /api/v1/auth/admin/owners` (`AdminOwnerRequest` de ms-auth). Con `existingUserId` el backend ignora
+ * los datos del dueño y nunca cambia los de esa cuenta: por eso van solo `requestId` y `existingUserId`.
+ */
+export type AsegurarDueñoBody =
+  | { requestId: string; existingUserId: string }
+  | ({ requestId: string } & DatosDueño);
+
+/** Respuesta de `POST /owners` (`AdminOwnerResponse`). `created` es true solo si esta solicitud creó la cuenta. */
+export interface DueñoAsegurado {
+  userId: string;
+  created: boolean;
+  /** Rol de la cuenta tras el paso (hoy ADMINISTRADOR). */
+  role: string | null;
+}
+
+/** Respuesta de `POST /users/{id}/invite` (`AdminInviteResponse`). Nunca trae el link ni el token. */
+export interface InvitacionEnviada {
+  /** Correo al que se mandó. null solo si es la repetición de un envío viejo sin ese dato. */
+  sentTo: string | null;
+  /** Instante (…Z) en que vence el link (72 h). */
+  expiresAt: string | null;
+}
+
+/**
+ * Cuerpo de `POST /subscriptions/admin/clients/{userId}/manual-subscription` (`AdminManualSubscriptionRequest` de
+ * ms-subscription). `payment` null = cortesía: entonces `courtesyUntil` y `reason` son obligatorios.
+ */
+export interface AltaSuscripcionBody {
+  requestId: string;
+  /** Id (uuid) del plan, no su nombre. */
+  planId: string;
+  /** Inicio; null o ausente = hoy. No puede ser futuro ni de hace más de 60 días. */
+  startDate?: LimaDay | null;
+  /** Add-ons con el monto pactado (mayor que 0). Sin repetir códigos. */
+  addOns: { code: string; amount: number }[];
+  /** El pago que ya recibió el superadmin; null = cortesía. */
+  payment: { amount: number; paidOn: LimaDay; method: ManualPaymentMethod; operation?: string | null } | null;
+  /** Solo en cortesía: último día (de hoy a 92 días). */
+  courtesyUntil?: LimaDay | null;
+  /** Motivo (hasta 500). Obligatorio en cortesía. */
+  reason?: string | null;
+  /** Por dónde llegó el cliente (tanda 4): `channel` es un código de `acquisitionChannels`. */
+  acquisition: { channel: string; partnerCode?: string | null };
+}
+
+/** Respuesta de la suscripción manual (`AdminPaymentResultDto`): `payment` es null en una cortesía. */
+export interface AltaSuscripcionResultado {
+  subscription: AdminSubscription;
+  payment: AdminPayment | null;
+}
+
+/** Datos de la empresa del alta. El servicio los manda con los nombres de `CreateCompanyDto` de ms-company. */
+export interface AltaEmpresaBody {
+  /** El dueño (`user_id`): ms-company le pide permiso a ms-auth. */
+  userId: string;
+  name: string;
+  /** Va como `cuit` (en ms-company es opcional). */
+  ruc: string | null;
+  /** Va como `billing_address`. */
+  billingAddress: string;
+  phone: string;
+  /** Va como `billing_email`. */
+  billingEmail: string;
+}
+
+/** Cómo salió un paso posterior al guardado de la empresa. */
+export type PasoEmpresa = "ok" | "failed";
+
+/**
+ * Respuesta de `POST /company` (`CompanyService.create` de ms-company). La empresa ya está guardada aunque
+ * `ownerSync` o `warehouse` sean `failed`: repetir la misma llamada completa lo que falló.
+ */
+export interface EmpresaAltaCreada {
+  id: string;
+  name: string;
+  /** Tienda por defecto; ausente si no se pudo crear. */
+  store_id?: string;
+  /** Vincular la empresa al dueño en ms-auth. */
+  ownerSync: PasoEmpresa;
+  /** Asociar la tienda a su almacén principal en ms-logistics. */
+  warehouse: PasoEmpresa;
+}

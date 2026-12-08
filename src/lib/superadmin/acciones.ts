@@ -65,11 +65,59 @@ const MENSAJES: Record<string, string> = {
   INVALID_OFFER_CHANNEL: "Elegí un canal de la lista",
   INVALID_DISCOUNT: "Elegí un descuento de la lista",
   REQUEST_ID_REUSED: "Este envío ya se usó para otro cliente: cerrá el diálogo y abrilo de nuevo",
+  // FEAT-37 E2: alta completa. ms-auth (cuenta del dueño y link) y ms-subscription (suscripción manual).
+  QUERY_TOO_SHORT: "Escribí al menos 3 caracteres para buscar",
+  USER_NOT_FOUND: "No se encontró esa cuenta, o está desactivada",
+  HAS_COMPANY: "Esa cuenta ya tiene una empresa: no se puede usar como dueño de un alta nueva",
+  PROTECTED_ROLE: "Esa cuenta tiene un rol que no se cambia desde el alta",
+  ACCOUNT_DISABLED: "La cuenta está desactivada. Reactivala en Usuarios",
+  EMAIL_DOMAIN_NO_MAIL: "Ese correo no recibe mensajes: revisá que esté bien escrito o usá otro",
+  EMAIL_SEND_FAILED: "No se pudo mandar el correo. Probá de nuevo",
+  TOO_SOON: "Esperá un minuto antes de volver a mandarlo",
+  ANNUAL_NOT_SUPPORTED: "Los planes anuales no se pueden dar de alta desde el panel: elegí uno mensual",
+  COURTESY_REQUIRED: "Sin pago, indicá hasta cuándo es la cortesía y el motivo",
+  ACQUISITION_REQUIRED: "Falta decir por dónde llegó el cliente",
+  START_DATE_OUT_OF_RANGE: "El inicio no puede ser futuro ni de hace más de 60 días",
+  DUPLICATE_ADDON: "Hay un add-on repetido: dejalo una sola vez",
 };
+
+/** Textos que cambian cuando la acción es el alta: el mismo código del backend significa otra cosa. */
+const MENSAJES_ALTA: Record<string, string> = {
+  // En «Extender» es el nuevo fin; en el alta, la fecha de fin de la cortesía.
+  END_DATE_OUT_OF_RANGE: "La cortesía no puede vencer antes de hoy ni más de 92 días después de hoy.",
+};
+
+/** Cómo se nombra cada pasarela de `ALREADY_HAS_PLAN`. */
+const PASARELAS: Record<string, string> = {
+  FLOW: "con Flow",
+  SHOPIFY: "con Shopify",
+  MERCADOPAGO: "con Mercado Pago",
+  MANUAL: "manual",
+};
+
+/** DOCUMENT_IN_USE y EMAIL_IN_USE: ms-auth dice si la otra cuenta ya tiene empresa (`details.hasCompany`). */
+function textoEnUso(dato: "documento" | "correo", hasCompany: unknown): string {
+  const base = `Ya existe una cuenta con ese ${dato}`;
+  if (hasCompany === true) return `${base} y ya tiene una empresa: no se puede usar como dueño de un alta nueva`;
+  if (hasCompany === false) return `${base}, sin empresa todavía: buscala y usala como cuenta existente`;
+  return `${base}: buscala y usala como cuenta existente`;
+}
+
+function textoYaTienePlan(gateway: unknown): string {
+  const pasarela = typeof gateway === "string" ? PASARELAS[gateway] : undefined;
+  return `Este cliente ya tiene un plan${pasarela ? ` ${pasarela}` : ""}: no se puede dar de alta otro`;
+}
 
 interface RespuestaError {
   status?: number;
-  data?: { code?: unknown; error?: unknown; details?: { nextChargeDate?: unknown; gateway?: unknown } } | string;
+  data?:
+    | {
+        code?: unknown;
+        error?: unknown;
+        message?: unknown;
+        details?: { nextChargeDate?: unknown; hasCompany?: unknown; gateway?: unknown };
+      }
+    | string;
 }
 
 /**
@@ -89,8 +137,28 @@ export function pasarelaQueCobra(gateway?: string | null): "Shopify" | "Flow" {
   return gateway === "SHOPIFY" ? "Shopify" : "Flow";
 }
 
-/** Texto para la persona a partir del error de una acción. */
-export function mensajeError(error: unknown): string {
+/** El texto del backend, si trae uno: `message` (ms-auth, ms-company) o `error` (ms-subscription). */
+function textoDelBackend(data: object): string | null {
+  const { message, error } = data as { message?: unknown; error?: unknown };
+  // ms-company (Nest) manda `message` como lista cuando falla la validación: alcanza con la primera.
+  const mensaje = Array.isArray(message) ? message.find((m) => typeof m === "string" && m.trim()) : message;
+  if (typeof mensaje === "string" && mensaje.trim()) return mensaje;
+  if (typeof error === "string" && error.trim()) return error;
+  return null;
+}
+
+/** La validación 400 de ms-auth es `{campo: mensaje}`: sin `code`, `message` ni `error`, se muestra el primer mensaje. */
+function primerMensajeDeCampo(data: object): string | null {
+  const textos = Object.values(data);
+  if (textos.length === 0 || !textos.every((t) => typeof t === "string")) return null;
+  return (textos as string[]).find((t) => t.trim()) ?? null;
+}
+
+/**
+ * Texto para la persona a partir del error de una acción. `contexto: "alta"` ajusta los códigos que significan otra
+ * cosa en el alta completa (por ejemplo, END_DATE_OUT_OF_RANGE habla de la cortesía y no de «Extender»).
+ */
+export function mensajeError(error: unknown, contexto?: "alta"): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
@@ -103,10 +171,19 @@ export function mensajeError(error: unknown): string {
       ? `Este cliente paga con ${pasarela}: ${pasarela} le cobra el ${diaCorto(fecha)}. No se registra a mano.`
       : `Este cliente paga con ${pasarela}. No se registra a mano.`;
   }
+  if (code === "DOCUMENT_IN_USE") return textoEnUso("documento", data.details?.hasCompany);
+  if (code === "EMAIL_IN_USE") return textoEnUso("correo", data.details?.hasCompany);
+  if (code === "ALREADY_HAS_PLAN") return textoYaTienePlan(data.details?.gateway);
+  if (contexto === "alta" && code && MENSAJES_ALTA[code]) return MENSAJES_ALTA[code];
   if (code && MENSAJES[code]) return MENSAJES[code];
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";
   if (response.status === 403) return "No tenés permiso para esta acción.";
-  if (typeof data.error === "string" && data.error.trim()) return data.error;
+  const delBackend = textoDelBackend(data);
+  if (delBackend) return delBackend;
+  if (response.status === 400) {
+    const deCampo = primerMensajeDeCampo(data);
+    if (deCampo) return deCampo;
+  }
   if (response.status === 404) return "Esta acción todavía no está disponible.";
   return `No se pudo guardar (error ${response.status ?? "desconocido"}).`;
 }
