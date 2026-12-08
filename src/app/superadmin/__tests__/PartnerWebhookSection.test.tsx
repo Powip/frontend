@@ -269,6 +269,47 @@ describe("sin webhook", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("el valor del header no es un campo de contraseña (el gestor de contraseñas podría cambiar el token) y sale enmascarado", async () => {
+    montar();
+    const s = await seccion();
+    const campo = await s.findByLabelText("Valor del header");
+    expect(campo).toHaveAttribute("type", "text");
+    expect(campo).toHaveAttribute("autocomplete", "off");
+    expect(campo).toHaveAttribute("spellcheck", "false");
+    expect(campo).toHaveAttribute("data-1p-ignore");
+    expect(campo).toHaveAttribute("data-lpignore", "true");
+    // Se ve como puntos, nunca en claro.
+    expect((campo as HTMLInputElement).style.getPropertyValue("-webkit-text-security")).toBe("disc");
+    fireEvent.change(campo, { target: { value: "Bearer abc123" } });
+    expect(campo).toHaveValue("Bearer abc123");
+  });
+
+  it("el nombre del header y la URL tampoco piden al gestor de contraseñas", async () => {
+    montar();
+    const s = await seccion();
+    expect(await s.findByLabelText("Nombre del header")).toHaveAttribute("autocomplete", "off");
+    expect(s.getByLabelText("URL del webhook")).toHaveAttribute("autocomplete", "off");
+  });
+
+  it("la pista de la URL dice que solo se acepta https por el puerto 443 y está atada al campo", async () => {
+    montar();
+    const s = await seccion();
+    const campo = await s.findByLabelText("URL del webhook");
+    expect(campo).toHaveAccessibleDescription(/https en el puerto 443/);
+    expect(campo).toHaveAccessibleDescription(/no una IP/);
+  });
+
+  it("el aviso «falta el valor» está atado al campo del valor mientras se muestra, y no queda atado después", async () => {
+    montar();
+    const s = await seccion();
+    const valor = await s.findByLabelText("Valor del header");
+    expect(valor).not.toHaveAttribute("aria-describedby");
+    fireEvent.change(s.getByLabelText("Nombre del header"), { target: { value: "X-Token" } });
+    expect(valor).toHaveAccessibleDescription("Para poner o cambiar el nombre del header hay que escribir también su valor.");
+    fireEvent.change(valor, { target: { value: "abc" } });
+    expect(valor).not.toHaveAttribute("aria-describedby");
+  });
+
   it("con la conexión desconectada no ofrece crear nada", async () => {
     montar(conexion({ status: "disconnected" }));
     const s = await seccion();
@@ -536,6 +577,22 @@ describe("Enviar prueba", () => {
     expect(await s.findByText(/La prueba falló: no se pudo conectar con la URL \(3001 ms\)/)).toBeInTheDocument();
   });
 
+  it("un status nulo (JSON con null) cuenta como sin código: no dice «respondió null»", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: true, status: null, latencyMs: 143 });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("Respondió en 143 ms.")).toBeInTheDocument();
+  });
+
+  it("un fallo con status nulo dice el motivo y no «respondió null»", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, status: null, latencyMs: 31, error: "timeout" });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("La prueba falló: la URL no respondió a tiempo (31 ms).")).toBeInTheDocument();
+  });
+
   it("una respuesta correcta sin código no inventa uno: dice solo los ms", async () => {
     (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: true, latencyMs: 143 });
     montar();
@@ -550,8 +607,6 @@ describe("Enviar prueba", () => {
     ["timeout", "la URL no respondió a tiempo"],
     ["network_error", "no se pudo conectar con la URL"],
     ["ssrf_blocked", "la URL se bloqueó por seguridad"],
-    ["decrypt_failed", "no se pudo leer el secreto guardado"],
-    ["header_invalid", "el header guardado ya no es válido; vuelve a cargarlo"],
   ])("el error %s de la prueba se traduce al español", async (error, texto) => {
     (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 12, error });
     montar();
@@ -559,6 +614,36 @@ describe("Enviar prueba", () => {
     fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
     expect(await s.findByText(`La prueba falló: ${texto} (12 ms).`)).toBeInTheDocument();
     expect(s.queryByText(new RegExp(error))).not.toBeInTheDocument();
+  });
+
+  // Fallan antes de abrir la conexión: el backend manda 0 ms y no hubo nada que medir, así que no se muestran.
+  it.each([
+    ["decrypt_failed", "no se pudo leer el secreto guardado"],
+    ["header_invalid", "el header guardado ya no es válido; vuelve a cargarlo"],
+  ])("el error %s no se envió: se traduce y no dice «(0 ms)»", async (error, texto) => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 0, error });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText(`La prueba falló: ${texto}.`)).toBeInTheDocument();
+    expect(s.queryByText(/ms\)/)).not.toBeInTheDocument();
+    expect(s.queryByText(new RegExp(error))).not.toBeInTheDocument();
+  });
+
+  it("un 0 ms de otro error (network_error) sí se muestra: es una medida real", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 0, error: "network_error" });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("La prueba falló: no se pudo conectar con la URL (0 ms).")).toBeInTheDocument();
+  });
+
+  it("un código con el nombre de una propiedad de Object («constructor») sale tal cual, no una función", async () => {
+    (adminTestWebhook as jest.Mock).mockResolvedValue({ ok: false, latencyMs: 9, error: "constructor" });
+    montar();
+    const s = await seccion();
+    fireEvent.click(await s.findByRole("button", { name: "Enviar prueba" }));
+    expect(await s.findByText("La prueba falló: constructor (9 ms).")).toBeInTheDocument();
   });
 
   it("un error que la pantalla no conoce sale tal cual, sin cambiarle las mayúsculas", async () => {
@@ -634,7 +719,7 @@ describe("entregas", () => {
     expect(f.getByText("Sin más intentos")).toBeInTheDocument();
     fireEvent.click(f.getByRole("button", { name: "Reenviar evt_9" }));
     await waitFor(() => expect(adminResendWebhookDelivery).toHaveBeenCalledWith("c1", "d9"));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Entrega reenviada"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Entrega puesta en cola de nuevo"));
     await waitFor(() => expect(adminListWebhookDeliveries).toHaveBeenCalledTimes(2));
   });
 
@@ -770,6 +855,95 @@ describe("entregas", () => {
     const f = await fila("evt_null");
     expect(f.getAllByText("—")).toHaveLength(1);
     expect((await fila("evt_null2")).getByText("Pendiente → —")).toBeInTheDocument();
+  });
+
+  describe("con la conexión que no está activa", () => {
+    it.each(["suspended", "pending_consent", "disconnected"] as const)(
+      "con la conexión %s, Reenviar queda deshabilitado con la misma pista que Enviar prueba y no llama al servicio",
+      async (status) => {
+        (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+          entrega({ id: "d9", eventId: "evt_9", state: "dead", attempts: 10, lastStatusCode: 500, lastError: "http_error", succeededAt: null }),
+        ]);
+        montar(conexion({ status }));
+        const f = await fila("evt_9");
+        const boton = f.getByRole("button", { name: "Reenviar evt_9" });
+        expect(boton).toBeDisabled();
+        expect(boton).toHaveAttribute("title", "La conexión no está activa");
+        expect(boton).toHaveAccessibleDescription("La conexión no está activa");
+        fireEvent.click(boton);
+        expect(adminResendWebhookDelivery).not.toHaveBeenCalled();
+      },
+    );
+
+    it("con la conexión activa, Reenviar está habilitado y sin pista", async () => {
+      (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([entrega({ id: "d9", eventId: "evt_9", state: "dead", lastError: "http_error", lastStatusCode: 500 })]);
+      montar();
+      const boton = (await fila("evt_9")).getByRole("button", { name: "Reenviar evt_9" });
+      expect(boton).toBeEnabled();
+      expect(boton).not.toHaveAttribute("title");
+    });
+  });
+
+  describe("entregas diferidas (`deferred` del backend)", () => {
+    it.each([null, "http_error", "motivo_nuevo", "network_error"])(
+      "con deferred=true y lastError %s muestra «Esperando que se confirme el pedido» y no ofrece Reenviar",
+      async (lastError) => {
+        (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+          entrega({ id: "dd", eventId: "evt_d", state: "failed", deferred: true, lastError, attempts: 0, lastStatusCode: null, succeededAt: null }),
+        ]);
+        montar();
+        const f = await fila("evt_d");
+        expect(f.getByText("Esperando que se confirme el pedido")).toBeInTheDocument();
+        expect(f.queryByText(/falla/i)).not.toBeInTheDocument();
+        if (lastError) expect(f.queryByText(lastError)).not.toBeInTheDocument();
+        expect(f.queryByRole("button", { name: /Reenviar/ })).not.toBeInTheDocument();
+      },
+    );
+
+    it("con deferred=false y awaiting_confirmation manda el backend: es una falla común y se puede reenviar", async () => {
+      (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+        entrega({ id: "df", eventId: "evt_f", state: "failed", deferred: false, lastError: "awaiting_confirmation", succeededAt: null }),
+      ]);
+      montar();
+      const f = await fila("evt_f");
+      expect(f.getByText("Con falla, se reintenta")).toBeInTheDocument();
+      expect(f.getByRole("button", { name: "Reenviar evt_f" })).toBeEnabled();
+    });
+
+    it("sin el campo deferred sigue la regla de antes: failed + awaiting_confirmation es una espera", async () => {
+      (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+        entrega({ id: "da", eventId: "evt_a", state: "failed", lastError: "awaiting_confirmation", succeededAt: null }),
+        entrega({ id: "db", eventId: "evt_b", state: "failed", lastError: "http_error", lastStatusCode: 502 }),
+      ]);
+      montar();
+      const a = await fila("evt_a");
+      expect(a.getByText("Esperando que se confirme el pedido")).toBeInTheDocument();
+      expect(a.queryByRole("button", { name: /Reenviar/ })).not.toBeInTheDocument();
+      expect((await fila("evt_b")).getByRole("button", { name: "Reenviar evt_b" })).toBeEnabled();
+    });
+  });
+
+  it("la columna del estado del pedido se llama «Estado del pedido»", async () => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([entrega()]);
+    montar();
+    await fila("evt_1001");
+    expect(screen.getByRole("columnheader", { name: "Estado del pedido" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Pedido" })).not.toBeInTheDocument();
+  });
+
+  it("un código con el nombre de una propiedad de Object («constructor») sale tal cual y no rompe la fila", async () => {
+    (adminListWebhookDeliveries as jest.Mock).mockResolvedValue([
+      entrega({ id: "dc", eventId: "evt_c", eventType: "constructor", state: "constructor" as PartnerWebhookDelivery["state"], status: "toString", previousStatus: "valueOf", lastError: "hasOwnProperty" }),
+      entrega({ id: "dk", eventId: "evt_k", state: "skipped", status: "constructor", previousStatus: null, lastError: "constructor" }),
+    ]);
+    montar();
+    const f = await fila("evt_c");
+    // Evento, estado de la entrega, estados del pedido (anterior → actual) y motivo: cada uno, su código tal cual.
+    expect(f.getByText("constructor", { selector: "span.font-medium" })).toBeInTheDocument();
+    expect(f.getByText("valueOf → toString")).toBeInTheDocument();
+    expect(f.getByText("hasOwnProperty")).toBeInTheDocument();
+    const k = await fila("evt_k");
+    expect(k.getAllByText("constructor")).toHaveLength(2);
   });
 
   it("si las entregas no cargan, lo dice y permite reintentar sin tapar el resto", async () => {

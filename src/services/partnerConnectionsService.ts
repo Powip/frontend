@@ -157,6 +157,11 @@ export interface PartnerWebhookDelivery {
   lastStatusCode: number | null;
   /** Motivo en código (`awaiting_confirmation`, `lead_not_confirmed`, `connection_inactive`, …). */
   lastError: string | null;
+  /**
+   * Diferida: espera a que se confirme el pedido (falla, sin cuerpo y con diferimientos). La calcula el backend; una
+   * respuesta de un backend anterior no la trae, y entonces la pantalla se guía por `lastError`.
+   */
+  deferred?: boolean;
   lastAttemptAt: string | null;
   nextAttemptAt: string | null;
   succeededAt: string | null;
@@ -166,9 +171,10 @@ export interface PartnerWebhookDelivery {
 export interface PartnerWebhookTestResult {
   ok: boolean;
   /** Código HTTP, si el servidor llegó a responder. */
-  status?: number;
+  status?: number | null;
+  /** Tiempo que tardó; 0 si no se llegó a enviar nada (`decrypt_failed`, `header_invalid`). */
   latencyMs: number;
-  /** Motivo en código si no hubo respuesta (`network_error`, `blocked`, …). */
+  /** Motivo en código si no hubo respuesta (`network_error`, `timeout`, `ssrf_blocked`, `decrypt_failed`, `header_invalid`, …). */
   error?: string;
 }
 

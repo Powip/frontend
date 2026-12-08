@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -61,8 +61,16 @@ const ESTADOS_PEDIDO: OrderStatus[] = [
   "ANULADO",
 ];
 
+/**
+ * Busca en una tabla de códigos solo entre sus claves propias: un código como `constructor` o `toString` no tiene que
+ * dar la función heredada de Object, sino quedar sin traducir (la pantalla lo muestra tal cual).
+ */
+function buscar<T>(tabla: Readonly<Record<string, T>>, codigo: string | null | undefined): T | undefined {
+  return codigo != null && Object.hasOwn(tabla, codigo) ? tabla[codigo] : undefined;
+}
+
 /** Etiqueta en español de un estado de pedido; uno que la pantalla no conoce sale tal cual. */
-const etiquetaPedido = (estado: string): string => ORDER_STATUS_LABEL[estado as OrderStatus] ?? estado;
+const etiquetaPedido = (estado: string): string => buscar<string>(ORDER_STATUS_LABEL, estado) ?? estado;
 
 const nombreTienda = (c: PartnerConnection) => c.storeName ?? c.storeId;
 
@@ -83,7 +91,7 @@ const MOTIVO_DESACTIVADO: Record<PartnerWebhookDisabledReason, { estado: string;
 
 function estadoDelWebhook(w: PartnerWebhook): { texto: string; tono: Tono } {
   if (w.active) return { texto: "Activo", tono: "ok" };
-  const motivo = MOTIVO_DESACTIVADO[w.disabledReason ?? "manual"] ?? MOTIVO_DESACTIVADO.manual;
+  const motivo = buscar(MOTIVO_DESACTIVADO, w.disabledReason ?? "manual") ?? MOTIVO_DESACTIVADO.manual;
   return { texto: motivo.estado, tono: w.disabledReason === "manual" || !w.disabledReason ? "warn" : "bad" };
 }
 
@@ -142,7 +150,7 @@ const MOTIVO_ENTREGA: Record<string, string> = {
 function motivoDeEntrega(e: PartnerWebhookDelivery): string | null {
   if (!e.lastError) return null;
   if (e.lastError === "http_error" && e.lastStatusCode === 410) return "La URL ya no existe (410)";
-  return MOTIVO_ENTREGA[e.lastError] ?? e.lastError;
+  return buscar(MOTIVO_ENTREGA, e.lastError) ?? e.lastError;
 }
 
 /** Estado del pedido en el aviso, «Anterior → Actual». El actual puede faltar (columna nula): sale «—». */
@@ -150,6 +158,13 @@ function estadoDelPedido(e: PartnerWebhookDelivery): string {
   const actual = e.status ? etiquetaPedido(e.status) : "—";
   return e.previousStatus ? `${etiquetaPedido(e.previousStatus)} → ${actual}` : actual;
 }
+
+/**
+ * ¿Es una entrega diferida, a la espera de que se confirme el pedido? El backend lo dice en `deferred` (falla, sin cuerpo
+ * y con diferimientos). Si la respuesta no trae el campo (backend anterior), se sigue la regla de antes: falla con
+ * `awaiting_confirmation`.
+ */
+const estaDiferida = (e: PartnerWebhookDelivery): boolean => e.deferred ?? (e.state === "failed" && e.lastError === "awaiting_confirmation");
 
 interface DescripcionEntrega {
   texto: string;
@@ -166,7 +181,7 @@ interface DescripcionEntrega {
  */
 function describirEntrega(e: PartnerWebhookDelivery): DescripcionEntrega {
   const error = e.lastError;
-  if (e.state === "failed" && error === "awaiting_confirmation") {
+  if (estaDiferida(e)) {
     return { texto: "Esperando que se confirme el pedido", tono: "neutro", motivo: null, reenviable: false };
   }
   if (e.state === "skipped" && error === "lead_not_confirmed") {
@@ -178,7 +193,7 @@ function describirEntrega(e: PartnerWebhookDelivery): DescripcionEntrega {
   if (e.state === "dead" && error === "connection_inactive") {
     return { texto: "Descartada: la conexión no estaba activa", tono: "neutro", motivo: null, reenviable: false };
   }
-  const base = ESTADO_ENTREGA[e.state] ?? { texto: e.state, tono: "neutro" as const };
+  const base = buscar(ESTADO_ENTREGA, e.state) ?? { texto: e.state, tono: "neutro" as const };
   return {
     ...base,
     motivo: motivoDeEntrega(e),
@@ -186,14 +201,30 @@ function describirEntrega(e: PartnerWebhookDelivery): DescripcionEntrega {
   };
 }
 
-function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWebhookDelivery[]; ocupado: boolean; onReenviar: (e: PartnerWebhookDelivery) => void }) {
+const AVISO_CONEXION_INACTIVA = "La conexión no está activa";
+
+function TablaEntregas({
+  entregas,
+  ocupado,
+  conexionActiva,
+  avisoInactivaId,
+  onReenviar,
+}: {
+  entregas: PartnerWebhookDelivery[];
+  ocupado: boolean;
+  /** Con la conexión inactiva el backend responde 409 a todo reenvío: el botón queda deshabilitado, con la misma pista que «Enviar prueba». */
+  conexionActiva: boolean;
+  /** Id del aviso visible «La conexión no está activa», al que se ata cada botón deshabilitado. */
+  avisoInactivaId: string;
+  onReenviar: (e: PartnerWebhookDelivery) => void;
+}) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-[12px]">
         <thead>
           <tr className="border-b border-pc-border-soft text-pc-text-muted">
             <th className="py-1 pr-2 font-semibold">Evento</th>
-            <th className="py-1 pr-2 font-semibold">Pedido</th>
+            <th className="py-1 pr-2 font-semibold">Estado del pedido</th>
             <th className="py-1 pr-2 font-semibold">Entrega</th>
             <th className="py-1 pr-2 font-semibold">Intentos</th>
             <th className="py-1 pr-2 font-semibold">Último código</th>
@@ -210,7 +241,7 @@ function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWeb
               <tr key={e.id} className="border-b border-pc-border-soft align-top last:border-0">
                 <td className="py-1.5 pr-2">
                   <span className="block font-medium" title={e.eventType}>
-                    {EVENTO[e.eventType] ?? e.eventType}
+                    {buscar(EVENTO, e.eventType) ?? e.eventType}
                   </span>
                   <span className="block font-mono text-[11px] text-pc-text-muted">{e.eventId}</span>
                 </td>
@@ -226,7 +257,15 @@ function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWeb
                 <td className="py-1.5 pr-2">{fechaHora(e.expiresAt)}</td>
                 <td className="py-1.5 text-right">
                   {d.reenviable && (
-                    <button type="button" disabled={ocupado} aria-label={`Reenviar ${e.eventId}`} onClick={() => onReenviar(e)} className={BOTON}>
+                    <button
+                      type="button"
+                      disabled={ocupado || !conexionActiva}
+                      aria-label={`Reenviar ${e.eventId}`}
+                      title={conexionActiva ? undefined : AVISO_CONEXION_INACTIVA}
+                      aria-describedby={conexionActiva ? undefined : avisoInactivaId}
+                      onClick={() => onReenviar(e)}
+                      className={BOTON}
+                    >
                       Reenviar
                     </button>
                   )}
@@ -242,16 +281,23 @@ function TablaEntregas({ entregas, ocupado, onReenviar }: { entregas: PartnerWeb
 
 // ─── Prueba ──────────────────────────────────────────────────────────────────
 
+/** Errores de la prueba que se dan antes de abrir la conexión: no se mandó nada, así que no hay tiempo que mostrar. */
+const ERRORES_SIN_ENVIO = ["decrypt_failed", "header_invalid"];
+
 function textoDePrueba(r: PartnerWebhookTestResult): string {
-  if (r.ok) return r.status === undefined ? `Respondió en ${r.latencyMs} ms.` : `Respondió ${r.status} en ${r.latencyMs} ms.`;
-  if (r.status !== undefined) return `La prueba falló: respondió ${r.status} en ${r.latencyMs} ms.`;
+  if (r.ok) return r.status == null ? `Respondió en ${r.latencyMs} ms.` : `Respondió ${r.status} en ${r.latencyMs} ms.`;
+  if (r.status != null) return `La prueba falló: respondió ${r.status} en ${r.latencyMs} ms.`;
   // Se baja la inicial solo del texto traducido; un código que la pantalla no conoce sale como llegó.
-  const traducido = r.error ? MOTIVO_ENTREGA[r.error] : undefined;
+  const traducido = buscar(MOTIVO_ENTREGA, r.error);
   const motivo = traducido ? minuscula(traducido) : (r.error ?? "sin respuesta");
+  if (r.error && ERRORES_SIN_ENVIO.includes(r.error)) return `La prueba falló: ${motivo}.`;
   return `La prueba falló: ${motivo} (${r.latencyMs} ms).`;
 }
 
 // ─── Formulario ──────────────────────────────────────────────────────────────
+
+/** Tapa lo escrito con puntos sin ser un campo de contraseña. `-webkit-text-security` no está en los tipos de CSS. */
+const VALOR_ENMASCARADO = { WebkitTextSecurity: "disc" } as CSSProperties;
 
 const mismoConjunto = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -330,9 +376,12 @@ function Formulario({
           placeholder="https://…"
           autoComplete="off"
           spellCheck={false}
+          aria-describedby={`webhook-url-ayuda-${id}`}
           className={ESTILO_CAMPO}
         />
-        <p className="text-[12px] text-pc-text-muted">Tiene que ser https, con un dominio (no una IP) y sin usuario ni contraseña.</p>
+        <p id={`webhook-url-ayuda-${id}`} className="text-[12px] text-pc-text-muted">
+          Tiene que ser https en el puerto 443 (no se aceptan otros), con un dominio (no una IP) y sin usuario ni contraseña.
+        </p>
       </Campo>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -349,14 +398,21 @@ function Formulario({
           />
         </Campo>
         <Campo id={`webhook-header-valor-${id}`} label="Valor del header">
+          {/* No es `type="password"`: el gestor de contraseñas del navegador podría ofrecer o pisar este valor con una contraseña
+              guardada, y el token del partner se cambiaría sin que nadie lo note. Es texto, tapado con puntos por CSS, y con
+              las marcas que los gestores (1Password, LastPass) leen para dejarlo en paz. Nunca se muestra en claro. */}
           <input
             id={`webhook-header-valor-${id}`}
-            type="password"
+            type="text"
             value={valor}
             onChange={(e) => setValor(e.target.value)}
             disabled={quitar}
-            autoComplete="new-password"
+            autoComplete="off"
             spellCheck={false}
+            data-1p-ignore
+            data-lpignore="true"
+            aria-describedby={faltaValor ? `webhook-falta-valor-${id}` : undefined}
+            style={VALOR_ENMASCARADO}
             className={ESTILO_CAMPO}
           />
         </Campo>
@@ -374,7 +430,11 @@ function Formulario({
           Quitar el header de autorización
         </label>
       )}
-      {faltaValor && <Nota tono="warn">Para poner o cambiar el nombre del header hay que escribir también su valor.</Nota>}
+      {faltaValor && (
+        <div id={`webhook-falta-valor-${id}`}>
+          <Nota tono="warn">Para poner o cambiar el nombre del header hay que escribir también su valor.</Nota>
+        </div>
+      )}
 
       <fieldset className="m-0 min-w-0 space-y-1.5 border-0 p-0">
         <legend className="mb-1 font-medium">Estados que se avisan</legend>
@@ -514,6 +574,7 @@ export function PartnerWebhookSection({ conexion, now }: { conexion: PartnerConn
   const tienda = nombreTienda(conexion);
   const desconectada = conexion.status === "disconnected";
   const conexionActiva = conexion.status === "active";
+  const avisoInactivaId = `webhook-inactiva-${conexion.id}`;
 
   /** Una acción a la vez. Salga como salga, vuelve a pedir lo que corresponde: si falló sin respuesta clara, pudo haberse hecho. */
   const correr = async <T,>(fn: () => Promise<T>, refrescar: Refrescar[]): Promise<{ valor: T } | undefined> => {
@@ -567,7 +628,7 @@ export function PartnerWebhookSection({ conexion, now }: { conexion: PartnerConn
   };
 
   const reenviar = async (entrega: PartnerWebhookDelivery) => {
-    if (await correr(() => adminResendWebhookDelivery(conexion.id, entrega.id), ["entregas"])) toast.success("Entrega reenviada");
+    if (await correr(() => adminResendWebhookDelivery(conexion.id, entrega.id), ["entregas"])) toast.success("Entrega puesta en cola de nuevo");
   };
 
   const cuerpo = () => {
@@ -632,7 +693,11 @@ export function PartnerWebhookSection({ conexion, now }: { conexion: PartnerConn
           <button type="button" disabled={ocupado || !conexionActiva} onClick={() => void probar()} className={BOTON}>
             Enviar prueba
           </button>
-          {!conexionActiva && <span className="text-[12px] text-pc-text-muted">La conexión no está activa</span>}
+          {!conexionActiva && (
+            <span id={avisoInactivaId} className="text-[12px] text-pc-text-muted">
+              {AVISO_CONEXION_INACTIVA}
+            </span>
+          )}
         </div>
         {prueba && (
           <p role="status" className={`text-[13px] ${prueba.ok ? "text-pc-ok" : "text-pc-bad"}`}>
@@ -676,7 +741,13 @@ export function PartnerWebhookSection({ conexion, now }: { conexion: PartnerConn
           ) : entregas.data.length === 0 ? (
             <p className="text-[13px] text-pc-text-muted">Todavía no hay entregas.</p>
           ) : (
-            <TablaEntregas entregas={entregas.data} ocupado={ocupado} onReenviar={(e) => void reenviar(e)} />
+            <TablaEntregas
+              entregas={entregas.data}
+              ocupado={ocupado}
+              conexionActiva={conexionActiva}
+              avisoInactivaId={avisoInactivaId}
+              onReenviar={(e) => void reenviar(e)}
+            />
           )}
         </div>
       </>
