@@ -381,9 +381,54 @@ describe("addOnsDeCliente", () => {
     });
   });
 
-  it("crmApagadoNoSeMuestra: la lista del cliente no trae la fila del CRM chat apagado", () => {
-    const lista = addOnsDeCliente(cliente({ addOns: [addOn("crm", 29)] }), SIN_USO, filas());
+  it("crmApagadoNoSeMuestra: a un cliente que no lo tiene no le sale la fila del CRM chat apagado", () => {
+    const lista = addOnsDeCliente(cliente({ addOns: [addOn("courier", 49)] }), SIN_USO, filas());
     expect(lista.some((x) => x.fila.key === "crm")).toBe(false);
+  });
+
+  it("crmApagadoPeroContratadoApareceParaEseCliente: la fila sale solo para quien lo tiene, entre IA y Payment", () => {
+    const conEl = addOnsDeCliente(cliente({ addOns: [addOn("crm", 29, { name: "CRM chat" })] }), SIN_USO, filas());
+    expect(conEl.map((x) => x.fila.key)).toEqual(["courier", "sunat", "marketplace", "ia", "crm", "pay"]);
+    expect(de(conEl, "crm")).toMatchObject({
+      fila: { label: "CRM chat", icono: "💬", code: "crm", activo: false },
+      estado: "CONTRATADO",
+      uso: null,
+      usoTexto: "—",
+      ingresoMes: 29,
+      noLoUsa: false,
+      tieneAddOn: true,
+      ofrecible: false,
+    });
+    // Regalado: Sin cobrar con ingreso 0.
+    const regalado = addOnsDeCliente(cliente({ addOns: [addOn("crm", 0)] }), SIN_USO, filas());
+    expect(de(regalado, "crm")).toMatchObject({ estado: "SIN_COBRAR", ingresoMes: 0, tieneAddOn: true });
+    // Otro cliente, con el mismo catálogo, no la ve.
+    expect(addOnsDeCliente(cliente(), SIN_USO, filas()).some((x) => x.fila.key === "crm")).toBe(false);
+    // El catálogo con el CRM activo no la duplica.
+    const activo = filas(CATALOGO.map((c) => (c.code === "crm" ? { ...c, active: true } : c)));
+    const unica = addOnsDeCliente(cliente({ addOns: [addOn("crm", 29)] }), SIN_USO, activo);
+    expect(unica.filter((x) => x.fila.key === "crm")).toHaveLength(1);
+  });
+
+  it("iaApagadoPeroContratadoMuestraSuEstado: con el add-on, Agentes IA muestra su estado real aunque el catálogo lo apague", () => {
+    const pago = addOnsDeCliente(cliente({ addOns: [addOn("crm_pau", 119)] }), SIN_USO, filas());
+    expect(de(pago, "ia")).toMatchObject({
+      estado: "CONTRATADO",
+      uso: null,
+      usoTexto: "—",
+      ingresoMes: 119,
+      noLoUsa: false,
+      tieneAddOn: true,
+      ofrecible: false,
+    });
+    const regalado = addOnsDeCliente(cliente({ addOns: [addOn("crm_pau", 0)] }), SIN_USO, filas());
+    expect(de(regalado, "ia")).toMatchObject({ estado: "SIN_COBRAR", ingresoMes: 0, noLoUsa: false, ofrecible: false });
+    // Quien no lo tiene sigue viendo «Próximamente».
+    expect(de(addOnsDeCliente(cliente(), SIN_USO, filas()), "ia")).toMatchObject({
+      estado: "PROXIMAMENTE",
+      tieneAddOn: false,
+      ofrecible: false,
+    });
   });
 
   it("el CRM chat activo es una fila normal sin uso medible", () => {

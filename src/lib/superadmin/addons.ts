@@ -122,14 +122,35 @@ const textoDeUso = (key: FilaAddOn["key"], uso: number | null): string => {
 };
 
 /**
+ * Las filas que ve un cliente: las generales, más la del CRM chat si el catálogo la tiene oculta (apagada) y ese
+ * cliente la tiene contratada. Va entre Agentes IA y POWIP Payment, como cuando está activa.
+ */
+function filasDelCliente(delCliente: AdminClient["addOns"], filas: FilaAddOn[]): FilaAddOn[] {
+  if (filas.some((f) => f.key === "crm")) return filas;
+  const propio = delCliente.find((a) => mismoCodigo(a.code, "crm"));
+  if (!propio) return filas;
+  const fila: FilaAddOn = {
+    key: "crm",
+    label: propio.name || "CRM chat",
+    icono: "💬",
+    code: propio.code,
+    precioMes: null,
+    activo: false,
+  };
+  const antesDePay = filas.findIndex((f) => f.key === "pay");
+  return antesDePay === -1 ? [...filas, fila] : [...filas.slice(0, antesDePay), fila, ...filas.slice(antesDePay)];
+}
+
+/**
  * El estado de cada fila para un cliente. `client.addOns` ya trae solo los add-ons vigentes hoy (el backend filtra por
- * fecha de fin), así que todo lo que está ahí cuenta como add-on del cliente.
+ * fecha de fin), así que todo lo que está ahí cuenta como add-on del cliente. Quien tiene un add-on ve su estado real
+ * aunque el catálogo lo tenga apagado (la plata está y suma al MRR); quien no lo tiene ve «Próximamente».
  */
 export function addOnsDeCliente(client: AdminClient | null, uso: UsoEmpresa, filas: FilaAddOn[]): AddOnDeCliente[] {
   const delCliente = client?.addOns ?? [];
   const durationDays = client?.durationDays ?? DURACION_POR_DEFECTO;
 
-  return filas.map((fila) => {
+  return filasDelCliente(delCliente, filas).map((fila) => {
     const propios = fila.code ? delCliente.filter((a) => mismoCodigo(a.code, fila.code)) : [];
     // Si por error llegaran dos, el que se cobra manda sobre el regalado.
     const tiene = propios.find((a) => a.amount > 0 && !a.manual) ?? propios[0] ?? null;
@@ -138,8 +159,8 @@ export function addOnsDeCliente(client: AdminClient | null, uso: UsoEmpresa, fil
     const usaSinTenerlo = !tieneAddOn && usoFila !== null && usoFila > 0;
 
     let estado: EstadoAddOn;
-    if (!fila.activo) estado = "PROXIMAMENTE";
-    else if (tiene) estado = tiene.amount > 0 && !tiene.manual ? "CONTRATADO" : "SIN_COBRAR";
+    if (tiene) estado = tiene.amount > 0 && !tiene.manual ? "CONTRATADO" : "SIN_COBRAR";
+    else if (!fila.activo) estado = "PROXIMAMENTE";
     else estado = usaSinTenerlo ? "SIN_COBRAR" : "NO_TIENE";
 
     let ingresoMes: number | null = null;
