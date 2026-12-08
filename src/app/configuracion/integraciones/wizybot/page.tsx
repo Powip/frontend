@@ -50,19 +50,26 @@ function formatear(formato: Intl.DateTimeFormat, iso: string): string {
 
 const nombreTienda = (c: PartnerConnection) => c.storeName ?? c.storeId;
 
-/** Qué pedidos de la tienda ve Wizybot, según el alcance. Lo usa el texto que se acepta y la línea de la conexión activa. */
+/** Qué pedidos de la tienda ve Wizybot, según el alcance: la línea de la conexión activa. */
 const PEDIDOS_QUE_VE: Record<PartnerReadScope, string> = {
   partner_orders: "los pedidos que cierre Wizybot",
   all_store_orders: "todos los pedidos de la tienda",
 };
 
+/** Qué pedidos se nombran en el texto que se acepta: el alcance abre la frase y toda la lista de datos cuelga de ella. */
+const PEDIDOS_DEL_CONSENTIMIENTO: Record<PartnerReadScope, (tienda: string) => string> = {
+  partner_orders: (tienda) => `de los pedidos que cierre Wizybot en la tienda ${tienda}`,
+  all_store_orders: (tienda) => `de todos los pedidos de la tienda ${tienda}`,
+};
+
 /**
- * El texto que el comerciante acepta. Dice lo mismo que la versión `consentVersionFor(readScope)` que se manda al
- * aceptar: el único tramo que cambia entre alcances es qué pedidos se comparten (`PEDIDOS_QUE_VE`). Si cambia una palabra,
- * cambia la versión (en el servicio y en el backend).
+ * El texto que el comerciante acepta. Va junto con la versión `consentVersionFor(readScope)` que se manda al aceptar: el
+ * único tramo que cambia entre alcances es de qué pedidos se comparten todos los datos (`PEDIDOS_DEL_CONSENTIMIENTO`). Si
+ * cambia una palabra, cambia la versión (en el servicio y en el backend), salvo la v2: nunca se desplegó, así que este
+ * texto es el de su primer despliegue.
  */
 const textoConsentimiento = (tienda: string, readScope: PartnerReadScope) =>
-  `Autorizo a Powip a compartir con Wizybot, para la tienda ${tienda}, el nombre y teléfono del cliente, la dirección de entrega, los productos y montos, y el estado y seguimiento de ${PEDIDOS_QUE_VE[readScope]}, para que Wizybot pueda informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
+  `Autorizo a Powip a compartir con Wizybot estos datos ${PEDIDOS_DEL_CONSENTIMIENTO[readScope](tienda)}: nombre y teléfono del cliente, dirección de entrega, productos y montos, y estado y seguimiento. Wizybot los usa para informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
 
 /** 409 del backend al autorizar: el texto que el comerciante leyó ya no es el vigente (Powip amplió el alcance). */
 const esConflicto = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 409;

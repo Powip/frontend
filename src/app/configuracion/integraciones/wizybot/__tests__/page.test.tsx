@@ -3,8 +3,9 @@
  *
  * Comportamiento verificado:
  * 1. Sin conexión → "Sin conexión" y el texto para pedir que se habilite.
- * 2. `pending_consent` + admin → texto de autorización con la tienda y con qué pedidos se comparten (según el alcance de
- *    lectura: «todos los pedidos de la tienda» o «los pedidos que cierre Wizybot»), checkbox y "Autorizar y conectar"
+ * 2. `pending_consent` + admin → texto de autorización con la tienda y de qué pedidos se comparten todos los datos (según
+ *    el alcance de lectura: «estos datos de todos los pedidos de la tienda» o «estos datos de los pedidos que cierre
+ *    Wizybot en la tienda», antes de «nombre y teléfono»), checkbox y "Autorizar y conectar"
  *    desactivado hasta marcarlo; al confirmar manda `acceptConsent(id, '2026-12-v2-<alcance>')`, avisa y vuelve a pedir
  *    la lista.
  * 2b. Un 409 al autorizar (el texto cambió con la página abierta): aviso con el mensaje del backend, la casilla vuelve a
@@ -115,13 +116,13 @@ function renderPage() {
   };
 }
 
-/** El texto que lee el comerciante: igual para los dos alcances salvo qué pedidos se comparten (al final de la lista). */
+/** El texto que lee el comerciante: igual para los dos alcances salvo de qué pedidos se comparten todos los datos. */
 const textoConsentimiento = (pedidos: string) =>
-  `Autorizo a Powip a compartir con Wizybot, para la tienda Tienda Lima, el nombre y teléfono del cliente, la dirección de entrega, los productos y montos, y el estado y seguimiento de ${pedidos}, para que Wizybot pueda informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
+  `Autorizo a Powip a compartir con Wizybot estos datos ${pedidos}: nombre y teléfono del cliente, dirección de entrega, productos y montos, y estado y seguimiento. Wizybot los usa para informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
 
 const TEXTO_CONSENTIMIENTO = {
-  partner_orders: textoConsentimiento("los pedidos que cierre Wizybot"),
-  all_store_orders: textoConsentimiento("todos los pedidos de la tienda"),
+  partner_orders: textoConsentimiento("de los pedidos que cierre Wizybot en la tienda Tienda Lima"),
+  all_store_orders: textoConsentimiento("de todos los pedidos de la tienda Tienda Lima"),
 } as const;
 
 beforeEach(() => {
@@ -182,14 +183,15 @@ describe("Wizybot: pendiente de autorización", () => {
     expect(listMock).toHaveBeenCalledTimes(2);
   });
 
-  it("con all_store_orders el texto dice «todos los pedidos de la tienda» y al autorizar manda '2026-12-v2-all_store_orders'", async () => {
+  it("con all_store_orders el texto dice «estos datos de todos los pedidos de la tienda» y al autorizar manda '2026-12-v2-all_store_orders'", async () => {
     const user = userEvent.setup();
     listMock.mockResolvedValueOnce([conexion({ readScope: "all_store_orders" })]).mockResolvedValue([activa({ readScope: "all_store_orders" })]);
     acceptMock.mockResolvedValue(activa({ readScope: "all_store_orders" }));
     renderPage();
 
     expect(await screen.findByText(TEXTO_CONSENTIMIENTO.all_store_orders)).toBeInTheDocument();
-    expect(screen.getByText(/y el estado y seguimiento de todos los pedidos de la tienda, para que Wizybot/)).toBeInTheDocument();
+    // Los datos cuelgan del alcance: «estos datos de todos los pedidos de la tienda» va antes de «nombre y teléfono».
+    expect(screen.getByText(/estos datos de todos los pedidos de la tienda Tienda Lima: nombre y teléfono/)).toBeInTheDocument();
     expect(screen.queryByText(/los pedidos que cierre Wizybot/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox"));
@@ -199,14 +201,17 @@ describe("Wizybot: pendiente de autorización", () => {
     expect(acceptMock).toHaveBeenCalledTimes(1);
   });
 
-  it("con partner_orders el texto dice «los pedidos que cierre Wizybot» y manda '2026-12-v2-partner_orders'", async () => {
+  it("con partner_orders el texto dice «estos datos de los pedidos que cierre Wizybot en la tienda» y manda '2026-12-v2-partner_orders'", async () => {
     const user = userEvent.setup();
     listMock.mockResolvedValueOnce([conexion({ readScope: "partner_orders" })]).mockResolvedValue([activa()]);
     acceptMock.mockResolvedValue(activa());
     renderPage();
 
     expect(await screen.findByText(TEXTO_CONSENTIMIENTO.partner_orders)).toBeInTheDocument();
-    expect(screen.getByText(/y el estado y seguimiento de los pedidos que cierre Wizybot, para que Wizybot/)).toBeInTheDocument();
+    // Los datos cuelgan del alcance: «estos datos de los pedidos que cierre Wizybot en la tienda» va antes de «nombre y teléfono».
+    expect(
+      screen.getByText(/estos datos de los pedidos que cierre Wizybot en la tienda Tienda Lima: nombre y teléfono/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/todos los pedidos de la tienda/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox"));
@@ -221,7 +226,7 @@ describe("Wizybot: pendiente de autorización", () => {
     // Con la página abierta, Powip amplió el alcance: el backend ya no acepta la versión vieja.
     listMock.mockResolvedValueOnce([conexion()]).mockResolvedValue([conexion({ readScope: "all_store_orders" })]);
     acceptMock.mockRejectedValue({
-      response: { status: 409, data: { message: "El texto de autorización cambió. Léelo de nuevo antes de autorizar." } },
+      response: { status: 409, data: { message: "El texto de autorización cambió: vuelve a leerlo." } },
     });
     renderPage();
 
@@ -229,7 +234,7 @@ describe("Wizybot: pendiente de autorización", () => {
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("El texto de autorización cambió. Léelo de nuevo antes de autorizar."),
+      expect(toast.error).toHaveBeenCalledWith("El texto de autorización cambió: vuelve a leerlo."),
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-partner_orders");
@@ -241,7 +246,7 @@ describe("Wizybot: pendiente de autorización", () => {
     const user = userEvent.setup();
     // La lista que vuelve trae el MISMO alcance (la tarjeta no se reinicia sola): la casilla se desmarca por el 409.
     listMock.mockResolvedValue([conexion()]);
-    acceptMock.mockRejectedValue({ response: { status: 409, data: { message: "El texto de autorización cambió." } } });
+    acceptMock.mockRejectedValue({ response: { status: 409, data: { message: "El texto de autorización cambió: vuelve a leerlo." } } });
     renderPage();
 
     await user.click(await screen.findByRole("checkbox"));
