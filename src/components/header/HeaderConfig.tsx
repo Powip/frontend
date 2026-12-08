@@ -20,6 +20,7 @@ export function HeaderConfig({ title, description, children }: Props) {
     "/configuracion/editar-usuario",
     "/configuracion/empresa",
     "/configuracion/whatsapp",
+    "/configuracion/rastreo-marca",
   ];
 
   const shouldShowBackButton = showBackButtonRoutes.includes(pathname);

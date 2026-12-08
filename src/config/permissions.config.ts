@@ -281,6 +281,28 @@ export const canSeeDeliveryReview = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
+/** Marca del rastreo (logo, colores, nombre y dominio propio): pantalla en Configuración. */
+export const TRACKING_BRAND_ROUTE = "/configuracion/rastreo-marca";
+
+/**
+ * Módulo en prueba: misma regla que canSeeDeliveryModule (lista de correos separada por comas; sin variable o
+ * vacía solo entra joel@aranni.com.pe y "*" la abre a todos). ms-ventas aplica la misma lista
+ * (TRACKING_BRAND_ACCESS_EMAILS) a sus endpoints. El rastreo público no depende de esta lista.
+ */
+export const DEFAULT_TRACKING_BRAND_ACCESS_EMAILS = "joel@aranni.com.pe";
+
+export const canSeeTrackingBrand = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_TRACKING_BRAND_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw?.trim() ? raw : DEFAULT_TRACKING_BRAND_ACCESS_EMAILS)
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim().toLowerCase());
+};
+
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
@@ -291,6 +313,7 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
     return false;
   if (underRoute(pathname, DELIVERY_REVIEW_ROUTE) && !canSeeDeliveryReview(user?.email))
     return false;
+  if (underRoute(pathname, TRACKING_BRAND_ROUTE) && !canSeeTrackingBrand(user?.email)) return false;
   if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
@@ -307,6 +330,7 @@ const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
   ...DELIVERY_MODULE_ROUTES,
   TEAM_MODULE_ROUTE,
   DELIVERY_REVIEW_ROUTE,
+  TRACKING_BRAND_ROUTE,
 ];
 
 /**

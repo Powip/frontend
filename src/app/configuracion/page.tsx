@@ -3,9 +3,14 @@ import Header from "@/components/header/Header";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Card, CardContent } from "@/components/ui/card";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
-import { canSeeWhatsAppTab, WHATSAPP_TAB_ROUTE } from "@/config/permissions.config";
+import {
+  canSeeTrackingBrand,
+  canSeeWhatsAppTab,
+  TRACKING_BRAND_ROUTE,
+  WHATSAPP_TAB_ROUTE,
+} from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import { Building2, Store, User, Blocks, CreditCard, Warehouse } from "lucide-react";
+import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette } from "lucide-react";
 import Link from "next/link";
 import { HelpHeaderLink, HelpSection } from "./_components/HelpSection";
 
@@ -75,6 +80,19 @@ export default function ConfiguracionPage() {
             href: WHATSAPP_TAB_ROUTE,
             color: "text-emerald-600",
             bgColor: "bg-emerald-50",
+          },
+        ]
+      : []),
+    // Módulo en prueba: solo las cuentas de NEXT_PUBLIC_TRACKING_BRAND_ACCESS_EMAILS.
+    ...(canSeeTrackingBrand(auth?.user?.email)
+      ? [
+          {
+            title: "Marca del rastreo",
+            description: "Logo, colores y dominio propio de la página de seguimiento",
+            icon: Palette,
+            href: TRACKING_BRAND_ROUTE,
+            color: "text-primary",
+            bgColor: "bg-primary/5",
           },
         ]
       : []),
