@@ -25,9 +25,11 @@ const SECCIONES = [
   { href: "/superadmin", label: "Resumen" },
   { href: "/superadmin/clientes", label: "Clientes" },
   { href: "/superadmin/ingresos", label: "Ingresos" },
+  { href: "/superadmin/unit-economics", label: "Unit Economics" },
   { href: "/superadmin/usuarios", label: "Usuarios" },
   { href: "/superadmin/historial", label: "Historial" },
   { href: "/superadmin/plataforma", label: "Plataforma" },
+  { href: "/superadmin/configuracion", label: "Configuración" },
   { href: "/superadmin/crm", label: "CRM" },
 ];
 
