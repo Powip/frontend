@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FilaAddOn } from "@/lib/superadmin/addons";
+import { toWhatsAppDigits } from "@/lib/phone";
 import type { OfferChannel, OfferDiscount } from "@/lib/superadmin/types";
 import { ofrecerAddOn } from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
@@ -78,7 +79,8 @@ export function OfrecerDialog({
   };
 
   if (registrada) {
-    const digitos = telefono?.replace(/\D/g, "") ?? "";
+    // Con código de país («+56…») se respeta; un celular peruano de 9 dígitos recibe el 51.
+    const digitos = toWhatsAppDigits(telefono);
     const correo = email?.trim() ?? "";
     return (
       <DialogoAccion titulo={`Ofrecer: ${fila.label}`} descripcion={`A: ${empresa}`} guardando={false} onClose={onClose}>

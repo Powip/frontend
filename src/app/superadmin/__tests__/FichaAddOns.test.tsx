@@ -224,6 +224,29 @@ describe("tarjeta «Suscripción»", () => {
     expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Paga");
   });
 
+  it("con un ms-subscription viejo (sin planMrr ni addOnsMrr) el total sale del MRR y el add-on dice «—» sin «/mes»", () => {
+    const viejo = cliente({ mrr: 148 }) as Partial<AdminClient>;
+    delete viejo.planMrr;
+    delete viejo.addOnsMrr;
+    pintar(fila(viejo as AdminClient));
+    const s = tarjeta("Suscripción");
+    expect(s.getByText("MRR del plan").nextElementSibling).toHaveTextContent(/^—$/);
+    expect(s.getByText("Add-ons").nextElementSibling).toHaveTextContent(/^—$/);
+    expect(s.getByText("Total mensual").nextElementSibling).toHaveTextContent(/^S\/ 148\.00$/);
+    expect(s.queryByText(/NaN|undefined/)).not.toBeInTheDocument();
+  });
+
+  it("si ni el MRR se conoce, el total es «—» y no «NaN»", () => {
+    const viejo = cliente() as Partial<AdminClient>;
+    delete viejo.planMrr;
+    delete viejo.addOnsMrr;
+    delete viejo.mrr;
+    pintar(fila(viejo as AdminClient));
+    const s = tarjeta("Suscripción");
+    expect(s.getByText("Total mensual").nextElementSibling).toHaveTextContent(/^—$/);
+    expect(s.getByText("Add-ons").nextElementSibling).toHaveTextContent(/^—$/);
+  });
+
   it("un plan de 365 días o más es anual", () => {
     pintar(fila(cliente({ durationDays: 365 })));
     expect(tarjeta("Suscripción").getByText("Ciclo").nextElementSibling).toHaveTextContent("Anual");
@@ -289,6 +312,19 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(marketplace.getByText("No tiene")).toBeInTheDocument();
     expect(marketplace.getByText("0 pedidos / 30 d")).toBeInTheDocument();
     expect(marketplace.getByRole("button", { name: "Ofrecer Marketplace" })).toBeInTheDocument();
+  });
+
+  it("marketplaceViejo: con un ms-ventas viejo el uso de Marketplace es «—», no «undefined pedidos»", () => {
+    const fila0 = { ...usoDe().rows[0] } as Partial<PlatformUsage["rows"][number]>;
+    delete fila0.marketplaceOrders;
+    mockHooks.usage = ok({ ...usoDe(), rows: [fila0 as PlatformUsage["rows"][number]] });
+    pintar(fila(cliente({ addOns: [{ code: "marketplace", name: "Marketplace", amount: 29, endDate: null, manual: false }] })));
+    const marketplace = filaDe("Marketplace");
+    expect(marketplace.getByText("Contratado")).toBeInTheDocument();
+    expect(marketplace.getByText("—")).toBeInTheDocument();
+    expect(marketplace.queryByText("No lo usa")).not.toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Paga add-ons que no usa/)).not.toBeInTheDocument();
   });
 
   it("las filas van en el orden del jefe y las que no se pueden vender dicen «Próximamente» sin precio", () => {
@@ -496,6 +532,18 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(courier.getByRole("button", { name: "Ofrecer Courier (Shalom/Olva)" })).toBeInTheDocument();
     expect(filaDe("Facturación Electrónica").getByText("Ofrecido el 09-12 (Email)")).toBeInTheDocument();
     expect(filaDe("Marketplace").queryByText(/Ofrecido/)).not.toBeInTheDocument();
+  });
+
+  it("ofrecidoPorQuien: con responsable dice «por {quién}» antes del canal; sin él (o vacío) no lo inventa", () => {
+    mockHooks.offers = ok([
+      oferta({ id: "con", createdAt: "2026-12-05T15:00:00Z", channel: "CALL", responsible: "Alfa de ventas" }),
+      oferta({ id: "vacio", addOnCode: "sunat", createdAt: "2026-12-06T15:00:00Z", channel: "EMAIL", responsible: "   " }),
+      oferta({ id: "sin", addOnCode: "marketplace", createdAt: "2026-12-07T15:00:00Z", channel: "WHATSAPP", responsible: null }),
+    ]);
+    pintar(fila(cliente()));
+    expect(filaDe("Courier (Shalom/Olva)").getByText("Ofrecido el 05-12 por Alfa de ventas (Llamada)")).toBeInTheDocument();
+    expect(filaDe("Facturación Electrónica").getByText("Ofrecido el 06-12 (Email)")).toBeInTheDocument();
+    expect(filaDe("Marketplace").getByText("Ofrecido el 07-12 (WhatsApp)")).toBeInTheDocument();
   });
 
   it("el código de la oferta se compara sin distinguir mayúsculas y el canal WhatsApp se nombra", () => {

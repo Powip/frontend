@@ -50,12 +50,17 @@ export interface RedDeAddOns {
   /** Cuántos de ellos tienen al menos un add-on vigente, y cuántos add-ons suman. */
   conAddOns: number;
   totalAddOns: number;
-  /** Cada add-on de cada cliente que paga que se muestra (todo menos «Próximamente»). */
+  /**
+   * Cada add-on de cada cliente que paga que está a la venta: filas «Próximamente» y add-ons que el catálogo tiene
+   * apagados (aunque el cliente los tenga: en la ficha se ven con su estado real) no entran.
+   */
   pares: ParAddOn[];
   sinCobrar: ParAddOn[];
   noLoUsa: ParAddOn[];
   /** Algún cliente que paga tiene un add-on con uso medible cuyo uso no llegó: las dos listas pueden quedarse cortas. */
   usoSinDato: boolean;
+  /** Lo mismo, pero solo entre quienes tienen ese add-on: «Paga y no lo usa» no puede afirmar que todo se usa. */
+  usoSinDatoDeLosQueLoTienen: boolean;
   filas: FilaDeRed[];
   oportunidades: Oportunidad[];
   mrrPotencial: number;
@@ -77,7 +82,9 @@ export function armarRed({
   const filas = filasAddOns(catalogo);
   const pagan = rows.filter((r) => r.state === "PAYING").sort((a, b) => a.name.localeCompare(b.name));
   const todos = pagan.flatMap((row) => addOnsDeFila(row, filas, usage, sunat).map((item) => ({ row, item })));
-  const pares = todos.filter((p) => p.item.estado !== "PROXIMAMENTE");
+  // Un add-on apagado en el catálogo (un CRM o Agentes IA viejos) no es de la red a la venta: ni una lista, ni el KPI
+  // «sin cobrar», ni el Excel. La fila apagada siempre está «Próximamente» para quien no la tiene.
+  const pares = todos.filter((p) => p.item.fila.activo && p.item.estado !== "PROXIMAMENTE");
 
   const conAddOns = pagan.filter((r) => (r.client?.addOns.length ?? 0) > 0);
   const totalAddOns = conAddOns.reduce((n, r) => n + (r.client?.addOns.length ?? 0), 0);
@@ -95,6 +102,7 @@ export function armarRed({
     sinCobrar: pares.filter((p) => p.item.estado === "SIN_COBRAR"),
     noLoUsa: pares.filter((p) => p.item.noLoUsa),
     usoSinDato: pares.some((p) => p.item.usoDesconocido),
+    usoSinDatoDeLosQueLoTienen: pares.some((p) => p.item.usoDesconocido && p.item.tieneAddOn),
     filas: filas.map((fila) => filaDeRed(fila, pagan.length, byAddOn, todos)),
     oportunidades,
     mrrPotencial: oportunidades.reduce((suma, o) => suma + o.mrr, 0),

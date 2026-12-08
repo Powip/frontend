@@ -513,6 +513,83 @@ describe("add-ons de la red", () => {
     expect(celdas(filaDeRed("Courier (Shalom/Olva)"))[3]).toBe("—");
   });
 
+  it("marketplaceViejoEsDesconocido: un ms-ventas sin marketplaceOrders deja el uso en «—», sin «No lo usa» ni «undefined»", () => {
+    cargar([{ nombre: "Alfa", addOns: [pagado("marketplace", 29)], guias: 3 }], {
+      overview: { byAddOn: [{ code: "marketplace", name: "Marketplace", customers: 1, courtesyCustomers: 0, mrr: 29 }] },
+    });
+    const filaVieja = { ...(mockHooks.usage as { data: PlatformUsage }).data.rows[0] } as Partial<
+      PlatformUsage["rows"][number]
+    >;
+    delete filaVieja.marketplaceOrders;
+    mockHooks.usage = ok(usoDe([filaVieja as PlatformUsage["rows"][number]]));
+    pintar();
+    expect(celdas(filaDeRed("Marketplace")).slice(1, 4)).toEqual(["1", "100%", "—"]);
+    expect(lista("Paga y no lo usa").queryByRole("link")).not.toBeInTheDocument();
+    expect(lista("Paga y no lo usa").getByText("Sin datos de uso para saberlo")).toBeInTheDocument();
+    expect(screen.getByText(/Sin datos de uso de algunos negocios/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+    const { filas, columnas } = mockDescargar.mock.calls[0][0];
+    const claves = columnas.map((c: { key: string }) => c.key);
+    const marketplace = filas.find((f: Record<string, unknown>) => f[claves[1]] === "Marketplace");
+    expect([marketplace[claves[2]], marketplace[claves[3]], marketplace[claves[4]], marketplace[claves[5]]]).toEqual([
+      "Sí",
+      "Cobrado",
+      "—",
+      "—",
+    ]);
+    expect(JSON.stringify(filas)).not.toContain("undefined");
+  });
+
+  it("sinDatoSoloDeLosQueLoTienen: con ms-sunat caído y nadie con SUNAT, «Paga y no lo usa» dice que todo se usa", () => {
+    cargar([{ nombre: "Alfa", addOns: [pagado("courier")], guias: 4 }], { overview: { byAddOn: [BY_ADDON[0]] } });
+    mockHooks.sunat = ok({ sunat: { ok: false } });
+    pintar();
+    // Nadie tiene SUNAT, así que su uso desconocido no puede esconder a nadie que pague y no lo use.
+    expect(lista("Paga y no lo usa").getByText("Todos los add-ons se usan ✓")).toBeInTheDocument();
+    // Pero quien use SUNAT sin tenerlo sí podría faltar en «no lo cobrás», y la nota lo avisa.
+    expect(lista("Tiene add-on y no lo cobrás").getByText("Sin datos de uso para saberlo")).toBeInTheDocument();
+    expect(screen.getByText(/Sin datos de uso de algunos negocios/)).toBeInTheDocument();
+  });
+
+  it("apagadosNoEntranEnOportunidades: lo contratado que el catálogo tiene apagado no sale en las listas, el KPI ni el Excel", () => {
+    cargar(
+      [
+        { nombre: "Alfa", addOns: [regalado("crm_pau")], guias: 0 },
+        { nombre: "Beta", addOns: [regalado("crm")], guias: 0 },
+      ],
+      {
+        overview: {
+          addOnCatalog: [...CATALOGO, { code: "crm", name: "CRM chat", monthlyAmount: 29, active: false }],
+          byAddOn: [],
+        },
+      },
+    );
+    pintar();
+    expect(kpi("Add-ons sin cobrar").getByText("0")).toBeInTheDocument();
+    expect(lista("Tiene add-on y no lo cobrás").queryByRole("link")).not.toBeInTheDocument();
+    expect(lista("Tiene add-on y no lo cobrás").getByText("Todo cobrado ✓")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+    const { filas, columnas } = mockDescargar.mock.calls[0][0];
+    const claves = columnas.map((c: { key: string }) => c.key);
+    const textos = filas.map((f: Record<string, unknown>) => f[claves[1]]);
+    expect(textos).not.toContain("Agentes IA");
+    expect(textos).not.toContain("CRM chat");
+    // Los que sí están a la venta siguen: 2 clientes × 3 add-ons.
+    expect(filas).toHaveLength(6);
+  });
+
+  it("el enlace a la ficha lleva la clave codificada (un cliente sin empresa es «user:…»)", () => {
+    cargar([{ nombre: "Alfa", addOns: [pagado("courier")], guias: 4 }], { overview: { byAddOn: [BY_ADDON[0]] } });
+    agregarSinEmpresa([regalado("sunat")]);
+    pintar();
+    expect(lista("Tiene add-on y no lo cobrás").getByRole("link", { name: "Sin Empresa · Facturación Electrónica" })).toHaveAttribute(
+      "href",
+      "/superadmin/clientes?ficha=user%3Au99",
+    );
+  });
+
   it("sin clientes que pagan no hay porcentajes inventados", () => {
     cargar([{ nombre: "Delta", state: "OVERDUE", addOns: [pagado("courier")] }], { overview: { byAddOn: [] } });
     pintar();

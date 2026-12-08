@@ -98,6 +98,13 @@ const filaUso = (companyId: string, over: Partial<PlatformUsageRow> = {}): Platf
   ...over,
 });
 
+/** Una fila como la manda un ms-ventas viejo: sin `marketplaceOrders`. */
+const filaVieja = (companyId: string, over: Partial<PlatformUsageRow> = {}): PlatformUsageRow => {
+  const fila: Partial<PlatformUsageRow> = filaUso(companyId, over);
+  delete fila.marketplaceOrders;
+  return fila as PlatformUsageRow;
+};
+
 const plataforma = (rows: PlatformUsageRow[]): PlatformUsage => ({
   generatedAt: "2026-12-08T15:00:00Z",
   from: "2026-11-09",
@@ -239,6 +246,24 @@ describe("usoDeEmpresa", () => {
     expect(usoDeEmpresa("c1", mezcla, sunatOk).courier).toBeNull();
     // Marketplace y SUNAT no se contagian: la regla de «sin fila = 0» sigue valiendo.
     expect(usoDeEmpresa("sin-fila", usage, sunatOk)).toEqual({ courier: null, sunat: 0, marketplace: 0 });
+  });
+
+  it("marketplaceViejoEsDesconocidoParaTodos: un ms-ventas viejo (sin marketplaceOrders) deja Marketplace en null para toda empresa", () => {
+    const usage = plataforma([filaVieja("c1", { shalomOlvaGuides: 4 }), filaVieja("c2", { shalomOlvaGuides: 0 })]);
+    // La que tiene fila, la que no tiene fila: ninguna puede inventarse un 0 ni un «undefined».
+    expect(usoDeEmpresa("c1", usage, sunatOk)).toEqual({ courier: 4, sunat: 7, marketplace: null });
+    expect(usoDeEmpresa("sin-fila", usage, sunatOk)).toEqual({ courier: 0, sunat: 0, marketplace: null });
+  });
+
+  it("un marketplaceOrders null o que no es número también es desconocido, en una sola fila basta", () => {
+    const mezcla = plataforma([
+      filaUso("c1", { marketplaceOrders: 3 }),
+      filaUso("c2", { marketplaceOrders: null as unknown as number }),
+    ]);
+    expect(usoDeEmpresa("c1", mezcla, sunatOk).marketplace).toBeNull();
+    expect(usoDeEmpresa("sin-fila", mezcla, sunatOk).marketplace).toBeNull();
+    // Con todas las filas bien, el 0 de «sin fila» sigue valiendo.
+    expect(usoDeEmpresa("sin-fila", plataforma([filaUso("c1", { marketplaceOrders: 3 })]), sunatOk).marketplace).toBe(0);
   });
 
   it("sin empresa no hay a quién atribuirle el uso: todo es null", () => {
@@ -544,6 +569,21 @@ describe("addOnsDeFila", () => {
     expect(de(lista, "sunat")).toMatchObject({ estado: "SIN_COBRAR", uso: null, usoTexto: "—" });
     expect(de(lista, "marketplace")).toMatchObject({ estado: "NO_TIENE", uso: null, usoTexto: "—" });
     expect(lista.some((a) => a.usoDesconocido)).toBe(false);
+  });
+
+  it("marketplaceViejoNoDiceUndefined: con un ms-ventas viejo Marketplace es «—» y desconocido, nunca «undefined pedidos»", () => {
+    const uso = plataforma([filaVieja("c1", { shalomOlvaGuides: 2 })]);
+    const row = { client: cliente({ addOns: [addOn("marketplace", 59)] }), companyId: "c1" };
+    const lista = addOnsDeFila(row, filas(), uso, { ok: true, rows: [] });
+    expect(de(lista, "marketplace")).toMatchObject({
+      estado: "CONTRATADO",
+      uso: null,
+      usoTexto: "—",
+      noLoUsa: false,
+      usoDesconocido: true,
+    });
+    // Lo demás sigue midiéndose.
+    expect(de(lista, "courier")).toMatchObject({ uso: 2, usoDesconocido: false });
   });
 
   it("con empresa, el uso que no llegó sí es desconocido, pero solo donde se puede medir", () => {

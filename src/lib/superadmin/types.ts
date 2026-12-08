@@ -84,9 +84,9 @@ export interface AdminClient {
   endDate: LimaDay | null;
   autoRenewal: boolean | null;
   mrr: number;
-  /** T4-2: parte del `mrr` que viene del plan y parte que viene de los add-ons. */
-  planMrr: number;
-  addOnsMrr: number;
+  /** T4-2: parte del `mrr` que viene del plan y parte que viene de los add-ons. Un ms-subscription viejo no los manda. */
+  planMrr?: number;
+  addOnsMrr?: number;
   /** null si nadie va a cobrar (no paga ni debe, o renovación apagada en Flow). */
   nextChargeDate: LimaDay | null;
   /** En mora: lo que debe. */
@@ -163,7 +163,6 @@ export interface AdminAction {
   source: "suscripciones" | "usuarios";
 }
 
-/** Suscripción como queda después de una acción. */
 // --- FEAT-37 T4-2: ofertas de add-ons. Espejo de `AdminOfferRequest` y `AdminOfferDto` de ms-subscription. ---
 
 export type OfferChannel = "WHATSAPP" | "EMAIL" | "CALL";
@@ -187,6 +186,7 @@ export interface AdminOffer {
   createdBy: string;
 }
 
+/** Suscripción como queda después de una acción. */
 export interface AdminSubscription {
   id: string;
   userId: string;
@@ -233,8 +233,11 @@ export interface PlatformUsageRow {
   deliveredAmount: number;
   /** Último pedido que no es lead, de cualquier fecha. */
   lastOrderAt: string | null;
-  /** T4-2: pedidos del canal marketplace en la ventana (uso del add-on de marketplace). */
-  marketplaceOrders: number;
+  /**
+   * T4-2: pedidos del canal marketplace en la ventana (uso del add-on de marketplace). Un ms-ventas viejo no manda el
+   * campo: ausente o null = el uso no se puede medir («—»), no 0.
+   */
+  marketplaceOrders?: number | null;
   /** T4-2: guías de Shalom y Olva en la ventana. null = ms-ventas no pudo leerlas: el uso se muestra «—», no 0. */
   shalomOlvaGuides: number | null;
 }

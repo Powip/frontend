@@ -146,6 +146,32 @@ it("el enlace de WhatsApp usa el canal y el mensaje con que se registró", async
   expect(enlace).toHaveAttribute("href", `https://wa.me/51999888777?text=${encodeURIComponent(PRELLENADO)}`);
 });
 
+it("whatsappConCodigoDePais: un celular peruano de 9 dígitos recibe el 51 y uno con «+» respeta su código", async () => {
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <OfrecerDialog
+        empresa={EMPRESA}
+        companyId="c1"
+        userId="u1"
+        fila={FILA}
+        telefono="987654321"
+        email={null}
+        onClose={jest.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  registrar();
+  const peruano = await screen.findByRole("link", { name: "Abrir WhatsApp" });
+  expect(peruano).toHaveAttribute("href", `https://wa.me/51987654321?text=${encodeURIComponent(PRELLENADO)}`);
+  unmount();
+
+  pintar({ telefono: "+56 9 1234 5678" });
+  registrar();
+  const chileno = await screen.findByRole("link", { name: "Abrir WhatsApp" });
+  // Antes se le quitaba el «+» y quedaba sin su código: no se puede anteponer 51 a un número que ya trae el suyo.
+  expect(chileno).toHaveAttribute("href", `https://wa.me/56912345678?text=${encodeURIComponent(PRELLENADO)}`);
+});
+
 it("sinTelefonoNoHayLink", async () => {
   pintar({ telefono: null });
   registrar();

@@ -90,7 +90,8 @@ export function filasAddOns(catalogo: Catalogo): FilaAddOn[] {
  * llegó es null. Sin empresa no hay a quién atribuirle el uso: todo es null.
  *
  * Si ms-ventas no pudo leer las guías manda `shalomOlvaGuides: null` en TODAS las filas: entonces el courier es
- * desconocido para toda empresa, también la que no tiene fila (un 0 ahí sería inventado).
+ * desconocido para toda empresa, también la que no tiene fila (un 0 ahí sería inventado). Lo mismo con Marketplace si
+ * el ms-ventas es viejo y las filas llegan sin `marketplaceOrders`: el front puede salir antes que el backend.
  */
 export function usoDeEmpresa(companyId: string | null, usage: PlatformUsage | null, sunat: SunatUso): UsoEmpresa {
   if (!companyId) return { courier: null, sunat: null, marketplace: null };
@@ -99,9 +100,10 @@ export function usoDeEmpresa(companyId: string | null, usage: PlatformUsage | nu
   let marketplace: number | null = null;
   if (usage) {
     const fila = usage.rows.find((r) => r.companyId === companyId);
-    marketplace = fila ? fila.marketplaceOrders : 0;
     const guiasIlegibles = usage.rows.some((r) => r.shalomOlvaGuides == null);
     courier = guiasIlegibles ? null : (fila?.shalomOlvaGuides ?? 0);
+    const pedidosIlegibles = usage.rows.some((r) => typeof r.marketplaceOrders !== "number");
+    marketplace = pedidosIlegibles ? null : (fila?.marketplaceOrders ?? 0);
   }
 
   const emitidos = sunat?.ok && sunat.rows ? (sunat.rows.find((r) => r.companyId === companyId)?.count ?? 0) : null;

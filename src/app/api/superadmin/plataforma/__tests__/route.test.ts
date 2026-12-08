@@ -145,10 +145,19 @@ describe("GET /api/superadmin/plataforma", () => {
   });
 
   describe("sin variables de entorno", () => {
-    const original = { sunat: process.env.NEXT_PUBLIC_API_SUNAT, token: process.env.INTERNAL_SERVICE_TOKEN };
+    // Se guardan en beforeEach (el beforeAll de arriba ya puso las variables) y un valor ausente se borra: asignar
+    // `undefined` a process.env deja el texto «undefined».
+    let original: { sunat: string | undefined; token: string | undefined };
+    const restaurar = (nombre: string, valor: string | undefined) => {
+      if (valor === undefined) delete process.env[nombre];
+      else process.env[nombre] = valor;
+    };
+    beforeEach(() => {
+      original = { sunat: process.env.NEXT_PUBLIC_API_SUNAT, token: process.env.INTERNAL_SERVICE_TOKEN };
+    });
     afterEach(() => {
-      process.env.NEXT_PUBLIC_API_SUNAT = original.sunat;
-      process.env.INTERNAL_SERVICE_TOKEN = original.token;
+      restaurar("NEXT_PUBLIC_API_SUNAT", original.sunat);
+      restaurar("INTERNAL_SERVICE_TOKEN", original.token);
     });
 
     it("→ sunat.ok false sin llamar a ms-sunat, y el console.error sale una sola vez", async () => {
@@ -161,5 +170,10 @@ describe("GET /api/superadmin/plataforma", () => {
       expect(mockedAxios.get).not.toHaveBeenCalled();
       expect(console.error).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("las variables que quitó el bloque anterior vuelven como estaban, no como el texto «undefined»", () => {
+    expect(process.env.NEXT_PUBLIC_API_SUNAT).toBe("http://sunat");
+    expect(process.env.INTERNAL_SERVICE_TOKEN).toBe("tok");
   });
 });

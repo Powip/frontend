@@ -56,6 +56,15 @@ function textoProximoPago(c: AdminClient): string {
   return `${formatSolesDecimales(c.nextAmount)}${c.nextChargeDate ? ` el ${diaCorto(c.nextChargeDate, true)}` : ""}`;
 }
 
+/**
+ * Plan más add-ons. Un ms-subscription viejo no manda el desglose (`planMrr`, `addOnsMrr`): el total es entonces el
+ * `mrr` de siempre, y si tampoco está, null («—»), nunca un NaN.
+ */
+function totalMensual(c: AdminClient): number | null {
+  if (typeof c.planMrr === "number" && typeof c.addOnsMrr === "number") return c.planMrr + c.addOnsMrr;
+  return typeof c.mrr === "number" ? c.mrr : null;
+}
+
 function Suscripcion({ row }: { row: ClientRow }) {
   const c = row.client;
   return (
@@ -64,9 +73,9 @@ function Suscripcion({ row }: { row: ClientRow }) {
         <dl className="space-y-1">
           <Dato label="Plan actual">{c.plan ?? SIN_DATO}</Dato>
           <Dato label="MRR del plan">{formatSolesDecimales(c.planMrr)}</Dato>
-          <Dato label="Add-ons">{`${formatSolesDecimales(c.addOnsMrr)} /mes`}</Dato>
+          <Dato label="Add-ons">{c.addOnsMrr == null ? SIN_DATO : `${formatSolesDecimales(c.addOnsMrr)} /mes`}</Dato>
           <Dato label="Total mensual" enfasis>
-            {formatSolesDecimales(c.planMrr + c.addOnsMrr)}
+            {formatSolesDecimales(totalMensual(c))}
           </Dato>
           <Dato label="Ciclo">{(c.durationDays ?? 0) >= 365 ? "Anual" : "Mensual"}</Dato>
           <Dato label={row.state === "OVERDUE" ? "Debe" : "Próximo pago"}>{textoProximoPago(c)}</Dato>
@@ -89,6 +98,12 @@ function precioDeCatalogo(a: AddOnDeCliente): string | null {
   const precio = a.fila.precioMes ?? 0;
   if (a.estado === "PROXIMAMENTE" || !a.fila.activo || precio <= 0) return null;
   return `${formatSolesDecimales(precio)} /mes`;
+}
+
+/** «Ofrecido el 05-12 por Alfa (Llamada)»: quién la hizo, solo si se anotó. */
+function textoOferta(o: AdminOffer): string {
+  const quien = o.responsible?.trim();
+  return `Ofrecido el ${diaCorto(o.createdAt)}${quien ? ` por ${quien}` : ""} (${CANAL_OFERTA[o.channel] ?? o.channel})`;
 }
 
 /** Contratado deja su monto por mes; el regalado, «S/ 0»; el resto no deja nada. */
@@ -181,7 +196,7 @@ function TablaAddOns({
                       </button>
                     )}
                     {oferta && (
-                      <div className="text-[11px] text-pc-text-muted">{`Ofrecido el ${diaCorto(oferta.createdAt)} (${CANAL_OFERTA[oferta.channel] ?? oferta.channel})`}</div>
+                      <div className="text-[11px] text-pc-text-muted">{textoOferta(oferta)}</div>
                     )}
                   </td>
                 </tr>

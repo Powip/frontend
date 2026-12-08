@@ -142,7 +142,7 @@ function ListaDeAlerta({
         <ul className="mt-2 max-h-64 divide-y divide-pc-border-soft overflow-auto text-[13px]">
           {pares.map((p) => (
             <li key={`${p.row.key}|${p.item.fila.key}`} className="py-1.5">
-              <Link href={`/superadmin/clientes?ficha=${p.row.key}`} className={CLASE_ENLACE}>
+              <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(p.row.key)}`} className={CLASE_ENLACE}>
                 {`${p.row.name} · ${p.item.fila.label}`}
               </Link>
             </li>
@@ -312,7 +312,7 @@ function Contenido({
             titulo="Paga y no lo usa"
             pares={red.noLoUsa}
             vacio="Todos los add-ons se usan ✓"
-            sinDato={red.usoSinDato}
+            sinDato={red.usoSinDatoDeLosQueLoTienen}
           />
         </div>
         {red.usoSinDato && (
