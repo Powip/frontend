@@ -20,7 +20,17 @@ jest.mock("@/services/superadminActions", () => ({
 }));
 jest.mock("@/hooks/useSuperadminData", () => {
   const vacio = () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
-  return { useClientPayments: vacio, useAdminActions: vacio, useUsersSummary: vacio };
+  const sinDatos = () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() });
+  // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
+  return {
+    useClientPayments: vacio,
+    useAdminActions: vacio,
+    useUsersSummary: vacio,
+    useAdminOverview: sinDatos,
+    usePlatformUsage: sinDatos,
+    useSunatUsage: sinDatos,
+    useOffers: sinDatos,
+  };
 });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 

@@ -10,7 +10,7 @@ import { usePaginas } from "@/hooks/usePaginas";
 import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
-import { accessLabel, type ClientRow, fullName, gatewayLabel, roleLabel } from "@/lib/superadmin/model";
+import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadmin/model";
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
@@ -19,6 +19,7 @@ import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog"
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
+import { FichaAddOns } from "./FichaAddOns";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
@@ -342,38 +343,31 @@ export function ClienteFicha({
               </button>
             </Seccion>
 
-            <Seccion titulo="Suscripción y acceso">
-              {c ? (
-                <dl className="space-y-1">
-                  <Dato label="Plan actual">{c.plan}</Dato>
-                  <Dato label="Pasarela">{gatewayLabel(c.gateway)}</Dato>
-                  <Dato label="Período">{c.startDate ? `${diaCorto(c.startDate, true)} al ${diaCorto(c.endDate, true)}` : "—"}</Dato>
-                  <Dato label="S/ por mes">{c.mrr > 0 ? formatSoles(c.mrr) : "—"}</Dato>
-                  <Dato label={row.state === "OVERDUE" ? "Debe" : "Próximo cobro"}>
-                    {c.nextAmount !== null
-                      ? `${formatSolesDecimales(c.nextAmount)}${c.nextChargeDate ? ` el ${diaCorto(c.nextChargeDate, true)}` : ""}`
-                      : "—"}
-                  </Dato>
-                  {/* Texto a revisar (Octa): el cobro en curso puede ser de Flow o de Shopify. */}
-                  {c.chargeInProgress && <Dato label="Cobro">en curso (cobro automático)</Dato>}
-                  {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
-                  {c.scheduled && (
-                    <Dato label="Flow programada">
-                      {`${c.scheduled.plan ?? "—"} desde ${diaCorto(c.scheduled.startDate, true)} · ${formatSolesDecimales(c.scheduled.amount)}`}
-                    </Dato>
-                  )}
-                  {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
-                  <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
-                  {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
-                  <CanalAdquisicion key={`canal-${row.key}`} row={row} client={c} clients={clients} />
-                </dl>
-              ) : (
-                <p className="text-pc-text-muted">
-                  {row.state === null ? "sin datos de suscripciones" : "Sin suscripción registrada."}
-                  {acceso ? ` Acceso a la app: ${acceso}.` : ""}
-                </p>
-              )}
-            </Seccion>
+            <FichaAddOns key={`suscripcion-${row.key}`} row={row} />
+
+            {(c || acceso) && (
+              <Seccion titulo="Acceso y detalle">
+                {c ? (
+                  <dl className="space-y-1">
+                    <Dato label="Período">{c.startDate ? `${diaCorto(c.startDate, true)} al ${diaCorto(c.endDate, true)}` : "—"}</Dato>
+                    {/* Texto a revisar (Octa): el cobro en curso puede ser de Flow o de Shopify. */}
+                    {c.chargeInProgress && <Dato label="Cobro">en curso (cobro automático)</Dato>}
+                    {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
+                    {c.scheduled && (
+                      <Dato label="Flow programada">
+                        {`${c.scheduled.plan ?? "—"} desde ${diaCorto(c.scheduled.startDate, true)} · ${formatSolesDecimales(c.scheduled.amount)}`}
+                      </Dato>
+                    )}
+                    {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
+                    <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
+                    {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
+                    <CanalAdquisicion key={`canal-${row.key}`} row={row} client={c} clients={clients} />
+                  </dl>
+                ) : (
+                  <p className="text-pc-text-muted">{`Acceso a la app: ${acceso}.`}</p>
+                )}
+              </Seccion>
+            )}
 
             <Acciones key={`acciones-${row.key}`} row={row} now={nowDialogos} />
 

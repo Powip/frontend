@@ -57,6 +57,11 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
   useAdminClients: () => mockHooks.clients,
   useClientPayments: () => ok([]),
+  // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
+  useAdminOverview: () => ok({ addOnCatalog: [] }),
+  usePlatformUsage: () => ok({ generatedAt: "", from: "", to: "", rows: [] }),
+  useSunatUsage: () => ok({ sunat: { ok: true, rows: [] } }),
+  useOffers: () => ok([]),
 }));
 
 beforeEach(() => {
