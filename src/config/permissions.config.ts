@@ -262,24 +262,11 @@ export const canSeeDeliveryModule = (
 export const TEAM_MODULE_ROUTE = "/equipo";
 
 /**
- * Entrega validada (7-dic): «Entregas por validar» y el modo de revisión. Misma regla que canSeeDeliveryModule con su
- * propia variable (NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS); sin variable o vacía solo joel@aranni.com.pe. ms-ventas
- * aplica la misma lista (DELIVERY_REVIEW_ACCESS_EMAILS) a /delivery-links/settings, /reviews y /deposits.
+ * Entrega validada: «Entregas por validar» y el modo de revisión. Abierta en la web a todas las empresas (8-dic);
+ * quién puede usarla lo decide ms-ventas (DELIVERY_REVIEW_ACCESS_EMAILS) y la pantalla muestra su 403. El enlace
+ * del menú sigue las reglas por rol de la ruta.
  */
 export const DELIVERY_REVIEW_ROUTE = "/operaciones/entregas-por-validar";
-export const DEFAULT_DELIVERY_REVIEW_ACCESS_EMAILS = "joel@aranni.com.pe";
-
-export const canSeeDeliveryReview = (
-  email?: string | null,
-  raw: string | undefined = process.env.NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS,
-): boolean => {
-  const list = (raw?.trim() ? raw : DEFAULT_DELIVERY_REVIEW_ACCESS_EMAILS)
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  if (list.includes("*")) return true;
-  return !!email && list.includes(email.trim().toLowerCase());
-};
 
 /** Marca del rastreo (logo, colores, nombre y dominio propio): pantalla en Configuración. */
 export const TRACKING_BRAND_ROUTE = "/configuracion/rastreo-marca";
@@ -310,8 +297,6 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
     DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) &&
     !canSeeDeliveryModule(user?.email)
   )
-    return false;
-  if (underRoute(pathname, DELIVERY_REVIEW_ROUTE) && !canSeeDeliveryReview(user?.email))
     return false;
   if (underRoute(pathname, TRACKING_BRAND_ROUTE) && !canSeeTrackingBrand(user?.email)) return false;
   if (isSuperadmin(user)) return true;

@@ -335,8 +335,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             icon: KeyRound,
           },
           {
-            // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Solo la lista
-            // NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS (el servidor también lo valida).
+            // Entrega validada (7-dic): la tienda aprueba o rechaza lo que reportó el repartidor. Quién puede
+            // usarla lo valida el servidor.
             name: "Entregas por validar",
             href: "/operaciones/entregas-por-validar",
             icon: ClipboardCheck,

@@ -1,24 +1,19 @@
-import { canSeeDeliveryReview, hasRouteAccess, isAccessGatedRoute } from "../permissions.config";
+import { hasRouteAccess, isAccessGatedRoute } from "../permissions.config";
 
-const JOEL = "joel@aranni.com.pe";
 const ROUTE = "/operaciones/entregas-por-validar";
 
-describe("Entregas por validar: solo joel@aranni.com.pe por defecto", () => {
-  it("sin variable solo entra Joel; la variable cambia la lista y «*» la abre", () => {
-    expect(canSeeDeliveryReview(JOEL, undefined)).toBe(true);
-    expect(canSeeDeliveryReview(" Joel@Aranni.com.pe ", "")).toBe(true);
-    expect(canSeeDeliveryReview("demo@tienda.pe", undefined)).toBe(false);
-    expect(canSeeDeliveryReview(undefined, undefined)).toBe(false);
-    expect(canSeeDeliveryReview("demo@tienda.pe", "demo@tienda.pe,joel@aranni.com.pe")).toBe(true);
-    expect(canSeeDeliveryReview("otro@tienda.pe", "*")).toBe(true);
-  });
-
-  it("cierra la ruta a otras empresas y a los superadmins; el menú la oculta", () => {
+describe("Entregas por validar: abierta a todas las empresas", () => {
+  it("entra cualquier correo; el candado por cuenta lo pone ms-ventas", () => {
     expect(
       hasRouteAccess(ROUTE, { email: "demo@tienda.pe", role: "ADMINISTRADOR", permissions: [] }),
-    ).toBe(false);
-    expect(hasRouteAccess(ROUTE, { email: "root@powip.test", platformAdmin: true })).toBe(false);
-    expect(hasRouteAccess(ROUTE, { email: JOEL })).toBe(true);
+    ).toBe(true);
+    expect(
+      hasRouteAccess(ROUTE, { email: "ventas@tienda.pe", role: "VENTAS", permissions: [] }),
+    ).toBe(true);
+  });
+
+  it("conserva las reglas por rol: un courier no entra y el menú le oculta el enlace", () => {
+    expect(hasRouteAccess(ROUTE, { email: "moto@tienda.pe", role: "COURIER" })).toBe(false);
     expect(isAccessGatedRoute(ROUTE)).toBe(true);
   });
 });
