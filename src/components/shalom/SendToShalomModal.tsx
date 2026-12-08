@@ -64,45 +64,38 @@ import {
   type ShalomSendResponse,
   type ShalomShipmentError,
   type ShalomShipmentTracking,
+  type ShalomThrottleWaitState,
 } from "@/components/shalom/shalomBatchSend";
+import { ShalomSendStatus } from "@/components/shalom/ShalomSendStatus";
+import { confirmShalomModality, type ShalomModalityItem } from "@/components/shalom/shalomModalityCheck";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+import {
+  DECLARACION_JURADA_NINGUNA,
+  DECLARACION_JURADA_OPTIONS,
+  declaracionJuradaErrorHint,
+  SHALOM_PACKAGE_TYPES as PACKAGE_TYPES,
+} from "@/components/shalom/shalomPackageTypes";
+import { shipmentDefaultsFromCard } from "@/components/shalom/shalomCardDefaults";
 
-// Sentinel para representar el valor vacío "" que exige la API de Shalom.
-// Radix Select no admite value="" en SelectItem — usar este sentinel y mapear al enviar.
-const DECLARACION_JURADA_NINGUNA = "__ninguna__";
+/** Campos del paquete que precarga la ficha: al editar uno, el pedido pierde la pastilla «De la ficha de Shalom». */
+/** Lo que el usuario edita del paquete: la ficha ya no lo pisa. */
+const CARD_PACKAGE_FIELDS: readonly string[] = ["content", "aereo", "weight", "height", "width", "length"];
+/** Lo que marca la pastilla «De la ficha» de «Detalles del paquete» (la modalidad no). */
+const CARD_PACKAGE_PILL_FIELDS: readonly string[] = ["content", "weight", "height", "width", "length"];
 
-// Lista exacta del enum del OpenAPI de Shalom. NO agregar valores fuera de este set.
-const DECLARACION_JURADA_OPTIONS = [
-  { value: DECLARACION_JURADA_NINGUNA, label: "Ninguna" },
-  { value: "Artículos de uso personal", label: "Artículos de uso personal" },
-  { value: "Documentos", label: "Documentos" },
-  { value: "Ropa", label: "Ropa" },
-  { value: "Electrodomésticos", label: "Electrodomésticos" },
-] as const;
-
-const PACKAGE_TYPES = [
-  { label: "SOBRE (5x30x20 cm)", value: "SOBRE", h: 5, w: 30, l: 20 },
-  {
-    label: "PAQUETE XXS (10x15x10 cm)",
-    value: "PAQUETE XXS",
-    h: 10,
-    w: 15,
-    l: 10,
-  },
-  {
-    label: "PAQUETE XS (15x20x12 cm)",
-    value: "PAQUETE XS",
-    h: 15,
-    w: 20,
-    l: 12,
-  },
-  { label: "PAQUETE S (20x30x12 cm)", value: "PAQUETE S", h: 20, w: 30, l: 12 },
-  { label: "PAQUETE M (24x30x20 cm)", value: "PAQUETE M", h: 24, w: 30, l: 20 },
-  { label: "PAQUETE L (30x42x23 cm)", value: "PAQUETE L", h: 30, w: 42, l: 23 },
-  { label: "CAJA (30x30x30 cm)", value: "CAJA", h: 30, w: 30, l: 30 },
-  { label: "BULTO (40x40x40 cm)", value: "BULTO", h: 40, w: 40, l: 40 },
-  { label: "Mercadería General (Manual)", value: "MERCADERIA" },
-];
+/** FEAT-39 T6 (6.11) — pastilla de origen del dato («De la ficha de Shalom», «de la venta»), como en el mockup. */
+function SourcePill({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 type Agency = ShalomAgencyOption;
 
@@ -142,7 +135,7 @@ interface SendToShalomModalProps {
   guide?: ShippingGuide | null;
 }
 
-const extractShalomErrorMessage = (rawError: string): string => {
+const extractRawShalomErrorMessage = (rawError: string): string => {
   if (!rawError) return "Error desconocido";
   try {
     const jsonMatch = rawError.match(/\{[\s\S]*\}/);
@@ -154,6 +147,12 @@ const extractShalomErrorMessage = (rawError: string): string => {
   } catch {}
   // Quitar el prefijo "Error en Shalom API: " si existe
   return rawError.replace(/^Error en Shalom API:\s*/i, "").trim();
+};
+
+/** Motivo para el usuario: el de Shalom o, si es por la declaración jurada, qué hacer. */
+const extractShalomErrorMessage = (rawError: string): string => {
+  const message = extractRawShalomErrorMessage(rawError);
+  return declaracionJuradaErrorHint(message) ?? message;
 };
 
 export const isValidSecurityCode = (code: string): boolean => {
@@ -203,26 +202,6 @@ export const generateMissingSecurityCodes = (count: number, taken: string[]): st
   return codes;
 };
 
-/**
- * FEAT-39 T2 — lo que la ficha del courier (Shalom Pro) precarga en cada envío: tipo de paquete (si «Mercadería» es
- * uno de los tipos de Shalom), peso, medidas y aéreo. La declaración jurada de la ficha es un sí/no y Shalom pide
- * un tipo: no se adivina.
- */
-export function shipmentDefaultsFromCard(pro: ProDefaults | null | undefined) {
-  if (!pro) return null;
-  const pkg = PACKAGE_TYPES.find((p) => p.value === pro.content?.trim().toUpperCase());
-  const positive = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined);
-  return {
-    content: pkg?.value,
-    aereo: typeof pro.aereo === "boolean" ? pro.aereo : undefined,
-    weight: positive(pro.weightKg),
-    height: positive(pro.heightCm) ?? pkg?.h,
-    width: positive(pro.widthCm) ?? pkg?.w,
-    length: positive(pro.lengthCm) ?? pkg?.l,
-    originAgencyName: pro.originAgencyName?.trim() || undefined,
-  };
-}
-
 /** Agencia Shalom que el pedido ya trae guardada desde Registrar venta («Shalom — <nombre>»). */
 interface SavedAgency {
   name: string;
@@ -252,7 +231,7 @@ const findSavedAgency = (agencies: Agency[], saved: SavedAgency): Agency | undef
 export default function SendToShalomModal({
   open,
   onClose,
-  orders,
+  orders: allOrders,
   onSuccess,
   guideId,
   companyId: providedCompanyId,
@@ -260,6 +239,13 @@ export default function SendToShalomModal({
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
+  // Pedidos guardados con «Ya lo registré en Shalom» antes de enviar: salen del formulario y no se mandan.
+  const [savedManually, setSavedManually] = useState<ReadonlySet<string>>(new Set());
+  const refreshOnClose = useRef(false);
+  const orders = useMemo(
+    () => allOrders.filter((order) => !savedManually.has(order.id)),
+    [allOrders, savedManually],
+  );
   const [originAgencies, setOriginAgencies] = useState<Agency[]>([]);
   const [originSearch, setOriginSearch] = useState<string>("");
   const [originAgency, setOriginAgency] = useState<string>("");
@@ -274,10 +260,42 @@ export default function SendToShalomModal({
   const [cardDefaults, setCardDefaults] = useState<ProDefaults | null>(null);
   const appliedCardDefaultsRef = useRef(false);
   const cardOriginRef = useRef(false);
+  // FEAT-39 T6 (6.11): lo que vino de la ficha (pastilla hasta que se edita) y de la venta (mientras sea la guardada).
+  const [cardOrigin, setCardOrigin] = useState<string | null>(null);
+  const [cardDeclaracion, setCardDeclaracion] = useState<string | null>(null);
+  const [cardPackageOrders, setCardPackageOrders] = useState<Record<string, boolean>>({});
+  const [saleAgencies, setSaleAgencies] = useState<Record<string, string>>({});
+  // Lo que el usuario ya tocó en esta apertura: la ficha que llega después no lo pisa.
+  const touchedRef = useRef({ origin: false, declaracion: false, packages: new Set<string>() });
   const [quoting, setQuoting] = useState(false);
   const [sending, setSending] = useState(false);
   // Avance del envío por grupos (solo con lotes grandes).
   const [sendProgress, setSendProgress] = useState<{ done: number; total: number } | null>(null);
+  // Espera pedida por Shalom (429) y control para detener el envío en marcha.
+  const [throttleWait, setThrottleWait] = useState<ShalomThrottleWaitState | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const batchRunning = useRef(false);
+  const sendAbort = useRef<AbortController | null>(null);
+  const modalAbort = useRef<AbortController | null>(null);
+
+  // Al cerrar o desmontar no se manda ni se consulta nada más.
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    modalAbort.current = controller;
+    return () => {
+      controller.abort();
+      sendAbort.current?.abort();
+    };
+  }, [open]);
+
+  // Recargar o salir de la página corta el envío: el navegador pregunta antes.
+  useEffect(() => {
+    if (!sending) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [sending]);
   const {
     guard: guardAdvance,
     dismiss: dismissAdvanceWarning,
@@ -356,6 +374,7 @@ export default function SendToShalomModal({
         // del distrito del cliente; si no está, se busca una vez por el nombre de la agencia.
         const pending = pendingSavedAgencyRef.current[type];
         const saved = pending ? findSavedAgency(agencies, pending) : undefined;
+        if (saved) setSaleAgencies((prev) => ({ ...prev, [type]: saved.api_name }));
         let retryByName = "";
         if (pending) {
           if (saved || pending.triedName || pending.name.length < AGENCY_SEARCH_MIN_CHARS) {
@@ -398,8 +417,10 @@ export default function SendToShalomModal({
   // closure con su valor vigente; solo NO deben disparar una re-ejecución del
   // reset por sí solos.
   useEffect(() => {
-    if (!open || orders.length === 0) return;
+    if (!open || allOrders.length === 0) return;
 
+    setSavedManually(new Set());
+    refreshOnClose.current = false;
     setIsSuccess(false);
     setSuccessSummary(null);
     setRegisteredShipments([]);
@@ -414,6 +435,11 @@ export default function SendToShalomModal({
     setDeclaracionJurada(DECLARACION_JURADA_NINGUNA);
     appliedCardDefaultsRef.current = false;
     cardOriginRef.current = false;
+    setCardOrigin(null);
+    setCardDeclaracion(null);
+    setCardPackageOrders({});
+    setSaleAgencies({});
+    touchedRef.current = { origin: false, declaracion: false, packages: new Set<string>() };
 
     // Pre-fill origin: fetch perfil completo del usuario para obtener district/province
     const userId = auth?.user?.id;
@@ -430,7 +456,7 @@ export default function SendToShalomModal({
     }
 
     const initialData: Record<string, ShipmentEntry> = {};
-    orders.forEach((order) => {
+    allOrders.forEach((order) => {
       const savedAgency = savedAgencyOfOrder(order);
       const customerPlace =
         order.customer?.district || order.customer?.city || order.city || "";
@@ -476,24 +502,45 @@ export default function SendToShalomModal({
         if (card?.profile?.integration === "SHALOM") setCardDefaults(card.profile.proDefaults ?? null);
       })
       .catch(() => undefined);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // FEAT-39 T6: se vuelve a leer en cada apertura (y si cambia el courier, no se aplica la ficha de otro).
+      setCardDefaults(null);
+    };
   }, [open, companyId, guide?.courierId]);
 
-  // Se aplica una vez por apertura, cuando ya están los envíos armados (no pisa lo que se edite después).
+  // Se aplica una vez por apertura, cuando ya están los envíos armados. Solo a lo que sigue como al abrir: lo que el
+  // usuario ya tocó (origen, declaración o el paquete de un pedido) no se pisa.
   useEffect(() => {
     if (!open || appliedCardDefaultsRef.current || Object.keys(shipmentsData).length === 0) return;
     const defaults = shipmentDefaultsFromCard(cardDefaults);
     if (!defaults) return;
     appliedCardDefaultsRef.current = true;
-    if (defaults.originAgencyName) {
+    const touched = touchedRef.current;
+    if (defaults.originAgencyName && !touched.origin) {
       cardOriginRef.current = true;
       setOriginSearch(defaults.originAgencyName);
       setOriginAgency(defaults.originAgencyName);
+      setCardOrigin(defaults.originAgencyName);
       void fetchAgencies(defaults.originAgencyName, "origin");
     }
+    if (defaults.declaracion !== undefined && !touched.declaracion) {
+      const value = defaults.declaracion === "" ? DECLARACION_JURADA_NINGUNA : defaults.declaracion;
+      setDeclaracionJurada(value);
+      setCardDeclaracion(value);
+    }
+    const hasPackage =
+      !!defaults.content || !!defaults.weight || !!defaults.height || !!defaults.width || !!defaults.length;
+    const packageOrderIds =
+      hasPackage || defaults.aereo !== undefined
+        ? orders.map((order) => String(order.id)).filter((id) => !touched.packages.has(id))
+        : [];
+    if (packageOrderIds.length === 0) return;
+    const apply = new Set(packageOrderIds);
     setShipmentsData((prev) => {
       const next = { ...prev };
       for (const [orderId, entry] of Object.entries(prev)) {
+        if (!apply.has(orderId)) continue;
         next[orderId] = {
           ...entry,
           ...(defaults.content ? { content: defaults.content } : {}),
@@ -509,6 +556,7 @@ export default function SendToShalomModal({
       }
       return next;
     });
+    if (hasPackage) setCardPackageOrders(Object.fromEntries(packageOrderIds.map((id) => [id, true])));
   }, [open, cardDefaults, shipmentsData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Propagar código global a todos los pedidos cuando cambia
@@ -557,11 +605,20 @@ export default function SendToShalomModal({
     });
   };
 
+  /** FEAT-39 T6: el usuario editó el paquete del pedido; la ficha ya no lo pisa y se va la pastilla. */
+  const markPackageEdited = (orderId: string, field: string) => {
+    if (!CARD_PACKAGE_FIELDS.includes(field)) return;
+    touchedRef.current.packages.add(orderId);
+    if (!CARD_PACKAGE_PILL_FIELDS.includes(field)) return;
+    setCardPackageOrders((prev) => (prev[orderId] ? { ...prev, [orderId]: false } : prev));
+  };
+
   const updateShipmentField = (
     orderId: string,
     field: string,
     value: string | boolean | number | Agency[],
   ) => {
+    markPackageEdited(orderId, field);
     setShipmentsData((prev) => {
       const current = prev[orderId] ?? ({} as ShipmentEntry);
       const newShipment: ShipmentEntry = { ...current, [field]: value } as ShipmentEntry;
@@ -591,6 +648,7 @@ export default function SendToShalomModal({
   };
 
   const updatePackageDetail = (orderId: string, field: string, value: number) => {
+    markPackageEdited(orderId, field);
     setShipmentsData((prev) => ({
       ...prev,
       [orderId]: {
@@ -696,9 +754,64 @@ export default function SendToShalomModal({
     return res.data;
   };
 
+  // Confirma después la modalidad que Shalom no dejó verificar. No bloquea y se corta al cerrar.
+  const checkModalityLater = (
+    unverified: ShalomRegisteredShipment[],
+    trackingData: Record<string, ShalomShipmentTracking>,
+    signal: AbortSignal,
+  ) => {
+    const items: ShalomModalityItem[] = unverified.flatMap((r) => {
+      const tracking = r.orderId ? trackingData[r.orderId] : undefined;
+      return r.orderId && tracking?.orderNumber && tracking.orderCode
+        ? [{ orderId: r.orderId, orderNumber: tracking.orderNumber, orderCode: tracking.orderCode }]
+        : [];
+    });
+    void confirmShalomModality({
+      items,
+      signal,
+      track: async (item) =>
+        (
+          await axiosAuth.post(`${API.integrations}/shalom/track`, {
+            companyId: auth?.company?.id,
+            orderNumber: item.orderNumber,
+            orderCode: item.orderCode,
+            refresh: true,
+          })
+        ).data,
+      onConfirmed: (orderId, aereo) => {
+        const shipment = unverified.find((r) => r.orderId === orderId);
+        setAereoUnverifiedShipments((prev) => prev.filter((r) => r.orderId !== orderId));
+        if (shipment && aereo && !shipmentsData[orderId]?.aereo) {
+          setAereoChangedShipments((prev) => [...prev, shipment]);
+          toast.warning("Algunos envíos fueron cambiados a aéreo por Shalom, no por Powip.");
+        }
+      },
+    });
+  };
+
+  /** Número de guía para los avisos de modalidad. */
+  const shipmentLabel = (s: ShalomRegisteredShipment, idx: number) =>
+    s.trackingNumber ||
+    s.guideNumber ||
+    s.numero_guia ||
+    (s.orderId ? registeredTrackingData[s.orderId]?.orderNumber : undefined) ||
+    `Envío ${idx + 1}`;
+
+  const stopSending = () => {
+    setStopping(true);
+    sendAbort.current?.abort();
+  };
+
   const handleSend = async () => {
+    // Un solo lote a la vez: un doble clic lanzaría dos.
+    if (batchRunning.current) return;
+    batchRunning.current = true;
+    const abort = new AbortController();
+    sendAbort.current = abort;
+    const modalSignal = modalAbort.current?.signal;
     try {
       setSending(true);
+      setStopping(false);
 
       // "Cotizar Envío" es un botón separado y opcional — si el usuario
       // fue directo a "Confirmar y enviar" sin cotizar, `totalQuoted` queda
@@ -713,13 +826,22 @@ export default function SendToShalomModal({
       const orderIds: string[] = orders.map((order) => order.id);
       const { summary, data: rawResults, errors: rawErrors, trackingData } = await sendShalomInGroups({
         orderIds,
+        // Siempre se manda qué pedidos van: el modal puede tener solo los marcados de la guía y, sin la
+        // lista, ms-courier toma todos los de la guía (los no marcados fallan por falta de agencia).
         send: (onlyOrderIds) =>
-          postToShalom(onlyOrderIds ?? orderIds, {
+          postToShalom(onlyOrderIds, {
             quotedAmount: quotedTotal || undefined,
-            ...(onlyOrderIds ? { onlyOrderIds } : {}),
+            onlyOrderIds,
           }),
         onProgress: (done, total) => setSendProgress({ done, total }),
+        onWait: setThrottleWait,
+        signal: abort.signal,
       });
+      // Se cerró la ventana durante el envío: no queda dónde mostrar el resultado.
+      if (modalSignal?.aborted) {
+        if (summary.successful > 0) onSuccess?.();
+        return;
+      }
 
       // No usar `success` de la respuesta como gate: ms-courier lo calcula como
       // `successCount > 0`, así que en un fallo total (0 envíos exitosos)
@@ -779,10 +901,8 @@ export default function SendToShalomModal({
         (r) => r.aereoVerificado === false && r.shalomChangedToAereo !== true,
       );
       setAereoUnverifiedShipments(unverified);
-      if (unverified.length > 0) {
-        toast.warning(
-          "No se pudo verificar la modalidad de algunos envíos. Revisá en Shalom Pro.",
-        );
+      if (unverified.length > 0 && modalSignal) {
+        checkModalityLater(unverified, trackingData, modalSignal);
       }
 
       // Éxito total = hubo al menos un envío exitoso Y no vino ningún error.
@@ -827,8 +947,10 @@ export default function SendToShalomModal({
         error.response?.data?.message || "No se pudieron registrar las guías";
       toast.error(errorMessage);
     } finally {
+      batchRunning.current = false;
       setSending(false);
       setSendProgress(null);
+      setThrottleWait(null);
     }
   };
 
@@ -952,6 +1074,41 @@ export default function SendToShalomModal({
       );
     } catch (error: any) {
       toast.error(error.response?.data?.message || "No se pudo reenviar el pedido a Shalom");
+    }
+  };
+
+  // El aviso al padre se deja para el cierre: recargar la guía ahora cambiaría los pedidos del formulario.
+  const handleClose = () => {
+    // Con el lote en marcha no se cierra sin querer (Escape o clic fuera): primero hay que detenerlo.
+    if (batchRunning.current) {
+      toast.info("Todavía estamos enviando. Para cerrar, primero cancela la espera o detén el envío.");
+      return;
+    }
+    if (refreshOnClose.current) {
+      refreshOnClose.current = false;
+      onSuccess?.();
+    }
+    onClose();
+  };
+
+  // «Ya lo registré en Shalom» antes de enviar, para un pedido que ya había fallado.
+  const handleManualBeforeSend = async (order: { id: string; orderNumber: string }, guideNumber: string, trackingCode: string) => {
+    try {
+      await axiosAuth.post(`${API.integrations}/shalom/manual-register`, {
+        orderId: order.id,
+        orderNumber: guideNumber,
+        orderCode: trackingCode,
+      });
+      toast.success(`Pedido ${order.orderNumber} marcado como registrado en Shalom.`);
+      refreshOnClose.current = true;
+      if (orders.length === 1) {
+        handleClose();
+        return;
+      }
+      setSavedManually((prev) => new Set(prev).add(order.id));
+    } catch (error: any) {
+      const message = error.response?.data?.message;
+      toast.error(typeof message === "string" ? message : "No se pudo guardar la guía de Shalom");
     }
   };
 
@@ -1249,7 +1406,7 @@ export default function SendToShalomModal({
 
   return (
     <>
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-6xl max-h-[90vh] p-0 bg-white dark:bg-slate-900 overflow-visible">
         {/* Wrapper interno que maneja el layout — DialogContent mantiene su comportamiento nativo de Radix UI */}
         <div
@@ -1313,7 +1470,7 @@ export default function SendToShalomModal({
                               <span className="font-mono text-amber-600 dark:text-amber-400">•</span>
                               <span>
                                 <span className="font-semibold font-mono">
-                                  {s.trackingNumber || s.guideNumber || s.numero_guia || `Envío ${idx + 1}`}
+                                  {shipmentLabel(s, idx)}
                                 </span>{" "}
                                 — Este envío fue cambiado a aéreo por Shalom, no por Powip.
                               </span>
@@ -1329,14 +1486,15 @@ export default function SendToShalomModal({
                           Modalidad no confirmada
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                          No se pudo confirmar si estos envíos quedaron terrestres o aéreos. Verificá en Shalom Pro.
+                          Las guías ya están creadas. Estamos confirmando de a una si quedaron terrestres o aéreas; las
+                          que sigan aquí al cerrar, revísalas en Shalom Pro.
                         </p>
                         <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1 max-h-32 overflow-y-auto">
                           {aereoUnverifiedShipments.map((s, idx: number) => (
                             <div key={idx} className="flex items-start gap-2">
                               <span className="font-mono text-slate-400 dark:text-slate-500">•</span>
                               <span className="font-mono font-semibold">
-                                {s.trackingNumber || s.guideNumber || s.numero_guia || `Envío ${idx + 1}`}
+                                {shipmentLabel(s, idx)}
                               </span>
                             </div>
                           ))}
@@ -1431,7 +1589,7 @@ export default function SendToShalomModal({
                       Imprimir guía
                     </Button>
                     <Button
-                      onClick={onClose}
+                      onClick={handleClose}
                       className="bg-slate-900 hover:bg-black dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white px-12 h-12 font-bold rounded-2xl shadow-xl shadow-slate-200 transition hover:-translate-y-0.5 active:translate-y-0 active:scale-95"
                     >
                       Entendido, cerrar
@@ -1457,21 +1615,31 @@ export default function SendToShalomModal({
                   )}
                   {/* Configuración Global */}
                   <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-6 mb-8 space-y-6">
-                    <AgencySelector
-                      label="Agencia de origen (tu tienda)"
-                      agencyLabel="Agencia (Origen)"
-                      searchPlaceholder="Lima, Arequipa, etc."
-                      agencies={originAgencies}
-                      searchValue={originSearch}
-                      selectedAgency={originAgency}
-                      onSearchChange={(val) => {
-                        setOriginSearch(val);
-                        scheduleFetchAgencies(val, "origin");
-                      }}
-                      onAgencyChange={setOriginAgency}
-                      isLoadingAgencies={loadingOrigins}
-                      error={!originAgency}
-                    />
+                    <div className="relative">
+                      {cardOrigin !== null && originAgency === cardOrigin && (
+                        <SourcePill className="absolute right-0 top-0">De la ficha de Shalom</SourcePill>
+                      )}
+                      <AgencySelector
+                        label="Agencia de origen (tu tienda)"
+                        agencyLabel="Agencia (Origen)"
+                        searchPlaceholder="Lima, Arequipa, etc."
+                        agencies={originAgencies}
+                        searchValue={originSearch}
+                        selectedAgency={originAgency}
+                        onSearchChange={(val) => {
+                          touchedRef.current.origin = true;
+                          setOriginSearch(val);
+                          scheduleFetchAgencies(val, "origin");
+                        }}
+                        onAgencyChange={(val) => {
+                          touchedRef.current.origin = true;
+                          setCardOrigin(null);
+                          setOriginAgency(val);
+                        }}
+                        isLoadingAgencies={loadingOrigins}
+                        error={!originAgency}
+                      />
+                    </div>
 
                     {/* Código de seguridad global */}
                     <div className="border-t dark:border-slate-700 pt-5">
@@ -1556,17 +1724,24 @@ export default function SendToShalomModal({
 
                         {/* Declaración jurada global */}
                         <div>
-                          <div className="mb-2">
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
                             <Label className="text-sm font-bold text-slate-700 dark:text-slate-200">
                               Declaración jurada{" "}
                               <span className="text-blue-500 text-xs font-medium">
                                 — aplica a todos los pedidos
                               </span>
                             </Label>
+                            {cardDeclaracion !== null && declaracionJurada === cardDeclaracion && (
+                              <SourcePill>De la ficha de Shalom</SourcePill>
+                            )}
                           </div>
                           <Select
                             value={declaracionJurada}
-                            onValueChange={setDeclaracionJurada}
+                            onValueChange={(val) => {
+                              touchedRef.current.declaracion = true;
+                              setCardDeclaracion(null);
+                              setDeclaracionJurada(val);
+                            }}
                           >
                             <SelectTrigger className="h-9 bg-white dark:bg-slate-700 dark:border-slate-600 dark:text-slate-100">
                               <SelectValue />
@@ -1610,6 +1785,18 @@ export default function SendToShalomModal({
                                   <h4 className="font-bold text-lg text-slate-800 dark:text-slate-100">
                                     #{order.orderNumber}
                                   </h4>
+                                  {order.shalomStatus === "FALLIDO" && (
+                                    <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                                      Este pedido ya falló antes. Si lo registraste a mano en Shalom Pro, guarda
+                                      la guía aquí y no lo envíes: se crearía una guía duplicada.
+                                      <ShalomManualRegisterForm
+                                        idPrefix={`shalom-pre-${order.id}`}
+                          initialGuideNumber={order.externalTrackingNumber || order.external_tracking_number}
+                                        disabled={sending}
+                                        onSubmit={(guideNumber, code) => handleManualBeforeSend(order, guideNumber, code)}
+                                      />
+                                    </div>
+                                  )}
                                   <div className="mt-1.5 space-y-0.5">
                                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                                       {order.customer?.fullName || "—"}
@@ -1756,34 +1943,45 @@ export default function SendToShalomModal({
 
                               {/* Selección Agencia */}
                               <div className="lg:col-span-5 space-y-6">
-                                <AgencySelector
-                                  label={`Agencia de Destino (${order.customer?.district || order.customer?.city || "Provincia"})`}
-                                  searchPlaceholder="Buscar distrito / provincia"
-                                  agencies={data.destinationAgencies || []}
-                                  searchValue={data.destinationSearch}
-                                  selectedAgency={data.destinationAgencyId}
-                                  onSearchChange={(val) =>
-                                    updateShipmentField(
-                                      order.id,
-                                      "destinationSearch",
-                                      val,
-                                    )
-                                  }
-                                  onAgencyChange={(id) =>
-                                    updateShipmentField(
-                                      order.id,
-                                      "destinationAgencyId",
-                                      id,
-                                    )
-                                  }
-                                  isLoadingAgencies={data.loadingAgencies}
-                                  error={!data.destinationAgencyId}
-                                />
+                                <div className="relative">
+                                  {!!data.destinationAgencyId &&
+                                    data.destinationAgencyId === saleAgencies[order.id] && (
+                                      <SourcePill className="absolute right-0 top-0">de la venta</SourcePill>
+                                    )}
+                                  <AgencySelector
+                                    label={`Agencia de Destino (${order.customer?.district || order.customer?.city || "Provincia"})`}
+                                    searchPlaceholder="Buscar distrito / provincia"
+                                    agencies={data.destinationAgencies || []}
+                                    searchValue={data.destinationSearch}
+                                    selectedAgency={data.destinationAgencyId}
+                                    onSearchChange={(val) =>
+                                      updateShipmentField(
+                                        order.id,
+                                        "destinationSearch",
+                                        val,
+                                      )
+                                    }
+                                    onAgencyChange={(id) =>
+                                      updateShipmentField(
+                                        order.id,
+                                        "destinationAgencyId",
+                                        id,
+                                      )
+                                    }
+                                    isLoadingAgencies={data.loadingAgencies}
+                                    error={!data.destinationAgencyId}
+                                  />
+                                </div>
 
                                 <div className="space-y-1.5">
-                                  <Label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
-                                    DETALLES DEL PAQUETE
-                                  </Label>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">
+                                      DETALLES DEL PAQUETE
+                                    </Label>
+                                    {cardPackageOrders[order.id] && (
+                                      <SourcePill>De la ficha de Shalom</SourcePill>
+                                    )}
+                                  </div>
                                   <div className="grid grid-cols-2 gap-4 pt-1">
                                     <div className="space-y-1.5">
                                       <Label className="text-[9px] font-bold text-slate-400 dark:text-slate-500">
@@ -1963,6 +2161,10 @@ export default function SendToShalomModal({
                           {orders.length} pedidos
                         </span>
                       </div>
+                    )}
+
+                    {sending && (throttleWait || sendProgress) && (
+                      <ShalomSendStatus wait={throttleWait} stopping={stopping} onStop={stopSending} />
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

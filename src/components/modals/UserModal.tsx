@@ -9,6 +9,7 @@ interface UserModalProps {
   onClose: () => void;
   user: User | null;
   onUserSaved: () => void;
+  mockup?: boolean;
 }
 
 export default function UserModal({
@@ -16,19 +17,22 @@ export default function UserModal({
   onClose,
   user,
   onUserSaved,
+  mockup = false,
 }: UserModalProps) {
   return (
     <Dialog
       open={open}
       onOpenChange={(open) => (!open ? onClose() : undefined)}
     >
-      <DialogContent className="!max-w-[90vw] sm:!max-w-[600px] !w-full">
+      <DialogContent
+        className={`!max-w-[90vw] !w-full ${mockup ? "sm:!max-w-[760px] max-h-[90vh] overflow-y-auto" : "sm:!max-w-[600px]"}`}
+      >
         <DialogHeader>
           <DialogTitle>
             {user ? "Editar Usuario" : "Nuevo Usuario"}
           </DialogTitle>
         </DialogHeader>
-        <UserForm user={user} onUserSaved={onUserSaved} />
+        <UserForm user={user} onUserSaved={onUserSaved} mockup={mockup} />
       </DialogContent>
     </Dialog>
   );

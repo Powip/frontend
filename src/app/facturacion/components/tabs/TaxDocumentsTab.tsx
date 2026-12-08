@@ -17,7 +17,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ALL_ISSUERS } from "@/app/facturacion/components/IssuerFilterSelect";
-import { IssuerLabel } from "@/app/facturacion/components/IssuerLabel";
 import { DarDeBajaModal } from "@/app/facturacion/components/modals/DarDeBajaModal";
 import DetalleComprobanteModal from "@/app/facturacion/components/modals/DetalleComprobanteModal";
 import EmitirComprobanteModal from "@/app/facturacion/components/modals/EmitirComprobanteModal";
@@ -86,7 +85,12 @@ import {
 import { useSunatIssuerAccessBlocks } from "@/features/sunat/sunat-issuer-access/hooks/use-sunat-issuer-access-blocks";
 import { getIssuerAccessState } from "@/features/sunat/sunat-issuer-access/utils/issuer-access-status";
 import { useSunatProfiles } from "@/features/sunat/sunat-profile/hooks/use-sunat-profiles";
-import { getActiveIssuers } from "@/features/sunat/sunat-profile/utils/issuers";
+import {
+  findIssuerByRuc,
+  getActiveIssuers,
+  getIssuerShortName,
+  resolveOrderBillingIssuer,
+} from "@/features/sunat/sunat-profile/utils/issuers";
 import type { useTaxDocuments } from "@/hooks/useTaxDocuments";
 import { cn } from "@/lib/utils";
 import type { DownloadFileResult } from "@/types/download-file.types";
@@ -110,8 +114,8 @@ interface TaxDocumentsTabProps {
   onGenerarNota: (row: TaxDocumentRow) => void;
   /**
    * Multi-RUC: `ALL_ISSUERS` or a SUNAT profile id. Emitted documents are
-   * filtered by their issuer RUC; sales not emitted yet stay visible and are
-   * emitted with this RUC preselected.
+   * filtered by their issuer RUC; sales not emitted yet by the RUC their
+   * order bills with («Facturar con», default RUC when not chosen).
    */
   issuerFilter?: string;
 }
@@ -253,13 +257,24 @@ export function TaxDocumentsTab({
       ? undefined
       : sunatProfiles.find((profile) => profile.id === issuerFilter);
 
+  // RUC each sale bills with («Facturar con» of the order). An anticipo in
+  // force ties an order without a choice to the anticipo's RUC.
+  const billingIssuerOf = (row: TaxDocumentRow) =>
+    resolveOrderBillingIssuer(
+      sunatProfiles,
+      row.sale.billingSunatProfileId,
+      row.prepayments?.find(countsAsIssued)?.rucIssuer,
+    );
+  const billingRucOf = (row: TaxDocumentRow) => billingIssuerOf(row).profile?.ruc;
+
   // The summary cards follow the "RUC emisor" filter, like the table below.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: billingRucOf only reads sunatProfiles.
   const kpis = useMemo(
     () =>
       selectedIssuer
-        ? computeTaxDocumentKpis(rows, new Date(), selectedIssuer.ruc)
+        ? computeTaxDocumentKpis(rows, new Date(), selectedIssuer.ruc, billingRucOf)
         : allIssuersKpis,
-    [allIssuersKpis, rows, selectedIssuer],
+    [allIssuersKpis, rows, selectedIssuer, sunatProfiles],
   );
 
   const { mutateAsync: fetchTaxDocumentPdf } = useSunatDocumentPdf();
@@ -299,10 +314,11 @@ export function TaxDocumentsTab({
   const [bajaDocument, setBajaDocument] = useState<SunatDocument | null>(null);
   const [loteOpen, setLoteOpen] = useState(false);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: billingRucOf only reads sunatProfiles.
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return filterRowsByIssuerRuc(rows, selectedIssuer?.ruc).filter((row) => {
+    return filterRowsByIssuerRuc(rows, selectedIssuer?.ruc, billingRucOf).filter((row) => {
       const status = getRowStatus(row);
       const taxDocument = row.taxDocument;
 
@@ -334,7 +350,7 @@ export function TaxDocumentsTab({
 
       return true;
     });
-  }, [rows, search, filterEstado, filterTipo, selectedIssuer]);
+  }, [rows, search, filterEstado, filterTipo, selectedIssuer, sunatProfiles]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / ITEMS_PER_PAGE));
 
@@ -354,6 +370,17 @@ export function TaxDocumentsTab({
     () => selectedRows.filter((r) => !r.taxDocument),
     [selectedRows],
   );
+
+  // RUC of each selected sale to emit («Facturar con»): a batch is emitted
+  // with one RUC only. A chosen RUC that no longer exists keeps its id, so
+  // the modal says it can't be found instead of using another RUC.
+  const loteIssuerIds = [
+    ...new Set(
+      selectedPendientes.map(
+        (row) => billingIssuerOf(row).profile?.id ?? row.sale.billingSunatProfileId ?? "",
+      ),
+    ),
+  ];
 
   const selectedEmitidos = useMemo(
     () => selectedRows.filter((r) => r.taxDocument && isAcceptedStatus(getRowStatus(r))),
@@ -590,6 +617,37 @@ export function TaxDocumentsTab({
           )}
         </Button>
       </div>
+    );
+  };
+
+  /**
+   * «Razón social» column (multi-RUC): the RUC of the comprobante once it
+   * exists, otherwise the RUC the order bills with («Facturar con»).
+   */
+  const renderIssuerCell = (row: TaxDocumentRow) => {
+    const billing = row.taxDocument ? undefined : billingIssuerOf(row);
+
+    if (billing?.missing) {
+      return (
+        <div className="text-xs font-medium text-red-600">RUC no encontrado · edita el pedido</div>
+      );
+    }
+
+    // A deleted profile keeps showing the RUC the document was issued with.
+    const ruc = row.taxDocument?.rucIssuer ?? billing?.profile?.ruc;
+    const profile = row.taxDocument ? findIssuerByRuc(sunatProfiles, ruc) : billing?.profile;
+
+    if (!ruc) {
+      return null;
+    }
+
+    return (
+      <>
+        <div className="whitespace-nowrap text-xs font-medium">
+          {profile ? getIssuerShortName(profile) : `RUC ${ruc}`}
+        </div>
+        <div className="text-[10px] text-muted-foreground">RUC {ruc}</div>
+      </>
     );
   };
 
@@ -913,6 +971,7 @@ export function TaxDocumentsTab({
                   <TableHead>Venta / ID</TableHead>
                   <TableHead className="whitespace-nowrap">N° comprobante</TableHead>
                   <TableHead>Cliente</TableHead>
+                  {isMultiRuc && <TableHead>Razón social</TableHead>}
                   <TableHead>Tipo</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead className="text-center">Estado SUNAT</TableHead>
@@ -924,7 +983,9 @@ export function TaxDocumentsTab({
               <TableBody>
                 {filteredRows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="h-40 text-center text-muted-foreground">
+                    <TableCell
+                      colSpan={isMultiRuc ? 11 : 10}
+                      className="h-40 text-center text-muted-foreground">
                       {loading
                         ? "Cargando ventas..."
                         : "No hay comprobantes que coincidan con el filtro"}
@@ -1012,12 +1073,13 @@ export function TaxDocumentsTab({
                           </div>
                         </TableCell>
 
-                        <TableCell>
-                          {getDocumentTypeBadge(taxDocument)}
-                          {isMultiRuc && taxDocument && (
-                            <IssuerLabel profiles={sunatProfiles} ruc={taxDocument.rucIssuer} />
-                          )}
-                        </TableCell>
+                        {isMultiRuc && (
+                          <TableCell data-testid="razon-social">
+                            {renderIssuerCell(row)}
+                          </TableCell>
+                        )}
+
+                        <TableCell>{getDocumentTypeBadge(taxDocument)}</TableCell>
 
                         <TableCell className="text-right font-bold">
                           S/ {displayedTotal.toFixed(2)}
@@ -1074,10 +1136,18 @@ export function TaxDocumentsTab({
             setReissue(null);
           }}
           sale={emitirRow.sale}
+          // Re-issuing a rejected anticipo keeps its RUC; anything else is
+          // emitted only with the RUC of the order («Facturar con»).
           issuerProfileId={
-            sunatProfiles.find((profile) => profile.ruc === reissue?.rucIssuer && profile.isActive)
-              ?.id ?? selectedIssuer?.id
+            reissue
+              ? (sunatProfiles.find(
+                  (profile) => profile.ruc === reissue.rucIssuer && profile.isActive,
+                )?.id ?? selectedIssuer?.id)
+              : (billingIssuerOf(emitirRow).profile?.id ??
+                emitirRow.sale.billingSunatProfileId ??
+                undefined)
           }
+          lockIssuer={!reissue}
           initialPrepaymentAmount={reissue ? grandTotalOf(reissue) : undefined}
           onEmissionFinished={() => refreshListDocuments()}
         />
@@ -1154,7 +1224,9 @@ export function TaxDocumentsTab({
         isOpen={loteOpen}
         onClose={() => setLoteOpen(false)}
         sales={selectedPendientes.map((row) => row.sale)}
-        issuerProfileId={selectedIssuer?.id}
+        issuerProfileId={loteIssuerIds.length === 1 ? loteIssuerIds[0] || undefined : undefined}
+        lockIssuer
+        mixedIssuers={loteIssuerIds.length > 1}
         onEmissionFinished={() => {
           clearSelection();
           refreshListDocuments();

@@ -143,6 +143,8 @@ export default function NuevaGuiaDialog({
           status: o.status,
           stockState: o.stockState,
           externalSource: o.externalSource,
+          courierId: o.courierId,
+          courier: o.courier,
         })),
     [orders, selectedIds],
   );

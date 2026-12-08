@@ -4,8 +4,9 @@
  * Superadmin de la plataforma (FEAT-37 T3-1): el token de ms-auth trae `platformAdmin: true`.
  * La única lista vive en ms-auth (`SUPERADMIN_USER_IDS`); el correo ya no cuenta.
  */
-export const isSuperadmin = (user: { platformAdmin?: boolean | null } | null | undefined): boolean =>
-  user?.platformAdmin === true;
+export const isSuperadmin = (
+  user: { platformAdmin?: boolean | null } | null | undefined,
+): boolean => user?.platformAdmin === true;
 
 // Roles que tienen acceso a configuración
 const ADMIN_ROLES = [
@@ -75,6 +76,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   // Configuración: accesible para todos los autenticados.
   // Las sub-páginas (tiendas, etc.) manejan su propio guard por rol.
   "/configuracion": [],
+  // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
+  "/equipo": [],
   // Administración financiera (gastos, utilidad, capital, flujo…): mismo permiso que Finanzas. Antes solo
   // se ocultaba en el sidebar y el layout ya pedía VIEW_FINANCES.
   "/administracion": ["VIEW_FINANCES"],
@@ -132,6 +135,9 @@ export const hasAdminAccess = (role?: string): boolean => {
 
 // Get required permissions for a route
 export const getRoutePermissions = (pathname: string): string[] => {
+  // APPROVE_PAYMENTS («Aprobar pagos» en un rol personalizado) abre solo la pantalla /finanzas, no sus
+  // subrutas. Sin VIEW_FINANCES esa pantalla muestra únicamente la cola de pagos por validar.
+  if (pathname === "/finanzas" || pathname === "/finanzas/") return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
   const route = Object.keys(ROUTE_PERMISSIONS).find(
     (route) => pathname === route || pathname.startsWith(route + "/"),
   );
@@ -181,17 +187,25 @@ export const canManagePacks = (user?: RouteAccessUser): boolean => canEditInvent
  */
 export const COURIER_ROLE = "COURIER";
 export const COURIER_HOME = "/almacen";
-export const isCourierRole = (role?: string | null): boolean => role?.trim().toUpperCase() === COURIER_ROLE;
+export const isCourierRole = (role?: string | null): boolean =>
+  role?.trim().toUpperCase() === COURIER_ROLE;
 
-const underRoute = (pathname: string, route: string) => pathname === route || pathname.startsWith(`${route}/`);
+const underRoute = (pathname: string, route: string) =>
+  pathname === route || pathname.startsWith(`${route}/`);
 // Dentro del modo almacén, lo que no es suyo: consultar el catálogo entero, picking, compras y devoluciones.
-const COURIER_BLOCKED_ROUTES = ["/almacen/consultar", "/almacen/picking", "/almacen/recibir/compras", "/almacen/recibir/devoluciones"];
+const COURIER_BLOCKED_ROUTES = [
+  "/almacen/consultar",
+  "/almacen/picking",
+  "/almacen/recibir/compras",
+  "/almacen/recibir/devoluciones",
+];
 // Avisos de la cuenta (sin plan, suspendida): el gate de suscripción también puede llevarlo ahí.
 const COURIER_ROUTES = [COURIER_HOME, "/sin-plan", "/cuenta-suspendida"];
 
 /** ¿El courier puede abrir esta ruta? Solo su portal (/almacen, sin lo que no le toca) y los avisos de la cuenta. */
 export const isCourierRoute = (pathname: string): boolean =>
-  COURIER_ROUTES.some((route) => underRoute(pathname, route)) && !COURIER_BLOCKED_ROUTES.some((route) => underRoute(pathname, route));
+  COURIER_ROUTES.some((route) => underRoute(pathname, route)) &&
+  !COURIER_BLOCKED_ROUTES.some((route) => underRoute(pathname, route));
 
 /** Pestaña de notificaciones por WhatsApp (Configuración › WhatsApp): menú, tarjeta, campanita y ruta. */
 export const WHATSAPP_TAB_ROUTE = "/configuracion/whatsapp";
@@ -216,7 +230,10 @@ export const canSeeWhatsAppTab = (
 };
 
 /** Módulo Repartidor (item 140): «Links repartidores» y «Códigos de entrega» (menú, rutas y pantallas). */
-export const DELIVERY_MODULE_ROUTES = ["/operaciones/links-repartidores", "/operaciones/codigos-entrega"];
+export const DELIVERY_MODULE_ROUTES = [
+  "/operaciones/links-repartidores",
+  "/operaciones/codigos-entrega",
+];
 
 /**
  * Misma regla que canSeeWhatsAppTab: lista de correos separada por comas; sin variable (o vacía) solo entra
@@ -237,10 +254,66 @@ export const canSeeDeliveryModule = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
+/**
+ * Módulo Equipo (cuotas, comisiones, campañas y notas al equipo). Quién lo ve no se decide aquí: lo dice
+ * ms-ventas en GET /equipo/acceso (lista TEAM_MODULE_ACCESS_EMAILS), sin variable en Vercel. El menú se
+ * oculta si esa llamada falla o responde que no (useEquipoAcceso), y las pantallas muestran el 403.
+ */
+export const TEAM_MODULE_ROUTE = "/equipo";
+
+/**
+ * Entrega validada (7-dic): «Entregas por validar» y el modo de revisión. Misma regla que canSeeDeliveryModule con su
+ * propia variable (NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS); sin variable o vacía solo joel@aranni.com.pe. ms-ventas
+ * aplica la misma lista (DELIVERY_REVIEW_ACCESS_EMAILS) a /delivery-links/settings, /reviews y /deposits.
+ */
+export const DELIVERY_REVIEW_ROUTE = "/operaciones/entregas-por-validar";
+export const DEFAULT_DELIVERY_REVIEW_ACCESS_EMAILS = "joel@aranni.com.pe";
+
+export const canSeeDeliveryReview = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw?.trim() ? raw : DEFAULT_DELIVERY_REVIEW_ACCESS_EMAILS)
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim().toLowerCase());
+};
+
+/** Marca del rastreo (logo, colores, nombre y dominio propio): pantalla en Configuración. */
+export const TRACKING_BRAND_ROUTE = "/configuracion/rastreo-marca";
+
+/**
+ * Módulo en prueba: misma regla que canSeeDeliveryModule (lista de correos separada por comas; sin variable o
+ * vacía solo entra joel@aranni.com.pe y "*" la abre a todos). ms-ventas aplica la misma lista
+ * (TRACKING_BRAND_ACCESS_EMAILS) a sus endpoints. El rastreo público no depende de esta lista.
+ */
+export const DEFAULT_TRACKING_BRAND_ACCESS_EMAILS = "joel@aranni.com.pe";
+
+export const canSeeTrackingBrand = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_TRACKING_BRAND_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw?.trim() ? raw : DEFAULT_TRACKING_BRAND_ACCESS_EMAILS)
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim().toLowerCase());
+};
+
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
-  if (DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) && !canSeeDeliveryModule(user?.email)) return false;
+  if (
+    DELIVERY_MODULE_ROUTES.some((route) => underRoute(pathname, route)) &&
+    !canSeeDeliveryModule(user?.email)
+  )
+    return false;
+  if (underRoute(pathname, DELIVERY_REVIEW_ROUTE) && !canSeeDeliveryReview(user?.email))
+    return false;
+  if (underRoute(pathname, TRACKING_BRAND_ROUTE) && !canSeeTrackingBrand(user?.email)) return false;
   if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
@@ -250,7 +323,15 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
 };
 
 // Rutas por permiso cuyo enlace del sidebar se oculta a quien no puede abrirlas.
-const SIDEBAR_HIDDEN_WITHOUT_ACCESS = ["/finanzas", "/administracion", WHATSAPP_TAB_ROUTE, ...DELIVERY_MODULE_ROUTES];
+const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
+  "/finanzas",
+  "/administracion",
+  WHATSAPP_TAB_ROUTE,
+  ...DELIVERY_MODULE_ROUTES,
+  TEAM_MODULE_ROUTE,
+  DELIVERY_REVIEW_ROUTE,
+  TRACKING_BRAND_ROUTE,
+];
 
 /**
  * ¿El sidebar debe ocultar el enlace de esta ruta a quien no puede abrirla? Sí para las que se deciden
@@ -259,4 +340,6 @@ const SIDEBAR_HIDDEN_WITHOUT_ACCESS = ["/finanzas", "/administracion", WHATSAPP_
  */
 export const isAccessGatedRoute = (pathname: string): boolean =>
   getRoutePermissions(pathname).some((p) => p === "__ADMIN_ROLE__" || p === "__INVENTORY_ROLE__") ||
-  SIDEBAR_HIDDEN_WITHOUT_ACCESS.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+  SIDEBAR_HIDDEN_WITHOUT_ACCESS.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );

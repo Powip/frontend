@@ -24,9 +24,18 @@ import {
   userError,
 } from "./rolesService";
 import type { useCompanyRoles } from "./useCompanyRoles";
+import { roleForCard } from "./RoleCardPicker";
+import { ROLE_CARDS } from "./usersMockupService";
 
 type Editor = CompanyRole | "new" | { copy: CompanyRole };
-export default function RolesPanel({ state }: { state: ReturnType<typeof useCompanyRoles> }) {
+export default function RolesPanel({
+  state,
+  onViewUsers,
+}: {
+  state: ReturnType<typeof useCompanyRoles>;
+  /** Solo con el mockup activo: lleva a la pestaña Usuarios filtrada por este rol. */
+  onViewUsers?: (role: CompanyRole) => void;
+}) {
   const { scope, access, roles, loading, error: accessError, refresh } = state;
   const current = useRef(scope);
   current.current = scope;
@@ -54,6 +63,29 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
       });
     return () => abort.abort();
   }, [allowed, scope]);
+  // Plantillas del mockup (Marketing, Contact Center): se crean como roles personalizados.
+  const missingTemplates = onViewUsers
+    ? ROLE_CARDS.filter((card) => card.template && !roleForCard(card, roles))
+    : [];
+  async function createFromTemplate(cardKey: string) {
+    const card = ROLE_CARDS.find((entry) => entry.key === cardKey);
+    if (!card?.template || lock.current || !canWrite) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      await createCompanyRole({
+        name: card.template.name,
+        description: card.template.description,
+        grants: card.template.grants,
+      });
+      if (current.current === scope) await refresh();
+    } catch (cause) {
+      if (current.current === scope) setError(userError(cause));
+    } finally {
+      lock.current = false;
+      if (current.current === scope) setBusy(false);
+    }
+  }
   async function remove() {
     if (
       current.current !== scope ||
@@ -139,17 +171,23 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
               <p className="text-sm text-muted-foreground">{role.description}</p>
             ) : null}
             <div className="flex flex-wrap gap-2">
+              {onViewUsers ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={role.userCount === 0}
+                  onClick={() => onViewUsers(role)}
+                >
+                  Ver usuarios
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="outline"
                 disabled={!catalog}
                 onClick={() => setEditor(role)}
               >
-                {canWrite &&
-                role.isCustom &&
-                !role.isSystem &&
-                role.userCount === 0 &&
-                role.canEditPermissions
+                {canWrite && role.isCustom && !role.isSystem && role.canEditPermissions
                   ? "Editar permisos"
                   : "Ver permisos"}
               </Button>
@@ -178,8 +216,8 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
             </div>
             {role.isCustom && role.userCount > 0 ? (
               <p className="text-xs text-muted-foreground">
-                Este perfil está asignado. Para cambiar sus accesos, crea una copia y asígnala al
-                colaborador desde Usuarios. Para eliminarlo, primero reasigna a sus usuarios.
+                Este perfil está asignado. Puedes editar sus accesos; si cambian los permisos, se
+                cierra la sesión de sus usuarios. Para eliminarlo, primero reasigna a sus usuarios.
               </p>
             ) : null}
             {!role.isCustom ? (
@@ -191,6 +229,26 @@ export default function RolesPanel({ state }: { state: ReturnType<typeof useComp
           </article>
         ))}
       </div>
+      {canWrite && missingTemplates.length ? (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="role-templates">
+          {missingTemplates.map((card) => (
+            <article key={card.key} className="space-y-3 rounded-xl border border-dashed bg-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span aria-hidden="true" className="text-xl">
+                  {card.icon}
+                </span>
+                <span className="text-xs text-muted-foreground">Plantilla</span>
+              </div>
+              <h3 className="font-semibold">{card.label}</h3>
+              <p className="text-sm text-muted-foreground">{card.template?.description}</p>
+              <Button size="sm" disabled={busy} onClick={() => void createFromTemplate(card.key)}>
+                <Plus className="h-4 w-4" />
+                Crear rol {card.label}
+              </Button>
+            </article>
+          ))}
+        </div>
+      ) : null}
       {!roles.length ? (
         <p className="rounded-lg border p-4 text-sm text-muted-foreground">
           No hay roles disponibles.
@@ -263,24 +321,13 @@ function RoleEditor({
   const source = role === "new" ? null : copy ? role.copy : role;
   const create = role === "new" || copy;
   const [serverEditable, setServerEditable] = useState(
-    create ||
-      !!(
-        source?.isCustom &&
-        !source.isSystem &&
-        source.userCount === 0 &&
-        source.canEditPermissions
-      ),
+    create || !!(source?.isCustom && !source.isSystem && source.canEditPermissions),
   );
   const editable =
     canWrite &&
-    (create ||
-      !!(
-        source?.isCustom &&
-        !source.isSystem &&
-        source.userCount === 0 &&
-        source.canEditPermissions
-      )) &&
+    (create || !!(source?.isCustom && !source.isSystem && source.canEditPermissions)) &&
     serverEditable;
+  const assignedUsers = !create && editable ? (source?.userCount ?? 0) : 0;
   const [name, setName] = useState(
     copy ? `${source?.name} (copia)`.slice(0, 80) : source?.name || "",
   );
@@ -439,6 +486,18 @@ function RoleEditor({
             disabled={busy || !editable}
           />
         )}{" "}
+        {assignedUsers > 0 ? (
+          <p
+            role="note"
+            data-testid="role-session-warning"
+            className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+          >
+            Este rol lo usan {assignedUsers} {assignedUsers === 1 ? "usuario" : "usuarios"}. Si
+            cambias los permisos, se cerrará su sesión y tendrán que iniciar sesión otra vez para
+            ver los cambios. Si solo cambias el nombre, el color o la descripción, no se cierra
+            ninguna sesión.
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
             {error}

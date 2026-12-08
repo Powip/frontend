@@ -13,6 +13,7 @@ import CouriersTarifasTab from "./_components/CouriersTarifasTab";
 import NuevaGuiaDialog from "./_components/NuevaGuiaDialog";
 import { GlobalScanner } from "../_shared/GlobalScanner";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
+import { ShalomDisconnectedBanner } from "@/components/shalom/ShalomDisconnectedBanner";
 
 /* -----------------------------------------------------------------------
    Guías & Courier — pantalla del módulo Operaciones nuevo.
@@ -66,6 +67,8 @@ function GuiasPageInner() {
 
   return (
     <div className="space-y-4">
+      <ShalomDisconnectedBanner />
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Guías &amp; Courier</h1>

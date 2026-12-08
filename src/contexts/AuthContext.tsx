@@ -20,6 +20,7 @@ import axios from "axios";
 import { GATEWAY } from "@/lib/gateway";
 import { isSuperadmin } from "@/config/permissions.config";
 import { tokenStore } from "@/lib/tokenStore";
+import { installTrackingTokenCapture } from "@/lib/trackingToken";
 import { markManualLogout, markSessionStarted } from "@/lib/sessionExpiry";
 import {
   cancelSessionRefresh,
@@ -30,6 +31,8 @@ import { partnersKeys } from "@/features/partners/keys/partners.keys";
 
 // Configurar axios para enviar cookies automáticamente (httpOnly cookies)
 axios.defaults.withCredentials = true;
+// Pedidos cargados con el axios global: guarda su token de rastreo para armar links con `?t=`.
+installTrackingTokenCapture(axios);
 
 interface Subscription {
   id: string;

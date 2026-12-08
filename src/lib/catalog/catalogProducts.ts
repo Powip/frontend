@@ -31,6 +31,8 @@ export interface CatalogVariantLike {
   attributeValues?: Record<string, unknown> | null;
   companySku?: string | null;
   skuConflict?: boolean;
+  /** Precio costo de la variante (`decimal`: puede llegar como texto). */
+  priceBase?: number | string | null;
 }
 
 export interface CatalogProductLike {

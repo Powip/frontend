@@ -25,7 +25,11 @@ import {
   Clock3,
   Copy,
   PackageX,
+  Send,
 } from "lucide-react";
+import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
+import { ShalomRetrySend } from "./ShalomRetrySend";
+import { saveManualShalomGuide } from "./shalomAlertActions";
 import {
   SalesTableFilters,
   SalesFilters,
@@ -87,6 +91,7 @@ export function AtencionTab({
   initialSearch,
   initialQf,
   total,
+  onResolved,
 }: {
   sales: Sale[];
   actions: PedidosActions;
@@ -94,6 +99,8 @@ export function AtencionTab({
   initialQf?: string;
   /** Alertas que hay en total en el servidor; si superan las cargadas se avisa. */
   total?: number;
+  /** Se llama tras resolver una alerta de Shalom, para recargar la lista. */
+  onResolved?: () => void;
 }) {
   const [filters, setFilters] = useState<SalesFilters>({
     ...emptySalesFilters,
@@ -111,6 +118,7 @@ export function AtencionTab({
   const [motivoChip, setMotivoChip] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
+  const [retrySale, setRetrySale] = useState<Sale | null>(null);
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(sales);
 
@@ -238,8 +246,9 @@ export function AtencionTab({
           <div>
             <b>{bySubView.length} pedidos no se registraron en Shalom.</b> No son entregas
             fallidas: Shalom rechazó el registro del envío y el paquete no tiene orden de
-            servicio. Revisa el mensaje de Shalom de cada pedido y vuelve a enviarlo desde la
-            guía.
+            servicio. Si ya lo registraste a mano en Shalom Pro, usa «Ya lo registré en Shalom» y
+            guarda la guía: no vuelvas a enviarlo, porque se crearía una guía duplicada. Si
+            todavía no está en Shalom, usa «Reintentar envío».
           </div>
         </div>
       )}
@@ -451,6 +460,18 @@ export function AtencionTab({
                           Reprogramar
                         </Button>
                       )}
+                      {subView === "registro-shalom" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 text-xs"
+                          title="Envía a Shalom solo este pedido. No lo uses si ya lo registraste a mano."
+                          onClick={() => setRetrySale(sale)}
+                        >
+                          <Send className="h-3 w-3" />
+                          Reintentar envío
+                        </Button>
+                      )}
                       <Button
                         size="icon"
                         variant="ghost"
@@ -463,6 +484,18 @@ export function AtencionTab({
                       </Button>
                       <OrderDetailButton orderId={sale.id} orderNumber={sale.orderNumber} />
                     </div>
+                    {/* En la columna fija: en «Detalle» quedaba tapado y había que desplazar la tabla. */}
+                    {subView === "registro-shalom" && (
+                      <div className="ml-auto flex max-w-sm justify-end whitespace-normal">
+                        <ShalomManualRegisterForm
+                          idPrefix={`atencion-${sale.id}`}
+                          initialGuideNumber={sale.externalTrackingNumber}
+                          onSubmit={async (guideNumber, trackingCode) => {
+                            if (await saveManualShalomGuide(sale, guideNumber, trackingCode)) onResolved?.();
+                          }}
+                        />
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               );
@@ -479,6 +512,16 @@ export function AtencionTab({
         onPageChange={setPage}
         itemName="pedidos"
       />
+
+      {retrySale && (
+        <ShalomRetrySend
+          key={retrySale.id}
+          sale={retrySale}
+          companyId={actions.companyId}
+          onClose={() => setRetrySale(null)}
+          onSent={() => onResolved?.()}
+        />
+      )}
     </div>
   );
 }

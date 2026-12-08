@@ -76,7 +76,7 @@ export function isExpiredSessionResponse(error: unknown): boolean {
 export function isAnonymousRoute(pathname: string): boolean {
   return (
     isPublicLiveRoute(pathname) ||
-    ["/login", "/restablecer-contrasena", "/rastreo", "/c/"].some((route) =>
+    ["/login", "/restablecer-contrasena", "/invitacion", "/rastreo", "/c/"].some((route) =>
       pathname.startsWith(route),
     ) ||
     pathname === "/partners/solicitud"

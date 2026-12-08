@@ -118,6 +118,23 @@ test("role load failure exposes retry, no invented roles, and blocks saving", ()
   submit("Crear Usuario");
   expect(createCompanyUser).not.toHaveBeenCalled();
 });
+test("editing keeps the department that ms-auth returns as city", async () => {
+  render(
+    <UserForm
+      user={{ ...existing, city: "Lima", province: "Lima", district: "Lima" }}
+      onUserSaved={jest.fn()}
+    />,
+  );
+  submit("Actualizar Usuario");
+  await waitFor(() =>
+    expect(updateUser).toHaveBeenCalledWith(
+      "colleague",
+      expect.objectContaining({ city: "Lima", province: "Lima", district: "Lima" }),
+      "token",
+    ),
+  );
+});
+
 test("own protected role remains visible and unchanged updates omit role assignment", async () => {
   render(
     <UserForm

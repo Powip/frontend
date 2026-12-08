@@ -18,6 +18,8 @@ export interface CreateCompanyUserRequest {
   district?: string;
   phoneNumber?: string;
   roleName: string;
+  /** Clave temporal: ms-auth obliga a cambiarla al primer ingreso (solo cuentas en prueba). */
+  temporaryPassword?: boolean;
 }
 
 export interface Role {
@@ -275,17 +277,4 @@ export const getUserProfile = async (
   } catch {
     return null;
   }
-};
-
-// Eliminar usuario de la plataforma (Rollback)
-export const deleteUser = async (
-  userId: string,
-  accessToken: string,
-) => {
-  const response = await axios.delete(`${API_AUTH}/api/v1/auth/user/${userId}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  return response.data;
 };

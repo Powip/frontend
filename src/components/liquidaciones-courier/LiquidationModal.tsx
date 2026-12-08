@@ -38,6 +38,7 @@ import {
   type OrderBucket,
   type PaymentMethod,
 } from "@/services/courierLiquidationsService";
+import { courierWho } from "./CourierProCard";
 import {
   agencyCarrier,
   agencyReminderMessage,
@@ -289,7 +290,8 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       () =>
         setChargeType(companyId, guideId, {
           chargeType,
-          ...(chargeType === "A" ? { codSubtype: codSubtype ?? g?.codSubtype ?? "todo" } : {}),
+          // En B y C ms-courier devuelve «nada»: al volver a A no se hereda, o el COD desaparecería.
+          ...(chargeType === "A" ? { codSubtype: codSubtype ?? (g?.chargeType === "A" ? g.codSubtype : "todo") } : {}),
           ...(chargeType === "A" && collectDifference !== undefined ? { collectDifference } : {}),
         }),
       "Tipo de cobro actualizado",
@@ -512,7 +514,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                             className="font-medium text-primary underline-offset-2 hover:underline"
                             href={`/operaciones/guias?tab=config${g.courierId ? `&courier=${encodeURIComponent(g.courierId)}` : ""}`}
                           >
-                            Cargar la tarifa de {g.courierName}
+                            Cargar la tarifa de {courierWho(g.courierName)}
                           </a>
                         </>
                       )}
@@ -640,7 +642,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                 {/* 7. Subtipo (A) */}
                 {isA && (
                   <div className="border-b border-border/60 bg-[#fffbeb] px-5 py-[9px] dark:bg-amber-500/10">
-                    <p className="mb-[5px] text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">¿Qué cobra {g.courierName} al cliente?</p>
+                    <p className="mb-[5px] text-[10px] font-semibold uppercase tracking-[.05em] text-[#92400e] dark:text-amber-300">¿Qué cobra {courierWho(g.courierName)} al cliente?</p>
                     <div className="flex flex-wrap items-center gap-[5px]">
                       {(["todo", "envio", "nada"] as CodSubtype[]).map((s) => (
                         <button
@@ -728,7 +730,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   )}
                   {isA && g.costCollection === "APARTE" && (g.codARendir != null || g.fletePorPagar != null) && (
                     <p className="mt-1.5 rounded-[7px] border border-[#bae6fd] bg-[#f0f9ff] px-2.5 py-1.5 text-[11px] text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
-                      {g.courierName} cobra su tarifa aparte:{" "}
+                      {courierWho(g.courierName, "El courier")} cobra su tarifa aparte:{" "}
                       {g.codARendir != null && <strong>Rinde todo el COD: {soles(g.codARendir)}</strong>}
                       {g.codARendir != null && g.fletePorPagar != null && " · "}
                       {g.fletePorPagar != null && <strong>Flete por pagar: {soles(g.fletePorPagar)}</strong>}
@@ -744,7 +746,7 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                   )}
                   {isA && g.costCollection === "DESCUENTA" && g.codARendir != null && (
                     <p className="mt-1.5 rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-                      {g.courierName} descuenta su tarifa de la cobranza: <strong>Neto a cobrar: {signedSoles(g.codARendir)}</strong>
+                      {courierWho(g.courierName, "El courier")} descuenta su tarifa de la cobranza: <strong>Neto a cobrar: {signedSoles(g.codARendir)}</strong>
                       <span className="text-[10px] opacity-80"> (COD − costos)</span>
                     </p>
                   )}

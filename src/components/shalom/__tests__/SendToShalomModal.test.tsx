@@ -5,13 +5,13 @@
  * Comportamiento verificado:
  * 1. El dropdown de "Declaración jurada" se renderiza con el sentinel "__ninguna__"
  *    (label "Ninguna") como valor seleccionado por default.
- * 2. Las opciones del dropdown corresponden exactamente al enum del OpenAPI de Shalom:
- *    "__ninguna__" (Ninguna), "Artículos de uso personal", "Documentos", "Ropa",
- *    "Electrodomésticos". NO existen "Calzado", "Mercadería general" ni otros.
+ * 2. Las opciones del dropdown son la lista actual de Shalom Pro (desde 2026-12-04):
+ *    "__ninguna__" (Ninguna) y los 8 valores con «(Uso personal)». NO existen los de la
+ *    lista anterior ("Artículos de uso personal", "Ropa"…) ni "Mercadería general".
  * 3. Cada orden muestra el selector de modalidad (Terrestre activo por default).
  * 4. Al confirmar el envío con el default, axios.post recibe `declaracionJurada: ""`
- *    (el sentinel se mapea a vacío antes de enviar). Al seleccionar "Documentos",
- *    el payload lleva `declaracionJurada: "Documentos"`.
+ *    (el sentinel se mapea a vacío antes de enviar). Al seleccionar "Documentos (Uso personal)",
+ *    el payload lleva ese mismo texto en `declaracionJurada`.
  * 5. Si la respuesta trae `shalomChangedToAereo: true`, se muestra el aviso de
  *    discrepancia en pantalla y se llama toast.warning con el texto correspondiente.
  * 6. Regresión: un re-render del padre (GuideDetailsModal) que pase una nueva
@@ -39,6 +39,10 @@ import userEvent from '@testing-library/user-event';
 
 // ── Mocks de infraestructura ──────────────────────────────────────────────────
 
+import { shalomSleep } from '../shalomSleep';
+// Sin esperar de verdad entre grupos ni en las esperas por el freno de Shalom.
+jest.mock('../shalomSleep', () => ({ shalomSleep: jest.fn(async () => undefined) }));
+
 jest.mock('axios', () => ({
   default: {
     get: jest.fn(),
@@ -64,6 +68,12 @@ jest.mock('@/contexts/AuthContext', () => ({
 
 jest.mock('@/services/userService', () => ({
   getUserProfile: jest.fn(),
+}));
+
+// FEAT-39 T2/T6: la ficha del courier de la guía (solo se pide si la guía trae courierId).
+jest.mock('@/features/shipping/shippingService', () => ({
+  ...jest.requireActual('@/features/shipping/shippingService'),
+  getCourierCard: jest.fn(),
 }));
 
 // FEAT-24 SEC: el costo cotizado se guarda con `PATCH order-header/:id` autenticado.
@@ -368,13 +378,13 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
  * archivo) y completa el formulario con `fillValidForm`. Ver ese helper para
  * el detalle del flujo.
  */
-async function setupValidForm() {
+async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
   (axios.get as jest.Mock).mockResolvedValue({
     data: { success: true, data: [MOCK_AGENCY] },
   });
 
   const user = userEvent.setup();
-  await renderModal();
+  await renderModal(propOverrides);
 
   const { originSelect, destSelect } = await fillValidForm(user);
 
@@ -691,17 +701,20 @@ describe('SendToShalomModal', () => {
       expect(djSelect!.value).toBe('__ninguna__');
     });
 
-    it('renderiza exactamente las opciones del enum de Shalom y no las opciones antiguas', async () => {
+    it('renderiza las opciones de la lista actual de Shalom Pro y no las antiguas', async () => {
       await renderModal();
       const options = screen.getAllByRole('option');
       const optionValues = options.map((o) => (o as HTMLOptionElement).value);
       // Opciones nuevas que deben estar presentes
       expect(optionValues).toContain('__ninguna__');
-      expect(optionValues).toContain('Artículos de uso personal');
-      expect(optionValues).toContain('Documentos');
-      expect(optionValues).toContain('Ropa');
-      expect(optionValues).toContain('Electrodomésticos');
-      // Opciones antiguas que NO deben existir
+      expect(optionValues).toContain('Documentos (Uso personal)');
+      expect(optionValues).toContain('Ropa (Uso personal)');
+      expect(optionValues).toContain('Electrodomésticos (Uso personal)');
+      expect(optionValues).toContain('Calzado (Uso personal)');
+      expect(optionValues).toContain('Herramientas / Ferretería (Uso personal)');
+      // Opciones de la lista anterior (Shalom dejó de aceptarlas el 2026-12-04) que NO deben existir
+      expect(optionValues).not.toContain('Artículos de uso personal');
+      expect(optionValues).not.toContain('Ropa');
       expect(optionValues).not.toContain('Calzado');
       expect(optionValues).not.toContain('Mercadería general');
     });
@@ -866,7 +879,7 @@ describe('SendToShalomModal', () => {
       });
     });
 
-    it('el payload lleva declaracionJurada="Documentos" cuando el usuario selecciona esa opción', async () => {
+    it('el payload lleva declaracionJurada="Documentos (Uso personal)" cuando el usuario selecciona esa opción', async () => {
       mockAxiosPost.mockResolvedValue({
         data: {
           success: true,
@@ -883,7 +896,7 @@ describe('SendToShalomModal', () => {
       const djSelect = allSelects.find((s) =>
         Array.from(s.options).some((o) => o.value === '__ninguna__'),
       )!;
-      await user.selectOptions(djSelect, 'Documentos');
+      await user.selectOptions(djSelect, 'Documentos (Uso personal)');
 
       const sendBtn = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
       expect(sendBtn).not.toBeDisabled();
@@ -898,7 +911,7 @@ describe('SendToShalomModal', () => {
           String(url).includes('send-to-shalom'),
         )!;
         const [, payload] = sendCall as [unknown, { declaracionJurada?: string; packageDetails?: Record<string, { aereo?: boolean }> }];
-        expect(payload).toHaveProperty('declaracionJurada', 'Documentos');
+        expect(payload).toHaveProperty('declaracionJurada', 'Documentos (Uso personal)');
       });
     });
 
@@ -1793,6 +1806,12 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
     },
   });
 
+  /** El reenvío lleva el DNI del cliente en vez del RUC (todos los envíos llevan `onlyOrderIds`). */
+  const isDniResend = (body: unknown) => {
+    const payload = body as { onlyOrderIds?: string[]; packageDetails?: Record<string, { recipientDoc?: string }> };
+    return payload?.onlyOrderIds?.[0] === 'order-ruc' && payload.packageDetails?.['order-ruc']?.recipientDoc === '87654321';
+  };
+
   async function setupRucForm(declaracion: string | null) {
     (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
     const user = userEvent.setup();
@@ -1809,8 +1828,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
 
   it('muestra el texto y el campo DNI debajo del error y reenvía solo ese pedido con el DNI', async () => {
     mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
-      const payload = body as { onlyOrderIds?: string[] } | undefined;
-      if (String(url).includes('send-to-shalom') && payload?.onlyOrderIds) {
+      if (String(url).includes('send-to-shalom') && isDniResend(body)) {
         return {
           data: {
             success: true,
@@ -1824,7 +1842,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
       return failedResponse('20123456789');
     });
 
-    const { user } = await setupRucForm('Ropa');
+    const { user } = await setupRucForm('Ropa (Uso personal)');
     await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
 
     expect(await screen.findByText(HINT)).toBeInTheDocument();
@@ -1844,8 +1862,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
 
     const retryCall = mockAxiosPost.mock.calls.find(
       ([url, body]) =>
-        String(url).includes('send-to-shalom') &&
-        (body as { onlyOrderIds?: string[] })?.onlyOrderIds,
+        String(url).includes('send-to-shalom') && isDniResend(body),
     )!;
     const [, payload] = retryCall as [
       unknown,
@@ -1857,7 +1874,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
       },
     ];
     expect(payload.onlyOrderIds).toEqual(['order-ruc']);
-    expect(payload.declaracionJurada).toBe('Ropa');
+    expect(payload.declaracionJurada).toBe('Ropa (Uso personal)');
     expect(payload.packageDetails['order-ruc'].recipientDoc).toBe('87654321');
     expect(Object.keys(payload.orderDestinations)).toEqual(['order-ruc']);
     expect(BASE_PROPS.onSuccess).toHaveBeenCalled();
@@ -1886,7 +1903,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
     const djSelect = (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((s) =>
       Array.from(s.options).some((o) => o.value === '__ninguna__'),
     )!;
-    await user.selectOptions(djSelect, 'Ropa');
+    await user.selectOptions(djSelect, 'Ropa (Uso personal)');
     await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
 
     expect(await screen.findByTestId('shalom-send-errors-panel')).toBeInTheDocument();
@@ -1895,8 +1912,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
 
   it('si Shalom vuelve a fallar con el DNI, muestra el nuevo error y no pasa a éxito', async () => {
     mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
-      const payload = body as { onlyOrderIds?: string[] } | undefined;
-      if (String(url).includes('send-to-shalom') && payload?.onlyOrderIds) {
+      if (String(url).includes('send-to-shalom') && isDniResend(body)) {
         return {
           data: {
             success: false,
@@ -1909,7 +1925,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
       return failedResponse('20123456789');
     });
 
-    const { user } = await setupRucForm('Ropa');
+    const { user } = await setupRucForm('Ropa (Uso personal)');
     await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
     await user.type(await screen.findByLabelText('DNI del cliente'), '87654321');
     await user.click(screen.getByRole('button', { name: /reenviar con dni/i }));
@@ -1925,8 +1941,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
   // `axiosAuth.post` delega en el mock de `axios.post`, así que la llamada tiene que aparecer en `mockAuthPost`.
   it('reenvía con DNI por axiosAuth (con la sesión)', async () => {
     mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
-      const payload = body as { onlyOrderIds?: string[] } | undefined;
-      if (String(url).includes('send-to-shalom') && payload?.onlyOrderIds) {
+      if (String(url).includes('send-to-shalom') && isDniResend(body)) {
         return {
           data: {
             success: true,
@@ -1939,7 +1954,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
       return failedResponse('20123456789');
     });
 
-    const { user } = await setupRucForm('Ropa');
+    const { user } = await setupRucForm('Ropa (Uso personal)');
     await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
     await user.type(await screen.findByLabelText('DNI del cliente'), '87654321');
     await user.click(screen.getByRole('button', { name: /reenviar con dni/i }));
@@ -1950,7 +1965,7 @@ describe('SendToShalomModal: declaración jurada con RUC (reenvío con DNI)', ()
     const resendConSesion = mockAuthPost.mock.calls.filter(
       ([url, body]) =>
         /^http:\/\/courier\/shipping-guides\/[^/]+\/send-to-shalom$/.test(String(url)) &&
-        (body as { onlyOrderIds?: string[] })?.onlyOrderIds?.[0] === 'order-ruc',
+        isDniResend(body),
     );
     expect(resendConSesion).toHaveLength(1);
   });
@@ -2025,6 +2040,57 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
     mockAuthPatch.mockReset();
   });
 
+  /** Shalom frena en `order-3` la primera vez: ese y los que siguen no crearon guía. */
+  const mockThrottledOnce = () => {
+    mockCourier();
+    const ok = mockAxiosPost.getMockImplementation()!;
+    let sends = 0;
+    mockAxiosPost.mockImplementation(async (url: string, body?: unknown) => {
+      if (!String(url).includes('send-to-shalom') || sends++ > 0) return ok(url, body);
+      const [first, second, ...rest] = Object.keys((body as Payload).orderDestinations);
+      return {
+        data: {
+          success: true,
+          summary: { total: rest.length + 2, successful: 2, failed: rest.length },
+          data: [first, second].map((orderId) => ({ orderId, success: true })),
+          errors: rest.map((orderId) => ({ orderId, error: '429', throttled: true, retrySafe: true })),
+        },
+      };
+    });
+  };
+
+  it('ante el freno de Shalom avisa cuánto falta, sigue solo y no repite las guías creadas', async () => {
+    mockThrottledOnce();
+    let resume: () => void = () => undefined;
+    jest.mocked(shalomSleep).mockImplementationOnce(() => new Promise<void>((r) => (resume = r)));
+    const { send } = await openWith(4);
+    await send();
+
+    expect(await screen.findByText(/Shalom pidió esperar, seguimos en/)).toBeInTheDocument();
+    expect(screen.getByText(/Van 2 de 4\. Faltan 2\./)).toBeInTheDocument();
+    await act(async () => resume());
+
+    expect(await screen.findByText('¡Registro Exitoso!')).toBeInTheDocument();
+    expect(sendPayloads().map((p) => p.onlyOrderIds)).toEqual([
+      ['order-1', 'order-2', 'order-3', 'order-4'],
+      ['order-3', 'order-4'],
+    ]);
+  });
+
+  it('«Cancelar espera» no manda más y deja los pendientes a la vista', async () => {
+    mockThrottledOnce();
+    jest.mocked(shalomSleep).mockImplementationOnce(
+      (_ms, signal) => new Promise<void>((r) => signal?.addEventListener('abort', () => r())),
+    );
+    const { user, send } = await openWith(4);
+    await send();
+    await user.click(await screen.findByRole('button', { name: 'Cancelar espera' }));
+
+    expect(await screen.findByText('¡Registro Parcial!')).toBeInTheDocument();
+    expect(screen.getAllByText(/detuviste el envío/).length).toBeGreaterThan(0);
+    expect(sendPayloads()).toHaveLength(1);
+  });
+
   it('con más de 5 pedidos manda grupos con solo sus pedidos y muestra el avance', async () => {
     mockCourier();
     const { send } = await openWith(7);
@@ -2038,6 +2104,17 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
     ]);
     expect(Object.keys(payloads[1].packageDetails)).toEqual(['order-6', 'order-7']);
     expect(screen.getByText('N-order-7')).toBeInTheDocument();
+  });
+
+  // Con 5 pedidos o menos también se indica cuáles: el modal puede tener solo los marcados de la guía y,
+  // sin la lista, ms-courier toma todos los de la guía → «Falta la agencia de destino» de otro pedido.
+  it('con 5 pedidos o menos manda igual la lista de sus pedidos (onlyOrderIds)', async () => {
+    mockCourier();
+    const { send } = await openWith(2);
+    await send();
+
+    expect(await screen.findByText('¡Registro Exitoso!')).toBeInTheDocument();
+    expect(sendPayloads().map((p) => p.onlyOrderIds)).toEqual([['order-1', 'order-2']]);
   });
 
   it('muestra cuántos pedidos van mientras envía', async () => {
@@ -2105,5 +2182,210 @@ describe('SendToShalomModal: envío en grupos y pedidos que ya tienen guía', ()
     await user.click(await screen.findByRole('button', { name: /registrar otra guía/i }));
     await user.click(await screen.findByRole('button', { name: /cancelar/i }));
     expect(sendPayloads()).toHaveLength(1);
+  });
+});
+
+// ── FEAT-39 T6 (6.11): la ficha de Shalom y la venta, con sus pastillas ──────
+
+describe('FEAT-39 T6: precarga de la ficha de Shalom y de la venta', () => {
+  const { getCourierCard } = jest.requireMock('@/features/shipping/shippingService') as { getCourierCard: jest.Mock };
+  const FROM_CARD = 'De la ficha de Shalom';
+  const FROM_SALE = 'de la venta';
+  const CARD_PRO = { originAgencyName: 'LIMA', content: 'PAQUETE S', weightKg: 2, declaracionTipo: 'Ropa (Uso personal)' };
+  const shalomCard = (proDefaults: Record<string, unknown>) => ({ profile: { integration: 'SHALOM', proDefaults } });
+  const selectWithOption = (value: string) =>
+    (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((s) => Array.from(s.options).some((o) => o.value === value))!;
+  const declaracionSelect = () => selectWithOption('__ninguna__');
+  const packageSelect = () => selectWithOption('PAQUETE XXS');
+
+  async function renderWithCard(orders: (typeof MOCK_ORDER)[] = [MOCK_ORDER]) {
+    const result = render(
+      <SendToShalomModal {...BASE_PROPS} orders={orders} guide={{ id: 'guide-1', courierId: 'cour-1' } as never} />,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return result;
+  }
+
+  beforeEach(() => {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY, MOCK_AGENCY_SURCO] } });
+  });
+
+  it('precarga agencia de origen, declaración y paquete de la ficha, cada uno con su pastilla', async () => {
+    getCourierCard.mockResolvedValue(shalomCard(CARD_PRO));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+    expect(getCourierCard).toHaveBeenCalledWith('company-1', 'cour-1', expect.anything());
+    expect(declaracionSelect().value).toBe('Ropa (Uso personal)');
+    expect(packageSelect().value).toBe('PAQUETE S');
+    expect(screen.getByDisplayValue('2')).toBeInTheDocument();
+    expect(selectsWithValue('LIMA')[0]).toBeDefined();
+  });
+
+  it('cada pastilla de la ficha desaparece al editar su campo', async () => {
+    getCourierCard.mockResolvedValue(shalomCard(CARD_PRO));
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+
+    await user.selectOptions(declaracionSelect(), 'Documentos (Uso personal)');
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(2);
+
+    const weight = screen.getByDisplayValue('2');
+    await user.clear(weight);
+    await user.type(weight, '3');
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(1);
+
+    // La agencia de origen es el primer selector de agencias (va antes de los pedidos).
+    await user.selectOptions(selectsWithValue('LIMA')[0], 'SURCO');
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('una ficha que solo trae la modalidad la aplica sin la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ aereo: true }));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Aéreo' })).toHaveClass('bg-sky-600'));
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('cambiar la modalidad no saca la pastilla del paquete', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ ...CARD_PRO, aereo: false }));
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(3));
+
+    await user.click(screen.getByRole('button', { name: 'Aéreo' }));
+
+    expect(screen.getAllByText(FROM_CARD)).toHaveLength(3);
+  });
+
+  it('la agencia de destino guardada en la venta lleva «de la venta» hasta que se cambia', async () => {
+    getCourierCard.mockRejectedValue(new Error('sin ficha'));
+    const user = userEvent.setup();
+
+    await renderWithCard([withSavedAgency('Shalom — Agencia Surco', 'ag-2')]);
+
+    await waitFor(() => expect(selectsWithValue('SURCO')).toHaveLength(1));
+    expect(screen.getByText(FROM_SALE)).toBeInTheDocument();
+
+    await user.selectOptions(selectsWithValue('SURCO')[0], 'LIMA');
+    expect(screen.queryByText(FROM_SALE)).not.toBeInTheDocument();
+  });
+
+  it('un pedido sin agencia guardada no muestra «de la venta»', async () => {
+    getCourierCard.mockRejectedValue(new Error('sin ficha'));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(agencySearchTerms().length).toBeGreaterThan(0));
+    expect(screen.queryByText(FROM_SALE)).not.toBeInTheDocument();
+  });
+
+  it('si la ficha no carga, el formulario queda como siempre y sin pastillas', async () => {
+    getCourierCard.mockRejectedValue(new Error('ms-courier caído'));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(getCourierCard).toHaveBeenCalled());
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+    expect(declaracionSelect().value).toBe('__ninguna__');
+    expect(packageSelect().value).toBe('PAQUETE XXS');
+  });
+
+  it('una ficha vieja con «declaración jurada: sí» sin tipo no precarga la declaración', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ declaracionJurada: true }));
+
+    await renderWithCard();
+
+    await waitFor(() => expect(getCourierCard).toHaveBeenCalled());
+    expect(declaracionSelect().value).toBe('__ninguna__');
+    expect(screen.queryByText(FROM_CARD)).not.toBeInTheDocument();
+  });
+
+  it('la ficha que llega tarde no pisa lo que el usuario ya editó', async () => {
+    let resolveCard: (card: unknown) => void = () => undefined;
+    getCourierCard.mockReturnValue(new Promise((resolve) => { resolveCard = resolve; }));
+    const user = userEvent.setup();
+    await renderWithCard();
+
+    await user.selectOptions(declaracionSelect(), 'Documentos (Uso personal)');
+    await user.selectOptions(packageSelect(), 'PAQUETE M');
+    await act(async () => {
+      resolveCard(shalomCard(CARD_PRO));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(declaracionSelect().value).toBe('Documentos (Uso personal)');
+    expect(packageSelect().value).toBe('PAQUETE M');
+    // Solo la agencia de origen (no la había tocado) viene de la ficha.
+    await waitFor(() => expect(screen.getAllByText(FROM_CARD)).toHaveLength(1));
+  });
+
+  it('la declaración de la ficha viaja en el envío', async () => {
+    getCourierCard.mockResolvedValue(shalomCard({ declaracionTipo: 'Ropa (Uso personal)' }));
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const user = userEvent.setup();
+    await renderWithCard();
+    await waitFor(() => expect(declaracionSelect().value).toBe('Ropa (Uso personal)'));
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+
+    await waitFor(() => {
+      const sendCall = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect(sendCall?.[1]).toHaveProperty('declaracionJurada', 'Ropa (Uso personal)');
+    });
+  });
+});
+
+describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» antes de enviar', () => {
+  const FAILED = { ...MOCK_ORDER, id: 'order-failed', orderNumber: 'ORD-002', shalomStatus: 'FALLIDO' };
+  const OK = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } };
+  const sendPayloads = () => mockAxiosPost.mock.calls
+    .filter(([url]) => String(url).includes('send-to-shalom'))
+    .map(([, payload]) => payload as { onlyOrderIds?: string[] });
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it.each([
+    ['solo uno de los pedidos de la guía', ['order-abc', 'order-otro'], ['order-abc']],
+    ['la guía entera', ['order-abc'], ['order-abc']],
+  ])('al enviar %s manda onlyOrderIds con los pedidos mostrados',async (_caso, guideOrderIds, expected) => {
+    mockAxiosPost.mockResolvedValue(OK);
+    const { user } = await setupValidForm({ guide: { id: 'guide-1', orderIds: guideOrderIds } } as never);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => expect(sendPayloads()).toHaveLength(1));
+    expect(sendPayloads()[0].onlyOrderIds).toEqual(expected);
+  });
+
+  it('guarda la guía de un pedido fallido sin enviar nada y lo saca del formulario', async () => {
+    mockAxiosPost.mockResolvedValue({ data: {} });
+    const user = userEvent.setup();
+    const onSuccess = jest.fn();
+    await renderModal({ orders: [MOCK_ORDER, FAILED], onSuccess });
+
+    expect(screen.getAllByRole('button', { name: 'Ya lo registré en Shalom' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    await user.type(screen.getByLabelText('Número de guía'), '12345678');
+    await user.type(screen.getByLabelText('Código'), 'AB12');
+    await user.click(screen.getByRole('button', { name: 'Guardar guía' }));
+
+    await waitFor(() => expect(screen.queryByText('#ORD-002')).not.toBeInTheDocument());
+    expect(screen.getByText('#ORD-001')).toBeInTheDocument();
+    expect(mockAxiosPost).toHaveBeenCalledWith('http://integrations/shalom/manual-register', {
+      orderId: 'order-failed', orderNumber: '12345678', orderCode: 'AB12',
+    });
+    expect(sendPayloads()).toHaveLength(0);
+    // El padre se recarga al cerrar, no mientras el formulario sigue abierto.
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });

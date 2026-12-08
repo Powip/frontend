@@ -46,6 +46,13 @@ interface LoteEmisionModalProps {
   onEmissionFinished?: (response: unknown) => void;
   /** Multi-RUC: RUC preselected in the facturación bar. Default profile otherwise. */
   issuerProfileId?: string;
+  /**
+   * `issuerProfileId` is the RUC every selected order bills with («Facturar
+   * con»): the batch is emitted only with it.
+   */
+  lockIssuer?: boolean;
+  /** The selected orders bill with different RUCs: the batch can't be emitted. */
+  mixedIssuers?: boolean;
 }
 
 type Step = "review" | "pipeline" | "ok" | "bad";
@@ -56,12 +63,14 @@ export default function LoteEmisionModal({
   sales,
   onEmissionFinished,
   issuerProfileId,
+  lockIssuer = false,
+  mixedIssuers = false,
 }: LoteEmisionModalProps) {
   const createSunatDocuments = useCreateSunatDocuments();
 
   // Multi-RUC: every document of the batch is signed, numbered and sent with
   // this RUC, using that RUC's default series.
-  const issuer = useIssuerSelection(issuerProfileId, isOpen);
+  const issuer = useIssuerSelection(issuerProfileId, isOpen, { locked: lockIssuer });
   const { data: sequences = [], isLoading: isLoadingSequences } = useSunatDocumentSequences(
     issuer.selected?.id,
     { enabled: isOpen && !issuer.isLoading },
@@ -135,7 +144,8 @@ export default function LoteEmisionModal({
       )
     : [];
   const isMissingSeries = !isLoadingSequences && missingSeriesTypes.length > 0;
-  const isIssuerBlocked = issuer.blockReason !== null;
+  const isIssuerBlocked =
+    issuer.blockReason !== null || mixedIssuers || (lockIssuer && !issuer.selected);
 
   const invoiceCount = documents.filter(
     (document) => document.taxDocumentType === SUNAT_DOCUMENT_TYPES.INVOICE,
@@ -185,6 +195,11 @@ export default function LoteEmisionModal({
   }
 
   async function handleSubmit() {
+    // Never fall back to another RUC: the backend would use the default one.
+    if (isIssuerBlocked) {
+      return;
+    }
+
     const payload: CreateSunatDocumentsFormValues = {
       documents,
     };
@@ -296,15 +311,27 @@ export default function LoteEmisionModal({
 
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
               <div className="grid gap-5">
-                <IssuerSelectField
-                  selection={issuer}
-                  disabled={isPending}
-                  hint={
-                    issuer.isMultiRuc
-                      ? "Todos los comprobantes del lote se emitirán con este RUC."
-                      : undefined
-                  }
-                />
+                {mixedIssuers ? (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40"
+                  >
+                    <span className="font-semibold">
+                      Las ventas elegidas se facturan con RUC distintos.{" "}
+                    </span>
+                    Filtra por razón social y emite el lote de cada RUC por separado.
+                  </div>
+                ) : (
+                  <IssuerSelectField
+                    selection={issuer}
+                    disabled={isPending}
+                    hint={
+                      issuer.isMultiRuc
+                        ? "Todos los comprobantes del lote se emitirán con este RUC."
+                        : undefined
+                    }
+                  />
+                )}
 
                 {skippedSales.length > 0 && (
                   <div

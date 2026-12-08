@@ -1,4 +1,4 @@
-import { chargeTypeFromProfile, effectiveChargeType } from "../effectiveChargeType";
+import { chargeTypeFromProfile, effectiveChargeType, isT5Guide, listChargeType, T5_RULES_FROM_ISO } from "../effectiveChargeType";
 
 // FEAT-39 T5 R1/R9 — misma tabla de casos que la calculadora de ms-courier (sin el paso 1: el tipo guardado en Liquidaciones).
 describe("effectiveChargeType: tipo con el que se va a liquidar la guía", () => {
@@ -53,5 +53,43 @@ describe("effectiveChargeType: tipo con el que se va a liquidar la guía", () =>
       expect(effectiveChargeType(guideType, profile, courier)).toBe(expected);
       expect(chargeTypeFromProfile(guideType, profile)).toBe(false);
     });
+  });
+});
+
+// FEAT-39 T6 (6.10) — la columna «Tipo» de Guías activas usa el mismo corte que la liquidación de ms-courier.
+describe("isT5Guide / listChargeType: antes del corte de T5 la ficha no se usa", () => {
+  it("el corte es exactamente el de ms-courier (liquidation-calculator.ts)", () => {
+    expect(T5_RULES_FROM_ISO).toBe("2026-12-04T19:30:00.000Z");
+  });
+
+  it.each([
+    ["2026-12-04T19:30:00.000Z", true],
+    ["2026-12-04T19:29:59.999Z", false],
+    ["2026-12-05T10:00:00Z", true],
+    ["2026-11-30T10:00:00Z", false],
+    [null, false],
+    [undefined, false],
+    ["", false],
+    ["no es fecha", false],
+  ] as const)("guía creada %s → reglas de T5: %s", (createdAt, expected) => {
+    expect(isT5Guide(createdAt)).toBe(expected);
+  });
+
+  it("acepta un Date y otro corte (solo pruebas)", () => {
+    expect(isT5Guide(new Date("2026-12-04T19:30:00.000Z"))).toBe(true);
+    expect(isT5Guide("2026-12-01T00:00:00Z", "2026-11-01T00:00:00Z")).toBe(true);
+  });
+
+  it("prepagada con ficha B: después del corte toma la ficha; antes, la regla del nombre", () => {
+    expect(listChargeType("PREPAGADO", "2026-12-05T10:00:00Z", "B", "Shalom")).toBe("B");
+    expect(listChargeType("PREPAGADO", "2026-12-03T10:00:00Z", "B", "Shalom")).toBe("C");
+    expect(listChargeType("CORTESIA", "2026-12-03T10:00:00Z", "C", "Motorizado Juan")).toBe("B");
+  });
+
+  it("contra entrega es A antes y después; sin ficha sigue la regla del nombre", () => {
+    expect(listChargeType("CONTRA_ENTREGA", "2026-12-05T10:00:00Z", "C", "Olva")).toBe("A");
+    expect(listChargeType("CONTRA_ENTREGA", "2026-12-01T10:00:00Z", null, "Olva")).toBe("A");
+    expect(listChargeType("PREPAGADO", "2026-12-05T10:00:00Z", null, "Olva Courier")).toBe("C");
+    expect(listChargeType("PREPAGADO", "2026-12-05T10:00:00Z", undefined, "Indriver 1")).toBe("B");
   });
 });

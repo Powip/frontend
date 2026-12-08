@@ -5,13 +5,120 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
+import { cardContentChoice, cardDeclaracionChoice } from "@/components/shalom/shalomCardDefaults";
+import { DECLARACION_JURADA_OPTIONS, SHALOM_PACKAGE_TYPES } from "@/components/shalom/shalomPackageTypes";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import { useOlvaHeadquarters } from "@/features/olva/olva-catalog/hooks/use-olva-headquarters";
 import DistrictPicker from "../DistrictPicker";
-import type { ChargeTypeCode, CostCollection, CourierClass, Integration } from "../types";
+import type { ChargeTypeCode, CostCollection, CourierClass, Integration, ShalomDeclaracionTipo } from "../types";
 import { Section, selectClass } from "./fields";
 import { PRO_NUMBERS, type ProfileDraft } from "./profileDraft";
 
 export type { ProfileDraft } from "./profileDraft";
+
+type ProDraft = ProfileDraft["proDefaults"];
+
+// Valores de los <select> que no se guardan tal cual: el texto libre de una ficha vieja y el «sí» sin tipo.
+const LEGACY_CONTENT = "LEGACY";
+const CHOOSE_DECLARACION = "ELEGIR";
+
+/** FEAT-39 T6 (6.11) — «Mercadería» y «Declaración jurada» con los valores que acepta Shalom; «Modalidad» como el mockup. */
+function ShalomProSelects({ pro, setPro, disabled }: { pro: ProDraft; setPro: (patch: Partial<ProDraft>) => void; disabled: boolean }) {
+  const content = cardContentChoice(pro.content);
+  const declaracion = cardDeclaracionChoice(pro);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <div className="space-y-1.5">
+        <Label htmlFor="pro-content">Mercadería</Label>
+        <select
+          id="pro-content"
+          className={selectClass}
+          value={content}
+          disabled={disabled}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value !== LEGACY_CONTENT) setPro({ content: value || undefined });
+          }}
+        >
+          <option value="">Sin definir</option>
+          {content === LEGACY_CONTENT && <option value={LEGACY_CONTENT}>{`${pro.content?.trim()} (no es un tipo de Shalom)`}</option>}
+          {SHALOM_PACKAGE_TYPES.map((pkg) => (
+            <option key={pkg.value} value={pkg.value}>
+              {pkg.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="pro-aereo">Modalidad</Label>
+        <select
+          id="pro-aereo"
+          className={selectClass}
+          value={pro.aereo ? "AEREO" : "TERRESTRE"}
+          disabled={disabled}
+          onChange={(event) => setPro({ aereo: event.target.value === "AEREO" })}
+        >
+          <option value="TERRESTRE">Terrestre</option>
+          <option value="AEREO">Aéreo</option>
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="pro-declaracion">Declaración jurada</Label>
+        <select
+          id="pro-declaracion"
+          className={selectClass}
+          value={declaracion}
+          disabled={disabled}
+          onChange={(event) => {
+            const value = event.target.value;
+            // Elegido un tipo, el sí/no de la ficha vieja deja de mandarse: manda el tipo.
+            if (value !== CHOOSE_DECLARACION) setPro({ declaracionTipo: value as ShalomDeclaracionTipo, declaracionJurada: undefined });
+          }}
+        >
+          {declaracion === CHOOSE_DECLARACION && (
+            <option value={CHOOSE_DECLARACION} disabled>
+              Elegir tipo
+            </option>
+          )}
+          {DECLARACION_JURADA_OPTIONS.map((option, index) => (
+            <option key={option.value} value={index === 0 ? "" : option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {declaracion === CHOOSE_DECLARACION && <p className="text-xs text-amber-700">La ficha decía sí; elige cuál.</p>}
+      </div>
+    </div>
+  );
+}
+
+/** FEAT-39 T6 (6.12) — sede de origen de Olva por defecto (la precarga «Registrar en Olva»). */
+function OlvaHeadquarterField({ value, onChange, disabled }: { value: string; onChange: (id: string | undefined) => void; disabled: boolean }) {
+  const headquarters = useOlvaHeadquarters();
+  const list = headquarters.data ?? [];
+  const known = !value || list.some((item) => item.id === value);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="pro-origin-headquarter">Sede de origen (Olva)</Label>
+      <select
+        id="pro-origin-headquarter"
+        className={selectClass}
+        value={value}
+        disabled={disabled || headquarters.isPending}
+        onChange={(event) => onChange(event.target.value || undefined)}
+      >
+        <option value="">{headquarters.isPending ? "Cargando sedes…" : "Sin definir"}</option>
+        {!known && <option value={value}>{headquarters.isSuccess ? `Sede ${value} (ya no está en Olva)` : `Sede ${value}`}</option>}
+        {list.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.headquarterName}
+          </option>
+        ))}
+      </select>
+      {headquarters.isError && <p className="text-xs text-amber-700">No se pudieron cargar las sedes de Olva.</p>}
+    </div>
+  );
+}
 
 const CLASSES: { value: CourierClass; label: string }[] = [
   { value: "EMPRESA", label: "Empresa courier" },
@@ -141,19 +248,22 @@ export default function CourierSettlementFields({
           hint={
             integration === "SHALOM"
               ? "Se precargan en «Enviar a Shalom Pro» y se usan para cotizar las tarifas de la API."
-              : "Se usan para cotizar las tarifas de Olva por distrito."
+              : "La sede y el paquete se precargan en «Registrar en Olva»; el distrito se usa para cotizar las tarifas de Olva."
           }
         >
           {integration === "SHALOM" ? (
-            <ShalomAgencyField
-              label="Agencia de origen (tu tienda)"
-              selectedAgency={pro.originAgencyName ?? ""}
-              disabled={disabled}
-              onSelect={(agency) => setPro({ originAgencyId: agency.id_agencia, originAgencyName: agency.api_name })}
-              onClear={() => setPro({ originAgencyId: undefined, originAgencyName: undefined })}
-            />
+            <>
+              <ShalomAgencyField
+                label="Agencia de origen (tu tienda)"
+                selectedAgency={pro.originAgencyName ?? ""}
+                disabled={disabled}
+                onSelect={(agency) => setPro({ originAgencyId: agency.id_agencia, originAgencyName: agency.api_name })}
+                onClear={() => setPro({ originAgencyId: undefined, originAgencyName: undefined })}
+              />
+              <ShalomProSelects pro={pro} setPro={setPro} disabled={disabled} />
+            </>
           ) : (
-            <div className="max-w-md">
+            <div className="grid gap-3 sm:grid-cols-2">
               <DistrictPicker
                 id="pro-origin-district"
                 label="Distrito de origen"
@@ -161,18 +271,10 @@ export default function CourierSettlementFields({
                 disabled={disabled}
                 onChange={(district) => setPro({ originDistrictKey: district?.key })}
               />
-            </div>
-          )}
-          {integration === "SHALOM" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="pro-content">Mercadería</Label>
-              <Input
-                id="pro-content"
-                autoComplete="off"
-                maxLength={100}
-                value={pro.content ?? ""}
+              <OlvaHeadquarterField
+                value={pro.originHeadquarterId ?? ""}
                 disabled={disabled}
-                onChange={(event) => setPro({ content: event.target.value || undefined })}
+                onChange={(originHeadquarterId) => setPro({ originHeadquarterId })}
               />
             </div>
           )}
@@ -191,22 +293,6 @@ export default function CourierSettlementFields({
               </div>
             ))}
           </div>
-          {integration === "SHALOM" && (
-            <div className="flex flex-wrap gap-6">
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={!!pro.aereo} disabled={disabled} onCheckedChange={(checked) => setPro({ aereo: checked === true })} />
-                Envío aéreo
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={!!pro.declaracionJurada}
-                  disabled={disabled}
-                  onCheckedChange={(checked) => setPro({ declaracionJurada: checked === true })}
-                />
-                Declaración jurada
-              </label>
-            </div>
-          )}
         </Section>
       )}
     </div>

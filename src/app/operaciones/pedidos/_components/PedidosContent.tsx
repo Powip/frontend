@@ -942,6 +942,7 @@ export function PedidosContent() {
               sales={sales}
               total={page?.total}
               actions={actions}
+              onResolved={() => { void fetchOrders(); void invalidateBusinessData(); }}
               initialSearch={initialResolved.tab === "atencion" ? initialQ : undefined}
               initialQf={initialResolved.tab === "atencion" ? initialQf : undefined}
             />

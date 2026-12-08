@@ -169,6 +169,8 @@ describe.each(["Pedidos", "Nueva guía"])("%s — creación por grupos", (entry)
       expect(patches[1][1]).toMatchObject({ guideNumber: n < 3 ? "GUIA-1" : "GUIA-2", courier: "Courier", courierId: "courier" });
       // FEAT-39 T2: el costo viaja en el POST de la guía (orderCarrierCosts) y lo guarda ms-courier, no en el PATCH.
       expect(patches[1][1]).not.toHaveProperty("carrierShippingCost");
+      // FEAT-39 T6 (6.7): cambiar de courier al generar no toca lo cobrado al cliente: ni shippingTotal ni shippingRule.
+      expect(Object.keys(patches[1][1]).filter((key) => key !== "userId").sort()).toEqual(["courier", "courierId", "guideNumber", "status"]);
     }
     if (entry === "Pedidos") {
       expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-1"), expect.objectContaining({ userId: "operator" }));

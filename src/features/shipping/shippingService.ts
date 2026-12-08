@@ -11,6 +11,7 @@ import type {
   EstimateQuery,
   GuideEstimate,
   GuideEstimateInput,
+  SaleCouriersResponse,
   ShippingZoneInput,
   ShippingZoneList,
   ShippingQuote,
@@ -135,6 +136,21 @@ export async function deleteShippingRule(companyId: string, storeId: string, cha
 /** Cuánto se cobra por el envío (simulador con `draft`; Registrar venta sin él). Costo y margen solo con permiso. */
 /** Cotizar no puede dejar una venta esperando: pasado este tiempo, «no se pudo calcular» y se escribe a mano. */
 export const QUOTE_TIMEOUT_MS = 8000;
+
+/**
+ * FEAT-39 T6 (C1): los couriers que la venta puede elegir en esa tienda/canal, con su tipo de entrega efectivo.
+ * Mismo timeout que la cotización: si falla, Registrar venta usa la lista de respaldo (`useCompanyCouriers`).
+ */
+export async function listSaleCouriers(companyId: string, storeId: string, channelId?: string | null, signal?: AbortSignal) {
+  const params: Record<string, string> = { storeId };
+  if (channelId) params.channelId = channelId;
+  const { data } = await axiosAuth.get<SaleCouriersResponse>(`${rules(companyId)}/sale-couriers`, {
+    params,
+    signal,
+    timeout: QUOTE_TIMEOUT_MS,
+  });
+  return data;
+}
 
 export async function quoteShipping(companyId: string, input: ShippingQuoteInput, signal?: AbortSignal) {
   const { data } = await axiosAuth.post<ShippingQuote>(`${rules(companyId)}/quote`, input, { signal, timeout: QUOTE_TIMEOUT_MS });

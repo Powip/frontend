@@ -39,7 +39,22 @@ export function pendingAmount(order: OrderDetail): number | null {
   return Number.isFinite(pending) ? Math.max(0, Math.round(pending * 100) / 100) : null;
 }
 
+const LIMA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Día (`AAAA-MM-DD`) de un instante en la hora de Perú, o "" si no hay fecha válida. */
+export function limaDay(value: Date | string | null | undefined): string {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : LIMA_DAY.format(date);
+}
+
+export const PAST_DELIVERY_DATE = "La fecha de entrega no puede ser anterior a hoy.";
+
+export const isPastDeliveryDate = (day: string, now = new Date()): boolean => day !== "" && day < limaDay(now);
+
 export interface MercourierDraft {
+  /** `AAAA-MM-DD`; vacío = la programa MERCourier. */
+  scheduledDeliveryDate: string;
   recipientName: string;
   recipientPhone: string;
   recipientAddress: string;
@@ -54,11 +69,14 @@ export interface MercourierDraft {
  * Datos del pedido de MERCourier a partir de la venta. Criterio conservador: si a la venta le falta pagar algo,
  * MERCourier lo cobra en efectivo al entregar (la tienda puede cambiarlo a Yape/Plin o POS); si está pagada, no cobra.
  * Si no se sabe cuánto falta, queda en efectivo sin monto: la tienda debe escribirlo antes de registrar.
+ * La fecha de entrega sale de la venta programada, salvo que ese día ya haya pasado.
  */
-export function buildMercourierDraft(order: OrderDetail, catalog: MercourierCatalog | null | undefined): MercourierDraft {
+export function buildMercourierDraft(order: OrderDetail, catalog: MercourierCatalog | null | undefined, now = new Date()): MercourierDraft {
   const pending = pendingAmount(order);
   const services = catalog?.services.map((service) => service.value) ?? [];
+  const scheduled = limaDay(order.callbackAt);
   return {
+    scheduledDeliveryDate: isPastDeliveryDate(scheduled, now) ? "" : scheduled,
     recipientName: order.customer?.fullName?.trim() ?? "",
     recipientPhone: mercourierPhone(order.customer?.phoneNumber),
     recipientAddress: order.customer?.address?.trim() ?? "",
@@ -82,17 +100,19 @@ export function toMercourierInput(order: OrderDetail, draft: MercourierDraft): M
     ...(charges ? { operationAmount: Number(draft.operationAmount) } : {}),
     externalReference: order.orderNumber,
     ...(draft.packageNotes.trim() ? { packageNotes: draft.packageNotes.trim() } : {}),
+    ...(draft.scheduledDeliveryDate ? { scheduledDeliveryDate: draft.scheduledDeliveryDate } : {}),
     orderId: order.id,
   };
 }
 
 /** Qué falta para poder registrar, en palabras simples. `null` = listo. */
-export function draftProblem(draft: MercourierDraft): string | null {
+export function draftProblem(draft: MercourierDraft, now = new Date()): string | null {
   if (!draft.recipientName.trim()) return "Falta el nombre de quien recibe.";
   if (!/^9\d{8}$/.test(draft.recipientPhone.trim())) return "El celular debe tener 9 dígitos y empezar con 9.";
   if (!draft.recipientAddress.trim()) return "Falta la dirección.";
   if (!draft.recipientDistrict) return "Elige el distrito de entrega.";
   if (draft.paymentMode !== "NO_COBRAR" && !(Number(draft.operationAmount) > 0)) return "Escribe cuánto debe cobrar MERCourier.";
+  if (isPastDeliveryDate(draft.scheduledDeliveryDate, now)) return PAST_DELIVERY_DATE;
   return null;
 }
 

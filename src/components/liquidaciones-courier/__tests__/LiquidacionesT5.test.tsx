@@ -45,7 +45,7 @@ jest.mock("@/hooks/usePdfDownload", () => ({
   usePdfDownload: () => (...args: unknown[]) => downloadPdf(...args),
   useReportAuthor: () => "Tester",
 }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 const toast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => toast.success(...a), error: (...a: unknown[]) => toast.error(...a) } }));
 
@@ -411,6 +411,14 @@ describe("ajustes al contrato de ms-courier (04-12)", () => {
     const { user, dialog } = await openGuide(g);
     await user.click(within(dialog).getByRole("button", { name: /Tipo B — Cliente al negocio/ }));
     await waitFor(() => expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "B" }));
+  });
+
+  it("volver de tipo B a tipo A cobra todo, no hereda «No cobra nada»", async () => {
+    const b = guide({ ...T5_GUIDE, chargeType: "B", codSubtype: "nada", costCollection: null });
+    service.setChargeType.mockResolvedValue(detail(guide(T5_GUIDE), { orders: t5Orders() }));
+    const { user, dialog } = await openGuide(b);
+    await user.click(within(dialog).getByRole("button", { name: /Tipo A — Courier cobra/ }));
+    await waitFor(() => expect(service.setChargeType).toHaveBeenCalledWith("company-1", "g1", { chargeType: "A", codSubtype: "todo" }));
   });
 
   it("tipo C: «Flete (pagado al registrar)» sin tratarlo como deuda", async () => {

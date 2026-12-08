@@ -45,6 +45,30 @@ describe("filterRowsByIssuerRuc", () => {
 
     expect(ids).toEqual(["2", "3", "4", "5", "6"]);
   });
+
+  it("con «Facturar con», una venta sin comprobante sólo aparece en el RUC que la factura", () => {
+    const billingRucOf = (item: TaxDocumentRow) =>
+      ({ "5": A, "6": B } as Record<string, string>)[item.sale.id];
+
+    expect(filterRowsByIssuerRuc(rows, A, billingRucOf).map((item) => item.sale.id)).toEqual([
+      "1",
+      "5",
+    ]);
+    expect(filterRowsByIssuerRuc(rows, B, billingRucOf).map((item) => item.sale.id)).toEqual([
+      "2",
+      "3",
+      "4",
+      "6",
+    ]);
+  });
+
+  it("una venta ya emitida se filtra por el RUC de su comprobante, no por «Facturar con»", () => {
+    const billingRucOf = () => B;
+
+    expect(filterRowsByIssuerRuc(rows, A, billingRucOf).map((item) => item.sale.id)).toEqual([
+      "1",
+    ]);
+  });
 });
 
 describe("computeTaxDocumentKpis", () => {
