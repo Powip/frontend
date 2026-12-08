@@ -52,6 +52,17 @@ function ofertaDeAddOn(d: Detalle): string {
     : `Ofreció ${nombre}`;
 }
 
+/** Alta del cliente (E2): la suscripción manual que creó el panel, de pago o de cortesía. */
+function suscripcionManual(d: Detalle): string {
+  const base = "Creó la suscripción manual";
+  const fin = texto(d.endDate);
+  const hasta = fin ? ` hasta el ${diaCorto(fin)}` : "";
+  // El pago y la cortesía son excluyentes: la cortesía lleva `courtesy` y ningún `payment`.
+  if (d.courtesy && typeof d.courtesy === "object") return `${base} de cortesía${hasta}`;
+  const plan = texto(d.plan);
+  return `${base}${plan ? ` de ${plan}` : ""}${hasta}`;
+}
+
 export function textoAccion(a: AdminAction): string {
   const d = objeto(a.detail);
   switch (a.action) {
@@ -81,6 +92,14 @@ export function textoAccion(a: AdminAction): string {
     }
     case "OFFER_ADDON":
       return ofertaDeAddOn(d);
+    case "OWNER_CREATED":
+      return "Dio de alta la cuenta";
+    case "OWNER_PROMOTED":
+      return "Pasó la cuenta a dueño";
+    case "INVITE_SENT":
+      return "Mandó el link para crear la contraseña";
+    case "MANUAL_SUBSCRIPTION_CREATED":
+      return suscripcionManual(d);
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -99,4 +118,5 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },
   { id: "unit-economics", label: "Unit Economics", acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"] },
   { id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] },
+  { id: "altas", label: "Altas", acciones: ["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"] },
 ];

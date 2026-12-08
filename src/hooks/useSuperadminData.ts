@@ -1,10 +1,12 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
+import type { AdminAction } from "@/lib/superadmin/types";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
+import { getAuthActions } from "@/services/superadminAlta";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
 import { getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
@@ -74,15 +76,54 @@ export function useClientPayments(userId: string | null) {
 
 export type FiltroAcciones = { userId?: string; companyId?: string; limit?: number };
 
-/** Historial de acciones del superadmin (tanda 2). null = no pedir (una ficha sin dueño ni empresa). */
+/**
+ * Historial de acciones del superadmin: junta el de ms-subscription (pagos, add-ons, exenciones…) y el de ms-auth
+ * (alta de la cuenta, links), lo más nuevo primero y cortado en `limit`. Si una fuente cae muestra la otra con un
+ * `aviso`; si caen las dos, es un error. null = no pedir (una ficha sin dueño ni empresa).
+ */
 export function useAdminActions(filtro: FiltroAcciones | null) {
   const { habilitado } = useHabilitado();
-  return useQuery({
+  const suscripciones = useQuery({
     queryKey: ["superadmin", "actions", filtro],
     queryFn: () => getAdminActions(filtro ?? {}),
     enabled: habilitado && filtro !== null,
     ...comun,
   });
+  // ms-auth no guarda acciones por empresa: una consulta solo por empresa no tiene nada que pedirle.
+  const filtroUsuarios = filtro && (filtro.userId || !filtro.companyId) ? { userId: filtro.userId, limit: filtro.limit } : null;
+  const usuarios = useQuery({
+    queryKey: ["superadmin", "auth-actions", filtroUsuarios],
+    queryFn: () => getAuthActions(filtroUsuarios ?? {}),
+    enabled: habilitado && filtroUsuarios !== null,
+    ...comun,
+  });
+
+  const hayFuentes = filtro !== null;
+  const fuentes = [
+    { q: suscripciones, activa: hayFuentes, falta: "Falta el historial de suscripciones" },
+    { q: usuarios, activa: filtroUsuarios !== null, falta: "Falta el historial de usuarios" },
+  ].filter((f) => f.activa);
+  const caidas = fuentes.filter((f) => f.q.isError);
+  const todasCaidas = fuentes.length > 0 && caidas.length === fuentes.length;
+  const cargando = !todasCaidas && fuentes.some((f) => f.q.isPending);
+  const limit = filtro?.limit;
+
+  const data = useMemo<AdminAction[] | undefined>(() => {
+    if (cargando || todasCaidas || !hayFuentes) return undefined;
+    const juntas = [...(suscripciones.data ?? []), ...(usuarios.data ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return limit ? juntas.slice(0, limit) : juntas;
+  }, [cargando, todasCaidas, hayFuentes, suscripciones.data, usuarios.data, limit]);
+
+  return {
+    data,
+    isPending: data === undefined && !todasCaidas,
+    isError: todasCaidas,
+    isFetching: fuentes.some((f) => f.q.isFetching),
+    error: todasCaidas ? caidas[0].q.error : null,
+    /** Qué fuente falta cuando la otra sí llegó; null = llegaron todas. */
+    aviso: !todasCaidas && caidas.length > 0 ? caidas[0].falta : null,
+    refetch: () => Promise.all(fuentes.map((f) => f.q.refetch())),
+  };
 }
 
 /** Unit Economics de un mes ("yyyy-MM"); null = el mes en curso (el backend lo resuelve). */

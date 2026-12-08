@@ -17,7 +17,9 @@ import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnD
 import { CanalDialog } from "./acciones/CanalDialog";
 import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
+import { Nota } from "./acciones/ui";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { FichaAddOns } from "./FichaAddOns";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
@@ -129,6 +131,7 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   };
   return (
     <Seccion titulo="Historial">
+      {acciones.aviso && <Nota tono="warn">{acciones.aviso}</Nota>}
       {acciones.isError ? (
         <p className="text-pc-text-muted">No se pudo leer el historial</p>
       ) : !acciones.data ? (
@@ -152,7 +155,7 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   );
 }
 
-type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension";
+type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension" | "reenviar";
 
 function Excepcion({ o }: { o: AccessOverride }) {
   const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
@@ -165,12 +168,13 @@ function Excepcion({ o }: { o: AccessOverride }) {
   );
 }
 
-/** Acciones de la suscripción que se muestra (si hay) y de la empresa (si hay). */
+/** Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). */
 function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
   const client = row.client?.subscriptionId ? row.client : null;
   const companyId = row.companyId;
-  if (!client && !companyId) return null;
+  const ownerId = row.ownerId;
+  if (!client && !companyId && !ownerId) return null;
   const manual = client?.gateway === "MANUAL";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
@@ -201,6 +205,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
         {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
         {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
+        {ownerId && boton("reenviar", "Reenviar link")}
       </div>
       {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
@@ -208,6 +213,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
       {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
       {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
+      {ownerId && abierta === "reenviar" && <ReenviarLinkDialog userId={ownerId} correo={row.owner?.email ?? null} onClose={cerrar} />}
     </Seccion>
   );
 }

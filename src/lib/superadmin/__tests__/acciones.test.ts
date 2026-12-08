@@ -179,6 +179,12 @@ describe("mensajeError del alta completa", () => {
     expect(mensajeError(subs(422, "ACQUISITION_REQUIRED"))).toContain("por dónde llegó");
   });
 
+  it("un 429 sin código (la respuesta no es la de ms-auth) también pide esperar un minuto", () => {
+    const esperar = "Esperá un minuto antes de volver a mandarlo";
+    expect(mensajeError(errorConRespuesta(429, {}))).toBe(esperar);
+    expect(mensajeError(errorConRespuesta(429, { message: "Too Many Requests" }))).toBe(esperar);
+  });
+
   it("documentoUsadoDiceSiTieneEmpresa: el 409 de documento dice si la otra cuenta tiene empresa", () => {
     const con = mensajeError(auth(409, "DOCUMENT_IN_USE", { userId: "u-1", hasCompany: true }));
     const sin = mensajeError(auth(409, "DOCUMENT_IN_USE", { userId: "u-1", hasCompany: false }));

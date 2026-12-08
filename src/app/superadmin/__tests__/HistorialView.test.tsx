@@ -141,3 +141,42 @@ it("la ficha muestra las acciones de su dueño y su empresa", () => {
   expect(within(ficha).getByText(/Eximió sin fecha/)).toBeInTheDocument();
   expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
 });
+
+it("las acciones del alta se leen en la tabla y el filtro Altas deja solo esas", () => {
+  mockHooks.actions = ok([
+    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "SUSPENSION_SET" }),
+    accion("a2", { createdAt: "2026-12-10T14:00:00Z", action: "OWNER_CREATED", source: "usuarios", companyId: null, targetUserId: "u1", reason: null }),
+    accion("a3", { createdAt: "2026-12-10T14:30:00Z", action: "INVITE_SENT", source: "usuarios", companyId: null, targetUserId: "u1", reason: null }),
+  ]);
+  pintar();
+  expect(filas()).toHaveLength(3);
+  expect(filas()[0]).toHaveTextContent("Mandó el link para crear la contraseña");
+  expect(filas()[1]).toHaveTextContent("Dio de alta la cuenta");
+  // El dueño de una empresa lleva a la ficha de su empresa.
+  expect(within(filas()[1]).getByRole("button", { name: "Empresa c1" })).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "altas" } });
+  expect(filas()).toHaveLength(2);
+  expect(screen.queryByText("Suspendió")).not.toBeInTheDocument();
+});
+
+it("con una fuente caída muestra la otra y dice cuál falta", () => {
+  mockHooks.actions = { ...ok([accion("a1")]), aviso: "Falta el historial de usuarios" };
+  pintar();
+  expect(screen.getByText("Falta el historial de usuarios")).toBeInTheDocument();
+  expect(filas()).toHaveLength(1);
+});
+
+it("sin aviso no sale ninguna nota de historial incompleto", () => {
+  pintar();
+  expect(screen.queryByText(/Falta el historial/)).not.toBeInTheDocument();
+});
+
+it("la ficha también dice qué historial falta", () => {
+  mockHooks.actions = { ...ok([accion("a1")]), aviso: "Falta el historial de suscripciones" };
+  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Falta el historial de suscripciones")).toBeInTheDocument();
+  expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
+});

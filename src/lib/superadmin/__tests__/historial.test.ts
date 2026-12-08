@@ -113,3 +113,30 @@ it("ofrecer un add-on sin nombre usa el código; sin canal conocido lo dice tal 
 it("el filtro del historial tiene el grupo Ofertas", () => {
   expect(TIPOS_ACCION.find((t) => t.id === "ofertas")).toEqual({ id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] });
 });
+
+it("textosDeLasAccionesDelAlta", () => {
+  expect(textoAccion(accion("OWNER_CREATED"))).toBe("Dio de alta la cuenta");
+  expect(textoAccion(accion("OWNER_PROMOTED"))).toBe("Pasó la cuenta a dueño");
+  expect(textoAccion(accion("INVITE_SENT"))).toBe("Mandó el link para crear la contraseña");
+
+  const conPago = { plan: "Basic", startDate: "2026-12-10", endDate: "2027-01-09", addOns: [], payment: { amount: 99, method: "YAPE" } };
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", conPago))).toBe("Creó la suscripción manual de Basic hasta el 09-01");
+
+  const cortesia = { plan: "Basic", startDate: "2026-12-10", endDate: "2026-12-31", addOns: [], courtesy: { until: "2026-12-31" } };
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", cortesia))).toBe("Creó la suscripción manual de cortesía hasta el 31-12");
+});
+
+it("un detalle incompleto de la suscripción manual no rompe el texto", () => {
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", null))).toBe("Creó la suscripción manual");
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", { plan: "Basic" }))).toBe("Creó la suscripción manual de Basic");
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", { endDate: "2027-01-09" }))).toBe("Creó la suscripción manual hasta el 09-01");
+  expect(textoAccion(accion("MANUAL_SUBSCRIPTION_CREATED", { courtesy: {} }))).toBe("Creó la suscripción manual de cortesía");
+});
+
+it("el filtro del historial tiene el grupo Altas", () => {
+  expect(TIPOS_ACCION.find((t) => t.id === "altas")).toEqual({
+    id: "altas",
+    label: "Altas",
+    acciones: ["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"],
+  });
+});

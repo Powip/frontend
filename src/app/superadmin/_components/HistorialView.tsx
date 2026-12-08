@@ -9,10 +9,12 @@ import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
 import { TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
 import { buildClientRows, fullName } from "@/lib/superadmin/model";
 import type { AdminAction } from "@/lib/superadmin/types";
+import { Nota } from "./acciones/ui";
 import { Bloque, BotonExcel } from "./ui";
 
-// FEAT-37 tanda 2 — quién hizo qué desde el panel, lo más nuevo primero. La E2 suma las acciones sobre usuarios
-// (fuente "usuarios") a la misma tabla.
+// FEAT-37 tanda 2 — quién hizo qué desde el panel, lo más nuevo primero. La E2 suma a la misma tabla las acciones
+// sobre usuarios (fuente "usuarios": alta de la cuenta, links); si una de las dos fuentes no responde, se ve la otra
+// con un aviso.
 
 const claseControl =
   "h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary";
@@ -148,6 +150,7 @@ export function HistorialView() {
               <BotonExcel onClick={() => void exportar()} disabled={visibles.length === 0} />
             </div>
           </div>
+          {acciones.aviso && <Nota tono="warn">{acciones.aviso}</Nota>}
           <AdminTable
             caption="Historial de acciones"
             columns={columnas}

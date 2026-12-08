@@ -180,6 +180,8 @@ export function mensajeError(error: unknown, contexto?: "alta"): string {
   if (code && MENSAJES[code]) return MENSAJES[code];
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";
   if (response.status === 403) return "No tenés permiso para esta acción.";
+  // Un 429 sin el código de ms-auth (por ejemplo, de la puerta de entrada) se lee igual: se mandó demasiado seguido.
+  if (response.status === 429) return MENSAJES.TOO_SOON;
   const delBackend = textoDelBackend(data);
   if (delBackend) return delBackend;
   if (response.status === 400) {
