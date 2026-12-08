@@ -3,7 +3,7 @@ import { GATEWAY } from "@/lib/gateway";
 
 // Entrega validada (7-dic): «¿La entrega está conforme?». Lo que registra el repartidor queda «Entregado, por validar»
 // hasta que la tienda lo aprueba o lo rechaza con un motivo. API de ms-ventas: /delivery-links/settings, /reviews y
-// /deposits. Solo cuentas de NEXT_PUBLIC_DELIVERY_REVIEW_ACCESS_EMAILS (el servidor aplica la misma lista).
+// /deposits. El servidor decide qué cuentas pueden usarlas.
 
 export type DeliveryReviewMode = "DIRECT" | "DOUBLE_CHECK";
 export type DeliveryReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
