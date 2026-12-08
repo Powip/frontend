@@ -122,11 +122,13 @@ interface RespuestaError {
 
 /**
  * Falla sin respuesta clara (sin respuesta o 5xx): el backend pudo haberlo guardado. Reintentar con el mismo
- * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos.
+ * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos. Excepción: EMAIL_SEND_FAILED.
  */
 export function esIncierto(error: unknown): boolean {
-  const status = (error as { response?: RespuestaError } | null)?.response?.status;
-  return status === undefined || status >= 500;
+  const response = (error as { response?: RespuestaError } | null)?.response;
+  // El correo del link que no salió responde 502, pero ms-auth no registró nada: se reintenta con el mismo requestId.
+  if (typeof response?.data === "object" && response.data?.code === "EMAIL_SEND_FAILED") return false;
+  return response?.status === undefined || response.status >= 500;
 }
 
 export const AVISO_INCIERTO =

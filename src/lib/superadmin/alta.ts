@@ -1,7 +1,7 @@
 // FEAT-37 E2 — lógica pura del alta completa del superadmin (cuenta, plan, empresa con almacén y link).
 // No hace llamadas ni toca el navegador: el diálogo llama a los servicios de `superadminAlta` y solo le pasa a
 // este módulo lo que salió, para saber qué se muestra y desde dónde se sigue.
-import type { AltaSuscripcionResultado, DueñoAsegurado, EmpresaAltaCreada, InvitacionEnviada } from "./types";
+import type { AdminAction, AltaSuscripcionResultado, DueñoAsegurado, EmpresaAltaCreada, InvitacionEnviada } from "./types";
 
 /** Los pasos que se llaman y se pueden repetir. El almacén llega dentro de la respuesta del paso de empresa. */
 export type PasoAlta = "cuenta" | "plan" | "empresa" | "link";
@@ -134,4 +134,18 @@ export function aplicarResultado<P extends PasoAlta>(
 /** El link de acceso se manda por defecto solo a una cuenta recién creada, no a una que ya existía. */
 export function mandarLinkPorDefecto(created: boolean): boolean {
   return created;
+}
+
+/** Un paso que no se hace a propósito (por ejemplo, el link sin tildar) cuenta como terminado; devuelve un alta nueva. */
+export function saltearPaso(alta: Alta, paso: PasoAlta, detalle: string): Alta {
+  return { ...alta, pasos: { ...alta.pasos, [paso]: { estado: "salteado", detalle } } };
+}
+
+/**
+ * Un alta que se cortó después del paso de cuenta y se retoma: la cuenta la dio de alta el panel (`OWNER_CREATED`)
+ * y todavía no se le mandó el link (`INVITE_SENT`). Lee el historial de ms-auth; solo mira las filas de ese usuario.
+ */
+export function linkPendienteSegunHistorial(acciones: AdminAction[], userId: string): boolean {
+  const propias = acciones.filter((a) => a.targetUserId === userId);
+  return propias.some((a) => a.action === "OWNER_CREATED") && !propias.some((a) => a.action === "INVITE_SENT");
 }

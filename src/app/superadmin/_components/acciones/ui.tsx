@@ -16,12 +16,15 @@ export function DialogoAccion({
   descripcion,
   guardando,
   onClose,
+  ancho,
   children,
 }: {
   titulo: string;
   descripcion: string;
   guardando: boolean;
   onClose: () => void;
+  /** Clases del cuadro cuando el formulario es largo (el alta); por defecto, angosto. */
+  ancho?: string;
   children: ReactNode;
 }) {
   return (
@@ -31,7 +34,7 @@ export function DialogoAccion({
         if (!abierto && !guardando) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={ancho ?? "sm:max-w-md"}>
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
           <DialogDescription>{descripcion}</DialogDescription>
@@ -82,6 +85,7 @@ export function Botones({
   guardando,
   deshabilitado,
   confirmar = "Confirmar",
+  cancelar = "Cancelar",
   peligro,
 }: {
   onClose: () => void;
@@ -89,6 +93,8 @@ export function Botones({
   guardando: boolean;
   deshabilitado?: boolean;
   confirmar?: string;
+  /** Texto del botón que cierra cuando hay otro botón de confirmar. */
+  cancelar?: string;
   peligro?: boolean;
 }) {
   return (
@@ -99,7 +105,7 @@ export function Botones({
         disabled={guardando}
         className="rounded-lg border border-pc-border px-3 py-1.5 text-[13px] font-semibold disabled:opacity-50"
       >
-        {onConfirm ? "Cancelar" : "Cerrar"}
+        {onConfirm ? cancelar : "Cerrar"}
       </button>
       {onConfirm && (
         <button

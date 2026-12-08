@@ -2,13 +2,16 @@
  * Tests: lógica pura del alta completa del superadmin (FEAT-37 E2, F2). Cinco líneas (cuenta, plan, empresa,
  * almacén, link), cuatro pasos que se pueden repetir, un solo requestId.
  */
+import type { AdminAction } from "../types";
 import {
   aplicarResultado,
   altaInicial,
+  linkPendienteSegunHistorial,
   LINEAS_ALTA,
   mandarLinkPorDefecto,
   PASOS_ALTA,
   pasoActual,
+  saltearPaso,
   type Alta,
   type PasoAlta,
   type ResultadoDe,
@@ -200,5 +203,59 @@ describe("mandarLinkPorDefecto", () => {
   it("linkPorDefectoSoloParaCuentasNuevas", () => {
     expect(mandarLinkPorDefecto(true)).toBe(true);
     expect(mandarLinkPorDefecto(false)).toBe(false);
+  });
+});
+
+describe("saltearPaso", () => {
+  it("el link sin tildar queda salteado con su motivo y ya no queda ningún paso", () => {
+    let alta = conPasosOkAntesDe(altaInicial({ tipo: "nueva" }), "link");
+    expect(pasoActual(alta)).toBe("link");
+    alta = saltearPaso(alta, "link", "no se mandó el link");
+    expect(alta.pasos.link).toEqual({ estado: "salteado", detalle: "no se mandó el link" });
+    expect(pasoActual(alta)).toBeNull();
+  });
+
+  it("no modifica el alta que recibe y conserva el requestId", () => {
+    const antes = altaInicial({ tipo: "nueva" });
+    const despues = saltearPaso(antes, "link", "no se mandó el link");
+    expect(antes.pasos.link).toEqual({ estado: "pendiente" });
+    expect(despues).not.toBe(antes);
+    expect(despues.requestId).toBe(antes.requestId);
+  });
+});
+
+describe("linkPendienteSegunHistorial", () => {
+  const accion = (action: string, targetUserId: string | null): AdminAction => ({
+    id: `${action}-${targetUserId}`,
+    createdAt: "2026-12-10T15:00:00Z",
+    actorUserId: "admin-1",
+    action,
+    targetUserId,
+    companyId: null,
+    subscriptionId: null,
+    reason: null,
+    detail: null,
+    source: "usuarios",
+  });
+
+  it("una cuenta dada de alta que nunca recibió el link lo tiene pendiente", () => {
+    expect(linkPendienteSegunHistorial([accion("OWNER_CREATED", "u-1")], "u-1")).toBe(true);
+  });
+
+  it("si ya se mandó el link no queda pendiente", () => {
+    expect(
+      linkPendienteSegunHistorial([accion("OWNER_CREATED", "u-1"), accion("INVITE_SENT", "u-1")], "u-1"),
+    ).toBe(false);
+  });
+
+  it("una cuenta que se registró sola (sin OWNER_CREATED) no lo tiene pendiente", () => {
+    expect(linkPendienteSegunHistorial([accion("OWNER_PROMOTED", "u-1")], "u-1")).toBe(false);
+    expect(linkPendienteSegunHistorial([], "u-1")).toBe(false);
+  });
+
+  it("solo cuentan las acciones de ese usuario", () => {
+    const filas = [accion("OWNER_CREATED", "u-2"), accion("OWNER_CREATED", "u-1"), accion("INVITE_SENT", "u-2")];
+    expect(linkPendienteSegunHistorial(filas, "u-1")).toBe(true);
+    expect(linkPendienteSegunHistorial(filas, "u-2")).toBe(false);
   });
 });

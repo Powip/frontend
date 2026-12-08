@@ -1,7 +1,7 @@
 /**
  * Tests: reglas puras de las acciones de cobro del superadmin (FEAT-37 tanda 2).
  */
-import { coberturaManual, DURACION_PLAN_DIAS, MEDIOS, mensajeError } from "../acciones";
+import { coberturaManual, DURACION_PLAN_DIAS, esIncierto, MEDIOS, mensajeError } from "../acciones";
 
 function errorConRespuesta(status: number, data: unknown) {
   return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
@@ -231,5 +231,20 @@ describe("mensajeError del alta completa", () => {
     expect(mensajeError(errorConRespuesta(403, { error: "Access Denied", message: "No tienes permisos suficientes" }))).toBe(
       "No tenés permiso para esta acción.",
     );
+  });
+});
+
+describe("esIncierto", () => {
+  it("sin respuesta o con un 5xx el pedido pudo haberse guardado", () => {
+    expect(esIncierto(new Error("Network Error"))).toBe(true);
+    expect(esIncierto(errorConRespuesta(504, {}))).toBe(true);
+  });
+
+  it("un 4xx es una respuesta clara", () => {
+    expect(esIncierto(errorConRespuesta(409, { code: "HAS_COMPANY" }))).toBe(false);
+  });
+
+  it("EMAIL_SEND_FAILED (502) no es incierto: ms-auth no registró nada y se puede reintentar", () => {
+    expect(esIncierto(errorConRespuesta(502, { code: "EMAIL_SEND_FAILED" }))).toBe(false);
   });
 });
