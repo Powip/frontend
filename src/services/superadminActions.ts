@@ -3,10 +3,13 @@ import type {
   AccessOverride,
   AdminAction,
   AdminClientAddOn,
+  AdminOffer,
   AdminPayment,
   AdminSubscription,
   LimaDay,
   ManualPaymentMethod,
+  OfferChannel,
+  OfferDiscount,
 } from "@/lib/superadmin/types";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
@@ -86,4 +89,27 @@ export async function levantarSuspension(
 export async function getAdminActions(filtro: { userId?: string; companyId?: string; limit?: number } = {}): Promise<AdminAction[]> {
   const { data } = await axiosAuth.get(`${base()}/actions`, { params: filtro });
   return (data as Omit<AdminAction, "source">[]).map((a) => ({ ...a, source: "suscripciones" as const }));
+}
+
+/** T4-2: anota que se le ofreció un add-on a un cliente (el descuento solo se anota, no se aplica). */
+export async function ofrecerAddOn(
+  userId: string,
+  body: {
+    requestId: string;
+    companyId: string | null;
+    addOnCode: string;
+    channel: OfferChannel;
+    responsible: string | null;
+    message: string;
+    discount: OfferDiscount;
+  },
+): Promise<AdminOffer> {
+  const { data } = await axiosAuth.post(`${base()}/clients/${id(userId)}/offers`, body);
+  return data;
+}
+
+/** T4-2: ofertas de los últimos `days` días (la más nueva primero). */
+export async function getOfertas(days = 90): Promise<AdminOffer[]> {
+  const { data } = await axiosAuth.get(`${base()}/offers`, { params: { days } });
+  return data;
 }

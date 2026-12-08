@@ -35,6 +35,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   endDate: "2026-12-24",
   autoRenewal: true,
   mrr: 99,
+  planMrr: 99,
+  addOnsMrr: 0,
   nextChargeDate: "2026-12-25",
   nextAmount: 99,
   pendingPlan: null,
@@ -96,6 +98,8 @@ const usage = (rows: Partial<PlatformUsage["rows"][number]>[]): PlatformUsage =>
     delivered: 0,
     deliveredAmount: 0,
     lastOrderAt: null,
+    marketplaceOrders: 0,
+    shalomOlvaGuides: 0,
     ...r,
   })),
 });
@@ -114,6 +118,8 @@ const overview = (over: Partial<AdminOverview> = {}): AdminOverview => ({
   expiring: [],
   months: [],
   goals: { mrr: 15000, customers: 100 },
+  byAddOn: [],
+  addOnCatalog: [],
   ...over,
 });
 

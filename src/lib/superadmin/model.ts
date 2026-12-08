@@ -79,6 +79,8 @@ const usoEnCero = (companyId: string): PlatformUsageRow => ({
   delivered: 0,
   deliveredAmount: 0,
   lastOrderAt: null,
+  marketplaceOrders: 0,
+  shalomOlvaGuides: 0,
 });
 
 /** Activa: ingreso en 7 días o trabajados > 0 · Fría: 8 a 30 días sin trabajar · Abandonada: más de 30 o nunca. */

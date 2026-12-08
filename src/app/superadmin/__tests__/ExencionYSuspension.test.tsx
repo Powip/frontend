@@ -140,10 +140,10 @@ it("sin empresa no hay botones de empresa", () => {
     clients: [
       {
         userId: "u9", state: "PAYING", chargeInProgress: false, access: "OK", plan: "Basic", gateway: "FLOW",
-        startDate: "2026-11-25", endDate: "2026-12-24", autoRenewal: true, mrr: 99, nextChargeDate: "2026-12-25",
+        startDate: "2026-11-25", endDate: "2026-12-24", autoRenewal: true, mrr: 99, planMrr: 99, addOnsMrr: 0, nextChargeDate: "2026-12-25",
         nextAmount: 99, pendingPlan: null, scheduled: null, addOns: [], extraRucs: [], firstPaymentAt: null,
         lastPaymentAt: null, lastPaymentAmount: null, paymentsCount: 1, totalPaid: 99, lastFailedAt: null,
-        checkoutAttempts: 0, subscriptionId: null, flowCharging: null,
+        checkoutAttempts: 0, subscriptionId: null, flowCharging: null, acquisitionChannel: null, acquisitionPartnerCode: null,
       },
     ],
   });

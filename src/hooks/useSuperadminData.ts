@@ -4,8 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import { getAdminActions } from "@/services/superadminActions";
+import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
+import { getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
@@ -104,6 +105,18 @@ export function useUnitEconomicsInputs(month: string | null) {
     enabled: habilitado && !!month,
     ...comun,
   });
+}
+
+/** T4-2: ofertas de add-ons de los últimos 90 días. */
+export function useOffers() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "offers"], queryFn: () => getOfertas(), enabled: habilitado, ...comun });
+}
+
+/** T4-2: comprobantes emitidos por empresa en SUNAT (uso del add-on de facturación). Falla sin tumbar el resto. */
+export function useSunatUsage() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "sunat-usage"], queryFn: getUsoAddOns, enabled: habilitado, ...comun });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */

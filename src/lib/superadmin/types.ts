@@ -58,6 +58,10 @@ export interface AdminOverview {
   expiring: AdminExpiring[];
   months: AdminMonth[];
   goals: { mrr: number; customers: number };
+  /** T4-2: clientes y MRR por add-on. `code` null = un add-on sin código en el catálogo. */
+  byAddOn: { code: string | null; name: string; customers: number; courtesyCustomers: number; mrr: number }[];
+  /** T4-2: el catálogo de add-ons que se pueden ofrecer, con su precio mensual. */
+  addOnCatalog: { code: string; name: string; monthlyAmount: number; active: boolean }[];
 }
 
 /** Un canal de adquisición: `code` es el valor que viaja a la API; `label` es lo que se muestra. */
@@ -80,6 +84,9 @@ export interface AdminClient {
   endDate: LimaDay | null;
   autoRenewal: boolean | null;
   mrr: number;
+  /** T4-2: parte del `mrr` que viene del plan y parte que viene de los add-ons. */
+  planMrr: number;
+  addOnsMrr: number;
   /** null si nadie va a cobrar (no paga ni debe, o renovación apagada en Flow). */
   nextChargeDate: LimaDay | null;
   /** En mora: lo que debe. */
@@ -157,6 +164,29 @@ export interface AdminAction {
 }
 
 /** Suscripción como queda después de una acción. */
+// --- FEAT-37 T4-2: ofertas de add-ons. Espejo de `AdminOfferRequest` y `AdminOfferDto` de ms-subscription. ---
+
+export type OfferChannel = "WHATSAPP" | "EMAIL" | "CALL";
+/** El descuento solo se anota: no se aplica en ningún cobro. */
+export type OfferDiscount = "NONE" | "TEN_PCT_FIRST_MONTH" | "FIRST_MONTH_FREE";
+
+export interface AdminOffer {
+  id: string;
+  userId: string;
+  /** null = la oferta no nombra una empresa. */
+  companyId: string | null;
+  addOnCode: string;
+  channel: OfferChannel;
+  discount: OfferDiscount;
+  message: string;
+  /** Quien hizo la oferta, en texto libre; null = sin dato. */
+  responsible: string | null;
+  /** Instante (…Z). */
+  createdAt: string;
+  /** Id del superadmin que la registró. */
+  createdBy: string;
+}
+
 export interface AdminSubscription {
   id: string;
   userId: string;
@@ -203,6 +233,10 @@ export interface PlatformUsageRow {
   deliveredAmount: number;
   /** Último pedido que no es lead, de cualquier fecha. */
   lastOrderAt: string | null;
+  /** T4-2: pedidos del canal marketplace en la ventana (uso del add-on de marketplace). */
+  marketplaceOrders: number;
+  /** T4-2: guías de Shalom y Olva en la ventana. null = ms-ventas no pudo leerlas: el uso se muestra «—», no 0. */
+  shalomOlvaGuides: number | null;
 }
 
 export interface PlatformUsage {

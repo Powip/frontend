@@ -29,6 +29,8 @@ const client = (over: Partial<AdminClient> = {}): AdminClient => ({
   endDate: "2026-12-12",
   autoRenewal: false,
   mrr: 99,
+  planMrr: 99,
+  addOnsMrr: 0,
   nextChargeDate: "2026-12-13",
   nextAmount: 99,
   pendingPlan: null,
@@ -44,6 +46,8 @@ const client = (over: Partial<AdminClient> = {}): AdminClient => ({
   checkoutAttempts: 0,
   subscriptionId: "s1",
   flowCharging: null,
+  acquisitionChannel: null,
+  acquisitionPartnerCode: null,
   ...over,
 });
 

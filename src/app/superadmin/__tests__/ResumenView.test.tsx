@@ -56,6 +56,8 @@ const overview: AdminOverview = {
     mes("2026-12", { closingMrr: 2887, closingCustomers: 19 }),
   ],
   goals: { mrr: 15000, customers: 100 },
+  byAddOn: [],
+  addOnCatalog: [],
 };
 
 const usoVacio: PlatformUsage = { generatedAt: "", from: "2026-11-03", to: "2026-12-02", rows: [] };
@@ -147,7 +149,7 @@ it("si suscripciones no responde, solo cae su bloque", () => {
   mockHooks.users = ok([
     { id: "u1", name: "A", surname: "B", email: "a@example.test", phoneNumber: null, companyId: "c1", roleName: "ADMINISTRADOR", status: true, createdAt: null, lastSignInAt: null },
   ]);
-  mockHooks.usage = ok({ ...usoVacio, rows: [{ companyId: "c1", created: 8, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null }] });
+  mockHooks.usage = ok({ ...usoVacio, rows: [{ companyId: "c1", created: 8, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }] });
   pintar();
   expect(screen.getByText("No se pudo leer suscripciones")).toBeInTheDocument();
   expect(screen.getByText("1 cuenta recibe pedidos y nadie entra")).toBeInTheDocument();

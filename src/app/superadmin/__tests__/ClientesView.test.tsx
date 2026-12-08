@@ -35,6 +35,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   endDate: "2026-12-24",
   autoRenewal: true,
   mrr: 99,
+  planMrr: 99,
+  addOnsMrr: 0,
   nextChargeDate: "2026-12-25",
   nextAmount: 99,
   pendingPlan: null,
@@ -79,7 +81,7 @@ const uso: PlatformUsage = {
   generatedAt: "",
   from: "2026-11-03",
   to: "2026-12-02",
-  rows: [{ companyId: "c4", created: 448, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null }],
+  rows: [{ companyId: "c4", created: 448, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }],
 };
 
 const mockHooks: Record<string, unknown> = {};

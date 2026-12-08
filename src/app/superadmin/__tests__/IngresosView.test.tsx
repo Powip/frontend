@@ -59,6 +59,8 @@ const overview: AdminOverview = {
     mes("2026-12", { collectedPlan: 15, closingMrr: 2887, closingCustomers: 19 }),
   ],
   goals: { mrr: 15000, customers: 100 },
+  byAddOn: [],
+  addOnCatalog: [],
 };
 
 let mockClientes: unknown[] = [];
