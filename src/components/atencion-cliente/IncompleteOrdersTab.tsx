@@ -2,7 +2,7 @@
 
 import { ExternalOrderNumberCell, ExternalOrderNumberHead } from '@/components/orders/ExternalOrderNumberColumn';
 import { hasExternalOrderNumbers } from '@/lib/externalOrderNumber';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Wrench } from 'lucide-react';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -16,10 +16,20 @@ interface Props {
   orders: OrderHeader[];
   isLoading: boolean;
   onRepaired: () => void;
+  /** Pedido cuyo «Corregir» se abre solo, una vez (enlace directo). */
+  openOrderId?: string | null;
+  onOpened?: () => void;
 }
 
-export function IncompleteOrdersTab({ orders, isLoading, onRepaired }: Props) {
+export function IncompleteOrdersTab({ orders, isLoading, onRepaired, openOrderId, onOpened }: Props) {
   const [repairTarget, setRepairTarget] = useState<OrderHeader | null>(null);
+
+  useEffect(() => {
+    const linked = openOrderId ? orders.find((order) => order.id === openOrderId) : undefined;
+    if (!linked) return;
+    setRepairTarget(linked);
+    onOpened?.();
+  }, [openOrderId, orders, onOpened]);
 
   if (isLoading) {
     return (

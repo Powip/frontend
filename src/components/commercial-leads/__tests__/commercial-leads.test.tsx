@@ -905,3 +905,24 @@ it("hides linked order editing without sale editing permission", async () => {
   await renderDetail();
   expect(screen.queryByRole("link", { name: /Editar.*pedido/ })).not.toBeInTheDocument();
 });
+
+it.each([
+  [["VIEW_SALES"], true],
+  [[], false],
+])("explains where to fix an INCOMPLETE order (permissions %j)", async (permissions, canFix) => {
+  mockPermissions = permissions;
+  jest.mocked(service.getCommercialLeadContext).mockResolvedValue({
+    leadId: "lead-a",
+    order: { ...order, status: "INCOMPLETE", commercialStage: "SALE", commercialStockState: "DEFERRED" },
+    sources: [], quotationId: null, liveCheckoutId: null,
+  });
+  await renderDetail();
+  expect(screen.getByText("Atención al cliente > Gestión CC > pestaña Correcciones")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Solicitar preparación del pedido" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Reserva diferida/)).not.toBeInTheDocument();
+  if (canFix) expect(screen.getByRole("link", { name: "Corregir pedido" })).toHaveAttribute("href", "/atencion-cliente?tab=correcciones&orderId=order-a");
+  else {
+    expect(screen.queryByRole("link", { name: "Corregir pedido" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Pide a un administrador/)).toBeInTheDocument();
+  }
+});

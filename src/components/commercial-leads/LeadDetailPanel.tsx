@@ -70,6 +70,8 @@ export default function LeadDetailPanel({
   const { auth, hasPermission } = useAuth();
   const canEditOrder = hasPermission?.("EDIT_SALE") ?? auth?.user.permissions?.includes("EDIT_SALE") === true;
   const canEditClient = hasPermission?.("MANAGE_CLIENTS") ?? auth?.user.permissions?.includes("MANAGE_CLIENTS") === true;
+  // Mismos permisos que muestran la pestaña Correcciones en /atencion-cliente.
+  const canReadLegacyOrders = ["VIEW_SALES", "VIEW_FINANCES", "MANAGE_OPERATIONS"].some((permission) => hasPermission?.(permission));
   const currentActorName =
     [auth?.user?.name, auth?.user?.surname].filter(Boolean).join(" ").trim() ||
     auth?.user?.email ||
@@ -191,6 +193,7 @@ export default function LeadDetailPanel({
     );
   }
   const order = context?.order ?? null;
+  const incomplete = order?.status === "INCOMPLETE";
   const orderCurrency = order?.currency ?? lead?.currency ?? null;
   const open = lead ? leadIsOpen(lead) : false;
   const quotationId = context?.quotationId;
@@ -400,7 +403,23 @@ export default function LeadDetailPanel({
                       Estado operativo: <strong>{order.status}</strong>
                     </p>
                   </div>
-                  {order.commercialStockState ? (
+                  {incomplete ? (
+                    <div className="space-y-2 rounded-md border border-orange-300 bg-orange-50 p-3 text-sm dark:bg-orange-950/20">
+                      <p>
+                        Este pedido está incompleto y todavía no se puede preparar. Se corrige en{" "}
+                        <strong>Atención al cliente &gt; Gestión CC &gt; pestaña Correcciones</strong>.
+                      </p>
+                      {canReadLegacyOrders ? (
+                        <Button asChild size="sm">
+                          <Link href={`/atencion-cliente?tab=correcciones&orderId=${encodeURIComponent(order.id)}`}>
+                            Corregir pedido
+                          </Link>
+                        </Button>
+                      ) : (
+                        <p>No tienes permiso para ver Correcciones. Pide a un administrador de tu negocio que lo corrija.</p>
+                      )}
+                    </div>
+                  ) : order.commercialStockState ? (
                     <p className="rounded-md border p-3 text-sm">
                       {order.commercialStockState === "DEFERRED"
                         ? "Reserva diferida: falta completar la información de la compra para gestionar su preparación."
@@ -411,7 +430,7 @@ export default function LeadDetailPanel({
                             : order.commercialStockState === "NOT_REQUIRED" ? "Este pedido contiene sólo servicios y no requiere inventario físico ni reserva." : "Estado de reserva pendiente de revisión."}
                     </p>
                   ) : null}
-                  {order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED" && confirmationCapabilities?.enabled && confirmationCapabilities.canConfirm && (
+                  {order.commercialStage === "SALE" && order.commercialStockState === "DEFERRED" && !incomplete && confirmationCapabilities?.enabled && confirmationCapabilities.canConfirm && (
                     <Button type="button" disabled={busy || loading || readFailed} onClick={() => void mutate(() => prepareCommercialOrder(order.id, order.updated_at))}>Solicitar preparación del pedido</Button>
                   )}
                   <div className="overflow-x-auto">
