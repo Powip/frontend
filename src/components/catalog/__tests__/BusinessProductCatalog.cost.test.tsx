@@ -35,7 +35,9 @@ const PRODUCTS: BusinessProduct[] = [
   },
   { id: "p2", companyId: "c1", name: "Gorra", sku: "GOR-1", status: true, priceVta: 20, type: "simple", variants: [{ id: "v4", attributeValues: { Title: "Default Title" }, priceBase: "8.50" }] },
   { id: "p3", companyId: "c1", name: "Taza sin costo", sku: "TAZ-1", status: true, priceVta: 15, type: "simple", variants: [{ id: "v5", attributeValues: {}, priceBase: "0.00" }] },
-  { id: "p4", companyId: "c1", name: "Pack verano", sku: "PCK-1", status: true, priceVta: 60, type: "pack", variants: [{ id: "v6", attributeValues: {}, priceBase: "30.00" }] },
+  // Un pack no guarda costo: `priceBase` siempre 0 (se calcula con sus componentes).
+  { id: "p4", companyId: "c1", name: "Pack verano", sku: "PCK-1", status: true, priceVta: 60, type: "pack", variants: [{ id: "v6", attributeValues: {}, priceBase: "0.00" }] },
+  { id: "p5", companyId: "c1", name: "Vaso desactivado", sku: "VAS-1", status: false, priceVta: 9, type: "simple", variants: [{ id: "v7", attributeValues: {}, priceBase: "3.00", isActive: false }] },
 ];
 
 function renderCatalog() {
@@ -61,10 +63,22 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     expect(costButton(await rowOf("Polo básico"))).toHaveTextContent(/S\/\s*10\.00\s*–\s*S\/\s*12\.00/);
     expect(costButton(await rowOf("Gorra"))).toHaveTextContent(/S\/\s*8\.50/);
     expect(costButton(await rowOf("Taza sin costo"))).toHaveTextContent("Sin costo");
-    const pack = await rowOf("Pack verano");
-    expect(within(pack).queryByRole("button", { name: /^Precio costo de/ })).not.toBeInTheDocument();
-    expect(within(pack).getByText("Calculado")).toBeInTheDocument();
-    expect(within(pack).getByText(/S\/\s*30\.00/)).toBeInTheDocument();
+    expect(costButton(await rowOf("Vaso desactivado"))).toHaveTextContent(/S\/\s*3\.00/);
+    // Se ve que es un campo para hacer clic, no texto para seleccionar.
+    expect(costButton(await rowOf("Gorra"))).toHaveClass("cursor-pointer");
+    expect(costButton(await rowOf("Gorra"))).not.toHaveClass("cursor-text");
+    const pack = costButton(await rowOf("Pack verano"));
+    expect(pack).toHaveTextContent("Calculado");
+    expect(pack).not.toHaveTextContent(/Sin costo|S\//);
+  });
+
+  it("un pack no se edita: el clic explica que su costo sale de sus componentes y lleva a Packs", async () => {
+    const user = userEvent.setup();
+    renderCatalog();
+    await user.click(costButton(await rowOf("Pack verano")));
+    expect(await screen.findByText("El costo de un pack se calcula solo")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver packs" })).toHaveAttribute("href", "/packs-promos?tab=packs");
+    expect(screen.queryByRole("form", { name: /Editar precio costo/ })).not.toBeInTheDocument();
   });
 
   it.each(["OPERACIONES", "VENTAS", "CALLER"])("con rol %s no aparece la columna", async (role) => {
@@ -75,14 +89,10 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     expect(screen.queryByRole("button", { name: /^Precio costo de/ })).not.toBeInTheDocument();
   });
 
-  it("un clic no abre nada; doble clic abre el editor y guarda tras la doble confirmación", async () => {
+  it("un clic abre el editor y guarda tras la doble confirmación", async () => {
     const user = userEvent.setup();
     renderCatalog();
-    const gorra = await rowOf("Gorra");
-    await user.click(costButton(gorra));
-    expect(screen.queryByRole("form", { name: /Editar precio costo/ })).not.toBeInTheDocument();
-
-    await user.dblClick(costButton(gorra));
+    await user.click(costButton(await rowOf("Gorra")));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Gorra" });
     const input = within(editor).getByLabelText("Precio costo");
     expect(input).toHaveValue("8.50");
@@ -111,7 +121,7 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
   it("con variantes edita cada una y manda solo las que cambiaron", async () => {
     const user = userEvent.setup();
     renderCatalog();
-    await user.dblClick(costButton(await rowOf("Polo básico")));
+    await user.click(costButton(await rowOf("Polo básico")));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Polo básico" });
     expect(within(editor).queryByLabelText("Talla: L")).not.toBeInTheDocument();
     expect(within(editor).getByLabelText("Talla: S")).toHaveValue("10.00");
@@ -134,7 +144,7 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
   it("Guardar queda deshabilitado sin cambios o con un valor inválido; cancelar en el paso 1 no guarda", async () => {
     const user = userEvent.setup();
     renderCatalog();
-    await user.dblClick(costButton(await rowOf("Gorra")));
+    await user.click(costButton(await rowOf("Gorra")));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Gorra" });
     const save = within(editor).getByRole("button", { name: "Guardar" });
     expect(save).toBeDisabled();
@@ -152,11 +162,35 @@ describe("/productos › Precio costo editable (solo Administrador)", () => {
     expect(costButton(await rowOf("Gorra"))).toHaveTextContent(/S\/\s*8\.50/);
   });
 
+  it("un producto sin costo se edita igual: el campo arranca vacío", async () => {
+    const user = userEvent.setup();
+    renderCatalog();
+    await user.click(costButton(await rowOf("Taza sin costo")));
+    const editor = await screen.findByRole("form", { name: "Editar precio costo de Taza sin costo" });
+    const input = within(editor).getByLabelText("Precio costo");
+    expect(input).toHaveValue("");
+    await user.type(input, "3.5{Enter}");
+    const first = await screen.findByRole("alertdialog");
+    expect(within(first).getByText(/Sin costo/)).toBeInTheDocument();
+    await user.click(within(first).getByRole("button", { name: "Sí, cambiar" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirmar y guardar" }));
+    await waitFor(() => expect(updateVariantPriceBase).toHaveBeenCalledWith("v5", 3.5));
+    expect(costButton(await rowOf("Taza sin costo"))).toHaveTextContent(/S\/\s*3\.50/);
+  });
+
+  it("con todas las variantes desactivadas también se edita", async () => {
+    const user = userEvent.setup();
+    renderCatalog();
+    await user.click(costButton(await rowOf("Vaso desactivado")));
+    const editor = await screen.findByRole("form", { name: "Editar precio costo de Vaso desactivado" });
+    expect(within(editor).getByLabelText("Precio costo")).toHaveValue("3.00");
+  });
+
   it("si el servidor rechaza, muestra el motivo en el diálogo y deja reintentar", async () => {
     jest.mocked(updateVariantPriceBase).mockRejectedValueOnce({ response: { data: { message: "Variante no encontrada" } } });
     const user = userEvent.setup();
     renderCatalog();
-    await user.dblClick(costButton(await rowOf("Taza sin costo")));
+    await user.click(costButton(await rowOf("Taza sin costo")));
     const editor = await screen.findByRole("form", { name: "Editar precio costo de Taza sin costo" });
     await user.type(within(editor).getByLabelText("Precio costo"), "4.20{Enter}");
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Sí, cambiar" }));

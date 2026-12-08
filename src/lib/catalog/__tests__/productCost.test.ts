@@ -2,6 +2,7 @@ import {
   costChanges,
   costDraft,
   costVariantLabel,
+  costVariants,
   isCostEditable,
   parseCost,
   productCostSummary,
@@ -28,10 +29,20 @@ describe("productCost — precio costo en el listado de /productos", () => {
     expect(productCostSummary({ id: "p", name: "x", variants: [{ id: "a" }] })).toEqual({ kind: "single", value: 0 });
   });
 
-  it("un pack o un producto sin variantes vivas no se edita", () => {
-    expect(isCostEditable({ id: "p", name: "x", type: "pack", variants: [{ id: "a" }] })).toBe(false);
-    expect(isCostEditable({ id: "p", name: "x", type: "simple", variants: [{ id: "a", isActive: false }] })).toBe(false);
+  it("edita las variantes vivas; si todas están desactivadas, las desactivadas que no están unificadas", () => {
+    expect(costVariants([{ id: "a" }, { id: "b", isActive: false }, { id: "c", mergedInto: "a" }]).map((v) => v.id)).toEqual(["a"]);
+    expect(costVariants([{ id: "b", isActive: false, priceBase: "6" }, { id: "c", mergedInto: "b" }]).map((v) => v.id)).toEqual(["b"]);
+    expect(costVariants([])).toEqual([]);
+    expect(productCostSummary({ id: "p", name: "x", variants: [{ id: "b", isActive: false, priceBase: "6" }] })).toEqual({ kind: "single", value: 6 });
+  });
+
+  it("se edita con o sin costo y con variantes desactivadas; un pack o un producto sin variantes no", () => {
     expect(isCostEditable({ id: "p", name: "x", type: "variantes", variants: [{ id: "a" }] })).toBe(true);
+    expect(isCostEditable({ id: "p", name: "x", type: "simple", variants: [{ id: "a", priceBase: "0.00" }] })).toBe(true);
+    expect(isCostEditable({ id: "p", name: "x", type: "simple", variants: [{ id: "a", isActive: false }] })).toBe(true);
+    expect(isCostEditable({ id: "p", name: "x", type: "pack", variants: [{ id: "a" }] })).toBe(false);
+    expect(isCostEditable({ id: "p", name: "x", type: "simple", variants: [] })).toBe(false);
+    expect(isCostEditable({ id: "p", name: "x", type: "simple", variants: [{ id: "a", mergedInto: "z" }] })).toBe(false);
   });
 
   it("acepta mayor a 0 con hasta 2 decimales (coma o punto) y hasta el tope de la columna", () => {
