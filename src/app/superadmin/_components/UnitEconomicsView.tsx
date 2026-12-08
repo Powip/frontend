@@ -158,7 +158,11 @@ function Indicadores({ data }: { data: UnitEconomics }) {
   const pedir = <CargaSupuestos mes={data.month} className="text-sm" />;
   const salud = textoSalud(data.health);
   // Sin ratio que mostrar («—») no hay semáforo, aunque la salud llegue: no puede contradecir un número que no se ve.
+  // Salvo el rojo: sin ratio solo llega con LTV ≤ 0 (cada cliente pierde plata) y esa señal tiene que verse.
   const ratio = textoRatio(data.ltvToCac, data.ltvToCacInfinite);
+  const sinRatio = ratio === SIN_DATO;
+  const hayPastilla = !sinSupuestos && data.health !== null && (!sinRatio || data.health === "RED");
+  const textoPastilla = sinRatio && data.health === "RED" ? "En rojo (LTV negativo)" : salud.texto;
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
       <SuperKpi
@@ -176,7 +180,7 @@ function Indicadores({ data }: { data: UnitEconomics }) {
       <SuperKpi
         label="LTV / CAC"
         value={sinSupuestos ? pedir : ratio}
-        sub={sinSupuestos || data.health === null || ratio === SIN_DATO ? undefined : <Pastilla tono={salud.tono}>{salud.texto}</Pastilla>}
+        sub={hayPastilla ? <Pastilla tono={salud.tono}>{textoPastilla}</Pastilla> : undefined}
         definicion={FORMULA.ltvToCac}
       />
       <SuperKpi

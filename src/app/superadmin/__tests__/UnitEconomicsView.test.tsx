@@ -283,11 +283,20 @@ describe("indicadores sin dato", () => {
     expect(kpi("Payback").getByText("no se recupera")).toBeInTheDocument();
   });
 
-  it("sinRatioNoHaySemaforo: con el LTV / CAC en «—» no se pinta la pastilla aunque llegue la salud", () => {
-    pintar({ ltvToCac: null, ltvToCacInfinite: false, health: "RED" });
+  it("sinRatioNoHaySemaforo: con el LTV / CAC en «—» no se pinta la pastilla verde ni amarilla aunque llegue la salud", () => {
+    for (const health of ["HEALTHY", "ACCEPTABLE"] as const) {
+      const { unmount } = pintar({ ltvToCac: null, ltvToCacInfinite: false, health });
+      expect(kpi("LTV / CAC").getByText("—")).toBeInTheDocument();
+      expect(kpi("LTV / CAC").queryByText(/Saludable|Aceptable|En rojo/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("rojoSinRatio: con LTV negativo y CAC 0 el ratio es «—» pero el rojo se ve, con su propio texto", () => {
+    pintar({ ltv: -120.5, cac: 0, ltvToCac: null, ltvToCacInfinite: false, health: "RED" });
     expect(kpi("LTV / CAC").getByText("—")).toBeInTheDocument();
-    expect(kpi("LTV / CAC").queryByText(/En rojo/)).not.toBeInTheDocument();
-    expect(kpi("LTV / CAC").queryByText(/Saludable|Aceptable/)).not.toBeInTheDocument();
+    expect(kpi("LTV / CAC").getByText("En rojo (LTV negativo)")).toBeInTheDocument();
+    expect(kpi("LTV / CAC").queryByText(/< 1,5x/)).not.toBeInTheDocument();
   });
 
   it("con el ratio a la vista la pastilla sigue (también el infinito y el rojo con ratio)", () => {
