@@ -1,6 +1,6 @@
 /**
  * Tests: pestaña «Altas» del superadmin (FEAT-37 E2, F4). «Nueva alta» y dos listas para retomar altas a medias:
- * «Pagó sin empresa» y «Registrados sin pagar». Todas abren el diálogo del alta. Datos inventados.
+ * «Con plan y sin empresa» y «Registrados sin pagar». Todas abren el diálogo del alta. Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -165,10 +165,10 @@ const pulsar = (nombre: string | RegExp, dentro: HTMLElement | typeof document.b
   });
 
 describe("listas", () => {
-  it("muestra Pagó sin empresa con quien pagó y no tiene empresa, y Registrados sin pagar con el resto", () => {
+  it("muestra Con plan y sin empresa con quien pagó y no tiene empresa, y Registrados sin pagar con el resto", () => {
     pintar();
     expect(screen.getByRole("button", { name: "Nueva alta" })).toBeInTheDocument();
-    const pagaron = filas("Pagó sin empresa");
+    const pagaron = filas("Con plan y sin empresa");
     expect(pagaron).toHaveLength(1);
     expect(pagaron[0]).toHaveTextContent("Pablo Pago");
     expect(pagaron[0]).toHaveTextContent("pago@ejemplo.test");
@@ -192,7 +192,7 @@ describe("listas", () => {
     mockHooks.users = ok([usuario("medias", { name: "Marta", surname: "Medias", roleName: "ADMINISTRADOR" })]);
     mockHooks.clients = ok(clientes([cliente("medias", { gateway: "MANUAL", plan: "Basic anual", paymentsCount: 1 })]));
     pintar();
-    const primera = filas("Pagó sin empresa");
+    const primera = filas("Con plan y sin empresa");
     expect(primera).toHaveLength(1);
     expect(primera[0]).toHaveTextContent("Marta Medias");
     expect(primera[0]).toHaveTextContent("Basic anual");
@@ -200,18 +200,61 @@ describe("listas", () => {
     expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
   });
 
-  it("una empresa que ya existe no sale en Pagó sin empresa", () => {
+  it("un alta en cortesía cortada antes de la empresa aparece en Con plan y sin empresa, no en la otra", () => {
+    // Cortesía: sin pago (0 pagos de plan), suscripción manual y la cuenta ya es ADMINISTRADOR.
+    mockHooks.users = ok([usuario("corte", { name: "Cora", surname: "Cortesía", roleName: "ADMINISTRADOR" })]);
+    mockHooks.clients = ok(clientes([cliente("corte", { state: "COURTESY", paymentsCount: 0, lastPaymentAt: null, mrr: 0 })]));
+    pintar();
+    const primera = filas("Con plan y sin empresa");
+    expect(primera).toHaveLength(1);
+    expect(primera[0]).toHaveTextContent("Cora Cortesía");
+    expect(primera[0]).toHaveTextContent("Cortesía");
+    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("un alta cortada tras el paso 1 (ADMINISTRADOR sin empresa ni plan) aparece en Registrados sin pagar", () => {
+    mockHooks.users = ok([usuario("cortada", { name: "Carla", surname: "Cortada", roleName: "ADMINISTRADOR" })]);
+    mockHooks.clients = ok(clientes([]));
+    pintar();
+    const segunda = filas("Registrados sin pagar");
+    expect(segunda).toHaveLength(1);
+    expect(segunda[0]).toHaveTextContent("Carla Cortada");
+    expect(within(segunda[0]).getByRole("button", { name: "Dar de alta (paga por fuera)" })).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("nadie sale en las dos listas", () => {
+    mockHooks.users = ok([
+      usuario("a", { name: "Ana", surname: "Pago", roleName: "ADMINISTRADOR" }),
+      usuario("b", { name: "Beto", surname: "Cortesía", roleName: "ADMINISTRADOR" }),
+      usuario("c", { name: "Cata", surname: "Cortada", roleName: "ADMINISTRADOR" }),
+      usuario("d", { name: "Dino", surname: "Solo" }),
+    ]);
+    mockHooks.clients = ok(clientes([cliente("a"), cliente("b", { state: "COURTESY", paymentsCount: 0 })]));
+    pintar();
+    const primera = filas("Con plan y sin empresa").map((f) => f.textContent ?? "");
+    const segunda = filas("Registrados sin pagar").map((f) => f.textContent ?? "");
+    expect(primera).toHaveLength(2);
+    expect(segunda).toHaveLength(2);
+    expect(primera.join()).toMatch(/Ana Pago/);
+    expect(primera.join()).toMatch(/Beto Cortesía/);
+    expect(segunda.join()).toMatch(/Cata Cortada/);
+    expect(segunda.join()).toMatch(/Dino Solo/);
+    expect(segunda.join()).not.toMatch(/Beto|Ana/);
+  });
+
+  it("una empresa que ya existe no sale en Con plan y sin empresa", () => {
     mockHooks.companies = ok([{ id: "c1", name: "Empresa de Pablo", userId: "pago", stores: [] }]);
     pintar();
-    expect(within(lista("Pagó sin empresa")).queryByRole("table")).not.toBeInTheDocument();
-    expect(within(lista("Pagó sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).queryByRole("table")).not.toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
   });
 
   it("con las listas vacías dice «Nadie en esta lista» en cada una", () => {
     mockHooks.users = ok([]);
     mockHooks.clients = ok(clientes([]));
     pintar();
-    expect(within(lista("Pagó sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
     expect(within(lista("Registrados sin pagar")).getByText("Nadie en esta lista")).toBeInTheDocument();
   });
 
@@ -225,10 +268,55 @@ describe("listas", () => {
     expect(filas("Registrados sin pagar")).toHaveLength(2);
   });
 
-  it("cada lista espera lo suyo: sin Usuarios, Pagó sin empresa se ve y la otra avisa", () => {
+  it("el buscador de Registrados sin pagar filtra por nombre o correo, sin tocar la otra lista", () => {
+    mockHooks.users = ok([
+      usuario("pago", { name: "Pablo", surname: "Pago", roleName: "ADMINISTRADOR" }),
+      usuario("u-2", { name: "Nora", surname: "Nueva" }),
+      usuario("u-3", { name: "Ivo", surname: "Intento", email: "buscado@ejemplo.test" }),
+    ]);
+    mockHooks.clients = ok(clientes([cliente("pago")]));
+    pintar();
+    const caja = within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" });
+    // Por nombre (el correo de Nora no lo contiene) y por apellido.
+    fireEvent.change(caja, { target: { value: "nora" } });
+    expect(filas("Registrados sin pagar")).toHaveLength(1);
+    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Nora Nueva");
+    fireEvent.change(caja, { target: { value: "INTENTO" } });
+    expect(filas("Registrados sin pagar")).toHaveLength(1);
+    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Ivo Intento");
+    fireEvent.change(caja, { target: { value: "BUSCADO@" } });
+    expect(filas("Registrados sin pagar")).toHaveLength(1);
+    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Ivo Intento");
+    expect(filas("Con plan y sin empresa")).toHaveLength(1);
+    fireEvent.change(caja, { target: { value: "  " } });
+    expect(filas("Registrados sin pagar")).toHaveLength(2);
+  });
+
+  it("si la búsqueda no encuentra a nadie lo dice y deja volver", () => {
+    pintar();
+    const caja = within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" });
+    fireEvent.change(caja, { target: { value: "zzz" } });
+    expect(within(lista("Registrados sin pagar")).getByText("Nadie coincide con la búsqueda")).toBeInTheDocument();
+    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
+    fireEvent.change(caja, { target: { value: "" } });
+    expect(filas("Registrados sin pagar")).toHaveLength(2);
+  });
+
+  it("la búsqueda vuelve a la primera página", () => {
+    mockHooks.users = ok(Array.from({ length: 12 }, (_, i) => usuario(`u${String(i).padStart(2, "0")}`, { createdAt: `2026-11-${String(10 + i)}T15:00:00Z` })));
+    mockHooks.clients = ok(clientes([]));
+    pintar();
+    fireEvent.click(within(lista("Registrados sin pagar")).getByRole("button", { name: "2" }));
+    expect(filas("Registrados sin pagar")).toHaveLength(2);
+    fireEvent.change(within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" }), { target: { value: "u0" } });
+    // Los 10 que coinciden caben en una página: no queda en la segunda, que ahora no existe.
+    expect(filas("Registrados sin pagar")).toHaveLength(10);
+  });
+
+  it("cada lista espera lo suyo: sin Usuarios, Con plan y sin empresa se ve y la otra avisa", () => {
     mockHooks.users = caido();
     pintar();
-    expect(filas("Pagó sin empresa")).toHaveLength(1);
+    expect(filas("Con plan y sin empresa")).toHaveLength(1);
     expect(within(lista("Registrados sin pagar")).getByText("No se pudo leer la lista «Registrados sin pagar»")).toBeInTheDocument();
     expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -237,16 +325,16 @@ describe("listas", () => {
     const refetch = jest.fn();
     mockHooks.clients = caido(refetch);
     pintar();
-    expect(within(lista("Pagó sin empresa")).getByText(/No se pudo leer/)).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).getByText(/No se pudo leer/)).toBeInTheDocument();
     expect(within(lista("Registrados sin pagar")).getByText(/No se pudo leer/)).toBeInTheDocument();
-    fireEvent.click(within(lista("Pagó sin empresa")).getByRole("button", { name: "Reintentar" }));
+    fireEvent.click(within(lista("Con plan y sin empresa")).getByRole("button", { name: "Reintentar" }));
     expect(refetch).toHaveBeenCalled();
   });
 
   it("mientras cargan muestra esqueletos y no listas vacías", () => {
     mockHooks.companies = cargando;
     pintar();
-    expect(within(lista("Pagó sin empresa")).getByRole("status", { name: /Cargando/ })).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).getByRole("status", { name: /Cargando/ })).toBeInTheDocument();
     expect(screen.queryByText("Nadie en esta lista")).not.toBeInTheDocument();
   });
 });
@@ -263,7 +351,7 @@ describe("abre el alta", () => {
 
   it("pagoSinEmpresaAbreElAltaEnElPaso3: «Crear empresa» abre solo empresa y link, con la cuenta de quien pagó", async () => {
     pintar();
-    await pulsar("Crear empresa", filas("Pagó sin empresa")[0]);
+    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
     const dialogo = screen.getByRole("dialog");
     expect(within(dialogo).getByText(/Ya tiene cuenta y plan: falta crear su empresa/)).toBeInTheDocument();
     expect(within(dialogo).getByLabelText("Nombre de la empresa")).toBeInTheDocument();
@@ -281,6 +369,19 @@ describe("abre el alta", () => {
     // No se vuelve a crear la cuenta ni el plan.
     expect(asegurarDueño).not.toHaveBeenCalled();
     expect(crearSuscripcionManual).not.toHaveBeenCalled();
+  });
+
+  it("«Crear empresa» de una cortesía abre el alta en el paso de la empresa", async () => {
+    mockHooks.users = ok([usuario("corte", { name: "Cora", surname: "Cortesía", roleName: "ADMINISTRADOR" })]);
+    mockHooks.clients = ok(clientes([cliente("corte", { state: "COURTESY", paymentsCount: 0 })]));
+    pintar();
+    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
+    const dialogo = screen.getByRole("dialog");
+    expect(within(dialogo).getByText(/Ya tiene cuenta y plan: falta crear su empresa/)).toBeInTheDocument();
+    fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
+    fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
+    await pulsar("Dar de alta", dialogo);
+    await waitFor(() => expect(crearEmpresaAlta).toHaveBeenCalledWith(expect.objectContaining({ userId: "corte" })));
   });
 
   it("registradoSinPagarAbreElAltaConSuCuenta: «Dar de alta (paga por fuera)» usa la cuenta que ya existe", async () => {
@@ -324,14 +425,14 @@ describe("abre el alta", () => {
 
   it("Cerrar saca el diálogo", async () => {
     pintar();
-    await pulsar("Crear empresa", filas("Pagó sin empresa")[0]);
+    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
     await pulsar("Cancelar", screen.getByRole("dialog"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("al terminar, «Abrir ficha» lleva a Clientes con la fila de la empresa nueva", async () => {
     pintar();
-    await pulsar("Crear empresa", filas("Pagó sin empresa")[0]);
+    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
     const dialogo = screen.getByRole("dialog");
     fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
     fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
@@ -343,11 +444,11 @@ describe("abre el alta", () => {
 
   it("el diálogo sigue abierto aunque la fila salga de la lista al refrescar los datos", async () => {
     const vista = pintar();
-    await pulsar("Crear empresa", filas("Pagó sin empresa")[0]);
+    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
     // La empresa ya quedó creada: la lista ya no trae a esa cuenta, y el diálogo no se cierra por eso.
     mockHooks.companies = ok([{ id: "c-1", name: "Tienda de prueba", userId: "pago", stores: [] }]);
     vista.refrescar();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(within(lista("Pagó sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
   });
 });

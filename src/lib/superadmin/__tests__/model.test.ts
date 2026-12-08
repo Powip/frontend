@@ -13,6 +13,7 @@ import {
   gatewayLabel,
   isCustomRole,
   mesesConMovimiento,
+  pendientesDeAlta,
   registradosSinPagar,
   roleLabel,
   usageState,
@@ -381,6 +382,84 @@ describe("registradosSinPagar", () => {
       ["a", "2026-11", false],
       ["f", "2026-10", true],
     ]);
+  });
+});
+
+describe("pendientesDeAlta (pestaña Altas)", () => {
+  const pendientes = (users: UserSummary[], companies: Company[], list: AdminClient[]) =>
+    pendientesDeAlta({ users, companies, clients: clients(list), now: NOW });
+  const ids = (r: ReturnType<typeof pendientesDeAlta>) => ({
+    primera: r.conPlanSinEmpresa.map((f) => f.ownerId),
+    segunda: r.sinPlan.map((f) => f.user.id),
+  });
+
+  it("con plan y sin empresa: paga, en mora o en cortesía; una cortesía cae en la primera lista", () => {
+    const users = [
+      user("paga", { roleName: "ADMINISTRADOR" }),
+      user("mora", { roleName: "ADMINISTRADOR" }),
+      user("cortesia", { roleName: "ADMINISTRADOR" }),
+      user("seFue", { roleName: "ADMINISTRADOR" }),
+      user("conEmpresa", { roleName: "ADMINISTRADOR" }),
+    ];
+    const r = pendientes(users, [company("c1", "conEmpresa")], [
+      client("paga", { state: "PAYING" }),
+      client("mora", { state: "OVERDUE" }),
+      client("cortesia", { state: "COURTESY", gateway: "MANUAL", paymentsCount: 0 }),
+      client("seFue", { state: "LOST" }),
+      client("conEmpresa", { state: "PAYING" }),
+    ]);
+    expect(ids(r).primera.sort()).toEqual(["cortesia", "mora", "paga"]);
+    // Ninguna sale en la segunda: la cortesía tiene 0 pagos, pero ya está en la primera; el que se fue pagó.
+    expect(ids(r).segunda).toEqual([]);
+  });
+
+  it("sin plan: USUARIO o ADMINISTRADOR sin empresa y sin pagos; un alta cortada tras el paso 1 cae en la segunda", () => {
+    const users = [
+      user("solo", { roleName: "USUARIO", createdAt: "2026-12-01T03:00:00Z" }),
+      user("cortada", { roleName: "ADMINISTRADOR", createdAt: "2026-12-02T03:00:00Z" }),
+      user("intento", { roleName: "USUARIO" }),
+      user("paga", { roleName: "USUARIO" }),
+      user("equipo", { roleName: "ADMINISTRADOR", companyId: "c1" }),
+      user("dueña", { roleName: "ADMINISTRADOR" }),
+      user("vendedor", { roleName: "VENTAS" }),
+    ];
+    const r = pendientes(users, [company("c1", "dueña")], [
+      client("cortada", { state: "NEVER_PAID", plan: null, paymentsCount: 0 }),
+      client("intento", { state: "NEVER_PAID", plan: null, paymentsCount: 0, checkoutAttempts: 1 }),
+      client("paga", { state: "PAYING", paymentsCount: 1 }),
+    ]);
+    expect(ids(r).segunda.sort()).toEqual(["cortada", "intento", "solo"]);
+    expect(r.sinPlan.find((f) => f.user.id === "intento")?.intento).toBe(true);
+    expect(r.sinPlan.find((f) => f.user.id === "cortada")?.intento).toBe(false);
+    expect(r.sinPlan.find((f) => f.user.id === "solo")?.mes).toBe("2026-11");
+    // «paga» (USUARIO con pagos y sin empresa) está en la primera.
+    expect(ids(r).primera).toEqual(["paga"]);
+  });
+
+  it("nadie aparece en las dos listas", () => {
+    const users = [
+      user("a", { roleName: "ADMINISTRADOR" }),
+      user("b", { roleName: "ADMINISTRADOR" }),
+      user("c", { roleName: "USUARIO" }),
+      user("d", { roleName: "ADMINISTRADOR" }),
+    ];
+    const r = pendientes(users, [], [
+      client("a", { state: "COURTESY", paymentsCount: 0 }),
+      client("b", { state: "NEVER_PAID", paymentsCount: 0 }),
+      client("d", { state: "OVERDUE", paymentsCount: 0 }),
+    ]);
+    const { primera, segunda } = ids(r);
+    expect(primera.sort()).toEqual(["a", "d"]);
+    expect(segunda.sort()).toEqual(["b", "c"]);
+    expect(primera.filter((id) => segunda.includes(id as string))).toEqual([]);
+  });
+
+  it("deja igual a lo que usan Resumen y los avisos", () => {
+    const users = [user("cortesia", { roleName: "ADMINISTRADOR" }), user("cortada", { roleName: "ADMINISTRADOR" })];
+    const lista = [client("cortesia", { state: "COURTESY", paymentsCount: 0 })];
+    const filas = buildClientRows({ companies: [], clients: clients(lista), users, usage: null, now: NOW });
+    expect(filas.filter((f) => f.paidWithoutCompany)).toEqual([]);
+    expect(registradosSinPagar(users, [], clients(lista))).toEqual([]);
   });
 });
 

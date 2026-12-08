@@ -201,6 +201,50 @@ export function registradosSinPagar(
     }));
 }
 
+export interface PendientesDeAlta {
+  /** Sin empresa y con plan: pagó, debe o está en cortesía. Falta crear la empresa. */
+  conPlanSinEmpresa: ClientRow[];
+  /** Sin empresa, sin plan y sin pagos: se registró solo, o su alta se cortó después de crear la cuenta. */
+  sinPlan: RegistradoSinPagar[];
+}
+
+const CON_PLAN: ClientState[] = ["PAYING", "OVERDUE", "COURTESY"];
+const ROLES_SIN_ALTA = ["USUARIO", "ADMINISTRADOR"];
+
+/**
+ * Las altas que se pueden retomar desde la pestaña «Altas», sin que nadie salga en las dos listas. Es aparte de
+ * `buildClientRows.paidWithoutCompany` y `registradosSinPagar`, que usan Resumen y los avisos y no cambian: acá la
+ * primera suma la cortesía y la segunda suma al ADMINISTRADOR sin empresa (una cuenta creada por un alta cortada
+ * tras el paso 1; el alta la promueve a ADMINISTRADOR).
+ */
+export function pendientesDeAlta({
+  users,
+  companies,
+  clients,
+  now,
+}: {
+  users: UserSummary[];
+  companies: Company[];
+  clients: AdminClients;
+  now: Date;
+}): PendientesDeAlta {
+  const conPlanSinEmpresa = buildClientRows({ companies, clients, users, usage: null, now }).filter(
+    (r) => r.companyId === null && r.state !== null && CON_PLAN.includes(r.state),
+  );
+  const enLaPrimera = new Set(conPlanSinEmpresa.map((r) => r.ownerId));
+  const dueños = new Set(companies.map((c) => c.userId));
+  const clientePorUsuario = new Map(clients.clients.map((c) => [c.userId, c]));
+  const sinPlan = users
+    .filter((u) => u.roleName !== null && ROLES_SIN_ALTA.includes(u.roleName) && !u.companyId && !dueños.has(u.id))
+    .filter((u) => !enLaPrimera.has(u.id) && (clientePorUsuario.get(u.id)?.paymentsCount ?? 0) === 0)
+    .map((u) => ({
+      user: u,
+      mes: u.createdAt ? limaMonth(u.createdAt) : "",
+      intento: (clientePorUsuario.get(u.id)?.checkoutAttempts ?? 0) > 0,
+    }));
+  return { conPlanSinEmpresa, sinPlan };
+}
+
 export interface Aviso {
   id: "sin-empresa" | "mora" | "vencen" | "renovacion" | "registrados" | "sin-uso";
   texto: string;

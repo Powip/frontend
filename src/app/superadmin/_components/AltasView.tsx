@@ -6,15 +6,17 @@ import { AdminTable, type ColumnaTabla, claseBotonPrimario, claseBotonSecundario
 import { useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import type { OrigenAlta } from "@/lib/superadmin/alta";
-import { buildClientRows, type ClientRow, fullName, gatewayLabel, registradosSinPagar, type RegistradoSinPagar } from "@/lib/superadmin/model";
+import { type ClientRow, fullName, gatewayLabel, pendientesDeAlta, type RegistradoSinPagar } from "@/lib/superadmin/model";
 import type { UserSummary } from "@/lib/superadmin/types";
 import { AltaDialog, type DestinoFicha, type PrefillAlta } from "./acciones/AltaDialog";
 import { Bloque, EstadoCliente, Pastilla, type QueryBloque } from "./ui";
 
-// FEAT-37 E2 — pestaña «Altas»: arriba «Nueva alta»; abajo, dos listas para retomar un alta que quedó a medias.
-// «Pagó sin empresa» (tiene cuenta, plan y pago, falta la empresa) abre el alta en el paso de la empresa;
-// «Registrados sin pagar» (se registró solo y paga por fuera) la abre con su cuenta. Las dos listas salen de los mismos
-// bloques `["superadmin", …]` que el alta invalida al terminar cada paso, así que se refrescan solas.
+// FEAT-37 E2 — pestaña «Altas»: arriba «Nueva alta»; abajo, dos listas para retomar un alta que quedó a medias, de
+// modo que cerrar el diálogo a mitad de camino deje al cliente en una de las dos (y nunca en las dos):
+// «Con plan y sin empresa» (pagó, debe o está en cortesía; falta la empresa) abre el alta en el paso de la empresa;
+// «Registrados sin pagar» (se registró solo, o su alta se cortó tras crear la cuenta) la abre con su cuenta. La
+// selección está en `pendientesDeAlta`. Las listas salen de los mismos bloques `["superadmin", …]` que el alta
+// invalida al terminar cada paso, así que se refrescan solas.
 
 const POR_PAGINA = 10;
 
@@ -94,21 +96,27 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
   const companies = useSuperadminCompanies();
   const users = useUsersSummary();
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const [busqueda, setBusqueda] = useState("");
 
-  const pagaronSinEmpresa = useMemo(
-    () =>
-      buildClientRows({ companies: companies.data ?? null, clients: clients.data ?? null, users: users.data ?? null, usage: null, now })
-        .filter((r) => r.paidWithoutCompany)
-        .sort((a, b) => (b.client?.lastPaymentAt ?? "").localeCompare(a.client?.lastPaymentAt ?? "")),
-    [companies.data, clients.data, users.data, now],
-  );
-  const sinPagar = useMemo(
-    () =>
-      registradosSinPagar(users.data ?? [], companies.data ?? null, clients.data ?? null).sort((a, b) =>
-        (b.user.createdAt ?? "").localeCompare(a.user.createdAt ?? ""),
+  const pendientes = useMemo(() => {
+    if (!clients.data || !companies.data) return { conPlanSinEmpresa: [], sinPlan: [] };
+    const { conPlanSinEmpresa, sinPlan } = pendientesDeAlta({
+      users: users.data ?? [],
+      companies: companies.data,
+      clients: clients.data,
+      now,
+    });
+    return {
+      conPlanSinEmpresa: [...conPlanSinEmpresa].sort((a, b) =>
+        (b.client?.lastPaymentAt ?? "").localeCompare(a.client?.lastPaymentAt ?? ""),
       ),
-    [users.data, companies.data, clients.data],
-  );
+      sinPlan: [...sinPlan].sort((a, b) => (b.user.createdAt ?? "").localeCompare(a.user.createdAt ?? "")),
+    };
+  }, [clients.data, companies.data, users.data, now]);
+  const texto = busqueda.trim().toLowerCase();
+  const sinPlanVisibles = texto
+    ? pendientes.sinPlan.filter((r) => [fullName(r.user), r.user.name, r.user.surname, r.user.email].some((v) => v?.toLowerCase().includes(texto)))
+    : pendientes.sinPlan;
 
   // Sin suscripciones ni empresas no se sabe quién pagó: una lista armada así mezclaría a todos.
   const consultaPago = juntar([clients, companies]);
@@ -191,16 +199,16 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       </div>
 
       <Lista
-        id="altas-pago-sin-empresa"
-        titulo="Pagó sin empresa"
-        descripcion="Ya tiene cuenta, plan y pago; falta crear su empresa con el almacén."
+        id="altas-con-plan-sin-empresa"
+        titulo="Con plan y sin empresa"
+        descripcion="Ya tiene cuenta y plan (con pago o en cortesía); falta crear su empresa con el almacén."
         query={consultaPago}
-        cuenta={pagaronSinEmpresa.length}
+        cuenta={pendientes.conPlanSinEmpresa.length}
       >
         <AdminTable
-          caption="Pagó sin empresa"
+          caption="Con plan y sin empresa"
           columns={columnasPago}
-          rows={pagaronSinEmpresa}
+          rows={pendientes.conPlanSinEmpresa}
           getRowKey={(r) => r.key}
           pageSize={POR_PAGINA}
           itemName="clientes"
@@ -211,18 +219,28 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       <Lista
         id="altas-registrados-sin-pagar"
         titulo="Registrados sin pagar"
-        descripcion="Se registraron solos y no tienen ningún pago. Si pagan por fuera, se les da de alta desde acá."
+        descripcion="Cuentas sin empresa, sin plan y sin ningún pago: se registraron solas o su alta se cortó tras crear la cuenta. Si pagan por fuera, se les da de alta desde acá."
         query={consultaSinPagar}
-        cuenta={sinPagar.length}
+        cuenta={pendientes.sinPlan.length}
       >
+        {pendientes.sinPlan.length > 0 && (
+          <input
+            type="search"
+            aria-label="Buscar registrado"
+            placeholder="Buscar por nombre o correo…"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            className="mb-2 h-8 w-full rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
+          />
+        )}
         <AdminTable
           caption="Registrados sin pagar"
           columns={columnasSinPagar}
-          rows={sinPagar}
+          rows={sinPlanVisibles}
           getRowKey={(r) => r.user.id}
           pageSize={POR_PAGINA}
           itemName="registrados"
-          emptyMessage="Nadie en esta lista"
+          emptyMessage={texto ? "Nadie coincide con la búsqueda" : "Nadie en esta lista"}
         />
       </Lista>
 
