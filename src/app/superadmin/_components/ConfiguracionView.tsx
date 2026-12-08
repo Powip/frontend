@@ -143,6 +143,10 @@ function Formulario({
   // El mes sin fila propia usa los de un mes anterior: se muestran como ayuda, no como valor.
   const hereda = data.values === null && data.inheritedFrom !== null;
   const ayuda = (clave: ClaveValor) => (hereda ? enTexto(data.inherited?.[clave]) || undefined : undefined);
+  // En un mes que hereda, cargar de 1 a 4 de los cinco supuestos crea la fila del mes con los vacíos sin cargar (con
+  // ninguno, el mes sigue heredando y solo se guarda la inversión). Se avisa; igual se puede guardar.
+  const cargados = CLAVES.filter((clave) => textos[clave].trim() !== "").length;
+  const incompletos = hereda && cargados > 0 && cargados < CLAVES.length;
 
   const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) => guardarSupuestos(mes, { requestId, ...lectura.valores, adSpend: lectura.adSpend }),
@@ -195,10 +199,7 @@ function Formulario({
     <form onSubmit={(e) => void guardar(e)} noValidate className="space-y-4 text-[13px]">
       {hereda && data.inheritedFrom && (
         <Nota>
-          <span className="block">{`Este mes usa los supuestos de ${monthLabel(data.inheritedFrom)}`}</span>
-          <span className="block">
-            Al guardar, el mes pasa a tener los suyos: un campo vacío queda sin cargar y no se completa con el mes anterior.
-          </span>
+          {`Si solo cargás la inversión, el mes sigue usando los supuestos de ${monthLabel(data.inheritedFrom)}. Si cargás algún supuesto, el mes pasa a tener los suyos y los vacíos quedan sin cargar: usá "Copiar del mes anterior" y cambiá lo que haga falta.`}
         </Nota>
       )}
       <UltimaEdicion data={data} />
@@ -241,10 +242,17 @@ function Formulario({
       </CamposAccion>
 
       <ErrorAccion error={error} />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {incompletos && (
+          <div className="min-w-0 flex-1 basis-60">
+            <Nota tono="warn">
+              Vas a guardar supuestos incompletos: los vacíos quedan sin cargar y este mes no va a mostrar costo de servir ni margen.
+            </Nota>
+          </div>
+        )}
         <button
           type="submit"
-          disabled={guardando}
+          disabled={guardando || copiando}
           className="rounded-lg bg-pc-primary px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50"
         >
           {guardando ? "Guardando…" : "Guardar"}

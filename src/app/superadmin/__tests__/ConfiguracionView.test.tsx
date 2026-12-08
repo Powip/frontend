@@ -1,7 +1,8 @@
 /**
  * Tests: Configuración del superadmin (FEAT-37 T4-1) — formulario de los supuestos de Unit Economics: vacío manda
- * null y 0 manda 0, errores por campo sin pedido, supuestos heredados como ayuda, copiar del mes anterior, quién
- * editó, bloqueo después de una falla sin respuesta clara y requestId nuevo en cada guardado. Datos inventados.
+ * null y 0 manda 0, errores por campo sin pedido, supuestos heredados como ayuda y su nota (solo la inversión no corta
+ * la herencia; supuestos incompletos avisan), copiar del mes anterior, quién editó, bloqueo después de una falla sin
+ * respuesta clara y requestId nuevo en cada guardado. Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -40,6 +41,12 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
 const mockGuardar = guardarSupuestos as jest.Mock;
 const mockLeer = getUnitEconomicsInputs as jest.Mock;
 const NOW = new Date("2026-12-10T15:00:00Z");
+
+/** La nota de un mes que hereda, tal como la dice el backend desde c74464c: solo la inversión no corta la herencia. */
+const notaHerencia = (de: string) =>
+  `Si solo cargás la inversión, el mes sigue usando los supuestos de ${de}. Si cargás algún supuesto, el mes pasa a tener los suyos y los vacíos quedan sin cargar: usá "Copiar del mes anterior" y cambiá lo que haga falta.`;
+const AVISO_INCOMPLETOS =
+  "Vas a guardar supuestos incompletos: los vacíos quedan sin cargar y este mes no va a mostrar costo de servir ni margen.";
 
 const CANALES = [
   { code: "META_ADS", label: "Meta Ads" },
@@ -159,7 +166,8 @@ it("errorDeCampoNoManda", () => {
 it("mesSinFilaMuestraHeredados", () => {
   mockPorMes["2026-12"] = inputs("2026-12", { inheritedFrom: "2026-10", inherited: valores() });
   pintar();
-  expect(screen.getByText("Este mes usa los supuestos de octubre 2026")).toBeInTheDocument();
+  expect(screen.getByText(notaHerencia("octubre 2026"))).toBeInTheDocument();
+  expect(screen.queryByText("Este mes usa los supuestos de octubre 2026")).not.toBeInTheDocument();
   expect(campo("Infraestructura / servidor")).toHaveAttribute("placeholder", "8");
   expect(campo("Infraestructura / servidor")).toHaveValue("");
   expect(campo("Pasarela (Flow), % del cobro")).toHaveAttribute("placeholder", "3");
@@ -169,7 +177,7 @@ it("mesSinFilaMuestraHeredados", () => {
 
 it("sin fila ni heredados no hay nota ni placeholders", () => {
   pintar();
-  expect(screen.queryByText(/Este mes usa los supuestos de/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/el mes sigue usando los supuestos de/)).not.toBeInTheDocument();
   expect(campo("Soporte")).not.toHaveAttribute("placeholder");
 });
 
@@ -187,7 +195,128 @@ it("con fila propia carga los valores y la inversión, sin nota de heredados", (
   expect(campo("Operación Courier (por cliente con el add-on)")).not.toHaveAttribute("placeholder");
   expect(campo("Meta Ads")).toHaveValue("3200");
   expect(campo("Google Form")).toHaveValue("");
-  expect(screen.queryByText(/Este mes usa los supuestos de/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/el mes sigue usando los supuestos de/)).not.toBeInTheDocument();
+});
+
+it("soloInversionSigueHeredando", async () => {
+  const heredados = valores();
+  mockPorMes["2026-12"] = inputs("2026-12", { inheritedFrom: "2026-10", inherited: heredados });
+  // Lo que responde el backend: la fila de supuestos no se crea, el mes sigue heredando, la inversión queda guardada.
+  mockGuardar.mockResolvedValue(
+    inputs("2026-12", {
+      values: null,
+      inheritedFrom: "2026-10",
+      inherited: heredados,
+      adSpend: [{ channel: "META_ADS", amount: 3200 }],
+      updatedBy: "u9",
+      updatedAt: "2026-12-10T15:00:00Z",
+    }),
+  );
+  pintar();
+  expect(screen.getByText(notaHerencia("octubre 2026"))).toBeInTheDocument();
+
+  escribir("Meta Ads", "3200");
+  // Solo inversión: no es un supuesto incompleto, no hay aviso.
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+  guardar();
+
+  await waitFor(() => expect(mockGuardar).toHaveBeenCalledTimes(1));
+  expect(mockGuardar).toHaveBeenCalledWith("2026-12", {
+    requestId: expect.any(String),
+    infraPerClient: null,
+    supportPerClient: null,
+    gatewayPct: null,
+    courierOpsPerClient: null,
+    sunatOpsPerClient: null,
+    adSpend: {
+      META_ADS: 3200,
+      GOOGLE_LANDING: null,
+      WHATSAPP_DIRECT: null,
+      REFERRAL_PARTNER: null,
+      GOOGLE_FORM: null,
+      OTHER: null,
+    },
+  });
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Supuestos de diciembre 2026 guardados"));
+  // El mes sigue heredando: la nota y los placeholders siguen, la inversión quedó cargada.
+  expect(screen.getByText(notaHerencia("octubre 2026"))).toBeInTheDocument();
+  expect(campo("Soporte")).toHaveAttribute("placeholder", "12");
+  expect(campo("Soporte")).toHaveValue("");
+  expect(campo("Meta Ads")).toHaveValue("3200");
+});
+
+it("supuestosIncompletosAvisan", async () => {
+  mockPorMes["2026-12"] = inputs("2026-12", { inheritedFrom: "2026-10", inherited: valores() });
+  mockGuardar.mockResolvedValue(inputs("2026-12"));
+  pintar();
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+
+  // De 1 a 4 de los cinco: avisa, junto a «Guardar».
+  escribir("Soporte", "5");
+  const aviso = screen.getByText(AVISO_INCOMPLETOS);
+  // En la misma fila que «Guardar» (el aviso va en un contenedor propio dentro de ella).
+  expect(aviso.parentElement?.parentElement).toContainElement(screen.getByRole("button", { name: "Guardar" }));
+  escribir("Infraestructura / servidor", "8");
+  escribir("Operación SUNAT (por cliente con el add-on)", "3");
+  escribir("Operación Courier (por cliente con el add-on)", "4");
+  expect(screen.getByText(AVISO_INCOMPLETOS)).toBeInTheDocument();
+
+  // Los cinco: completo, sin aviso.
+  escribir("Pasarela (Flow), % del cobro", "3");
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+
+  // Volver a 4 avisa de nuevo.
+  escribir("Pasarela (Flow), % del cobro", "");
+  expect(screen.getByText(AVISO_INCOMPLETOS)).toBeInTheDocument();
+
+  // Un cero escrito es un supuesto cargado; vaciar todo deja de avisar.
+  for (const nombre of [
+    "Infraestructura / servidor",
+    "Operación SUNAT (por cliente con el add-on)",
+    "Operación Courier (por cliente con el add-on)",
+  ]) {
+    escribir(nombre, "");
+  }
+  escribir("Soporte", "0");
+  expect(screen.getByText(AVISO_INCOMPLETOS)).toBeInTheDocument();
+  escribir("Soporte", "  ");
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+
+  // Con el aviso a la vista igual se puede guardar.
+  escribir("Soporte", "5");
+  escribir("Infraestructura / servidor", "8");
+  expect(screen.getByText(AVISO_INCOMPLETOS)).toBeInTheDocument();
+  guardar();
+  await waitFor(() => expect(mockGuardar).toHaveBeenCalledTimes(1));
+  expect(mockGuardar.mock.calls[0][1]).toMatchObject({ supportPerClient: 5, infraPerClient: 8, gatewayPct: null });
+});
+
+it("un mes con fila propia no avisa de supuestos incompletos", () => {
+  mockPorMes["2026-12"] = inputs("2026-12", { values: valores({ courierOpsPerClient: null }) });
+  pintar();
+  escribir("Soporte", "");
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+});
+
+it("un mes sin fila ni herencia no avisa de supuestos incompletos", () => {
+  pintar();
+  escribir("Soporte", "5");
+  expect(screen.queryByText(AVISO_INCOMPLETOS)).not.toBeInTheDocument();
+});
+
+it("guardarSeDeshabilitaMientrasCopia", async () => {
+  let resolver: (v: UnitEconomicsInputs) => void = () => {};
+  mockLeer.mockReturnValue(new Promise<UnitEconomicsInputs>((resolve) => (resolver = resolve)));
+  pintar();
+  expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Copiar del mes anterior" }));
+  expect(await screen.findByRole("button", { name: "Copiando…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+
+  resolver(inputs("2026-11", { values: valores({ infraPerClient: 9.5 }) }));
+  await waitFor(() => expect(campo("Infraestructura / servidor")).toHaveValue("9.5"));
+  expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled();
 });
 
 it("copiarDelMesAnterior", async () => {

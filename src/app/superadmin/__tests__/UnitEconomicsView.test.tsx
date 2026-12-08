@@ -283,6 +283,25 @@ describe("indicadores sin dato", () => {
     expect(kpi("Payback").getByText("no se recupera")).toBeInTheDocument();
   });
 
+  it("sinRatioNoHaySemaforo: con el LTV / CAC en «—» no se pinta la pastilla aunque llegue la salud", () => {
+    pintar({ ltvToCac: null, ltvToCacInfinite: false, health: "RED" });
+    expect(kpi("LTV / CAC").getByText("—")).toBeInTheDocument();
+    expect(kpi("LTV / CAC").queryByText(/En rojo/)).not.toBeInTheDocument();
+    expect(kpi("LTV / CAC").queryByText(/Saludable|Aceptable/)).not.toBeInTheDocument();
+  });
+
+  it("con el ratio a la vista la pastilla sigue (también el infinito y el rojo con ratio)", () => {
+    pintar({ ltvToCac: null, ltvToCacInfinite: true, health: "HEALTHY" });
+    expect(kpi("LTV / CAC").getByText("∞")).toBeInTheDocument();
+    expect(kpi("LTV / CAC").getByText("Saludable (≥ 3x)")).toBeInTheDocument();
+  });
+
+  it("el rojo con un ratio negativo se pinta", () => {
+    pintar({ ltvToCac: -0.4, health: "RED" });
+    expect(kpi("LTV / CAC").getByText("-0,4x")).toBeInTheDocument();
+    expect(kpi("LTV / CAC").getByText("En rojo (< 1,5x)")).toBeInTheDocument();
+  });
+
   it("un null se muestra «—», nunca 0", () => {
     pintar({ cac: null, ltv: null, ltvToCac: null, health: null, paybackMonths: null, lifetimeMonths: null, margin: null, marginPct: null });
     expect(kpi("CAC").getByText("—")).toBeInTheDocument();
@@ -307,6 +326,18 @@ describe("economía por cliente", () => {
     expect(tarjeta.getByText("+ S/ 12")).toBeInTheDocument();
     expect(tarjeta.getByText("= Contribución total")).toBeInTheDocument();
     expect(tarjeta.getByText(formatSolesDecimales(138.41))).toBeInTheDocument();
+  });
+
+  it("desgloseDelIngresoAparte: dice cuánto es de convenios con couriers y cuánto de la comisión de Mercado Pago", () => {
+    pintar();
+    const tarjeta = within(screen.getByRole("region", { name: "Economía por cliente (mensual)" }));
+    expect(tarjeta.getByText("Convenios con couriers: S/ 180 · Comisión Mercado Pago: S/ 60 (totales del mes)")).toBeInTheDocument();
+  });
+
+  it("el desglose del ingreso aparte usa «—» donde falta el monto", () => {
+    pintar({ extraRevenue: { ok: false, courierAgreements: null, mercadoPagoCommission: null, perClient: null } });
+    const tarjeta = within(screen.getByRole("region", { name: "Economía por cliente (mensual)" }));
+    expect(tarjeta.getByText("Convenios con couriers: — · Comisión Mercado Pago: — (totales del mes)")).toBeInTheDocument();
   });
 
   it("la nota nombra los meses del churn, la vida media y el LTV", () => {

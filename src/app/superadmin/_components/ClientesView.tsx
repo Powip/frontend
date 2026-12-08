@@ -35,7 +35,8 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
   { id: "sin-plan", label: "Sin plan", cumple: (r) => r.state === "NEVER_PAID", necesita: ["suscripciones", "empresas"] },
   { id: "cortesia", label: "Cortesía", cumple: (r) => r.state === "COURTESY", necesita: ["suscripciones"] },
   { id: "sin-empresa", label: "Sin empresa", cumple: (r) => r.paidWithoutCompany, necesita: ["suscripciones", "empresas"] },
-  // T4-1: con suscripción y sin canal cargado. Quien nunca pagó no cuenta: no entra al CAC.
+  // T4-1: con suscripción (client no nulo), en cualquier estado salvo «Sin plan» (nunca pagó), y sin canal cargado.
+  // Cortesía sí entra aunque nunca haya pagado: tiene suscripción.
   {
     id: "sin-canal",
     label: "Sin canal",

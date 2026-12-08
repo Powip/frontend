@@ -157,6 +157,8 @@ function Indicadores({ data }: { data: UnitEconomics }) {
   const sinSupuestos = data.assumptionsMonth === null;
   const pedir = <CargaSupuestos mes={data.month} className="text-sm" />;
   const salud = textoSalud(data.health);
+  // Sin ratio que mostrar («—») no hay semáforo, aunque la salud llegue: no puede contradecir un número que no se ve.
+  const ratio = textoRatio(data.ltvToCac, data.ltvToCacInfinite);
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
       <SuperKpi
@@ -173,8 +175,8 @@ function Indicadores({ data }: { data: UnitEconomics }) {
       />
       <SuperKpi
         label="LTV / CAC"
-        value={sinSupuestos ? pedir : textoRatio(data.ltvToCac, data.ltvToCacInfinite)}
-        sub={sinSupuestos || data.health === null ? undefined : <Pastilla tono={salud.tono}>{salud.texto}</Pastilla>}
+        value={sinSupuestos ? pedir : ratio}
+        sub={sinSupuestos || data.health === null || ratio === SIN_DATO ? undefined : <Pastilla tono={salud.tono}>{salud.texto}</Pastilla>}
         definicion={FORMULA.ltvToCac}
       />
       <SuperKpi
@@ -200,20 +202,30 @@ function Linea({
   definicion,
   termino,
   fuerte,
+  detalle,
 }: {
   label: string;
   valor: string;
   definicion?: string;
   termino?: string;
   fuerte?: boolean;
+  /** Una línea chica debajo, para decir de qué se compone el valor. */
+  detalle?: string;
 }) {
-  return (
+  const fila = (
     <div className={fuerte ? "flex justify-between gap-3 border-t border-pc-border pt-2 font-bold" : "flex justify-between gap-3"}>
       <span className="flex items-center gap-1.5">
         {label}
         {definicion && <Definicion termino={termino ?? label}>{definicion}</Definicion>}
       </span>
       <span className="tabular-nums">{valor}</span>
+    </div>
+  );
+  if (!detalle) return fila;
+  return (
+    <div>
+      {fila}
+      <p className="mt-0.5 text-[11.5px] text-pc-text-muted">{detalle}</p>
     </div>
   );
 }
@@ -254,6 +266,7 @@ function EconomiaPorCliente({ data }: { data: UnitEconomics }) {
           termino="Ingreso aparte del plan"
           valor={extra}
           definicion={FORMULA.ingresoAparte}
+          detalle={`Convenios con couriers: ${soles(extraRevenue.courierAgreements)} · Comisión Mercado Pago: ${soles(extraRevenue.mercadoPagoCommission)} (totales del mes)`}
         />
         <Linea
           label="= Contribución total"
