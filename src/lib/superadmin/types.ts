@@ -60,6 +60,12 @@ export interface AdminOverview {
   goals: { mrr: number; customers: number };
 }
 
+/** Un canal de adquisición: `code` es el valor que viaja a la API; `label` es lo que se muestra. */
+export interface ChannelOption {
+  code: string;
+  label: string;
+}
+
 export type ClientState = "PAYING" | "OVERDUE" | "COURTESY" | "LOST" | "NEVER_PAID";
 export type AccessState = "OK" | "AVISO" | "BLOQUEADO";
 
@@ -99,6 +105,10 @@ export interface AdminClient {
   flowCharging: { subscriptionId: string; nextChargeDate: LimaDay | null; gateway?: string | null } | null;
   /** Duración del plan de esa suscripción: la misma con la que el backend corre el período al registrar un pago. */
   durationDays?: number;
+  /** T4-1: canal por el que llegó el cliente (código de `acquisitionChannels`); null = sin canal. */
+  acquisitionChannel: string | null;
+  /** T4-1: código del socio, solo con el canal de referidos; null en el resto. */
+  acquisitionPartnerCode: string | null;
 }
 
 export interface AdminClients {
@@ -114,6 +124,8 @@ export interface AdminClients {
   suspendedCompanyIds: string[];
   /** Tanda 2: exenciones y suspensiones del panel que rigen hoy (las de la variable no aparecen). */
   accessOverrides: AccessOverride[];
+  /** T4-1: los canales de adquisición que se pueden elegir, en el orden en que se muestran. */
+  acquisitionChannels: ChannelOption[];
 }
 
 export interface AccessOverride {
@@ -199,4 +211,151 @@ export interface PlatformUsage {
   from: LimaDay;
   to: LimaDay;
   rows: PlatformUsageRow[];
+}
+
+// --- FEAT-37 T4-1: Unit Economics. Espejo de `UnitEconomicsDto` y `UnitEconomicsInputsDto` de ms-subscription. ---
+// Un `null` es «no hay dato» (falta un supuesto, no hay clientes, no hay inversión): se muestra «—», nunca 0.
+
+/** Relación LTV/CAC: HEALTHY (≥ 3x o infinito), ACCEPTABLE (≥ 1,5x), RED (< 1,5x). */
+export type UnitEconomicsHealth = "HEALTHY" | "ACCEPTABLE" | "RED";
+
+/** Los cinco supuestos mensuales. Todos pueden faltar: un campo vacío es null, no 0. */
+export interface UnitEconomicsValues {
+  infraPerClient: number | null;
+  /** Porcentaje de 0 a 100 del cobro. */
+  gatewayPct: number | null;
+  supportPerClient: number | null;
+  courierOpsPerClient: number | null;
+  sunatOpsPerClient: number | null;
+}
+
+export interface UnitEconomicsCostToServe {
+  total: number | null;
+  infra: number | null;
+  gateway: number | null;
+  gatewayPct: number | null;
+  support: number | null;
+  courierOps: number | null;
+  courierOpsPerClient: number | null;
+  courierCustomers: number;
+  sunatOps: number | null;
+  sunatOpsPerClient: number | null;
+  sunatCustomers: number;
+  customers: number;
+  /** Mes cerrado sin foto: el prorrateo usa los add-ons de hoy. */
+  addOnsFromToday: boolean;
+}
+
+export interface UnitEconomicsExtraRevenue {
+  /** false = ms-ventas no respondió: los montos vienen null y la contribución no suma el extra. */
+  ok: boolean;
+  courierAgreements: number | null;
+  mercadoPagoCommission: number | null;
+  perClient: number | null;
+}
+
+export interface UnitEconomicsChurnItem {
+  /** "yyyy-MM" */
+  month: string;
+  lost: number;
+  base: number;
+}
+
+export interface UnitEconomicsChurn {
+  /** Promedio de los meses que cuentan; null si ninguno cuenta. 0 = sin bajas. */
+  rate: number | null;
+  months: UnitEconomicsChurnItem[];
+}
+
+export interface UnitEconomicsPlanRow {
+  plan: string;
+  customers: number;
+  mrr: number;
+  arpu: number | null;
+  costToServe: number | null;
+  margin: number | null;
+  marginPct: number | null;
+  ltv: number | null;
+}
+
+export interface UnitEconomicsChannelRow {
+  /** Código del canal; "NONE" = sin canal y "BLENDED" = todos juntos. */
+  channel: string;
+  label: string;
+  /** null = inversión no cargada. */
+  investment: number | null;
+  newCustomers: number;
+  cac: number | null;
+  ltvToCac: number | null;
+  ltvToCacInfinite: boolean;
+}
+
+export interface UnitEconomics {
+  /** "yyyy-MM" */
+  month: string;
+  /** Mes en curso (parcial). */
+  current: boolean;
+  /** Del más nuevo al más viejo. */
+  availableMonths: string[];
+  payingCustomers: number;
+  mrr: number;
+  arpu: number | null;
+  /** Mes de los supuestos que se usaron; null = no hay supuestos cargados. */
+  assumptionsMonth: string | null;
+  /** Los supuestos son de un mes anterior (el mes pedido no tiene fila propia). */
+  assumptionsInherited: boolean;
+  costToServe: UnitEconomicsCostToServe;
+  margin: number | null;
+  marginPct: number | null;
+  extraRevenue: UnitEconomicsExtraRevenue;
+  contribution: number | null;
+  churn: UnitEconomicsChurn;
+  lifetimeMonths: number | null;
+  ltv: number | null;
+  adSpendTotal: number | null;
+  newCustomers: number;
+  cac: number | null;
+  ltvToCac: number | null;
+  /** CAC 0 con LTV conocido: el ratio es infinito (`ltvToCac` viene null). */
+  ltvToCacInfinite: boolean;
+  health: UnitEconomicsHealth | null;
+  paybackMonths: number | null;
+  /** Contribución ≤ 0: el CAC no se recupera nunca. */
+  paybackNever: boolean;
+  /** null = mes cerrado sin foto. */
+  byPlan: UnitEconomicsPlanRow[] | null;
+  byChannel: UnitEconomicsChannelRow[];
+  withoutChannel: UnitEconomicsChannelRow;
+  blended: UnitEconomicsChannelRow;
+  newWithoutChannelUserIds: string[];
+}
+
+export interface UnitEconomicsAdSpend {
+  channel: string;
+  amount: number;
+}
+
+export interface UnitEconomicsInputs {
+  /** "yyyy-MM" */
+  month: string;
+  /** La fila propia del mes; null si todavía no se cargó. */
+  values: UnitEconomicsValues | null;
+  /** Mes del que se heredarían los supuestos si no hay fila propia. */
+  inheritedFrom: string | null;
+  inherited: UnitEconomicsValues | null;
+  /** Solo los canales con inversión cargada: la inversión no se hereda. */
+  adSpend: UnitEconomicsAdSpend[];
+  updatedBy: string | null;
+  /** Instante (…Z). */
+  updatedAt: string | null;
+  channels: ChannelOption[];
+}
+
+/** Respuesta de `PUT /clients/{userId}/acquisition`. */
+export interface AcquisitionChange {
+  userId: string;
+  channel: string;
+  partnerCode: string | null;
+  /** Instante (…Z). */
+  updatedAt: string;
 }

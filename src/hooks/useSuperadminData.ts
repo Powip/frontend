@@ -6,6 +6,7 @@ import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
 import { getAdminActions } from "@/services/superadminActions";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
+import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
 
@@ -79,6 +80,28 @@ export function useAdminActions(filtro: FiltroAcciones | null) {
     queryKey: ["superadmin", "actions", filtro],
     queryFn: () => getAdminActions(filtro ?? {}),
     enabled: habilitado && filtro !== null,
+    ...comun,
+  });
+}
+
+/** Unit Economics de un mes ("yyyy-MM"); null = el mes en curso (el backend lo resuelve). */
+export function useUnitEconomics(month: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "unit-economics", month ?? "actual"],
+    queryFn: () => getUnitEconomics(month ?? undefined),
+    enabled: habilitado,
+    ...comun,
+  });
+}
+
+/** Supuestos e inversión de un mes. Sin mes no se pide: el formulario espera a saber cuál es. */
+export function useUnitEconomicsInputs(month: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "ue-inputs", month],
+    queryFn: () => getUnitEconomicsInputs(month as string),
+    enabled: habilitado && !!month,
     ...comun,
   });
 }
