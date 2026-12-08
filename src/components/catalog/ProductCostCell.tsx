@@ -135,7 +135,7 @@ export default function ProductCostCell({ product, onSaved }: Props) {
             onKeyDown={onKey}
             title="Doble clic para editar el precio costo"
             aria-label={`Precio costo de ${product.name}: ${text}. Doble clic o Enter para editar`}
-            className={`group -mx-1 inline-flex cursor-text items-center gap-1 rounded px-1 py-0.5 tabular-nums hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${missing ? "text-amber-700 dark:text-amber-400" : ""}`}
+            className={`group -mx-1 inline-flex cursor-text select-none items-center gap-1 rounded px-1 py-0.5 tabular-nums hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${missing ? "text-amber-700 dark:text-amber-400" : ""}`}
           >
             {text}
             <Pencil aria-hidden className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-60" />
