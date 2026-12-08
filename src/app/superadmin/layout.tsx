@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 const SECCIONES = [
   { href: "/superadmin", label: "Resumen" },
   { href: "/superadmin/clientes", label: "Clientes" },
+  { href: "/superadmin/altas", label: "Altas" },
   { href: "/superadmin/ingresos", label: "Ingresos" },
   { href: "/superadmin/unit-economics", label: "Unit Economics" },
   { href: "/superadmin/oportunidades", label: "Oportunidades" },
