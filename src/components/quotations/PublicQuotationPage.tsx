@@ -41,7 +41,7 @@ import type {
 import PublicQuotationPaymentDestinations from "./PublicQuotationPaymentDestinations";
 import PublicQuotationTrackingDetails from "./PublicQuotationTrackingDetails";
 import QuotationLocationFields from "./QuotationLocationFields";
-import { quotationHttpUrl } from "./quotationHelpers";
+import { quotationGrandTotal, quotationHttpUrl, quotationShipping } from "./quotationHelpers";
 import { isCompleteQuotationLocation, quotationLocation } from "./quotationLocations";
 
 const money = quotationMoney;
@@ -322,9 +322,9 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       setError("Ingresa un monto válido.");
       return;
     }
-    if (quote.paymentType === "COMPLETO" && amount < quote.total) {
+    if (quote.paymentType === "COMPLETO" && amount < quotationGrandTotal(quote)) {
       setError(
-        `Para confirmar este pedido debes registrar el pago completo de ${money(quote.total)}.`,
+        `Para confirmar este pedido debes registrar el pago completo de ${money(quotationGrandTotal(quote))}.`,
       );
       return;
     }
@@ -386,6 +386,9 @@ export default function PublicQuotationPage({ token }: { token: string }) {
 
   const converted = quote.status === "CONVERTIDA";
   const orderTracking = converted ? quote.tracking : null;
+  // Flete / envío de la cotización: se muestra aparte y se suma a lo que se paga.
+  const shipping = quotationShipping(quote);
+  const amountToPay = quotationGrandTotal(quote);
   const trackingStatus = orderTracking?.status ?? quote.trackingStatus ?? "PENDIENTE";
   const cancelled = converted && trackingStatus === "ANULADO";
   const awaitingConfirmation = converted && trackingStatus === "LEAD";
@@ -673,14 +676,28 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               ))}
             </div>
           )}
+          {!orderTracking && shipping > 0 && (
+            <div className="space-y-1 border-t border-slate-100 px-6 py-4 text-sm">
+              <p className="flex justify-between">
+                <span>Total de productos</span>
+                <span>{money(quote.total)}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Flete / envío</span>
+                <span data-testid="public-quotation-shipping">{money(shipping)}</span>
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-between bg-slate-50 px-6 py-5">
             <span className="font-semibold">
               {orderTracking
                 ? "Total del pedido"
-                : `Total ${converted ? "de productos" : "cotizado"}`}
+                : shipping > 0
+                  ? "Total a pagar"
+                  : `Total ${converted ? "de productos" : "cotizado"}`}
             </span>
             <span className="text-2xl font-extrabold text-primary">
-              {money(orderTracking?.totals.grandTotal ?? quote.total)}
+              {money(orderTracking?.totals.grandTotal ?? amountToPay)}
             </span>
           </div>
           {!converted && (
@@ -889,7 +906,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   setPaymentAmount(
                     String(
                       quote.paymentType === "COMPLETO"
-                        ? quote.total
+                        ? amountToPay
                         : (quote.suggestedDeposit ?? Math.round(quote.total * 0.3 * 100) / 100),
                     ),
                   );
@@ -898,7 +915,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               >
                 <CreditCard size={17} />
                 {quote.paymentType === "COMPLETO"
-                  ? `Pagar ${money(quote.total)} ahora`
+                  ? `Pagar ${money(amountToPay)} ahora`
                   : `Pagar adelanto de ${money(quote.suggestedDeposit ?? quote.total * 0.3)}`}
               </button>
             </div>

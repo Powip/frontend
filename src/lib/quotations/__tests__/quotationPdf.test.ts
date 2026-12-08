@@ -50,9 +50,29 @@ describe("PDF de la cotización", () => {
       subtotal: 198,
       discountTotal: 39,
       total: 159,
+      shipping: 0,
+      grandTotal: 159,
       advance: 50,
       balance: 109,
     });
+  });
+
+  it("con flete, el total del documento es productos + flete (lo que paga el cliente)", async () => {
+    const withShipping = { ...quote, shippingTotal: 25, grandTotal: 184, pendingBalance: 134 } as PublicQuotation;
+    expect(quotationPdfAmounts(withShipping)).toMatchObject({ total: 159, shipping: 25, grandTotal: 184, balance: 134 });
+    // Backends anteriores no mandan grandTotal: se calcula.
+    expect(quotationPdfAmounts({ ...withShipping, grandTotal: undefined, pendingBalance: undefined } as unknown as PublicQuotation))
+      .toMatchObject({ grandTotal: 184, balance: 134 });
+    const text = pdfVisibleText(await buildQuotationPdf(withShipping, "https://powip.lat/c/token"));
+    expect(text).toContain("Total productos");
+    expect(text).toContain("Flete / env");
+    expect(text).toMatch(/S\/\s*184\.00/);
+  });
+
+  it("sin flete no agrega filas de flete", async () => {
+    const text = pdfVisibleText(await buildQuotationPdf(quote, "https://powip.lat/c/token"));
+    expect(text).not.toContain("Flete");
+    expect(text).not.toContain("Total productos");
   });
 
   it("only writes characters the standard fonts can encode", () => {

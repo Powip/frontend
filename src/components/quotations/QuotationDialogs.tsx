@@ -46,6 +46,7 @@ import {
   quotationHasStockIssue,
   quotationHasUnlinkedLines,
   quotationHttpUrl,
+  quotationShipping,
   quotationStatus,
   quotationTab,
   quotationWhatsAppMessage,
@@ -109,15 +110,17 @@ export function depositAmount(quotation: Quotation) {
 
 function Summary({
   quotation,
-  shipping = 0,
+  shipping: shippingOverride,
   conversion = false,
   currency,
 }: {
   quotation: Quotation;
+  /** Al convertir, el costo de envío del despacho; si no, el flete de la cotización. */
   shipping?: number;
   conversion?: boolean;
   currency?: string;
 }) {
+  const shipping = shippingOverride ?? quotationShipping(quotation);
   const deposit = depositAmount(quotation);
   const showMoney = (amount: number) =>
     currency && currency !== "PEN"
@@ -145,8 +148,8 @@ function Summary({
       </div>
       {(shipping > 0 || conversion) && (
         <div className="flex justify-between">
-          <span>Envío</span>
-          <strong>{showMoney(shipping)}</strong>
+          <span>Flete / envío</span>
+          <strong data-testid="quotation-summary-shipping">{showMoney(shipping)}</strong>
         </div>
       )}
       {deposit > 0 && (
@@ -287,7 +290,7 @@ export function QuotationPaymentDialog({
     activeQuotationPayment(quotation)?.status === "PENDIENTE"
       ? activeQuotationPayment(quotation)
       : undefined;
-  const overpayment = Number(amount) > Number(quotation.total);
+  const overpayment = Number(amount) > Number(quotation.total) + quotationShipping(quotation);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -861,7 +864,8 @@ export function QuotationConvertDialog({
       : quotation.paymentType === "ADELANTO"
         ? "CONTRAENTREGA"
         : "",
-    shippingTotal: "0",
+    // El flete cargado en la cotización pasa al despacho (se puede ajustar).
+    shippingTotal: String(quotationShipping(quotation)),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

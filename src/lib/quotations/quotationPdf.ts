@@ -47,12 +47,16 @@ export function quotationPdfAmounts(quote: PublicQuotation) {
   const subtotal =
     quote.subtotal ?? quote.lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const advance = quote.approvedDeposit ?? 0;
+  const shipping = Number(quote.shippingTotal) > 0 ? Number(quote.shippingTotal) : 0;
+  const grandTotal = quote.grandTotal ?? Math.round((quote.total + shipping) * 100) / 100;
   return {
     subtotal,
     discountTotal,
     total: quote.total,
+    shipping,
+    grandTotal,
     advance,
-    balance: quote.pendingBalance ?? Math.max(0, quote.total - advance),
+    balance: quote.pendingBalance ?? Math.max(0, grandTotal - advance),
   };
 }
 
@@ -227,7 +231,12 @@ export async function buildQuotationPdf(quote: PublicQuotation, publicUrl: strin
     for (const discount of quote.discounts ?? [])
       totalRow(discount.label, `- ${pdfMoney(discount.amount)}`, { color: GREEN });
   }
-  totalRow("Total", pdfMoney(amounts.total), { bold: true, size: 12, color: BRAND });
+  // Flete / envío aparte: el total es lo que se paga (productos + flete).
+  if (amounts.shipping > 0) {
+    totalRow("Total productos", pdfMoney(amounts.total));
+    totalRow("Flete / envío", pdfMoney(amounts.shipping));
+  }
+  totalRow("Total", pdfMoney(amounts.grandTotal), { bold: true, size: 12, color: BRAND });
   totalRow("Adelanto pagado", pdfMoney(amounts.advance));
   totalRow("Saldo", pdfMoney(amounts.balance), { bold: true });
 
