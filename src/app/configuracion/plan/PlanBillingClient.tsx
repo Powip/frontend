@@ -1,6 +1,7 @@
 "use client";
 
 import { ExtraRucPlanLine } from "./ExtraRucPlanLine";
+import ShopifyBillingView from "./ShopifyBillingView";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, CreditCard, Link2, Lock } from "lucide-react";
@@ -150,6 +151,11 @@ export default function PlanBillingClient() {
         <p className="p-6 text-sm text-muted-foreground">Cargando...</p>
       </main>
     );
+  }
+
+  // El plan lo cobra Shopify: solo se muestra, sin las operaciones ni la oferta de Flow.
+  if (billing.mode === "SHOPIFY_ACTIVE" || billing.mode === "SHOPIFY_CANCELING") {
+    return <ShopifyBillingView billing={billing} />;
   }
 
   const operable = billing.mode === "FLOW_ACTIVE" || billing.mode === "FLOW_SCHEDULED";

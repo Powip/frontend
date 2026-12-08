@@ -11,6 +11,13 @@ import type { SubscriptionMe } from "@/types/onboarding";
 
 const HAS_PLAN = new Set(["ACTIVE", "PENDING_RENEWAL"]);
 
+// Texto a revisar (Octa)
+const BILLED_BY_SHOPIFY_TEXT =
+  "Tu plan lo cobra Shopify. Para cambiarlo, entra a la app de Powip desde tu tienda Shopify.";
+// Texto a revisar (Octa): el plan de Shopify ya no se renueva (se canceló o se desinstaló la app).
+const SHOPIFY_ENDING_TEXT = (date: string) =>
+  `Tu plan de Shopify termina el ${date}. Para seguir, elige un plan desde la app de Powip en tu tienda Shopify.`;
+
 type MeState = { status: "loading" } | { status: "error" } | { status: "ready"; me: SubscriptionMe | null };
 
 /**
@@ -116,6 +123,17 @@ export default function PasateAFlowClient() {
   }
 
   const me = meState.me;
+  // Quien paga por Shopify sigue ahí: no se le ofrece pasarse a Flow.
+  if (me?.gateway === "SHOPIFY" && HAS_PLAN.has(me.status)) {
+    // Un plan que ya no se renueva termina en su fecha: se dice cuándo. Tampoco entonces se ofrece Flow.
+    const endsOn = me.autoRenewal === false && me.endDate ? me.endDate.slice(0, 10) : null;
+    return frame(
+      <>
+        <p className="text-gray-900">{endsOn ? SHOPIFY_ENDING_TEXT(formatLimaDate(endsOn)) : BILLED_BY_SHOPIFY_TEXT}</p>
+        {goHomeLink("Ir a Powip")}
+      </>,
+    );
+  }
   if (me?.gateway === "FLOW" && HAS_PLAN.has(me.status)) {
     return frame(
       <>

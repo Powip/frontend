@@ -144,7 +144,7 @@ describe("buildClientRows", () => {
     expect(buildClientRows({ ...base, companies: [company("c1", "u1")], clients: null })[0].state).toBeNull();
   });
 
-  it("marca exenta y renovación apagada (solo Flow)", () => {
+  it("marca exenta y renovación apagada (solo Flow y Shopify, no manual)", () => {
     const rows = buildClientRows({
       ...base,
       companies: [company("c1", "u1"), company("c2", "u2")],
@@ -156,6 +156,19 @@ describe("buildClientRows", () => {
     });
     expect(rows[0]).toMatchObject({ exempt: false, renewalOff: true });
     expect(rows[1]).toMatchObject({ exempt: true, renewalOff: false });
+  });
+
+  it("renewalOff true para SHOPIFY pagando con autoRenewal false", () => {
+    const rows = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1"), company("c2", "u2"), company("c3", "u3")],
+      clients: clients([
+        client("u1", { gateway: "SHOPIFY", autoRenewal: false }),
+        client("u2", { gateway: "SHOPIFY", autoRenewal: true }),
+        client("u3", { gateway: "SHOPIFY", autoRenewal: false, state: "OVERDUE" }),
+      ]),
+    });
+    expect(rows.map((r) => r.renewalOff)).toEqual([true, false, false]);
   });
 
   it("empresa sin fila de uso con la respuesta en 200 = ceros; sin respuesta = sin datos", () => {
@@ -309,6 +322,17 @@ describe("buildAvisos", () => {
     ]);
   });
 
+  it("el aviso de renovación apagada cuenta también a quien paga por Shopify", () => {
+    const cl = clients([
+      client("u2", { autoRenewal: false }),
+      client("u3", { gateway: "SHOPIFY", autoRenewal: false }),
+      client("u4", { gateway: "SHOPIFY", autoRenewal: true }),
+      client("u5", { gateway: "MANUAL", autoRenewal: false }),
+    ]);
+    const avisos = buildAvisos({ overview: overview(), clients: cl, rows: [], users: [], companies: [], now: NOW });
+    expect(avisos.find((a) => a.id === "renovacion")?.texto).toBe("2 pagan y tienen la renovación apagada");
+  });
+
   it("sin suscripciones no salen los avisos que dependen de ellas", () => {
     const ids = buildAvisos({ ...todos(), overview: null }).map((a) => a.id);
     expect(ids).not.toContain("mora");
@@ -354,6 +378,7 @@ describe("edición, roles y bloques", () => {
     expect(gatewayLabel("FLOW")).toBe("Flow");
     expect(gatewayLabel("MANUAL")).toBe("Manual");
     expect(gatewayLabel("MERCADOPAGO")).toBe("Mercado Pago");
+    expect(gatewayLabel("SHOPIFY")).toBe("Shopify");
     expect(gatewayLabel(null)).toBe("—");
   });
 

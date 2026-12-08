@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { SubscriptionMe } from "@/types/onboarding";
 
+// Texto a revisar (Octa)
+const BILLED_BY_SHOPIFY_TEXT = "Tu plan lo cobra Shopify.";
+
 export default function ExistingSubscriptionNotice({
   subscription,
   continueHref,
@@ -59,7 +62,8 @@ export default function ExistingSubscriptionNotice({
       >
         {isContinuing ? "Actualizando sesión..." : "Continuar con mi plan actual"}
       </button>
-      {subscription.gateway !== "FLOW" && (
+      {subscription.gateway === "SHOPIFY" && <p className="text-sm text-gray-500">{BILLED_BY_SHOPIFY_TEXT}</p>}
+      {subscription.gateway !== "FLOW" && subscription.gateway !== "SHOPIFY" && (
         <Link href="/pasate-a-flow" className="block text-sm font-medium text-primary underline">
           Pasarme a Flow
         </Link>

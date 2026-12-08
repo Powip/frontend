@@ -75,7 +75,7 @@ export interface BackendPlan {
 export interface SubscriptionMe {
   id: string;
   status: "ACTIVE" | "PENDING_PAYMENT" | "PENDING_RENEWAL" | "EXPIRED" | "CANCELED";
-  gateway: "FLOW" | "MERCADOPAGO" | "MANUAL";
+  gateway: "FLOW" | "MERCADOPAGO" | "MANUAL" | "SHOPIFY";
   autoRenewal: boolean | null;
   startDate: string | null;
   endDate: string | null;

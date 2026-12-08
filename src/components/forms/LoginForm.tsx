@@ -19,6 +19,9 @@ import { Label } from "../ui/label";
 import { AuthErrorNotice, FieldError, notifyAuthError } from "./AuthFeedback";
 import styles from "./auth-form.module.css";
 
+// Ruta (exacta) a la que se vuelve aunque no haya empresa ni plan.
+const SHOPIFY_LINK_ROUTE = "/shopify/vincular";
+
 interface LoginData {
   email: string;
   password: string;
@@ -161,8 +164,11 @@ export default function LoginForm({ onAuthenticated }: LoginFormProps = {}) {
         router.push(returnPath && /^\/partners(?:[/?]|$)/.test(returnPath) ? returnPath : "/partners");
         return;
       }
-      // El gate de plan/empresa manda sobre el retorno.
-      router.push(destination === "/" && returnPath ? returnPath : destination);
+      // El gate de plan/empresa manda sobre el retorno, salvo para la página de vincular Shopify: es pública y
+      // ya sabe qué hacer sin empresa (revisar el plan de la tienda), mientras que /sin-plan ofrece otra pasarela.
+      router.push(
+        (destination === "/" || returnPath === SHOPIFY_LINK_ROUTE) && returnPath ? returnPath : destination,
+      );
     } catch (error: unknown) {
       showLoginError(loginErrorMessage(error));
     } finally {

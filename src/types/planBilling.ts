@@ -1,5 +1,12 @@
 /** Página "Plan y facturación" (FEAT-25 E2.2): GET /subscription/subscriptions/billing. */
-export type BillingMode = "FLOW_ACTIVE" | "FLOW_CANCELING" | "FLOW_SCHEDULED" | "NO_FLOW" | "EXEMPT";
+export type BillingMode =
+  | "FLOW_ACTIVE"
+  | "FLOW_CANCELING"
+  | "FLOW_SCHEDULED"
+  | "SHOPIFY_ACTIVE"
+  | "SHOPIFY_CANCELING"
+  | "NO_FLOW"
+  | "EXEMPT";
 
 export interface BillingPlan {
   id: string;
@@ -39,6 +46,17 @@ export interface BillingPayment {
   status: "PAID" | "FAILED";
 }
 
+/** Solo en los modos SHOPIFY_*: el plan lo cobra Shopify y acá solo se muestra. */
+export interface BillingShopify {
+  shopDomain: string;
+  /** Página de planes de la app en el admin de la tienda; null si el servicio no la puede armar. */
+  pricingUrl: string | null;
+  /** Precio del plan en USD por ciclo. */
+  priceUsd: number | null;
+  /** Todavía no hay ningún cobro pagado. */
+  inTrial: boolean;
+}
+
 export interface PlanBilling {
   mode: BillingMode;
   isOwner: boolean;
@@ -53,6 +71,7 @@ export interface PlanBilling {
   payments: BillingPayment[];
   availablePlans: BillingPlan[];
   availableAddOns: BillingAvailableAddOn[];
+  shopify: BillingShopify | null;
 }
 
 export interface PlanChangePreview {

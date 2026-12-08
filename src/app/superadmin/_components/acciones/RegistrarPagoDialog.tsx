@@ -52,7 +52,15 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
   };
 
   if (client.flowCharging) {
-    return <ConFlowCobrando titulo="Registrar pago" cuando={client.flowCharging.nextChargeDate} queNo="No se registra a mano." onClose={onClose} />;
+    return (
+      <ConFlowCobrando
+        titulo="Registrar pago"
+        cuando={client.flowCharging.nextChargeDate}
+        queNo="No se registra a mano."
+        gateway={client.flowCharging.gateway}
+        onClose={onClose}
+      />
+    );
   }
 
   return (
