@@ -1,4 +1,5 @@
-import type { AdminClient, AdminOverview, PlatformUsage } from "./types";
+import type { ClientRow } from "./model";
+import type { AdminClient, AdminOffer, AdminOverview, OfferChannel, PlatformUsage } from "./types";
 
 // FEAT-37 T4-2 — qué pasa con cada add-on en cada cliente: contratado, sin cobrar, no lo tiene o próximamente, con su
 // uso real en 30 días y lo que deja por mes. Reglas puras (tanda-4-diseno §8.2–§8.3): las usan la ficha del cliente y
@@ -40,13 +41,14 @@ export interface AddOnDeCliente {
 }
 
 type Catalogo = AdminOverview["addOnCatalog"];
-type SunatUso = { ok: boolean; rows?: { companyId: string; count: number }[] } | null;
+export type SunatUso = { ok: boolean; rows?: { companyId: string; count: number }[] } | null;
 
 const SIN_DATO = "—";
 /** Lo mismo que el backend cuando el plan no trae una duración válida. */
 const DURACION_POR_DEFECTO = 30;
 
-const mismoCodigo = (a: string | null | undefined, b: string | null | undefined): boolean =>
+/** Los códigos de add-on se comparan sin distinguir mayúsculas; sin código no hay coincidencia. */
+export const mismoCodigo = (a: string | null | undefined, b: string | null | undefined): boolean =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 /** Las filas del catálogo del jefe, en su orden. `crm` solo aparece si está activo; `ia` y `pay` pueden ser «Próximamente». */
@@ -107,8 +109,11 @@ export function mensual(monto: number, durationDays: number): number {
   return dias >= 365 ? monto / 12 : (monto * 30) / dias;
 }
 
-const usoDeFila = (key: FilaAddOn["key"], uso: UsoEmpresa): number | null =>
-  key === "courier" || key === "sunat" || key === "marketplace" ? uso[key] : null;
+/** Solo Courier, SUNAT y Marketplace tienen un uso que se pueda medir; el resto es siempre «—». */
+export const usoSeMide = (key: FilaAddOn["key"]): key is keyof UsoEmpresa =>
+  key === "courier" || key === "sunat" || key === "marketplace";
+
+const usoDeFila = (key: FilaAddOn["key"], uso: UsoEmpresa): number | null => (usoSeMide(key) ? uso[key] : null);
 
 const TEXTO_USO: Partial<Record<FilaAddOn["key"], string>> = {
   courier: "guías",
@@ -191,4 +196,53 @@ export function textoEstado(e: EstadoAddOn): { texto: string; tono: "ok" | "warn
     case "PROXIMAMENTE":
       return { texto: "Próximamente", tono: "info" };
   }
+}
+
+/** Los add-ons de una fila de clientes (la ficha y Oportunidades), con el uso real de su empresa. */
+export function addOnsDeFila(
+  row: Pick<ClientRow, "client" | "companyId">,
+  filas: FilaAddOn[],
+  usage: PlatformUsage | null,
+  sunat: SunatUso,
+): AddOnDeCliente[] {
+  return addOnsDeCliente(row.client, usoDeEmpresa(row.companyId, usage, sunat), filas);
+}
+
+/** Cómo se llama cada canal de una oferta, en la ficha, en Oportunidades y en el historial. */
+export const CANAL_OFERTA: Record<OfferChannel, string> = { WHATSAPP: "WhatsApp", EMAIL: "Email", CALL: "Llamada" };
+
+/** La oferta más reciente de ese add-on a ese dueño. Los códigos se comparan sin distinguir mayúsculas. */
+export function ultimaOferta(
+  ofertas: AdminOffer[] | undefined,
+  userId: string | null,
+  code: string | null,
+): AdminOffer | null {
+  if (!ofertas || !userId || !code) return null;
+  let ultima: AdminOffer | null = null;
+  for (const o of ofertas) {
+    if (o.userId !== userId || !mismoCodigo(o.addOnCode, code)) continue;
+    if (!ultima || Date.parse(o.createdAt) > Date.parse(ultima.createdAt)) ultima = o;
+  }
+  return ultima;
+}
+
+/**
+ * Lo que necesita el diálogo «Ofrecer» de un cliente: la oferta es para el dueño, con su teléfono y correo (no los de la
+ * empresa). Sin dueño no hay a quién ofrecerle: null.
+ */
+export function datosParaOfrecer(row: ClientRow): {
+  empresa: string;
+  companyId: string | null;
+  userId: string;
+  telefono: string | null;
+  email: string | null;
+} | null {
+  if (!row.ownerId) return null;
+  return {
+    empresa: row.name,
+    companyId: row.companyId,
+    userId: row.ownerId,
+    telefono: row.owner?.phoneNumber ?? null,
+    email: row.owner?.email ?? null,
+  };
 }

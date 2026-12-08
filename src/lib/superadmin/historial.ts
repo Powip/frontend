@@ -2,6 +2,7 @@
 // (`AdminActionsServiceImpl`); si falta algo, el texto se arma con lo que haya.
 import { formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { MEDIOS } from "./acciones";
+import { CANAL_OFERTA } from "./addons";
 import { diaCorto, monthLabel } from "./fechas";
 import type { AdminAction } from "./types";
 
@@ -43,6 +44,14 @@ function addOnAgregado(d: Detalle): string {
   return monto !== null && monto > 0 ? `Agregó ${nombre} (${soles(monto)})` : `Agregó ${nombre}`;
 }
 
+function ofertaDeAddOn(d: Detalle): string {
+  const nombre = texto(d.addOnName) ?? texto(d.addOnCode) ?? "un add-on";
+  const canal = texto(d.channel);
+  return canal
+    ? `Ofreció ${nombre} por ${CANAL_OFERTA[canal as keyof typeof CANAL_OFERTA] ?? canal}`
+    : `Ofreció ${nombre}`;
+}
+
 export function textoAccion(a: AdminAction): string {
   const d = objeto(a.detail);
   switch (a.action) {
@@ -70,6 +79,8 @@ export function textoAccion(a: AdminAction): string {
       const canal = texto(objeto(d.after).channel);
       return canal ? `Canal de adquisición: ${CANALES[canal] ?? canal}` : "Canal de adquisición";
     }
+    case "OFFER_ADDON":
+      return ofertaDeAddOn(d);
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -87,4 +98,5 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "exenciones", label: "Exenciones", acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] },
   { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },
   { id: "unit-economics", label: "Unit Economics", acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"] },
+  { id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] },
 ];

@@ -5,15 +5,17 @@ import { formatSolesDecimales } from "@/features/panel-control/shared/utils/form
 import { useAdminOverview, useOffers, usePlatformUsage, useSunatUsage } from "@/hooks/useSuperadminData";
 import {
   type AddOnDeCliente,
-  addOnsDeCliente,
+  addOnsDeFila,
+  CANAL_OFERTA,
+  datosParaOfrecer,
   type FilaAddOn,
   filasAddOns,
   textoEstado,
-  usoDeEmpresa,
+  ultimaOferta,
 } from "@/lib/superadmin/addons";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import { type ClientRow, gatewayLabel } from "@/lib/superadmin/model";
-import type { AdminClient, AdminOffer, AdminOverview, OfferChannel, PlatformUsage } from "@/lib/superadmin/types";
+import type { AdminClient, AdminOffer, AdminOverview, PlatformUsage } from "@/lib/superadmin/types";
 import type { UsoAddOns } from "@/services/superadminPlataforma";
 import { cn } from "@/lib/utils";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
@@ -23,8 +25,6 @@ import { Bloque, EstadoCliente, Pastilla } from "./ui";
 // negocio», lo contratado contra el uso real. Los estados y el uso salen de `lib/superadmin/addons.ts`.
 
 const SIN_DATO = "—";
-
-const CANAL: Record<OfferChannel, string> = { WHATSAPP: "WhatsApp", EMAIL: "Email", CALL: "Llamada" };
 
 const BOTON_OFRECER =
   "rounded-lg border border-pc-border px-2 py-0.5 text-[11px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
@@ -84,21 +84,6 @@ function Suscripcion({ row }: { row: ClientRow }) {
   );
 }
 
-/** La oferta más reciente de ese add-on a ese dueño. Los códigos se comparan sin distinguir mayúsculas. */
-function ultimaOferta(
-  ofertas: AdminOffer[] | undefined,
-  userId: string | null,
-  code: string | null,
-): AdminOffer | null {
-  if (!ofertas || !userId || !code) return null;
-  let ultima: AdminOffer | null = null;
-  for (const o of ofertas) {
-    if (o.userId !== userId || o.addOnCode.toLowerCase() !== code.toLowerCase()) continue;
-    if (!ultima || Date.parse(o.createdAt) > Date.parse(ultima.createdAt)) ultima = o;
-  }
-  return ultima;
-}
-
 /** El precio del catálogo, solo en las filas a la venta: una fila «Próximamente» o apagada no lo muestra. */
 function precioDeCatalogo(a: AddOnDeCliente): string | null {
   const precio = a.fila.precioMes ?? 0;
@@ -142,7 +127,7 @@ function TablaAddOns({
   ofertas: AdminOffer[] | undefined;
   onOfrecer: (fila: FilaAddOn) => void;
 }) {
-  const items = addOnsDeCliente(row.client, usoDeEmpresa(row.companyId, usage, sunat), filasAddOns(catalogo));
+  const items = addOnsDeFila(row, filasAddOns(catalogo), usage, sunat);
 
   return (
     <>
@@ -196,7 +181,7 @@ function TablaAddOns({
                       </button>
                     )}
                     {oferta && (
-                      <div className="text-[11px] text-pc-text-muted">{`Ofrecido el ${diaCorto(oferta.createdAt)} (${CANAL[oferta.channel] ?? oferta.channel})`}</div>
+                      <div className="text-[11px] text-pc-text-muted">{`Ofrecido el ${diaCorto(oferta.createdAt)} (${CANAL_OFERTA[oferta.channel] ?? oferta.channel})`}</div>
                     )}
                   </td>
                 </tr>
@@ -222,13 +207,14 @@ function AddOnsDelNegocio({ row }: { row: ClientRow }) {
   const sunat = useSunatUsage();
   const ofertas = useOffers();
   const [ofreciendo, setOfreciendo] = useState<FilaAddOn | null>(null);
+  const datosOferta = datosParaOfrecer(row);
   return (
     <Tarjeta titulo="Add-ons del negocio" subtitulo="contratado contra uso real">
       <Bloque query={overview} nombre="los add-ons" variante="tabla">
         {(data) => (
           <TablaAddOns
             row={row}
-            catalogo={data.addOnCatalog}
+            catalogo={data.addOnCatalog ?? []}
             usage={usage.data ?? null}
             sunat={sunat.data?.sunat ?? null}
             ofertas={ofertas.data}
@@ -236,16 +222,8 @@ function AddOnsDelNegocio({ row }: { row: ClientRow }) {
           />
         )}
       </Bloque>
-      {ofreciendo && row.ownerId && (
-        <OfrecerDialog
-          empresa={row.name}
-          companyId={row.companyId}
-          userId={row.ownerId}
-          fila={ofreciendo}
-          telefono={row.owner?.phoneNumber ?? null}
-          email={row.owner?.email ?? null}
-          onClose={() => setOfreciendo(null)}
-        />
+      {ofreciendo && datosOferta && (
+        <OfrecerDialog {...datosOferta} fila={ofreciendo} onClose={() => setOfreciendo(null)} />
       )}
     </Tarjeta>
   );

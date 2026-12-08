@@ -93,3 +93,23 @@ it("el filtro del historial tiene el grupo Unit Economics", () => {
     acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"],
   });
 });
+
+it("ofrecer un add-on dice qué se ofreció y por dónde", () => {
+  const oferta = (detail: Record<string, unknown> | null) => textoAccion(accion("OFFER_ADDON", detail));
+  expect(oferta({ addOnCode: "courier", addOnName: "Courier", channel: "WHATSAPP", discount: "NONE" })).toBe("Ofreció Courier por WhatsApp");
+  expect(oferta({ addOnCode: "sunat", addOnName: "Facturación electrónica", channel: "EMAIL" })).toBe("Ofreció Facturación electrónica por Email");
+  expect(oferta({ addOnCode: "marketplace", addOnName: "Marketplace", channel: "CALL" })).toBe("Ofreció Marketplace por Llamada");
+});
+
+it("ofrecer un add-on sin nombre usa el código; sin canal conocido lo dice tal cual o lo omite", () => {
+  const oferta = (detail: Record<string, unknown> | null) => textoAccion(accion("OFFER_ADDON", detail));
+  expect(oferta({ addOnCode: "courier", channel: "WHATSAPP" })).toBe("Ofreció courier por WhatsApp");
+  expect(oferta({ addOnCode: "courier", addOnName: "  ", channel: "EMAIL" })).toBe("Ofreció courier por Email");
+  expect(oferta({ addOnName: "Courier", channel: "SMS" })).toBe("Ofreció Courier por SMS");
+  expect(oferta({ addOnName: "Courier" })).toBe("Ofreció Courier");
+  expect(oferta(null)).toBe("Ofreció un add-on");
+});
+
+it("el filtro del historial tiene el grupo Ofertas", () => {
+  expect(TIPOS_ACCION.find((t) => t.id === "ofertas")).toEqual({ id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] });
+});

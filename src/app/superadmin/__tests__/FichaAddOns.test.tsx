@@ -388,6 +388,14 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(tarjeta("Suscripción").getByText("Plan actual")).toBeInTheDocument();
   });
 
+  it("un servidor sin addOnCatalog no rompe la tarjeta: todo queda «Próximamente» y sin «Ofrecer»", () => {
+    mockHooks.overview = ok({});
+    pintar(fila(cliente()));
+    expect(screen.getByRole("table", { name: "Add-ons del negocio" })).toBeInTheDocument();
+    expect(filaDe("Courier (Shalom/Olva)").getByText("Próximamente")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ofrecer/ })).not.toBeInTheDocument();
+  });
+
   it("si el catálogo falla lo dice dentro de la tarjeta", () => {
     mockHooks.overview = fallo();
     pintar(fila(cliente()));

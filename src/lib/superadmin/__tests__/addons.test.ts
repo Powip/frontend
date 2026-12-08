@@ -3,6 +3,12 @@
  */
 import {
   addOnsDeCliente,
+  addOnsDeFila,
+  CANAL_OFERTA,
+  datosParaOfrecer,
+  mismoCodigo,
+  ultimaOferta,
+  usoSeMide,
   filasAddOns,
   mensual,
   textoEstado,
@@ -11,7 +17,8 @@ import {
   type FilaAddOn,
   type UsoEmpresa,
 } from "../addons";
-import type { AdminClient, AdminOverview, PlatformUsage, PlatformUsageRow } from "../types";
+import type { ClientRow } from "../model";
+import type { AdminClient, AdminOffer, AdminOverview, PlatformUsage, PlatformUsageRow } from "../types";
 
 type Catalogo = AdminOverview["addOnCatalog"];
 
@@ -500,5 +507,107 @@ describe("addOnsDeCliente", () => {
     expect(de(lista, "courier")).toMatchObject({ estado: "SIN_COBRAR", tieneAddOn: false, ofrecible: true });
     expect(de(lista, "sunat")).toMatchObject({ estado: "NO_TIENE" });
     expect(de(lista, "marketplace")).toMatchObject({ estado: "NO_TIENE", usoTexto: "—" });
+  });
+});
+
+describe("addOnsDeFila", () => {
+  it("cruza el cliente de la fila con el uso de su empresa", () => {
+    const uso: PlatformUsage = {
+      generatedAt: "",
+      from: "",
+      to: "",
+      rows: [
+        { companyId: "c1", created: 0, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 2, shalomOlvaGuides: 0 },
+      ],
+    };
+    const row = { client: cliente({ addOns: [addOn("courier", 49)] }), companyId: "c1" };
+    const lista = addOnsDeFila(row, filas(), uso, { ok: true, rows: [{ companyId: "c1", count: 3 }] });
+    expect(de(lista, "courier")).toMatchObject({ estado: "CONTRATADO", noLoUsa: true });
+    expect(de(lista, "sunat")).toMatchObject({ estado: "SIN_COBRAR", uso: 3 });
+    expect(de(lista, "marketplace")).toMatchObject({ estado: "SIN_COBRAR", uso: 2 });
+  });
+
+  it("sin empresa el uso es desconocido y nada se marca por uso", () => {
+    const lista = addOnsDeFila({ client: cliente({ addOns: [addOn("courier", 49)] }), companyId: null }, filas(), null, null);
+    expect(de(lista, "courier")).toMatchObject({ estado: "CONTRATADO", uso: null, noLoUsa: false });
+  });
+});
+
+describe("usoSeMide y mismoCodigo", () => {
+  it("solo courier, sunat y marketplace tienen uso medible", () => {
+    expect(["courier", "sunat", "marketplace"].every((k) => usoSeMide(k as FilaAddOn["key"]))).toBe(true);
+    expect(["ia", "crm", "pay"].some((k) => usoSeMide(k as FilaAddOn["key"]))).toBe(false);
+  });
+
+  it("los códigos se comparan sin mayúsculas y sin código no hay coincidencia", () => {
+    expect(mismoCodigo("Courier", "courier")).toBe(true);
+    expect(mismoCodigo(null, "courier")).toBe(false);
+    expect(mismoCodigo("courier", undefined)).toBe(false);
+    expect(mismoCodigo(null, null)).toBe(false);
+  });
+});
+
+describe("ultimaOferta", () => {
+  const oferta = (over: Partial<AdminOffer> = {}): AdminOffer => ({
+    id: "o1",
+    userId: "u1",
+    companyId: "c1",
+    addOnCode: "courier",
+    channel: "WHATSAPP",
+    discount: "NONE",
+    message: "Hola",
+    responsible: null,
+    createdAt: "2026-12-01T15:00:00Z",
+    createdBy: "admin1",
+    ...over,
+  });
+
+  it("devuelve la más reciente de ese dueño y ese add-on, sin distinguir mayúsculas", () => {
+    const ofertas = [
+      oferta({ id: "vieja" }),
+      oferta({ id: "nueva", addOnCode: "COURIER", createdAt: "2026-12-06T15:00:00Z" }),
+      oferta({ id: "ajena", userId: "u2", createdAt: "2026-12-09T15:00:00Z" }),
+      oferta({ id: "otro", addOnCode: "sunat", createdAt: "2026-12-09T15:00:00Z" }),
+    ];
+    expect(ultimaOferta(ofertas, "u1", "courier")?.id).toBe("nueva");
+    expect(ultimaOferta(ofertas, "u1", "marketplace")).toBeNull();
+  });
+
+  it("sin ofertas, dueño o código no hay nada", () => {
+    expect(ultimaOferta(undefined, "u1", "courier")).toBeNull();
+    expect(ultimaOferta([oferta()], null, "courier")).toBeNull();
+    expect(ultimaOferta([oferta()], "u1", null)).toBeNull();
+  });
+});
+
+describe("datosParaOfrecer y CANAL_OFERTA", () => {
+  const fila = (over: Partial<ClientRow> = {}) =>
+    ({
+      key: "c1",
+      companyId: "c1",
+      name: "Empresa c1",
+      ownerId: "u1",
+      owner: { email: "dueno@ejemplo.test", phoneNumber: "+51 999 888 777" },
+      company: { phone: "+51 111 111 111", billingEmail: "factura@ejemplo.test" },
+      ...over,
+    }) as unknown as ClientRow;
+
+  it("la oferta es para el dueño: su teléfono y su correo, no los de la empresa", () => {
+    expect(datosParaOfrecer(fila())).toEqual({
+      empresa: "Empresa c1",
+      companyId: "c1",
+      userId: "u1",
+      telefono: "+51 999 888 777",
+      email: "dueno@ejemplo.test",
+    });
+  });
+
+  it("sin dueño no hay a quién ofrecerle, y sin contacto va null", () => {
+    expect(datosParaOfrecer(fila({ ownerId: null }))).toBeNull();
+    expect(datosParaOfrecer(fila({ owner: null }))).toMatchObject({ telefono: null, email: null });
+  });
+
+  it("nombra los tres canales", () => {
+    expect(CANAL_OFERTA).toEqual({ WHATSAPP: "WhatsApp", EMAIL: "Email", CALL: "Llamada" });
   });
 });
