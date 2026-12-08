@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import {
   adminCreateConnection,
   adminGenerateKey,
+  adminGetWebhook,
   adminListConnections,
   adminRevokeKey,
   adminSetConnectionState,
@@ -21,6 +22,7 @@ import { PartnersFicha } from "../_components/PartnersFicha";
 jest.mock("@/services/partnerConnectionsService", () => ({
   ...jest.requireActual("@/services/partnerConnectionsService"),
   adminListConnections: jest.fn(),
+  adminGetWebhook: jest.fn(),
   adminCreateConnection: jest.fn(),
   adminGenerateKey: jest.fn(),
   adminRevokeKey: jest.fn(),
@@ -109,7 +111,7 @@ const clavesEnLaCache = () => cadenasDeLaCache().filter((c) => c.startsWith("pwp
 
 const writeText = jest.fn();
 beforeEach(() => {
-  for (const fn of [adminListConnections, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState, adminSetReadScope]) {
+  for (const fn of [adminListConnections, adminGetWebhook, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState, adminSetReadScope]) {
     (fn as jest.Mock).mockReset();
   }
   (toast.error as jest.Mock).mockReset();
@@ -117,6 +119,8 @@ beforeEach(() => {
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   (adminListConnections as jest.Mock).mockResolvedValue([]);
+  // La sección «Webhook» de cada conexión pide el suyo (T3); acá no tiene (null) y se prueba aparte.
+  (adminGetWebhook as jest.Mock).mockResolvedValue(null);
 });
 
 const seccion = async (nombre = /Wizybot · Tienda Norte/) => within(await screen.findByRole("region", { name: nombre }));
@@ -260,6 +264,17 @@ describe("con conexiones", () => {
     const sur = await seccion(/Wizybot · Tienda Sur/);
     expect(sur.getByText(TODOS)).toBeInTheDocument();
     expect(sur.queryByText(SOLO_WIZYBOT)).not.toBeInTheDocument();
+  });
+
+  it("cada conexión trae su propia sección «Webhook»", async () => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion(), conexion({ id: "c2", storeId: "s2", storeName: "Tienda Sur", keys: [] })]);
+    montar();
+    const norte = await seccion(/Wizybot · Tienda Norte/);
+    const sur = await seccion(/Wizybot · Tienda Sur/);
+    expect(await norte.findByRole("region", { name: "Webhook de Tienda Norte" })).toBeInTheDocument();
+    expect(await sur.findByRole("region", { name: "Webhook de Tienda Sur" })).toBeInTheDocument();
+    expect(adminGetWebhook).toHaveBeenCalledWith("c1");
+    expect(adminGetWebhook).toHaveBeenCalledWith("c2");
   });
 
   it("una clave nunca usada dice «nunca»", async () => {

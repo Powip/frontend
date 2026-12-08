@@ -30,13 +30,14 @@ import {
 } from "@/services/partnerConnectionsService";
 import { Botones, Campo, DialogoAccion, ESTILO_CAMPO, Nota } from "./acciones/ui";
 import { Dato, Seccion } from "./fichaUi";
+import { PartnerWebhookSection } from "./PartnerWebhookSection";
 import { Pastilla } from "./ui";
 
 // FEAT-38 T1 — «Integraciones con partners» en la ficha de un cliente: conectar una tienda con Wizybot (y elegir qué
 // pedidos ve, T2), emitir y revocar sus claves, cambiar ese alcance, suspender o desconectar. Cada cambio pide
 // confirmación y lo hace solo un superadmin (el backend lo vuelve a comprobar). La clave completa existe una sola vez,
 // en el diálogo que la muestra: vive en el estado de este componente y nunca en la caché de React Query (por eso las
-// acciones no usan `useMutation`).
+// acciones no usan `useMutation`). Cada conexión trae además su sección «Webhook» (T3, `PartnerWebhookSection`).
 
 const MAX_CLAVES_ACTIVAS = 2;
 
@@ -410,6 +411,7 @@ function Conexion({
           {sinCupo && <p className="text-[12px] text-pc-text-muted">{`Ya tiene ${MAX_CLAVES_ACTIVAS} claves activas: revoca una para generar otra.`}</p>}
         </>
       )}
+      <PartnerWebhookSection conexion={conexion} now={now} />
     </section>
   );
 }
