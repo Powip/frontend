@@ -527,9 +527,35 @@ describe("addOnsDeFila", () => {
     expect(de(lista, "marketplace")).toMatchObject({ estado: "SIN_COBRAR", uso: 2 });
   });
 
-  it("sin empresa el uso es desconocido y nada se marca por uso", () => {
+  it("sin empresa el uso es «—» y nada se marca por uso", () => {
     const lista = addOnsDeFila({ client: cliente({ addOns: [addOn("courier", 49)] }), companyId: null }, filas(), null, null);
     expect(de(lista, "courier")).toMatchObject({ estado: "CONTRATADO", uso: null, noLoUsa: false });
+  });
+
+  it("sinEmpresaNoEsUsoDesconocido: sin uso que medir, sin sacar nada a la luz como falla", () => {
+    const uso: PlatformUsage = { generatedAt: "", from: "", to: "", rows: [] };
+    const sinEmpresa = {
+      client: cliente({ addOns: [addOn("courier", 49), addOn("sunat", 0, { manual: true })] }),
+      companyId: null,
+    };
+    const lista = addOnsDeFila(sinEmpresa, filas(), uso, { ok: true, rows: [] });
+    // Lo que tiene muestra su estado, lo que no «No tiene»; el uso sigue siendo «—», nunca «No lo usa».
+    expect(de(lista, "courier")).toMatchObject({ estado: "CONTRATADO", uso: null, usoTexto: "—", noLoUsa: false });
+    expect(de(lista, "sunat")).toMatchObject({ estado: "SIN_COBRAR", uso: null, usoTexto: "—" });
+    expect(de(lista, "marketplace")).toMatchObject({ estado: "NO_TIENE", uso: null, usoTexto: "—" });
+    expect(lista.some((a) => a.usoDesconocido)).toBe(false);
+  });
+
+  it("con empresa, el uso que no llegó sí es desconocido, pero solo donde se puede medir", () => {
+    const row = { client: cliente(), companyId: "c1" };
+    const sinUso = addOnsDeFila(row, filas(), null, null);
+    expect(["courier", "sunat", "marketplace"].every((k) => de(sinUso, k as FilaAddOn["key"]).usoDesconocido)).toBe(true);
+    // Agentes IA y POWIP Payment no tienen uso medible: «—» siempre, no es una falla.
+    expect(de(sinUso, "ia").usoDesconocido).toBe(false);
+    expect(de(sinUso, "pay").usoDesconocido).toBe(false);
+
+    const conUso = addOnsDeFila(row, filas(), { generatedAt: "", from: "", to: "", rows: [] }, { ok: true, rows: [] });
+    expect(conUso.some((a) => a.usoDesconocido)).toBe(false);
   });
 });
 

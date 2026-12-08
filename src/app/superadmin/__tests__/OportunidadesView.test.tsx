@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { descargarTabla } from "@/lib/superadmin/excel";
 import type {
   AdminClient,
+  AdminClients,
   AdminOffer,
   AdminOverview,
   ClientState,
@@ -240,6 +241,28 @@ beforeEach(() => {
   cargar(ESCENARIO, { sunat: USO_SUNAT });
 });
 
+/** Agrega un cliente que paga y no tiene empresa registrada: existe su dueño, no su empresa. */
+function agregarSinEmpresa(addOns: AdminClient["addOns"] = []) {
+  const actual = (mockHooks.clients as { data: AdminClients }).data;
+  mockHooks.clients = ok({ ...actual, clients: [...actual.clients, clienteDe("u99", "PAYING", addOns)] });
+  const usuarios = (mockHooks.users as { data: UserSummary[] }).data;
+  mockHooks.users = ok([
+    ...usuarios,
+    {
+      id: "u99",
+      name: "Sin",
+      surname: "Empresa",
+      email: "sin.empresa@ejemplo.test",
+      phoneNumber: null,
+      companyId: null,
+      roleName: "ADMINISTRADOR",
+      status: true,
+      createdAt: null,
+      lastSignInAt: null,
+    },
+  ]);
+}
+
 const pintar = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -428,6 +451,66 @@ describe("add-ons de la red", () => {
     expect(lista("Tiene add-on y no lo cobrás").getByText("Todo cobrado ✓")).toBeInTheDocument();
     expect(lista("Paga y no lo usa").getByText("Todos los add-ons se usan ✓")).toBeInTheDocument();
     expect(screen.queryByText(/Sin datos de uso/)).not.toBeInTheDocument();
+  });
+
+  it("clienteSinEmpresaNoEsUsoDesconocido: no dispara la nota ni impide «todo bien»", () => {
+    // Todo en orden con el uso leído; se suma un cliente que paga sin empresa, con un add-on pagado.
+    cargar([{ nombre: "Alfa", addOns: [pagado("courier")], guias: 4 }], { overview: { byAddOn: [BY_ADDON[0]] } });
+    agregarSinEmpresa([pagado("courier")]);
+    pintar();
+    expect(screen.queryByText(/Sin datos de uso/)).not.toBeInTheDocument();
+    expect(lista("Tiene add-on y no lo cobrás").getByText("Todo cobrado ✓")).toBeInTheDocument();
+    // Sin uso que medir, no se le dice «Paga y no lo usa»: no se sabe nada de su uso.
+    expect(lista("Paga y no lo usa").getByText("Todos los add-ons se usan ✓")).toBeInTheDocument();
+    // Cuenta entre los clientes que pagan y lo usan: Alfa sí, el otro no tiene uso.
+    expect(kpi("Clientes con add-ons").getByText("2/2")).toBeInTheDocument();
+    expect(celdas(filaDeRed("Courier (Shalom/Olva)"))[3]).toBe("1");
+
+    // En el Excel su «Lo usa» y su «Uso real» son «—».
+    fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+    const { filas, columnas } = mockDescargar.mock.calls[0][0];
+    const claves = columnas.map((c: { key: string }) => c.key);
+    const suyas = filas.filter((f: Record<string, unknown>) => f[claves[0]] === "Sin Empresa");
+    expect(suyas).toHaveLength(3);
+    expect(claves.map((k: string) => suyas[0][k])).toEqual([
+      "Sin Empresa",
+      "Courier (Shalom/Olva)",
+      "Sí",
+      "Cobrado",
+      "—",
+      "—",
+      49,
+    ]);
+    expect(claves.map((k: string) => suyas[1][k])).toEqual([
+      "Sin Empresa",
+      "Facturación Electrónica",
+      "No",
+      "—",
+      "—",
+      "—",
+      null,
+    ]);
+  });
+
+  it("un cliente sin empresa con un add-on regalado aparece como «Sin cobrar», sin ruido de uso", () => {
+    cargar([{ nombre: "Alfa", addOns: [pagado("courier")], guias: 4 }], { overview: { byAddOn: [BY_ADDON[0]] } });
+    agregarSinEmpresa([regalado("sunat")]);
+    pintar();
+    expect(
+      lista("Tiene add-on y no lo cobrás")
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["Sin Empresa · Facturación Electrónica"]);
+    expect(screen.queryByText(/Sin datos de uso/)).not.toBeInTheDocument();
+    expect(lista("Paga y no lo usa").getByText("Todos los add-ons se usan ✓")).toBeInTheDocument();
+  });
+
+  it("si el uso no llegó, un cliente sin empresa no lo tapa: la nota y el «—» siguen", () => {
+    mockHooks.usage = fallo();
+    agregarSinEmpresa([pagado("courier")]);
+    pintar();
+    expect(screen.getByText(/Sin datos de uso de algunos negocios/)).toBeInTheDocument();
+    expect(celdas(filaDeRed("Courier (Shalom/Olva)"))[3]).toBe("—");
   });
 
   it("sin clientes que pagan no hay porcentajes inventados", () => {

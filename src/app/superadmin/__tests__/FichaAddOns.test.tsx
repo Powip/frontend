@@ -396,6 +396,44 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(screen.queryByRole("button", { name: /Ofrecer/ })).not.toBeInTheDocument();
   });
 
+  it("clienteSinEmpresa: «—» en Uso real, sin «No lo usa» ni avisos de datos que faltan", () => {
+    const [sinEmpresa] = buildClientRows({
+      companies: [],
+      clients: fuente([
+        cliente({
+          addOns: [
+            { code: "courier", name: "Courier", amount: 49, endDate: null, manual: false },
+            { code: "sunat", name: "Facturación electrónica", amount: 0, endDate: null, manual: true },
+          ],
+        }),
+      ]),
+      users: [dueño],
+      usage: null,
+      now: NOW,
+    });
+    expect(sinEmpresa.companyId).toBeNull();
+    pintar(sinEmpresa);
+
+    const courier = filaDe("Courier (Shalom/Olva)");
+    expect(courier.getByText("Contratado")).toBeInTheDocument();
+    expect(courier.getByText("—")).toBeInTheDocument();
+    expect(courier.queryByText("No lo usa")).not.toBeInTheDocument();
+    // Regalado: sin cobrar, S/ 0.
+    const sunat = filaDe("Facturación Electrónica");
+    expect(sunat.getByText("Sin cobrar")).toBeInTheDocument();
+    expect(sunat.getByText("—")).toBeInTheDocument();
+    expect(sunat.getByText("S/ 0")).toBeInTheDocument();
+    // Sin add-on y sin uso que medir: «No tiene».
+    const marketplace = filaDe("Marketplace");
+    expect(marketplace.getByText("No tiene")).toBeInTheDocument();
+    expect(marketplace.getByText("—")).toBeInTheDocument();
+
+    expect(screen.queryByText(/Sin datos de uso/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/riesgo de baja/)).not.toBeInTheDocument();
+    // Lo único que avisa es el add-on regalado.
+    expect(screen.getByText(/Tiene add-ons que no estás cobrando/)).toBeInTheDocument();
+  });
+
   it("si el catálogo falla lo dice dentro de la tarjeta", () => {
     mockHooks.overview = fallo();
     pintar(fila(cliente()));

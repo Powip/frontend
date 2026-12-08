@@ -94,7 +94,7 @@ export function armarRed({
     pares,
     sinCobrar: pares.filter((p) => p.item.estado === "SIN_COBRAR"),
     noLoUsa: pares.filter((p) => p.item.noLoUsa),
-    usoSinDato: pares.some((p) => usoSeMide(p.item.fila.key) && p.item.uso === null),
+    usoSinDato: pares.some((p) => p.item.usoDesconocido),
     filas: filas.map((fila) => filaDeRed(fila, pagan.length, byAddOn, todos)),
     oportunidades,
     mrrPotencial: oportunidades.reduce((suma, o) => suma + o.mrr, 0),
@@ -110,8 +110,9 @@ function filaDeRed(fila: FilaAddOn, pagan: number, byAddOn: AdminOverview["byAdd
   const clientes = resumen?.customers ?? 0;
   const tienen = todos.filter((p) => p.item.fila.key === fila.key && p.item.tieneAddOn);
 
-  // Si todos los que lo tienen están sin uso medido, no se sabe cuántos lo usan. Sin ninguno, 0 de 0 es 0.
-  const sinMedir = !usoSeMide(fila.key) || (tienen.length > 0 && tienen.every((p) => p.item.uso === null));
+  // Si el uso de alguno de los que lo tienen no llegó, no se sabe cuántos lo usan (el uso llega para todos o para
+  // ninguno). Sin ninguno, 0 de 0 es 0; un cliente sin empresa no tiene uso que medir y cuenta como que no lo usa.
+  const sinMedir = !usoSeMide(fila.key) || tienen.some((p) => p.item.usoDesconocido);
   return {
     fila,
     proximamente: false,

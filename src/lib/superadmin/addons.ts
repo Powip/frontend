@@ -35,6 +35,11 @@ export interface AddOnDeCliente {
   ingresoMes: number | null;
   /** Contratado con uso medido en 0. */
   noLoUsa: boolean;
+  /**
+   * El add-on tiene un uso que se puede medir y no llegó (el bloque cargó mal): su uso es desconocido. Un cliente sin
+   * empresa no cuenta: no tiene uso que medir, así que su «—» no es una falla.
+   */
+  usoDesconocido: boolean;
   tieneAddOn: boolean;
   /** Fila activa, con precio mayor que 0 y sin el add-on. */
   ofrecible: boolean;
@@ -179,6 +184,7 @@ export function addOnsDeCliente(client: AdminClient | null, uso: UsoEmpresa, fil
       usoTexto: textoDeUso(fila.key, usoFila),
       ingresoMes,
       noLoUsa: estado === "CONTRATADO" && usoFila === 0,
+      usoDesconocido: usoSeMide(fila.key) && usoFila === null,
       tieneAddOn,
       ofrecible: fila.activo && (fila.precioMes ?? 0) > 0 && !tieneAddOn,
     };
@@ -198,14 +204,18 @@ export function textoEstado(e: EstadoAddOn): { texto: string; tono: "ok" | "warn
   }
 }
 
-/** Los add-ons de una fila de clientes (la ficha y Oportunidades), con el uso real de su empresa. */
+/**
+ * Los add-ons de una fila de clientes (la ficha y Oportunidades), con el uso real de su empresa. Un cliente sin empresa
+ * no tiene uso que medir: «Uso real» es «—» y se lo trata como sin uso (nunca «No lo usa» ni «uso desconocido»).
+ */
 export function addOnsDeFila(
   row: Pick<ClientRow, "client" | "companyId">,
   filas: FilaAddOn[],
   usage: PlatformUsage | null,
   sunat: SunatUso,
 ): AddOnDeCliente[] {
-  return addOnsDeCliente(row.client, usoDeEmpresa(row.companyId, usage, sunat), filas);
+  const items = addOnsDeCliente(row.client, usoDeEmpresa(row.companyId, usage, sunat), filas);
+  return row.companyId ? items : items.map((a) => ({ ...a, usoDesconocido: false }));
 }
 
 /** Cómo se llama cada canal de una oferta, en la ficha, en Oportunidades y en el historial. */
