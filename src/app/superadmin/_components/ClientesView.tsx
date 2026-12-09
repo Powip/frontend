@@ -21,7 +21,17 @@ import { BotonExcel, ESTADO_CLIENTE, ESTADO_USO, EstadoCliente, EstadoUso, Pasti
 
 // FEAT-37 — Clientes (tanda-1-diseno §6.2): una fila por empresa más las de quienes pagaron sin empresa.
 
-type Filtro = "todos" | "pagan" | "mora" | "se-fueron" | "sin-plan" | "cortesia" | "sin-empresa" | "sin-canal" | "renovacion-apagada";
+type Filtro =
+  | "todos"
+  | "pagan"
+  | "mora"
+  | "se-fueron"
+  | "sin-plan"
+  | "cortesia"
+  | "sin-empresa"
+  | "sin-canal"
+  | "suspendidas"
+  | "renovacion-apagada";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
 // `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
@@ -43,6 +53,8 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
     cumple: (r) => r.client !== null && r.state !== "NEVER_PAID" && r.acquisitionChannel === null,
     necesita: ["suscripciones"],
   },
+  // Suspendidas desde el panel: la lista sale de las suscripciones y se cruza con las empresas (E2 F7, «Qué atender hoy»).
+  { id: "suspendidas", label: "Suspendidas", cumple: (r) => r.suspended, necesita: ["suscripciones", "empresas"] },
 ];
 const RENOVACION_APAGADA = {
   id: "renovacion-apagada" as const,

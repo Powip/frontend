@@ -3,7 +3,7 @@
 
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { Company } from "@/services/companyService";
-import { addDays, diasDesde, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
+import { addDays, diasDesde, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
 import type {
   AccessOverride,
   AdminClient,
@@ -246,7 +246,7 @@ export function pendientesDeAlta({
 }
 
 export interface Aviso {
-  id: "sin-empresa" | "mora" | "vencen" | "renovacion" | "registrados" | "sin-uso";
+  id: "sin-empresa" | "mora" | "suspendidas" | "vencen" | "exenciones" | "renovacion" | "registrados" | "sin-uso";
   texto: string;
   href: string;
   tono: "warn" | "bad" | "info";
@@ -291,6 +291,18 @@ export function buildAvisos(f: {
     });
   }
 
+  // Las filas salen de las empresas: sin ellas no hay a quién contar (y el filtro del enlace tampoco).
+  if (f.clients && f.companies) {
+    const n = f.rows.filter((r) => r.suspended).length;
+    if (n > 0)
+      avisos.push({
+        id: "suspendidas",
+        tono: "bad",
+        texto: `${n} ${plural(n, "suspendida", "suspendidas")}`,
+        href: "/superadmin/clientes?filtro=suspendidas",
+      });
+  }
+
   if (f.overview) {
     const limite = addDays(f.overview.today, 7);
     const vencen = f.overview.expiring.filter((e) => e.endDate <= limite);
@@ -303,6 +315,24 @@ export function buildAvisos(f: {
           `${vencen.length} ${plural(vencen.length, "vence", "vencen")} en 7 días` +
           (aMano > 0 ? ` · ${aMano} ${plural(aMano, "se cobra", "se cobran")} a mano` : ""),
         href: "/superadmin/ingresos#vencimientos",
+      });
+  }
+
+  if (f.clients) {
+    // Una exención sin fecha no vence nunca. Los días son de Lima y los dos extremos cuentan.
+    const hoy = hoyLima(f.now);
+    const limite = addDays(hoy, 7);
+    const n = new Set(
+      f.clients.accessOverrides
+        .filter((o) => o.kind === "EXEMPT" && o.until !== null && o.until >= hoy && o.until <= limite)
+        .map((o) => o.companyId),
+    ).size;
+    if (n > 0)
+      avisos.push({
+        id: "exenciones",
+        tono: "warn",
+        texto: `${n} ${plural(n, "exención vence", "exenciones vencen")} en 7 días`,
+        href: "/superadmin/clientes?exentas=1",
       });
   }
 

@@ -160,6 +160,36 @@ it("el filtro llega desde la URL", () => {
   expect(filas()[0]).toHaveTextContent("Empresa c2");
 });
 
+it("filtro Suspendidas: llega desde la URL (el enlace de «Qué atender hoy») y trae solo las suspendidas", () => {
+  const actual = (mockHooks.clients as { data: AdminClients }).data;
+  mockHooks.clients = ok({ ...actual, suspendedCompanyIds: ["c1", "c3"] });
+  mockQuery = "filtro=suspendidas";
+  pintar();
+  expect(screen.getByRole("button", { name: "Suspendidas 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(filas()).toHaveLength(2);
+  const texto = filas().map((f) => f.textContent).join("|");
+  expect(texto).toContain("Empresa c1");
+  expect(texto).toContain("Empresa c3");
+  expect(texto).not.toContain("Empresa c2");
+});
+
+it("el chip Suspendidas filtra al hacer clic", () => {
+  const actual = (mockHooks.clients as { data: AdminClients }).data;
+  mockHooks.clients = ok({ ...actual, suspendedCompanyIds: ["c2"] });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Suspendidas 1" }));
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Empresa c2");
+});
+
+it("el enlace de exenciones por vencer abre Clientes con «Solo exentas» marcado", () => {
+  mockQuery = "exentas=1";
+  pintar();
+  expect(screen.getByRole("checkbox", { name: "Solo exentas" })).toBeChecked();
+  expect(filas()).toHaveLength(1);
+  expect(filas()[0]).toHaveTextContent("Empresa c3");
+});
+
 const conClientes = (clients: AdminClient[]) => {
   const actual = (mockHooks.clients as { data: AdminClients }).data;
   mockHooks.clients = ok({ ...actual, clients });
@@ -383,7 +413,7 @@ const caido = { data: undefined, isPending: false, isError: true, isFetching: fa
 it("sin suscripciones, los chips de estado no inventan un cero", () => {
   mockHooks.clients = caido;
   pintar();
-  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —", "Sin canal —"]) {
+  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —", "Sin canal —", "Suspendidas —"]) {
     expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
   }
 });

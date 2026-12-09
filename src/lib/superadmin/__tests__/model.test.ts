@@ -362,6 +362,80 @@ describe("buildAvisos", () => {
   it("con todo en cero no hay avisos", () => {
     expect(buildAvisos({ overview: overview(), clients: clients([]), rows: [], users: [], companies: [], now: NOW })).toEqual([]);
   });
+
+  describe("suspendidas y exenciones por vencer", () => {
+    const exencion = (companyId: string, until: string | null, kind: "EXEMPT" | "SUSPEND" = "EXEMPT") => ({
+      companyId,
+      kind,
+      until,
+      reason: "motivo",
+      createdBy: null,
+      createdAt: "2026-11-20T12:00:00Z",
+    });
+    const armar = (over: Partial<AdminClients>, ahora: Date = NOW) => {
+      const companies = [company("c1", "u1"), company("c2", "u2"), company("c3", "u3")];
+      const cl = clients([], over);
+      const rows = buildClientRows({ companies, clients: cl, users: [], usage: null, now: ahora });
+      return { overview: overview(), clients: cl, rows, users: [], companies, now: ahora };
+    };
+
+    it("avisosSumanSuspendidasYExencionesPorVencer", () => {
+      const f = armar({
+        suspendedCompanyIds: ["c1", "c2"],
+        accessOverrides: [exencion("c1", null, "SUSPEND"), exencion("c2", null, "SUSPEND"), exencion("c3", "2026-12-05")],
+      });
+      expect(buildAvisos(f)).toEqual([
+        { id: "suspendidas", tono: "bad", texto: "2 suspendidas", href: "/superadmin/clientes?filtro=suspendidas" },
+        { id: "exenciones", tono: "warn", texto: "1 exención vence en 7 días", href: "/superadmin/clientes?exentas=1" },
+      ]);
+    });
+
+    it("en singular y plural", () => {
+      const una = buildAvisos(armar({ suspendedCompanyIds: ["c1"] }));
+      expect(una.map((a) => a.texto)).toEqual(["1 suspendida"]);
+      const dos = buildAvisos(armar({ accessOverrides: [exencion("c1", "2026-12-03"), exencion("c2", "2026-12-04")] }));
+      expect(dos.map((a) => a.texto)).toEqual(["2 exenciones vencen en 7 días"]);
+    });
+
+    it("cuenta las exenciones desde hoy hasta hoy + 7, ambos incluidos", () => {
+      const f = armar({
+        accessOverrides: [
+          exencion("c1", "2026-12-01"), // venció ayer
+          exencion("c2", "2026-12-02"), // vence hoy
+          exencion("c3", "2026-12-09"), // hoy + 7
+          exencion("c4", "2026-12-10"), // hoy + 8
+        ],
+      });
+      expect(buildAvisos(f).find((a) => a.id === "exenciones")?.texto).toBe("2 exenciones vencen en 7 días");
+    });
+
+    it("la exención sin fecha nunca vence y la suspensión no cuenta como exención", () => {
+      const f = armar({
+        accessOverrides: [exencion("c1", null), exencion("c2", "2026-12-05", "SUSPEND")],
+      });
+      expect(buildAvisos(f).map((a) => a.id)).not.toContain("exenciones");
+    });
+
+    it("el día de hoy es el de Lima, no el de UTC", () => {
+      // 10-dic 03:00 UTC = 9-dic 22:00 en Lima: hoy es el 9, así que el 9 aún cuenta y el 16 es el último día.
+      const ahora = new Date("2026-12-10T03:00:00Z");
+      const f = armar(
+        { accessOverrides: [exencion("c1", "2026-12-08"), exencion("c2", "2026-12-09"), exencion("c3", "2026-12-16"), exencion("c4", "2026-12-17")] },
+        ahora,
+      );
+      expect(buildAvisos(f).find((a) => a.id === "exenciones")?.texto).toBe("2 exenciones vencen en 7 días");
+    });
+
+    it("sin las suscripciones no salen; sin las empresas no sale la de suspendidas", () => {
+      const conTodo = armar({ suspendedCompanyIds: ["c1"], accessOverrides: [exencion("c2", "2026-12-05")] });
+      const sinSubs = buildAvisos({ ...conTodo, clients: null }).map((a) => a.id);
+      expect(sinSubs).not.toContain("suspendidas");
+      expect(sinSubs).not.toContain("exenciones");
+      const sinEmpresas = buildAvisos({ ...conTodo, companies: null, rows: [] }).map((a) => a.id);
+      expect(sinEmpresas).not.toContain("suspendidas");
+      expect(sinEmpresas).toContain("exenciones");
+    });
+  });
 });
 
 describe("registradosSinPagar", () => {
