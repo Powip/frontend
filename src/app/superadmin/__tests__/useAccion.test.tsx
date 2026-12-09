@@ -4,6 +4,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
+import type { ContextoError } from "@/lib/superadmin/acciones";
 import { useAccion } from "../_components/acciones/useAccion";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -14,7 +15,7 @@ const envoltorio = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
 );
 
-const usar = (fn: (requestId: string) => Promise<unknown>, contexto?: "plan") =>
+const usar = (fn: (requestId: string) => Promise<unknown>, contexto?: ContextoError) =>
   renderHook(() => useAccion(fn, "Hecho", undefined, contexto), { wrapper: envoltorio });
 
 beforeEach(() => {
@@ -63,9 +64,9 @@ it("FLOW_ERROR (502): incierto con el aviso de reintentar lo mismo, y el reinten
   expect(result.current.error).toBeNull();
 });
 
-it("el contexto «plan» llega a mensajeError: un 404 sin código se lee por el estado", async () => {
+it.each(["plan", "baja"] as const)("el contexto «%s» llega a mensajeError: un 404 sin código se lee por el estado", async (contexto) => {
   const fn = jest.fn().mockRejectedValue(errorHttp(404, { status: 404, error: "Plan no encontrado con id: 1" }));
-  const { result } = usar(fn, "plan");
+  const { result } = usar(fn, contexto);
   await act(async () => {
     await result.current.ejecutar();
   });

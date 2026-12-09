@@ -87,10 +87,14 @@ const MENSAJES: Record<string, string> = {
   NO_FLOW_SUBSCRIPTION:
     "Esta suscripción de Flow no está activa o todavía no empezó a cobrar, así que no se puede hacer desde acá. Revisala en Flow.",
   SAME_PLAN: "Ya está en ese plan: elegí otro.",
-  PENDING_INVOICE: "Flow tiene un cobro pendiente de esta suscripción. Cuando se pague, volvé a intentarlo.",
+  // La marca de Flow se guarda ANTES de que Flow conteste PENDING_INVOICE y no se limpia: reintentar en el mismo diálogo
+  // (mismo requestId) daría FLOW_REVIEW_NEEDED. Por eso se pide abrir uno nuevo.
+  PENDING_INVOICE:
+    "Flow tiene un cobro pendiente de esta suscripción. Cuando se pague, cerrá esta ventana y volvé a abrirla para intentarlo de nuevo.",
   PLAN_NOT_AVAILABLE: "Ese plan no está disponible para este cliente: elegí otro de la lista.",
+  // La fecha del primer cobro puede ser hoy o ya haber pasado: no se afirma cuál.
   SCHEDULED_DUE:
-    "El primer cobro de la suscripción programada es hoy: no se puede cambiar el plan ahora. Esperá a que entre el pago y hacelo sobre la suscripción nueva.",
+    "El primer cobro de la suscripción programada ya llegó (hoy o antes). Si entró, cambiá el plan sobre la suscripción nueva; si no entró, revisalo en Flow.",
   FLOW_PLAN_UNKNOWN: "No se pudo confirmar en Flow el plan actual. No se cambió nada: probá de nuevo más tarde.",
   NOT_FOR_FLOW: "En Flow la diferencia la cobra Flow a la tarjeta: no se registra a mano. Quitá la diferencia y confirmá de nuevo.",
   NO_PENDING_CHANGE: "No hay un cambio de plan programado (puede que ya se haya deshecho). Actualizá la pantalla.",
@@ -268,38 +272,61 @@ function primerMensajeDeCampo(data: object): string | null {
 }
 
 /**
- * Dónde ocurre el error, para los códigos que significan otra cosa según la pantalla: `"alta"` (alta completa) y
- * `"plan"` (cambiar plan, baja, deshacer y cortar ahora de la E3).
+ * Dónde ocurre el error, para los códigos que significan otra cosa según la pantalla:
+ * - `"alta"`: alta completa.
+ * - `"plan"`: cambiar el plan y su preview (E3).
+ * - `"baja"`: programar la baja, deshacerla y cortar ahora (E3).
+ * Sin contexto es el de «Registrar pago» y «Extender» (E1).
  */
-export type ContextoError = "alta" | "plan";
+export type ContextoError = "alta" | "plan" | "baja";
 
 const MENSAJE_NO_ENCONTRADO =
   "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
 
+type CuandoCobra = "futuro" | "hoy" | "pasado" | "sin-fecha";
+
+/** `nextChargeDate` de los `details` de FLOW_CHARGING contra hoy en Lima. */
+function cuandoCobra(nextChargeDate: unknown): { cuando: CuandoCobra; fecha: string | null } {
+  if (typeof nextChargeDate !== "string" || !nextChargeDate) return { cuando: "sin-fecha", fecha: null };
+  const fecha = limaDay(nextChargeDate);
+  const hoy = hoyLima();
+  return { cuando: fecha < hoy ? "pasado" : fecha === hoy ? "hoy" : "futuro", fecha };
+}
+
+/**
+ * FLOW_CHARGING al cambiar el plan (y en su preview): el backend lo da por CUALQUIER otra suscripción de Flow del dueño
+ * que está por cobrar (vigente al día siguiente de su fin, o programada en su inicio). Los `details` solo traen la
+ * fecha: no dicen cuál de los casos es.
+ */
+function textoFlowCobraPlan(nextChargeDate: unknown): string {
+  const { cuando, fecha } = cuandoCobra(nextChargeDate);
+  if (!fecha) return "Hay otra suscripción de Flow de este cliente por cobrar: no se cambia el plan desde acá hasta que ese cobro se resuelva.";
+  const base = `Hay otra suscripción de Flow de este cliente que cobra el ${diaCorto(fecha)}: no se cambia el plan desde acá hasta que ese cobro se resuelva.`;
+  return cuando === "pasado" ? `${base} Si el cobro no entró, revisalo en Flow` : base;
+}
+
 const FLOW_COBRANDO_FIN = "Esperá a que entre el pago y hacelo sobre la suscripción nueva";
 
 /**
- * FLOW_CHARGING en plan y bajas: hay una suscripción de Flow programada (FEAT-25) que va a cobrar o ya está cobrando.
- * Según su `nextChargeDate` contra hoy en Lima: futuro (se espera al cobro), hoy (está cobrando) o ya pasó (el primer
- * cobro no se confirmó: esperar no sirve, hay que mirar en Flow).
+ * FLOW_CHARGING al programar la baja y al cortar ahora: una Flow programada con inicio de hoy o anterior (cobra hoy o
+ * su primer cobro no se confirmó) o OTRA Flow activa que sigue cobrando, y esa tiene fecha futura.
  */
-function textoFlowCobrando(nextChargeDate: unknown): string {
-  const fecha = typeof nextChargeDate === "string" && nextChargeDate ? limaDay(nextChargeDate) : null;
-  if (!fecha) return `Flow está cobrando la suscripción programada. ${FLOW_COBRANDO_FIN}`;
-  const hoy = hoyLima();
-  if (fecha < hoy) {
+function textoFlowCobraBaja(nextChargeDate: unknown): string {
+  const { cuando, fecha } = cuandoCobra(nextChargeDate);
+  if (cuando === "hoy") return `Flow está cobrando hoy la suscripción programada. ${FLOW_COBRANDO_FIN}`;
+  if (cuando === "pasado" && fecha) {
     return `El primer cobro de Flow del ${diaCorto(fecha)} no se confirmó. Revisalo en Flow antes de dar de baja: si el cobro fue rechazado, hay que cancelar esa suscripción en Flow y avisar para limpiarla`;
   }
-  if (fecha === hoy) return `Flow está cobrando hoy la suscripción programada. ${FLOW_COBRANDO_FIN}`;
-  return `Flow está cobrando la suscripción programada (primer cobro el ${diaCorto(fecha)}). ${FLOW_COBRANDO_FIN}`;
+  if (fecha) return `Este cliente tiene otra suscripción de Flow que cobra el ${diaCorto(fecha)}: no se da de baja desde acá hasta resolverla`;
+  return "Este cliente tiene otra suscripción de Flow por cobrar: no se da de baja desde acá hasta resolverla";
 }
 
 /**
  * Texto para la persona a partir del error de una acción. `contexto: "alta"` ajusta los códigos que significan otra
  * cosa en el alta completa: END_DATE_OUT_OF_RANGE dice que el plan ya habría vencido si el alta es con pago (`modo`
- * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender». `contexto: "plan"` es el de
- * cambiar el plan, las bajas y cortar ahora: FLOW_CHARGING habla de la suscripción programada y un 404 sin código
- * (suscripción, plan o add-on que no están) se lee por el estado.
+ * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender». `contexto: "plan"` (cambiar el
+ * plan) y `"baja"` (programar la baja, deshacerla y cortar ahora) cambian FLOW_CHARGING, que en cada acción pasa por
+ * otra causa, y leen un 404 sin código (suscripción, plan o add-on que no están) por el estado.
  */
 export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "pago" | "cortesia"): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
@@ -307,7 +334,8 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
   const code = typeof data.code === "string" ? data.code : null;
   if (code === "FLOW_CHARGING") {
-    if (contexto === "plan") return textoFlowCobrando(data.details?.nextChargeDate);
+    if (contexto === "plan") return textoFlowCobraPlan(data.details?.nextChargeDate);
+    if (contexto === "baja") return textoFlowCobraBaja(data.details?.nextChargeDate);
     const fecha = typeof data.details?.nextChargeDate === "string" ? data.details.nextChargeDate : null;
     // Texto a revisar (Octa)
     const pasarela = pasarelaQueCobra(typeof data.details?.gateway === "string" ? data.details.gateway : null);
@@ -321,7 +349,7 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
   if (contexto === "alta" && code === "END_DATE_OUT_OF_RANGE") return modo === "pago" ? FIN_ALTA_CON_PAGO : FIN_ALTA_CORTESIA;
   if (code && MENSAJES[code]) return MENSAJES[code];
   // El 404 de ms-subscription no trae código y su texto nombra el id que no encontró: se lee por el estado.
-  if (contexto === "plan" && !code && response.status === 404) return MENSAJE_NO_ENCONTRADO;
+  if ((contexto === "plan" || contexto === "baja") && !code && response.status === 404) return MENSAJE_NO_ENCONTRADO;
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";
   if (response.status === 403) return "No tenés permiso para esta acción.";
   // Un 429 sin el código de ms-auth (por ejemplo, de la puerta de entrada) se lee igual: se mandó demasiado seguido.

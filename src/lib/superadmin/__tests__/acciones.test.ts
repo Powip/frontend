@@ -2,6 +2,7 @@
  * Tests: reglas puras de las acciones de cobro del superadmin (FEAT-37 tanda 2).
  */
 import {
+  type ContextoError,
   coberturaManual,
   DURACION_PLAN_DIAS,
   esIncierto,
@@ -334,8 +335,8 @@ describe("nombreCoincide", () => {
 describe("mensajeError de plan y bajas", () => {
   const subs = (status: number, code: string, details?: Record<string, unknown>) =>
     errorConRespuesta(status, { code, error: "Texto del backend que no se muestra", ...(details ? { details } : {}) });
-  const texto = (status: number, code: string, details?: Record<string, unknown>) =>
-    mensajeError(subs(status, code, details), "plan");
+  const texto = (status: number, code: string, details?: Record<string, unknown>, contexto: ContextoError = "plan") =>
+    mensajeError(subs(status, code, details), contexto);
 
   it("cada código de las rutas de E3 tiene su texto en español (no cae al texto del backend)", () => {
     const codigos: [number, string][] = [
@@ -367,13 +368,15 @@ describe("mensajeError de plan y bajas", () => {
       [502, "FLOW_ERROR"],
       [400, "VALIDATION_ERROR"],
     ];
-    for (const [status, code] of codigos) {
-      const mensaje = texto(status, code);
-      expect(mensaje).not.toContain("no se muestra");
-      expect(mensaje).not.toContain("Esta acción todavía no está disponible");
-      expect(mensaje.length).toBeGreaterThan(15);
-      // Sin código ni jerga: nada de nombres de código en el texto para la persona.
-      expect(mensaje).not.toMatch(/[A-Z]{3,}_[A-Z_]+/);
+    for (const contexto of ["plan", "baja"] as const) {
+      for (const [status, code] of codigos) {
+        const mensaje = texto(status, code, undefined, contexto);
+        expect(mensaje).not.toContain("no se muestra");
+        expect(mensaje).not.toContain("Esta acción todavía no está disponible");
+        expect(mensaje.length).toBeGreaterThan(15);
+        // Sin código ni jerga: nada de nombres de código en el texto para la persona.
+        expect(mensaje).not.toMatch(/[A-Z]{3,}_[A-Z_]+/);
+      }
     }
   });
 
@@ -389,13 +392,15 @@ describe("mensajeError de plan y bajas", () => {
 
   it("FLOW_CANNOT_UNDO usa el texto fijo del diseño, el mismo de la ficha", () => {
     expect(FLOW_NO_DESHACE_BAJA).toBe("Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo");
-    expect(texto(409, "FLOW_CANNOT_UNDO")).toBe(FLOW_NO_DESHACE_BAJA);
+    expect(texto(409, "FLOW_CANNOT_UNDO", undefined, "baja")).toBe(FLOW_NO_DESHACE_BAJA);
     // Y es el mismo sin importar el contexto.
+    expect(texto(409, "FLOW_CANNOT_UNDO", undefined, "plan")).toBe(FLOW_NO_DESHACE_BAJA);
     expect(mensajeError(subs(409, "FLOW_CANNOT_UNDO"))).toBe(FLOW_NO_DESHACE_BAJA);
   });
 
   // Hoy en Lima: 2026-12-10 (15:00 UTC son las 10:00 allá).
-  describe("FLOW_CHARGING en plan y bajas según la fecha del primer cobro", () => {
+  describe("FLOW_CHARGING al cambiar el plan según la fecha del cobro", () => {
+    const plan = (details?: Record<string, unknown>) => texto(409, "FLOW_CHARGING", details, "plan");
     beforeEach(() => {
       jest.useFakeTimers({ now: new Date("2026-12-10T15:00:00Z") });
     });
@@ -403,43 +408,105 @@ describe("mensajeError de plan y bajas", () => {
       jest.useRealTimers();
     });
 
-    it("con el cobro por venir dice cuándo es y que hay que esperar", () => {
-      expect(texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-21" })).toBe(
-        "Flow está cobrando la suscripción programada (primer cobro el 21-12). Esperá a que entre el pago y hacelo sobre la suscripción nueva",
+    it("con el cobro por venir dice que hay otra suscripción de Flow y cuándo cobra", () => {
+      expect(plan({ subscriptionId: "s-9", nextChargeDate: "2026-12-21" })).toBe(
+        "Hay otra suscripción de Flow de este cliente que cobra el 21-12: no se cambia el plan desde acá hasta que ese cobro se resuelva.",
       );
-      // Mañana también es futuro.
-      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-11" })).toContain("primer cobro el 11-12");
     });
 
-    it("con el cobro hoy dice que Flow está cobrando hoy", () => {
-      expect(texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-10" })).toBe(
+    it("con el cobro hoy dice lo mismo, sin pedir que lo revise en Flow", () => {
+      const mensaje = plan({ nextChargeDate: "2026-12-10" });
+      expect(mensaje).toBe(
+        "Hay otra suscripción de Flow de este cliente que cobra el 10-12: no se cambia el plan desde acá hasta que ese cobro se resuelva.",
+      );
+      expect(mensaje).not.toContain("revisalo en Flow");
+    });
+
+    it("con el cobro ya pasado suma que lo revise en Flow si no entró", () => {
+      expect(plan({ nextChargeDate: "2026-12-05" })).toBe(
+        "Hay otra suscripción de Flow de este cliente que cobra el 05-12: no se cambia el plan desde acá hasta que ese cobro se resuelva. Si el cobro no entró, revisalo en Flow",
+      );
+    });
+
+    it("sin fecha no inventa una", () => {
+      expect(plan()).toBe(
+        "Hay otra suscripción de Flow de este cliente por cobrar: no se cambia el plan desde acá hasta que ese cobro se resuelva.",
+      );
+    });
+
+    it("no habla de dar de baja ni de esperar el pago de la programada", () => {
+      for (const nextChargeDate of ["2026-12-21", "2026-12-10", "2026-12-05"]) {
+        const mensaje = plan({ nextChargeDate });
+        expect(mensaje).not.toContain("baja");
+        expect(mensaje).not.toContain("Esperá");
+      }
+    });
+  });
+
+  describe("FLOW_CHARGING al dar de baja o cortar ahora según la fecha del cobro", () => {
+    const baja = (details?: Record<string, unknown>) => texto(409, "FLOW_CHARGING", details, "baja");
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date("2026-12-10T15:00:00Z") });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("con la fecha futura es otra Flow que sigue cobrando: no se da de baja hasta resolverla", () => {
+      const mensaje = baja({ subscriptionId: "s-9", nextChargeDate: "2026-12-21" });
+      expect(mensaje).toBe(
+        "Este cliente tiene otra suscripción de Flow que cobra el 21-12: no se da de baja desde acá hasta resolverla",
+      );
+      // Mañana también es futuro.
+      expect(baja({ nextChargeDate: "2026-12-11" })).toContain("cobra el 11-12");
+      expect(mensaje).not.toContain("Esperá");
+    });
+
+    it("con el cobro hoy dice que Flow está cobrando y que hay que esperar el pago", () => {
+      expect(baja({ subscriptionId: "s-9", nextChargeDate: "2026-12-10" })).toBe(
         "Flow está cobrando hoy la suscripción programada. Esperá a que entre el pago y hacelo sobre la suscripción nueva",
       );
     });
 
     it("con el cobro ya pasado no pide esperar: el cobro no se confirmó y hay que mirar en Flow", () => {
-      const mensaje = texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-05" });
+      const mensaje = baja({ subscriptionId: "s-9", nextChargeDate: "2026-12-05" });
       expect(mensaje).toBe(
         "El primer cobro de Flow del 05-12 no se confirmó. Revisalo en Flow antes de dar de baja: si el cobro fue rechazado, hay que cancelar esa suscripción en Flow y avisar para limpiarla",
       );
       expect(mensaje).not.toContain("Esperá");
     });
 
-    it("sin fecha dice que Flow está cobrando y que hay que esperar", () => {
-      expect(texto(409, "FLOW_CHARGING")).toBe(
-        "Flow está cobrando la suscripción programada. Esperá a que entre el pago y hacelo sobre la suscripción nueva",
-      );
+    it("sin fecha no inventa una ni pide esperar un pago", () => {
+      const mensaje = baja();
+      expect(mensaje).toBe("Este cliente tiene otra suscripción de Flow por cobrar: no se da de baja desde acá hasta resolverla");
+      expect(mensaje).not.toContain("Esperá");
     });
 
     it("la fecha se compara con el día de Lima, no con el de UTC", () => {
       // 02:00 UTC del 11-12 son las 21:00 del 10-12 en Lima: el 10-12 sigue siendo «hoy».
       jest.setSystemTime(new Date("2026-12-11T02:00:00Z"));
-      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-10" })).toContain("cobrando hoy");
-      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-09" })).toContain("no se confirmó");
+      expect(baja({ nextChargeDate: "2026-12-10" })).toContain("cobrando hoy");
+      expect(baja({ nextChargeDate: "2026-12-09" })).toContain("no se confirmó");
     });
   });
 
-  it("FLOW_CHARGING fuera del contexto de plan y bajas conserva el texto de «Registrar pago»", () => {
+  it("SCHEDULED_DUE no afirma que el cobro es hoy: la fecha puede haber pasado", () => {
+    const mensaje = texto(409, "SCHEDULED_DUE");
+    expect(mensaje).toBe(
+      "El primer cobro de la suscripción programada ya llegó (hoy o antes). Si entró, cambiá el plan sobre la suscripción nueva; si no entró, revisalo en Flow.",
+    );
+    expect(mensaje).not.toContain("es hoy");
+  });
+
+  it("PENDING_INVOICE pide cerrar y abrir un diálogo nuevo, no reintentar en el mismo", () => {
+    const mensaje = texto(409, "PENDING_INVOICE");
+    expect(mensaje).toBe(
+      "Flow tiene un cobro pendiente de esta suscripción. Cuando se pague, cerrá esta ventana y volvé a abrirla para intentarlo de nuevo.",
+    );
+    expect(mensaje).not.toContain("volvé a intentarlo");
+  });
+
+  it("FLOW_CHARGING sin contexto (E1) conserva el texto de «Registrar pago»", () => {
     expect(mensajeError(subs(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-21" }))).toBe(
       "Este cliente paga con Flow: Flow le cobra el 21-12. No se registra a mano.",
     );
@@ -465,14 +532,19 @@ describe("mensajeError de plan y bajas", () => {
   });
 
   it("un 404 sin código se lee por el estado, con el texto de que no se encontró", () => {
-    const mensaje = mensajeError(errorConRespuesta(404, { status: 404, error: "Plan no encontrado con id: 123" }), "plan");
-    expect(mensaje).toContain("No se encontró");
-    expect(mensaje).not.toContain("123");
-    expect(mensajeError(errorConRespuesta(404, {}), "plan")).toContain("No se encontró");
+    for (const contexto of ["plan", "baja"] as const) {
+      const mensaje = mensajeError(errorConRespuesta(404, { status: 404, error: "Plan no encontrado con id: 123" }), contexto);
+      expect(mensaje).toContain("No se encontró");
+      expect(mensaje).not.toContain("123");
+      expect(mensajeError(errorConRespuesta(404, {}), contexto)).toContain("No se encontró");
+    }
+    // Sin contexto (E1) queda el texto del backend.
+    expect(mensajeError(errorConRespuesta(404, { status: 404, error: "Suscripción no encontrada" }))).toBe("Suscripción no encontrada");
   });
 
   it("un 500 genérico se muestra como error genérico", () => {
     expect(mensajeError(errorConRespuesta(500, {}), "plan")).toBe("No se pudo guardar (error 500).");
+    expect(mensajeError(errorConRespuesta(500, {}), "baja")).toBe("No se pudo guardar (error 500).");
   });
 });
 
