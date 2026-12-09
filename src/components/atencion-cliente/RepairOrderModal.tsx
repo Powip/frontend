@@ -20,6 +20,25 @@ interface Props {
   onRepaired: () => void;
 }
 
+// Mismos largos que exige ms-ventas (repair-order.dto.ts); fuera de ellos responde 400 sin decir qué campo.
+const LIMITS = {
+  fullName: [3, 150],
+  phoneNumber: [3, 15],
+  address: [0, 150],
+  city: [0, 50],
+  district: [0, 50],
+  province: [0, 50],
+} as const;
+
+function fieldProblem(field: keyof typeof LIMITS, value: string) {
+  const [min, max] = LIMITS[field];
+  const length = value.trim().length;
+  if (min && !length) return 'Este dato es obligatorio.';
+  if (length < min) return `Escribe al menos ${min} caracteres.`;
+  if (length > max) return `Escribe máximo ${max} caracteres.`;
+  return null;
+}
+
 export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) {
   const queryClient = useQueryClient();
   const syncErrors = order.syncErrors ?? {};
@@ -31,6 +50,14 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
   const [district,    setDistrict]    = useState(order.customer?.district     ?? '');
   const [address,     setAddress]     = useState(order.customer?.address      ?? '');
   const [showRawData, setShowRawData] = useState(false);
+  const [triedToSave, setTriedToSave] = useState(false);
+
+  const values = { fullName, phoneNumber, province, city, district, address };
+  const fields = Object.keys(LIMITS) as (keyof typeof LIMITS)[];
+  const problem = (field: keyof typeof LIMITS) => {
+    const message = triedToSave ? fieldProblem(field, values[field]) : null;
+    return message && <p role="alert" className="text-xs text-destructive mt-1">{message}</p>;
+  };
 
   const isFieldError = (field: string) =>
     Object.keys(syncErrors).some((k) => k.toLowerCase().includes(field.toLowerCase()));
@@ -38,7 +65,10 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
   const { mutate: doRepair, isPending } = useMutation({
     mutationFn: () =>
       repairOrder(order.id, {
-        customer: { fullName, phoneNumber, province, city, district, address },
+        // Los vacíos no se envían: ms-ventas conserva lo que ya tiene el cliente.
+        customer: Object.fromEntries(
+          fields.map((field) => [field, values[field].trim()]).filter(([, value]) => value),
+        ),
       }),
     onSuccess: () => {
       toast.success(`Pedido ${order.orderNumber} movido a PREVENTA`);
@@ -53,6 +83,11 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
       toast.error(message);
     },
   });
+
+  const handleSave = () => {
+    setTriedToSave(true);
+    if (fields.every((field) => !fieldProblem(field, values[field]))) doRepair();
+  };
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -90,6 +125,7 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
               onChange={(e) => setFullName(e.target.value)}
               className={isFieldError('fullName') || isFieldError('customer_name') ? 'border-destructive' : ''}
             />
+            {problem('fullName')}
             {(isFieldError('fullName') || isFieldError('customer_name')) && (
               <p className="text-xs text-destructive mt-1 flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3" />
@@ -107,6 +143,7 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
               onChange={(e) => setPhoneNumber(e.target.value)}
               className={isFieldError('phoneNumber') || isFieldError('phone') ? 'border-destructive' : ''}
             />
+            {problem('phoneNumber')}
             {(isFieldError('phoneNumber') || isFieldError('phone')) && (
               <p className="text-xs text-destructive mt-1 flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3" />
@@ -122,6 +159,7 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
               onChange={(e) => setAddress(e.target.value)}
               className={isFieldError('address') ? 'border-destructive' : ''}
             />
+            {problem('address')}
             {isFieldError('address') && (
               <p className="text-xs text-destructive mt-1 flex items-center gap-1">
                 <AlertTriangle className="w-3 h-3" />
@@ -133,16 +171,19 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
           <div>
             <Label>Ciudad</Label>
             <Input value={city} onChange={(e) => setCity(e.target.value)} />
+            {problem('city')}
           </div>
 
           <div>
             <Label>Distrito</Label>
             <Input value={district} onChange={(e) => setDistrict(e.target.value)} />
+            {problem('district')}
           </div>
 
           <div className="col-span-2">
             <Label>Provincia</Label>
             <Input value={province} onChange={(e) => setProvince(e.target.value)} />
+            {problem('province')}
           </div>
         </div>
 
@@ -150,7 +191,7 @@ export function RepairOrderModal({ order, isOpen, onClose, onRepaired }: Props) 
           <Button variant="outline" onClick={onClose} disabled={isPending}>
             Cancelar
           </Button>
-          <Button onClick={() => doRepair()} disabled={isPending}>
+          <Button onClick={handleSave} disabled={isPending}>
             {isPending ? 'Guardando...' : 'Guardar como PREVENTA'}
           </Button>
         </DialogFooter>

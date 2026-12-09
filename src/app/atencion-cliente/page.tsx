@@ -124,6 +124,15 @@ export default function AtencionClientePage() {
   const [activeRootTab, setActiveRootTab] = useState("cc");
   const legacyTabActive = activeRootTab === "preventa" || activeRootTab === "correcciones";
 
+  // Enlace directo (?tab=correcciones&orderId=…). window.location evita el Suspense que exige useSearchParams.
+  const [repairOrderId, setRepairOrderId] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!canReadLegacyOrders || params.get("tab") !== "correcciones") return;
+    setActiveRootTab("correcciones");
+    setRepairOrderId(params.get("orderId"));
+  }, [canReadLegacyOrders]);
+
   // RBAC: solo admin/owner/superadmin ven la pestaña Movimientos
   const isAdmin =
     isSuperadmin(auth?.user) || hasAdminAccess(auth?.user?.role);
@@ -631,6 +640,8 @@ export default function AtencionClientePage() {
                 <CardContent>
                   <IncompleteOrdersTab
                     orders={incompleteOrders}
+                    openOrderId={repairOrderId}
+                    onOpened={() => setRepairOrderId(null)}
                     isLoading={incompleteLoading}
                     onRepaired={() => { refetchIncomplete(); refetchOrders(); }}
                   />

@@ -40,3 +40,15 @@ describe("IncompleteOrdersTab — N° Externo", () => {
     expect(screen.queryByRole("columnheader", { name: "N° Externo" })).not.toBeInTheDocument();
   });
 });
+
+describe("IncompleteOrdersTab — enlace directo", () => {
+  it("avisa que abrió «Corregir» solo cuando el pedido del enlace está en la lista", () => {
+    const onOpened = jest.fn();
+    const tab = (orders: OrderHeader[]) => <IncompleteOrdersTab orders={orders} isLoading={false} onRepaired={jest.fn()} openOrderId="o-2" onOpened={onOpened} />;
+    const view = render(tab([incompleto("o-1", "ORD-001")]));
+    expect(onOpened).not.toHaveBeenCalled();
+
+    view.rerender(tab([incompleto("o-1", "ORD-001"), incompleto("o-2", "ORD-002")]));
+    expect(onOpened).toHaveBeenCalledTimes(1);
+  });
+});
