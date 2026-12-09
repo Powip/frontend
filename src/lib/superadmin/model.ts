@@ -329,10 +329,13 @@ export function buildAvisos(f: {
   if (f.clients && f.companies) {
     const hoy = hoyLima(f.now);
     const limite = addDays(hoy, 7);
-    const n = f.rows.filter((r) => {
-      const fin = r.client?.endDate;
-      return r.bajaProgramada && !!fin && fin >= hoy && fin <= limite;
-    }).length;
+    // Una fila por empresa: dos empresas de un mismo dueño comparten la suscripción y cuentan una sola vez.
+    const suscripciones = new Set<string>();
+    for (const r of f.rows) {
+      const c = r.client;
+      if (r.bajaProgramada && c && c.endDate && c.endDate >= hoy && c.endDate <= limite) suscripciones.add(c.userId);
+    }
+    const n = suscripciones.size;
     if (n > 0)
       avisos.push({
         id: "bajas-7-dias",

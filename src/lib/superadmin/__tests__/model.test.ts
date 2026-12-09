@@ -434,16 +434,25 @@ describe("buildAvisos", () => {
     });
 
     it("el día de Lima manda: a las 02:00 UTC todavía es el 2 en Lima, no el 3", () => {
-      // 3-dic 02:00 UTC = 2-dic 21:00 en Lima. Con el día de UTC, la del 2 ya habría pasado y la del 10 entraría.
+      // 3-dic 02:00 UTC = 2-dic 21:00 en Lima: hoy es el 2 y la del 2 cuenta. Con el día de UTC (3), la del 2 ya habría
+      // pasado y solo contaría la del 9.
       const f = armar(
         [
           { id: "c1", over: conBaja("2026-12-02") },
           { id: "c2", over: conBaja("2026-12-09") },
-          { id: "c3", over: conBaja("2026-12-10") },
         ],
         new Date("2026-12-03T02:00:00Z"),
       );
       expect(aviso(f)?.texto).toBe("2 bajas programadas en los próximos 7 días");
+    });
+
+    it("una suscripción con dos empresas cuenta una sola vez", () => {
+      const companies = [company("c1", "u1"), company("c2", "u1")];
+      const cl = clients([client("u1", conBaja("2026-12-05"))]);
+      const rows = buildClientRows({ companies, clients: cl, users: [], usage: null, now: NOW });
+      expect(rows.filter((r) => r.bajaProgramada)).toHaveLength(2);
+      const f = { overview: overview(), clients: cl, rows, users: [], companies, now: NOW };
+      expect(aviso(f)?.texto).toBe("1 baja programada en los próximos 7 días");
     });
   });
 
