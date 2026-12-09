@@ -15,6 +15,7 @@ import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadm
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { CambiarPlanDialog, DeshacerCambioDePlanDialog, textoBajadaPendiente } from "./acciones/CambiarPlanDialog";
 import { CanalDialog } from "./acciones/CanalDialog";
 import { CompletarAltaDialog } from "./acciones/CompletarAltaDialog";
 import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
@@ -162,7 +163,7 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   );
 }
 
-type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension" | "reenviar" | "completar";
+type Accion = "pago" | "extender" | "addon" | "cambiarPlan" | "deshacerCambio" | "eximir" | "quitarExencion" | "suspension" | "reenviar" | "completar";
 
 function Excepcion({ o }: { o: AccessOverride }) {
   const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
@@ -199,6 +200,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
     now: now ?? new Date(),
   });
   const manual = client?.gateway === "MANUAL";
+  const enFlow = client?.gateway === "FLOW";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
   const cerrar = () => setAbierta(null);
@@ -221,10 +223,17 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
           )}
         </ul>
       )}
+      {client?.pendingPlan && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <span className="font-medium">{textoBajadaPendiente(client.pendingPlan, client.nextChargeDate)}</span>
+          {enFlow && boton("deshacerCambio", "Deshacer cambio")}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {client && manual && boton("pago", "Registrar pago")}
         {client && manual && boton("extender", "Extender")}
-        {client && boton("addon", manual ? "Agregar add-on" : "Regalar add-on")}
+        {client && (manual || enFlow) && !row.bajaProgramada && boton("cambiarPlan", "Cambiar plan")}
+        {client && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
         {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
         {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
@@ -234,6 +243,8 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
       {sinLink && <Nota tono="warn">Nunca se le mandó el link para crear la contraseña.</Nota>}
       {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "cambiarPlan" && <CambiarPlanDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "deshacerCambio" && <DeshacerCambioDePlanDialog client={client} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
       {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}

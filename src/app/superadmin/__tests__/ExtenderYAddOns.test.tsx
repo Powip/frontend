@@ -158,12 +158,13 @@ describe("Extender", () => {
 });
 
 describe("Add-ons", () => {
-  it("en Flow solo cortesía", async () => {
+  it("en Flow la cortesía sigue igual", async () => {
     (agregarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
     conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
-    expect(screen.getByRole("heading", { name: "Regalar add-on" })).toBeInTheDocument();
-    expect(screen.getByText("El add-on pago llega más adelante. Por ahora, solo de cortesía.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Agregar add-on" })).toBeInTheDocument();
+    expect(screen.queryByText(/llega más adelante/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Cortesía")).toBeChecked();
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
     expect(screen.queryByRole("option", { name: /Add-on viejo/ })).not.toBeInTheDocument();
@@ -182,10 +183,10 @@ describe("Add-ons", () => {
     });
   });
 
-  it("en Shopify también solo cortesía, y el aviso no nombra a Flow", async () => {
+  it("en Shopify también solo cortesía, y el diálogo no nombra a Flow", async () => {
     conQuery(<AddOnDialog client={client({ gateway: "SHOPIFY" })} onClose={jest.fn()} now={NOW} />);
     expect(screen.getByRole("heading", { name: "Regalar add-on" })).toBeInTheDocument();
-    expect(screen.getByText("El add-on pago llega más adelante. Por ahora, solo de cortesía.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
     expect(screen.queryByText(/Flow/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
@@ -205,11 +206,83 @@ describe("Add-ons", () => {
     expect(confirmar()).toBeDisabled();
   });
 
+  it("addOnPagoEnFlow", async () => {
+    (agregarAddOn as jest.Mock).mockResolvedValue([]);
+    const onClose = jest.fn();
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.change(screen.getByLabelText("Hasta (opcional)"), { target: { value: "2027-01-10" } });
+    expect(screen.queryByText("Flow lo suma a la próxima factura")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Pago en Flow"));
+    expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
+    // El precio es el del catálogo y no lleva fecha de fin: no hay campos para ninguno de los dos.
+    expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Hasta (opcional)")).not.toBeInTheDocument();
+    expect(confirmar()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(confirmar());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(agregarAddOn).toHaveBeenCalledWith("s1", {
+      requestId: expect.any(String),
+      code: "ia",
+      amount: null,
+      courtesy: false,
+      until: null,
+      reason: "Lo pidió el cliente",
+    });
+  });
+
+  it("pago en Flow: FLOW_REVIEW_NEEDED muestra los ids de Flow y ya no ofrece confirmar", async () => {
+    (agregarAddOn as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("Request failed"), {
+        isAxiosError: true,
+        response: { status: 409, data: { code: "FLOW_REVIEW_NEEDED", error: "revisar", details: { subscriptionId: "s1", addOnId: "x1", addOnCode: "ia" } } },
+      }),
+    );
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.click(screen.getByLabelText("Pago en Flow"));
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Flow pudo haber aplicado el cambio");
+    expect(screen.getByText("Add-on: ia")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+    expect(agregarAddOn).toHaveBeenCalledTimes(1);
+  });
+
+  it("pago en Flow: tras una falla sin respuesta reintenta lo mismo con el mismo requestId", async () => {
+    (agregarAddOn as jest.Mock).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce([]);
+    const onClose = jest.fn();
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.click(screen.getByLabelText("Pago en Flow"));
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
+    expect(screen.getByLabelText("Pago en Flow")).toBeDisabled();
+    fireEvent.click(confirmar());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [primero, segundo] = (agregarAddOn as jest.Mock).mock.calls;
+    expect(segundo[1]).toEqual(primero[1]);
+  });
+
+  it("en Mercado Pago sigue siendo solo cortesía", async () => {
+    conQuery(<AddOnDialog client={client({ gateway: "MERCADOPAGO" })} onClose={jest.fn()} now={NOW} />);
+    expect(screen.getByRole("heading", { name: "Regalar add-on" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Hasta (opcional)")).toBeInTheDocument();
+  });
+
   it("en manual se elige entre monto pactado y cortesía", async () => {
     (agregarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
     conQuery(<AddOnDialog client={client()} onClose={onClose} now={NOW} />);
     expect(screen.getByRole("heading", { name: "Agregar add-on" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     expect(screen.getByLabelText("Monto pactado (S/)")).toHaveValue("30");

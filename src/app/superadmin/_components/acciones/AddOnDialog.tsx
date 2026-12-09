@@ -16,17 +16,21 @@ import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
 import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
-import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
+import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, IdsDeFlow, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
-// FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow, Shopify (o
-// Mercado Pago): solo de cortesía; el add-on pago por la pasarela llega en la entrega 3.
+// FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow: de cortesía
+// o pago en Flow (E3: sin monto ni fecha de fin, el backend usa el precio del catálogo y Flow lo suma a la próxima
+// factura). En Shopify o Mercado Pago: solo de cortesía.
+
+type Modo = "pactado" | "cortesia" | "flow";
 
 const CATALOGO_MS = 5 * 60_000;
 
 export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
   const hoy = hoyLima(now ?? new Date());
   const manual = client.gateway === "MANUAL";
+  const enFlow = client.gateway === "FLOW";
   const catalogo = useQuery({
     queryKey: ["add-ons", "catalogo"],
     queryFn: ({ signal }) => fetchAddOns(signal),
@@ -36,28 +40,33 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
   const activos = (catalogo.data ?? []).filter((a) => a.active !== false);
 
   const [code, setCode] = useState("");
-  const [cortesia, setCortesia] = useState(!manual);
+  const [modo, setModo] = useState<Modo>(manual ? "pactado" : "cortesia");
   const [monto, setMonto] = useState("");
   const [hasta, setHasta] = useState("");
   const [motivo, setMotivo] = useState("");
 
+  const cortesia = modo === "cortesia";
+  const pagoFlow = modo === "flow";
   const yaLoTiene = client.addOns.find((a) => a.code === code) ?? null;
   const yaLoPagaEnFlow = !manual && !!yaLoTiene && !yaLoTiene.manual;
   const hastaValida = !cortesia || !hasta || hasta >= hoy;
   const valido =
-    !!code && !!motivo.trim() && (cortesia || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
+    !!code && !!motivo.trim() && (cortesia || pagoFlow || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
 
-  const { ejecutar, guardando, error, incierto } = useAccion(
+  // Pago en Flow: sin monto ni fecha de fin (el backend cobra el precio del catálogo). FLOW_REVIEW_NEEDED trae los ids de Flow.
+  const { ejecutar, guardando, error, incierto, revisionFlow } = useAccion(
     (requestId) =>
       agregarAddOn(client.subscriptionId ?? "", {
         requestId,
         code,
-        amount: cortesia ? null : Math.round(Number(monto) * 100) / 100,
+        amount: modo === "pactado" ? Math.round(Number(monto) * 100) / 100 : null,
         courtesy: cortesia,
         until: cortesia && hasta ? hasta : null,
         reason: motivo.trim(),
       }),
     cortesia ? "Add-on de cortesía agregado" : "Add-on agregado",
+    undefined,
+    "plan",
   );
 
   const elegir = (nuevo: string) => {
@@ -72,13 +81,17 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
 
   return (
     <DialogoAccion
-      titulo={manual ? "Agregar add-on" : "Regalar add-on"}
-      descripcion={manual ? "Con el monto pactado con el cliente o de cortesía." : "Sin cobro, hasta la fecha que elijas o sin fecha."}
+      titulo={manual || enFlow ? "Agregar add-on" : "Regalar add-on"}
+      descripcion={
+        manual
+          ? "Con el monto pactado con el cliente o de cortesía."
+          : enFlow
+            ? "De cortesía, sin cobro, o pago en Flow."
+            : "Sin cobro, hasta la fecha que elijas o sin fecha."
+      }
       guardando={guardando}
       onClose={onClose}
     >
-      {/* Texto a revisar (Octa): vale para Flow y para Shopify. */}
-      {!manual && <Nota>El add-on pago llega más adelante. Por ahora, solo de cortesía.</Nota>}
       <CamposAccion bloqueado={incierto}>
         <Campo id="addon-codigo" label="Add-on">
           <select
@@ -100,20 +113,29 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
         {/* Texto a revisar (Octa): nombra la pasarela de la suscripción (Shopify o, si no, Flow). */}
         {yaLoPagaEnFlow && <Nota tono="warn">{`Ese add-on ya lo paga con ${pasarelaQueCobra(client.gateway)}.`}</Nota>}
         {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
-        {manual && (
+        {(manual || enFlow) && (
           <fieldset className="flex gap-4">
             <legend className="sr-only">Cómo se da</legend>
+            {manual && (
+              <label className="flex items-center gap-2">
+                <input type="radio" name="addon-modo" checked={modo === "pactado"} onChange={() => setModo("pactado")} />
+                <span>Monto pactado</span>
+              </label>
+            )}
             <label className="flex items-center gap-2">
-              <input type="radio" name="addon-modo" checked={!cortesia} onChange={() => setCortesia(false)} />
-              <span>Monto pactado</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setCortesia(true)} />
+              <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setModo("cortesia")} />
               <span>Cortesía</span>
             </label>
+            {enFlow && (
+              <label className="flex items-center gap-2">
+                <input type="radio" name="addon-modo" checked={pagoFlow} onChange={() => setModo("flow")} />
+                <span>Pago en Flow</span>
+              </label>
+            )}
           </fieldset>
         )}
-        {!cortesia && (
+        {pagoFlow && <Nota>Flow lo suma a la próxima factura</Nota>}
+        {modo === "pactado" && (
           <Campo id="addon-monto" label="Monto pactado (S/)">
             <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
           </Campo>
@@ -127,7 +149,13 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
         <Motivo id="addon-motivo" value={motivo} onChange={setMotivo} />
       </CamposAccion>
       <ErrorAccion error={error} />
-      <Botones onClose={onClose} onConfirm={() => void confirmar()} guardando={guardando} deshabilitado={!valido} />
+      <IdsDeFlow revision={revisionFlow} />
+      <Botones
+        onClose={onClose}
+        onConfirm={revisionFlow ? undefined : () => void confirmar()}
+        guardando={guardando}
+        deshabilitado={!valido}
+      />
     </DialogoAccion>
   );
 }

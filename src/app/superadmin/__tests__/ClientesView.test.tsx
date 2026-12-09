@@ -302,7 +302,9 @@ it("la ficha ofrece las acciones según la pasarela", () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
   let ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+  // En Flow el add-on puede ser de cortesía o pago en Flow (E3): ya no es solo «Regalar».
+  expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+  expect(within(ficha).getByRole("button", { name: "Cambiar plan" })).toBeInTheDocument();
   expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
   expect(within(ficha).queryByRole("button", { name: "Extender" })).not.toBeInTheDocument();
   expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(1);
@@ -312,9 +314,85 @@ it("la ficha ofrece las acciones según la pasarela", () => {
   pintar();
   fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
   ficha = screen.getByRole("dialog");
-  for (const nombre of ["Registrar pago", "Extender", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
+  for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
     expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
   }
+});
+
+it("una suscripción de otra pasarela no ofrece cambiar el plan y sigue regalando add-ons", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, gateway: "MERCADOPAGO", subscriptionId: "s1" } : c)),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
+  expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+});
+
+it("con la baja programada la ficha no ofrece cambiar el plan", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  const baja = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: true };
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u1"
+        ? { ...c, subscriptionId: "s1", ...baja }
+        : c.userId === "u2"
+          ? { ...c, gateway: "MANUAL", subscriptionId: "s2", ...baja }
+          : c,
+    ),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
+});
+
+it("con una bajada de plan programada en Flow la ficha lo dice y deja deshacerla", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u1" ? { ...c, subscriptionId: "s1", pendingPlan: "Starter", nextChargeDate: "2026-12-25" } : c,
+    ),
+  });
+  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000002" });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Baja a Starter el 25-12-2026")).toBeInTheDocument();
+  fireEvent.click(within(ficha).getByRole("button", { name: "Deshacer cambio" }));
+  expect(screen.getByRole("heading", { name: "Deshacer cambio de plan" })).toBeInTheDocument();
+});
+
+it("sin fecha de cobro la bajada pendiente dice «en la próxima renovación»", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u1" ? { ...c, subscriptionId: "s1", pendingPlan: "Starter", nextChargeDate: null } : c,
+    ),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+  expect(within(screen.getByRole("dialog")).getByText("Baja a Starter en la próxima renovación")).toBeInTheDocument();
+});
+
+it("una manual con plan pendiente muestra la línea pero no el botón de deshacer", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) =>
+      c.userId === "u2" ? { ...c, gateway: "MANUAL", subscriptionId: "s2", pendingPlan: "Starter", nextChargeDate: "2026-12-25" } : c,
+    ),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+  const ficha = screen.getByRole("dialog");
+  expect(within(ficha).getByText("Baja a Starter el 25-12-2026")).toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Deshacer cambio" })).not.toBeInTheDocument();
 });
 
 it("los diálogos de la ficha toman el día en que se abren, no el de cuando se abrió Clientes", () => {

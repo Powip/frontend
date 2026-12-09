@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { pasarelaQueCobra } from "@/lib/superadmin/acciones";
+import type { RevisionDeFlow } from "@/lib/superadmin/acciones";
 import { diaCorto } from "@/lib/superadmin/fechas";
 
 // FEAT-37 tanda 2 — piezas comunes de los diálogos de acciones del superadmin.
@@ -76,6 +77,32 @@ export function ErrorAccion({ error }: { error: string | null }) {
     <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-[12px] text-red-800">
       {error}
     </p>
+  );
+}
+
+/**
+ * FEAT-37 E3 — `FLOW_REVIEW_NEEDED`: los ids de Flow que hay que mirar antes de volver a intentar. El texto de qué hacer
+ * es el del error (`ErrorAccion`); acá solo van los datos para buscarlo en Flow. Sin ids no pinta nada.
+ */
+export function IdsDeFlow({ revision }: { revision: RevisionDeFlow | null }) {
+  if (!revision || (revision.ids.length === 0 && !revision.toPlan && !revision.addOnCode)) return null;
+  return (
+    <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+      {revision.ids.length > 0 && (
+        <>
+          <p className="font-semibold">Para mirar en Flow:</p>
+          <ul className="list-inside list-disc">
+            {revision.ids.map((id) => (
+              <li key={id} className="break-all tabular-nums">
+                {id}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {revision.toPlan && <p>{`Plan al que se quería pasar: ${revision.toPlan}`}</p>}
+      {revision.addOnCode && <p>{`Add-on: ${revision.addOnCode}`}</p>}
+    </div>
   );
 }
 
