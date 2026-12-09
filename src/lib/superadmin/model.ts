@@ -324,7 +324,11 @@ export function buildAvisos(f: {
     const limite = addDays(hoy, 7);
     const n = new Set(
       f.clients.accessOverrides
-        .filter((o) => o.kind === "EXEMPT" && o.until !== null && o.until >= hoy && o.until <= limite)
+        .filter((o) => {
+          if (o.kind !== "EXEMPT" || o.until === null) return false;
+          const hasta = limaDay(o.until);
+          return hasta >= hoy && hasta <= limite;
+        })
         .map((o) => o.companyId),
     ).size;
     if (n > 0)

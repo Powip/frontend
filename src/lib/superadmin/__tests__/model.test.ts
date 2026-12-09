@@ -416,14 +416,33 @@ describe("buildAvisos", () => {
       expect(buildAvisos(f).map((a) => a.id)).not.toContain("exenciones");
     });
 
-    it("el día de hoy es el de Lima, no el de UTC", () => {
-      // 10-dic 03:00 UTC = 9-dic 22:00 en Lima: hoy es el 9, así que el 9 aún cuenta y el 16 es el último día.
-      const ahora = new Date("2026-12-10T03:00:00Z");
-      const f = armar(
-        { accessOverrides: [exencion("c1", "2026-12-08"), exencion("c2", "2026-12-09"), exencion("c3", "2026-12-16"), exencion("c4", "2026-12-17")] },
-        ahora,
-      );
-      expect(buildAvisos(f).find((a) => a.id === "exenciones")?.texto).toBe("2 exenciones vencen en 7 días");
+    // 10-dic 03:00 UTC = 9-dic 22:00 en Lima: hoy en Lima es el 9, en UTC sería el 10. Cada caso da otra cosa según el reloj.
+    const NOCHE_LIMA = new Date("2026-12-10T03:00:00Z");
+
+    it("el día de hoy es el de Lima, no el de UTC: la que vence el 9 todavía cuenta", () => {
+      const f = armar({ accessOverrides: [exencion("c1", "2026-12-09")] }, NOCHE_LIMA);
+      expect(buildAvisos(f).find((a) => a.id === "exenciones")?.texto).toBe("1 exención vence en 7 días");
+    });
+
+    it("el día de hoy es el de Lima, no el de UTC: la que vence el 17 queda fuera de los 7 días", () => {
+      const f = armar({ accessOverrides: [exencion("c1", "2026-12-17")] }, NOCHE_LIMA);
+      expect(buildAvisos(f).map((a) => a.id)).not.toContain("exenciones");
+    });
+
+    it("una fecha límite con hora se pasa al día de Lima antes de comparar: el borde de arriba", () => {
+      const f = armar({
+        accessOverrides: [
+          exencion("c1", "2026-12-10T03:00:00Z"), // 9-dic 22:00 en Lima: hoy + 7, cuenta
+          exencion("c2", "2026-12-10T05:00:00Z"), // 10-dic 00:00 en Lima: hoy + 8, no cuenta
+        ],
+      });
+      expect(buildAvisos(f).find((a) => a.id === "exenciones")?.texto).toBe("1 exención vence en 7 días");
+    });
+
+    it("una fecha límite con hora se pasa al día de Lima antes de comparar: el borde de abajo", () => {
+      // 2-dic 04:00 UTC = 1-dic 23:00 en Lima: venció ayer. Comparada como texto crudo parecería de hoy.
+      const f = armar({ accessOverrides: [exencion("c1", "2026-12-02T04:00:00Z")] });
+      expect(buildAvisos(f).map((a) => a.id)).not.toContain("exenciones");
     });
 
     it("sin las suscripciones no salen; sin las empresas no sale la de suspendidas", () => {
