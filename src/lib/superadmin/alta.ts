@@ -1,7 +1,15 @@
 // FEAT-37 E2 — lógica pura del alta completa del superadmin (cuenta, plan, empresa con almacén y link).
 // No hace llamadas ni toca el navegador: el diálogo llama a los servicios de `superadminAlta` y solo le pasa a
 // este módulo lo que salió, para saber qué se muestra y desde dónde se sigue.
-import type { AdminAction, AltaSuscripcionResultado, DueñoAsegurado, EmpresaAltaCreada, InvitacionEnviada } from "./types";
+import { addDays, hoyLima, limaDay } from "./fechas";
+import type {
+  AdminAction,
+  AltaEmpresaBody,
+  AltaSuscripcionResultado,
+  DueñoAsegurado,
+  EmpresaAltaCreada,
+  InvitacionEnviada,
+} from "./types";
 
 /** Los pasos que se llaman y se pueden repetir. El almacén llega dentro de la respuesta del paso de empresa. */
 export type PasoAlta = "cuenta" | "plan" | "empresa" | "link";
@@ -60,6 +68,17 @@ const SIN_ALMACEN = "no se pudo crear el almacén";
 
 const pendiente = (): EstadoPaso => ({ estado: "pendiente" });
 
+/**
+ * Qué quedó sin hacer cuando la empresa ya está guardada pero `ownerSync` o `warehouse` dicen `failed`; null si
+ * salió todo. Lo usan el paso de empresa del alta y «Completar alta» de la ficha, con las mismas palabras.
+ */
+export function textoEmpresaIncompleta(empresa: Pick<EmpresaAltaCreada, "ownerSync" | "warehouse">): string | null {
+  const motivos: string[] = [];
+  if (empresa.ownerSync === "failed") motivos.push(SIN_VINCULAR_AL_DUEÑO);
+  if (empresa.warehouse === "failed") motivos.push(SIN_ALMACEN);
+  return motivos.length ? `${EMPRESA_CREADA} ${motivos.join(" y ")}` : null;
+}
+
 /** Estado de partida. El `requestId` nace acá, una sola vez, y todos los estados siguientes lo conservan. */
 export function altaInicial(origen: OrigenAlta): Alta {
   const pasos: Record<LineaAlta, EstadoPaso> = {
@@ -117,12 +136,8 @@ export function aplicarResultado<P extends PasoAlta>(
   } else if (paso === "empresa") {
     const empresa = resultado as ResultadoDe["empresa"];
     siguiente.empresaId = empresa.id;
-    const motivos: string[] = [];
-    if (empresa.ownerSync === "failed") motivos.push(SIN_VINCULAR_AL_DUEÑO);
-    if (empresa.warehouse === "failed") motivos.push(SIN_ALMACEN);
-    pasos.empresa = motivos.length
-      ? { estado: "fallo", detalle: `${EMPRESA_CREADA} ${motivos.join(" y ")}` }
-      : ok();
+    const incompleta = textoEmpresaIncompleta(empresa);
+    pasos.empresa = incompleta ? { estado: "fallo", detalle: incompleta } : ok();
     pasos.almacen =
       empresa.warehouse === "failed" ? { estado: "fallo", detalle: `${EMPRESA_CREADA} ${SIN_ALMACEN}` } : ok();
   } else {
@@ -148,4 +163,54 @@ export function saltearPaso(alta: Alta, paso: PasoAlta, detalle: string): Alta {
 export function linkPendienteSegunHistorial(acciones: AdminAction[], userId: string): boolean {
   const propias = acciones.filter((a) => a.targetUserId === userId);
   return propias.some((a) => a.action === "OWNER_CREATED") && !propias.some((a) => a.action === "INVITE_SENT");
+}
+
+/** Pasados estos días desde que se creó la empresa, «Completar alta» solo se ofrece si el dueño sigue sin empresa. */
+export const DIAS_PARA_COMPLETAR_ALTA = 30;
+
+/**
+ * Si la ficha ofrece «Completar alta»: la empresa tiene dueño y se creó hace menos de 30 días (días de Lima), o la
+ * cuenta del dueño sigue sin empresa. Por qué el tope: repetir el alta en una empresa vieja que no tiene tienda por
+ * defecto crearía una. `cuentaCompanyId` undefined = la cuenta no llegó de ms-auth; `empresaCreadaEn` ausente = no
+ * se sabe cuándo se creó: en los dos casos esa condición no se cumple.
+ */
+export function puedeCompletarAlta(datos: {
+  ownerId: string | null;
+  companyId: string | null;
+  empresaCreadaEn: string | null | undefined;
+  cuentaCompanyId: string | null | undefined;
+  now: Date;
+}): boolean {
+  if (!datos.ownerId || !datos.companyId) return false;
+  const reciente =
+    !!datos.empresaCreadaEn && addDays(limaDay(datos.empresaCreadaEn), DIAS_PARA_COMPLETAR_ALTA) > hoyLima(datos.now);
+  return reciente || datos.cuentaCompanyId === null;
+}
+
+const texto = (valor: string | null | undefined): string | null => (valor?.trim() ? valor.trim() : null);
+
+/**
+ * El cuerpo de `crearEmpresaAlta` para repetir el alta de una empresa que ya existe, con sus datos actuales. El
+ * backend recupera la empresa por su dueño e ignora el cuerpo, pero lo valida igual: nombre, dirección, teléfono y
+ * correo de facturación son obligatorios (sin teléfono o correo de la empresa se usan los del dueño). Si falta
+ * alguno, `body` va en null y `faltan` dice cuáles.
+ */
+export function datosParaCompletarAlta(datos: {
+  userId: string;
+  empresa: { name?: string | null; cuit?: string | null; billingAddress?: string | null; phone?: string | null; billingEmail?: string | null };
+  dueño: { email?: string | null; phoneNumber?: string | null } | null;
+}): { body: AltaEmpresaBody | null; faltan: string[] } {
+  const { empresa, dueño } = datos;
+  const name = texto(empresa.name);
+  const billingAddress = texto(empresa.billingAddress);
+  const phone = texto(empresa.phone) ?? texto(dueño?.phoneNumber);
+  const billingEmail = texto(empresa.billingEmail) ?? texto(dueño?.email);
+  const faltan = [
+    name ? null : "el nombre",
+    billingAddress ? null : "la dirección de facturación",
+    phone ? null : "el teléfono",
+    billingEmail ? null : "el correo de facturación",
+  ].filter((f): f is string => f !== null);
+  if (!name || !billingAddress || !phone || !billingEmail) return { body: null, faltan };
+  return { body: { userId: datos.userId, name, ruc: texto(empresa.cuit), billingAddress, phone, billingEmail }, faltan };
 }

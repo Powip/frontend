@@ -11,8 +11,16 @@ import { AVISO_INCIERTO, esIncierto, mensajeError } from "@/lib/superadmin/accio
  * resultado en vez de aplicarlo dos veces. Mientras guarda no acepta otro clic. Después de una falla sin respuesta
  * clara (`incierto`) el diálogo bloquea los campos: con datos distintos y el mismo requestId el backend devolvería
  * lo de antes sin aplicar lo nuevo.
+ *
+ * `falla` es para una respuesta 200 que trae un paso sin hacer (la empresa del alta con el almacén en `failed`): si
+ * devuelve un texto, no es un éxito. Se muestra como error, el diálogo sigue abierto para reintentar, y las listas se
+ * refrescan porque algo sí se guardó.
  */
-export function useAccion<T>(fn: (requestId: string) => Promise<T>, exito: string | ((resultado: T) => string)) {
+export function useAccion<T>(
+  fn: (requestId: string) => Promise<T>,
+  exito: string | ((resultado: T) => string),
+  falla?: (resultado: T) => string | null,
+) {
   const queryClient = useQueryClient();
   const [requestId] = useState(() => crypto.randomUUID());
   const [guardando, setGuardando] = useState(false);
@@ -27,6 +35,13 @@ export function useAccion<T>(fn: (requestId: string) => Promise<T>, exito: strin
     setError(null);
     try {
       const resultado = await fn(requestId);
+      const incompleto = falla?.(resultado) ?? null;
+      if (incompleto) {
+        setIncierto(false);
+        setError(incompleto);
+        void queryClient.invalidateQueries({ queryKey: ["superadmin"] });
+        return undefined;
+      }
       toast.success(typeof exito === "function" ? exito(resultado) : exito);
       void queryClient.invalidateQueries({ queryKey: ["superadmin"] });
       return resultado;

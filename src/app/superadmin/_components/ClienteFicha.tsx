@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { usePaginas } from "@/hooks/usePaginas";
 import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
+import { datosParaCompletarAlta, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
 import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadmin/model";
@@ -15,12 +16,13 @@ import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, Admin
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
 import { CanalDialog } from "./acciones/CanalDialog";
+import { CompletarAltaDialog } from "./acciones/CompletarAltaDialog";
 import { ExencionDialog, QuitarExencionDialog } from "./acciones/ExencionDialog";
 import { ExtenderDialog } from "./acciones/ExtenderDialog";
-import { Nota } from "./acciones/ui";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
+import { Nota } from "./acciones/ui";
 import { FichaAddOns } from "./FichaAddOns";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
@@ -155,7 +157,7 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   );
 }
 
-type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension" | "reenviar";
+type Accion = "pago" | "extender" | "addon" | "eximir" | "quitarExencion" | "suspension" | "reenviar" | "completar";
 
 function Excepcion({ o }: { o: AccessOverride }) {
   const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
@@ -168,6 +170,11 @@ function Excepcion({ o }: { o: AccessOverride }) {
   );
 }
 
+function CompletarAlta({ ownerId, row, onClose }: { ownerId: string; row: ClientRow; onClose: () => void }) {
+  const { body, faltan } = datosParaCompletarAlta({ userId: ownerId, empresa: row.company ?? {}, dueño: row.owner });
+  return <CompletarAltaDialog body={body} faltan={faltan} onClose={onClose} />;
+}
+
 /** Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). */
 function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
@@ -175,6 +182,14 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const companyId = row.companyId;
   const ownerId = row.ownerId;
   if (!client && !companyId && !ownerId) return null;
+  // Un alta que se cortó después de crear la empresa: el dueño sin vincular o el almacén sin asociar.
+  const completar = puedeCompletarAlta({
+    ownerId,
+    companyId,
+    empresaCreadaEn: row.company?.createdAt,
+    cuentaCompanyId: row.owner ? row.owner.companyId : undefined,
+    now: now ?? new Date(),
+  });
   const manual = client?.gateway === "MANUAL";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
@@ -206,6 +221,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
         {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
         {ownerId && boton("reenviar", "Reenviar link")}
+        {completar && boton("completar", "Completar alta")}
       </div>
       {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
@@ -214,6 +230,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
       {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
       {ownerId && abierta === "reenviar" && <ReenviarLinkDialog userId={ownerId} correo={row.owner?.email ?? null} onClose={cerrar} />}
+      {completar && ownerId && abierta === "completar" && <CompletarAlta ownerId={ownerId} row={row} onClose={cerrar} />}
     </Seccion>
   );
 }

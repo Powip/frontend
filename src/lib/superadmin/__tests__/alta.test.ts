@@ -10,8 +10,11 @@ import {
   LINEAS_ALTA,
   mandarLinkPorDefecto,
   PASOS_ALTA,
+  datosParaCompletarAlta,
   pasoActual,
+  puedeCompletarAlta,
   saltearPaso,
+  textoEmpresaIncompleta,
   type Alta,
   type PasoAlta,
   type ResultadoDe,
@@ -257,5 +260,117 @@ describe("linkPendienteSegunHistorial", () => {
     const filas = [accion("OWNER_CREATED", "u-2"), accion("OWNER_CREATED", "u-1"), accion("INVITE_SENT", "u-2")];
     expect(linkPendienteSegunHistorial(filas, "u-1")).toBe(true);
     expect(linkPendienteSegunHistorial(filas, "u-2")).toBe(false);
+  });
+});
+
+describe("puedeCompletarAlta", () => {
+  const NOW = new Date("2026-12-10T15:00:00Z");
+  const base = {
+    ownerId: "u-1",
+    companyId: "c-1",
+    empresaCreadaEn: "2026-12-01T15:00:00Z",
+    cuentaCompanyId: "c-1" as string | null | undefined,
+    now: NOW,
+  };
+
+  it("una empresa de menos de 30 días se puede completar aunque el dueño ya esté vinculado", () => {
+    expect(puedeCompletarAlta(base)).toBe(true);
+    // El día 29 todavía; el día 30 ya no.
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: "2026-11-11T15:00:00Z" })).toBe(true);
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: "2026-11-10T15:00:00Z" })).toBe(false);
+  });
+
+  it("los días se cuentan en hora de Lima, no en UTC", () => {
+    // 03:00 UTC del 11-11 es todavía el 10-11 en Lima: 30 días hasta el 10-12.
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: "2026-11-11T03:00:00Z" })).toBe(false);
+    // Y 06:00 UTC del 11-11 ya es el 11-11 en Lima: 29 días.
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: "2026-11-11T06:00:00Z" })).toBe(true);
+    // «Hoy» también es de Lima: a las 02:00 UTC del 11-12 todavía es 10-12, así que una empresa del 11-11 tiene 29 días.
+    expect(puedeCompletarAlta({ ...base, now: new Date("2026-12-11T02:00:00Z"), empresaCreadaEn: "2026-11-11T20:00:00Z" })).toBe(true);
+  });
+
+  it("una empresa vieja se puede completar solo si la cuenta del dueño sigue sin empresa", () => {
+    const vieja = { ...base, empresaCreadaEn: "2026-06-01T15:00:00Z" };
+    expect(puedeCompletarAlta(vieja)).toBe(false);
+    expect(puedeCompletarAlta({ ...vieja, cuentaCompanyId: null })).toBe(true);
+  });
+
+  it("sin saber la fecha de la empresa o la cuenta del dueño no se ofrece nada de más", () => {
+    // Sin fecha, solo cuenta la cuenta del dueño; sin cuenta (la lista de usuarios no llegó), solo la fecha.
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: undefined })).toBe(false);
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: undefined, cuentaCompanyId: null })).toBe(true);
+    expect(puedeCompletarAlta({ ...base, empresaCreadaEn: "2026-06-01T15:00:00Z", cuentaCompanyId: undefined })).toBe(false);
+    expect(puedeCompletarAlta({ ...base, cuentaCompanyId: undefined })).toBe(true);
+  });
+
+  it("sin empresa o sin dueño no hay nada que completar", () => {
+    expect(puedeCompletarAlta({ ...base, companyId: null })).toBe(false);
+    expect(puedeCompletarAlta({ ...base, ownerId: null })).toBe(false);
+    expect(puedeCompletarAlta({ ...base, ownerId: null, cuentaCompanyId: null })).toBe(false);
+  });
+});
+
+describe("datosParaCompletarAlta", () => {
+  const empresa = {
+    name: " Tienda de prueba ",
+    cuit: "20123456789",
+    billingAddress: "Av. Ejemplo 123",
+    phone: "999000111",
+    billingEmail: "facturacion@ejemplo.test",
+  };
+
+  it("arma el cuerpo del alta con los datos actuales de la empresa", () => {
+    expect(datosParaCompletarAlta({ userId: "u-1", empresa, dueño: null })).toEqual({
+      body: {
+        userId: "u-1",
+        name: "Tienda de prueba",
+        ruc: "20123456789",
+        billingAddress: "Av. Ejemplo 123",
+        phone: "999000111",
+        billingEmail: "facturacion@ejemplo.test",
+      },
+      faltan: [],
+    });
+  });
+
+  it("sin RUC va en null; sin teléfono o correo de la empresa usa los del dueño", () => {
+    const { body, faltan } = datosParaCompletarAlta({
+      userId: "u-1",
+      empresa: { ...empresa, cuit: undefined, phone: "  ", billingEmail: undefined },
+      dueño: { email: "ana@ejemplo.test", phoneNumber: "988777666" },
+    });
+    expect(faltan).toEqual([]);
+    expect(body).toMatchObject({ ruc: null, phone: "988777666", billingEmail: "ana@ejemplo.test" });
+  });
+
+  it("si falta un dato que el backend exige, no arma el cuerpo y dice cuáles faltan", () => {
+    const resultado = datosParaCompletarAlta({
+      userId: "u-1",
+      empresa: { ...empresa, billingAddress: undefined, phone: undefined },
+      dueño: { email: "ana@ejemplo.test", phoneNumber: null },
+    });
+    expect(resultado.body).toBeNull();
+    expect(resultado.faltan).toEqual(["la dirección de facturación", "el teléfono"]);
+  });
+});
+
+describe("textoEmpresaIncompleta", () => {
+  const paso = (ownerSync: "ok" | "failed", warehouse: "ok" | "failed") => ({ ownerSync, warehouse });
+
+  it("ok y ok no tiene nada que decir", () => {
+    expect(textoEmpresaIncompleta(paso("ok", "ok"))).toBeNull();
+  });
+
+  it("dice qué falló con las mismas palabras del paso de empresa del alta", () => {
+    expect(textoEmpresaIncompleta(paso("ok", "failed"))).toBe("La empresa quedó creada, pero no se pudo crear el almacén");
+    expect(textoEmpresaIncompleta(paso("failed", "ok"))).toBe("La empresa quedó creada, pero no se pudo vincular al dueño");
+    expect(textoEmpresaIncompleta(paso("failed", "failed"))).toBe(
+      "La empresa quedó creada, pero no se pudo vincular al dueño y no se pudo crear el almacén",
+    );
+  });
+
+  it("es el mismo texto que deja aplicarResultado en el paso de empresa", () => {
+    const alta = aplicarResultado(altaInicial({ tipo: "nueva" }), "empresa", { id: "c-1", name: "T", ownerSync: "failed", warehouse: "failed" });
+    expect(alta.pasos.empresa.detalle).toBe(textoEmpresaIncompleta(paso("failed", "failed")));
   });
 });
