@@ -46,6 +46,8 @@ import CategoryTreeSelect from "@/components/catalog/CategoryTreeSelect";
 import CategoryQuickCreate from "@/components/catalog/CategoryQuickCreate";
 import { useCatalogCategories } from "@/hooks/useCatalogCategories";
 import { apiErrorInfo, buildVariantPatch, duplicateSkuKeys, skuKey } from "@/lib/catalog/catalogPayloads";
+import { applyPriceToVariants, type BulkPriceField } from "@/lib/catalog/variantBulkPrice";
+import { VariantBulkPrice } from "@/components/products/VariantBulkPrice";
 
 interface Category {
   id: string;
@@ -637,6 +639,17 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
       ),
     );
   };
+
+  // «Mismo precio para todas»: copia el precio de venta o el costo a todas las variantes editables.
+  const applyBulkPrice = (field: BulkPriceField, price: number) => {
+    const { variants: next, applied } = applyPriceToVariants(variants, field, price);
+    setVariants(next);
+    const label = field === "priceBase" ? "Precio base" : "Precio venta";
+    toast.success(
+      `${label} S/ ${price.toFixed(2)} aplicado a ${applied === 1 ? "1 variante" : `las ${applied} variantes`}.`,
+    );
+  };
+  const editableVariantCount = variants.filter((v) => !v.mergedInto).length;
 
   const resetForm = () => {
     setForm({
@@ -1449,6 +1462,14 @@ function ProductCreateFormForCompany({ editVariantId }: ProductCreateFormProps) 
               {variants.length > 0 && (
                 <div className="border-t pt-4 space-y-3">
                   <h3 className="font-semibold">Variantes generadas</h3>
+
+                  {editableVariantCount >= 2 && (
+                    <VariantBulkPrice
+                      editableCount={editableVariantCount}
+                      canSeeCosts={canSeeCosts}
+                      onApply={applyBulkPrice}
+                    />
+                  )}
 
                   {variants.map((variant, index) => (
                     <div
