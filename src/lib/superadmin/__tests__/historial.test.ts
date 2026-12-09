@@ -57,7 +57,7 @@ it("addOnsDeFlowDicenPagoEnFlow: agregar y quitar un add-on pago en Flow lo acla
 });
 
 it("acción desconocida muestra su nombre", () => {
-  expect(textoAccion(accion("USER_DEACTIVATED"))).toBe("USER_DEACTIVATED");
+  expect(textoAccion(accion("ACCION_QUE_NO_EXISTE"))).toBe("ACCION_QUE_NO_EXISTE");
 });
 
 it("un detalle incompleto no rompe el texto", () => {
@@ -241,5 +241,59 @@ it("textosDeCambioDePlanYBajas: el filtro del historial tiene los grupos de plan
     id: "bajas",
     label: "Bajas",
     acciones: ["CANCEL_SCHEDULED", "CANCEL_UNDONE", "CANCELED_NOW"],
+  });
+});
+
+// FEAT-37 T3-4 (FU1): acciones sobre usuarios. El detalle lo arma `AdminUsersServiceImpl` de ms-auth: solo nombres de
+// campos y de roles, y el correo ya enmascarado. Nunca valores de la persona.
+const deUsuario = (action: string, detail: Record<string, unknown> | null = null): AdminAction => ({
+  ...accion(action, detail),
+  subscriptionId: null,
+  source: "usuarios",
+});
+
+it("textosDelHistorial: las cinco acciones de Usuarios", () => {
+  expect(textoAccion(deUsuario("USER_DEACTIVATED", { active: false }))).toBe("Desactivó la cuenta");
+  expect(textoAccion(deUsuario("USER_REACTIVATED", { active: true }))).toBe("Reactivó la cuenta");
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS", to: "OPERACIONES", ownerChanged: false }))).toBe(
+    "Cambió el rol de VENTAS a OPERACIONES",
+  );
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "ADMINISTRADOR", to: "VENTAS", ownerChanged: true }))).toBe(
+    "Cambió el rol de ADMINISTRADOR a VENTAS (cambió quién administra la empresa)",
+  );
+  expect(textoAccion(deUsuario("PASSWORD_LINK_SENT", { sentTo: "j\u2022\u2022\u2022@dominio.test" }))).toBe(
+    "Mandó el link para cambiar la contraseña a j\u2022\u2022\u2022@dominio.test",
+  );
+  expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", { fields: ["name", "district"] }))).toBe("Editó el perfil (nombre, distrito)");
+  expect(
+    textoAccion(
+      deUsuario("USER_PROFILE_UPDATED", { fields: ["surname", "phoneNumber", "identityDocument", "address"] }),
+    ),
+  ).toBe("Editó el perfil (apellido, teléfono, documento, dirección)");
+});
+
+it("textosDelHistorial: un detalle incompleto o con campos de más no rompe ni inventa", () => {
+  expect(textoAccion(deUsuario("USER_DEACTIVATED"))).toBe("Desactivó la cuenta");
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", null))).toBe("Cambió el rol");
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { to: "VENTAS" }))).toBe("Cambió el rol a VENTAS");
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS" }))).toBe("Cambió el rol de VENTAS");
+  expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS", to: "COURIER", ownerChanged: "true" }))).toBe(
+    "Cambió el rol de VENTAS a COURIER",
+  );
+  expect(textoAccion(deUsuario("PASSWORD_LINK_SENT", null))).toBe("Mandó el link para cambiar la contraseña");
+  expect(textoAccion(deUsuario("PASSWORD_LINK_SENT", { sentTo: "  " }))).toBe("Mandó el link para cambiar la contraseña");
+  expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", null))).toBe("Editó el perfil");
+  expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", { fields: [] }))).toBe("Editó el perfil");
+  // Un campo que este front no conoce se muestra tal cual; algo que no es texto se descarta.
+  expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", { fields: ["name", "nuevoCampo", 3, null] }))).toBe(
+    "Editó el perfil (nombre, nuevoCampo)",
+  );
+});
+
+it("textosDelHistorial: el filtro del historial tiene el grupo Usuarios", () => {
+  expect(TIPOS_ACCION.find((t) => t.id === "usuarios")).toEqual({
+    id: "usuarios",
+    label: "Usuarios",
+    acciones: ["USER_DEACTIVATED", "USER_REACTIVATED", "USER_ROLE_CHANGED", "PASSWORD_LINK_SENT", "USER_PROFILE_UPDATED"],
   });
 });

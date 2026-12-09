@@ -127,6 +127,37 @@ function corteInmediato(d: Detalle): string {
   return `Cortó el acceso ahora (perdió ${perdidos === 1 ? "1 día pagado" : `${perdidos} días pagados`})`;
 }
 
+/** Nombre de cada campo del perfil en el detalle de `USER_PROFILE_UPDATED` (ms-auth guarda solo los nombres, nunca los valores). */
+const CAMPOS_DE_PERFIL: Record<string, string> = {
+  name: "nombre",
+  surname: "apellido",
+  phoneNumber: "teléfono",
+  identityDocument: "documento",
+  address: "dirección",
+  district: "distrito",
+};
+
+/** Usuarios (T3-4): `{from, to, ownerChanged}`. Un `ownerChanged` que no es el booleano `true` no se afirma. */
+function rolCambiado(d: Detalle): string {
+  const desde = texto(d.from);
+  const hacia = texto(d.to);
+  const base = `Cambió el rol${desde ? ` de ${desde}` : ""}${hacia ? ` a ${hacia}` : ""}`;
+  return d.ownerChanged === true ? `${base} (cambió quién administra la empresa)` : base;
+}
+
+/** Usuarios (T3-4): `{sentTo}` ya enmascarado por ms-auth. */
+function linkDeContrasena(d: Detalle): string {
+  const base = "Mandó el link para cambiar la contraseña";
+  const a = texto(d.sentTo);
+  return a ? `${base} a ${a}` : base;
+}
+
+/** Usuarios (T3-4): `{fields: [...]}`. Un campo que este front no conoce se muestra tal cual. */
+function perfilEditado(d: Detalle): string {
+  const campos = Array.isArray(d.fields) ? d.fields.map(texto).filter((c): c is string => c !== null) : [];
+  return campos.length > 0 ? `Editó el perfil (${campos.map((c) => CAMPOS_DE_PERFIL[c] ?? c).join(", ")})` : "Editó el perfil";
+}
+
 export function textoAccion(a: AdminAction): string {
   const d = objeto(a.detail);
   switch (a.action) {
@@ -174,6 +205,16 @@ export function textoAccion(a: AdminAction): string {
       return bajaDeshecha(d);
     case "CANCELED_NOW":
       return corteInmediato(d);
+    case "USER_DEACTIVATED":
+      return "Desactivó la cuenta";
+    case "USER_REACTIVATED":
+      return "Reactivó la cuenta";
+    case "USER_ROLE_CHANGED":
+      return rolCambiado(d);
+    case "PASSWORD_LINK_SENT":
+      return linkDeContrasena(d);
+    case "USER_PROFILE_UPDATED":
+      return perfilEditado(d);
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -195,4 +236,9 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "unit-economics", label: "Unit Economics", acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"] },
   { id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] },
   { id: "altas", label: "Altas", acciones: ["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"] },
+  {
+    id: "usuarios",
+    label: "Usuarios",
+    acciones: ["USER_DEACTIVATED", "USER_REACTIVATED", "USER_ROLE_CHANGED", "PASSWORD_LINK_SENT", "USER_PROFILE_UPDATED"],
+  },
 ];

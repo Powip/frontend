@@ -2,6 +2,7 @@
  * Tests: reglas puras de las acciones de cobro del superadmin (FEAT-37 tanda 2).
  */
 import {
+  campoDeError,
   type ContextoError,
   codigoDeError,
   coberturaManual,
@@ -630,5 +631,112 @@ describe("codigoDeError", () => {
     expect(codigoDeError(errorConRespuesta(500, "Internal Server Error"))).toBeNull();
     expect(codigoDeError(errorConRespuesta(409, { code: 7 }))).toBeNull();
     expect(codigoDeError(null)).toBeNull();
+  });
+});
+
+// FEAT-37 T3-4 (FU1): acciones sobre usuarios. ms-auth contesta {code, message, details?}; el contexto "usuario" ajusta
+// los códigos que en el alta significan otra cosa (documento repetido, esperá, correo).
+describe("mensajeError de las acciones sobre usuarios", () => {
+  const auth = (status: number, code: string, details?: Record<string, unknown>, message = "Texto de ms-auth que no se muestra") =>
+    errorConRespuesta(status, { code, message, ...(details ? { details } : {}) });
+  const usuario = (status: number, code: string, details?: Record<string, unknown>, message?: string) =>
+    mensajeError(auth(status, code, details, message), "usuario");
+
+  it("cada código de las cuatro rutas tiene su texto, con o sin contexto", () => {
+    const textos: [number, string, string][] = [
+      [409, "PROTECTED", "Es una cuenta protegida: no se cambia desde el panel."],
+      [409, "SUPERADMIN", "Es superadmin: no se cambia desde el panel."],
+      [409, "SELF", "Es tu propia cuenta: no se cambia desde el panel."],
+      [409, "OWNER_USE_SUSPEND", "Es el dueño de la empresa: usá Suspender en la ficha de la empresa."],
+      [422, "ROLE_NOT_ALLOWED", "Ese rol no se puede poner desde el panel: tiene que ser uno de la lista, y una cuenta con un rol propio de la empresa se cambia desde la empresa."],
+      [409, "INACTIVE", "La cuenta está desactivada: reactivala primero."],
+      [409, "NO_EMAIL", "La cuenta no tiene un correo válido: no se le puede mandar el link."],
+      [409, "INTEGRITY_CONFLICT", "No se pudo guardar el cambio por un conflicto con los datos guardados. Recargá y probá de nuevo."],
+      [409, "user_write_conflict", "Otra persona cambió esta cuenta mientras tanto: actualizá la lista y probá de nuevo."],
+    ];
+    for (const [status, code, texto] of textos) {
+      expect(mensajeError(auth(status, code))).toBe(texto);
+      expect(usuario(status, code)).toBe(texto);
+    }
+  });
+
+  it("EMAIL_FAILED y EMAIL_SEND_FAILED dicen lo mismo: no se pudo enviar el correo", () => {
+    expect(usuario(502, "EMAIL_FAILED")).toBe("No se pudo enviar el correo");
+    expect(usuario(502, "EMAIL_SEND_FAILED")).toBe("No se pudo enviar el correo");
+    expect(mensajeError(auth(502, "EMAIL_FAILED"))).toBe("No se pudo enviar el correo");
+    // El alta (E2) conserva su texto de siempre.
+    expect(mensajeError(auth(502, "EMAIL_SEND_FAILED"))).toBe("No se pudo mandar el correo. Probá de nuevo");
+  });
+
+  it("TOO_SOON dice los segundos que faltan; sin ellos, un minuto", () => {
+    expect(usuario(429, "TOO_SOON", { retryAfterSeconds: 42 })).toBe("Esperá 42 s");
+    expect(usuario(429, "TOO_SOON", { retryAfterSeconds: 41.2 })).toBe("Esperá 42 s");
+    expect(usuario(429, "TOO_SOON")).toBe("Esperá un minuto antes de volver a mandarlo");
+    expect(usuario(429, "TOO_SOON", { retryAfterSeconds: "pronto" })).toBe("Esperá un minuto antes de volver a mandarlo");
+    expect(usuario(429, "TOO_SOON", { retryAfterSeconds: 0 })).toBe("Esperá un minuto antes de volver a mandarlo");
+    // Un 429 sin el código de ms-auth (por ejemplo, de la puerta de entrada) se lee igual.
+    expect(mensajeError(errorConRespuesta(429, {}), "usuario")).toBe("Esperá un minuto antes de volver a mandarlo");
+    // En el alta no cambia.
+    expect(mensajeError(auth(429, "TOO_SOON", { retryAfterSeconds: 42 }))).toBe("Esperá un minuto antes de volver a mandarlo");
+  });
+
+  it("DOCUMENT_IN_USE al editar no manda a usar la cuenta existente: dice que es de otra cuenta", () => {
+    const texto = usuario(409, "DOCUMENT_IN_USE");
+    expect(texto).toBe("Ya existe otra cuenta con ese documento de identidad");
+    expect(texto).not.toContain("buscala");
+    // En el alta sigue diciendo si la otra cuenta ya tiene empresa.
+    expect(mensajeError(auth(409, "DOCUMENT_IN_USE", { hasCompany: true }))).toContain("ya tiene una empresa");
+  });
+
+  it("INVALID_FIELD muestra el texto de ms-auth (dice qué campo y qué pasa) y, sin él, uno genérico", () => {
+    expect(usuario(400, "INVALID_FIELD", { field: "name" }, "El nombre no puede quedar en blanco.")).toBe("El nombre no puede quedar en blanco.");
+    expect(mensajeError(errorConRespuesta(400, { code: "INVALID_FIELD", details: { field: "name" } }), "usuario")).toBe("Revisá ese dato");
+  });
+
+  it("REQUEST_ID_REUSED y el 404 hablan de la cuenta, no del cliente", () => {
+    expect(usuario(409, "REQUEST_ID_REUSED")).toBe("Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo");
+    expect(usuario(404, "USER_NOT_FOUND")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
+    expect(mensajeError(errorConRespuesta(404, {}), "usuario")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
+    expect(mensajeError(errorConRespuesta(404, "Not Found"), "usuario")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
+  });
+
+  it("los 401 y 403 siguen siendo sesión y permiso", () => {
+    expect(mensajeError(errorConRespuesta(401, {}), "usuario")).toBe("La sesión venció. Volvé a entrar.");
+    expect(mensajeError(errorConRespuesta(403, {}), "usuario")).toBe("No tenés permiso para esta acción.");
+  });
+
+  it("sin respuesta es un problema de conexión", () => {
+    expect(mensajeError(new Error("Network Error"), "usuario")).toBe("No se pudo conectar. Probá de nuevo");
+  });
+
+  it("EMAIL_FAILED no es incierto: ms-auth no dejó nada anotado y se reintenta con el mismo requestId", () => {
+    expect(esIncierto(errorConRespuesta(502, { code: "EMAIL_FAILED" }))).toBe(false);
+    expect(esIncierto(errorConRespuesta(502, { code: "EMAIL_SEND_FAILED" }))).toBe(false);
+    // Un 502 de otra cosa (el intermediario, el proveedor) sí es dudoso.
+    expect(esIncierto(errorConRespuesta(502, {}))).toBe(true);
+    expect(esIncierto(errorConRespuesta(500, { code: "OTRO" }))).toBe(true);
+  });
+
+  it("un choque de datos o de lectura no es incierto: no se escribió nada", () => {
+    expect(esIncierto(errorConRespuesta(409, { code: "INTEGRITY_CONFLICT" }))).toBe(false);
+    expect(esIncierto(errorConRespuesta(409, { code: "user_write_conflict" }))).toBe(false);
+  });
+});
+
+describe("campoDeError", () => {
+  it("INVALID_FIELD apunta al campo que dice ms-auth", () => {
+    expect(campoDeError(errorConRespuesta(400, { code: "INVALID_FIELD", details: { field: "phoneNumber" } }))).toBe("phoneNumber");
+  });
+
+  it("DOCUMENT_IN_USE apunta al documento", () => {
+    expect(campoDeError(errorConRespuesta(409, { code: "DOCUMENT_IN_USE" }))).toBe("identityDocument");
+  });
+
+  it("sin campo, con otro código o sin respuesta da null", () => {
+    expect(campoDeError(errorConRespuesta(400, { code: "INVALID_FIELD" }))).toBeNull();
+    expect(campoDeError(errorConRespuesta(400, { code: "INVALID_FIELD", details: { field: 3 } }))).toBeNull();
+    expect(campoDeError(errorConRespuesta(409, { code: "SELF" }))).toBeNull();
+    expect(campoDeError(new Error("Network Error"))).toBeNull();
+    expect(campoDeError(null)).toBeNull();
   });
 });

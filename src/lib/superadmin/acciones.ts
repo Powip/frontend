@@ -109,6 +109,19 @@ const MENSAJES: Record<string, string> = {
   UNTIL_NOT_FOR_FLOW: "En Flow el add-on se cobra hasta que se quite: no lleva fecha de fin.",
   ADDON_NOT_AVAILABLE: "Ese add-on no está disponible para este plan: elegí otro.",
   ADDON_ALREADY_ACTIVE: "Ya tiene ese add-on.",
+  // FEAT-37 T3-4: acciones sobre usuarios (ms-auth). Cada texto dice por qué no y qué hacer.
+  PROTECTED: "Es una cuenta protegida: no se cambia desde el panel.",
+  SUPERADMIN: "Es superadmin: no se cambia desde el panel.",
+  SELF: "Es tu propia cuenta: no se cambia desde el panel.",
+  OWNER_USE_SUSPEND: "Es el dueño de la empresa: usá Suspender en la ficha de la empresa.",
+  ROLE_NOT_ALLOWED:
+    "Ese rol no se puede poner desde el panel: tiene que ser uno de la lista, y una cuenta con un rol propio de la empresa se cambia desde la empresa.",
+  INACTIVE: "La cuenta está desactivada: reactivala primero.",
+  NO_EMAIL: "La cuenta no tiene un correo válido: no se le puede mandar el link.",
+  EMAIL_FAILED: "No se pudo enviar el correo",
+  INTEGRITY_CONFLICT: "No se pudo guardar el cambio por un conflicto con los datos guardados. Recargá y probá de nuevo.",
+  // ms-auth lo contesta con este código en minúsculas (`UserWriteConflictException`): nada se escribió, se relee y se reintenta.
+  user_write_conflict: "Otra persona cambió esta cuenta mientras tanto: actualizá la lista y probá de nuevo.",
   // Flow devolvió un error: el pedido pudo no haberse aplicado. «Reintentar» conserva el requestId (ver `esIncierto`).
   FLOW_ERROR: "Flow no respondió bien. Probá de nuevo en un momento.",
   // La llamada anterior pudo haber llegado a Flow. Con el mismo requestId el backend repite este 409 sin volver a llamar.
@@ -164,6 +177,8 @@ interface RespuestaError {
           extraRucs?: unknown;
           toPlan?: unknown;
           addOnCode?: unknown;
+          retryAfterSeconds?: unknown;
+          field?: unknown;
         };
       }
     | string;
@@ -171,14 +186,15 @@ interface RespuestaError {
 
 /**
  * Falla sin respuesta clara (sin respuesta o 5xx): el backend pudo haberlo guardado. Reintentar con el mismo
- * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos. Excepción: EMAIL_SEND_FAILED.
+ * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos. Excepción: EMAIL_SEND_FAILED y EMAIL_FAILED.
  */
 export function esIncierto(error: unknown): boolean {
   const response = (error as { response?: RespuestaError } | null)?.response;
   const code = typeof response?.data === "object" ? response.data?.code : undefined;
   // El correo del link que no salió responde 502, pero ms-auth no registró nada: se reintenta con el mismo requestId.
   // Tampoco COMPANY_UNAVAILABLE (503): se cortó antes de tocar nada.
-  if (code === "EMAIL_SEND_FAILED" || code === "COMPANY_UNAVAILABLE") return false;
+  // EMAIL_FAILED es lo mismo del link de contraseña de Usuarios (T3-4): el correo no salió y ms-auth revirtió el historial.
+  if (code === "EMAIL_SEND_FAILED" || code === "EMAIL_FAILED" || code === "COMPANY_UNAVAILABLE") return false;
   // FLOW_REVIEW_NEEDED es un 409 y no un 5xx, pero Flow pudo haber aplicado el cambio: igual que FLOW_ERROR (502), nunca
   // se reintenta con un requestId nuevo solo. Los campos quedan bloqueados y la persona mira Flow antes de abrir otro intento.
   if (code === "FLOW_REVIEW_NEEDED") return true;
@@ -284,9 +300,10 @@ function primerMensajeDeCampo(data: object): string | null {
  * - `"alta"`: alta completa.
  * - `"plan"`: cambiar el plan y su preview (E3).
  * - `"baja"`: programar la baja, deshacerla y cortar ahora (E3).
+ * - `"usuario"`: las acciones sobre una cuenta de Usuarios (T3-4): desactivar, rol, link de contraseña y perfil.
  * Sin contexto es el de «Registrar pago» y «Extender» (E1).
  */
-export type ContextoError = "alta" | "plan" | "baja";
+export type ContextoError = "alta" | "plan" | "baja" | "usuario";
 
 const MENSAJE_NO_ENCONTRADO =
   "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
@@ -329,18 +346,66 @@ function textoFlowCobraBaja(nextChargeDate: unknown): string {
   return "Este cliente tiene otra suscripción de Flow por cobrar: no se da de baja desde acá hasta resolverla";
 }
 
+/** Lo que en Usuarios (T3-4) se dice distinto que en el alta o en cobros. */
+const MENSAJES_USUARIO: Record<string, string> = {
+  // En el alta el documento repetido manda a usar la cuenta que ya existe; al editar, es de OTRA cuenta (sin `details`).
+  DOCUMENT_IN_USE: "Ya existe otra cuenta con ese documento de identidad",
+  REQUEST_ID_REUSED: "Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo",
+  // Una cuenta desactivada sí se encuentra (se reactiva desde Usuarios): el texto del alta no vale.
+  USER_NOT_FOUND: "No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.",
+  // EMAIL_FAILED (el link de contraseña) y EMAIL_SEND_FAILED (invitar, E2) dicen lo mismo.
+  EMAIL_SEND_FAILED: "No se pudo enviar el correo",
+};
+
+const ESPERAR_UN_MINUTO = "Esperá un minuto antes de volver a mandarlo";
+
+/** `details.retryAfterSeconds` de un TOO_SOON (1 a 60): «Esperá 42 s»; sin un número válido, el minuto entero. */
+function textoEsperar(retryAfterSeconds: unknown): string {
+  return typeof retryAfterSeconds === "number" && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+    ? `Esperá ${Math.ceil(retryAfterSeconds)} s`
+    : ESPERAR_UN_MINUTO;
+}
+
+function textoDeUsuario(code: string | null, data: Exclude<RespuestaError["data"], string | undefined>, status?: number): string | null {
+  if (code === "TOO_SOON" || (!code && status === 429)) return textoEsperar(data.details?.retryAfterSeconds);
+  // Dice qué campo y qué pasa («El nombre no puede quedar en blanco.») y no repite el valor.
+  if (code === "INVALID_FIELD") return textoDelBackend(data) ?? "Revisá ese dato";
+  if (code && MENSAJES_USUARIO[code]) return MENSAJES_USUARIO[code];
+  if (!code && status === 404) return MENSAJES_USUARIO.USER_NOT_FOUND;
+  return null;
+}
+
+/**
+ * El campo del formulario de perfil al que apunta un error de ms-auth: `INVALID_FIELD` trae `details.field` y
+ * `DOCUMENT_IN_USE` es del documento. Los nombres son los del cuerpo de `PUT /users/{id}/profile`. null = un error que
+ * no es de un campo (se muestra arriba).
+ */
+export function campoDeError(error: unknown): string | null {
+  const data = (error as { response?: RespuestaError } | null)?.response?.data;
+  if (typeof data !== "object" || data === null) return null;
+  if (data.code === "DOCUMENT_IN_USE") return "identityDocument";
+  if (data.code !== "INVALID_FIELD") return null;
+  const campo = data.details?.field;
+  return typeof campo === "string" && campo ? campo : null;
+}
+
 /**
  * Texto para la persona a partir del error de una acción. `contexto: "alta"` ajusta los códigos que significan otra
  * cosa en el alta completa: END_DATE_OUT_OF_RANGE dice que el plan ya habría vencido si el alta es con pago (`modo`
  * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender». `contexto: "plan"` (cambiar el
  * plan) y `"baja"` (programar la baja, deshacerla y cortar ahora) cambian FLOW_CHARGING, que en cada acción pasa por
- * otra causa, y leen un 404 sin código (suscripción, plan o add-on que no están) por el estado.
+ * otra causa, y leen un 404 sin código (suscripción, plan o add-on que no están) por el estado. `"usuario"` (T3-4) dice
+ * los segundos de un TOO_SOON, que un documento repetido es de otra cuenta y que los dos fallos de correo son el mismo.
  */
 export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "pago" | "cortesia"): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
   const code = typeof data.code === "string" ? data.code : null;
+  if (contexto === "usuario") {
+    const propio = textoDeUsuario(code, data, response.status);
+    if (propio) return propio;
+  }
   if (code === "FLOW_CHARGING") {
     if (contexto === "plan") return textoFlowCobraPlan(data.details?.nextChargeDate);
     if (contexto === "baja") return textoFlowCobraBaja(data.details?.nextChargeDate);

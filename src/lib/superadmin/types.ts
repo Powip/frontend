@@ -553,3 +553,38 @@ export interface EmpresaAltaCreada {
   /** Asociar la tienda a su almacén principal en ms-logistics. */
   warehouse: PasoEmpresa;
 }
+
+// --- FEAT-37 T3-4: acciones sobre usuarios (`/api/v1/auth/admin/users/{id}/...` de ms-auth). ---
+
+/** Respuesta de `POST /users/{id}/status`. En una repetición es lo que se hizo entonces, no el estado de hoy. */
+export interface EstadoCambiado {
+  userId: string;
+  active: boolean;
+}
+
+/** Respuesta de `PUT /users/{id}/role`. `ownerChanged`: cambió quién administra la empresa de la cuenta. */
+export interface RolCambiado {
+  userId: string;
+  role: string;
+  ownerChanged: boolean;
+}
+
+/** Respuesta de `POST /users/{id}/password-link`. El panel nunca ve el link: solo el correo enmascarado (`j•••@dominio.com`). */
+export interface LinkContrasenaEnviado {
+  sentTo: string;
+}
+
+/**
+ * Cuerpo de `PUT /users/{id}/profile`. Solo va lo que cambió: un campo que no viene no se toca, y uno en blanco da
+ * 400 `INVALID_FIELD`. `reason` es obligatorio (queda en el historial).
+ */
+export interface PerfilBody {
+  requestId: string;
+  reason: string;
+  name?: string;
+  surname?: string;
+  phoneNumber?: string;
+  identityDocument?: string;
+  address?: string;
+  district?: string;
+}

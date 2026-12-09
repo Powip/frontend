@@ -26,12 +26,16 @@ import {
  * refrescan porque algo sí se guardó.
  *
  * `contexto` es el de `mensajeError` (ver `ContextoError`): `"plan"` en cambiar plan, deshacer el cambio y los add-ons de Flow;
- * `"baja"` en programar la baja, deshacerla y cortar ahora (E3). Sin contexto, el de «Registrar pago» y «Extender».
+ * `"baja"` en programar la baja, deshacerla y cortar ahora (E3); `"usuario"` en las acciones sobre una cuenta de Usuarios
+ * (T3-4). Sin contexto, el de «Registrar pago» y «Extender».
  *
  * FEAT-37 E3 — `FLOW_REVIEW_NEEDED`: Flow pudo haber aplicado el cambio. Cuenta como `incierto` (campos bloqueados, el
  * requestId no cambia: nunca se reintenta con uno nuevo solo), pero no lleva el aviso de «reintentá sin cambiar nada»:
  * con el mismo requestId el backend repite el 409 sin volver a llamar a Flow. En su lugar `revisionFlow` trae los ids de
  * Flow para mostrarlos; el diálogo tiene que dejar de ofrecer «Confirmar» y pedir que se mire Flow y se abra uno nuevo.
+ *
+ * `errorOriginal` (T3-4): el error tal cual lo tiró `fn`, para que un formulario pueda marcar el campo al que apunta
+ * (`campoDeError`: `INVALID_FIELD` con `details.field` y `DOCUMENT_IN_USE`). null si no falló o ya se reintentó.
  *
  * `PENDING_INVOICE` (409): Flow marcó la suscripción ANTES de contestar que tiene un cobro pendiente, y la marca no se
  * limpia. No es una falla dudosa (no se bloquean los campos), pero con el mismo requestId el backend daría
@@ -51,6 +55,7 @@ export function useAccion<T>(
   const [incierto, setIncierto] = useState(false);
   const [revisionFlow, setRevisionFlow] = useState<RevisionDeFlow | null>(null);
   const [sinReintento, setSinReintento] = useState(false);
+  const [errorOriginal, setErrorOriginal] = useState<unknown>(null);
   const enCurso = useRef(false);
 
   const ejecutar = async (): Promise<T | undefined> => {
@@ -58,6 +63,7 @@ export function useAccion<T>(
     enCurso.current = true;
     setGuardando(true);
     setError(null);
+    setErrorOriginal(null);
     setRevisionFlow(null);
     setSinReintento(false);
     try {
@@ -76,6 +82,7 @@ export function useAccion<T>(
       const dudoso = esIncierto(e);
       const mensaje = mensajeError(e, contexto);
       setIncierto(dudoso);
+      setErrorOriginal(e);
       setRevisionFlow(revisionDeFlow(e));
       setSinReintento(codigoDeError(e) === "PENDING_INVOICE");
       // Con FLOW_REVIEW_NEEDED el texto ya dice qué hacer: no se suma el de «reintentá sin cambiar nada».
@@ -89,5 +96,5 @@ export function useAccion<T>(
     }
   };
 
-  return { requestId, ejecutar, guardando, error, incierto, revisionFlow, sinReintento };
+  return { requestId, ejecutar, guardando, error, errorOriginal, incierto, revisionFlow, sinReintento };
 }
