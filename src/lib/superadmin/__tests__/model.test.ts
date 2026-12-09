@@ -390,6 +390,63 @@ describe("buildAvisos", () => {
     expect(buildAvisos({ overview: overview(), clients: clients([]), rows: [], users: [], companies: [], now: NOW })).toEqual([]);
   });
 
+  describe("bajas programadas en los próximos 7 días", () => {
+    const armar = (lista: { id: string; over: Partial<AdminClient> }[], ahora: Date = NOW) => {
+      const companies = lista.map((x) => company(x.id, `u-${x.id}`));
+      const cl = clients(lista.map((x) => client(`u-${x.id}`, x.over)));
+      const rows = buildClientRows({ companies, clients: cl, users: [], usage: null, now: ahora });
+      return { overview: overview(), clients: cl, rows, users: [], companies, now: ahora };
+    };
+    const aviso = (f: ReturnType<typeof armar>) => buildAvisos(f).find((a) => a.id === "bajas-7-dias");
+    const conBaja = (endDate: string | null, over: Partial<AdminClient> = {}): Partial<AdminClient> => ({
+      endDate,
+      cancelRequestedAt: "2026-11-30T10:00:00",
+      cancelReason: "motivo",
+      canUndoCancel: true,
+      ...over,
+    });
+
+    it("avisosSumanBajasDeLos7Dias", () => {
+      const f = armar([
+        { id: "c1", over: conBaja("2026-12-02") }, // hoy: cuenta
+        { id: "c2", over: conBaja("2026-12-09") }, // hoy + 7: cuenta
+        { id: "c3", over: conBaja("2026-12-10") }, // hoy + 8: no
+        { id: "c4", over: conBaja("2026-12-01") }, // ya pasó: no
+        { id: "c5", over: { endDate: "2026-12-05", cancelRequestedAt: null } }, // sin baja programada: no
+        { id: "c6", over: conBaja("2026-12-05", { state: "LOST" }) }, // ya se fue: no
+        { id: "c7", over: conBaja(null) }, // sin fecha de fin: no
+      ]);
+      expect(aviso(f)).toEqual({
+        id: "bajas-7-dias",
+        tono: "warn",
+        texto: "2 bajas programadas en los próximos 7 días",
+        href: "/superadmin/clientes",
+      });
+    });
+
+    it("en singular", () => {
+      const f = armar([{ id: "c1", over: conBaja("2026-12-05") }]);
+      expect(aviso(f)?.texto).toBe("1 baja programada en los próximos 7 días");
+    });
+
+    it("sin bajas que caigan en la semana no sale el aviso", () => {
+      expect(aviso(armar([{ id: "c1", over: conBaja("2026-12-20") }]))).toBeUndefined();
+    });
+
+    it("el día de Lima manda: a las 02:00 UTC todavía es el 2 en Lima, no el 3", () => {
+      // 3-dic 02:00 UTC = 2-dic 21:00 en Lima. Con el día de UTC, la del 2 ya habría pasado y la del 10 entraría.
+      const f = armar(
+        [
+          { id: "c1", over: conBaja("2026-12-02") },
+          { id: "c2", over: conBaja("2026-12-09") },
+          { id: "c3", over: conBaja("2026-12-10") },
+        ],
+        new Date("2026-12-03T02:00:00Z"),
+      );
+      expect(aviso(f)?.texto).toBe("2 bajas programadas en los próximos 7 días");
+    });
+  });
+
   describe("suspendidas y exenciones por vencer", () => {
     const exencion = (companyId: string, until: string | null, kind: "EXEMPT" | "SUSPEND" = "EXEMPT") => ({
       companyId,

@@ -253,7 +253,7 @@ export function pendientesDeAlta({
 }
 
 export interface Aviso {
-  id: "sin-empresa" | "mora" | "suspendidas" | "vencen" | "exenciones" | "renovacion" | "registrados" | "sin-uso";
+  id: "sin-empresa" | "mora" | "suspendidas" | "vencen" | "bajas-7-dias" | "exenciones" | "renovacion" | "registrados" | "sin-uso";
   texto: string;
   href: string;
   tono: "warn" | "bad" | "info";
@@ -322,6 +322,23 @@ export function buildAvisos(f: {
           `${vencen.length} ${plural(vencen.length, "vence", "vencen")} en 7 días` +
           (aMano > 0 ? ` · ${aMano} ${plural(aMano, "se cobra", "se cobran")} a mano` : ""),
         href: "/superadmin/ingresos#vencimientos",
+      });
+  }
+
+  // Bajas programadas que dejan de regir dentro de 7 días (Lima, los dos extremos cuentan). Con la baja ya vigente la fila es «Se fue».
+  if (f.clients && f.companies) {
+    const hoy = hoyLima(f.now);
+    const limite = addDays(hoy, 7);
+    const n = f.rows.filter((r) => {
+      const fin = r.client?.endDate;
+      return r.bajaProgramada && !!fin && fin >= hoy && fin <= limite;
+    }).length;
+    if (n > 0)
+      avisos.push({
+        id: "bajas-7-dias",
+        tono: "warn",
+        texto: `${n} ${plural(n, "baja programada", "bajas programadas")} en los próximos 7 días`,
+        href: "/superadmin/clientes",
       });
   }
 
