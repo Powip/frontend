@@ -29,6 +29,7 @@ import {
 import { filasAddOns } from "../addons";
 import {
   type ContextoSenales,
+  contarReglas,
   evaluarSenales,
   TEXTO_EN_RIESGO,
   UMBRAL_CAIDA_PORCENTAJE,
@@ -1192,6 +1193,8 @@ describe("señales de riesgo y oportunidades", () => {
     cliente?: Partial<AdminClient>;
     /** Días desde el último ingreso del dueño; null = nunca entró. */
     ingresoHace?: number | null;
+    /** Días desde que se creó la cuenta del dueño; null = sin fecha de alta. Sin esto, la del fixture (62 días). */
+    creadoHace?: number | null;
     /** null = el bloque de uso no llegó. */
     uso?: Partial<PlatformUsage["rows"][number]> | null;
     /** false = el bloque de usuarios no llegó. */
@@ -1203,12 +1206,19 @@ describe("señales de riesgo y oportunidades", () => {
 
   /** Un cliente que paga y no cumple ninguna regla de riesgo, con lo que cada caso le cambia. */
   const caso = (o: Caso = {}) => {
-    const { cliente = {}, ingresoHace = 1, uso = { worked: 30, workedPrev: 30 }, usuarios = true, exenta = false, sunat = [], ctx = {} } = o;
+    const { cliente = {}, ingresoHace = 1, creadoHace, uso = { worked: 30, workedPrev: 30 }, usuarios = true, exenta = false, sunat = [], ctx = {} } = o;
     const datosDeUso = uso === null ? null : usage([{ companyId: "c1", ...uso }]);
     const [row] = buildClientRows({
       companies: [company("c1", "u1")],
       clients: clients([client("u1", cliente)], exenta ? { exemptCompanyIds: ["c1"] } : {}),
-      users: usuarios ? [user("u1", { lastSignInAt: ingresoHace === null ? null : diasAtras(ingresoHace) })] : null,
+      users: usuarios
+        ? [
+            user("u1", {
+              lastSignInAt: ingresoHace === null ? null : diasAtras(ingresoHace),
+              ...(creadoHace === undefined ? {} : { createdAt: creadoHace === null ? null : diasAtras(creadoHace) }),
+            }),
+          ]
+        : null,
       usage: datosDeUso,
       now: NOW,
     });
@@ -1264,8 +1274,49 @@ describe("señales de riesgo y oportunidades", () => {
       expect(enRiesgo(row, NOW)).toEqual([]);
     });
 
-    it("una empresa donde nadie entró nunca está sin ingresos", () => {
-      expect(riesgoDe({ ingresoHace: null })).toEqual(["nadie entró nunca"]);
+    describe("nadie entró nunca: se cuenta desde que se creó la cuenta", () => {
+      it("bordesDeAltaReciente: con 13 días desde el alta no, con 14 sí; el dato dice cuántos", () => {
+        expect(riesgoDe({ ingresoHace: null, creadoHace: 0 })).toEqual([]);
+        expect(riesgoDe({ ingresoHace: null, creadoHace: 13 })).toEqual([]);
+        expect(riesgoDe({ ingresoHace: null, creadoHace: 13.9 })).toEqual([]);
+        expect(riesgoDe({ ingresoHace: null, creadoHace: 14 })).toEqual(["nadie entró en 14 días"]);
+        expect(riesgoDe({ ingresoHace: null, creadoHace: 30 })).toEqual(["nadie entró en 30 días"]);
+      });
+
+      it("una cuenta vieja donde nadie entró nunca sí está sin ingresos (el alta del fixture es de hace 62 días)", () => {
+        expect(riesgoDe({ ingresoHace: null })).toEqual(["nadie entró en 62 días"]);
+      });
+
+      it("mide desde la creación más antigua del equipo", () => {
+        const [row] = buildClientRows({
+          ...base,
+          companies: [company("c1", "u1")],
+          clients: clients([client("u1")]),
+          users: [
+            user("u1", { createdAt: diasAtras(5) }),
+            user("u2", { companyId: "c1", createdAt: diasAtras(20) }),
+            user("u3", { companyId: "c1", createdAt: null }),
+          ],
+          usage: usage([{ companyId: "c1", worked: 30, workedPrev: 30 }]),
+        });
+        expect(enRiesgo(row, NOW).map((s) => s.dato)).toEqual(["nadie entró en 20 días"]);
+      });
+
+      it("sin fecha de alta del usuario mide desde el inicio de la suscripción (día de Lima): 13 no, 14 sí", () => {
+        // NOW es el 2026-12-02 en Lima.
+        expect(riesgoDe({ ingresoHace: null, creadoHace: null, cliente: { startDate: "2026-11-19" } })).toEqual([]);
+        expect(riesgoDe({ ingresoHace: null, creadoHace: null, cliente: { startDate: "2026-11-18" } })).toEqual(["nadie entró en 14 días"]);
+      });
+
+      it("sin ninguna fecha (ni alta ni inicio) no se sabe: queda «sin datos» de la fila, no de la fuente", () => {
+        const o: Caso = { ingresoHace: null, creadoHace: null, cliente: { startDate: null } };
+        expect(riesgoDe(o)).toEqual([]);
+        expect(regla(o, "sin-ingresos")).toMatchObject({ estado: "sin-datos", fuente: "usuarios", alcance: "fila" });
+      });
+
+      it("si alguien del equipo entró alguna vez, manda ese ingreso y no la fecha de alta", () => {
+        expect(riesgoDe({ ingresoHace: 3, creadoHace: 100 })).toEqual([]);
+      });
     });
 
     it("una baja del 60 % o más sí; del 59 % no; el dato dice «trabajados 12 contra 48»", () => {
@@ -1456,6 +1507,48 @@ describe("señales de riesgo y oportunidades", () => {
       expect(evaluarSenales(row, NOW).reglas.find((r) => r.id === "sin-ingresos")).toMatchObject({ estado: "sin-datos" });
     });
 
+    it("alcance: un bloque caído es de la fuente; lo que le falta a un cliente con el bloque cargado es de la fila", () => {
+      expect(regla({ usuarios: false }, "sin-ingresos")).toMatchObject({ alcance: "fuente" });
+      expect(regla({ uso: null, ctx: { usage: null } }, "trabajados-caen")).toMatchObject({ alcance: "fuente" });
+      expect(regla({ cliente: { pendingPlan: "Lite" }, ctx: { planes: null } }, "bajada-de-plan")).toMatchObject({ alcance: "fuente" });
+      expect(regla({ cliente: { pendingPlan: "Plan que no figura" } }, "bajada-de-plan")).toMatchObject({ estado: "sin-datos", alcance: "fila" });
+      // Un cliente que cumple o no cumple no tiene alcance.
+      expect(regla({}, "sin-ingresos")).toMatchObject({ estado: "no", alcance: null });
+    });
+
+    it("lo que falta de la fila no pasa a «cargando» aunque la fuente esté cargando; lo de la fuente sí", () => {
+      const sinDatosDeLaFila: Caso = { cliente: { pendingPlan: "Plan que no figura" }, ctx: { cargando: { precios: true } } };
+      expect(regla(sinDatosDeLaFila, "bajada-de-plan")).toMatchObject({ estado: "sin-datos", alcance: "fila" });
+      expect(regla({ usuarios: false, ctx: { cargando: { usuarios: true } } }, "sin-ingresos")).toMatchObject({ estado: "cargando", alcance: "fuente" });
+    });
+
+    it("sinEmpresa: un cliente que paga sin empresa no tiene pedidos que medir (no es «sin datos» para siempre)", () => {
+      const [row] = buildClientRows({
+        ...base,
+        companies: [],
+        clients: clients([client("u1")]),
+        users: [user("u1", { lastSignInAt: diasAtras(1) })],
+        usage: usage([]),
+      });
+      expect(row.companyId).toBeNull();
+      const evaluada = evaluarSenales(row, NOW, { filasAddOns: filasAddOns(CATALOGO), usage: usage([]), sunat: { ok: true, rows: [] }, planes: PLANES });
+      expect(evaluada.reglas.find((r) => r.id === "trabajados-caen")).toMatchObject({ estado: "no" });
+      // Ninguna regla de este cliente quedó pidiendo una fuente.
+      expect(evaluada.reglas.filter((r) => r.estado === "sin-datos" || r.estado === "cargando")).toEqual([]);
+    });
+
+    it("sinUsuariosDeLaEmpresa: una empresa sin ningún usuario en la lista queda «sin datos» solo en «sin ingresos»", () => {
+      const [row] = buildClientRows({
+        ...base,
+        companies: [company("c1", "u1")],
+        clients: clients([client("u1")]),
+        users: [],
+        usage: usage([{ companyId: "c1", worked: 30, workedPrev: 30 }]),
+      });
+      const evaluada = evaluarSenales(row, NOW, { filasAddOns: filasAddOns(CATALOGO), usage: usage([{ companyId: "c1" }]), sunat: { ok: true, rows: [] }, planes: PLANES });
+      expect(evaluada.reglas.filter((r) => r.estado === "sin-datos").map((r) => [r.id, r.alcance])).toEqual([["sin-ingresos", "fila"]]);
+    });
+
     it("sin el bloque de uso, «trabajados bajaron» no se marca", () => {
       const o: Caso = { uso: null, ctx: { usage: null } };
       expect(riesgoDe(o)).toEqual([]);
@@ -1571,6 +1664,37 @@ describe("señales de riesgo y oportunidades", () => {
     });
   });
 
+  describe("columna «Señales»: cuenta reglas, no señales", () => {
+    it("dos add-ons sin uso son una regla (y dos señales)", () => {
+      const { row, ctx } = caso({
+        cliente: { addOns: [pagado("courier"), pagado("sunat", 39)] },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 },
+      });
+      const senales = evaluarSenales(row, NOW, ctx);
+      expect(senales.riesgo).toHaveLength(2);
+      expect(contarReglas(senales)).toEqual({ riesgo: 1, oportunidades: 0 });
+    });
+
+    it("cuenta cada regla de riesgo que se cumple y cada regla de oportunidad, y no las que no tienen datos", () => {
+      const { row, ctx } = caso({
+        ingresoHace: 21,
+        cliente: { autoRenewal: false, addOns: [regalado("courier"), regalado("sunat")] },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 },
+        ctx: { planes: null },
+      });
+      const senales = evaluarSenales(row, NOW, ctx);
+      // Riesgo: sin ingresos y renovación apagada (la bajada de plan no aplica porque no hay bajada pendiente).
+      // Oportunidad: una regla con dos señales (los dos add-ons regalados).
+      expect(senales.oportunidades).toHaveLength(2);
+      expect(contarReglas(senales)).toEqual({ riesgo: 2, oportunidades: 1 });
+    });
+
+    it("sin señales, cero", () => {
+      const { row, ctx } = caso();
+      expect(contarReglas(evaluarSenales(row, NOW, ctx))).toEqual({ riesgo: 0, oportunidades: 0 });
+    });
+  });
+
   describe("avisoConMrr", () => {
     const armarAviso = (casos: Caso[]) => {
       const companies = casos.map((_, i) => company(`c${i + 1}`, `u${i + 1}`));
@@ -1612,14 +1736,26 @@ describe("señales de riesgo y oportunidades", () => {
       expect(delAviso(f).map((a) => a.texto)).toEqual(["1 cliente que paga está en riesgo · S/ 99 de MRR"]);
     });
 
-    it("dos empresas del mismo dueño comparten la suscripción: el MRR no se cuenta dos veces", () => {
+    it("N cuenta empresas (las filas del filtro «En riesgo»); el MRR no repite dueños", () => {
       const companies = [company("c1", "u1"), company("c2", "u1", "Empresa c2")];
       const cl = clients([client("u1", { mrr: 99 })]);
       const users = [user("u1", { lastSignInAt: diasAtras(30) })];
       const uso = usage([{ companyId: "c1", worked: 30, workedPrev: 30 }, { companyId: "c2", worked: 30, workedPrev: 30 }]);
       const rows = buildClientRows({ companies, clients: cl, users, usage: uso, now: NOW });
       const f = { overview: overview(), clients: cl, rows, users, companies, now: NOW, contextoSenales: {} };
-      expect(delAviso(f).map((a) => a.texto)).toEqual(["1 cliente que paga está en riesgo · S/ 99 de MRR"]);
+      expect(delAviso(f).map((a) => a.texto)).toEqual(["2 clientes que pagan están en riesgo · S/ 99 de MRR"]);
+      // Lo mismo que cuenta el filtro: dos filas.
+      expect(f.rows.filter((r) => enRiesgo(r, NOW, f.contextoSenales).length > 0)).toHaveLength(2);
+    });
+
+    it("mientras alguna fuente carga no sale: el número crecería a cada respuesta", () => {
+      const f = armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }]);
+      expect(delAviso(f)).toHaveLength(1);
+      for (const fuente of ["usuarios", "uso", "addons", "precios"] as const) {
+        expect(delAviso({ ...f, contextoSenales: { ...f.contextoSenales, cargando: { [fuente]: true } } })).toEqual([]);
+      }
+      // Con todas las banderas apagadas vuelve a salir.
+      expect(delAviso({ ...f, contextoSenales: { ...f.contextoSenales, cargando: { usuarios: false, uso: false } } })).toHaveLength(1);
     });
 
     it("una regla sin datos no cuenta: sin usuarios no hay aviso por «sin ingresos»", () => {

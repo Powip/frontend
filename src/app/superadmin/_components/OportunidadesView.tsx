@@ -32,7 +32,7 @@ import {
   type Oportunidad,
   type ParAddOn,
 } from "@/lib/superadmin/oportunidades";
-import { type ContextoSenales, evaluarSenales, type SenalesDeFila } from "@/lib/superadmin/senales";
+import { type ContextoSenales, contarReglas, evaluarSenales, type SenalesDeFila } from "@/lib/superadmin/senales";
 import type { AdminClients, AdminOffer, AdminOverview, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
 import type { Company } from "@/services/companyService";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
@@ -277,13 +277,17 @@ function Contenido({
     return {
       alertas: evaluadas
         .filter((a) => a.senales.riesgo.length > 0 || a.senales.oportunidades.length > 0)
-        .sort(
-          (a, b) =>
-            b.senales.riesgo.length - a.senales.riesgo.length ||
-            b.senales.oportunidades.length - a.senales.oportunidades.length ||
-            a.row.name.localeCompare(b.row.name),
-        ),
-      faltanDatos: evaluadas.some((a) => a.senales.reglas.some((r) => r.estado === "sin-datos" || r.estado === "cargando")),
+        .sort((a, b) => {
+          // Como la columna «Señales» de Clientes: por reglas que se cumplen, no por señales.
+          const ra = contarReglas(a.senales);
+          const rb = contarReglas(b.senales);
+          return rb.riesgo - ra.riesgo || rb.oportunidades - ra.oportunidades || a.row.name.localeCompare(b.row.name);
+        }),
+      // Solo si una fuente falló o carga. Lo que le falta a un cliente con la fuente cargada (una empresa sin usuarios en la
+      // lista) no es una fuente caída: el aviso no se repite para siempre.
+      faltanDatos: evaluadas.some((a) =>
+        a.senales.reglas.some((r) => r.estado === "cargando" || (r.estado === "sin-datos" && r.alcance === "fuente")),
+      ),
     };
   }, [rows, now, contextoSenales]);
   const [ofreciendo, setOfreciendo] = useState<{ rowKey: string; fila: FilaAddOn } | null>(null);

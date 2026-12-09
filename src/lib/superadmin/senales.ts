@@ -1,5 +1,5 @@
 import { type AddOnDeCliente, addOnsDeFila, type FilaAddOn, mensual, type SunatUso } from "./addons";
-import { diaCorto, diasDesde } from "./fechas";
+import { diaCorto, diasDesde, diasEntre, hoyLima } from "./fechas";
 import type { ClientRow } from "./model";
 import type { PlatformUsage } from "./types";
 
@@ -20,11 +20,12 @@ export const UMBRAL_PEDIDOS_PREVIOS = 20;
 
 /** El texto de la ayuda («?») de Clientes: dice las mismas constantes con las que se calcula. */
 export const TEXTO_EN_RIESGO =
-  `Un cliente que paga está en riesgo si se cumple al menos una de estas reglas: nadie de su empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días; ` +
+  `Un cliente que paga está en riesgo si se cumple al menos una de estas reglas: nadie de su empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días (si nadie entró nunca, se cuenta desde que se creó la cuenta); ` +
   `los pedidos trabajados bajaron ${UMBRAL_CAIDA_PORCENTAJE} % o más contra los 30 días anteriores, siempre que antes hubiera al menos ${UMBRAL_PEDIDOS_PREVIOS} pedidos; ` +
   "renovación apagada en Flow; el último cobro fue rechazado; tiene una bajada de plan o una baja programada; " +
   "o paga un add-on que no usó en 30 días. Quien está en mora ya tiene su propio estado y no se repite acá. " +
-  "Una regla sin datos no se marca ni cuenta.";
+  "Una regla sin datos no se marca ni cuenta. La columna «Señales» cuenta reglas, no add-ons. " +
+  "El aviso del Resumen cuenta empresas, como este filtro, y suma el MRR sin repetir dueños.";
 
 /** Una regla que se cumple, con el dato que la prueba («sin ingresos hace 21 días»). */
 export interface Senal {
@@ -37,6 +38,13 @@ export type FuenteSenal = "usuarios" | "uso" | "addons" | "precios";
 
 export type EstadoRegla = "cumple" | "no" | "sin-datos" | "cargando";
 
+/**
+ * Por qué una regla quedó sin datos: `fuente` = el bloque entero falta (Usuarios, uso, add-ons o precios caídos o
+ * cargando); `fila` = el bloque llegó pero no trae lo de este cliente (una empresa sin usuarios en la lista, un plan que
+ * el catálogo no trae). Solo `fuente` puede estar «cargando», y solo `fuente` justifica avisar «pueden faltar alertas».
+ */
+export type AlcanceSinDatos = "fuente" | "fila";
+
 export interface ReglaEvaluada {
   id: string;
   tipo: "riesgo" | "oportunidad";
@@ -44,6 +52,8 @@ export interface ReglaEvaluada {
   estado: EstadoRegla;
   /** Solo con `sin-datos` o `cargando`: la fuente que falta. */
   fuente: FuenteSenal | null;
+  /** Solo con `sin-datos` o `cargando`. */
+  alcance: AlcanceSinDatos | null;
   /** Solo con `cumple`. Una regla puede dar varias (una por add-on). */
   senales: Senal[];
 }
@@ -77,10 +87,13 @@ export interface ContextoSenales {
   cargando?: Partial<Record<FuenteSenal, boolean>>;
 }
 
-type Resultado = { estado: "cumple"; datos: string[] } | { estado: "no" } | { estado: "sin-datos"; fuente: FuenteSenal };
+type Resultado =
+  | { estado: "cumple"; datos: string[] }
+  | { estado: "no" }
+  | { estado: "sin-datos"; fuente: FuenteSenal; alcance: AlcanceSinDatos };
 
 const NO: Resultado = { estado: "no" };
-const sinDatos = (fuente: FuenteSenal): Resultado => ({ estado: "sin-datos", fuente });
+const sinDatos = (fuente: FuenteSenal, alcance: AlcanceSinDatos = "fuente"): Resultado => ({ estado: "sin-datos", fuente, alcance });
 
 interface Regla {
   id: string;
@@ -106,6 +119,22 @@ function precioMensual(planes: PlanDeCatalogo[], nombre: string, duracion: numbe
   return plan && Number.isFinite(plan.price) ? mensual(plan.price, plan.durationInDays) : null;
 }
 
+/**
+ * Días enteros desde que existe la cuenta: la creación más antigua entre los usuarios de la empresa (`createdAt`, un
+ * instante) o, si ninguno la trae, el inicio de la suscripción (un día de Lima). null = no hay ninguna fecha.
+ */
+function diasDesdeElAlta(row: ClientRow, now: Date): number | null {
+  let masAntigua: string | null = null;
+  for (const u of row.team) {
+    if (u.createdAt && Number.isFinite(Date.parse(u.createdAt)) && (!masAntigua || Date.parse(u.createdAt) < Date.parse(masAntigua))) {
+      masAntigua = u.createdAt;
+    }
+  }
+  if (masAntigua) return Math.floor(diasDesde(masAntigua, now));
+  const inicio = row.client?.startDate;
+  return inicio && /^\d{4}-\d{2}-\d{2}/.test(inicio) ? diasEntre(inicio.slice(0, 10), hoyLima(now)) : null;
+}
+
 const REGLAS: Regla[] = [
   {
     id: "sin-ingresos",
@@ -113,13 +142,18 @@ const REGLAS: Regla[] = [
     regla: `Nadie de la empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días`,
     aplica: PAGA,
     evaluar: (row, now) => {
-      // Sin la lista de usuarios, o sin ningún usuario de esta empresa en ella, no hay último ingreso que mirar.
-      if (!row.signInKnown || row.team.length === 0) return sinDatos("usuarios");
-      if (!row.lastSignInAt) return { estado: "cumple", datos: ["nadie entró nunca"] };
-      const dias = Math.floor(diasDesde(row.lastSignInAt, now));
-      return dias >= UMBRAL_DIAS_SIN_INGRESO
-        ? { estado: "cumple", datos: [`sin ingresos hace ${dias} días`] }
-        : NO;
+      // Sin la lista de usuarios no hay último ingreso que mirar; con ella pero sin ningún usuario de esta empresa, tampoco.
+      if (!row.signInKnown) return sinDatos("usuarios");
+      if (row.team.length === 0) return sinDatos("usuarios", "fila");
+      if (row.lastSignInAt) {
+        const dias = Math.floor(diasDesde(row.lastSignInAt, now));
+        return dias >= UMBRAL_DIAS_SIN_INGRESO ? { estado: "cumple", datos: [`sin ingresos hace ${dias} días`] } : NO;
+      }
+      // Nadie entró nunca: un cliente recién dado de alta todavía no tuvo 14 días para entrar, así que se cuenta desde que
+      // existe la cuenta. Sin ninguna fecha de alta no se sabe.
+      const dias = diasDesdeElAlta(row, now);
+      if (dias === null) return sinDatos("usuarios", "fila");
+      return dias >= UMBRAL_DIAS_SIN_INGRESO ? { estado: "cumple", datos: [`nadie entró en ${dias} días`] } : NO;
     },
   },
   {
@@ -128,6 +162,8 @@ const REGLAS: Regla[] = [
     regla: `Los pedidos trabajados bajaron ${UMBRAL_CAIDA_PORCENTAJE} % o más (con al menos ${UMBRAL_PEDIDOS_PREVIOS} antes)`,
     aplica: PAGA,
     evaluar: (row) => {
+      // Sin empresa no hay pedidos que medir (como en `cortesia-activa` y `addOnsDeFila`).
+      if (!row.companyId) return NO;
       const uso = row.usage;
       if (!uso) return sinDatos("uso");
       if (uso.workedPrev < UMBRAL_PEDIDOS_PREVIOS) return NO;
@@ -168,11 +204,13 @@ const REGLAS: Regla[] = [
       const c = row.client;
       if (!c?.pendingPlan) return NO;
       // Una bajada es a un plan más barato por mes: sin los precios de los dos planes no se puede afirmar.
-      if (!ctx.planes || !c.plan) return sinDatos("precios");
+      if (!ctx.planes) return sinDatos("precios");
+      // El catálogo llegó pero no trae uno de los dos planes (o la suscripción no dice cuál es el actual): falta lo de este cliente.
+      if (!c.plan) return sinDatos("precios", "fila");
       const duracion = c.durationDays ?? 30;
       const actual = precioMensual(ctx.planes, c.plan, duracion);
       const pendiente = precioMensual(ctx.planes, c.pendingPlan, duracion);
-      if (actual === null || pendiente === null) return sinDatos("precios");
+      if (actual === null || pendiente === null) return sinDatos("precios", "fila");
       if (pendiente >= actual) return NO;
       const cuando = c.nextChargeDate ? `el ${diaCorto(c.nextChargeDate)}` : "en la próxima renovación";
       return { estado: "cumple", datos: [`baja a ${c.pendingPlan} ${cuando}`] };
@@ -256,11 +294,13 @@ function evaluarReglas(tipo: Regla["tipo"] | null, row: ClientRow, now: Date, ct
     const res = r.evaluar(row, now, ctx);
     const base = { id: r.id, tipo: r.tipo, regla: r.regla };
     if (res.estado === "cumple") {
-      evaluadas.push({ ...base, estado: "cumple", fuente: null, senales: res.datos.map((dato) => ({ regla: r.regla, dato })) });
+      evaluadas.push({ ...base, estado: "cumple", fuente: null, alcance: null, senales: res.datos.map((dato) => ({ regla: r.regla, dato })) });
     } else if (res.estado === "sin-datos") {
-      evaluadas.push({ ...base, estado: ctx.cargando?.[res.fuente] ? "cargando" : "sin-datos", fuente: res.fuente, senales: [] });
+      // Solo un bloque entero puede estar cargando; lo que le falta a un cliente con el bloque ya cargado no se arregla esperando.
+      const cargando = res.alcance === "fuente" && !!ctx.cargando?.[res.fuente];
+      evaluadas.push({ ...base, estado: cargando ? "cargando" : "sin-datos", fuente: res.fuente, alcance: res.alcance, senales: [] });
     } else {
-      evaluadas.push({ ...base, estado: "no", fuente: null, senales: [] });
+      evaluadas.push({ ...base, estado: "no", fuente: null, alcance: null, senales: [] });
     }
   }
   return evaluadas;
@@ -290,6 +330,18 @@ export function enRiesgo(row: ClientRow, now: Date, ctx: ContextoSenales = {}): 
 export function oportunidades(row: ClientRow, ctx: ContextoSenales = {}, now: Date = new Date()): Senal[] {
   return senalesDe(evaluarReglas("oportunidad", row, now, ctx), "oportunidad");
 }
+
+/**
+ * Cuántas REGLAS se cumplen (no cuántas señales: dos add-ons sin uso son una regla). Es lo que cuenta la columna
+ * «Señales»; el tooltip y la ficha siguen listando cada señal.
+ */
+export function contarReglas(s: SenalesDeFila): { riesgo: number; oportunidades: number } {
+  const cumplen = (tipo: Regla["tipo"]) => s.reglas.filter((r) => r.tipo === tipo && r.estado === "cumple").length;
+  return { riesgo: cumplen("riesgo"), oportunidades: cumplen("oportunidad") };
+}
+
+/** ¿Alguna fuente se está pidiendo todavía? Mientras sí, los números de las señales crecen: no se muestran. */
+export const senalesCargando = (ctx: ContextoSenales | null | undefined): boolean => Object.values(ctx?.cargando ?? {}).some(Boolean);
 
 /** Lo que se escribe donde una regla no tiene dato. */
 export const textoSinDato = (r: Pick<ReglaEvaluada, "estado">): string => (r.estado === "cargando" ? "cargando" : "sin datos");

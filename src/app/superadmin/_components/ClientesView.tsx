@@ -25,7 +25,14 @@ import {
   nombreIntegracion,
 } from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
-import { evaluarSenales, SIN_SENALES, type SenalesDeFila, TEXTO_EN_RIESGO } from "@/lib/superadmin/senales";
+import {
+  contarReglas,
+  evaluarSenales,
+  SIN_SENALES,
+  type SenalesDeFila,
+  senalesCargando,
+  TEXTO_EN_RIESGO,
+} from "@/lib/superadmin/senales";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { cn } from "@/lib/utils";
 import { ClienteFicha } from "./ClienteFicha";
@@ -66,7 +73,14 @@ type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 type Fuente = "suscripciones" | "empresas" | "integraciones";
 /** Las señales de una fila (plan 13 R1): los filtros «En riesgo» y «Con oportunidad» las leen de acá. */
 type SenalesDe = (r: ClientRow) => SenalesDeFila;
-const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[] }[] = [
+const FILTROS: {
+  id: Filtro;
+  label: string;
+  cumple: (r: ClientRow, senales: SenalesDe) => boolean;
+  necesita: Fuente[];
+  /** Cuenta que sale de las señales: mientras alguna fuente carga crece a cada respuesta y se muestra «…». */
+  deSenales?: boolean;
+}[] = [
   { id: "todos", label: "Todos", cumple: () => true, necesita: [] },
   { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING", necesita: ["suscripciones"] },
   { id: "mora", label: "En mora", cumple: (r) => r.state === "OVERDUE", necesita: ["suscripciones"] },
@@ -98,12 +112,14 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow, senales: Sena
     label: "En riesgo",
     cumple: (r, senales) => senales(r).riesgo.length > 0,
     necesita: ["suscripciones", "empresas"],
+    deSenales: true,
   },
   {
     id: "con-oportunidad",
     label: "Con oportunidad",
     cumple: (r, senales) => senales(r).oportunidades.length > 0,
     necesita: ["suscripciones", "empresas"],
+    deSenales: true,
   },
 ];
 // Filtros que solo se abren desde un enlace (los avisos de «Qué atender hoy»): no tienen chip fijo; mientras están activos
@@ -315,18 +331,20 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       header: "Señales",
       align: "left",
       cell: (r) => {
-        const { riesgo, oportunidades } = senalesDe(r);
-        if (riesgo.length === 0 && oportunidades.length === 0) return <span className="text-pc-text-muted">—</span>;
+        const senales = senalesDe(r);
+        // La columna cuenta REGLAS; el tooltip lista cada señal (dos add-ons sin uso son una regla y dos líneas).
+        const reglas = contarReglas(senales);
+        if (reglas.riesgo === 0 && reglas.oportunidades === 0) return <span className="text-pc-text-muted">—</span>;
         return (
           <div className="flex flex-wrap items-center gap-1">
-            {riesgo.length > 0 && (
-              <PastillaConRazones tono="bad" razones={riesgo.map((s) => s.dato)}>
-                {`${riesgo.length} de riesgo`}
+            {reglas.riesgo > 0 && (
+              <PastillaConRazones tono="bad" razones={senales.riesgo.map((s) => s.dato)}>
+                {`${reglas.riesgo} de riesgo`}
               </PastillaConRazones>
             )}
-            {oportunidades.length > 0 && (
-              <PastillaConRazones tono="info" razones={oportunidades.map((s) => s.dato)}>
-                {`${oportunidades.length} ${oportunidades.length === 1 ? "oportunidad" : "oportunidades"}`}
+            {reglas.oportunidades > 0 && (
+              <PastillaConRazones tono="info" razones={senales.oportunidades.map((s) => s.dato)}>
+                {`${reglas.oportunidades} ${reglas.oportunidades === 1 ? "oportunidad" : "oportunidades"}`}
               </PastillaConRazones>
             )}
           </div>
@@ -334,8 +352,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       },
       // Primero las de riesgo, luego las oportunidades.
       sortValue: (r) => {
-        const { riesgo, oportunidades } = senalesDe(r);
-        return riesgo.length * 1000 + oportunidades.length;
+        const reglas = contarReglas(senalesDe(r));
+        return reglas.riesgo * 1000 + reglas.oportunidades;
       },
     },
     { id: "plan", header: "Plan y add-ons", align: "left", cell: planYAddOns, sortValue: planYAddOns },
@@ -428,8 +446,13 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       })),
     });
 
-  const cuenta = (f: { cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[] }) =>
-    f.necesita.every((fuente) => respondio[fuente]) ? rows.filter((r) => f.cumple(r, senalesDe)).length : "—";
+  const senalesCargandoAhora = senalesCargando(contextoSenales);
+  const cuenta = (f: { cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[]; deSenales?: boolean }) =>
+    !f.necesita.every((fuente) => respondio[fuente])
+      ? "—"
+      : f.deSenales && senalesCargandoAhora
+        ? "…"
+        : rows.filter((r) => f.cumple(r, senalesDe)).length;
 
   return (
     <div className="space-y-4">

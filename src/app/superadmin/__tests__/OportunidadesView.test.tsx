@@ -905,6 +905,11 @@ describe("alertas proactivas (plan 13 R1)", () => {
       .getAllByRole("row")
       .slice(1)
       .map((r) => celdas(r));
+  /** Cuentas creadas hace más de 14 días donde nadie entró nunca. */
+  const conCuentasViejas = () => {
+    const usuarios = (mockHooks.users as { data: UserSummary[] }).data;
+    mockHooks.users = ok(usuarios.map((u) => ({ ...u, createdAt: "2026-10-01T10:00:00Z" })));
+  };
   /** Todos entraron ayer: sin «nadie entró» de por medio. */
   const conIngresosRecientes = () => {
     const usuarios = (mockHooks.users as { data: UserSummary[] }).data;
@@ -912,18 +917,19 @@ describe("alertas proactivas (plan 13 R1)", () => {
   };
 
   it("alertasProactivas: lista a los clientes con señales, con lo que las dispara y el enlace a su ficha", () => {
+    conCuentasViejas();
     pintar();
     expect(screen.getByRole("heading", { name: "Alertas proactivas" })).toBeInTheDocument();
-    // Beta: nadie entró y paga Courier sin usarlo, con Facturación regalada. Gamma: nadie entró y usa Facturación sin pagarla (oportunidad).
+    // Beta: nadie entró desde hace 68 días y paga Courier sin usarlo, con Facturación regalada. Gamma: nadie entró y usa Facturación sin pagarla (oportunidad).
     // Alfa: solo nadie entró. Delta está en mora: no es riesgo.
     expect(filasDeAlertas()).toEqual([
       [
         "Beta",
-        "nadie entró nunca · paga Courier (Shalom/Olva) y no lo usó en 30 días",
+        "nadie entró en 68 días · paga Courier (Shalom/Olva) y no lo usó en 30 días",
         "tiene Facturación Electrónica sin cobrar · ofrecer Facturación Electrónica",
       ],
-      ["Gamma", "nadie entró nunca", "usa Facturación Electrónica sin pagarlo · ofrecer Facturación Electrónica"],
-      ["Alfa", "nadie entró nunca", "—"],
+      ["Gamma", "nadie entró en 68 días", "usa Facturación Electrónica sin pagarlo · ofrecer Facturación Electrónica"],
+      ["Alfa", "nadie entró en 68 días", "—"],
     ]);
     expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c3");
   });
@@ -944,6 +950,38 @@ describe("alertas proactivas (plan 13 R1)", () => {
   it("sin ningún cliente con señales lo dice", () => {
     cargar([{ nombre: "Alfa" }], { sunat: [] });
     conIngresosRecientes();
+    pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+  });
+
+  it("un cliente recién dado de alta, que todavía no entró, no es una alerta (13 días no, 14 sí desde el alta)", () => {
+    const creadosHace = (dias: number) => {
+      const usuarios = (mockHooks.users as { data: UserSummary[] }).data;
+      mockHooks.users = ok(usuarios.map((u) => ({ ...u, createdAt: new Date(NOW.getTime() - dias * 86_400_000).toISOString() })));
+    };
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    creadosHace(13);
+    const vista = pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    vista.unmount();
+    creadosHace(14);
+    pintar();
+    expect(filasDeAlertas()).toEqual([["Alfa", "nadie entró en 14 días", "—"]]);
+  });
+
+  it("sinEmpresa: un cliente que paga sin empresa no deja el aviso «pueden faltar alertas» para siempre", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    agregarSinEmpresa();
+    conIngresosRecientes();
+    pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+  });
+
+  it("una empresa sin ningún usuario en la lista no dispara el aviso: ninguna fuente falló ni carga", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    mockHooks.users = ok([]);
     pintar();
     expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
     expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();

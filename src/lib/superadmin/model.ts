@@ -5,7 +5,7 @@ import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { IntegracionConectada, IntegracionesDeEmpresa } from "@/lib/server/plataforma";
 import type { Company } from "@/services/companyService";
 import { addDays, diasDesde, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
-import { type ContextoSenales, enRiesgo } from "./senales";
+import { type ContextoSenales, enRiesgo, senalesCargando } from "./senales";
 import type {
   AccessOverride,
   AdminClient,
@@ -576,17 +576,19 @@ export function buildAvisos(f: {
       });
   }
 
-  // Clientes que pagan y cumplen al menos una regla de riesgo (§4.5). Una regla sin datos no cuenta. Dos empresas de un
-  // mismo dueño comparten la suscripción: el cliente y su MRR (el `mrr` por cliente que ya muestra Clientes) van una vez.
-  if (f.contextoSenales && f.clients && f.companies) {
-    const mrrPorCliente = new Map<string, number>();
-    for (const r of f.rows) {
-      if (r.client && enRiesgo(r, f.now, f.contextoSenales).length > 0) {
-        mrrPorCliente.set(r.client.userId, typeof r.client.mrr === "number" ? r.client.mrr : 0);
-      }
+  // Clientes que pagan y cumplen al menos una regla de riesgo (§4.5). Una regla sin datos no cuenta, y mientras alguna fuente
+  // carga no sale (el número crecería a cada respuesta). N cuenta empresas: son las filas que muestra el filtro al que lleva
+  // el enlace. El MRR (el `mrr` por cliente que ya muestra Clientes) va sin repetir dueños: dos empresas del mismo dueño
+  // comparten la suscripción.
+  const contextoSenales = f.contextoSenales;
+  if (contextoSenales && !senalesCargando(contextoSenales) && f.clients && f.companies) {
+    const enRiesgoFilas = f.rows.filter((r) => enRiesgo(r, f.now, contextoSenales).length > 0);
+    const mrrPorDueño = new Map<string, number>();
+    for (const r of enRiesgoFilas) {
+      if (r.client) mrrPorDueño.set(r.client.userId, typeof r.client.mrr === "number" ? r.client.mrr : 0);
     }
-    const n = mrrPorCliente.size;
-    const mrr = [...mrrPorCliente.values()].reduce((suma, valor) => suma + valor, 0);
+    const n = enRiesgoFilas.length;
+    const mrr = [...mrrPorDueño.values()].reduce((suma, valor) => suma + valor, 0);
     if (n > 0)
       avisos.push({
         id: "en-riesgo",

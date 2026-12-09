@@ -107,7 +107,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useIntegraciones: () => mockHooks.integraciones,
   useAdminActions: () => ok([]),
   // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
-  useAdminOverview: () => ok({ addOnCatalog: [] }),
+  useAdminOverview: () => mockHooks.overview,
   useSunatUsage: () => mockHooks.sunat,
   useOffers: () => ok([]),
   // Plan 13 R1: los precios de los planes para la regla «bajada de plan».
@@ -151,8 +151,9 @@ beforeEach(() => {
   mockHooks.integraciones = ok({ ok: true, data: [] });
   // Los comprobantes que emitió cada empresa en 30 días (ms-sunat): ninguna emitió.
   mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-  // Plan 13 R1: el catálogo de planes con su precio.
+  // Plan 13 R1: el catálogo de planes con su precio y el de add-ons (vacío: ninguno se vende).
   mockHooks.planes = ok(PLANES);
+  mockHooks.overview = ok({ addOnCatalog: [] });
 });
 
 const pintar = () =>
@@ -1221,6 +1222,8 @@ describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
     expect(texto).toMatch(/14 días/);
     expect(texto).toMatch(/60 %/);
     expect(texto).toMatch(/20 pedidos/);
+    // Dice en qué unidades cuenta el aviso del Resumen.
+    expect(texto).toContain("MRR sin repetir dueños");
   });
 
   it("moraNoEsRiesgo: un cliente en mora con varias reglas no sale en riesgo", () => {
@@ -1248,6 +1251,88 @@ describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
     pintar();
     expect(screen.getByRole("button", { name: "En riesgo —" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Con oportunidad —" })).toBeInTheDocument();
+  });
+
+  it("mientras una fuente carga la cuenta de los dos filtros dice «…» y el filtro igual filtra", () => {
+    conSenales();
+    for (const fuente of ["planes", "users"] as const) {
+      mockHooks[fuente] = pendiente;
+      const vista = pintar();
+      expect(screen.getByRole("button", { name: "En riesgo …" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Con oportunidad …" })).toBeInTheDocument();
+      // No pone «…» en los demás filtros.
+      expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "En riesgo …" }));
+      expect(screen.getByRole("button", { name: "En riesgo …" })).toHaveAttribute("aria-pressed", "true");
+      // c1 sigue en riesgo por la renovación apagada, que no depende de la fuente que carga.
+      expect(filas()).toHaveLength(1);
+      expect(filas()[0]).toHaveTextContent("Empresa c1");
+      vista.unmount();
+      conSenales();
+    }
+  });
+
+  it("al llegar la fuente la cuenta vuelve a ser un número", () => {
+    conSenales();
+    mockHooks.planes = pendiente;
+    const vista = pintar();
+    expect(screen.getByRole("button", { name: "En riesgo …" })).toBeInTheDocument();
+    mockHooks.planes = ok(PLANES);
+    vista.rerender(
+      <TooltipProvider>
+        <ClientesView now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+  });
+
+  it("la columna cuenta reglas, no señales: dos add-ons sin uso son «1 de riesgo» y el tooltip lista los dos", async () => {
+    conSenales({ autoRenewal: true });
+    const actual = (mockHooks.clients as { data: AdminClients }).data;
+    const pagado = (code: string) => ({ code, name: code, amount: 49, endDate: null, manual: false });
+    mockHooks.clients = ok({
+      ...actual,
+      clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, addOns: [pagado("courier"), pagado("sunat")] } : c)),
+    });
+    // Todos entraron hoy: la única regla de c1 es la de los add-ons.
+    mockHooks.users = ok([user("u1"), user("u2"), user("u3"), user("u4"), user("u9")]);
+    mockHooks.overview = ok({
+      addOnCatalog: [
+        { code: "courier", name: "Courier", monthlyAmount: 49, active: true },
+        { code: "sunat", name: "Facturación electrónica", monthlyAmount: 39, active: true },
+      ],
+    });
+    mockHooks.usage = ok({
+      ...uso,
+      rows: [...uso.rows, { companyId: "c1", created: 0, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }],
+    });
+    pintar();
+    expect(celdaSenales("Empresa c1")).toHaveTextContent("1 de riesgo");
+    const tip = await textoDelTip(within(celdaSenales("Empresa c1")).getByRole("button"));
+    expect(tip).toContain("paga Courier (Shalom/Olva) y no lo usó en 30 días");
+    expect(tip).toContain("paga Facturación Electrónica y no lo usó en 30 días");
+    // El filtro cuenta la fila una sola vez.
+    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+  });
+
+  it("un cliente recién dado de alta que todavía no entró no está en riesgo: 13 días no, 14 sí", () => {
+    const sinEntrar = (dias: number) => {
+      conSenales({ autoRenewal: true });
+      mockHooks.users = ok([
+        user("u1", { lastSignInAt: null, createdAt: new Date(NOW.getTime() - dias * 86_400_000).toISOString() }),
+        user("u2"),
+        user("u3"),
+        user("u4"),
+        user("u9"),
+      ]);
+    };
+    sinEntrar(13);
+    let vista = pintar();
+    expect(screen.getByRole("button", { name: "En riesgo 0" })).toBeInTheDocument();
+    vista.unmount();
+    sinEntrar(14);
+    vista = pintar();
+    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
   });
 
   describe("ficha", () => {
@@ -1314,10 +1399,30 @@ describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
       expect(senales.queryByText(/sin ingresos hace/)).not.toBeInTheDocument();
     });
 
-    it("una bajada de plan a uno más barato aparece con su dato; a uno más caro, no", () => {
+    it("una bajada de plan a uno más barato aparece con su dato", () => {
       conSenales({ pendingPlan: "Lite", plan: "Basic", nextChargeDate: "2026-12-25" });
       const ficha = abrir("Empresa c1");
       expect(within(bloque(ficha, "Señales")).getByText(/baja a Lite el 25-12/)).toBeInTheDocument();
+    });
+
+    it("una bajada de plan a uno MÁS CARO no aparece: ni la regla en la ficha, ni una señal más en la columna", () => {
+      conSenales({ pendingPlan: "Pro", plan: "Basic", nextChargeDate: "2026-12-25" });
+      const ficha = abrir("Empresa c1");
+      expect(ficha.queryByText(/baja a Pro/)).not.toBeInTheDocument();
+      expect(ficha.queryByText(/Bajada de plan programada/)).not.toBeInTheDocument();
+      // Siguen las dos de siempre (sin ingresos y renovación apagada).
+      expect(within(bloque(ficha, "Señales")).getAllByRole("listitem")).toHaveLength(2);
+    });
+
+    it("sinUsuariosDeLaEmpresa: sin ningún usuario en la lista, solo «sin ingresos» dice «sin datos»", () => {
+      conSenales();
+      mockHooks.users = ok([]);
+      const ficha = abrir("Empresa c1");
+      const items = within(bloque(ficha, "Señales")).getAllByRole("listitem");
+      expect(items.map((i) => i.textContent)).toEqual([
+        "○Nadie de la empresa entró en 14 días · sin datos",
+        "●Renovación apagada en Flow",
+      ]);
     });
   });
 });

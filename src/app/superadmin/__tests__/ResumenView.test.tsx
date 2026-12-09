@@ -421,6 +421,29 @@ describe("clientes en riesgo (plan 13 R1)", () => {
     expect(within(lista).getByRole("link", { name: `Ver: ${texto}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=en-riesgo");
   });
 
+  it("mientras una fuente de las señales carga no sale (el número crecería a cada respuesta); al llegar, sale", () => {
+    const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+    const texto = "1 cliente que paga está en riesgo · S/ 99 de MRR";
+    for (const fuente of ["sunat", "planes"] as const) {
+      conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
+      mockHooks[fuente] = pendiente;
+      const vista = pintar();
+      expect(screen.queryByText(texto)).not.toBeInTheDocument();
+      vista.unmount();
+    }
+    mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
+    mockHooks.planes = ok([]);
+    pintar();
+    expect(screen.getByText(texto)).toBeInTheDocument();
+  });
+
+  it("si el uso o SUNAT fallaron, el aviso sale con lo que sí se pudo calcular (no se queda esperando)", () => {
+    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
+    mockHooks.sunat = falla(500);
+    pintar();
+    expect(screen.getByText("1 cliente que paga está en riesgo · S/ 99 de MRR")).toBeInTheDocument();
+  });
+
   it("sin clientes en riesgo no sale el aviso", () => {
     conClientes([cliente("u1")], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
     pintar();

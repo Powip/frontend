@@ -24,7 +24,9 @@ export function useContextoSenales(): ContextoSenales {
   const datosDeSunat = sunat.data?.sunat ?? null;
   const datosDePlanes = planes.data ?? null;
   const usuariosCargando = users.isPending;
-  const usoCargando = usage.isPending || sunat.isPending;
+  // El uso se espera solo mientras nada haya fallado: si el uso o SUNAT fallaron, las reglas que los piden ya no van a
+  // tener dato y dicen «sin datos», aunque el otro bloque siga cargando.
+  const usoCargando = (usage.isPending || sunat.isPending) && !usage.isError && !sunat.isError;
   const addOnsCargando = overview.isPending;
   const preciosCargando = planes.isPending;
 
