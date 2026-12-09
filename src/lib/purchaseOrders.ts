@@ -340,6 +340,32 @@ export function parseWhole(raw: string, min: number, max: number): number | null
   return value >= min && value <= max ? value : null;
 }
 
+/**
+ * Factor de una línea de la OC (unidades de stock por unidad de compra). Vacío = 1: se compra por unidad.
+ * Cada error explica qué poner, porque «Factor» no se entiende solo (caso «casaca devora», 2026-12-09).
+ */
+export function parseLineFactor(raw: string): { value: number | null; problem: string | null } {
+  const clean = raw.trim();
+  if (clean === "") return { value: 1, problem: null };
+  if (!/^\d+$/.test(clean))
+    return {
+      value: null,
+      problem: "El factor es cuántas unidades trae cada unidad de compra (Caja × 12 → 12): un número entero. Si compras por unidad, pon 1.",
+    };
+  const value = Number(clean);
+  if (value < 1)
+    return {
+      value: null,
+      problem: "El factor no puede ser 0. Si no vas a comprar esta variante, quítala de la lista; si la compras suelta, pon 1.",
+    };
+  if (value > MAX_PURCHASE_FACTOR)
+    return {
+      value: null,
+      problem: `El factor va hasta ${MAX_PURCHASE_FACTOR.toLocaleString("es-PE")} unidades por unidad de compra.`,
+    };
+  return { value, problem: null };
+}
+
 export interface ParsedLine {
   purchaseQuantity: number | null;
   purchaseFactor: number | null;
@@ -349,11 +375,12 @@ export interface ParsedLine {
 
 export function parseOrderLine(line: OrderFormLine): ParsedLine {
   const purchaseQuantity = parseWhole(line.purchaseQuantity, 1, MAX_PURCHASE_QUANTITY);
-  const purchaseFactor = parseWhole(line.purchaseFactor, 1, MAX_PURCHASE_FACTOR);
+  const factor = parseLineFactor(line.purchaseFactor);
+  const purchaseFactor = factor.value;
   const unitPrice = parseAmount(line.unitPrice, 4);
   let problem: string | null = null;
   if (purchaseQuantity === null) problem = `La cantidad va de 1 a ${MAX_PURCHASE_QUANTITY.toLocaleString("es-PE")}.`;
-  else if (purchaseFactor === null) problem = `El factor de la unidad va de 1 a ${MAX_PURCHASE_FACTOR.toLocaleString("es-PE")}.`;
+  else if (factor.problem) problem = factor.problem;
   else if (line.purchaseUnit.trim().length > MAX_PURCHASE_UNIT_LENGTH)
     problem = `La unidad de compra tiene hasta ${MAX_PURCHASE_UNIT_LENGTH} caracteres.`;
   else if (unitPrice === null) problem = "Revisa el precio: un número de 0 en adelante, con hasta 4 decimales.";

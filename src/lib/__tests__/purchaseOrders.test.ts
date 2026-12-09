@@ -14,6 +14,8 @@ import {
   isMasked,
   MASK,
   orderFormProblem,
+  parseLineFactor,
+  parseOrderLine,
   paymentText,
   previewForm,
   previewOrder,
@@ -369,5 +371,51 @@ describe("textos", () => {
     expect(canReturnOrder(received)).toBe(false);
     expect(canReturnOrder({ ...received, lines: [line({ receivedQuantity: 24, returnedQuantity: 2 })] })).toBe(true);
     expect(canReturnOrder({ ...received, hasTrackedUnits: true, lines: [line({ receivedQuantity: 24 })] })).toBe(false);
+  });
+});
+
+describe("factor de la línea de la OC", () => {
+  const casaca: OrderFormLine = {
+    variantId: "v-1",
+    label: "Casaca Devora · Talla: M",
+    sku: "CAS-M",
+    purchaseUnit: "",
+    purchaseFactor: "1",
+    purchaseQuantity: "3",
+    unitPrice: "40",
+  };
+  const form = { ...emptyOrderForm("2026-12-09"), supplierId: "s", inventoryId: "i" };
+
+  it("vacío cuenta como 1: sin error, las unidades salen con 1 y se envía 1", () => {
+    for (const raw of ["", "   "]) {
+      const empty = { ...casaca, purchaseFactor: raw };
+      expect(parseLineFactor(raw)).toEqual({ value: 1, problem: null });
+      expect(parseOrderLine(empty)).toMatchObject({ purchaseFactor: 1, problem: null });
+      expect(orderFormProblem({ ...form, lines: [empty] })).toBeNull();
+      expect(previewForm({ ...form, lines: [empty] }, false).units).toBe(3);
+      expect(buildOrderBody({ ...form, lines: [empty] }).lines[0]).toMatchObject({ purchaseFactor: 1, purchaseQuantity: 3 });
+    }
+  });
+
+  it("acepta enteros de 1 a 10.000", () => {
+    expect(parseLineFactor("12")).toEqual({ value: 12, problem: null });
+    expect(parseLineFactor(" 10000 ")).toEqual({ value: 10000, problem: null });
+  });
+
+  it("0: explica que se quita la variante o se pone 1", () => {
+    const problem = "El factor no puede ser 0. Si no vas a comprar esta variante, quítala de la lista; si la compras suelta, pon 1.";
+    expect(parseLineFactor("0")).toEqual({ value: null, problem });
+    expect(orderFormProblem({ ...form, lines: [{ ...casaca, purchaseFactor: "0" }] })).toBe(`Casaca Devora · Talla: M: ${problem}`);
+  });
+
+  it.each([["1.5"], ["1,5"], ["abc"], ["1 und"], ["-1"]])("%p: explica qué es el factor", (raw) => {
+    expect(parseLineFactor(raw)).toEqual({
+      value: null,
+      problem: "El factor es cuántas unidades trae cada unidad de compra (Caja × 12 → 12): un número entero. Si compras por unidad, pon 1.",
+    });
+  });
+
+  it("más de 10.000: dice el tope", () => {
+    expect(parseLineFactor("10001")).toEqual({ value: null, problem: "El factor va hasta 10,000 unidades por unidad de compra." });
   });
 });

@@ -28,6 +28,7 @@ import {
   IGV_RATE,
   orderFormProblem,
   PAYMENT_TERMS_LABEL,
+  parseLineFactor,
   parseOrderLine,
   previewForm,
   RECEIPT_TYPES,
@@ -180,8 +181,8 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
       const lines = current.lines.map((line) => {
         if (typedPrices.current.has(line.variantId)) return line;
         const cost = supplierCosts.get(line.variantId)?.lastUnitCost ?? averageCosts.current.get(line.variantId) ?? null;
-        const factor = Number(line.purchaseFactor);
-        if (cost === null || !Number.isInteger(factor) || factor < 1) return line;
+        const factor = parseLineFactor(line.purchaseFactor).value;
+        if (cost === null || factor === null) return line;
         const unitPrice = String(roundTo(cost * factor * igvFactor, 4));
         if (unitPrice === line.unitPrice) return line;
         changed = true;
@@ -476,7 +477,12 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               <tr>
                 <th className="p-2 text-left">Variante</th>
                 <th className="p-2 text-left">Unidad de compra</th>
-                <th className="p-2 text-right">Factor</th>
+                <th
+                  className="p-2 text-right"
+                  title="Cuántas unidades trae cada unidad de compra (Caja × 12 → 12). Si compras por unidad: 1."
+                >
+                  Factor
+                </th>
                 <th className="p-2 text-right">Cantidad</th>
                 <th className="p-2 text-right">Unidades</th>
                 <th className="p-2 text-right">Precio por unidad de compra</th>
@@ -520,9 +526,14 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                           aria-label={`Factor: ${line.label}`}
                           className="ml-auto w-20 text-right"
                           inputMode="numeric"
+                          placeholder="1"
                           value={line.purchaseFactor}
                           disabled={busy}
                           onChange={(e) => changeLine(line.variantId, { purchaseFactor: e.target.value })}
+                          // Vacío = 1 (se compra por unidad): al salir de la casilla se ve lo que se va a guardar.
+                          onBlur={() => {
+                            if (line.purchaseFactor.trim() === "") changeLine(line.variantId, { purchaseFactor: "1" });
+                          }}
                         />
                       </td>
                       <td className="p-2 text-right">
