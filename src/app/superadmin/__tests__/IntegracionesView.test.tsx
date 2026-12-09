@@ -443,7 +443,7 @@ describe("Servicios de Powip", () => {
     const lista = within(region()).getByRole("list", { name: "Servicios" });
     const item = (nombre: string) => within(lista).getByText(nombre, { selector: "span" }).closest("li") as HTMLElement;
     expect(item("ventas")).toHaveTextContent("responde · 180 ms");
-    expect(item("integraciones")).toHaveTextContent("lento · 2,1 s");
+    expect(item("integraciones")).toHaveTextContent("lento · 2.1 s");
     expect(item("sunat")).toHaveTextContent("NO RESPONDE (3 s)");
     expect(item("gateway")).toHaveTextContent("NO RESPONDE · respondió 503");
     expect(item("courier")).toHaveTextContent("sin configurar");
@@ -464,6 +464,37 @@ describe("Servicios de Powip", () => {
     expect(olva).toHaveTextContent("0 envíos fallidos en 24 h · 1 en 7 días");
     expect(within(problemas).getByText("Flow", { selector: "span" }).closest("li")).toHaveTextContent("1 aviso en cuarentena");
     expect(within(problemas).getByText("Stock", { selector: "span" }).closest("li")).toHaveTextContent("0 · sin cola");
+  });
+
+  it("separadorDecimalUnico: «lento» usa punto como los porcentajes, nunca coma", () => {
+    mockHooks.servicios = consulta({
+      ...SERVICIOS,
+      servicios: [
+        { id: "auth", nombre: "auth", estado: "lento", ms: 1501 },
+        { id: "ventas", nombre: "ventas", estado: "lento", ms: 12_340 },
+      ],
+    });
+    pintar();
+    const lista = within(region()).getByRole("list", { name: "Servicios" });
+    expect(lista).toHaveTextContent("lento · 1.5 s");
+    expect(lista).toHaveTextContent("lento · 12.3 s");
+    expect(lista.textContent).not.toMatch(/\d,\d s/);
+  });
+
+  it.each([
+    ["SUNAT", /Se mira en ms-sunat: sunat_outbox \(estado FAILED\) y sunat_document \(cdr_status REJECTED\)\./],
+    ["Shalom", /Se mira en ms-integrations: avisos shalom\.provider_down de wa_in_app_notifications; el rastreo con error, en shalom_shipments \(sync_error\)\./],
+    ["Olva", /Se mira en ms-integrations: olva_shipments con status FAILED\./],
+    ["Flow", /Se mira en ms-integrations: flow_processed_event con state QUARANTINED\./],
+    ["Stock", /Se mira en ms-ventas: order_stock_outbox; y en ms-logistics: order_stock_state_outbox\./],
+  ])("cadaProblemaDiceDondeSeMira: %s lleva su «Se mira en …» junto a lo que es (tanda-3 §4.3)", (bloque, texto) => {
+    pintar();
+    const problemas = within(region()).getByRole("list", { name: "Problemas abiertos" });
+    const fila = within(problemas).getByText(bloque, { selector: "span" }).closest("li") as HTMLElement;
+    // Una sola línea: lo que es y dónde se mira van en el mismo párrafo.
+    const parrafo = within(fila).getByText(texto);
+    expect(parrafo.tagName).toBe("P");
+    expect(parrafo.textContent?.split(" Se mira en ")).toHaveLength(2);
   });
 
   it("el stock con mensajes sin publicar dice cuántos hay en ventas y en logística, y desde cuándo", () => {
@@ -541,6 +572,67 @@ describe("Servicios de Powip", () => {
     fireEvent.click(within(region()).getByRole("button", { name: "Reintentar" }));
     expect(refetch).toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "Integraciones activas" })).toBeInTheDocument();
+  });
+});
+
+describe("avisoDeServiciosVaAlLugar: el Resumen manda a /superadmin/integraciones#servicios", () => {
+  const scrollIntoView = jest.fn();
+  const original = Element.prototype.scrollIntoView;
+
+  beforeEach(() => {
+    scrollIntoView.mockClear();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+  afterEach(() => {
+    Element.prototype.scrollIntoView = original;
+    window.location.hash = "";
+  });
+
+  const pintarConMonitor = (monitor: ReturnType<typeof consulta>) => {
+    mockHooks.monitor = monitor;
+    return render(
+      <TooltipProvider>
+        <IntegracionesView now={HOY} />
+      </TooltipProvider>,
+    );
+  };
+
+  it("con #servicios y el monitor ya cargado, baja a la sección de servicios una vez", () => {
+    window.location.hash = "#servicios";
+    pintar();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Servicios de Powip" }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+  });
+
+  it("si el monitor llega después, baja cuando llega (no antes) y no vuelve a bajar con las recargas siguientes", () => {
+    window.location.hash = "#servicios";
+    const { rerender } = pintarConMonitor(consulta<ReturnType<typeof monitorDe>>(undefined));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    const otraVez = (monitor: ReturnType<typeof consulta>) => {
+      mockHooks.monitor = monitor;
+      rerender(
+        <TooltipProvider>
+          <IntegracionesView now={HOY} />
+        </TooltipProvider>,
+      );
+    };
+    otraVez(consulta(monitorDe()));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Servicios de Powip" }));
+
+    // Recargas con datos, y hasta un monitor que se vacía y vuelve: la pantalla no salta otra vez.
+    otraVez(consulta(monitorDe(), { isFetching: true }));
+    otraVez(consulta<ReturnType<typeof monitorDe>>(undefined));
+    otraVez(consulta(monitorDe()));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["", "#otra-cosa", "#Servicios"])("sin #servicios (hash «%s») no se mueve nada", (hash) => {
+    window.location.hash = hash;
+    pintar();
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 

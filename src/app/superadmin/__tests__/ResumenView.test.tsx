@@ -161,12 +161,43 @@ it("suma «N servicios no responden» y «SUNAT: N rechazados en 24 h» cuando l
   expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
 });
 
-it("si la lectura de la plataforma falla, los avisos de siempre salen igual y no se anuncia nada caído", () => {
+it("si la lectura de la plataforma falla, los avisos de siempre salen igual y no se inventa un aviso de servicios caídos", () => {
   mockHooks.servicios = falla(503);
   pintar();
   const lista = screen.getByRole("region", { name: "Qué atender hoy" });
   expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
   expect(within(lista).queryByText(/no responde/)).not.toBeInTheDocument();
+});
+
+it("serviciosCaidoNoDiceNadaPendiente: si falla la lectura de servicios, «Nada pendiente» no sale y se dice qué faltó", () => {
+  const refetch = jest.fn();
+  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+  mockHooks.servicios = { ...falla(503), refetch };
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  expect(within(lista).getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
+  expect(within(lista).getByText("No se pudo leer servicios de Powip: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
+  fireEvent.click(within(lista).getByRole("button", { name: "Reintentar" }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it("sin permiso para leer los servicios tampoco dice «Nada pendiente»", () => {
+  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+  mockHooks.servicios = falla(403);
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  expect(within(lista).getByText(/Tu cuenta no tiene permiso para ver servicios de Powip/)).toBeInTheDocument();
+});
+
+it("mientras servicios e integraciones cargan no frenan los avisos ni se anuncian caídos", () => {
+  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).getByText("Nada pendiente")).toBeInTheDocument();
+  expect(within(lista).queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("status", { name: "Cargando avisos" })).not.toBeInTheDocument();
 });
 
 it("sin nada pendiente lo dice", () => {
@@ -262,14 +293,34 @@ describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
     const lista = screen.getByRole("region", { name: "Qué atender hoy" });
     expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
     expect(within(lista).queryByText(/siguen conectadas|sigue conectada/)).not.toBeInTheDocument();
-    // No es una fuente crítica: no se anuncia como caída del Resumen.
-    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
+    // No frena los avisos de siempre, pero sí se dice que no se pudo leer (así «Nada pendiente» no afirma de más).
+    expect(within(lista).getByText("No se pudo leer integraciones: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
   });
 
-  it("si el servidor responde ok:false, tampoco sale", () => {
+  it("si el servidor responde ok:false, tampoco sale y se dice que no se pudo leer", () => {
     conEmpresaSinAcceso();
     mockHooks.integraciones = ok({ ok: false });
     pintar();
-    expect(within(screen.getByRole("region", { name: "Qué atender hoy" })).queryByText(/conectada/)).not.toBeInTheDocument();
+    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+    expect(within(lista).queryByText(/conectada/)).not.toBeInTheDocument();
+    expect(within(lista).getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
+  });
+
+  it("integracionesCaidasNoDiceNadaPendiente: sin otros avisos, con la consulta caída o con ok:false no sale «Nada pendiente»", () => {
+    for (const caida of [falla(503), ok({ ok: false })]) {
+      mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+      mockHooks.integraciones = caida;
+      const { unmount } = pintar();
+      const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+      expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+      expect(within(lista).getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("con las integraciones bien leídas no se anuncia nada caído", () => {
+    mockHooks.integraciones = ok({ ok: true, data: [] });
+    pintar();
+    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
   });
 });

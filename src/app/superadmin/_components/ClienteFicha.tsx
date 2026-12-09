@@ -375,7 +375,7 @@ function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
 
 /**
  * Plan 18 F2 (tanda-3-diseno §4.4 y §5.3): lo que la empresa tiene conectado hoy y su última actividad. Solo se muestra,
- * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide Octa.
+ * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide el equipo.
  */
 function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
   const lista = row.integraciones;

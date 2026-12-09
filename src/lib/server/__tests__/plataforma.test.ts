@@ -756,3 +756,59 @@ describe("leerIntegracionesPorEmpresa", () => {
     expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: true, data: [] });
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Aviso de configuración que falta (revisión final del plan 18)
+// ---------------------------------------------------------------------------------------------------------------
+
+describe("avisoDeConfiguracionFaltante: sin la URL o el token el bloque sale caído, y el log dice qué variable", () => {
+  /** Un módulo nuevo: el «ya se avisó» vive en el módulo, y cada prueba arranca sin haber avisado nada. */
+  const moduloNuevo = () => {
+    let modulo!: typeof import("../plataforma");
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      modulo = require("../plataforma") as typeof import("../plataforma");
+    });
+    return modulo;
+  };
+  const avisos = () =>
+    (console.error as jest.Mock).mock.calls
+      .map((args) => args.map(String).join(" "))
+      .filter((linea) => linea.includes("falta "));
+
+  it("sin el token interno: una sola línea con su nombre, aunque se lean los cuatro bloques y se vuelva a leer", async () => {
+    const { leerServicios: leer } = moduloNuevo();
+    await leer(armar({ env: sinVariable("INTERNAL_SERVICE_TOKEN") }).deps);
+    await leer(armar({ env: sinVariable("INTERNAL_SERVICE_TOKEN") }).deps);
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]).toContain("INTERNAL_SERVICE_TOKEN");
+  });
+
+  it("sin la URL de un servicio: una línea con el nombre de esa variable, una sola vez, y nunca el valor de ninguna", async () => {
+    const SECRETO = "valor-secreto-de-prueba-123";
+    const { leerServicios: leer } = moduloNuevo();
+    const env = { ...sinVariable("NEXT_PUBLIC_API_SUNAT"), INTERNAL_SERVICE_TOKEN: SECRETO };
+    await leer(armar({ env }).deps);
+    await leer(armar({ env }).deps);
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]).toContain("NEXT_PUBLIC_API_SUNAT");
+    const todo = JSON.stringify((console.error as jest.Mock).mock.calls);
+    expect(todo).not.toContain(SECRETO);
+    expect(todo).not.toContain("example.test");
+  });
+
+  it("la lectura del monitor y la de integraciones por empresa también avisan, cada variable una vez", async () => {
+    const { leerMonitor: leerM, leerIntegracionesPorEmpresa: leerI } = moduloNuevo();
+    const env = sinVariable("NEXT_PUBLIC_API_INTEGRATIONS");
+    await leerM(armar({ env }).deps, HOY);
+    await leerI(armar({ env }).deps);
+    expect(avisos()).toHaveLength(1);
+    expect(avisos()[0]).toContain("NEXT_PUBLIC_API_INTEGRATIONS");
+  });
+
+  it("con todo configurado no hay aviso de falta", async () => {
+    const { leerServicios: leer } = moduloNuevo();
+    await leer(armar({}).deps);
+    expect(avisos()).toEqual([]);
+  });
+});

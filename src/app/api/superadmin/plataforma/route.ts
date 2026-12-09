@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { leerIntegracionesPorEmpresa, leerMonitor, leerServicios } from "@/lib/server/plataforma";
-import { resolveSuperadminSession } from "@/lib/server/superadminSession";
+import { resolveSuperadminSession, SESION_NO_VALIDADA } from "@/lib/server/superadminSession";
 
 /**
  * FEAT-37 — datos de la plataforma que el navegador no puede pedir: las rutas internas de los servicios solo aceptan
@@ -75,7 +75,7 @@ export async function GET(request: Request) {
         ? "Unauthorized"
         : session.status === 403
           ? "Forbidden: Superadmin access required"
-          : "No se pudo validar la sesión: ms-auth no responde";
+          : SESION_NO_VALIDADA;
     return NextResponse.json({ error }, { status: session.status });
   }
 

@@ -10,7 +10,11 @@ import axios from "axios";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 jest.mock("axios");
-jest.mock("@/lib/server/superadminSession", () => ({ resolveSuperadminSession: jest.fn() }));
+// Solo se simula la consulta a ms-auth: el texto del 503 es el real, el mismo que ve la pantalla.
+jest.mock("@/lib/server/superadminSession", () => ({
+  ...jest.requireActual("@/lib/server/superadminSession"),
+  resolveSuperadminSession: jest.fn(),
+}));
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 const resolveSession = resolveSuperadminSession as jest.MockedFunction<typeof resolveSuperadminSession>;
 

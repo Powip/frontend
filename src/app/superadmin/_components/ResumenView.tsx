@@ -98,6 +98,8 @@ const NOMBRE: Record<string, string> = {
   usage: "uso",
   users: "usuarios",
   companies: "empresas",
+  servicios: "servicios de Powip",
+  integraciones: "integraciones",
 };
 
 export function ResumenView({ now: nowProp }: { now?: Date }) {
@@ -113,7 +115,21 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   const integracionesQuery = useIntegraciones();
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
 
-  const fuentes = { overview, clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
+  // `servicios` e `integraciones` no frenan la carga (los avisos de siempre salen sin ellos), pero si fallan se dice:
+  // sin eso, «Nada pendiente» afirmaría algo que no se pudo mirar. Que ms-integrations no responda llega como
+  // `{ ok: false }` con un 200, y también cuenta como falla.
+  const integracionesCaidas: QueryBloque<unknown> = {
+    data: integracionesQuery.data,
+    isPending: integracionesQuery.isPending,
+    isError: integracionesQuery.isError || integracionesQuery.data?.ok === false,
+    isFetching: integracionesQuery.isFetching,
+    error: integracionesQuery.error,
+    refetch: integracionesQuery.refetch,
+  };
+  const fuentes = { overview, clients, usage, users, companies, servicios, integraciones: integracionesCaidas } as Record<
+    string,
+    QueryBloque<unknown>
+  >;
   const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
 
   const avisos = useMemo(() => {

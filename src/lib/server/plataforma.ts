@@ -305,6 +305,20 @@ interface BloqueLeido<T> {
 
 const unirUrl = (base: string, ruta: string) => `${base.replace(/\/+$/, "")}${ruta}`;
 
+/** Variables que ya se avisaron como faltantes en este proceso: un aviso por variable, no uno por lectura. */
+const FALTANTES_AVISADAS = new Set<string>();
+
+/**
+ * Sin la URL del servicio o sin el token, el bloque sale caído («—» en pantalla) sin que nadie sepa por qué. Se deja
+ * una línea en el log del servidor, una sola vez por proceso y por variable (como `leerEmitidos`). Lleva el NOMBRE de
+ * la variable, nunca su valor.
+ */
+function avisarFaltante(nombre: string): void {
+  if (FALTANTES_AVISADAS.has(nombre)) return;
+  FALTANTES_AVISADAS.add(nombre);
+  console.error(`superadmin/plataforma: falta ${nombre}; los bloques que la usan salen sin datos`);
+}
+
 /** Un bloque de una ruta interna: sin la URL o el token, o ante cualquier falla, sale `ok: false` y no se guarda. */
 async function leerBloque<T>(
   deps: Dependencias,
@@ -316,6 +330,8 @@ async function leerBloque<T>(
   const base = deps.env[variable]?.trim();
   const token = deps.env.INTERNAL_SERVICE_TOKEN;
   if (!base || !token) {
+    if (!base) avisarFaltante(variable);
+    if (!token) avisarFaltante("INTERNAL_SERVICE_TOKEN");
     return { bloque: { ok: false }, at: deps.ahora() };
   }
   const { valor, at } = await conCache<Bloque<T>>(deps, clave, async () => {

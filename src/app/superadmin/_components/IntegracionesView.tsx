@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { ShopifyHealthCard } from "@/components/superadmin/ShopifyHealthCard";
 import { Button } from "@/components/ui/button";
@@ -339,7 +339,7 @@ function textoServicio(s: ServicioSalud): string {
     case "ok":
       return `responde · ${s.ms} ms`;
     case "lento":
-      return `lento · ${((s.ms ?? 0) / 1000).toFixed(1).replace(".", ",")} s`;
+      return `lento · ${((s.ms ?? 0) / 1000).toFixed(1)} s`;
     case "caido":
       return s.causa === "tiempo" ? "NO RESPONDE (3 s)" : `NO RESPONDE · ${s.detalle ?? "sin respuesta"}`;
     default:
@@ -459,7 +459,7 @@ function ProblemasAbiertos({
       {sunat.ok ? (
         <Problema
           etiqueta="SUNAT"
-          regla="Sin enviar: comprobantes cuyo envío a SUNAT falló y ya no se reintenta (7 días). Rechazados: SUNAT los devolvió con error (CDR rechazado)."
+          regla="Sin enviar: comprobantes cuyo envío a SUNAT falló y ya no se reintenta (7 días). Rechazados: SUNAT los devolvió con error (CDR rechazado). Se mira en ms-sunat: sunat_outbox (estado FAILED) y sunat_document (cdr_status REJECTED)."
           extra={[
             ...(desde(sunat.data.sinEnviar.oldest, now) ? [`Lo más viejo sin enviar, ${desde(sunat.data.sinEnviar.oldest, now)}`] : []),
             ...(sunat.data.sinEnviar.masViejos > 0
@@ -485,7 +485,7 @@ function ProblemasAbiertos({
         <>
           <Problema
             etiqueta="Shalom"
-            regla="Avisos «Shalom no responde»: cada uno es una racha de envíos que Shalom rechazó."
+            regla="Avisos «Shalom no responde»: cada uno es una racha de envíos que Shalom rechazó. Se mira en ms-integrations: avisos shalom.provider_down de wa_in_app_notifications; el rastreo con error, en shalom_shipments (sync_error)."
             extra={[
               ...(integraciones.data.shalomNoResponde.oldest ? [`Desde ${haceTexto(integraciones.data.shalomNoResponde.oldest, now)}`] : []),
               `rastreo con error: ${integraciones.data.shalomRastreo.count7d} en 7 días (se reintenta solo)`,
@@ -500,7 +500,7 @@ function ProblemasAbiertos({
           </Problema>
           <Problema
             etiqueta="Olva"
-            regla="Envíos de Olva que terminaron en FAILED."
+            regla="Envíos de Olva que terminaron en FAILED. Se mira en ms-integrations: olva_shipments con status FAILED."
             extra={desde(integraciones.data.olva.oldest, now) ? [`Lo más viejo, ${desde(integraciones.data.olva.oldest, now)}`] : []}
             empresas={integraciones.data.olva.empresas.map((e) => ({
               companyId: e.companyId,
@@ -512,7 +512,7 @@ function ProblemasAbiertos({
           </Problema>
           <Problema
             etiqueta="Flow"
-            regla="Avisos en cuarentena: los únicos que quedan trabados; los que están en reintento se resuelven solos."
+            regla="Avisos en cuarentena: los únicos que quedan trabados; los que están en reintento se resuelven solos. Se mira en ms-integrations: flow_processed_event con state QUARANTINED."
             extra={desde(integraciones.data.flow.oldest, now) ? [`El más viejo, ${desde(integraciones.data.flow.oldest, now)}`] : []}
             nombreDe={nombreDe}
           >
@@ -525,7 +525,7 @@ function ProblemasAbiertos({
 
       <Problema
         etiqueta="Stock"
-        regla="Mensajes de stock sin publicar hace más de 15 minutos (cola de ventas y de logística)."
+        regla="Mensajes de stock sin publicar hace más de 15 minutos (cola de ventas y de logística). Se mira en ms-ventas: order_stock_outbox; y en ms-logistics: order_stock_state_outbox."
         extra={stockDesde ? [`El más viejo, ${desde(stockDesde, now)}`] : []}
         nombreDe={nombreDe}
       >
@@ -594,6 +594,17 @@ export function IntegracionesView({ now: nowProp }: { now?: Date }) {
   const servicios = useServicios();
   const companies = useSuperadminCompanies();
 
+  // El aviso del Resumen llega con `#servicios`, pero el monitor de arriba crece cuando llegan sus datos y el navegador ya
+  // había hecho su salto con el esqueleto: la sección queda a medio camino. Al llegar el monitor, una sola vez, se vuelve a ella.
+  const seccionServicios = useRef<HTMLElement>(null);
+  const yaSaltoAServicios = useRef(false);
+  const monitorLlego = monitor.data !== undefined;
+  useEffect(() => {
+    if (!monitorLlego || yaSaltoAServicios.current || window.location.hash !== "#servicios") return;
+    yaSaltoAServicios.current = true;
+    seccionServicios.current?.scrollIntoView({ block: "start" });
+  }, [monitorLlego]);
+
   const nombres = useMemo(() => new Map((companies.data ?? []).map((c) => [c.id, c.name])), [companies.data]);
   const nombreDe = (companyId: string) => nombres.get(companyId) ?? `Empresa ${companyId.slice(0, 8)}`;
 
@@ -604,6 +615,7 @@ export function IntegracionesView({ now: nowProp }: { now?: Date }) {
       </Bloque>
 
       <section
+        ref={seccionServicios}
         id="servicios"
         aria-label="Servicios de Powip"
         className="min-w-0 scroll-mt-16 rounded-2xl border border-pc-border bg-pc-card p-4 shadow-[0_1px_2px_rgba(16,32,42,0.04)] sm:p-5"
