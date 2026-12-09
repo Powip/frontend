@@ -4,7 +4,7 @@
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { buildClientRows } from "@/lib/superadmin/model";
+import { buildAvisos, buildClientRows } from "@/lib/superadmin/model";
 import type { AdminClient, AdminClients, ChannelOption, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { ClienteFicha } from "../_components/ClienteFicha";
@@ -97,6 +97,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   usePlatformUsage: () => mockHooks.usage,
   useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
+  useIntegraciones: () => mockHooks.integraciones,
   useAdminActions: () => ok([]),
   // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
   useAdminOverview: () => ok({ addOnCatalog: [] }),
@@ -137,6 +138,8 @@ beforeEach(() => {
   });
   mockHooks.users = ok([user("u1"), user("u2"), user("u3"), user("u4", { lastSignInAt: "2026-05-01T10:00:00Z" }), user("u9")]);
   mockHooks.usage = ok(uso);
+  // Plan 18 F2: el bloque de integraciones llega (la respuesta de la ruta del servidor) y nadie tiene nada conectado.
+  mockHooks.integraciones = ok({ ok: true, data: [] });
 });
 
 const pintar = () =>
@@ -809,5 +812,207 @@ describe("filtros de enlace", () => {
     expect(filas()).toHaveLength(1);
     expect(filas()[0]).toHaveTextContent("Empresa c1");
     expect(screen.getByRole("button", { name: "Quitar filtro Renovación apagada" })).toHaveTextContent("Renovación apagada 1");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Integraciones por empresa (plan 18 F2)
+// ---------------------------------------------------------------------------------------------------------------
+
+const integ = (companyId: string, conectadas: Array<[string, string | null]>) => ({
+  companyId,
+  conectadas: conectadas.map(([codigo, ultimaActividad]) => ({ codigo, grupo: "X", ultimaActividad })),
+});
+
+/**
+ * c1: bloqueada con solo informativas · c2: bloqueada con Shopify · c3: exenta (por la lista de exentas) con Shopify ·
+ * c4: sin plan (la regla le da BLOQUEADO) con EVA. Solo c2 y c4 están «conectadas y sin acceso».
+ */
+const conIntegraciones = () => {
+  const actual = (mockHooks.clients as { data: AdminClients }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    accessDeadline: "2026-12-15",
+    accessWithoutSubscription: "BLOQUEADO",
+    clients: [
+      client("u1", { access: "BLOQUEADO" }),
+      client("u2", { state: "OVERDUE", mrr: 0, access: "BLOQUEADO" }),
+      client("u3", { state: "LOST", mrr: 0, access: "BLOQUEADO" }),
+      client("u9", { mrr: 129 }),
+    ],
+  });
+  mockHooks.integraciones = ok({
+    ok: true,
+    data: [
+      integ("c1", [["olva", null], ["shalom", null]]),
+      integ("c2", [["shopify", "2026-11-30T15:00:00.000Z"], ["olva", "2026-12-02T12:00:00.000Z"], ["yavendio", null]]),
+      integ("c3", [["shopify", "2026-12-01T15:00:00.000Z"]]),
+      integ("c4", [["eva", null]]),
+    ],
+  });
+};
+
+const filaDe = (nombre: string) => filas().find((f) => f.textContent?.includes(nombre))!;
+const celdaIntegraciones = (nombre: string) => within(filaDe(nombre)).getAllByRole("cell").at(-1)!;
+
+it("filtroYColumna: la columna dice qué tiene conectado cada empresa y el filtro deja solo las conectadas sin acceso", () => {
+  conIntegraciones();
+  pintar();
+  expect(screen.getByRole("columnheader", { name: /Integraciones/ })).toBeInTheDocument();
+  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
+  expect(celdaIntegraciones("Empresa c2")).toHaveTextContent("Shopify, Olva, YaVendió");
+  expect(celdaIntegraciones("Empresa c3")).toHaveTextContent("Shopify");
+  expect(celdaIntegraciones("Empresa c4")).toHaveTextContent("EVA");
+  // Quien pagó sin empresa no tiene qué conectar: «—», no «Ninguna».
+  expect(celdaIntegraciones("Nombre u9 Prueba")).toHaveTextContent("—");
+
+  const chip = screen.getByRole("button", { name: "Conectada y sin acceso 2" });
+  expect(chip).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(chip);
+  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(filas()).toHaveLength(2);
+  const texto = filas().map((f) => f.textContent).join("|");
+  expect(texto).toContain("Empresa c2");
+  expect(texto).toContain("Empresa c4");
+  // c1 (solo informativas), c3 (exenta) y u9 (sin empresa) quedan afuera.
+  expect(texto).not.toContain("Empresa c1");
+  expect(texto).not.toContain("Empresa c3");
+});
+
+it("el filtro llega desde la URL (el enlace de «Qué atender hoy»)", () => {
+  conIntegraciones();
+  mockQuery = "filtro=conectada-sin-acceso";
+  pintar();
+  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(filas()).toHaveLength(2);
+});
+
+it("avisoLlevaAlFiltro: el enlace del aviso abre Clientes con el mismo número de empresas que dice el aviso", () => {
+  conIntegraciones();
+  const clients = (mockHooks.clients as { data: AdminClients }).data;
+  const companies = (mockHooks.companies as { data: { id: string; name: string; userId: string; stores: [] }[] }).data;
+  const integraciones = (mockHooks.integraciones as { data: { data: ReturnType<typeof integ>[] } }).data.data;
+  const rows = buildClientRows({ companies, clients, users: [], usage: null, now: NOW, integraciones });
+  const aviso = buildAvisos({ overview: null, clients, rows, users: [], companies, now: NOW }).find((a) => a.id === "conectadas-sin-acceso");
+  expect(aviso?.texto).toBe("2 empresas sin acceso siguen conectadas (Shopify sincronizó en 7 días)");
+
+  mockQuery = new URL(aviso!.href, "http://localhost").searchParams.toString();
+  pintar();
+  expect(filas()).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("una empresa sin nada conectado dice «Ninguna», que no es lo mismo que «—» (sin dato)", () => {
+  pintar(); // el bloque llegó y no lista a nadie
+  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Ninguna");
+  expect(celdaIntegraciones("Nombre u9 Prueba")).toHaveTextContent("—");
+  expect(screen.getByRole("button", { name: "Conectada y sin acceso 0" })).toBeInTheDocument();
+});
+
+describe.each([
+  ["la consulta falla", () => ({ ...caido })],
+  ["el servidor responde que no pudo leerlo", () => ok({ ok: false })],
+])("bloqueCaidoNoTapaLosDemas: %s", (_caso, bloque) => {
+  it("la columna dice «—», no hay filtro ni aviso de error engañoso, y el resto de Clientes sigue", () => {
+    conIntegraciones();
+    mockHooks.integraciones = bloque();
+    pintar();
+    for (const nombre of ["Empresa c1", "Empresa c2", "Empresa c3", "Empresa c4"]) {
+      expect(celdaIntegraciones(nombre)).toHaveTextContent("—");
+    }
+    expect(screen.queryByRole("button", { name: /Conectada y sin acceso/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
+    // Lo demás funciona: chips con sus números, filtros, ficha.
+    expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
+    expect(filas()).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    expect(within(screen.getByRole("dialog")).getByText("sin datos de integraciones")).toBeInTheDocument();
+  });
+
+  it("un enlace al filtro con el bloque caído no deja la tabla vacía: muestra todas las empresas", () => {
+    conIntegraciones();
+    mockHooks.integraciones = bloque();
+    mockQuery = "filtro=conectada-sin-acceso";
+    pintar();
+    expect(filas()).toHaveLength(5);
+  });
+});
+
+it("mientras el bloque de integraciones llega, la columna dice «…» y no hay error", () => {
+  mockHooks.integraciones = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+  pintar();
+  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("…");
+  expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Conectada y sin acceso/ })).not.toBeInTheDocument();
+});
+
+it("Reintentar vuelve a pedir las integraciones", () => {
+  const refetch = jest.fn();
+  mockHooks.integraciones = { ...caido, refetch };
+  pintar();
+  const aviso = screen.getByText(/No se pudo leer integraciones/).closest("li")!;
+  fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it("el Excel lleva las integraciones de cada empresa", () => {
+  conIntegraciones();
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; integraciones: string }[];
+  expect(filasExcel.find((f) => f.empresa === "Empresa c2")?.integraciones).toBe("Shopify, Olva, YaVendió");
+  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Olva, Shalom");
+});
+
+describe("ficha: bloque Integraciones", () => {
+  const seccionIntegraciones = () => {
+    const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
+    return within(titulo.closest("section") as HTMLElement);
+  };
+
+  it("fichaMuestraCadaIntegracionConSuActividad: cada una con su última actividad y de qué grupo es", () => {
+    conIntegraciones();
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    const seccion = seccionIntegraciones();
+    const items = seccion.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Shopify");
+    expect(items[0]).toHaveTextContent("hace 2 días");
+    expect(items[0]).toHaveTextContent("Entra en el corte");
+    expect(items[1]).toHaveTextContent("Olva");
+    expect(items[1]).toHaveTextContent("hace 3 h");
+    expect(items[1]).toHaveTextContent("Informativa");
+    // YaVendió no tiene una fecha de uso barata: se dice, no se inventa.
+    expect(items[2]).toHaveTextContent("YaVendió");
+    expect(items[2]).toHaveTextContent("sin dato");
+    expect(items[2]).toHaveTextContent("Entra en el corte");
+  });
+
+  it("la ficha de una conectada y sin acceso lo dice; la de una con acceso o exenta no", () => {
+    conIntegraciones();
+    const vista = pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    expect(seccionIntegraciones().getByText(/Conectada y sin acceso/)).toBeInTheDocument();
+    vista.unmount();
+
+    for (const nombre of ["Empresa c1", "Empresa c3"]) {
+      const otra = pintar();
+      fireEvent.click(screen.getByRole("button", { name: nombre }));
+      expect(seccionIntegraciones().queryByText(/Conectada y sin acceso/)).not.toBeInTheDocument();
+      otra.unmount();
+    }
+  });
+
+  it("sin nada conectado lo dice", () => {
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    expect(seccionIntegraciones().getByText("Ninguna integración conectada")).toBeInTheDocument();
+  });
+
+  it("quien pagó sin empresa no tiene el bloque", () => {
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Nombre u9 Prueba" }));
+    expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Integraciones" })).not.toBeInTheDocument();
   });
 });

@@ -79,6 +79,7 @@ const mockHooks = {
   users: ok([]) as unknown,
   companies: ok([]) as unknown,
   servicios: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
+  integraciones: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
 };
 
 jest.mock("@/hooks/useSuperadminData", () => ({
@@ -88,6 +89,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
   useServicios: () => mockHooks.servicios,
+  useIntegraciones: () => mockHooks.integraciones,
 }));
 
 const pintar = () =>
@@ -103,6 +105,7 @@ beforeEach(() => {
   mockHooks.usage = ok(usoVacio);
   mockHooks.companies = ok([]);
   mockHooks.servicios = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+  mockHooks.integraciones = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
 });
 
 it("las tarjetas muestran los valores de control", () => {
@@ -197,4 +200,64 @@ it("con suscripciones caídas no dice «Nada pendiente»: avisa qué bloque falt
   const lista = screen.getByRole("region", { name: "Qué atender hoy" });
   expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
   expect(within(lista).getByText(/No se pudo leer suscripciones: los avisos/)).toBeInTheDocument();
+});
+
+describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
+  const AVISO = "1 empresa sin acceso sigue conectada (Shopify sincronizó en 7 días)";
+  // Una empresa sin suscripción, con la regla de acceso encendida: queda BLOQUEADA y conserva su Shopify.
+  const conEmpresaSinAcceso = () => {
+    mockHooks.companies = ok([{ id: "c1", name: "Empresa 1", userId: "u1" }]);
+    mockHooks.clients = ok({
+      generatedAt: "",
+      today: "2026-12-02",
+      accessDeadline: "2026-12-15",
+      pilotCompanyIds: [],
+      exemptCompanyIds: [],
+      suspendedCompanyIds: [],
+      accessOverrides: [],
+      accessWithoutSubscription: "BLOQUEADO",
+      clients: [],
+    });
+  };
+
+  afterEach(() => {
+    mockHooks.clients = ok({
+      generatedAt: "",
+      today: "2026-12-02",
+      accessDeadline: null,
+      pilotCompanyIds: [],
+      exemptCompanyIds: [],
+      suspendedCompanyIds: [],
+      accessOverrides: [],
+      accessWithoutSubscription: null,
+      clients: [],
+    });
+  });
+
+  it("el aviso sale con su texto y lleva al filtro «Conectada y sin acceso»", () => {
+    conEmpresaSinAcceso();
+    mockHooks.integraciones = ok({ ok: true, data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: null }] }] });
+    pintar();
+    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+    expect(within(lista).getByText(AVISO)).toBeInTheDocument();
+    expect(within(lista).getByRole("link", { name: `Ver: ${AVISO}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=conectada-sin-acceso");
+  });
+
+  it("si el bloque de integraciones falla, los avisos de siempre salen igual y este no", () => {
+    conEmpresaSinAcceso();
+    mockHooks.integraciones = falla(503);
+    pintar();
+    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+    expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+    expect(within(lista).queryByText(/siguen conectadas|sigue conectada/)).not.toBeInTheDocument();
+    // No es una fuente crítica: no se anuncia como caída del Resumen.
+    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
+  });
+
+  it("si el servidor responde ok:false, tampoco sale", () => {
+    conEmpresaSinAcceso();
+    mockHooks.integraciones = ok({ ok: false });
+    pintar();
+    expect(within(screen.getByRole("region", { name: "Qué atender hoy" })).queryByText(/conectada/)).not.toBeInTheDocument();
+  });
 });

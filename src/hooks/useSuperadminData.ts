@@ -8,7 +8,7 @@ import type { AdminAction } from "@/lib/superadmin/types";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAuthActions } from "@/services/superadminAlta";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
-import { getMonitor, getServicios, getUsoAddOns } from "@/services/superadminPlataforma";
+import { getIntegracionesPorEmpresa, getMonitor, getServicios, getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
@@ -170,6 +170,15 @@ export function useServicios() {
 export function useMonitor() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "monitor"], queryFn: getMonitor, enabled: habilitado, ...comun });
+}
+
+/**
+ * Plan 18 F2: lo que cada empresa tiene conectado (Clientes, su ficha y «Qué atender hoy»). Falla sin tumbar el resto:
+ * una consulta caída o un `{ ok: false }` dejan esa columna en «—».
+ */
+export function useIntegraciones() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "integraciones"], queryFn: getIntegracionesPorEmpresa, enabled: habilitado, ...comun });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */

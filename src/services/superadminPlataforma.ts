@@ -1,5 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
-import type { RespuestaMonitor, Servicios } from "@/lib/server/plataforma";
+import type { Bloque, IntegracionesDeEmpresa, RespuestaMonitor, Servicios } from "@/lib/server/plataforma";
 
 // FEAT-37 T4-2 — datos de la plataforma que no salen de ms-subscription. Los pide la ruta de servidor
 // `/api/superadmin/plataforma` (la que guarda el token interno hacia ms-sunat), con el `Bearer` de la sesión.
@@ -23,5 +23,14 @@ export async function getServicios(): Promise<Servicios> {
 /** Plan 18: volumen, uptime y estado de cada integración, ya armados por el servidor. */
 export async function getMonitor(): Promise<RespuestaMonitor> {
   const { data } = await axiosAuth.get("/api/superadmin/plataforma?parte=monitor");
+  return data;
+}
+
+/**
+ * Plan 18 F2: lo que cada empresa tiene conectado. `{ ok: false }` = ms-integrations no respondió: Clientes dice «—»
+ * en esa columna, no «ninguna».
+ */
+export async function getIntegracionesPorEmpresa(): Promise<Bloque<IntegracionesDeEmpresa[]>> {
+  const { data } = await axiosAuth.get("/api/superadmin/plataforma?parte=integraciones");
   return data;
 }

@@ -10,6 +10,7 @@ import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils
 import {
   useAdminClients,
   useAdminOverview,
+  useIntegraciones,
   usePlatformUsage,
   useServicios,
   useSuperadminCompanies,
@@ -108,6 +109,9 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   const companies = useSuperadminCompanies();
   // Plan 11: los avisos de servicios caídos y SUNAT. No es una fuente crítica del Resumen: si no llega, esos dos avisos no salen.
   const servicios = useServicios();
+  // Plan 18 F2: tampoco es crítica. Sin ella (o con su bloque en `ok: false`) el aviso de «conectadas sin acceso» no sale.
+  const integracionesQuery = useIntegraciones();
+  const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
 
   const fuentes = { overview, clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
   const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
@@ -119,6 +123,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
       users: users.data ?? null,
       usage: usage.data ?? null,
       now,
+      integraciones,
     });
     return buildAvisos({
       overview: overview.data ?? null,
@@ -129,7 +134,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
       now,
       plataforma: servicios.data ?? null,
     });
-  }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, now]);
+  }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, integraciones, now]);
 
   const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
 

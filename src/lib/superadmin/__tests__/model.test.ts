@@ -3,6 +3,7 @@
  * avisos de «Qué atender hoy»; registrados sin pagar; edición sin pisar campos; rol propio; bloque caído.
  * Datos inventados.
  */
+import type { IntegracionesDeEmpresa } from "@/lib/server/plataforma";
 import type { Company } from "@/services/companyService";
 import {
   accessLabel,
@@ -10,7 +11,10 @@ import {
   buildAvisos,
   buildClientRows,
   changedUserFields,
+  conectadaSinAcceso,
+  FILTRO_CONECTADA_SIN_ACCESO,
   gatewayLabel,
+  INTEGRACIONES_DEL_CORTE,
   isCustomRole,
   mesesConMovimiento,
   pendientesDeAlta,
@@ -814,5 +818,178 @@ describe("mesesConMovimiento", () => {
     ];
     expect(mesesConMovimiento(meses).map((m) => m.month)).toEqual(["2026-09", "2026-10"]);
     expect(mesesConMovimiento([{ ...vacio, month: "2026-08" }])).toEqual([]);
+  });
+});
+
+
+describe("integraciones por empresa (plan 18 F2)", () => {
+  // La regla de acceso encendida; sin plan = lo que diga `accessWithoutSubscription`.
+  const REGLA = { accessDeadline: "2026-12-15", accessWithoutSubscription: "BLOQUEADO" as const };
+  const conectadas = (companyId: string, codigos: string[], ultimaActividad: string | null = null): IntegracionesDeEmpresa => ({
+    companyId,
+    conectadas: codigos.map((codigo) => ({ codigo, ultimaActividad })),
+  });
+  /** La fila de c1 con su integración y el acceso que le toque a su suscripción. */
+  const filaDeC1 = (
+    codigos: string[],
+    opciones: { access?: AdminClient["access"] | "SIN_PLAN"; over?: Partial<AdminClients> } = {},
+  ) => {
+    const { access = "BLOQUEADO", over = {} } = opciones;
+    const lista = access === "SIN_PLAN" ? [] : [client("u1", { access })];
+    const [fila] = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1")],
+      clients: clients(lista, { ...REGLA, ...over }),
+      integraciones: [conectadas("c1", codigos)],
+    });
+    return fila;
+  };
+
+  const CORTE = ["shopify", "google", "yavendio", "aliclik", "eva"];
+  const INFO = ["olva", "shalom", "meta_ads", "whatsapp", "mercourier"];
+
+  it("el grupo del corte es el de ms-integrations (INTEGRATIONS_CUT_BY_ENFORCEMENT)", () => {
+    expect([...INTEGRACIONES_DEL_CORTE]).toEqual(CORTE);
+  });
+
+  it("conectadaSinAccesoSoloConElGrupoDelCorte: una integración del corte basta; las informativas solas no cuentan", () => {
+    for (const codigo of CORTE) expect(conectadaSinAcceso(filaDeC1([codigo]))).toBe(true);
+    for (const codigo of INFO) expect(conectadaSinAcceso(filaDeC1([codigo]))).toBe(false);
+    expect(conectadaSinAcceso(filaDeC1(INFO))).toBe(false);
+    // Una informativa junto a una del corte: cuenta por la del corte.
+    expect(conectadaSinAcceso(filaDeC1(["olva", "eva"]))).toBe(true);
+    // Un código que no conocemos no es del corte (no se adivina).
+    expect(conectadaSinAcceso(filaDeC1(["tiktok"]))).toBe(false);
+  });
+
+  it("solo cuenta quien no tiene acceso: Bloqueado sí; OK y Aviso no", () => {
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "BLOQUEADO" }))).toBe(true);
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "AVISO" }))).toBe(false);
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "OK" }))).toBe(false);
+  });
+
+  it("sin plan: según el acceso que la regla le da a quien no tiene suscripción", () => {
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "SIN_PLAN" }))).toBe(true);
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "SIN_PLAN", over: { accessWithoutSubscription: "AVISO" } }))).toBe(false);
+  });
+
+  it("con la regla de acceso apagada no hay nada que cortar: no cuenta", () => {
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { over: { accessDeadline: null } }))).toBe(false);
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "SIN_PLAN", over: { accessDeadline: null } }))).toBe(false);
+  });
+
+  it("fuera del piloto el corte no la toca: no cuenta", () => {
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { over: { pilotCompanyIds: ["c9"] } }))).toBe(false);
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { over: { pilotCompanyIds: ["c1"] } }))).toBe(true);
+  });
+
+  it("suspendida desde el panel sí cuenta: ms-subscription la corta como BLOQUEADA aunque la regla esté apagada", () => {
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "OK", over: { suspendedCompanyIds: ["c1"], accessDeadline: null } }))).toBe(true);
+  });
+
+  it("sin nada conectado, con el bloque caído (null) o sin empresa no hay empresa conectada", () => {
+    expect(conectadaSinAcceso(filaDeC1([]))).toBe(false);
+    const [caido] = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1")],
+      clients: clients([client("u1", { access: "BLOQUEADO" })], REGLA),
+      integraciones: null,
+    });
+    expect(caido.integraciones).toBeNull();
+    expect(conectadaSinAcceso(caido)).toBe(false);
+    const [sinEmpresa] = buildClientRows({
+      ...base,
+      clients: clients([client("u9", { access: "BLOQUEADO" })], REGLA),
+      users: [user("u9")],
+      integraciones: [conectadas("c1", ["shopify"])],
+    });
+    expect(sinEmpresa).toMatchObject({ companyId: null, integraciones: null });
+    expect(conectadaSinAcceso(sinEmpresa)).toBe(false);
+  });
+
+  it("cada fila trae solo lo conectado de su empresa; una empresa que el servicio no lista tiene la lista vacía", () => {
+    const rows = buildClientRows({
+      ...base,
+      companies: [company("c1", "u1"), company("c2", "u2")],
+      clients: clients([client("u1"), client("u2")], REGLA),
+      integraciones: [conectadas("c1", ["shopify", "olva"], "2026-12-01T10:00:00.000Z"), conectadas("c9", ["eva"])],
+    });
+    expect(rows[0].integraciones).toEqual([
+      { codigo: "shopify", ultimaActividad: "2026-12-01T10:00:00.000Z" },
+      { codigo: "olva", ultimaActividad: "2026-12-01T10:00:00.000Z" },
+    ]);
+    expect(rows[1].integraciones).toEqual([]);
+  });
+
+  it("exentaNoCuenta: exenta por la variable o por el panel no es «conectada y sin acceso», tenga plan o no", () => {
+    // Por la variable: solo está en `exemptCompanyIds`.
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { over: { exemptCompanyIds: ["c1"] } }))).toBe(false);
+    // Sin plan pero exenta (el caso de la revisión).
+    expect(conectadaSinAcceso(filaDeC1(["shopify"], { access: "SIN_PLAN", over: { exemptCompanyIds: ["c1"] } }))).toBe(false);
+    // Por el panel: figura en `accessOverrides` y también en `exemptCompanyIds` (que junta las dos fuentes).
+    const porPanel = {
+      exemptCompanyIds: ["c1"],
+      accessOverrides: [{ companyId: "c1", kind: "EXEMPT" as const, until: null, reason: "motivo", createdBy: null, createdAt: "2026-12-01T12:00:00Z" }],
+    };
+    const fila = filaDeC1(["shopify"], { over: porPanel });
+    expect(fila.exempt).toBe(true);
+    expect(conectadaSinAcceso(fila)).toBe(false);
+    // La misma fila sin la exención sí cuenta: la exención es lo único que cambia.
+    expect(conectadaSinAcceso(filaDeC1(["shopify"]))).toBe(true);
+    // Y la regla no depende del texto del acceso ya calculado: una fila exenta nunca cuenta.
+    expect(conectadaSinAcceso({ ...filaDeC1(["shopify"]), exempt: true })).toBe(false);
+  });
+
+  describe("aviso de «Qué atender hoy»", () => {
+    const armar = (casos: Array<{ id: string; userId: string; codigos: string[]; access?: AdminClient["access"] }>, over: Partial<AdminClients> = {}) => {
+      const companies = casos.map((c) => company(c.id, c.userId));
+      const cl = clients(casos.map((c) => client(c.userId, { access: c.access ?? "BLOQUEADO" })), { ...REGLA, ...over });
+      const rows = buildClientRows({ ...base, companies, clients: cl, integraciones: casos.map((c) => conectadas(c.id, c.codigos)) });
+      return { overview: overview(), clients: cl, rows, users: [], companies, now: NOW };
+    };
+    const solo = (f: ReturnType<typeof armar>) => buildAvisos(f).filter((a) => a.id === "conectadas-sin-acceso");
+
+    it("avisoLlevaAlFiltro: el texto del diseño y el enlace al filtro «Conectada y sin acceso»", () => {
+      const f = armar([
+        { id: "c1", userId: "u1", codigos: ["shopify"] },
+        { id: "c2", userId: "u2", codigos: ["eva", "olva"] },
+        { id: "c3", userId: "u3", codigos: ["olva"] }, // solo informativa
+        { id: "c4", userId: "u4", codigos: ["shopify"], access: "OK" }, // con acceso
+      ]);
+      expect(solo(f)).toEqual([
+        {
+          id: "conectadas-sin-acceso",
+          tono: "warn",
+          texto: "2 empresas sin acceso siguen conectadas (Shopify sincronizó en 7 días)",
+          href: `/superadmin/clientes?filtro=${FILTRO_CONECTADA_SIN_ACCESO}`,
+        },
+      ]);
+      expect(FILTRO_CONECTADA_SIN_ACCESO).toBe("conectada-sin-acceso");
+    });
+
+    it("cuenta cada empresa, no cada integración, y deja afuera a las exentas", () => {
+      const f = armar(
+        [
+          { id: "c1", userId: "u1", codigos: ["shopify", "google", "eva"] },
+          { id: "c2", userId: "u2", codigos: ["shopify"] },
+        ],
+        { exemptCompanyIds: ["c2"] },
+      );
+      expect(solo(f).map((a) => a.texto)).toEqual(["1 empresa sin acceso sigue conectada (Shopify sincronizó en 7 días)"]);
+    });
+
+    it("sin ninguna, o sin el bloque de integraciones, el aviso no sale", () => {
+      expect(solo(armar([{ id: "c1", userId: "u1", codigos: ["olva"] }]))).toEqual([]);
+      const f = armar([{ id: "c1", userId: "u1", codigos: ["shopify"] }]);
+      const sinBloque = buildClientRows({ ...base, companies: f.companies, clients: f.clients, integraciones: null });
+      expect(solo({ ...f, rows: sinBloque })).toEqual([]);
+    });
+
+    it("va después de las suspendidas y antes de lo que vence", () => {
+      const f = armar([{ id: "c1", userId: "u1", codigos: ["shopify"] }], { suspendedCompanyIds: ["c1"] });
+      const vence = { userId: "u7", subscriptionId: "s7", plan: "Basic", gateway: "FLOW", endDate: "2026-12-05", amount: 99, autoRenewal: true, scheduled: false };
+      const ids = buildAvisos({ ...f, overview: overview({ overdue: { customers: 1, amount: 10 }, expiring: [vence] }) }).map((a) => a.id);
+      expect(ids).toEqual(["mora", "suspendidas", "conectadas-sin-acceso", "vencen"]);
+    });
   });
 });

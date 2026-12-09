@@ -6,12 +6,22 @@ import { PanelNoDisponible, PanelSkeleton } from "@/components/panel-control/Pan
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import {
   useAdminClients,
+  useIntegraciones,
   usePlatformUsage,
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
-import { blockProblem, buildClientRows, type ClientRow, fullName, gatewayLabel } from "@/lib/superadmin/model";
+import {
+  blockProblem,
+  buildClientRows,
+  type ClientRow,
+  conectadaSinAcceso,
+  FILTRO_CONECTADA_SIN_ACCESO,
+  fullName,
+  gatewayLabel,
+  nombreIntegracion,
+} from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { cn } from "@/lib/utils";
@@ -31,13 +41,14 @@ type Filtro =
   | "sin-empresa"
   | "sin-canal"
   | "suspendidas"
+  | typeof FILTRO_CONECTADA_SIN_ACCESO
   | "renovacion-apagada"
   | "baja-programada";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
 // `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
 // Sin empresas, las filas salen solo de las suscripciones y no traen a quien nunca pagó.
-type Fuente = "suscripciones" | "empresas";
+type Fuente = "suscripciones" | "empresas" | "integraciones";
 const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; necesita: Fuente[] }[] = [
   { id: "todos", label: "Todos", cumple: () => true, necesita: [] },
   { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING", necesita: ["suscripciones"] },
@@ -56,6 +67,14 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
   },
   // Suspendidas desde el panel: la lista sale de las suscripciones y se cruza con las empresas (E2 F7, «Qué atender hoy»).
   { id: "suspendidas", label: "Suspendidas", cumple: (r) => r.suspended, necesita: ["suscripciones", "empresas"] },
+  // Plan 18 F2: lo que cortaría INTEGRATIONS_ENFORCEMENT. Sin el bloque de integraciones el chip no se muestra (no hay
+  // cuenta que dar) y un enlace a este filtro se ve como «Todos».
+  {
+    id: FILTRO_CONECTADA_SIN_ACCESO,
+    label: "Conectada y sin acceso",
+    cumple: conectadaSinAcceso,
+    necesita: ["suscripciones", "empresas", "integraciones"],
+  },
 ];
 // Filtros que solo se abren desde un enlace (los avisos de «Qué atender hoy»): no tienen chip fijo; mientras están activos
 // aparece uno con su cuenta y una ✕ para quitarlo.
@@ -105,6 +124,10 @@ function ultimoIngresoTexto(r: ClientRow, now: Date): string {
   return haceTexto(r.lastSignInAt, now);
 }
 
+const dependeDeIntegraciones = (f: { necesita: Fuente[] }) => f.necesita.includes("integraciones");
+
+const nombresIntegraciones = (r: ClientRow): string => (r.integraciones ?? []).map((i) => nombreIntegracion(i.codigo)).join(", ");
+
 export function ClientesView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
   const params = useSearchParams();
@@ -115,7 +138,12 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const usage = usePlatformUsage();
   const users = useUsersSummary();
   const companies = useSuperadminCompanies();
-  const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data };
+  // Plan 18 F2: no es una fuente crítica. La consulta puede fallar o el servidor responder `ok: false`: en los dos casos
+  // la columna dice «—» y el filtro no se ofrece, pero la lista de clientes se arma igual.
+  const integracionesQuery = useIntegraciones();
+  const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
+  const integracionesCaidas = integracionesQuery.isError || integracionesQuery.data?.ok === false;
+  const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data, integraciones: !!integraciones };
 
   const [filtro, setFiltro] = useState<Filtro>(() => {
     const valor = params?.get("filtro");
@@ -149,8 +177,9 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         users: users.data ?? null,
         usage: usage.data ?? null,
         now,
+        integraciones,
       }).sort((a, b) => (b.client?.mrr ?? 0) - (a.client?.mrr ?? 0) || a.name.localeCompare(b.name)),
-    [companies.data, clients.data, users.data, usage.data, now],
+    [companies.data, clients.data, users.data, usage.data, now, integraciones],
   );
   const abierta = abiertaKey ? (rows.find((r) => r.key === abiertaKey) ?? null) : null;
   // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
@@ -159,8 +188,10 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     [rows, abierta?.ownerId],
   );
 
+  // Un filtro que depende de una fuente que no llegó no se aplica: la tabla vacía diría «ningún cliente» y no es verdad.
   const filtroDeEnlace = FILTROS_DE_ENLACE.find((f) => f.id === filtro) ?? null;
-  const filtroActual = filtroDeEnlace ?? FILTROS.find((f) => f.id === filtro)!;
+  const filtroPedido = filtroDeEnlace ?? FILTROS.find((f) => f.id === filtro)!;
+  const filtroActual = dependeDeIntegraciones(filtroPedido) && !integraciones ? FILTROS[0] : filtroPedido;
   const usoActual = USOS.find((u) => u.id === uso)!;
   const texto = busqueda.trim().toLowerCase();
   const visibles = rows.filter(
@@ -251,6 +282,22 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       sortValue: (r) => (r.lastSignInAt ? new Date(r.lastSignInAt).getTime() : r.signInKnown ? 0 : null),
     },
     { id: "trabajados", header: "Trabajados 30 d", cell: trabajadosTexto, sortValue: (r) => r.usage?.worked ?? null },
+    {
+      id: "integraciones",
+      header: "Integraciones",
+      align: "left",
+      cell: (r) =>
+        r.integraciones === null ? (
+          integracionesQuery.isPending ? "…" : "—"
+        ) : r.integraciones.length === 0 ? (
+          <span className="text-pc-text-muted">Ninguna</span>
+        ) : (
+          <span className="block max-w-[16rem] truncate" title={nombresIntegraciones(r)}>
+            {nombresIntegraciones(r)}
+          </span>
+        ),
+      sortValue: (r) => r.integraciones?.length ?? null,
+    },
   ];
 
   const exportar = () =>
@@ -279,6 +326,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         { header: "Leads 30 d", key: "leads", width: 12 },
         { header: "Trabajados 30 d", key: "trabajados", width: 14 },
         { header: "Entregados 30 d", key: "entregados", width: 14 },
+        { header: "Integraciones", key: "integraciones", width: 32 },
       ],
       filas: visibles.map((r) => ({
         empresa: r.name,
@@ -296,6 +344,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         leads: r.usage?.leads ?? null,
         trabajados: r.usage?.worked ?? null,
         entregados: r.usage?.delivered ?? null,
+        integraciones: r.integraciones ? nombresIntegraciones(r) : "sin datos",
       })),
     });
 
@@ -323,11 +372,21 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
           ))}
         </ul>
       )}
+      {integracionesCaidas && (
+        <ul className="space-y-1 rounded-xl border border-pc-bad/30 bg-pc-bad-soft p-3 text-[12px] text-pc-bad">
+          <li className="flex items-center gap-2">
+            <span>No se pudo leer integraciones: esa columna dice «—» y el filtro «Conectada y sin acceso» no se ofrece.</span>
+            <button type="button" onClick={() => void integracionesQuery.refetch()} className="font-semibold underline">
+              Reintentar
+            </button>
+          </li>
+        </ul>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label="Estado del cliente" className="flex flex-wrap gap-1">
-          {FILTROS.map((f) => {
-            const activo = filtro === f.id;
+          {FILTROS.filter((f) => respondio.integraciones || !dependeDeIntegraciones(f)).map((f) => {
+            const activo = filtroActual.id === f.id;
             return (
               <button
                 key={f.id}

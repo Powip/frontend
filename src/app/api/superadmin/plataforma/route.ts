@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
-import { leerMonitor, leerServicios } from "@/lib/server/plataforma";
+import { leerIntegracionesPorEmpresa, leerMonitor, leerServicios } from "@/lib/server/plataforma";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
  * FEAT-37 — datos de la plataforma que el navegador no puede pedir: las rutas internas de los servicios solo aceptan
- * el token interno, que no sale del servidor. Tres partes (`?parte=`):
+ * el token interno, que no sale del servidor. Cuatro partes (`?parte=`):
  *
  * - `uso-addons` (T4-2): comprobantes emitidos por empresa en ms-sunat.
  * - `servicios` (plan 11): la salud de cada servicio y los problemas abiertos (SUNAT, Shalom, Olva, Flow y colas de stock).
  * - `monitor` (plan 18): volumen, uptime y estado de cada integración (ms-ventas y ms-integrations).
+ * - `integraciones` (plan 18 F2): lo que cada empresa tiene conectado (ms-integrations), para Clientes y su ficha.
  *
  * Como `shopify-health`, antes de usar el token se confirma con ms-auth que el JWT es de un superadmin
  * (`resolveSuperadminSession`). Si ms-auth no responde (503), no se llama a ninguna ruta interna. Si un backend no
@@ -82,5 +83,6 @@ export async function GET(request: Request) {
   if (parte === "uso-addons") return NextResponse.json({ sunat: await leerEmitidos() });
   if (parte === "servicios") return NextResponse.json(await leerServicios());
   if (parte === "monitor") return NextResponse.json(await leerMonitor());
+  if (parte === "integraciones") return NextResponse.json(await leerIntegracionesPorEmpresa());
   return NextResponse.json({ error: "Parámetro parte no válido" }, { status: 400 });
 }

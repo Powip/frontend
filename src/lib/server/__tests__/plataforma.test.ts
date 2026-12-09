@@ -9,6 +9,7 @@
 import {
   armarMonitor,
   type Dependencias,
+  leerIntegracionesPorEmpresa,
   leerMonitor,
   leerServicios,
   type ProblemasIntegraciones,
@@ -656,5 +657,96 @@ describe("leerMonitor", () => {
     const r = await leerMonitor(deps, HOY);
     expect(llamadas).toEqual([]);
     expect(r.monitor.canales.faltan).toEqual(["ms-ventas", "ms-integrations"]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Integraciones por empresa (plan 18 F2)
+// ---------------------------------------------------------------------------------------------------------------
+
+describe("leerIntegracionesPorEmpresa", () => {
+  const URL_INTEGRACIONES = "https://integrations.example.test/internal/platform/integrations";
+  // La forma de ms-integrations `GET /internal/platform/integrations` (task I1): una fila por empresa con lo conectado.
+  const FILAS = [
+    {
+      companyId: "c-1",
+      conectadas: [
+        { codigo: "shopify", grupo: "CORTE", ultimaActividad: "2026-12-08T10:00:00.000Z" },
+        { codigo: "olva", grupo: "INFO", ultimaActividad: null },
+      ],
+      guias30d: 4,
+    },
+    { companyId: "c-2", conectadas: [], guias30d: 2 },
+  ];
+
+  it("pide la ruta con el token interno y 3 s, y devuelve las filas dentro de un bloque ok", async () => {
+    const { deps, llamadas } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: FILAS }) });
+    const r = await leerIntegracionesPorEmpresa(deps);
+    expect(r).toEqual({ ok: true, data: FILAS });
+    expect(llamadas).toEqual([{ url: URL_INTEGRACIONES, headers: { "x-internal-token": "tok" }, timeoutMs: 3000 }]);
+  });
+
+  it("cacheDe30s: dos lecturas dentro de 30 s hacen una sola llamada; pasados los 30 s, otra", async () => {
+    const { deps, reloj, leer } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: FILAS }) });
+    await leerIntegracionesPorEmpresa(deps);
+    reloj.t += 29_000;
+    await leerIntegracionesPorEmpresa(deps);
+    expect(leer).toHaveBeenCalledTimes(1);
+    reloj.t += 2_000;
+    await leerIntegracionesPorEmpresa(deps);
+    expect(leer).toHaveBeenCalledTimes(2);
+  });
+
+  it("un servicio que no responde en 3 s sale ok:false y no cuelga la lectura", async () => {
+    jest.useFakeTimers();
+    try {
+      const { deps } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: FILAS }), cuelga: [URL_INTEGRACIONES] });
+      const pendiente = leerIntegracionesPorEmpresa(deps);
+      await jest.advanceTimersByTimeAsync(3000);
+      expect(await pendiente).toEqual({ ok: false });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("un error del servicio sale ok:false y no se guarda: la lectura siguiente vuelve a pedir", async () => {
+    const { deps, leer } = armar({
+      respuestas: respuestas({ [URL_INTEGRACIONES]: FILAS }),
+      falla: { [URL_INTEGRACIONES]: Object.assign(new Error("boom"), { response: { status: 500 } }) },
+    });
+    expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: false });
+    expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: false });
+    expect(leer).toHaveBeenCalledTimes(2);
+  });
+
+  it("sin la URL o sin el token interno, ok:false y no se llama a nadie", async () => {
+    for (const env of [sinVariable("NEXT_PUBLIC_API_INTEGRATIONS"), sinVariable("INTERNAL_SERVICE_TOKEN")]) {
+      const { deps, llamadas } = armar({ env, respuestas: respuestas({ [URL_INTEGRACIONES]: FILAS }) });
+      expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: false });
+      expect(llamadas).toEqual([]);
+    }
+  });
+
+  const malFormadas: Array<[string, unknown]> = [
+    ["algo que no es una lista", { companyId: "c-1" }],
+    ["un null dentro de la lista", [null, ...FILAS]],
+    ["una fila sin companyId", [{ conectadas: [] }]],
+    ["una fila con companyId numérico", [{ companyId: 7, conectadas: [] }]],
+    ["una fila sin la lista conectadas", [{ companyId: "c-1" }]],
+    ["un null dentro de conectadas", [{ companyId: "c-1", conectadas: [null] }]],
+    ["una integración sin código", [{ companyId: "c-1", conectadas: [{ ultimaActividad: null }] }]],
+    ["una última actividad que no es fecha", [{ companyId: "c-1", conectadas: [{ codigo: "shopify", ultimaActividad: "ayer" }] }]],
+    ["una última actividad numérica", [{ companyId: "c-1", conectadas: [{ codigo: "shopify", ultimaActividad: 5 }] }]],
+  ];
+  it.each(malFormadas)("elementoMalFormadoNoDa500: %s → ok:false, sin excepción y sin guardar", async (_caso, cuerpo) => {
+    const { deps, leer } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: cuerpo }) });
+    expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: false });
+    await leerIntegracionesPorEmpresa(deps);
+    expect(leer).toHaveBeenCalledTimes(2);
+  });
+
+  it("una lista vacía es una respuesta buena: ninguna empresa tiene nada conectado", async () => {
+    const { deps } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: [] }) });
+    expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: true, data: [] });
   });
 });

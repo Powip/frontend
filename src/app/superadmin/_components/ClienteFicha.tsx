@@ -12,7 +12,15 @@ import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
-import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadmin/model";
+import {
+  accessLabel,
+  type ClientRow,
+  conectadaSinAcceso,
+  esDelCorte,
+  fullName,
+  nombreIntegracion,
+  roleLabel,
+} from "@/lib/superadmin/model";
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
@@ -365,6 +373,40 @@ function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
   );
 }
 
+/**
+ * Plan 18 F2 (tanda-3-diseno §4.4 y §5.3): lo que la empresa tiene conectado hoy y su última actividad. Solo se muestra,
+ * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide Octa.
+ */
+function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
+  const lista = row.integraciones;
+  return (
+    <Seccion titulo="Integraciones">
+      {lista === null ? (
+        <p className="text-pc-text-muted">sin datos de integraciones</p>
+      ) : lista.length === 0 ? (
+        <p className="text-pc-text-muted">Ninguna integración conectada</p>
+      ) : (
+        <ul className="space-y-1 text-[13px]">
+          {lista.map((i) => (
+            <li key={i.codigo} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <span className="font-medium text-pc-text">{nombreIntegracion(i.codigo)}</span>
+                <Pastilla tono={esDelCorte(i.codigo) ? "warn" : "info"}>{esDelCorte(i.codigo) ? "Entra en el corte" : "Informativa"}</Pastilla>
+              </span>
+              <span className="whitespace-nowrap text-pc-text-muted">{i.ultimaActividad ? haceTexto(i.ultimaActividad, now) : "sin dato"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {conectadaSinAcceso(row) && (
+        <p className="text-[12px] text-pc-warn">
+          Conectada y sin acceso: si se prende INTEGRATIONS_ENFORCEMENT, las integraciones que entran en el corte dejan de traer datos.
+        </p>
+      )}
+    </Seccion>
+  );
+}
+
 export function ClienteFicha({
   row,
   clients,
@@ -486,6 +528,8 @@ export function ClienteFicha({
                 )}
               </Seccion>
             )}
+
+            {row.companyId && <IntegracionesFicha row={row} now={now} />}
 
             {row.company && (
               <Seccion titulo="Tiendas y canales">

@@ -2,6 +2,7 @@
 // y uso (ms-ventas). Los números ya llegan calculados; acá solo se cruzan por userId/companyId (tanda-1-diseno §4).
 
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
+import type { IntegracionConectada, IntegracionesDeEmpresa } from "@/lib/server/plataforma";
 import type { Company } from "@/services/companyService";
 import { addDays, diasDesde, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
 import type {
@@ -24,6 +25,11 @@ export interface Fuentes {
   users: UserSummary[] | null;
   usage: PlatformUsage | null;
   now: Date;
+  /**
+   * Plan 18 F2: lo conectado de cada empresa. Sin esta clave o en null (el bloque no llegó) las filas quedan con
+   * `integraciones: null` = «sin dato», que no es lo mismo que «ninguna».
+   */
+  integraciones?: IntegracionesDeEmpresa[] | null;
 }
 
 export interface ClientRow {
@@ -51,6 +57,13 @@ export interface ClientRow {
   bajaProgramada: boolean;
   /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
   overrides: AccessOverride[];
+  /** El acceso de la empresa con sus excepciones (`accessLabel`); null = sin fecha límite o sin empresa. */
+  acceso: AccessLabel | null;
+  /**
+   * Plan 18 F2: lo que la empresa tiene conectado hoy. `null` = no se sabe (el bloque de integraciones no llegó, o la
+   * fila no tiene empresa); `[]` = el servicio respondió y no tiene nada.
+   */
+  integraciones: IntegracionConectada[] | null;
   paidWithoutCompany: boolean;
   renewalOff: boolean;
   usage: PlatformUsageRow | null;
@@ -111,7 +124,7 @@ function ultimoIngreso(team: UserSummary[]): string | null {
   return mayor;
 }
 
-export function buildClientRows({ companies, clients, users, usage, now }: Fuentes): ClientRow[] {
+export function buildClientRows({ companies, clients, users, usage, now, integraciones }: Fuentes): ClientRow[] {
   const clientePorDueño = new Map((clients?.clients ?? []).map((c) => [c.userId, c]));
   const usuarioPorId = new Map((users ?? []).map((u) => [u.id, u]));
   const usoPorEmpresa = new Map((usage?.rows ?? []).map((r) => [r.companyId, r]));
@@ -123,6 +136,7 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
   }
   const dueños = new Set((companies ?? []).map((c) => c.userId));
   const signInKnown = users !== null;
+  const integracionesPorEmpresa = integraciones ? new Map(integraciones.map((i) => [i.companyId, i.conectadas])) : null;
 
   const fila = (company: Company | null, ownerId: string | null): ClientRow => {
     const client = ownerId ? (clientePorDueño.get(ownerId) ?? null) : null;
@@ -133,6 +147,8 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
     const lastSignInAt = ultimoIngreso(team);
     const usageRow = company && usage ? (usoPorEmpresa.get(company.id) ?? usoEnCero(company.id)) : null;
     const estadoUso = company ? usageState(lastSignInAt, signInKnown, usageRow ? usageRow.worked : null, now) : null;
+    const exempt = !!company && exentas.has(company.id);
+    const suspended = !!company && suspendidas.has(company.id);
     return {
       key: company ? company.id : `user:${ownerId}`,
       companyId: company?.id ?? null,
@@ -144,10 +160,13 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       client,
       acquisitionChannel: client?.acquisitionChannel ?? null,
       state,
-      exempt: !!company && exentas.has(company.id),
-      suspended: !!company && suspendidas.has(company.id),
+      exempt,
+      suspended,
       bajaProgramada: client?.cancelRequestedAt != null && (state === "PAYING" || state === "COURTESY"),
       overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
+      acceso: accessLabel({ suspended, companyId: company?.id ?? null, exempt, client }, clients),
+      // Una empresa que el servicio no lista no tiene nada conectado; sin el bloque no se sabe.
+      integraciones: company && integracionesPorEmpresa ? (integracionesPorEmpresa.get(company.id) ?? []) : null,
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
       // La baja de Flow también apaga la renovación (autoRenewal=false): esa es una decisión del panel, no un descuido.
       renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false && client?.cancelRequestedAt == null,
@@ -175,13 +194,60 @@ const ACCESO: Record<string, AccessLabel> = { OK: "OK", AVISO: "Aviso", BLOQUEAD
  * Acceso de la empresa con las mismas excepciones de hoy: suspendida (gana a todo, aunque la regla esté apagada);
  * sin fecha límite no se muestra; exenta; fuera del piloto.
  */
-export function accessLabel(row: ClientRow, clients: AdminClients | null): AccessLabel | null {
+export function accessLabel(
+  row: Pick<ClientRow, "suspended" | "companyId" | "exempt" | "client">,
+  clients: AdminClients | null,
+): AccessLabel | null {
   if (row.suspended) return "Suspendida";
   if (!clients?.accessDeadline || !row.companyId) return null;
   if (row.exempt) return "Exenta";
   if (clients.pilotCompanyIds.length > 0 && !clients.pilotCompanyIds.includes(row.companyId)) return "OK";
   const estado = row.client?.access ?? clients.accessWithoutSubscription;
   return estado ? ACCESO[estado] : null;
+}
+
+/**
+ * Las integraciones que corta `INTEGRATIONS_ENFORCEMENT` cuando la empresa está BLOQUEADA. Es una COPIA de
+ * `INTEGRATIONS_CUT_BY_ENFORCEMENT` de ms-integrations (`src/common/entitlements/company-entitlements.service.ts`),
+ * que es la única lista de verdad: si allá se suma una integración, hay que sumarla acá (la prueba de este archivo
+ * fija la lista para que un cambio no pase sin querer). Olva, Shalom, Meta Ads, WhatsApp y Mercourier son solo
+ * informativas (el corte no las toca).
+ */
+export const INTEGRACIONES_DEL_CORTE: readonly string[] = ["shopify", "google", "yavendio", "aliclik", "eva"];
+
+export const esDelCorte = (codigo: string): boolean => INTEGRACIONES_DEL_CORTE.includes(codigo);
+
+/** Nombres cortos para la columna de Clientes y la ficha. Un código que no figura se muestra tal cual. */
+const NOMBRE_INTEGRACION: Record<string, string> = {
+  shopify: "Shopify",
+  google: "Google Sheets",
+  yavendio: "YaVendió",
+  aliclik: "Aliclik",
+  eva: "EVA",
+  olva: "Olva",
+  shalom: "Shalom",
+  meta_ads: "Meta Ads",
+  whatsapp: "WhatsApp",
+  mercourier: "Mercourier",
+};
+
+export const nombreIntegracion = (codigo: string): string => NOMBRE_INTEGRACION[codigo] ?? codigo;
+
+/** Id del filtro de Clientes y de la consulta `?filtro=` del aviso de «Qué atender hoy»: el mismo en los dos lados. */
+export const FILTRO_CONECTADA_SIN_ACCESO = "conectada-sin-acceso";
+
+/**
+ * «Conectada y sin acceso» (tanda-3-diseno §4.4): la empresa tiene conectada alguna integración del grupo del corte,
+ * su acceso está bloqueado y no está exenta (ni por la variable ni por el panel). Es lo que cortaría
+ * `INTEGRATIONS_ENFORCEMENT` si se prende, así que el acceso es el de `accessLabel`, con las mismas excepciones que
+ * ms-subscription: sin fecha límite o fuera del piloto no se corta nada; sin plan vale lo que la regla le da a quien no
+ * tiene suscripción; una suspendida desde el panel se corta aunque la regla esté apagada. Sin el bloque de
+ * integraciones (null) no se puede afirmar nada: no cuenta.
+ */
+export function conectadaSinAcceso(row: ClientRow): boolean {
+  if (!row.integraciones?.some((i) => esDelCorte(i.codigo))) return false;
+  if (row.acceso === "Suspendida") return true;
+  return !row.exempt && row.acceso === "Bloqueado";
 }
 
 export interface RegistradoSinPagar {
@@ -261,6 +327,7 @@ export interface Aviso {
     | "sin-empresa"
     | "mora"
     | "suspendidas"
+    | "conectadas-sin-acceso"
     | "vencen"
     | "bajas-7-dias"
     | "exenciones"
@@ -355,6 +422,20 @@ export function buildAvisos(f: {
         tono: "bad",
         texto: `${n} ${plural(n, "suspendida", "suspendidas")}`,
         href: "/superadmin/clientes?filtro=suspendidas",
+      });
+  }
+
+  // Empresas que no pagan y siguen trayendo datos: lo que cortaría INTEGRATIONS_ENFORCEMENT (tanda-3-diseno §5.3). El
+  // número es el del filtro al que lleva el enlace; «(Shopify sincronizó en 7 días)» es la descripción de la regla, no
+  // una condición más. Sin el bloque de integraciones las filas no traen qué hay conectado y no sale.
+  if (f.clients && f.companies) {
+    const n = f.rows.filter(conectadaSinAcceso).length;
+    if (n > 0)
+      avisos.push({
+        id: "conectadas-sin-acceso",
+        tono: "warn",
+        texto: `${n} ${plural(n, "empresa sin acceso sigue conectada", "empresas sin acceso siguen conectadas")} (Shopify sincronizó en 7 días)`,
+        href: `/superadmin/clientes?filtro=${FILTRO_CONECTADA_SIN_ACCESO}`,
       });
   }
 

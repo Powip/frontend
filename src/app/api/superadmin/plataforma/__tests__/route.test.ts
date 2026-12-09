@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Tests: GET /api/superadmin/plataforma (FEAT-37 T4-2 `uso-addons`; T4-3 `servicios` y `monitor`)
+ * Tests: GET /api/superadmin/plataforma (FEAT-37 T4-2 `uso-addons`; T4-3 `servicios`, `monitor` e `integraciones`)
  * El token interno solo se usa si ms-auth confirma que el JWT es de un superadmin. Si ms-sunat falla, el bloque
  * cae solo: 200 con `sunat.ok false`.
  */
@@ -353,6 +353,64 @@ describe("GET /api/superadmin/plataforma", () => {
       expect(res.status).toBe(200);
       const cuerpo = await res.json();
       expect(cuerpo.servicios.filter((s: { estado: string }) => s.estado === "caido")).toHaveLength(1);
+    });
+  });
+
+  describe("parte=integraciones (plan 18 F2)", () => {
+    const URL_INTEGRACIONES = "http://integrations/internal/platform/integrations";
+    const FILAS = [
+      { companyId: "c-1", conectadas: [{ codigo: "shopify", grupo: "CORTE", ultimaActividad: "2026-12-08T10:00:00.000Z" }], guias30d: 0 },
+    ];
+    let antes: string | undefined;
+    beforeAll(() => {
+      antes = process.env.NEXT_PUBLIC_API_INTEGRATIONS;
+      process.env.NEXT_PUBLIC_API_INTEGRATIONS = "http://integrations";
+    });
+    afterAll(() => {
+      if (antes === undefined) delete process.env.NEXT_PUBLIC_API_INTEGRATIONS;
+      else process.env.NEXT_PUBLIC_API_INTEGRATIONS = antes;
+    });
+
+    it("authCaidoNoLlamaALasInternas: ms-auth no responde → 503 con su texto y ninguna llamada", async () => {
+      resolveSession.mockResolvedValueOnce({ ok: false, status: 503 });
+      const res = await GET(req("Bearer real", "integraciones"));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "No se pudo validar la sesión: ms-auth no responde" });
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it("sin Authorization → 401, y con una sesión que no es superadmin → 403, sin llamadas", async () => {
+      expect((await GET(req(undefined, "integraciones"))).status).toBe(401);
+      resolveSession.mockResolvedValueOnce({ ok: false, status: 403 });
+      expect((await GET(req("Bearer otro", "integraciones"))).status).toBe(403);
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it("ok: pide la ruta de ms-integrations con el token interno y 3 s, y devuelve el bloque", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      mockedAxios.get.mockResolvedValueOnce({ data: FILAS });
+      const res = await GET(req("Bearer real", "integraciones"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, data: FILAS });
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      expect(mockedAxios.get.mock.calls[0][0]).toBe(URL_INTEGRACIONES);
+      expect(mockedAxios.get.mock.calls[0][1]).toMatchObject({ headers: { "x-internal-token": "tok" }, timeout: 3000 });
+    });
+
+    it("ms-integrations con error 500 → 200 con ok:false (la pantalla no se cae)", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      mockedAxios.get.mockRejectedValueOnce({ response: { status: 500 }, message: "boom" });
+      const res = await GET(req("Bearer real", "integraciones"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: false });
+    });
+
+    it("una fila mal formada responde 200 con ok:false, no 500", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      mockedAxios.get.mockResolvedValueOnce({ data: [null] });
+      const res = await GET(req("Bearer real", "integraciones"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: false });
     });
   });
 

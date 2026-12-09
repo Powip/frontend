@@ -8,6 +8,7 @@ import { CATALOGO, type FilaIntegracion, type GrupoIntegracion, type ProveedorUp
  * - «Servicios de Powip» (plan 11, tanda-3-diseno §4.2, §4.3 y §5.2): la salud de cada servicio y los problemas que
  *   ninguno resuelve solo.
  * - El monitor de integraciones (plan 18, tanda-4-diseno §7): volumen, uptime y estado de cada integración.
+ * - Las integraciones conectadas de cada empresa (plan 18 F2, tanda-3-diseno §4.4 y §5.3), para Clientes y la ficha.
  *
  * Todo corre en el servidor porque las rutas internas solo aceptan `x-internal-token`. Cada llamada tiene 3 s; cada
  * bloque cae solo (`ok: false`) y los demás se muestran. Las respuestas buenas se guardan 30 s; una falla no se guarda,
@@ -234,6 +235,42 @@ function esProblemasIntegraciones(x: unknown): x is ProblemasIntegraciones {
   );
 }
 
+/**
+ * Una integración conectada de una empresa (ms-integrations `GET /internal/platform/integrations`). El servicio manda
+ * también el grupo (`CORTE`/`INFO`) y las guías de 30 días; el panel decide el grupo con su propia lista del corte
+ * (`INTEGRACIONES_DEL_CORTE`, en el modelo) y no usa las guías, así que acá solo se tipa lo que se lee.
+ */
+export interface IntegracionConectada {
+  codigo: string;
+  /** ISO; null = el servicio no tiene una fecha de uso barata para esa integración. */
+  ultimaActividad: string | null;
+}
+
+/** Una fila por empresa con algo conectado (o con guías de courier): puede venir con `conectadas` vacío. */
+export interface IntegracionesDeEmpresa {
+  companyId: string;
+  conectadas: IntegracionConectada[];
+}
+
+const esFechaOnula = (x: unknown): boolean => x === null || (typeof x === "string" && !Number.isNaN(Date.parse(x)));
+
+/**
+ * Cada fila es un objeto con `companyId` de texto y una lista `conectadas` de objetos con `codigo` de texto y una fecha
+ * válida o null: es lo que el panel busca y muestra. Una fecha que no se puede leer dejaría «hace NaN días» en pantalla.
+ */
+function esIntegracionesPorEmpresa(x: unknown): x is IntegracionesDeEmpresa[] {
+  return (
+    Array.isArray(x) &&
+    x.every(
+      (fila) =>
+        esObjeto(fila) &&
+        typeof fila.companyId === "string" &&
+        Array.isArray(fila.conectadas) &&
+        fila.conectadas.every((c) => esObjeto(c) && typeof c.codigo === "string" && esFechaOnula(c.ultimaActividad)),
+    )
+  );
+}
+
 function esColaStock(x: unknown): x is ColaStock {
   return esObjeto(x) && esNumero(x.count);
 }
@@ -310,6 +347,16 @@ const leerVolumen = (deps: Dependencias) =>
   leerBloque(deps, "monitor:volumen", "NEXT_PUBLIC_API_VENTAS", "/internal/platform/integration-volume", esVolumen);
 const leerEstado = (deps: Dependencias) =>
   leerBloque(deps, "monitor:estado", "NEXT_PUBLIC_API_INTEGRATIONS", "/internal/platform/integration-status", esEstado);
+const leerIntegraciones = (deps: Dependencias) =>
+  leerBloque(deps, "integraciones:empresas", "NEXT_PUBLIC_API_INTEGRATIONS", "/internal/platform/integrations", esIntegracionesPorEmpresa);
+
+/**
+ * `?parte=integraciones`: lo conectado de cada empresa. Un solo servicio (ms-integrations), 3 s y 30 s de caché; sin
+ * respuesta o con una forma que no es la esperada sale `{ ok: false }` y Clientes dice «—», sin tumbar nada más.
+ */
+export async function leerIntegracionesPorEmpresa(parcial: Partial<Dependencias> = {}): Promise<Bloque<IntegracionesDeEmpresa[]>> {
+  return (await leerIntegraciones(conDefectos(parcial))).bloque;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Servicios de Powip
