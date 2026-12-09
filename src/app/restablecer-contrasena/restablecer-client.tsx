@@ -7,13 +7,41 @@ import { Label } from "@/components/ui/label";
 
 import { isValidPassword, PASSWORD_RULE, passwordErrorMessage } from "@/lib/passwordPolicy";
 import axios from "axios";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useSearchParams } from "next/navigation";
 
+type Credencial = { token: string | null; crear: boolean };
+
+const SIN_CREDENCIAL: Credencial = { token: null, crear: false };
+
 export default function RestablecerClient() {
   const searchParams = useSearchParams();
-  const token = searchParams.get("token");
+
+  // El link del alta lleva el token en el FRAGMENTO (#token=...&tipo=crear) para que no
+  // llegue a analytics (GTM se carga en todas las páginas y lee la URL). El de restablecer
+  // sigue yendo en la query. Se lee en un efecto: el servidor nunca ve el fragmento y así
+  // no hay diferencia entre el HTML del servidor y el del cliente.
+  const [delFragmento, setDelFragmento] = useState<Credencial | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const tokenDelFragmento = params.get("token");
+    if (tokenDelFragmento) {
+      setDelFragmento({ token: tokenDelFragmento, crear: params.get("tipo") === "crear" });
+      // Sacar el token de la URL ya: queda solo en el estado del componente.
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } else {
+      // Si ya se leyó (StrictMode corre el efecto dos veces) no se pisa con "vacío".
+      setDelFragmento((previa) => previa ?? SIN_CREDENCIAL);
+    }
+  }, []);
+
+  const listo = delFragmento !== null;
+  // El fragmento gana; si no trae token, se usa la query como siempre.
+  const { token, crear }: Credencial = delFragmento?.token
+    ? delFragmento
+    : { token: searchParams.get("token"), crear: searchParams.get("tipo") === "crear" };
 
   const [data, setData] = useState({
     password: "",
@@ -66,9 +94,13 @@ export default function RestablecerClient() {
         }
       );
 
-      toast.success("Contraseña actualizada!", {
-        description: "Hemos actualizado su contraseña correctamente",
-      });
+      if (crear) {
+        toast.success("Listo. Ya podés entrar con tu correo y tu contraseña");
+      } else {
+        toast.success("Contraseña actualizada!", {
+          description: "Hemos actualizado su contraseña correctamente",
+        });
+      }
 
       setData({ password: "", confirmPassword: "" });
     } catch (error) {
@@ -84,10 +116,12 @@ export default function RestablecerClient() {
     }
   };
 
+  if (!listo) return <div className="p-20">Cargando...</div>;
+
   return (
     <div className="p-20">
       <Card>
-        <CardHeader>Restablezca su contraseña</CardHeader>
+        <CardHeader>{crear ? "Creá tu contraseña" : "Restablezca su contraseña"}</CardHeader>
         <CardContent className="space-y-4">
           <div>
             <Label>Contraseña</Label>
@@ -116,7 +150,7 @@ export default function RestablecerClient() {
             disabled={loading}
             className="w-full mt-4"
           >
-            {loading ? "Enviando..." : "Enviar"}
+            {loading ? "Enviando..." : crear ? "Crear contraseña" : "Enviar"}
           </Button>
         </CardContent>
       </Card>
