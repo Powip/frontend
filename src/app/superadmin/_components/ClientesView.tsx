@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { PanelNoDisponible, PanelSkeleton } from "@/components/panel-control/PanelStates";
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
@@ -13,6 +13,7 @@ import {
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
 import { useContextoSenales } from "@/hooks/useContextoSenales";
+import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
 import {
   blockProblem,
@@ -157,16 +158,19 @@ function planYAddOns(r: ClientRow): string {
   return [r.client.plan, ...extras].join(" + ");
 }
 
-function trabajadosTexto(r: ClientRow): string {
+/** Lo que se escribe donde falta un dato: «cargando» mientras el bloque se pide, «sin datos» si no llegó. */
+const sinDato = (cargando: boolean) => (cargando ? "cargando" : "sin datos");
+
+function trabajadosTexto(r: ClientRow, cargando: boolean): string {
   if (!r.companyId) return "—";
-  if (!r.usage) return "sin datos";
+  if (!r.usage) return sinDato(cargando);
   const u = r.usage;
   const flecha = u.worked > u.workedPrev ? " ▲" : u.worked < u.workedPrev ? " ▼" : "";
   return `${u.worked}${flecha}${r.receivesNobodyEnters ? ` · recibe ${u.created + u.leads}` : ""}`;
 }
 
-function ultimoIngresoTexto(r: ClientRow, now: Date): string {
-  if (!r.signInKnown) return "sin datos";
+function ultimoIngresoTexto(r: ClientRow, now: Date, cargando: boolean): string {
+  if (!r.signInKnown) return sinDato(cargando);
   return haceTexto(r.lastSignInAt, now);
 }
 
@@ -178,11 +182,12 @@ const nombresIntegraciones = (r: ClientRow): string => (r.integraciones ?? []).m
 const integracionesParaExcel = (r: ClientRow): string =>
   r.integraciones === null ? "sin datos" : r.integraciones.length === 0 ? "Ninguna" : nombresIntegraciones(r);
 
+/** Lo que de la lista vive en la URL: todo menos la ficha abierta. Un filtro nuevo es una clave más acá. */
+const CLAVES_URL = ["filtro", "uso", "exentas", "q"] as const;
+
 export function ClientesView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
   const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname() ?? "/superadmin/clientes";
 
   const clients = useAdminClients();
   const usage = usePlatformUsage();
@@ -197,31 +202,20 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const integracionesCaidas = integracionesQuery.isError || integracionesQuery.data?.ok === false;
   // Los comprobantes de SUNAT suman «SUNAT» como integración informativa. Si no llegan, simplemente no se muestra.
   const sunat = useSunatUsage().data?.sunat ?? null;
+  // Usuarios y uso alimentan «Uso», «Últ. ingreso» y «Trabajados»: mientras se piden esas columnas dicen «cargando».
+  const usuariosCargando = users.isPending;
+  const usoCargando = usage.isPending;
   const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data, integraciones: !!integraciones };
 
-  const [filtro, setFiltro] = useState<Filtro>(() => {
-    const valor = params?.get("filtro");
-    return valor && [...FILTROS, ...FILTROS_DE_ENLACE].some((f) => f.id === valor) ? (valor as Filtro) : "todos";
-  });
-  const [uso, setUso] = useState<Uso>(() => {
-    const valor = params?.get("uso");
-    return USOS.some((u) => u.id === valor) ? (valor as Uso) : "todas";
-  });
-  const [soloExentas, setSoloExentas] = useState(params?.get("exentas") === "1");
-  const [busqueda, setBusqueda] = useState(params?.get("q") ?? "");
+  const { valores, cambiar } = useFiltrosUrl(CLAVES_URL, { conEspera: ["q"], ruta: "/superadmin/clientes" });
+  // Un valor desconocido en la URL (un enlace viejo) se ve como «Todos» / «Todo uso».
+  const filtro: Filtro = [...FILTROS, ...FILTROS_DE_ENLACE].some((f) => f.id === valores.filtro) ? (valores.filtro as Filtro) : "todos";
+  const uso: Uso = USOS.some((u) => u.id === valores.uso) ? (valores.uso as Uso) : "todas";
+  const soloExentas = valores.exentas === "1";
+  const busqueda = valores.q;
   // Se guarda la clave y no una copia: después de una acción la ficha se arma desde la fila nueva.
   const [abiertaKey, setAbiertaKey] = useState<string | null>(params?.get("ficha") ?? null);
   const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
-
-  const sincronizarUrl = (cambios: Record<string, string | null>) => {
-    const siguiente = new URLSearchParams(params?.toString() ?? "");
-    for (const [clave, valor] of Object.entries(cambios)) {
-      if (valor) siguiente.set(clave, valor);
-      else siguiente.delete(clave);
-    }
-    const query = siguiente.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  };
 
   const rows = useMemo(
     () =>
@@ -369,17 +363,29 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       id: "uso",
       header: "Uso",
       align: "left",
-      cell: (r) => (r.companyId ? <EstadoUso estado={r.usageState} /> : "—"),
+      cell: (r) =>
+        !r.companyId ? (
+          "—"
+        ) : r.usageState === null && (usuariosCargando || usoCargando) ? (
+          <span className="text-pc-text-soft">cargando</span>
+        ) : (
+          <EstadoUso estado={r.usageState} />
+        ),
       sortValue: (r) => (r.usageState ? ["ACTIVA", "FRIA", "ABANDONADA"].indexOf(r.usageState) : null),
     },
     {
       id: "ingreso",
       header: "Últ. ingreso",
       align: "left",
-      cell: (r) => ultimoIngresoTexto(r, now),
+      cell: (r) => ultimoIngresoTexto(r, now, usuariosCargando),
       sortValue: (r) => (r.lastSignInAt ? new Date(r.lastSignInAt).getTime() : r.signInKnown ? 0 : null),
     },
-    { id: "trabajados", header: "Trabajados 30 d", cell: trabajadosTexto, sortValue: (r) => r.usage?.worked ?? null },
+    {
+      id: "trabajados",
+      header: "Trabajados 30 d",
+      cell: (r) => trabajadosTexto(r, usoCargando),
+      sortValue: (r) => r.usage?.worked ?? null,
+    },
     {
       id: "integraciones",
       header: "Integraciones",
@@ -495,10 +501,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
                 key={f.id}
                 type="button"
                 aria-pressed={activo}
-                onClick={() => {
-                  setFiltro(f.id);
-                  sincronizarUrl({ filtro: f.id === "todos" ? null : f.id });
-                }}
+                onClick={() => cambiar({ filtro: f.id === "todos" ? null : f.id })}
                 className={cn(
                   "rounded-full border px-3 py-1 text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-pc-primary",
                   activo ? "border-pc-primary bg-pc-primary text-white" : "border-pc-border bg-pc-card text-pc-text hover:border-pc-primary",
@@ -515,10 +518,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
             <button
               type="button"
               aria-label={`Quitar filtro ${filtroDeEnlace.label}`}
-              onClick={() => {
-                setFiltro("todos");
-                sincronizarUrl({ filtro: null });
-              }}
+              onClick={() => cambiar({ filtro: null })}
               className="rounded-full border border-pc-primary bg-pc-primary px-3 py-1 text-[12px] font-semibold text-white"
             >
               {filtroDeEnlace.label} {cuenta(filtroDeEnlace)} ✕
@@ -529,11 +529,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         <select
           aria-label="Uso"
           value={uso}
-          onChange={(e) => {
-            const valor = e.target.value as Uso;
-            setUso(valor);
-            sincronizarUrl({ uso: valor === "todas" ? null : valor });
-          }}
+          onChange={(e) => cambiar({ uso: e.target.value === "todas" ? null : e.target.value })}
           className="h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
         >
           {USOS.map((u) => (
@@ -547,10 +543,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
           <input
             type="checkbox"
             checked={soloExentas}
-            onChange={(e) => {
-              setSoloExentas(e.target.checked);
-              sincronizarUrl({ exentas: e.target.checked ? "1" : null });
-            }}
+            onChange={(e) => cambiar({ exentas: e.target.checked ? "1" : null })}
             className="size-4 accent-[var(--pc-primary)]"
           />
           Solo exentas
@@ -561,10 +554,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
           aria-label="Buscar cliente"
           placeholder="Buscar empresa, dueño o correo…"
           value={busqueda}
-          onChange={(e) => {
-            setBusqueda(e.target.value);
-            sincronizarUrl({ q: e.target.value || null });
-          }}
+          onChange={(e) => cambiar({ q: e.target.value })}
           className="h-8 min-w-[14rem] flex-1 rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
         />
 
@@ -582,8 +572,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         </div>
       </div>
 
+      {/* Sin `key` por filtro: la tabla conserva el orden de columna; al cambiar las filas vuelve sola a la primera página. */}
       <AdminTable
-        key={`${filtro}|${uso}|${soloExentas}|${texto}`}
         caption="Clientes"
         columns={columnas}
         rows={visibles}

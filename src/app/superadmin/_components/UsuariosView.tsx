@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { useAuth } from "@/contexts/AuthContext";
+import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, haceTexto, limaMonth, monthLabel, previousMonth } from "@/lib/superadmin/fechas";
@@ -23,6 +23,9 @@ const SIN_EMPRESA = "__sin_empresa__";
 const claseControl =
   "h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary";
 
+/** Lo que de la lista vive en la URL. Un filtro nuevo (el de «Estado» del plan 12) es una clave más acá. */
+const CLAVES_URL = ["rol", "empresa", "filtro", "mes", "q"] as const;
+
 interface Fila {
   user: UserSummary;
   empresa: string | null;
@@ -31,9 +34,6 @@ interface Fila {
 
 export function UsuariosView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
-  const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname() ?? "/superadmin/usuarios";
   const { auth } = useAuth();
 
   const users = useUsersSummary();
@@ -51,23 +51,14 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
     [roles.data],
   );
 
-  const [rol, setRol] = useState(params?.get("rol") ?? "");
-  const [empresa, setEmpresa] = useState(params?.get("empresa") ?? "");
-  const [sinPagar, setSinPagar] = useState(params?.get("filtro") === "sin-pagar");
-  const [mes, setMes] = useState(params?.get("mes") ?? previousMonth(limaMonth(now.toISOString())));
-  const [busqueda, setBusqueda] = useState(params?.get("q") ?? "");
+  const { valores, cambiar } = useFiltrosUrl(CLAVES_URL, { conEspera: ["q"], ruta: "/superadmin/usuarios" });
+  const rol = valores.rol;
+  const empresa = valores.empresa;
+  const sinPagar = valores.filtro === "sin-pagar";
+  const mes = valores.mes || previousMonth(limaMonth(now.toISOString()));
+  const busqueda = valores.q;
   const [editando, setEditando] = useState<UserSummary | null>(null);
   const [creando, setCreando] = useState(false);
-
-  const sincronizarUrl = (cambios: Record<string, string | null>) => {
-    const siguiente = new URLSearchParams(params?.toString() ?? "");
-    for (const [clave, valor] of Object.entries(cambios)) {
-      if (valor) siguiente.set(clave, valor);
-      else siguiente.delete(clave);
-    }
-    const query = siguiente.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  };
 
   const filas: Fila[] = useMemo(() => {
     const lista = users.data ?? [];
@@ -197,10 +188,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
             <select
               aria-label="Filtrar por rol"
               value={rol}
-              onChange={(e) => {
-                setRol(e.target.value);
-                sincronizarUrl({ rol: e.target.value || null });
-              }}
+              onChange={(e) => cambiar({ rol: e.target.value })}
               className={claseControl}
             >
               <option value="">Todos los roles</option>
@@ -214,10 +202,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
             <select
               aria-label="Filtrar por empresa"
               value={empresa}
-              onChange={(e) => {
-                setEmpresa(e.target.value);
-                sincronizarUrl({ empresa: e.target.value || null });
-              }}
+              onChange={(e) => cambiar({ empresa: e.target.value })}
               className={claseControl}
             >
               <option value="">Todas las empresas</option>
@@ -235,10 +220,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
                 type="checkbox"
                 checked={sinPagar}
                 disabled={!clients.data && !sinPagar}
-                onChange={(e) => {
-                  setSinPagar(e.target.checked);
-                  sincronizarUrl({ filtro: e.target.checked ? "sin-pagar" : null, mes: e.target.checked ? mes : null });
-                }}
+                onChange={(e) => cambiar({ filtro: e.target.checked ? "sin-pagar" : null, mes: e.target.checked ? mes : null })}
                 className="size-4 accent-[var(--pc-primary)]"
               />
               Registrados sin pagar
@@ -247,10 +229,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
               <select
                 aria-label="Mes de registro"
                 value={mes}
-                onChange={(e) => {
-                  setMes(e.target.value);
-                  sincronizarUrl({ mes: e.target.value });
-                }}
+                onChange={(e) => cambiar({ mes: e.target.value })}
                 className={claseControl}
               >
                 {[...new Set([mes, ...mesesRegistro])].map((m) => (
@@ -265,10 +244,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
               aria-label="Buscar usuario"
               placeholder="Buscar nombre, correo o empresa…"
               value={busqueda}
-              onChange={(e) => {
-                setBusqueda(e.target.value);
-                sincronizarUrl({ q: e.target.value || null });
-              }}
+              onChange={(e) => cambiar({ q: e.target.value })}
               className="h-8 min-w-[14rem] flex-1 rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
             />
             <div className="ml-auto flex gap-2">
@@ -286,8 +262,8 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
             <p className="text-[12px] text-pc-bad">No se pudo leer suscripciones: no se sabe quién pagó.</p>
           )}
           <p className="text-[12px] text-pc-text-muted">{`${visibles.length} de ${filas.length} usuarios`}</p>
+          {/* Sin `key` por filtro: la tabla conserva el orden de columna; al cambiar las filas vuelve sola a la primera página. */}
           <AdminTable
-            key={`${rol}|${empresa}|${sinPagar}|${mes}|${texto}`}
             caption="Usuarios"
             columns={columnas}
             rows={visibles}

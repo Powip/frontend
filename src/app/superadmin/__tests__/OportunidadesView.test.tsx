@@ -107,6 +107,13 @@ const clienteDe = (userId: string, state: ClientState, addOns: AdminClient["addO
     scheduled: null,
     addOns,
     extraRucs: [],
+    firstPaymentAt: null,
+    lastPaymentAt: null,
+    lastPaymentAmount: null,
+    paymentsCount: 1,
+    totalPaid: 99,
+    lastFailedAt: null,
+    checkoutAttempts: 0,
     subscriptionId: `s-${userId}`,
     flowCharging: null,
     durationDays: 30,
@@ -115,7 +122,7 @@ const clienteDe = (userId: string, state: ClientState, addOns: AdminClient["addO
     cancelRequestedAt: null,
     cancelReason: null,
     canUndoCancel: false,
-  }) as AdminClient;
+  });
 
 const pagado = (code: string, amount = 49): AdminClient["addOns"][number] => ({
   code,

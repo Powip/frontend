@@ -8,6 +8,12 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import type { AdminOverview } from "@/lib/superadmin/types";
 import { IngresosView } from "../_components/IngresosView";
 
+let mockQuery = "";
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(mockQuery),
+  usePathname: () => "/superadmin/ingresos",
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
 jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
 // La sección de integraciones tiene sus propios tests (IngresosIntegraciones.test.tsx).
 jest.mock("../_components/IngresosIntegraciones", () => ({ IngresosIntegraciones: () => null }));
@@ -77,6 +83,11 @@ jest.mock("@/hooks/useSuperadminData", () => ({
     ]),
   useUsersSummary: () => ok([]),
 }));
+
+beforeEach(() => {
+  mockQuery = "";
+  (descargarTabla as jest.Mock).mockClear();
+});
 
 const pintar = () =>
   render(
@@ -210,4 +221,81 @@ it("los vencimientos se ven de a 10 y el Excel lleva todos", () => {
   } finally {
     overview.expiring = originales;
   }
+});
+
+describe("vencimientos a 7 días (plan 13 M1, menores 4 y 5)", () => {
+  const afuera = { userId: "u4", subscriptionId: "s4", plan: "Basic", gateway: "FLOW" as const, endDate: "2026-12-20", amount: 99, autoRenewal: true, scheduled: false };
+  const conVencimientoLejano = (fn: () => void) => {
+    const originales = overview.expiring;
+    overview.expiring = [...originales, afuera];
+    try {
+      fn();
+    } finally {
+      overview.expiring = originales;
+    }
+  };
+
+  it("4: con ?dias=7 la tabla muestra solo lo que vence en 7 días, y el Excel lo mismo", () =>
+    conVencimientoLejano(() => {
+      mockQuery = "dias=7";
+      pintar();
+      const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 7 días" });
+      expect(within(tabla).getAllByRole("row").slice(1)).toHaveLength(3);
+      expect(within(tabla).queryByText("Usuario u4")).not.toBeInTheDocument();
+      const seccion = screen.getByRole("region", { name: "Vencimientos" });
+      expect(within(seccion).getByText(/Próximos 7 días/)).toBeInTheDocument();
+      fireEvent.click(within(seccion).getByRole("button", { name: "Excel" }));
+      const llamada = (descargarTabla as jest.Mock).mock.calls.at(-1)[0];
+      expect(llamada.filas).toHaveLength(3);
+      expect(llamada.filtros).toContainEqual(["Días", "7"]);
+    }));
+
+  it("4: sin el parámetro son los 30 días de siempre", () =>
+    conVencimientoLejano(() => {
+      pintar();
+      const tabla = screen.getByRole("table", { name: "Vencimientos de los próximos 30 días" });
+      expect(within(tabla).getAllByRole("row").slice(1)).toHaveLength(4);
+    }));
+
+  it("4: quien tiene la baja programada no está en los 7 días (igual que en el aviso), pero sí en los 30", () => {
+    mockClientes = [{ userId: "u3", state: "PAYING", gateway: "FLOW", subscriptionId: "s3", cancelRequestedAt: "2026-12-01T10:00:00" }];
+    try {
+      mockQuery = "dias=7";
+      const vista = pintar();
+      const tabla = () => screen.getByRole("table", { name: /Vencimientos de los próximos/ });
+      expect(within(tabla()).getAllByRole("row").slice(1)).toHaveLength(2);
+      expect(within(tabla()).queryByText("Empresa tres")).not.toBeInTheDocument();
+      vista.unmount();
+      mockQuery = "";
+      pintar();
+      expect(within(tabla()).getByText("Empresa tres")).toBeInTheDocument();
+    } finally {
+      mockClientes = [];
+    }
+  });
+
+  it("4: los botones «7 días» y «30 días» cambian la tabla", () =>
+    conVencimientoLejano(() => {
+      pintar();
+      const seccion = screen.getByRole("region", { name: "Vencimientos" });
+      fireEvent.click(within(seccion).getByRole("button", { name: "7 días" }));
+      expect(within(seccion).getAllByRole("row").slice(1)).toHaveLength(3);
+      expect(within(seccion).getByRole("button", { name: "7 días" })).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(within(seccion).getByRole("button", { name: "30 días" }));
+      expect(within(seccion).getAllByRole("row").slice(1)).toHaveLength(4);
+    }));
+
+  it("5: «En mora» dice «1 cliente» en singular y «2 clientes» en plural", () => {
+    pintar();
+    expect(screen.getByText("1 cliente · S/ 129")).toBeInTheDocument();
+    cleanup();
+    const original = overview.overdue;
+    overview.overdue = { customers: 2, amount: 258 };
+    try {
+      pintar();
+      expect(screen.getByText("2 clientes · S/ 258")).toBeInTheDocument();
+    } finally {
+      overview.overdue = original;
+    }
+  });
 });

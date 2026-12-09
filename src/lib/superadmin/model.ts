@@ -4,12 +4,13 @@
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { IntegracionConectada, IntegracionesDeEmpresa } from "@/lib/server/plataforma";
 import type { Company } from "@/services/companyService";
-import { addDays, diasDesde, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
+import { addDays, diasDesde, diasEnteros, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
 import { type ContextoSenales, enRiesgo, senalesCargando } from "./senales";
 import type {
   AccessOverride,
   AdminClient,
   AdminClients,
+  AdminExpiring,
   AdminMonth,
   AdminOverview,
   ClientState,
@@ -117,7 +118,10 @@ const usoEnCero = (companyId: string): PlatformUsageRow => ({
   shalomOlvaGuides: 0,
 });
 
-/** Activa: ingreso en 7 días o trabajados > 0 · Fría: 8 a 30 días sin trabajar · Abandonada: más de 30 o nunca. */
+/**
+ * Activa: ingreso en 7 días o trabajados > 0 · Fría: 8 a 30 días sin trabajar · Abandonada: más de 30 o nunca.
+ * Los días son enteros, hacia abajo, como el «hace N días» de la pantalla: 7 días y medio es «hace 7 días» y Activa.
+ */
 export function usageState(
   lastSignInAt: string | null,
   signInKnown: boolean,
@@ -125,7 +129,7 @@ export function usageState(
   now: Date,
 ): UsageState | null {
   if (worked !== null && worked > 0) return "ACTIVA";
-  const dias = lastSignInAt ? diasDesde(lastSignInAt, now) : Number.POSITIVE_INFINITY;
+  const dias = lastSignInAt ? diasEnteros(lastSignInAt, now) : Number.POSITIVE_INFINITY;
   if (signInKnown && dias <= 7) return "ACTIVA";
   if (worked === null || !signInKnown) return null;
   return dias <= 30 ? "FRIA" : "ABANDONADA";
@@ -406,6 +410,23 @@ export interface PlataformaParaAvisos {
 }
 
 const HREF_SERVICIOS = "/superadmin/integraciones#servicios";
+/** El aviso «N vencen en 7 días» abre la tabla de Vencimientos ya limitada a 7 días. */
+export const HREF_VENCEN_EN_7_DIAS = "/superadmin/ingresos?dias=7#vencimientos";
+
+/** Los dueños con la baja programada: se van al vencer, no hay a quién cobrarle ni a quién renovar. */
+export function usuariosConBaja(rows: ClientRow[]): Set<string> {
+  return new Set(rows.flatMap((r) => (r.bajaProgramada && r.client ? [r.client.userId] : [])));
+}
+
+/**
+ * Lo que vence desde hoy hasta dentro de `dias` días, sin quien tiene la baja programada. Es la cuenta de «N vencen en 7
+ * días» y las filas de la tabla de Vencimientos a 7 días: las dos salen de acá para que el número del aviso y el de la
+ * tabla a la que lleva sean el mismo.
+ */
+export function vencenEn(expiring: AdminExpiring[], hoy: string, dias: number, conBaja: ReadonlySet<string>): AdminExpiring[] {
+  const limite = addDays(hoy, dias);
+  return expiring.filter((e) => e.endDate <= limite && !conBaja.has(e.userId));
+}
 
 /** «Qué atender hoy». Un aviso sale solo si su número es mayor que 0 y sus fuentes llegaron. */
 export function buildAvisos(f: {
@@ -504,10 +525,8 @@ export function buildAvisos(f: {
   }
 
   if (f.overview) {
-    const limite = addDays(f.overview.today, 7);
     // Quien tiene una baja programada se va al vencer: no hay a quién cobrarle ni a quién renovar.
-    const conBaja = new Set(f.rows.filter((r) => r.bajaProgramada && r.client).map((r) => r.client?.userId));
-    const vencen = f.overview.expiring.filter((e) => e.endDate <= limite && !conBaja.has(e.userId));
+    const vencen = vencenEn(f.overview.expiring, f.overview.today, 7, usuariosConBaja(f.rows));
     const aMano = vencen.filter((e) => e.gateway === "MANUAL" && !e.scheduled).length;
     if (vencen.length > 0)
       avisos.push({
@@ -516,7 +535,7 @@ export function buildAvisos(f: {
         texto:
           `${vencen.length} ${plural(vencen.length, "vence", "vencen")} en 7 días` +
           (aMano > 0 ? ` · ${aMano} ${plural(aMano, "se cobra", "se cobran")} a mano` : ""),
-        href: "/superadmin/ingresos#vencimientos",
+        href: HREF_VENCEN_EN_7_DIAS,
       });
   }
 

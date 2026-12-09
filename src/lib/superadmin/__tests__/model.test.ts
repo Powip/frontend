@@ -4,6 +4,7 @@
  * Datos inventados.
  */
 import type { IntegracionesDeEmpresa } from "@/lib/server/plataforma";
+import { haceTexto } from "../fechas";
 import type { Company } from "@/services/companyService";
 import {
   accessLabel,
@@ -25,6 +26,8 @@ import {
   registradosSinPagar,
   roleLabel,
   usageState,
+  usuariosConBaja,
+  vencenEn,
 } from "../model";
 import { filasAddOns } from "../addons";
 import {
@@ -312,6 +315,16 @@ describe("usageState", () => {
     expect(usageState(diasAtras(dias), true, trabajados, NOW)).toBe(esperado);
   });
 
+  it.each([
+    [7.5, "hace 7 días", "ACTIVA"],
+    [8.4, "hace 8 días", "FRIA"],
+    [30.9, "hace 1 mes", "FRIA"],
+    [31.1, "hace 1 mes", "ABANDONADA"],
+  ])("8: con %f días la pantalla dice «%s» y el estado %s (los días se redondean igual hacia abajo)", (dias, texto, esperado) => {
+    expect(haceTexto(diasAtras(dias), NOW)).toBe(texto);
+    expect(usageState(diasAtras(dias), true, 0, NOW)).toBe(esperado);
+  });
+
   it("nunca entró y no trabajó → Abandonada; sin uso conocido → sin dato", () => {
     expect(usageState(null, true, 0, NOW)).toBe("ABANDONADA");
     expect(usageState(diasAtras(40), true, null, NOW)).toBeNull();
@@ -394,7 +407,7 @@ describe("buildAvisos", () => {
     expect(buildAvisos(todos())).toEqual([
       { id: "sin-empresa", tono: "bad", texto: "1 cliente pagó y no tiene empresa", href: "/superadmin/clientes?filtro=sin-empresa" },
       { id: "mora", tono: "bad", texto: "2 en mora · S/ 257 · 1 cobro rechazado", href: "/superadmin/clientes?filtro=mora" },
-      { id: "vencen", tono: "warn", texto: "2 vencen en 7 días · 1 se cobra a mano", href: "/superadmin/ingresos#vencimientos" },
+      { id: "vencen", tono: "warn", texto: "2 vencen en 7 días · 1 se cobra a mano", href: "/superadmin/ingresos?dias=7#vencimientos" },
       { id: "renovacion", tono: "warn", texto: "1 paga y tiene la renovación apagada", href: "/superadmin/clientes?filtro=renovacion-apagada" },
       {
         id: "registrados",
@@ -551,6 +564,38 @@ describe("buildAvisos", () => {
     it("vencenSinBajas: una baja ya terminada (NEVER_PAID) no resta: no era una baja programada", () => {
       const f = armar([{ id: "c1", over: { gateway: "MANUAL", state: "NEVER_PAID", ...BAJA } }], [vence("u-c1", "MANUAL")]);
       expect(buildAvisos(f).find((a) => a.id === "vencen")?.texto).toBe("1 vence en 7 días · 1 se cobra a mano");
+    });
+  });
+
+  describe("«N vencen en 7 días» lleva a la tabla de 7 días (plan 13 M1, menor 4)", () => {
+    const venceEl = (userId: string, endDate: string) => ({
+      userId,
+      subscriptionId: `s-${userId}`,
+      plan: "Basic",
+      gateway: "FLOW" as const,
+      endDate,
+      amount: 99,
+      autoRenewal: true,
+      scheduled: false,
+    });
+
+    it("4: la tabla y el aviso cuentan lo mismo: hasta hoy + 7 días, sin quien tiene la baja programada", () => {
+      const expiring = [venceEl("u1", "2026-12-02"), venceEl("u2", "2026-12-09"), venceEl("u3", "2026-12-10"), venceEl("u4", "2026-12-05")];
+      const sinBaja = new Set<string>();
+      expect(vencenEn(expiring, "2026-12-02", 7, sinBaja).map((e) => e.userId)).toEqual(["u1", "u2", "u4"]);
+      expect(vencenEn(expiring, "2026-12-02", 30, sinBaja)).toHaveLength(4);
+      expect(vencenEn(expiring, "2026-12-02", 7, new Set(["u4"])).map((e) => e.userId)).toEqual(["u1", "u2"]);
+    });
+
+    it("4: usuariosConBaja toma el dueño de cada fila con baja programada", () => {
+      const filas = buildClientRows({
+        companies: [company("c1", "u1"), company("c2", "u2")],
+        clients: clients([client("u1", { cancelRequestedAt: "2026-12-01T10:00:00" }), client("u2")]),
+        users: null,
+        usage: null,
+        now: NOW,
+      });
+      expect([...usuariosConBaja(filas)]).toEqual(["u1"]);
     });
   });
 

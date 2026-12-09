@@ -69,6 +69,7 @@ const fuente = (over: Partial<AdminClients> = {}): AdminClients => ({
   accessOverrides: [],
   accessWithoutSubscription: null,
   clients: [],
+  acquisitionChannels: [],
   ...over,
 });
 

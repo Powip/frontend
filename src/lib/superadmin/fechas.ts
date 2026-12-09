@@ -88,6 +88,14 @@ export function diasDesde(iso: string, ahora: Date): number {
   return (ahora.getTime() - new Date(iso).getTime()) / DIA_MS;
 }
 
+/**
+ * Días enteros desde un instante: hacia abajo y sin pasar de 0, los mismos que dice `haceTexto` («hace 7 días»).
+ * Lo que se mide en días enteros (Activa, Fría) usa esta cuenta para no contradecir lo que se lee al lado.
+ */
+export function diasEnteros(iso: string, ahora: Date): number {
+  return Math.max(0, Math.floor(diasDesde(iso, ahora)));
+}
+
 /** "hace 2 h", "hace 5 meses", "nunca". */
 export function haceTexto(iso: string | null | undefined, ahora: Date = new Date()): string {
   if (!iso) return "nunca";

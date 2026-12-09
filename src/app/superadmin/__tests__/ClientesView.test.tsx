@@ -2,7 +2,7 @@
  * Tests: Clientes del superadmin — filtros con sus números, filtros desde la URL, búsqueda, exentas, ficha con pagos,
  * copiar contacto y uso caído. Datos inventados.
  */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { buildAvisos, buildClientRows } from "@/lib/superadmin/model";
 import { TEXTO_EN_RIESGO } from "@/lib/superadmin/senales";
@@ -12,10 +12,11 @@ import { ClienteFicha } from "../_components/ClienteFicha";
 import { ClientesView } from "../_components/ClientesView";
 
 let mockQuery = "";
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockQuery),
   usePathname: () => "/superadmin/clientes",
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
 }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { email: "x" } } }) }));
 jest.mock("@/services/companyService", () => ({ createCompany: jest.fn() }));
@@ -120,6 +121,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
 
 beforeEach(() => {
   mockQuery = "";
+  mockReplace.mockClear();
   mockPayments.mockReset();
   mockPagosFicha = PAGO_UNICO;
   mockHooks.companies = ok([
@@ -232,6 +234,158 @@ it("el chip Sin canal deja afuera a quien nunca pagó", () => {
   fireEvent.click(screen.getByRole("button", { name: "Sin canal 1" }));
   expect(filas()).toHaveLength(1);
   expect(filas()[0]).toHaveTextContent("Empresa c2");
+});
+
+describe("menores de la tanda 1 (plan 13 M1)", () => {
+  const encabezado = () => screen.getByRole("columnheader", { name: /S\/ por mes/ });
+
+  it("1: escribir en la búsqueda o cambiar un filtro conserva el orden de columna elegido", () => {
+    pintar();
+    fireEvent.click(within(encabezado()).getByRole("button"));
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "e" } });
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(screen.getByRole("button", { name: /^Pagan/ }));
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    // El orden es el elegido: S/ 129 antes que S/ 99.
+    expect(filas()[0]).toHaveTextContent("S/ 129");
+  });
+});
+
+describe("«cargando» y no «sin datos» (plan 13 M1, menor 3)", () => {
+  const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+  const filaDe = (nombre: string) => filas().find((f) => f.textContent?.includes(nombre)) as HTMLElement;
+
+  it("3: mientras cargan los usuarios, «Últ. ingreso» y «Uso» dicen «cargando»; si fallan, «sin datos»", () => {
+    mockHooks.users = pendiente;
+    mockQuery = "filtro=pagan";
+    const r = render(
+      <TooltipProvider>
+        <ClientesView now={NOW} />
+      </TooltipProvider>,
+    );
+    expect(filaDe("Empresa c1")).toHaveTextContent("cargando");
+    expect(filaDe("Empresa c1")).not.toHaveTextContent("sin datos");
+    r.unmount();
+    mockHooks.users = { ...pendiente, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } } };
+    pintar();
+    expect(filaDe("Empresa c1")).toHaveTextContent("sin datos");
+    expect(filaDe("Empresa c1")).not.toHaveTextContent("cargando");
+  });
+
+  it("3: mientras carga el uso, «Trabajados 30 d» y «Uso» dicen «cargando»", () => {
+    mockHooks.usage = pendiente;
+    mockQuery = "filtro=pagan";
+    pintar();
+    expect(filaDe("Empresa c1")).toHaveTextContent("cargando");
+    expect(filaDe("Empresa c1")).not.toHaveTextContent("sin datos");
+  });
+
+  it("3: con los dos cargados no dice «cargando»", () => {
+    mockQuery = "filtro=pagan";
+    pintar();
+    expect(filaDe("Empresa c1")).not.toHaveTextContent("cargando");
+  });
+});
+
+describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
+  const vista = () => (
+    <TooltipProvider>
+      <ClientesView now={NOW} />
+    </TooltipProvider>
+  );
+  const caja = () => screen.getByRole("searchbox", { name: "Buscar cliente" }) as HTMLInputElement;
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("2: escribir filtra al instante pero la URL se toca una sola vez, a los 300 ms de la última tecla", () => {
+    render(vista());
+    fireEvent.change(caja(), { target: { value: "e" } });
+    fireEvent.change(caja(), { target: { value: "em" } });
+    fireEvent.change(caja(), { target: { value: "emp" } });
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(filas()).toHaveLength(4);
+    act(() => void jest.advanceTimersByTime(299));
+    expect(mockReplace).not.toHaveBeenCalled();
+    act(() => void jest.advanceTimersByTime(1));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/superadmin/clientes?q=emp", { scroll: false });
+  });
+
+  it("2: un chip toca la URL en el acto y deja el resto de lo que ya tenía", () => {
+    mockQuery = "uso=activa";
+    render(vista());
+    fireEvent.click(screen.getByRole("button", { name: /^En mora/ }));
+    expect(mockReplace).toHaveBeenCalledWith("/superadmin/clientes?uso=activa&filtro=mora", { scroll: false });
+  });
+
+  it("2: atrás y adelante restauran el filtro y la búsqueda, y tocar la pestaña de la sección (URL limpia) los quita", () => {
+    mockQuery = "filtro=mora";
+    const r = render(vista());
+    expect(filas()).toHaveLength(1);
+    const navegar = (query: string) => {
+      mockQuery = query;
+      r.rerender(vista());
+    };
+    // Atrás: la URL vuelve sin filtro.
+    navegar("");
+    expect(filas()).toHaveLength(5);
+    expect(screen.getByRole("button", { name: /^Todos/ })).toHaveAttribute("aria-pressed", "true");
+    // Adelante: vuelve con filtro y búsqueda.
+    navegar("filtro=pagan&q=u9&uso=activa&exentas=1");
+    expect(screen.getByRole("button", { name: /^Pagan/ })).toHaveAttribute("aria-pressed", "true");
+    expect(caja().value).toBe("u9");
+    expect((screen.getByRole("combobox", { name: "Uso" }) as HTMLSelectElement).value).toBe("activa");
+    expect(screen.getByRole("checkbox", { name: "Solo exentas" })).toBeChecked();
+    // La pestaña de «Clientes» enlaza a /superadmin/clientes sin query.
+    navegar("");
+    expect(caja().value).toBe("");
+    expect(screen.getByRole("checkbox", { name: "Solo exentas" })).not.toBeChecked();
+    expect(filas()).toHaveLength(5);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("2: la URL que esta misma vista escribió no pisa lo que se siguió tecleando", () => {
+    const r = render(vista());
+    fireEvent.change(caja(), { target: { value: "a" } });
+    act(() => void jest.advanceTimersByTime(300));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/clientes?q=a", { scroll: false });
+    // Se sigue tecleando antes de que Next entregue la URL nueva.
+    fireEvent.change(caja(), { target: { value: "ab" } });
+    mockQuery = "q=a";
+    r.rerender(vista());
+    expect(caja().value).toBe("ab");
+    act(() => void jest.advanceTimersByTime(300));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/clientes?q=ab", { scroll: false });
+  });
+
+  it("2: al salir de la ruta no queda una búsqueda pendiente que vuelva a navegar", () => {
+    const r = render(vista());
+    fireEvent.change(caja(), { target: { value: "emp" } });
+    r.unmount();
+    act(() => void jest.advanceTimersByTime(1000));
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("2: los enlaces de «Qué atender hoy» siguen abriendo su filtro", () => {
+    const chips: [string, RegExp][] = [
+      ["en-riesgo", /^En riesgo/],
+      ["sin-empresa", /^Sin empresa/],
+      ["suspendidas", /^Suspendidas/],
+    ];
+    for (const [filtro, nombre] of chips) {
+      mockQuery = `filtro=${filtro}`;
+      const r = render(vista());
+      expect(screen.getByRole("button", { name: nombre })).toHaveAttribute("aria-pressed", "true");
+      r.unmount();
+    }
+    for (const [filtro, nombre] of [["baja-programada", "Baja programada"], ["renovacion-apagada", "Renovación apagada"]]) {
+      mockQuery = `filtro=${filtro}`;
+      const r = render(vista());
+      expect(screen.getByRole("button", { name: `Quitar filtro ${nombre}` })).toBeInTheDocument();
+      r.unmount();
+    }
+  });
 });
 
 it("filtra las cuentas que reciben pedidos y nadie entra", () => {

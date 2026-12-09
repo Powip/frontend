@@ -2,17 +2,18 @@
  * Tests: Usuarios del superadmin — rol propio sin «Editar», registrados sin pagar por mes, editar manda solo lo que
  * cambió (y nada si no cambió), alta sin rol por defecto ni roles propios, y 403. Datos inventados.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserSummary } from "@/lib/superadmin/types";
 import { getUserProfile, updateUser } from "@/services/userService";
 import { UsuariosView } from "../_components/UsuariosView";
 
 let mockQuery = "";
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockQuery),
   usePathname: () => "/superadmin/usuarios",
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
 }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { email: "x" } } }) }));
 jest.mock("@/services/userService", () => ({
@@ -59,6 +60,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
 
 beforeEach(() => {
   mockQuery = "";
+  mockReplace.mockClear();
   (updateUser as jest.Mock).mockClear();
   (getUserProfile as jest.Mock).mockResolvedValue({
     id: "u1",
@@ -179,4 +181,78 @@ it("la lista se ve en páginas de 25", () => {
   fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
   expect(filas()).toHaveLength(5);
   expect(screen.getByText("Mostrando 26 - 30 de 30 usuarios")).toBeInTheDocument();
+});
+
+describe("menores de la tanda 1 (plan 13 M1)", () => {
+  it("1: escribir en la búsqueda o cambiar un filtro conserva el orden de columna elegido", () => {
+    pintar();
+    const encabezado = () => screen.getByRole("columnheader", { name: /Correo/ });
+    fireEvent.click(within(encabezado()).getByRole("button"));
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar usuario" }), { target: { value: "example" } });
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "USUARIO" } });
+    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
+    expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0])).toEqual(["n3@example.test", "n2@example.test", "n1@example.test"]);
+  });
+});
+
+describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
+  const vista = () => (
+    <TooltipProvider>
+      <UsuariosView now={new Date("2026-12-02T15:00:00Z")} />
+    </TooltipProvider>
+  );
+  const caja = () => screen.getByRole("searchbox", { name: "Buscar usuario" }) as HTMLInputElement;
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("2: escribir filtra al instante pero la URL se toca una sola vez, a los 300 ms de la última tecla", () => {
+    render(vista());
+    fireEvent.change(caja(), { target: { value: "n" } });
+    fireEvent.change(caja(), { target: { value: "n1" } });
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(filas()).toHaveLength(1);
+    act(() => void jest.advanceTimersByTime(300));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/superadmin/usuarios?q=n1", { scroll: false });
+  });
+
+  it("2: los selectores y la casilla tocan la URL en el acto, con el mes que se ve", () => {
+    render(vista());
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "USUARIO" } });
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=USUARIO", { scroll: false });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Registrados sin pagar" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=USUARIO&filtro=sin-pagar&mes=2026-11", { scroll: false });
+  });
+
+  it("2: atrás y adelante restauran los filtros y la búsqueda, y la URL limpia los quita", () => {
+    mockQuery = "rol=USUARIO";
+    const r = render(vista());
+    expect(filas()).toHaveLength(3);
+    const navegar = (query: string) => {
+      mockQuery = query;
+      r.rerender(vista());
+    };
+    navegar("");
+    expect(filas()).toHaveLength(5);
+    navegar("filtro=sin-pagar&mes=2026-11&q=n1");
+    expect(screen.getByRole("checkbox", { name: "Registrados sin pagar" })).toBeChecked();
+    expect((screen.getByRole("combobox", { name: "Mes de registro" }) as HTMLSelectElement).value).toBe("2026-11");
+    expect(caja().value).toBe("n1");
+    expect(filas()).toHaveLength(1);
+    navegar("");
+    expect(screen.getByRole("checkbox", { name: "Registrados sin pagar" })).not.toBeChecked();
+    expect(caja().value).toBe("");
+    expect(filas()).toHaveLength(5);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("2: al salir de la ruta no queda una búsqueda pendiente que vuelva a navegar", () => {
+    const r = render(vista());
+    fireEvent.change(caja(), { target: { value: "n1" } });
+    r.unmount();
+    act(() => void jest.advanceTimersByTime(1000));
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
 });
