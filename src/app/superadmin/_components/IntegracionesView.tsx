@@ -23,7 +23,7 @@ import type {
   Servicios,
   UptimeFila,
 } from "@/lib/server/plataforma";
-import { diaCorto, haceTexto, horaLima } from "@/lib/superadmin/fechas";
+import { haceTexto, horaLima } from "@/lib/superadmin/fechas";
 import { Bloque, Definicion, Pastilla, SuperKpi } from "./ui";
 
 // FEAT-37 T4-3 — Integraciones (tanda-4-diseno §7.1). En este orden: cuatro indicadores, Canales, Couriers, Pasarelas de
@@ -39,9 +39,14 @@ const num = (n: number | null): string => (n === null ? SIN_DATO : formatNumber(
 /** Soles: enteros sin decimales, el resto con 2 (igual que Unit Economics). */
 const soles = (n: number | null | undefined): string =>
   typeof n !== "number" || !Number.isFinite(n) ? SIN_DATO : Number.isInteger(n) ? formatSoles(n) : formatSolesDecimales(n);
+/** Décimas de punto porcentual que se ven de una fracción: 0,075 → 75 («7.5 %»). Es lo que muestra `pct` y lo que mira el rojo. */
+const decimasPct = (fraccion: number | null): number | null =>
+  fraccion === null || !Number.isFinite(fraccion) ? null : Math.round(fraccion * 1000);
 /** Fracción a porcentaje con un decimal: 0,075 → «7.5 %». */
-const pct = (fraccion: number | null): string =>
-  fraccion === null || !Number.isFinite(fraccion) ? SIN_DATO : `${(Math.round(fraccion * 1000) / 10).toFixed(1)} %`;
+const pct = (fraccion: number | null): string => {
+  const decimas = decimasPct(fraccion);
+  return decimas === null ? SIN_DATO : `${(decimas / 10).toFixed(1)} %`;
+};
 
 /**
  * Uptime con piso a un decimal de porcentaje: 0,9996 es «99.9 %», no «100.0 %» (con una sola falla nunca se ve 100). Se
@@ -103,14 +108,22 @@ function Estado({ fila }: { fila: { nombre: string; estado: EstadoFila | null; m
 
 const MENSAJE_META = "WhatsApp API y Meta comparten la API de Meta: el uptime es el mismo";
 
+/** «dd-MM» de un día de Lima `YYYY-MM-DD`, cortando el texto (sin pasar por Date, que lo correría un día según la zona). */
+function ddMM(dia: string | null): string | null {
+  const m = dia ? /^\d{4}-(\d{2})-(\d{2})/.exec(dia) : null;
+  return m ? `${m[2]}-${m[1]}` : null;
+}
+
 function Uptime({ nombre, uptime, comparteMeta }: { nombre: string; uptime: UptimeFila | null; comparteMeta?: boolean }) {
   if (!uptime) return <span className="text-pc-text-muted">{SIN_DATO}</span>;
+  const desde = ddMM(uptime.medidoDesde);
   const notas: string[] = [];
-  if (uptime.medidoDesde) notas.push(`midiendo desde el ${diaCorto(uptime.medidoDesde)}`);
+  if (desde) notas.push(`midiendo desde el ${desde}`);
   if (comparteMeta) notas.push(MENSAJE_META);
   return (
-    <span className="inline-flex items-center gap-1.5 text-pc-text-muted">
-      {formatearUptime(uptime.fraccion)}
+    <span className="inline-flex flex-wrap items-center justify-end gap-x-1 gap-y-0.5 text-pc-text-muted">
+      <span>{formatearUptime(uptime.fraccion)}</span>
+      {desde && <span className="text-[10.5px]">{` · midiendo desde ${desde}`}</span>}
       {notas.length > 0 && <Definicion termino={`Uptime de ${nombre}`}>{notas.join(". ")}</Definicion>}
     </span>
   );
@@ -148,8 +161,8 @@ const COLUMNAS_CANALES: ColumnaTabla<FilaCanal>[] = [
   { id: "estado", header: "Estado", align: "left", cell: (f) => <Estado fila={f} /> },
 ];
 
-/** Devoluciones por encima del 10 % van en rojo (el dibujo del jefe). */
-const LIMITE_DEVOLUCIONES = 0.1;
+/** Devoluciones por encima del 10 % van en rojo (el dibujo del jefe): se compara lo que se ve, así 0,1004 («10.0 %») no se pinta de rojo. */
+const LIMITE_DEVOLUCIONES_DECIMAS = 100;
 
 const COLUMNAS_COURIERS: ColumnaTabla<FilaCourier>[] = [
   { id: "courier", header: "Courier", align: "left", cell: (f) => <Nombre emoji={f.emoji} nombre={f.nombre} /> },
@@ -164,7 +177,7 @@ const COLUMNAS_COURIERS: ColumnaTabla<FilaCourier>[] = [
     id: "devoluciones",
     header: conTip("Devoluciones", DEF.devoluciones),
     cell: (f) => (
-      <span className={f.devoluciones !== null && f.devoluciones > LIMITE_DEVOLUCIONES ? "font-bold text-pc-bad" : "text-pc-text-muted"}>
+      <span className={(decimasPct(f.devoluciones) ?? 0) > LIMITE_DEVOLUCIONES_DECIMAS ? "font-bold text-pc-bad" : "text-pc-text-muted"}>
         {pct(f.devoluciones)}
       </span>
     ),

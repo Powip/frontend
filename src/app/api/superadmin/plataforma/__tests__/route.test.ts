@@ -330,6 +330,19 @@ describe("GET /api/superadmin/plataforma", () => {
       expect(monitor.apps.error).toBe(false);
     });
 
+    it("elementoMalFormadoNoDa500: un null dentro de couriers responde 200 con esos bloques en error y apps a la vista", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      red({
+        "http://ventas/internal/platform/integration-volume": { ...VOLUMEN, couriers: [null, ...VOLUMEN.couriers] },
+        "http://integrations/internal/platform/integration-status": ESTADO,
+      });
+      const res = await GET(req("Bearer real", "monitor"));
+      expect(res.status).toBe(200);
+      const { monitor } = await res.json();
+      expect(monitor.couriers).toMatchObject({ error: true, faltan: ["ms-ventas"] });
+      expect(monitor.apps.error).toBe(false);
+    });
+
     it("servicios: un servicio caído y un bloque caído no tumban la respuesta (200)", async () => {
       resolveSession.mockResolvedValueOnce(SUPERADMIN);
       red();

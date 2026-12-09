@@ -201,16 +201,22 @@ export interface EstadoIntegraciones {
   uptime: Array<UptimeProveedor & { provider: string }>;
 }
 
-const hayLista = (x: unknown): x is unknown[] => Array.isArray(x);
+/**
+ * Una lista cuyos elementos son objetos con `clave` de texto (la que se usa para buscarlos o mostrarlos). Un null o un
+ * dato sin forma adentro tiraría una excepción al armar el monitor: así el bloque entero sale con error, que es lo que
+ * le toca a un bloque mal formado.
+ */
+const hayListaDe = (x: unknown, clave: string): boolean =>
+  Array.isArray(x) && x.every((e) => esObjeto(e) && typeof e[clave] === "string");
 
 function esProblemasSunat(x: unknown): x is ProblemasSunat {
   if (!esObjeto(x) || !esObjeto(x.sinEnviar) || !esObjeto(x.rechazados)) return false;
   return (
     esNumero(x.sinEnviar.count7d) &&
-    hayLista(x.sinEnviar.empresas) &&
+    hayListaDe(x.sinEnviar.empresas, "companyId") &&
     esNumero(x.rechazados.count24h) &&
     esNumero(x.rechazados.count7d) &&
-    hayLista(x.rechazados.empresas)
+    hayListaDe(x.rechazados.empresas, "companyId")
   );
 }
 
@@ -220,10 +226,10 @@ function esProblemasIntegraciones(x: unknown): x is ProblemasIntegraciones {
   }
   return (
     esNumero(x.shalomNoResponde.count24h) &&
-    hayLista(x.shalomNoResponde.empresas) &&
+    hayListaDe(x.shalomNoResponde.empresas, "companyId") &&
     esNumero(x.shalomRastreo.count7d) &&
     esNumero(x.olva.count24h) &&
-    hayLista(x.olva.empresas) &&
+    hayListaDe(x.olva.empresas, "companyId") &&
     esNumero(x.flow.cuarentena)
   );
 }
@@ -233,7 +239,7 @@ function esColaStock(x: unknown): x is ColaStock {
 }
 
 function esVolumen(x: unknown): x is VolumenIntegraciones {
-  if (!esObjeto(x) || !esObjeto(x.network) || !hayLista(x.sources) || !hayLista(x.couriers)) return false;
+  if (!esObjeto(x) || !esObjeto(x.network) || !hayListaDe(x.sources, "source") || !hayListaDe(x.couriers, "code")) return false;
   const canales = x.channels;
   return (
     esObjeto(canales) &&
@@ -245,7 +251,7 @@ function esVolumen(x: unknown): x is VolumenIntegraciones {
 }
 
 function esEstado(x: unknown): x is EstadoIntegraciones {
-  return esObjeto(x) && esObjeto(x.connected) && esObjeto(x.yape) && hayLista(x.uptime);
+  return esObjeto(x) && esObjeto(x.connected) && esObjeto(x.yape) && hayListaDe(x.uptime, "provider");
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -255,15 +255,15 @@ describe("las cuatro tablas", () => {
     expect(screen.queryByText(/Solo POWIP Payment genera comisión/)).not.toBeInTheDocument();
   });
 
-  it("devolucionesEnRojoSobre10: en rojo solo si pasa del 10 %; justo 10 % y sin dato no", () => {
+  it("devolucionesEnRojoSobre10: en rojo solo si lo que se ve pasa de 10,0 %; 0,1004 se ve «10.0 %» y no va en rojo, 0,1010 se ve «10.1 %» y sí", () => {
     mockHooks.monitor = consulta(
       monitorDe({
         couriers: [
           curier("shalom", { returnedPct: 0.1234 }),
           curier("olva", { returnedPct: 0.1 }),
-          curier("mercourier", { returnedPct: 0.0999 }),
-          curier("dinsides", { returnedPct: null }),
-          curier("aliclik", { returnedPct: 0.5, shipments: 0 }),
+          curier("mercourier", { returnedPct: 0.1004 }),
+          curier("dinsides", { returnedPct: 0.101 }),
+          curier("aliclik", { returnedPct: null }),
         ] as never,
       }),
     );
@@ -275,9 +275,12 @@ describe("las cuatro tablas", () => {
     expect(devoluciones("Shalom")).toHaveClass("text-pc-bad");
     expect(devoluciones("Olva Courier")).toHaveTextContent("10.0 %");
     expect(devoluciones("Olva Courier")).not.toHaveClass("text-pc-bad");
+    expect(devoluciones("Mercourier")).toHaveTextContent("10.0 %");
     expect(devoluciones("Mercourier")).not.toHaveClass("text-pc-bad");
-    expect(devoluciones("Dinsides")).toHaveTextContent("—");
-    expect(devoluciones("Dinsides")).not.toHaveClass("text-pc-bad");
+    expect(devoluciones("Dinsides")).toHaveTextContent("10.1 %");
+    expect(devoluciones("Dinsides")).toHaveClass("text-pc-bad");
+    expect(devoluciones("Aliclik")).toHaveTextContent("—");
+    expect(devoluciones("Aliclik")).not.toHaveClass("text-pc-bad");
   });
 
   it("«además N leads» sale en el InfoTip de los pedidos de cada canal", async () => {
@@ -311,7 +314,19 @@ describe("uptime", () => {
     expect(canales.textContent).not.toMatch(/\b0\.0 %/);
   });
 
-  it("el InfoTip dice «midiendo desde el dd-MM» cuando hay menos de 30 días de datos", async () => {
+  it("midiendoDesdeVisible: con menos de 30 días de datos el porcentaje sale con «· midiendo desde dd-MM» en la celda", () => {
+    mockHooks.monitor = consulta(
+      monitorDe({}, estadoFixture({}, { yavendio: { measuringSince: "2026-12-04" }, gmoney: { measuringSince: "2026-11-27" } })),
+    );
+    pintar();
+    const canales = tabla("Canales / Ecommerce");
+    expect(celdas(filaDe(canales, "YaVendió"))[5]).toBe("99.8 % · midiendo desde 04-12");
+    expect(celdas(filaDe(tabla("Pasarelas de pago"), "Yape / Plin (QR)"))[4]).toBe("99.8 % · midiendo desde 27-11");
+    // Las que ya tienen 30 días de datos no dicen nada.
+    expect(celdas(filaDe(canales, "Shopify"))[5]).toBe("99.8 %");
+  });
+
+  it("el InfoTip también dice «midiendo desde el dd-MM» cuando hay menos de 30 días de datos", async () => {
     mockHooks.monitor = consulta(monitorDe({}, estadoFixture({}, { yavendio: { measuringSince: "2026-12-04" } })));
     pintar();
     const fila = filaDe(tabla("Canales / Ecommerce"), "YaVendió");

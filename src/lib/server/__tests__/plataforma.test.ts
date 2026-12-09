@@ -599,6 +599,57 @@ describe("leerMonitor", () => {
     expect(r.monitor.canales.faltan).toEqual(["ms-ventas"]);
   });
 
+  describe("elementoMalFormadoNoDa500: un null o un dato sin forma dentro de una lista vuelve ese bloque un error, no una excepción", () => {
+    const malVolumen: Array<[string, unknown]> = [
+      ["un null dentro de couriers", { ...volumenFixture(), couriers: [null, ...volumenFixture().couriers] }],
+      ["un null dentro de sources", { ...volumenFixture(), sources: [null, ...volumenFixture().sources] }],
+      ["un courier sin código", { ...volumenFixture(), couriers: [{ stores: 1 }] }],
+      ["una fuente que no es un objeto", { ...volumenFixture(), sources: ["shopify"] }],
+    ];
+    it.each(malVolumen)("ms-ventas con %s: Canales, Couriers y Pasarelas dicen que falta ms-ventas y Apps sigue", async (_caso, cuerpo) => {
+      const { deps } = armar({ respuestas: respuestas({ [URL_VOLUMEN]: cuerpo, [URL_ESTADO]: estadoFixture() }) });
+      const r = await leerMonitor(deps, HOY);
+      expect(r.monitor.couriers).toMatchObject({ error: true, faltan: ["ms-ventas"] });
+      expect(r.monitor.canales).toMatchObject({ error: true, faltan: ["ms-ventas"] });
+      expect(r.monitor.pagos).toMatchObject({ error: true, faltan: ["ms-ventas"] });
+      expect(r.monitor.apps.error).toBe(false);
+      // Lo que sale de ms-integrations se arma igual.
+      expect(fila(r.monitor.canales.filas, "shopify").tiendas).toBe(12);
+      expect(fila(r.monitor.pagos.filas, "yape").transacciones).toBe(30);
+      expect(r.monitor.kpis.pedidos).toBeNull();
+    });
+
+    const malEstado: Array<[string, unknown]> = [
+      ["un null dentro de uptime", { ...estadoFixture(), uptime: [null, ...estadoFixture().uptime] }],
+      ["un proveedor sin nombre", { ...estadoFixture(), uptime: [{ calls30d: 5 }] }],
+    ];
+    it.each(malEstado)("ms-integrations con %s: sus secciones dicen que falta ms-integrations y lo de ms-ventas se ve", async (_caso, cuerpo) => {
+      const { deps } = armar({ respuestas: respuestas({ [URL_VOLUMEN]: volumenFixture(), [URL_ESTADO]: cuerpo }) });
+      const r = await leerMonitor(deps, HOY);
+      expect(r.monitor.canales).toMatchObject({ error: true, faltan: ["ms-integrations"] });
+      expect(r.monitor.couriers).toMatchObject({ error: true, faltan: ["ms-integrations"] });
+      expect(fila(r.monitor.canales.filas, "shopify").pedidos).toBe(420);
+      expect(r.monitor.kpis.pedidos).toBe(1000);
+    });
+
+    it("un null dentro de las empresas de un bloque de problemas lo da por caído, y los demás bloques de «Servicios» se leen", async () => {
+      const conNull = { ...SUNAT_PROBLEMAS, rechazados: { ...SUNAT_PROBLEMAS.rechazados, empresas: [null] } };
+      const { deps } = armar({
+        respuestas: respuestas({
+          "https://sunat.example.test/api/v1/internal/platform/problems": conNull,
+          "https://integrations.example.test/internal/platform/problems": {
+            ...INTEGRACIONES_PROBLEMAS,
+            olva: { ...INTEGRACIONES_PROBLEMAS.olva, empresas: [{ companyId: 7 }] },
+          },
+        }),
+      });
+      const r = await leerServicios(deps);
+      expect(r.problemas.sunat).toEqual({ ok: false });
+      expect(r.problemas.integraciones).toEqual({ ok: false });
+      expect(r.problemas.ventasStock.ok).toBe(true);
+    });
+  });
+
   it("sin la URL o el token, los bloques salen caídos y no se llama a nadie", async () => {
     const sinToken = sinVariable("INTERNAL_SERVICE_TOKEN");
     const { deps, llamadas } = armar({ env: sinToken, respuestas: completo() });
