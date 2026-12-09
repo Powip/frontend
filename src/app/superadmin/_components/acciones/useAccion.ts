@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   AVISO_INCIERTO,
   type ContextoError,
+  codigoDeError,
   esIncierto,
   esRevisionDeFlow,
   mensajeError,
@@ -30,6 +31,11 @@ import {
  * requestId no cambia: nunca se reintenta con uno nuevo solo), pero no lleva el aviso de «reintentá sin cambiar nada»:
  * con el mismo requestId el backend repite el 409 sin volver a llamar a Flow. En su lugar `revisionFlow` trae los ids de
  * Flow para mostrarlos; el diálogo tiene que dejar de ofrecer «Confirmar» y pedir que se mire Flow y se abra uno nuevo.
+ *
+ * `PENDING_INVOICE` (409): Flow marcó la suscripción ANTES de contestar que tiene un cobro pendiente, y la marca no se
+ * limpia. No es una falla dudosa (no se bloquean los campos), pero con el mismo requestId el backend daría
+ * `FLOW_REVIEW_NEEDED`: `sinReintento` avisa al diálogo que no ofrezca «Confirmar» otra vez (el texto ya dice que se cierre
+ * y se abra de nuevo).
  */
 export function useAccion<T>(
   fn: (requestId: string) => Promise<T>,
@@ -43,6 +49,7 @@ export function useAccion<T>(
   const [error, setError] = useState<string | null>(null);
   const [incierto, setIncierto] = useState(false);
   const [revisionFlow, setRevisionFlow] = useState<RevisionDeFlow | null>(null);
+  const [sinReintento, setSinReintento] = useState(false);
   const enCurso = useRef(false);
 
   const ejecutar = async (): Promise<T | undefined> => {
@@ -51,6 +58,7 @@ export function useAccion<T>(
     setGuardando(true);
     setError(null);
     setRevisionFlow(null);
+    setSinReintento(false);
     try {
       const resultado = await fn(requestId);
       const incompleto = falla?.(resultado) ?? null;
@@ -68,6 +76,7 @@ export function useAccion<T>(
       const mensaje = mensajeError(e, contexto);
       setIncierto(dudoso);
       setRevisionFlow(revisionDeFlow(e));
+      setSinReintento(codigoDeError(e) === "PENDING_INVOICE");
       // Con FLOW_REVIEW_NEEDED el texto ya dice qué hacer: no se suma el de «reintentá sin cambiar nada».
       setError(dudoso && !esRevisionDeFlow(e) ? `${mensaje.endsWith(".") ? mensaje : `${mensaje}.`} ${AVISO_INCIERTO}` : mensaje);
       // Si se guardó, la ficha y el historial lo muestran.
@@ -79,5 +88,5 @@ export function useAccion<T>(
     }
   };
 
-  return { requestId, ejecutar, guardando, error, incierto, revisionFlow };
+  return { requestId, ejecutar, guardando, error, incierto, revisionFlow, sinReintento };
 }

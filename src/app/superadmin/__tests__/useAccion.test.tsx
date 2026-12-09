@@ -91,3 +91,24 @@ it("un error claro no marca revisionFlow y se limpia al volver a intentar", asyn
   expect(result.current.error).toBe("Ya está en ese plan: elegí otro.");
   expect(result.current.incierto).toBe(false);
 });
+
+it("PENDING_INVOICE: sinReintento queda prendido y no es una falla dudosa", async () => {
+  const fn = jest.fn().mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
+  const { result } = usar(fn, "plan");
+  expect(result.current.sinReintento).toBe(false);
+  await act(async () => {
+    await result.current.ejecutar();
+  });
+  expect(result.current.sinReintento).toBe(true);
+  expect(result.current.incierto).toBe(false);
+  expect(result.current.error).toContain("cerrá esta ventana y volvé a abrirla");
+});
+
+it("otra falla no prende sinReintento", async () => {
+  const fn = jest.fn().mockRejectedValue(errorHttp(422, { code: "PLAN_NOT_AVAILABLE", error: "no" }));
+  const { result } = usar(fn, "plan");
+  await act(async () => {
+    await result.current.ejecutar();
+  });
+  expect(result.current.sinReintento).toBe(false);
+});

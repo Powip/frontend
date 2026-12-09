@@ -307,8 +307,10 @@ it("la ficha ofrece las acciones según la pasarela", () => {
   expect(within(ficha).getByRole("button", { name: "Cambiar plan" })).toBeInTheDocument();
   expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
   expect(within(ficha).queryByRole("button", { name: "Extender" })).not.toBeInTheDocument();
-  expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(1);
+  // En Flow se quitan la cortesía y el pago en Flow (E3).
+  expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(2);
   expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
+  expect(within(ficha).getByRole("button", { name: "Quitar Asistente IA" })).toBeInTheDocument();
   vista.unmount();
 
   pintar();
@@ -330,6 +332,20 @@ it("una suscripción de otra pasarela no ofrece cambiar el plan y sigue regaland
   const ficha = screen.getByRole("dialog");
   expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
   expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+});
+
+it("con la suscripción ya terminada (estado «Se fue») la ficha no ofrece cambiar el plan", () => {
+  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
+  mockHooks.clients = ok({
+    ...actual,
+    clients: actual.clients.map((c) => (c.userId === "u3" ? { ...c, subscriptionId: "s3" } : c)),
+  });
+  pintar();
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c3" }));
+  const ficha = screen.getByRole("dialog");
+  // Sigue pudiendo regalar add-ons: solo se esconde lo que el backend rechazaría con SUBSCRIPTION_ENDED.
+  expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+  expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
 });
 
 it("con la baja programada la ficha no ofrece cambiar el plan", () => {

@@ -175,6 +175,67 @@ describe("en Flow", () => {
     expect(mockCambiar).toHaveBeenCalledWith("s1", { requestId: expect.any(String), planId: "p1", reason: "Pidió bajar" });
   });
 
+  it("un plan anual dice «por año», no «por mes»", async () => {
+    mockPreview.mockResolvedValue({ kind: "UP", chargeToday: 120.5, currency: "PEN", effectiveOn: "2027-12-10", nextTotal: 990 });
+    mockCambiar.mockResolvedValue(RESPUESTA);
+    pintar(client({ plan: "Pro anual", durationDays: 365 }));
+    await screen.findByRole("option", { name: /Basic anual/ });
+    fireEvent.change(screen.getByLabelText("Plan nuevo"), { target: { value: "p4" } });
+    expect(
+      await screen.findByText("Flow le cobra S/ 120.50 a la tarjeta hoy. Desde el 10-12-2027 paga S/ 990.00 por año"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/por mes/)).not.toBeInTheDocument();
+    escribirMotivo();
+    fireEvent.click(confirmar());
+    await waitFor(() => expect(mockCambiar).toHaveBeenCalledWith("s1", expect.objectContaining({ planId: "p4" })));
+  });
+
+  it("un ciclo de 364 días sigue diciendo «por mes»", async () => {
+    (fetchPlans as jest.Mock).mockResolvedValue([
+      { id: "q1", name: "Corto", price: 50, durationInDays: 364 },
+      { id: "q2", name: "Corto Plus", price: 80, durationInDays: 364 },
+    ]);
+    mockPreview.mockResolvedValue(SUBE);
+    pintar(client({ plan: "Corto", durationDays: 364 }));
+    await screen.findByRole("option", { name: /Corto Plus/ });
+    fireEvent.change(screen.getByLabelText("Plan nuevo"), { target: { value: "q2" } });
+    expect(await screen.findByText(/paga S\/ 199.00 por mes$/)).toBeInTheDocument();
+  });
+
+  it("un preview con un tipo que no conoce se trata como fallido y no deja confirmar", async () => {
+    mockPreview.mockResolvedValue({ kind: "ALGO_NUEVO", chargeToday: 10, currency: "PEN", effectiveOn: "2027-01-11", nextTotal: 199 });
+    pintar();
+    await elegirPlan("p2");
+    expect(await screen.findByText("No se pudo calcular lo que cobra Flow. Probá de nuevo")).toBeInTheDocument();
+    escribirMotivo();
+    expect(confirmar()).toBeDisabled();
+    fireEvent.click(confirmar());
+    expect(mockCambiar).not.toHaveBeenCalled();
+  });
+
+  it("una subida a la que le falta el importe (campo ausente) tampoco se confirma", async () => {
+    mockPreview.mockResolvedValue({ kind: "UP", currency: "PEN", effectiveOn: "2027-01-11", nextTotal: 199 });
+    pintar();
+    await elegirPlan("p2");
+    expect(await screen.findByText("No se pudo calcular lo que cobra Flow. Probá de nuevo")).toBeInTheDocument();
+    escribirMotivo();
+    expect(confirmar()).toBeDisabled();
+  });
+
+  it("mientras guarda bloquea los campos, para que una falla no deje valores cambiados bajo el mismo requestId", async () => {
+    mockPreview.mockResolvedValue(SUBE);
+    mockCambiar.mockReturnValue(new Promise(() => {}));
+    pintar();
+    await elegirPlan("p2");
+    await screen.findByText(/Flow le cobra/);
+    escribirMotivo();
+    expect(screen.getByLabelText("Plan nuevo")).toBeEnabled();
+    fireEvent.click(confirmar());
+    await screen.findByRole("button", { name: "Guardando…" });
+    expect(screen.getByLabelText("Plan nuevo")).toBeDisabled();
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
+  });
+
   it("la suscripción programada se reemplaza: lo dice con la fecha del primer cobro", async () => {
     mockPreview.mockResolvedValue(PROGRAMADA);
     pintar(client({ gateway: "MANUAL", scheduled: { plan: "Basic", startDate: "2026-12-21", amount: 99 } }));
@@ -485,6 +546,21 @@ describe("en una manual", () => {
     expect(confirmar()).toBeEnabled();
   });
 
+  it("mientras guarda también bloquea los campos de la diferencia", async () => {
+    mockPreview.mockResolvedValue(MANUAL);
+    mockCambiar.mockReturnValue(new Promise(() => {}));
+    pintar(client({ gateway: "MANUAL" }));
+    await elegirPlan("p2");
+    await screen.findByText(/Rige en el acto/);
+    llenarDiferencia("50", "2026-12-10", "YAPE");
+    escribirMotivo();
+    fireEvent.click(confirmar());
+    await screen.findByRole("button", { name: "Guardando…" });
+    for (const campo of ["Diferencia cobrada (S/)", "Fecha del cobro", "Medio", "N.° de operación (opcional)"]) {
+      expect(screen.getByLabelText(campo)).toBeDisabled();
+    }
+  });
+
   it("si el backend rechaza la fecha, muestra su texto", async () => {
     mockPreview.mockResolvedValue(MANUAL);
     mockCambiar.mockRejectedValue(errorHttp(422, { code: "PAID_ON_OUT_OF_RANGE", error: "fuera" }));
@@ -519,6 +595,15 @@ describe("Deshacer cambio", () => {
     fireEvent.click(confirmar());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mockDeshacer).toHaveBeenCalledWith("s1", { requestId: expect.any(String), reason: "Se arrepintió" });
+  });
+
+  it("mientras guarda bloquea el motivo", async () => {
+    mockDeshacer.mockReturnValue(new Promise(() => {}));
+    pintarDeshacer();
+    escribirMotivo();
+    fireEvent.click(confirmar());
+    await screen.findByRole("button", { name: "Guardando…" });
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
   });
 
   it("sin fecha dice «en la próxima renovación»", () => {

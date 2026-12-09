@@ -232,7 +232,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
       <div className="flex flex-wrap gap-2">
         {client && manual && boton("pago", "Registrar pago")}
         {client && manual && boton("extender", "Extender")}
-        {client && (manual || enFlow) && !row.bajaProgramada && boton("cambiarPlan", "Cambiar plan")}
+        {client && (manual || enFlow) && !row.bajaProgramada && row.state !== "LOST" && boton("cambiarPlan", "Cambiar plan")}
         {client && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
         {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}

@@ -23,12 +23,18 @@ const FALLO_CALCULO = "No se pudo calcular el cambio. Probá de nuevo";
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
-/** El texto de cada caso del preview (fijos del plan 9; el importe y las fechas los pone el backend). */
-export function textoDelCaso(p: PlanPreview): string {
+/** Ciclo anual: la misma regla que la pantalla del cliente (`PlanBillingClient`). */
+const esAnual = (durationDays: number) => durationDays >= 365;
+
+/**
+ * El texto de cada caso del preview (fijos del plan 9; el importe y las fechas los pone el backend). En un plan anual,
+ * `nextTotal` es lo que paga por año: dice «por año» y no «por mes».
+ */
+export function textoDelCaso(p: PlanPreview, anual = false): string {
   const dia = diaCorto(p.effectiveOn, true);
   switch (p.kind) {
     case "UP":
-      return `Flow le cobra ${formatSolesDecimales(p.chargeToday)} a la tarjeta hoy. Desde el ${dia} paga ${formatSolesDecimales(p.nextTotal)} por mes`;
+      return `Flow le cobra ${formatSolesDecimales(p.chargeToday)} a la tarjeta hoy. Desde el ${dia} paga ${formatSolesDecimales(p.nextTotal)} por ${anual ? "año" : "mes"}`;
     case "DOWN":
       return `Rige desde el ${dia}. Hasta ahí sigue con el plan actual`;
     case "SCHEDULED":
@@ -38,14 +44,18 @@ export function textoDelCaso(p: PlanPreview): string {
   }
 }
 
-/** Una subida sin importe no se puede mostrar: no se confirma. */
-const sinImporte = (p: PlanPreview) => p.kind === "UP" && p.chargeToday === null;
+const TIPOS_DE_PREVIEW: readonly string[] = ["UP", "DOWN", "SCHEDULED", "MANUAL"];
+const esNumero = (valor: unknown): valor is number => typeof valor === "number" && Number.isFinite(valor);
 
-const codigoDe = (error: unknown): string | null => {
-  const data = (error as { response?: { data?: unknown } } | null)?.response?.data;
-  const code = typeof data === "object" && data !== null ? (data as { code?: unknown }).code : null;
-  return typeof code === "string" ? code : null;
-};
+/**
+ * Un preview que se puede mostrar. Un tipo que este panel no conoce (el backend suma uno nuevo) o una subida sin importe
+ * (nulo o ausente) se tratan como un preview fallido: no hay texto honesto que mostrar y no se confirma.
+ */
+function sePuedeMostrar(p: PlanPreview): boolean {
+  if (!TIPOS_DE_PREVIEW.includes(p.kind)) return false;
+  if (p.kind === "UP") return esNumero(p.chargeToday) && esNumero(p.nextTotal);
+  return true;
+}
 
 /** «Baja a Basic el 11-01-2027», o sin fecha «Baja a Basic en la próxima renovación». */
 export function textoBajadaPendiente(pendingPlan: string, nextChargeDate: string | null): string {
@@ -73,8 +83,6 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
   const [fecha, setFecha] = useState("");
   const [medio, setMedio] = useState<ManualPaymentMethod | "">("");
   const [operacion, setOperacion] = useState("");
-  // PENDING_INVOICE deja una marca en Flow: con el mismo requestId daría FLOW_REVIEW_NEEDED. Se cierra y se abre de nuevo.
-  const [sinReintento, setSinReintento] = useState(false);
 
   // Mismo catálogo y misma clave que el alta: se comparte la carga.
   const planesQ = useQuery({
@@ -105,8 +113,8 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
   });
   const calculando = !!planId && previewQ.isFetching;
   const preview = !calculando && previewQ.isSuccess ? previewQ.data : null;
-  const previewListo = preview !== null && !sinImporte(preview);
-  const previewFallido = !!planId && !calculando && (previewQ.isError || (preview !== null && sinImporte(preview)));
+  const previewListo = preview !== null && sePuedeMostrar(preview);
+  const previewFallido = !!planId && !calculando && (previewQ.isError || (preview !== null && !sePuedeMostrar(preview)));
   // Una falla sin respuesta clara (red, 5xx, Flow caído) pide probar de nuevo; un rechazo con código trae su propio texto.
   const textoFallido =
     previewQ.isError && !esIncierto(previewQ.error) ? mensajeError(previewQ.error, "plan") : conFlow ? FALLO_CALCULO_FLOW : FALLO_CALCULO;
@@ -119,22 +127,16 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
   const diferenciaOk = !hayDiferencia || diferenciaCompleta;
   const nuevo = planes.find((p) => p.id === planId)?.name ?? "el plan nuevo";
 
-  const { ejecutar, guardando, error, incierto, revisionFlow } = useAccion(
-    async (requestId) => {
-      try {
-        return await cambiarPlan(subscriptionId, {
-          requestId,
-          planId,
-          ...(hayDiferencia && medio !== ""
-            ? { difference: { amount: redondear(Number(monto)), paidOn: fecha, method: medio, operation: operacion.trim() || null } }
-            : {}),
-          reason: motivo.trim(),
-        });
-      } catch (e) {
-        if (codigoDe(e) === "PENDING_INVOICE") setSinReintento(true);
-        throw e;
-      }
-    },
+  const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
+    (requestId) =>
+      cambiarPlan(subscriptionId, {
+        requestId,
+        planId,
+        ...(hayDiferencia && medio !== ""
+          ? { difference: { amount: redondear(Number(monto)), paidOn: fecha, method: medio, operation: operacion.trim() || null } }
+          : {}),
+        reason: motivo.trim(),
+      }),
     () => textoExito(nuevo, preview),
     undefined,
     "plan",
@@ -144,7 +146,8 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
     if (await ejecutar()) onClose();
   };
 
-  // Después de FLOW_REVIEW_NEEDED o PENDING_INVOICE no se ofrece confirmar otra vez en este diálogo.
+  // Después de FLOW_REVIEW_NEEDED o PENDING_INVOICE no se ofrece confirmar otra vez en este diálogo (con el mismo requestId
+  // el backend daría FLOW_REVIEW_NEEDED; ver `useAccion`).
   const sinConfirmar = !!revisionFlow || sinReintento;
   const valido = !!planId && previewListo && diferenciaOk && !!motivo.trim() && !!subscriptionId;
 
@@ -155,7 +158,9 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
       guardando={guardando}
       onClose={onClose}
     >
-      <CamposAccion bloqueado={incierto || sinReintento}>
+      {/* Mientras guarda también se bloquea: con un cambio en pleno vuelo, una falla dejaría valores distintos de los enviados
+          bajo el mismo requestId. */}
+      <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         <Campo id="plan-nuevo" label="Plan nuevo">
           <select
             id="plan-nuevo"
@@ -193,7 +198,7 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
             )}
           </Nota>
         )}
-        {previewListo && <p className="font-semibold text-pc-text">{textoDelCaso(preview)}</p>}
+        {previewListo && <p className="font-semibold text-pc-text">{textoDelCaso(preview, esAnual(duracion))}</p>}
 
         {esManual && (
           <>
@@ -261,16 +266,8 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
 /** Deshace una bajada de plan ya programada en Flow: el cliente sigue con el plan de ahora. */
 export function DeshacerCambioDePlanDialog({ client, onClose }: { client: AdminClient; onClose: () => void }) {
   const [motivo, setMotivo] = useState("");
-  const [sinReintento, setSinReintento] = useState(false);
-  const { ejecutar, guardando, error, incierto, revisionFlow } = useAccion(
-    async (requestId) => {
-      try {
-        return await deshacerCambioDePlan(client.subscriptionId ?? "", { requestId, reason: motivo.trim() });
-      } catch (e) {
-        if (codigoDe(e) === "PENDING_INVOICE") setSinReintento(true);
-        throw e;
-      }
-    },
+  const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
+    (requestId) => deshacerCambioDePlan(client.subscriptionId ?? "", { requestId, reason: motivo.trim() }),
     "Se deshizo el cambio de plan",
     undefined,
     "plan",
@@ -289,7 +286,7 @@ export function DeshacerCambioDePlanDialog({ client, onClose }: { client: AdminC
       onClose={onClose}
     >
       {client.pendingPlan && <p className="font-semibold text-pc-text">{textoBajadaPendiente(client.pendingPlan, client.nextChargeDate)}</p>}
-      <CamposAccion bloqueado={incierto || sinReintento}>
+      <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         <Motivo id="deshacer-plan-motivo" value={motivo} onChange={setMotivo} />
       </CamposAccion>
       <ErrorAccion error={error} />

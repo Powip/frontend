@@ -45,8 +45,7 @@ const MENSAJES: Record<string, string> = {
   END_DATE_OUT_OF_RANGE: "El nuevo fin tiene que ser posterior al actual y como mucho 92 días después de hoy.",
   AMOUNT_REQUIRED: "Falta el monto pactado con el cliente.",
   UNTIL_IN_PAST: "La fecha de fin ya pasó.",
-  // Texto a revisar (Octa): estos dos valen para Flow y para Shopify.
-  FLOW_PAID_ADDON_LATER: "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
+  // Texto a revisar (Octa): vale para Flow y para Shopify.
   ALREADY_ACTIVE: "Ese add-on ya lo paga con Flow o Shopify.",
   MANAGED_BY_FLOW: "Ese add-on lo cobra Flow: se da de baja desde su suscripción.",
   ADDON_NOT_FOUND: "Ese add-on no está contratado.",
@@ -181,6 +180,12 @@ export function esIncierto(error: unknown): boolean {
   // se reintenta con un requestId nuevo solo. Los campos quedan bloqueados y la persona mira Flow antes de abrir otro intento.
   if (code === "FLOW_REVIEW_NEEDED") return true;
   return response?.status === undefined || response.status >= 500;
+}
+
+/** El `code` del cuerpo de un error del backend; null si no hay respuesta o no trae uno. */
+export function codigoDeError(error: unknown): string | null {
+  const data = (error as { response?: RespuestaError } | null)?.response?.data;
+  return typeof data === "object" && data !== null && typeof data.code === "string" ? data.code : null;
 }
 
 /** El 409 `FLOW_REVIEW_NEEDED`: una llamada a Flow no terminó y Flow pudo haber aplicado el cambio. */

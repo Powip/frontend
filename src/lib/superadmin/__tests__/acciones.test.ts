@@ -3,6 +3,7 @@
  */
 import {
   type ContextoError,
+  codigoDeError,
   coberturaManual,
   DURACION_PLAN_DIAS,
   esIncierto,
@@ -105,12 +106,6 @@ it("los medios de pago son los cinco del backend", () => {
 });
 
 describe("mensajeError de los add-ons de la pasarela", () => {
-  it("FLOW_PAID_ADDON_LATER no nombra a Flow: también vale para Shopify", () => {
-    expect(mensajeError(errorConRespuesta(409, { code: "FLOW_PAID_ADDON_LATER" }))).toBe(
-      "El add-on pago llega más adelante. Por ahora, solo de cortesía.",
-    );
-  });
-
   it("ALREADY_ACTIVE nombra a las dos pasarelas", () => {
     expect(mensajeError(errorConRespuesta(409, { code: "ALREADY_ACTIVE" }))).toBe("Ese add-on ya lo paga con Flow o Shopify.");
   });
@@ -621,5 +616,19 @@ describe("revisionDeFlow", () => {
   it("con cualquier otro error devuelve null", () => {
     expect(revisionDeFlow(errorConRespuesta(502, { code: "FLOW_ERROR" }))).toBeNull();
     expect(revisionDeFlow(new Error("Network Error"))).toBeNull();
+  });
+});
+
+describe("codigoDeError", () => {
+  it("lee el code del cuerpo del error", () => {
+    expect(codigoDeError(errorConRespuesta(409, { code: "PENDING_INVOICE", error: "x" }))).toBe("PENDING_INVOICE");
+  });
+
+  it("sin respuesta, sin code o con un cuerpo que no es un objeto da null", () => {
+    expect(codigoDeError(new Error("Network Error"))).toBeNull();
+    expect(codigoDeError(errorConRespuesta(500, {}))).toBeNull();
+    expect(codigoDeError(errorConRespuesta(500, "Internal Server Error"))).toBeNull();
+    expect(codigoDeError(errorConRespuesta(409, { code: 7 }))).toBeNull();
+    expect(codigoDeError(null)).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import type { AdminClient } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
 import { agregarAddOn, extender, quitarAddOn } from "@/services/superadminActions";
-import { AddOnDialog, QuitarAddOnDialog } from "../_components/acciones/AddOnDialog";
+import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "../_components/acciones/AddOnDialog";
 import { ExtenderDialog } from "../_components/acciones/ExtenderDialog";
 
 jest.mock("@/services/superadminActions", () => ({ extender: jest.fn(), agregarAddOn: jest.fn(), quitarAddOn: jest.fn() }));
@@ -69,6 +69,10 @@ beforeEach(() => {
     { id: "a2", code: "viejo", name: "Add-on viejo", amount: 10, currency: "PEN", active: false },
   ]);
 });
+
+function errorHttp(status: number, data: unknown) {
+  return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
+}
 
 const conQuery = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 const confirmar = () => screen.getByRole("button", { name: "Confirmar" });
@@ -253,6 +257,33 @@ describe("Add-ons", () => {
     expect(agregarAddOn).toHaveBeenCalledTimes(1);
   });
 
+  it("mientras guarda bloquea los campos, para que una falla no deje valores cambiados bajo el mismo requestId", async () => {
+    (agregarAddOn as jest.Mock).mockReturnValue(new Promise(() => {}));
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.click(screen.getByLabelText("Pago en Flow"));
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(confirmar());
+    await screen.findByRole("button", { name: "Guardando…" });
+    expect(screen.getByLabelText("Add-on")).toBeDisabled();
+    expect(screen.getByLabelText("Pago en Flow")).toBeDisabled();
+    expect(screen.getByLabelText("Cortesía")).toBeDisabled();
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
+  });
+
+  it("pago en Flow: después de PENDING_INVOICE no vuelve a ofrecer confirmar", async () => {
+    (agregarAddOn as jest.Mock).mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.click(screen.getByLabelText("Pago en Flow"));
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Flow tiene un cobro pendiente");
+    expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+  });
+
   it("pago en Flow: tras una falla sin respuesta reintenta lo mismo con el mismo requestId", async () => {
     (agregarAddOn as jest.Mock).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce([]);
     const onClose = jest.fn();
@@ -318,5 +349,90 @@ describe("Add-ons", () => {
     const addOn = { code: "ia", name: "Asistente IA", amount: 0, endDate: "2027-01-10", manual: true };
     conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW" })} addOn={addOn} onClose={jest.fn()} now={NOW} />);
     expect(screen.getByText("Se quita hoy.")).toBeInTheDocument();
+  });
+
+  describe("quitar un add-on pago en Flow", () => {
+    const pagoEnFlow = { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false };
+    const NOTA_FLOW = "Flow lo saca de la próxima factura. Lo ya cobrado no se devuelve";
+    const flow = () => client({ gateway: "FLOW" });
+    const motivo = () => fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+
+    it("explica que Flow lo saca de la próxima factura y manda el DELETE", async () => {
+      (quitarAddOn as jest.Mock).mockResolvedValue([]);
+      const onClose = jest.fn();
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} now={NOW} />);
+      expect(screen.getByText(NOTA_FLOW)).toBeInTheDocument();
+      motivo();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(quitarAddOn).toHaveBeenCalledWith("s1", "ia", { requestId: expect.any(String), reason: "Lo pidió el cliente" });
+    });
+
+    it("tras una falla sin respuesta reintenta con el mismo requestId", async () => {
+      (quitarAddOn as jest.Mock).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce([]);
+      const onClose = jest.fn();
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} now={NOW} />);
+      motivo();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
+      expect(screen.getByLabelText("Motivo")).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      const [primero, segundo] = (quitarAddOn as jest.Mock).mock.calls;
+      expect(segundo).toEqual(primero);
+      expect(primero[2].requestId).toEqual(expect.any(String));
+    });
+
+    it("FLOW_REVIEW_NEEDED muestra los ids de Flow y no ofrece quitar de nuevo", async () => {
+      (quitarAddOn as jest.Mock).mockRejectedValue(
+        errorHttp(409, { code: "FLOW_REVIEW_NEEDED", error: "revisar", details: { subscriptionId: "s1", addOnId: "x1", addOnCode: "ia" } }),
+      );
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      motivo();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Flow pudo haber aplicado el cambio");
+      expect(screen.getByText("Add-on: ia")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Quitar" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Cerrar" })).toBeEnabled();
+      expect(quitarAddOn).toHaveBeenCalledTimes(1);
+    });
+
+    it("después de PENDING_INVOICE no vuelve a ofrecer quitar", async () => {
+      (quitarAddOn as jest.Mock).mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      motivo();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("cerrá esta ventana y volvé a abrirla");
+      expect(screen.queryByRole("button", { name: "Quitar" })).not.toBeInTheDocument();
+    });
+
+    it("mientras guarda bloquea el motivo", async () => {
+      (quitarAddOn as jest.Mock).mockReturnValue(new Promise(() => {}));
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      motivo();
+      fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+      await screen.findByRole("button", { name: "Guardando…" });
+      expect(screen.getByLabelText("Motivo")).toBeDisabled();
+    });
+
+    it("la cortesía en Flow y el add-on de una manual no llevan esa explicación", () => {
+      const cortesia = { code: "ia", name: "Asistente IA", amount: 0, endDate: null, manual: true };
+      const { unmount } = conQuery(<QuitarAddOnDialog client={flow()} addOn={cortesia} onClose={jest.fn()} now={NOW} />);
+      expect(screen.queryByText(NOTA_FLOW)).not.toBeInTheDocument();
+      unmount();
+      conQuery(<QuitarAddOnDialog client={client()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      expect(screen.queryByText(NOTA_FLOW)).not.toBeInTheDocument();
+    });
+  });
+
+  it("sePuedeQuitar: cortesías, pagos de una manual y pagos de Flow; en Mercado Pago solo cortesías", () => {
+    const pago = { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false };
+    const cortesia = { ...pago, amount: 0, manual: true };
+    expect(sePuedeQuitar(pago, client({ gateway: "FLOW" }))).toBe(true);
+    expect(sePuedeQuitar(pago, client({ gateway: "MANUAL" }))).toBe(true);
+    expect(sePuedeQuitar(pago, client({ gateway: "MERCADOPAGO" }))).toBe(false);
+    expect(sePuedeQuitar(cortesia, client({ gateway: "MERCADOPAGO" }))).toBe(true);
+    expect(sePuedeQuitar(pago, client({ gateway: "FLOW", subscriptionId: null }))).toBe(false);
+    expect(sePuedeQuitar({ ...pago, code: "" }, client({ gateway: "FLOW" }))).toBe(false);
   });
 });

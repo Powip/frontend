@@ -54,7 +54,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
     !!code && !!motivo.trim() && (cortesia || pagoFlow || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
 
   // Pago en Flow: sin monto ni fecha de fin (el backend cobra el precio del catálogo). FLOW_REVIEW_NEEDED trae los ids de Flow.
-  const { ejecutar, guardando, error, incierto, revisionFlow } = useAccion(
+  const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
     (requestId) =>
       agregarAddOn(client.subscriptionId ?? "", {
         requestId,
@@ -92,7 +92,9 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
       guardando={guardando}
       onClose={onClose}
     >
-      <CamposAccion bloqueado={incierto}>
+      {/* Mientras guarda también se bloquea: con un cambio en pleno vuelo, una falla dejaría valores distintos de los enviados
+          bajo el mismo requestId. */}
+      <CamposAccion bloqueado={incierto || guardando}>
         <Campo id="addon-codigo" label="Add-on">
           <select
             id="addon-codigo"
@@ -152,7 +154,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
       <IdsDeFlow revision={revisionFlow} />
       <Botones
         onClose={onClose}
-        onConfirm={revisionFlow ? undefined : () => void confirmar()}
+        onConfirm={revisionFlow || sinReintento ? undefined : () => void confirmar()}
         guardando={guardando}
         deshabilitado={!valido}
       />
@@ -167,9 +169,12 @@ export function finAlQuitar(addOn: AdminClientAddOn, client: AdminClient, hoy: L
   return fin < hoy ? null : fin;
 }
 
-/** Se ofrece para cortesías y para add-ons pagos de una manual; el pago de Flow se da de baja en Flow. */
+/**
+ * Se ofrece para cortesías, para add-ons pagos de una manual y (E3) para los pagos de una suscripción de Flow. En Mercado
+ * Pago, solo las cortesías.
+ */
 export function sePuedeQuitar(addOn: AdminClientAddOn, client: AdminClient): boolean {
-  return !!addOn.code && !!client.subscriptionId && (addOn.manual || client.gateway === "MANUAL");
+  return !!addOn.code && !!client.subscriptionId && (addOn.manual || client.gateway === "MANUAL" || client.gateway === "FLOW");
 }
 
 export function QuitarAddOnDialog({
@@ -185,10 +190,16 @@ export function QuitarAddOnDialog({
 }) {
   const [motivo, setMotivo] = useState("");
   const fin = finAlQuitar(addOn, client, hoyLima(now ?? new Date()));
-  const { ejecutar, guardando, error, incierto } = useAccion(
+  // Un add-on pago en Flow se quita de su suscripción: Flow lo saca de la próxima factura. FLOW_REVIEW_NEEDED trae los ids de Flow.
+  const pagoEnFlow = client.gateway === "FLOW" && !addOn.manual;
+  const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
     (requestId) => quitarAddOn(client.subscriptionId ?? "", addOn.code, { requestId, reason: motivo.trim() }),
     "Add-on quitado",
+    undefined,
+    "plan",
   );
+  // Después de FLOW_REVIEW_NEEDED o PENDING_INVOICE no se ofrece quitar otra vez en este diálogo (ver `useAccion`).
+  const sinConfirmar = !!revisionFlow || sinReintento;
 
   const confirmar = async () => {
     if (await ejecutar()) onClose();
@@ -207,21 +218,25 @@ export function QuitarAddOnDialog({
           <AlertDialogDescription>{fin ? `Rige hasta el ${diaCorto(fin, true)}.` : "Se quita hoy."}</AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3 text-[13px]">
-          <CamposAccion bloqueado={incierto}>
+          <CamposAccion bloqueado={incierto || sinReintento || guardando}>
             <Motivo id="quitar-motivo" value={motivo} onChange={setMotivo} />
           </CamposAccion>
+          {pagoEnFlow && <Nota>Flow lo saca de la próxima factura. Lo ya cobrado no se devuelve</Nota>}
           <ErrorAccion error={error} />
+          <IdsDeFlow revision={revisionFlow} />
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={guardando}>Cancelar</AlertDialogCancel>
-          <button
-            type="button"
-            onClick={() => void confirmar()}
-            disabled={guardando || !motivo.trim()}
-            className="rounded-lg bg-red-600 px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50"
-          >
-            {guardando ? "Guardando…" : "Quitar"}
-          </button>
+          <AlertDialogCancel disabled={guardando}>{sinConfirmar ? "Cerrar" : "Cancelar"}</AlertDialogCancel>
+          {!sinConfirmar && (
+            <button
+              type="button"
+              onClick={() => void confirmar()}
+              disabled={guardando || !motivo.trim()}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50"
+            >
+              {guardando ? "Guardando…" : "Quitar"}
+            </button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
