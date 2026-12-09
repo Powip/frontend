@@ -168,6 +168,8 @@ interface RespuestaError {
         code?: unknown;
         error?: unknown;
         message?: unknown;
+        // El GlobalExceptionHandler de ms-auth (`Exception.class`) manda el texto de Spring en `detail` con un 500.
+        detail?: unknown;
         details?: {
           nextChargeDate?: unknown;
           hasCompany?: unknown;
@@ -185,12 +187,30 @@ interface RespuestaError {
 }
 
 /**
+ * La ruta no existe todavía en el backend (el front salió antes que ms-auth): nada llegó a ejecutarse. Son dos formas:
+ * un 404 sin `code` y el 500 con que ms-auth contesta (Spring 6.1+, `GlobalExceptionHandler` con `Exception.class`) a una
+ * ruta o un método que no tiene: `{ error: "Error interno del servidor", detail: "No static resource api/v1/…" }` o
+ * `detail: "Request method 'PUT' is not supported"`. Con `code` es una respuesta de un manejador de verdad, no esto.
+ */
+export function esRutaInexistente(error: unknown): boolean {
+  const response = (error as { response?: RespuestaError } | null)?.response;
+  if (!response) return false;
+  const data = typeof response.data === "object" && response.data !== null ? response.data : null;
+  if (typeof data?.code === "string") return false;
+  if (response.status === 404) return true;
+  const detail = data?.detail;
+  return response.status === 500 && typeof detail === "string" && (detail.startsWith("No static resource") || detail.startsWith("Request method '"));
+}
+
+/**
  * Falla sin respuesta clara (sin respuesta o 5xx): el backend pudo haberlo guardado. Reintentar con el mismo
- * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos. Excepción: EMAIL_SEND_FAILED y EMAIL_FAILED.
+ * requestId es seguro solo con los mismos datos, así que el diálogo bloquea los campos. Excepción: EMAIL_SEND_FAILED y EMAIL_FAILED,
+ * y la ruta que todavía no existe (`esRutaInexistente`): ahí no se ejecutó nada.
  */
 export function esIncierto(error: unknown): boolean {
   const response = (error as { response?: RespuestaError } | null)?.response;
   const code = typeof response?.data === "object" ? response.data?.code : undefined;
+  if (esRutaInexistente(error)) return false;
   // El correo del link que no salió responde 502, pero ms-auth no registró nada: se reintenta con el mismo requestId.
   // Tampoco COMPANY_UNAVAILABLE (503): se cortó antes de tocar nada.
   // EMAIL_FAILED es lo mismo del link de contraseña de Usuarios (T3-4): el correo no salió y ms-auth revirtió el historial.
@@ -367,7 +387,12 @@ function textoEsperar(retryAfterSeconds: unknown): string {
     : ESPERAR_UN_MINUTO;
 }
 
-function textoDeUsuario(code: string | null, data: Exclude<RespuestaError["data"], string | undefined>, status?: number): string | null {
+function textoDeUsuario(
+  code: string | null,
+  data: Exclude<RespuestaError["data"], string | undefined>,
+  status: number | undefined,
+  rutaInexistente: boolean,
+): string | null {
   if (code === "TOO_SOON" || (!code && status === 429)) return textoEsperar(data.details?.retryAfterSeconds);
   // Dice qué campo y qué pasa («El nombre no puede quedar en blanco.») y no repite el valor.
   if (code === "INVALID_FIELD") return textoDelBackend(data) ?? "Revisá ese dato";
@@ -375,8 +400,9 @@ function textoDeUsuario(code: string | null, data: Exclude<RespuestaError["data"
   // su propio texto: se muestra el del servidor y, si no trae, el del front.
   if (code === "ROLE_NOT_ALLOWED") return textoDelBackend(data) ?? MENSAJES.ROLE_NOT_ALLOWED;
   if (code && MENSAJES_USUARIO[code]) return MENSAJES_USUARIO[code];
-  // Un 404 sin código no es «la cuenta no existe»: es una ruta que todavía no está (un despliegue a medias).
-  if (!code && status === 404) return NO_DISPONIBLE;
+  // Un 404 sin código no es «la cuenta no existe»: es una ruta que todavía no está (un despliegue a medias), y ms-auth la
+  // dice también con un 500 (`esRutaInexistente`).
+  if (rutaInexistente) return NO_DISPONIBLE;
   return null;
 }
 
@@ -408,7 +434,7 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
   const code = typeof data.code === "string" ? data.code : null;
   if (contexto === "usuario") {
-    const propio = textoDeUsuario(code, data, response.status);
+    const propio = textoDeUsuario(code, data, response.status, esRutaInexistente(error));
     if (propio) return propio;
   }
   if (code === "FLOW_CHARGING") {

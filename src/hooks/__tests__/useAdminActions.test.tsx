@@ -105,13 +105,28 @@ it("sin la empresa (el dueño solo) ms-auth se pide como antes, sin companyId", 
   expect(mockUsuarios.mock.calls[0][0]).not.toHaveProperty("companyId");
 });
 
-it("una consulta solo por empresa no pide nada a ms-auth (no guarda acciones por empresa) ni avisa", async () => {
+it("una ficha sin dueño (solo la empresa) pide a ms-auth solo con companyId y suma sus acciones", async () => {
   const { wrapper } = envoltorio();
   const { result } = renderHook(() => useAdminActions({ companyId: "c-1", limit: 10 }), { wrapper });
   await waitFor(() => expect(result.current.data).toBeDefined());
-  expect(mockUsuarios).not.toHaveBeenCalled();
-  expect(result.current.data?.map((a) => a.id)).toEqual(["s-2", "s-1"]);
+  expect(mockSubs).toHaveBeenCalledWith({ companyId: "c-1", limit: 10 });
+  expect(mockUsuarios).toHaveBeenCalledTimes(1);
+  expect(mockUsuarios).toHaveBeenCalledWith({ companyId: "c-1", limit: 10 });
+  expect(mockUsuarios.mock.calls[0][0]).not.toHaveProperty("userId");
+  expect(result.current.data?.map((a) => a.id)).toEqual(["a-2", "s-2", "a-1", "s-1"]);
   expect(result.current.aviso).toBeNull();
+});
+
+it("la consulta a ms-auth solo por empresa también se distingue por companyId en la clave", async () => {
+  const { wrapper } = envoltorio();
+  const { result, rerender } = renderHook(({ companyId }) => useAdminActions({ companyId, limit: 10 }), {
+    wrapper,
+    initialProps: { companyId: "c-1" },
+  });
+  await waitFor(() => expect(result.current.data).toBeDefined());
+  rerender({ companyId: "c-2" });
+  await waitFor(() => expect(mockUsuarios).toHaveBeenCalledWith({ companyId: "c-2", limit: 10 }));
+  expect(mockUsuarios).toHaveBeenCalledTimes(2);
 });
 
 describe("unaFuenteCaidaMuestraLaOtraConAviso", () => {

@@ -136,11 +136,26 @@ describe("motivosDeFila", () => {
     for (const rol of ROLES_GLOBALES) expect(motivosDeFila(user({ roleName: rol, companyId: null }), "otro").rol).toBeNull();
   });
 
-  it("SYSTEM y SUPERADMIN no son un rol propio de la empresa: «Cuenta protegida» en Cambiar rol, sin tocar lo demás", () => {
+  it("una cuenta con rol SYSTEM o SUPERADMIN: las cuatro acciones deshabilitadas con «Cuenta protegida»", () => {
     expect(MOTIVO_PROTEGIDA).toBe("Cuenta protegida");
     for (const rol of ["SYSTEM", "SUPERADMIN", " superadmin ", "system"]) {
-      expect(motivosDeFila(user({ roleName: rol }), "otro")).toEqual({ ...SIN_MOTIVOS, rol: MOTIVO_PROTEGIDA });
+      expect(motivosDeFila(user({ roleName: rol }), "otro")).toEqual({
+        editar: MOTIVO_PROTEGIDA,
+        rol: MOTIVO_PROTEGIDA,
+        estado: MOTIVO_PROTEGIDA,
+        link: MOTIVO_PROTEGIDA,
+      });
     }
+  });
+
+  it("protegida gana sobre desactivada, y la propia cuenta gana sobre protegida", () => {
+    expect(motivosDeFila(user({ roleName: "SYSTEM", status: false }), "otro").link).toBe(MOTIVO_PROTEGIDA);
+    expect(motivosDeFila(user({ id: "yo", roleName: "SUPERADMIN" }), "yo")).toEqual({
+      editar: MOTIVO_PROPIA,
+      rol: MOTIVO_PROPIA,
+      estado: MOTIVO_PROPIA,
+      link: MOTIVO_PROPIA,
+    });
   });
 
   it("esRolProtegido: solo SYSTEM y SUPERADMIN, sin distinguir mayúsculas ni espacios", () => {

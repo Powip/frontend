@@ -9,6 +9,7 @@ import {
   DURACION_PLAN_DIAS,
   esIncierto,
   esRevisionDeFlow,
+  esRutaInexistente,
   FLOW_NO_DESHACE_BAJA,
   MEDIOS,
   mensajeError,
@@ -736,6 +737,55 @@ describe("mensajeError de las acciones sobre usuarios", () => {
   it("un choque de datos o de lectura no es incierto: no se escribió nada", () => {
     expect(esIncierto(errorConRespuesta(409, { code: "INTEGRITY_CONFLICT" }))).toBe(false);
     expect(esIncierto(errorConRespuesta(409, { code: "user_write_conflict" }))).toBe(false);
+  });
+});
+
+// El front salió antes que ms-auth: Spring (6.1+) contesta a la ruta que no existe con un 500 del handler de `Exception`.
+describe("ruta que falta (el cuerpo real de ms-auth)", () => {
+  const rutaFaltante = () =>
+    errorConRespuesta(500, {
+      error: "Error interno del servidor",
+      detail: "No static resource api/v1/auth/admin/users/2f4c6c0e-0000-4000-8000-000000000001/status.",
+    });
+  const metodoNoSoportado = () =>
+    errorConRespuesta(500, { error: "Error interno del servidor", detail: "Request method 'PUT' is not supported" });
+
+  it("esRutaInexistente: el 500 «No static resource», el 500 «Request method '…'» y el 404 sin código", () => {
+    expect(esRutaInexistente(rutaFaltante())).toBe(true);
+    expect(esRutaInexistente(metodoNoSoportado())).toBe(true);
+    expect(esRutaInexistente(errorConRespuesta(404, {}))).toBe(true);
+    expect(esRutaInexistente(errorConRespuesta(404, "Not Found"))).toBe(true);
+    expect(esRutaInexistente(errorConRespuesta(404, undefined))).toBe(true);
+  });
+
+  it("esRutaInexistente: un 500 de verdad, un 404 con código o sin respuesta no lo son", () => {
+    expect(esRutaInexistente(errorConRespuesta(500, { error: "Error interno del servidor" }))).toBe(false);
+    expect(esRutaInexistente(errorConRespuesta(500, { error: "x", detail: "Connection refused" }))).toBe(false);
+    expect(esRutaInexistente(errorConRespuesta(500, { error: "x", detail: 7 }))).toBe(false);
+    expect(esRutaInexistente(errorConRespuesta(500, "No static resource x"))).toBe(false);
+    // El mismo texto con otro estado no es una ruta que falta.
+    expect(esRutaInexistente(errorConRespuesta(502, { detail: "No static resource x" }))).toBe(false);
+    expect(esRutaInexistente(errorConRespuesta(404, { code: "USER_NOT_FOUND" }))).toBe(false);
+    expect(esRutaInexistente(errorConRespuesta(500, { code: "OTRO", detail: "No static resource x" }))).toBe(false);
+    expect(esRutaInexistente(new Error("Network Error"))).toBe(false);
+    expect(esRutaInexistente(null)).toBe(false);
+  });
+
+  it("no es incierto: nada llegó a ejecutarse, aunque sea un 500", () => {
+    expect(esIncierto(rutaFaltante())).toBe(false);
+    expect(esIncierto(metodoNoSoportado())).toBe(false);
+    expect(esIncierto(errorConRespuesta(404, {}))).toBe(false);
+    // Un 500 cualquiera sigue siendo dudoso.
+    expect(esIncierto(errorConRespuesta(500, { error: "Error interno del servidor" }))).toBe(true);
+    expect(esIncierto(errorConRespuesta(500, { error: "Error interno del servidor", detail: "otra cosa" }))).toBe(true);
+  });
+
+  it("el texto es «todavía no está disponible», no el «Error interno del servidor» del cuerpo", () => {
+    expect(mensajeError(rutaFaltante(), "usuario")).toBe("Esta acción todavía no está disponible.");
+    expect(mensajeError(metodoNoSoportado(), "usuario")).toBe("Esta acción todavía no está disponible.");
+    expect(mensajeError(errorConRespuesta(404, {}), "usuario")).toBe("Esta acción todavía no está disponible.");
+    // Un 500 de verdad conserva el texto del servidor.
+    expect(mensajeError(errorConRespuesta(500, { error: "Error interno del servidor" }), "usuario")).toBe("Error interno del servidor");
   });
 });
 

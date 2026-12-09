@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { campoDeError, mensajeError } from "@/lib/superadmin/acciones";
+import { campoDeError, esRutaInexistente, mensajeError } from "@/lib/superadmin/acciones";
 import { changedUserFields, fullName, roleLabel } from "@/lib/superadmin/model";
 import type { PerfilBody, UserSummary } from "@/lib/superadmin/types";
 import { cambiaAdministrador, esAdministrador, ROLES_GLOBALES } from "@/lib/superadmin/usuarios";
@@ -197,7 +197,8 @@ const FALLO_LECTURA = "No se pudo leer el usuario completo: no se puede editar s
  */
 function textoDeFalloLectura(error: unknown): string {
   const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  return status === 409 || status === 404 ? mensajeError(error, "usuario") : FALLO_LECTURA;
+  // La ruta que todavía no existe (404 sin código, o el 500 de Spring «No static resource») dice «todavía no está disponible».
+  return status === 409 || status === 404 || esRutaInexistente(error) ? mensajeError(error, "usuario") : FALLO_LECTURA;
 }
 
 /**

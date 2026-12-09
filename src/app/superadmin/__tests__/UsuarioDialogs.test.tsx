@@ -49,6 +49,12 @@ function errorHttp(status: number, data: unknown) {
 const errorDeAuth = (status: number, code: string, details?: Record<string, unknown>, message = "Texto del servidor") =>
   errorHttp(status, { code, message, ...(details ? { details } : {}) });
 
+// Lo que ms-auth contesta (Spring 6.1+, handler de `Exception`) cuando el front sale antes que la ruta: un 500, no un 404.
+const rutaFaltante = () =>
+  errorHttp(500, { error: "Error interno del servidor", detail: "No static resource api/v1/auth/admin/users/u-1/status." });
+const metodoNoSoportado = () => errorHttp(500, { error: "Error interno del servidor", detail: "Request method 'PUT' is not supported" });
+const NO_DISPONIBLE = "Esta acción todavía no está disponible.";
+
 let uuids = 0;
 beforeAll(() => {
   // jsdom no trae randomUUID; el navegador sí.
@@ -158,6 +164,23 @@ describe("EstadoDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mockEstado).toHaveBeenCalledTimes(2);
     expect(requestIdDe(mockEstado, 1)).toBe(requestIdDe(mockEstado, 0));
+  });
+
+  it.each([
+    ["No static resource", rutaFaltante],
+    ["Request method '…' is not supported", metodoNoSoportado],
+    ["404 sin código", () => errorHttp(404, {})],
+  ])("rutaQueFaltaNoEsIncierto: con %s dice que no está disponible, no bloquea el motivo y no avisa «no sabemos si se guardó»", async (_n, falla) => {
+    mockEstado.mockRejectedValue(falla());
+    conQuery(<EstadoDialog user={user()} onClose={jest.fn()} />);
+    escribirMotivo();
+    fireEvent.click(screen.getByRole("button", { name: "Desactivar" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_DISPONIBLE);
+    expect(alerta).not.toHaveTextContent("No sabemos si se guardó");
+    expect(alerta).not.toHaveTextContent("Error interno del servidor");
+    expect(screen.getByLabelText("Motivo")).toBeEnabled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("cada vez que se abre lleva un requestId nuevo", async () => {
@@ -280,6 +303,19 @@ describe("RolDialog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Ese rol no se puede poner desde el panel");
   });
 
+  it("rutaQueFaltaNoEsIncierto: el 500 «No static resource» dice que no está disponible y no bloquea el rol ni el motivo", async () => {
+    mockRol.mockRejectedValue(rutaFaltante());
+    conQuery(<RolDialog user={user()} onClose={jest.fn()} />);
+    elegir("COURIER");
+    escribirMotivo();
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar rol" }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_DISPONIBLE);
+    expect(alerta).not.toHaveTextContent("No sabemos si se guardó");
+    expect(screen.getByLabelText("Motivo")).toBeEnabled();
+    expect(screen.getByLabelText("Rol nuevo")).toBeEnabled();
+  });
+
   it("un choque de lectura (user_write_conflict) se reintenta con el mismo requestId y sin bloquear los campos", async () => {
     mockRol.mockRejectedValueOnce(errorDeAuth(409, "user_write_conflict"));
     const onClose = jest.fn();
@@ -330,6 +366,20 @@ describe("LinkContrasenaDialog", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("No sabemos si se guardó");
     expect(toast.success).not.toHaveBeenCalled();
 
+    fireEvent.click(confirmar());
+    expect(await screen.findByText(`Link enviado a ${MASCARADO}`)).toBeInTheDocument();
+    expect(requestIdDe(mockLink, 1)).toBe(requestIdDe(mockLink, 0));
+  });
+
+  it("rutaQueFaltaNoEsIncierto: el 500 «No static resource» dice que no está disponible y se puede volver a intentar", async () => {
+    mockLink.mockRejectedValueOnce(rutaFaltante());
+    conQuery(<LinkContrasenaDialog user={user()} onClose={jest.fn()} />);
+    fireEvent.click(confirmar());
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_DISPONIBLE);
+    expect(alerta).not.toHaveTextContent("No sabemos si se guardó");
+    expect(toast.success).not.toHaveBeenCalled();
+    // Cuando la ruta ya está, el mismo diálogo manda el link con el mismo requestId.
     fireEvent.click(confirmar());
     expect(await screen.findByText(`Link enviado a ${MASCARADO}`)).toBeInTheDocument();
     expect(requestIdDe(mockLink, 1)).toBe(requestIdDe(mockLink, 0));
@@ -504,6 +554,18 @@ describe("PerfilDialog", () => {
     expect(requestIdDe(mockPerfil, 1)).toBe(requestIdDe(mockPerfil, 0));
   });
 
+  it("rutaQueFaltaNoEsIncierto: guardar con el 500 «No static resource» dice que no está disponible y no bloquea los campos", async () => {
+    mockPerfil.mockRejectedValueOnce(rutaFaltante());
+    await abrir();
+    cambiar("Nombre", "Juana");
+    escribirMotivo();
+    fireEvent.click(guardar());
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(NO_DISPONIBLE);
+    expect(alerta).not.toHaveTextContent("No sabemos si se guardó");
+    expect(screen.getByLabelText("Nombre")).toBeEnabled();
+  });
+
   it("una cuenta con rol propio de la empresa (CUSTOM_…) abre con sus datos: la lectura es la del superadmin", async () => {
     mockLeer.mockResolvedValue({
       id: "u-9",
@@ -567,6 +629,17 @@ describe("PerfilDialog", () => {
 
     it("un 404 sin código (la ruta todavía no está) dice que la acción no está disponible", async () => {
       expect(await abrirConFalla(errorHttp(404, {}))).toHaveTextContent("Esta acción todavía no está disponible");
+      sinCampos();
+    });
+
+    it("rutaQueFaltaNoEsIncierto: la lectura con el 500 «No static resource» o «Request method» dice lo mismo que un 404 sin código", async () => {
+      expect(await abrirConFalla(rutaFaltante())).toHaveTextContent(NO_DISPONIBLE);
+      expect(screen.getByRole("alert")).not.toHaveTextContent("No se pudo leer el usuario completo");
+      sinCampos();
+    });
+
+    it("rutaQueFaltaNoEsIncierto: el 500 «Request method '…' is not supported» de la lectura", async () => {
+      expect(await abrirConFalla(metodoNoSoportado())).toHaveTextContent(NO_DISPONIBLE);
       sinCampos();
     });
 

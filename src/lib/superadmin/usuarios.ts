@@ -45,18 +45,22 @@ export interface MotivosDeFila {
 }
 
 /**
- * La propia cuenta (id de la sesión): nada se ofrece. El dueño no se desactiva (reactivarlo sí). Un rol propio de la
- * empresa no se cambia, y uno de sistema (`SYSTEM`, `SUPERADMIN`) tampoco: «Cuenta protegida». Una cuenta desactivada no
- * recibe el link. El superadmin no se deshabilita acá: sin una marca en `users/summary` no se adivina, y el 409
- * `SUPERADMIN` del servidor muestra su texto.
+ * La propia cuenta (id de la sesión): nada se ofrece. Una cuenta con rol de sistema (`SYSTEM`, `SUPERADMIN`) tampoco:
+ * ms-auth responde 409 `PROTECTED` a las cuatro acciones, así que se ve «Cuenta protegida» en todas (después de la propia
+ * fila, que gana). El dueño no se desactiva (reactivarlo sí). Un rol propio de la empresa no se cambia. Una cuenta
+ * desactivada no recibe el link. Al superadmin que no tiene ese rol no se lo deshabilita acá: sin una marca en
+ * `users/summary` no se adivina, y el 409 `SUPERADMIN` del servidor muestra su texto.
  */
 export function motivosDeFila(user: UserSummary, sesionId: string | null | undefined): MotivosDeFila {
   if (sesionId && user.id === sesionId) {
     return { editar: MOTIVO_PROPIA, rol: MOTIVO_PROPIA, estado: MOTIVO_PROPIA, link: MOTIVO_PROPIA };
   }
+  if (esRolProtegido(user.roleName)) {
+    return { editar: MOTIVO_PROTEGIDA, rol: MOTIVO_PROTEGIDA, estado: MOTIVO_PROTEGIDA, link: MOTIVO_PROTEGIDA };
+  }
   return {
     editar: null,
-    rol: esRolProtegido(user.roleName) ? MOTIVO_PROTEGIDA : tieneRolPropio(user.roleName) ? MOTIVO_ROL_PROPIO : null,
+    rol: tieneRolPropio(user.roleName) ? MOTIVO_ROL_PROPIO : null,
     estado: user.status && esDueno(user) ? MOTIVO_DUENO : null,
     link: user.status ? null : MOTIVO_INACTIVA,
   };

@@ -486,18 +486,33 @@ describe("menú por fila (plan 12 FU1)", () => {
     expect(within(dialogo).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("SYSTEM y SUPERADMIN: «Cambiar rol» dice «Cuenta protegida», no «rol propio de la empresa»", async () => {
+  it("cuentaProtegida: SYSTEM y SUPERADMIN tienen las cuatro opciones deshabilitadas con «Cuenta protegida», no «rol propio de la empresa»", async () => {
     mockHooks.users = ok([user("s1", { roleName: "SYSTEM" }), user("s2", { roleName: "SUPERADMIN" })]);
     pintar();
     for (const correo of ["s1@example.test", "s2@example.test"]) {
-      const cambiarRolItem = opcion(correo, "Cambiar rol");
-      expect(cambiarRolItem).toHaveAttribute("aria-disabled", "true");
-      const tip = await textoDelTip(cambiarRolItem);
-      expect(tip).toContain("Cuenta protegida");
-      expect(tip).not.toContain("rol propio");
-      fireEvent.click(cambiarRolItem);
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      const opciones = within(fila(correo)).getAllByRole("menuitem");
+      expect(opciones).toHaveLength(4);
+      for (const o of opciones) {
+        expect(o).toHaveAttribute("aria-disabled", "true");
+        const tip = await textoDelTip(o);
+        expect(tip).toContain("Cuenta protegida");
+        expect(tip).not.toContain("rol propio");
+        fireEvent.click(o);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        fireEvent.blur(o);
+      }
     }
+    expect(getPerfilUsuario).not.toHaveBeenCalled();
+    expect(cambiarEstado).not.toHaveBeenCalled();
+    expect(cambiarRol).not.toHaveBeenCalled();
+    expect(mandarLinkContrasena).not.toHaveBeenCalled();
+  });
+
+  it("la propia cuenta con un rol protegido sigue diciendo «Es tu propia cuenta»", async () => {
+    mockSesionId = "s1";
+    mockHooks.users = ok([user("s1", { roleName: "SUPERADMIN" })]);
+    pintar();
+    expect(await textoDelTip(opcion("s1@example.test", "Editar"))).toContain("Es tu propia cuenta");
   });
 
   it("una cuenta desactivada no recibe el link: «Mandar link» deshabilitado con «La cuenta está desactivada»", async () => {
