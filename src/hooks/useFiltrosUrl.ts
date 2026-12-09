@@ -28,7 +28,9 @@ interface Opciones<K extends string> {
  *   `router.replace`: de una vez para chips, selectores y casillas, y con una espera para la búsqueda (así no corre en
  *   cada tecla).
  * - Si la URL cambia por otro lado (atrás o adelante del navegador, o tocar la pestaña de la misma sección, que enlaza
- *   sin query), los valores la siguen. La URL que esta misma vista acaba de escribir no pisa lo que se siguió tecleando.
+ *   sin query), los valores la siguen. Las URL que esta misma vista escribió y todavía no llegaron se llevan en una lista:
+ *   cuando llega una de ellas (también una intermedia) no cambia lo que se ve ni pisa lo que se siguió tecleando.
+ * - El ancla (`#vencimientos`) se conserva al reescribir la URL.
  * - Un enlace de otra pantalla (`?filtro=mora`) abre el filtro al montar.
  * - Al salir de la ruta se cancela la escritura pendiente: no vuelve a navegar a la lista.
  *
@@ -43,11 +45,12 @@ export function useFiltrosUrl<K extends string>(claves: readonly K[], opciones: 
   const query = params?.toString() ?? "";
 
   const [valores, setValores] = useState<Valores<K>>(() => leer(query, claves));
-  // Lo último que la URL tuvo y lo último que esta vista escribió en ella, por clave.
+  // Lo último que la URL tuvo, por clave.
   const visto = useRef<Valores<K>>(valores);
-  const escrito = useRef<Valores<K>>(valores);
-  // La URL completa que ya se mandó a `router.replace` y todavía no llegó: la siguiente escritura parte de ella.
-  const enCamino = useRef<string | null>(null);
+  // Las URL (solo la query) que esta vista ya mandó a `router.replace` y todavía no llegaron, en el orden en que se
+  // mandaron: la que llega y está en la lista es de esta vista; la que no, vino de otro lado. La siguiente escritura parte
+  // de la última.
+  const enCamino = useRef<string[]>([]);
   const queryActual = useRef(query);
   const espera = useRef(new Map<K, ReturnType<typeof setTimeout>>());
   // Lo último que llegó por props: las listas de claves pueden pasarse en línea sin que nada se vuelva a armar.
@@ -61,17 +64,24 @@ export function useFiltrosUrl<K extends string>(claves: readonly K[], opciones: 
   });
 
   useEffect(() => {
-    enCamino.current = null;
     const { claves: lista } = config.current;
     const actual = leer(query, lista);
+    const propia = enCamino.current.indexOf(query);
+    if (propia !== -1) {
+      // La escribió esta vista (puede ser una intermedia, con otras todavía en camino): no cambia lo que se ve ni cancela lo
+      // que se siguió tecleando. Se descartan las de antes de ella y esa misma.
+      enCamino.current = enCamino.current.slice(propia + 1);
+      visto.current = actual;
+      return;
+    }
+    // Cambió por otro lado: la URL manda y lo que estaba en camino ya no vale.
+    enCamino.current = [];
     const externos: Partial<Valores<K>> = {};
     for (const clave of lista) {
       if (actual[clave] === visto.current[clave]) continue;
       visto.current = { ...visto.current, [clave]: actual[clave] };
-      if (actual[clave] === escrito.current[clave]) continue;
-      // Cambió por otro lado: la URL manda y cualquier escritura pendiente de esta clave ya no vale.
       externos[clave] = actual[clave];
-      escrito.current = { ...escrito.current, [clave]: actual[clave] };
+      // Cualquier escritura pendiente de esta clave ya no vale.
       const pendiente = espera.current.get(clave);
       if (pendiente) {
         clearTimeout(pendiente);
@@ -90,18 +100,20 @@ export function useFiltrosUrl<K extends string>(claves: readonly K[], opciones: 
   }, []);
 
   const escribir = useCallback((cambios: Partial<Valores<K>>) => {
-    const base = enCamino.current ?? queryActual.current;
+    const enLaCola = enCamino.current;
+    const base = enLaCola.length > 0 ? enLaCola[enLaCola.length - 1] : queryActual.current;
     const siguiente = new URLSearchParams(base);
     for (const [clave, valor] of Object.entries(cambios) as [K, string][]) {
       if (valor) siguiente.set(clave, valor);
       else siguiente.delete(clave);
-      escrito.current = { ...escrito.current, [clave]: valor };
     }
     const nueva = siguiente.toString();
     if (nueva === base) return;
-    enCamino.current = nueva;
+    enCamino.current = [...enLaCola, nueva];
     const { router: enrutador, pathname: ruta } = destino.current;
-    enrutador.replace(nueva ? `${ruta}?${nueva}` : ruta, { scroll: false });
+    // El ancla (`#vencimientos`) no es parte de la query: se conserva para no perder la sección a la que se llegó.
+    const ancla = typeof window === "undefined" ? "" : window.location.hash;
+    enrutador.replace(`${ruta}${nueva ? `?${nueva}` : ""}${ancla}`, { scroll: false });
   }, []);
 
   const cambiar = useCallback(

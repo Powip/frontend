@@ -7,7 +7,7 @@ import { IngresosView } from "../_components/IngresosView";
 // FEAT-37 — Ingresos del superadmin. Suspense: la vista lee `?dias=` de la URL (useSearchParams).
 export default function SuperadminIngresosPage() {
   return (
-    <Suspense fallback={<PanelSkeleton variant="tabla" label="ingresos" />}>
+    <Suspense fallback={<PanelSkeleton variant="kpis" label="ingresos" />}>
       <IngresosView />
     </Suspense>
   );

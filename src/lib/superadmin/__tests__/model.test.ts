@@ -36,6 +36,7 @@ import {
   evaluarSenales,
   TEXTO_EN_RIESGO,
   UMBRAL_CAIDA_PORCENTAJE,
+  UMBRAL_DIAS_CUENTA_ADDON,
   UMBRAL_DIAS_SIN_INGRESO,
   UMBRAL_PEDIDOS_PREVIOS,
 } from "../senales";
@@ -1300,12 +1301,25 @@ describe("señales de riesgo y oportunidades", () => {
     expect(TEXTO_EN_RIESGO).toContain(`${UMBRAL_PEDIDOS_PREVIOS} pedidos`);
   });
 
+  it("umbral de add-ons: 30 días de cuenta, y el InfoTip dice la limitación (el add-on no trae fecha de alta)", () => {
+    expect(UMBRAL_DIAS_CUENTA_ADDON).toBe(30);
+    expect(TEXTO_EN_RIESGO).toContain(`cuentas de ${UMBRAL_DIAS_CUENTA_ADDON} días o más`);
+    expect(TEXTO_EN_RIESGO).toContain("no trae fecha de alta");
+  });
+
   describe("bordesDeDiasPorcentajeYPedidos", () => {
     it("nadie entró en 14 días: con 13 no, con 14 sí; el dato dice cuántos", () => {
       expect(riesgoDe({ ingresoHace: 13 })).toEqual([]);
       expect(riesgoDe({ ingresoHace: 13.9 })).toEqual([]);
       expect(riesgoDe({ ingresoHace: 14 })).toEqual(["sin ingresos hace 14 días"]);
       expect(riesgoDe({ ingresoHace: 21 })).toEqual(["sin ingresos hace 21 días"]);
+    });
+
+    it("unSoloDia: el dato de «sin ingresos» y el «hace N días» de la tabla salen de la misma cuenta de días enteros", () => {
+      for (const dias of [14, 14.5, 20.9, 29.9]) {
+        expect(riesgoDe({ ingresoHace: dias })).toEqual([`sin ingresos hace ${Math.floor(dias)} días`]);
+        expect(haceTexto(diasAtras(dias), NOW)).toBe(`hace ${Math.floor(dias)} días`);
+      }
     });
 
     it("el último ingreso es el más nuevo de todo el equipo, no solo el del dueño", () => {
@@ -1515,6 +1529,105 @@ describe("señales de riesgo y oportunidades", () => {
       expect(regla(conGuiasIlegibles, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
       const sinUso: Caso = { cliente: { addOns: [pagado("courier")] }, uso: null, ctx: { usage: null } };
       expect(regla(sinUso, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+    });
+
+    describe("edadDeLaCuenta: un add-on recién contratado todavía no tuvo tiempo de usarse", () => {
+      const pagaCourierSinUsarlo = (cliente: Partial<AdminClient>, creadoHace?: number | null): Caso => ({
+        cliente: { addOns: [pagado("courier")], ...cliente },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 },
+        creadoHace,
+      });
+      const DATO = ["paga Courier (Shalom/Olva) y no lo usó en 30 días"];
+
+      it("con el primer pago de hace 29 días no cuenta; con 30 sí (días de Lima, hoy es 2026-12-02)", () => {
+        const veintinueve = pagaCourierSinUsarlo({ firstPaymentAt: "2026-11-03T10:00:00" });
+        expect(riesgoDe(veintinueve)).toEqual([]);
+        expect(regla(veintinueve, "addon-sin-uso")).toMatchObject({ estado: "no" });
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: "2026-11-02T10:00:00" }))).toEqual(DATO);
+        // Un cliente de un día tampoco.
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: "2026-12-01T10:00:00" }))).toEqual([]);
+      });
+
+      it("sin primer pago mide desde la creación más antigua del equipo: 29 días no, 30 sí", () => {
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: null }, 29))).toEqual([]);
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: null }, 30))).toEqual(DATO);
+      });
+
+      it("sin primer pago ni creación mide desde el inicio de la suscripción: 29 días no, 30 sí", () => {
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: null, startDate: "2026-11-03" }, null))).toEqual([]);
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: null, startDate: "2026-11-02" }, null))).toEqual(DATO);
+      });
+
+      it("sin ninguna fecha no se sabe: «sin datos» de la fila (no de una fuente) y no se marca", () => {
+        const sinFechas = pagaCourierSinUsarlo({ firstPaymentAt: null, startDate: null }, null);
+        expect(riesgoDe(sinFechas)).toEqual([]);
+        expect(regla(sinFechas, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", alcance: "fila", senales: [] });
+        // Una fuente cargando no la vuelve «cargando»: esperar no trae una fecha.
+        const cargandoTodo: Caso = { ...sinFechas, ctx: { cargando: { usuarios: true, uso: true, sunat: true, addons: true } } };
+        expect(regla(cargandoTodo, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", alcance: "fila" });
+      });
+
+      it("el primer pago manda sobre la creación: un cliente nuevo con una cuenta vieja de usuario no cuenta", () => {
+        expect(riesgoDe(pagaCourierSinUsarlo({ firstPaymentAt: "2026-11-20T10:00:00" }, 90))).toEqual([]);
+      });
+
+      it("un cliente sin add-ons no pide fecha ni datos: «no» aunque no haya ninguna", () => {
+        expect(regla({ cliente: { firstPaymentAt: null, startDate: null }, creadoHace: null }, "addon-sin-uso")).toMatchObject({ estado: "no" });
+      });
+    });
+
+    describe("fuenteDelUso: cada add-on mira la fuente de la que depende", () => {
+      const o = (addOns: AdminClient["addOns"], over: Partial<Caso> = {}): Caso => ({
+        cliente: { addOns },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 },
+        ...over,
+      });
+
+      it("guías y pedidos dependen del uso de la red; comprobantes, de SUNAT", () => {
+        const courierIlegible = o([pagado("courier")], { uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null } });
+        expect(regla(courierIlegible, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+        const sunatCaido = o([pagado("sunat", 39)], { ctx: { sunat: { ok: false } } });
+        expect(regla(sunatCaido, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "sunat" });
+        const marketplaceIlegible = o([pagado("marketplace", 29)], { uso: { worked: 30, workedPrev: 30, marketplaceOrders: undefined as never } });
+        expect(regla(marketplaceIlegible, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+      });
+
+      it("el uso cargando no pinta «cargando» al add-on de SUNAT, ni SUNAT cargando al de Courier", () => {
+        const sunatCaido = o([pagado("sunat", 39)], { ctx: { sunat: null, cargando: { uso: true } } });
+        expect(regla(sunatCaido, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "sunat" });
+        const courierIlegible = o([pagado("courier")], {
+          uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null },
+          ctx: { cargando: { sunat: true } },
+        });
+        expect(regla(courierIlegible, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+      });
+
+      it("con SUNAT cargando, el add-on de SUNAT dice «cargando»; con el uso cargando, el de Courier", () => {
+        const sunatPendiente = o([pagado("sunat", 39)], { ctx: { sunat: null, cargando: { sunat: true } } });
+        expect(regla(sunatPendiente, "addon-sin-uso")).toMatchObject({ estado: "cargando", fuente: "sunat" });
+        const usoPendiente = o([pagado("courier")], { uso: null, ctx: { usage: null, cargando: { uso: true } } });
+        expect(regla(usoPendiente, "addon-sin-uso")).toMatchObject({ estado: "cargando", fuente: "uso" });
+      });
+
+      it("con dos add-ons sin medir, la fuente que todavía carga manda (esperarla puede dar el dato)", () => {
+        // Courier ilegible (uso, ya cargado) y SUNAT sin llegar (cargando).
+        const dos = o([pagado("courier"), pagado("sunat", 39)], {
+          uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null },
+          ctx: { sunat: null, cargando: { sunat: true } },
+        });
+        expect(regla(dos, "addon-sin-uso")).toMatchObject({ estado: "cargando", fuente: "sunat" });
+        // Sin nada cargando queda la primera.
+        const sinCargar = { ...dos, ctx: { sunat: null } };
+        expect(regla(sinCargar, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+      });
+
+      it("«Add-on sin cobrar» también: el uso de SUNAT que falta es de la fuente SUNAT", () => {
+        const sinCobrar = o([], { ctx: { sunat: { ok: false } } });
+        // SUNAT está a la venta y el cliente no la tiene: si no se mide su uso no se sabe si la usa sin pagarla.
+        expect(regla(sinCobrar, "addon-sin-cobrar")).toMatchObject({ estado: "sin-datos", fuente: "sunat" });
+        const pendiente = o([], { ctx: { sunat: null, cargando: { sunat: true } } });
+        expect(regla(pendiente, "addon-sin-cobrar")).toMatchObject({ estado: "cargando", fuente: "sunat" });
+      });
     });
 
     it("sin el catálogo de add-ons (overview caído) la regla queda «sin datos»; sin add-ons no hay nada que pedir", () => {
@@ -1796,7 +1909,7 @@ describe("señales de riesgo y oportunidades", () => {
     it("mientras alguna fuente carga no sale: el número crecería a cada respuesta", () => {
       const f = armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }]);
       expect(delAviso(f)).toHaveLength(1);
-      for (const fuente of ["usuarios", "uso", "addons", "precios"] as const) {
+      for (const fuente of ["usuarios", "uso", "sunat", "addons", "precios"] as const) {
         expect(delAviso({ ...f, contextoSenales: { ...f.contextoSenales, cargando: { [fuente]: true } } })).toEqual([]);
       }
       // Con todas las banderas apagadas vuelve a salir.

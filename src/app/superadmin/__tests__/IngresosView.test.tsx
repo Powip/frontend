@@ -9,10 +9,11 @@ import type { AdminOverview } from "@/lib/superadmin/types";
 import { IngresosView } from "../_components/IngresosView";
 
 let mockQuery = "";
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockQuery),
   usePathname: () => "/superadmin/ingresos",
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
 }));
 jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
 // La sección de integraciones tiene sus propios tests (IngresosIntegraciones.test.tsx).
@@ -284,6 +285,19 @@ describe("vencimientos a 7 días (plan 13 M1, menores 4 y 5)", () => {
       fireEvent.click(within(seccion).getByRole("button", { name: "30 días" }));
       expect(within(seccion).getAllByRole("row").slice(1)).toHaveLength(4);
     }));
+
+  it("7: al tocar «7 días» o «30 días» la URL conserva el ancla #vencimientos", () => {
+    mockReplace.mockClear();
+    window.location.hash = "#vencimientos";
+    try {
+      pintar();
+      const seccion = screen.getByRole("region", { name: "Vencimientos" });
+      fireEvent.click(within(seccion).getByRole("button", { name: "7 días" }));
+      expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/ingresos?dias=7#vencimientos", { scroll: false });
+    } finally {
+      window.location.hash = "";
+    }
+  });
 
   it("5: «En mora» dice «1 cliente» en singular y «2 clientes» en plural", () => {
     pintar();

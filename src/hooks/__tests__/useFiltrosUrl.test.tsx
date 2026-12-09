@@ -21,7 +21,10 @@ beforeEach(() => {
   mockReplace.mockClear();
   jest.useFakeTimers();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  jest.useRealTimers();
+  window.location.hash = "";
+});
 
 it("lee los valores de la URL al montar; lo que no está viene vacío", () => {
   mockQuery = "filtro=mora&otra=1";
@@ -108,4 +111,118 @@ it("al desmontar se cancela la escritura pendiente", () => {
   unmount();
   act(() => void jest.advanceTimersByTime(1000));
   expect(mockReplace).not.toHaveBeenCalled();
+});
+
+describe("URL en camino (varias escrituras antes de que llegue la primera)", () => {
+  /** El hook con un registro de lo que se ve en cada render, para detectar un parpadeo aunque dure un solo render. */
+  const conRegistro = () => {
+    const vistos: string[] = [];
+    const vista = renderHook(() => {
+      const r = useFiltrosUrl(CLAVES, { conEspera: ["q"] });
+      vistos.push(r.valores.filtro);
+      return r;
+    });
+    return { ...vista, vistos };
+  };
+
+  it("una URL intermedia propia que llega con otra en camino no parpadea: se queda lo último que se eligió", () => {
+    const { result, rerender, vistos } = conRegistro();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    act(() => result.current.cambiar({ filtro: "pagan" }));
+    expect(mockReplace).toHaveBeenCalledTimes(2);
+    const desde = vistos.length;
+
+    // Llega la primera (la intermedia) y después la segunda: nunca se ve «mora» de nuevo.
+    mockQuery = "filtro=mora";
+    rerender();
+    expect(result.current.valores.filtro).toBe("pagan");
+    mockQuery = "filtro=pagan";
+    rerender();
+    expect(result.current.valores.filtro).toBe("pagan");
+    expect(vistos.slice(desde)).not.toContain("mora");
+  });
+
+  it("después de una intermedia, la siguiente escritura sigue partiendo de la última que está en camino", () => {
+    const { result, rerender } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    act(() => result.current.cambiar({ filtro: "pagan" }));
+    mockQuery = "filtro=mora";
+    rerender();
+    // La segunda todavía no llegó: la tercera no puede perderla.
+    act(() => result.current.cambiar({ estado: "activo" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=pagan&estado=activo", { scroll: false });
+  });
+
+  it("las que llegan en orden se van descartando: al llegar la última la lista queda vacía y se parte de la URL", () => {
+    const { result, rerender } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    act(() => result.current.cambiar({ estado: "activo" }));
+    mockQuery = "filtro=mora";
+    rerender();
+    mockQuery = "filtro=mora&estado=activo";
+    rerender();
+    act(() => result.current.cambiar({ q: "" }));
+    act(() => result.current.cambiar({ filtro: null }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?estado=activo", { scroll: false });
+  });
+
+  it("una URL que no está en la lista es de otro lado: manda, y vacía la lista (la siguiente escritura parte de ella)", () => {
+    const { result, rerender } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    act(() => result.current.cambiar({ filtro: "pagan" }));
+    // El botón «atrás» deja otra URL distinta de las dos que esta vista escribió.
+    mockQuery = "filtro=otro";
+    rerender();
+    expect(result.current.valores.filtro).toBe("otro");
+    act(() => result.current.cambiar({ estado: "activo" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=otro&estado=activo", { scroll: false });
+  });
+
+  it("una búsqueda que se siguió tecleando sobrevive a una intermedia propia de otra clave", () => {
+    const { result, rerender } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    act(() => result.current.cambiar({ estado: "activo" }));
+    act(() => result.current.cambiar({ q: "ab" }));
+    mockQuery = "filtro=mora";
+    rerender();
+    expect(result.current.valores.q).toBe("ab");
+    // Su espera sigue viva: a los 300 ms se escribe, partiendo de la última en camino.
+    act(() => void jest.advanceTimersByTime(300));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=mora&estado=activo&q=ab", { scroll: false });
+  });
+
+  it("cambiar sigue siendo la misma función entre renders (contrato del hook)", () => {
+    const { result, rerender } = usar();
+    const antes = result.current.cambiar;
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    mockQuery = "filtro=mora";
+    rerender();
+    expect(result.current.cambiar).toBe(antes);
+  });
+});
+
+describe("el ancla de la URL", () => {
+  it("se conserva al reescribir la query (un filtro o una búsqueda)", () => {
+    window.location.hash = "#vencimientos";
+    const { result } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=mora#vencimientos", { scroll: false });
+    act(() => result.current.cambiar({ q: "ab" }));
+    act(() => void jest.advanceTimersByTime(300));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=mora&q=ab#vencimientos", { scroll: false });
+  });
+
+  it("se conserva aunque la query quede vacía", () => {
+    window.location.hash = "#vencimientos";
+    mockQuery = "filtro=mora";
+    const { result } = usar();
+    act(() => result.current.cambiar({ filtro: null }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista#vencimientos", { scroll: false });
+  });
+
+  it("sin ancla la URL queda como siempre", () => {
+    const { result } = usar();
+    act(() => result.current.cambiar({ filtro: "mora" }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/lista?filtro=mora", { scroll: false });
+  });
 });

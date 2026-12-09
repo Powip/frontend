@@ -1,5 +1,5 @@
 import { type AddOnDeCliente, addOnsDeFila, type FilaAddOn, mensual, type SunatUso } from "./addons";
-import { diaCorto, diasDesde, diasEntre, hoyLima } from "./fechas";
+import { diaCorto, diasEnteros, diasEntre, hoyLima, limaDay } from "./fechas";
 import type { ClientRow } from "./model";
 import type { PlatformUsage } from "./types";
 
@@ -8,7 +8,7 @@ import type { PlatformUsage } from "./types";
 // los planes). Cada regla termina en uno de cuatro estados:
 //   cumple    → entra en el chip, la columna, el filtro y el aviso, con su dato.
 //   no        → hay datos y no se cumple.
-//   sin-datos → falta la fuente (Usuarios, uso, add-ons o precios): no cuenta ni como cumplida ni como no cumplida.
+//   sin-datos → falta la fuente (Usuarios, uso, SUNAT, add-ons o precios): no cuenta ni como cumplida ni como no cumplida.
 //   cargando  → lo mismo, pero la fuente todavía está pidiéndose: la pantalla dice «cargando» y no «sin datos».
 
 /** Cuántos días sin que entre nadie de la empresa hacen de un cliente que paga uno en riesgo. */
@@ -17,13 +17,16 @@ export const UMBRAL_DIAS_SIN_INGRESO = 14;
 export const UMBRAL_CAIDA_PORCENTAJE = 60;
 /** Los pedidos trabajados antes que se piden para que la baja cuente: con menos, un par de pedidos no dice nada. */
 export const UMBRAL_PEDIDOS_PREVIOS = 20;
+/** Los días de cuenta que se piden para medir «paga un add-on que no usa»: antes, un add-on recién contratado no tuvo tiempo de usarse. */
+export const UMBRAL_DIAS_CUENTA_ADDON = 30;
 
 /** El texto de la ayuda («?») de Clientes: dice las mismas constantes con las que se calcula. */
 export const TEXTO_EN_RIESGO =
   `Un cliente que paga está en riesgo si se cumple al menos una de estas reglas: nadie de su empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días (si nadie entró nunca, se cuenta desde que se creó la cuenta); ` +
   `los pedidos trabajados bajaron ${UMBRAL_CAIDA_PORCENTAJE} % o más contra los 30 días anteriores, siempre que antes hubiera al menos ${UMBRAL_PEDIDOS_PREVIOS} pedidos; ` +
   "renovación apagada en Flow; el último cobro fue rechazado; tiene una bajada de plan o una baja programada; " +
-  "o paga un add-on que no usó en 30 días. Quien está en mora ya tiene su propio estado y no se repite acá. " +
+  `o paga un add-on que no usó en 30 días (solo en cuentas de ${UMBRAL_DIAS_CUENTA_ADDON} días o más; como el add-on no trae fecha de alta, uno sumado hace poco a un cliente antiguo todavía puede marcar). ` +
+  "Quien está en mora ya tiene su propio estado y no se repite acá. " +
   "Una regla sin datos no se marca ni cuenta. La columna «Señales» cuenta reglas, no add-ons. " +
   "El aviso del Resumen cuenta empresas, como este filtro, y suma el MRR sin repetir dueños.";
 
@@ -34,12 +37,12 @@ export interface Senal {
 }
 
 /** De dónde sale el dato de una regla: lo que falta (o está cargando) cuando queda «sin datos». */
-export type FuenteSenal = "usuarios" | "uso" | "addons" | "precios";
+export type FuenteSenal = "usuarios" | "uso" | "sunat" | "addons" | "precios";
 
 export type EstadoRegla = "cumple" | "no" | "sin-datos" | "cargando";
 
 /**
- * Por qué una regla quedó sin datos: `fuente` = el bloque entero falta (Usuarios, uso, add-ons o precios caídos o
+ * Por qué una regla quedó sin datos: `fuente` = el bloque entero falta (Usuarios, uso, SUNAT, add-ons o precios caídos o
  * cargando); `fila` = el bloque llegó pero no trae lo de este cliente (una empresa sin usuarios en la lista, un plan que
  * el catálogo no trae). Solo `fuente` puede estar «cargando», y solo `fuente` justifica avisar «pueden faltar alertas».
  */
@@ -130,9 +133,28 @@ function diasDesdeElAlta(row: ClientRow, now: Date): number | null {
       masAntigua = u.createdAt;
     }
   }
-  if (masAntigua) return Math.floor(diasDesde(masAntigua, now));
+  if (masAntigua) return diasEnteros(masAntigua, now);
   const inicio = row.client?.startDate;
   return inicio && /^\d{4}-\d{2}-\d{2}/.test(inicio) ? diasEntre(inicio.slice(0, 10), hoyLima(now)) : null;
+}
+
+/**
+ * Días enteros de cuenta de un cliente que paga: desde su primer pago (un día de Lima, sin zona) o, si la suscripción no
+ * lo trae, desde que existe la cuenta (`diasDesdeElAlta`). null = no hay ninguna fecha.
+ */
+function edadDeLaCuenta(row: ClientRow, now: Date): number | null {
+  const primerPago = row.client?.firstPaymentAt;
+  if (primerPago && /^\d{4}-\d{2}-\d{2}/.test(primerPago)) return diasEntre(limaDay(primerPago), hoyLima(now));
+  return diasDesdeElAlta(row, now);
+}
+
+/** De dónde sale el uso de un add-on: los comprobantes vienen de SUNAT; las guías y los pedidos, del uso de la red. */
+const fuenteDeUso = (key: FilaAddOn["key"]): FuenteSenal => (key === "sunat" ? "sunat" : "uso");
+
+/** La fuente que falta para los add-ons con uso desconocido: la que todavía carga (esperarla puede dar el dato) o, si ninguna, la primera. */
+function fuenteDeUsoDesconocido(items: AddOnDeCliente[], ctx: ContextoSenales): FuenteSenal {
+  const fuentes = items.map((i) => fuenteDeUso(i.fila.key));
+  return fuentes.find((f) => ctx.cargando?.[f]) ?? fuentes[0];
 }
 
 const REGLAS: Regla[] = [
@@ -146,7 +168,7 @@ const REGLAS: Regla[] = [
       if (!row.signInKnown) return sinDatos("usuarios");
       if (row.team.length === 0) return sinDatos("usuarios", "fila");
       if (row.lastSignInAt) {
-        const dias = Math.floor(diasDesde(row.lastSignInAt, now));
+        const dias = diasEnteros(row.lastSignInAt, now);
         return dias >= UMBRAL_DIAS_SIN_INGRESO ? { estado: "cumple", datos: [`sin ingresos hace ${dias} días`] } : NO;
       }
       // Nadie entró nunca: un cliente recién dado de alta todavía no tuvo 14 días para entrar, así que se cuenta desde que
@@ -232,9 +254,14 @@ const REGLAS: Regla[] = [
     tipo: "riesgo",
     regla: "Paga un add-on que no usa",
     aplica: PAGA,
-    evaluar: (row, _now, ctx) => {
+    evaluar: (row, now, ctx) => {
       // Sin add-ons no hay nada que medir, ni catálogo que pedir.
       if ((row.client?.addOns?.length ?? 0) === 0) return NO;
+      // Un add-on recién contratado todavía no tuvo tiempo de usarse: con menos de 30 días de cuenta no se mide. Sin ninguna
+      // fecha de alta no se sabe. (El add-on no trae fecha propia: uno sumado hace poco a un cliente antiguo sí puede marcar.)
+      const edad = edadDeLaCuenta(row, now);
+      if (edad === null) return sinDatos("usuarios", "fila");
+      if (edad < UMBRAL_DIAS_CUENTA_ADDON) return NO;
       const items = itemsDeAddOns(row, ctx);
       if (!items) return sinDatos("addons");
       // Las mismas filas que la lista «Paga y no lo usa» de Oportunidades: solo los add-ons a la venta.
@@ -244,7 +271,8 @@ const REGLAS: Regla[] = [
         return { estado: "cumple", datos: sinUso.map((i) => `paga ${i.fila.label} y no lo usó en 30 días`) };
       }
       // Paga un add-on cuyo uso no se pudo medir: no se sabe si lo usa.
-      return aVenta.some((i) => i.estado === "CONTRATADO" && i.usoDesconocido) ? sinDatos("uso") : NO;
+      const desconocidos = aVenta.filter((i) => i.estado === "CONTRATADO" && i.usoDesconocido);
+      return desconocidos.length > 0 ? sinDatos(fuenteDeUsoDesconocido(desconocidos, ctx)) : NO;
     },
   },
   {
@@ -267,7 +295,8 @@ const REGLAS: Regla[] = [
         };
       }
       // Un add-on activo que no tiene y cuyo uso no se pudo medir: no se sabe si lo usa sin pagarlo.
-      return aVenta.some((i) => !i.tieneAddOn && i.usoDesconocido) ? sinDatos("uso") : NO;
+      const desconocidos = aVenta.filter((i) => !i.tieneAddOn && i.usoDesconocido);
+      return desconocidos.length > 0 ? sinDatos(fuenteDeUsoDesconocido(desconocidos, ctx)) : NO;
     },
   },
   {

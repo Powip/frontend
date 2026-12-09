@@ -6,7 +6,9 @@ import { PanelNoDisponible, PanelSkeleton } from "@/components/panel-control/Pan
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import {
   useAdminClients,
+  useAdminOverview,
   useIntegraciones,
+  usePlanes,
   usePlatformUsage,
   useSunatUsage,
   useSuperadminCompanies,
@@ -149,7 +151,20 @@ const USOS: { id: Uso; label: string; cumple: (r: ClientRow) => boolean }[] = [
 
 const ORDEN_ESTADO = { PAYING: 0, OVERDUE: 1, COURTESY: 2, LOST: 3, NEVER_PAID: 4 } as const;
 
-const NOMBRE_BLOQUE: Record<string, string> = { clients: "suscripciones", usage: "uso", users: "usuarios", companies: "empresas" };
+const NOMBRE_BLOQUE: Record<string, string> = {
+  clients: "suscripciones",
+  usage: "uso",
+  users: "usuarios",
+  companies: "empresas",
+  overview: "catálogo de add-ons",
+  planes: "precios de los planes",
+  sunat: "comprobantes de SUNAT",
+};
+/** Bloques que ya alimentaban columnas y ahora también reglas de «En riesgo»: si caen, se dice que la señal cuenta sin ellos. */
+const ALIMENTAN_RIESGO = new Set(["usage", "users"]);
+/** Bloques que solo sirven a las reglas de «En riesgo» y «Con oportunidad»: ninguna columna depende de ellos. */
+const SOLO_RIESGO = new Set(["overview", "planes", "sunat"]);
+const NOTA_RIESGO = "el aviso de riesgo cuenta sin esa regla";
 
 function planYAddOns(r: ClientRow): string {
   if (!r.client?.plan) return "—";
@@ -201,7 +216,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
   const integracionesCaidas = integracionesQuery.isError || integracionesQuery.data?.ok === false;
   // Los comprobantes de SUNAT suman «SUNAT» como integración informativa. Si no llegan, simplemente no se muestra.
-  const sunat = useSunatUsage().data?.sunat ?? null;
+  const sunatQuery = useSunatUsage();
+  const sunat = sunatQuery.data?.sunat ?? null;
+  // El catálogo de add-ons y los precios de los planes solo alimentan las reglas de riesgo: si caen, se dice (no es una columna «sin datos»).
+  const overviewQuery = useAdminOverview();
+  const planesQuery = usePlanes();
   // Usuarios y uso alimentan «Uso», «Últ. ingreso» y «Trabajados»: mientras se piden esas columnas dicen «cargando».
   const usuariosCargando = users.isPending;
   const usoCargando = usage.isPending;
@@ -257,7 +276,15 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         [r.name, r.owner?.email, fullName(r.owner), r.company?.cuit].some((v) => v?.toLowerCase().includes(texto))),
   );
 
-  const fuentes = { clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
+  const fuentes = {
+    clients,
+    usage,
+    users,
+    companies,
+    overview: overviewQuery,
+    planes: planesQuery,
+    sunat: { ...sunatQuery, isError: sunatQuery.isError || sunatQuery.data?.sunat?.ok === false },
+  } as Record<string, QueryBloque<unknown>>;
   const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
 
   if (clients.isError && companies.isError) {
@@ -328,7 +355,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         const senales = senalesDe(r);
         // La columna cuenta REGLAS; el tooltip lista cada señal (dos add-ons sin uso son una regla y dos líneas).
         const reglas = contarReglas(senales);
-        if (reglas.riesgo === 0 && reglas.oportunidades === 0) return <span className="text-pc-text-muted">—</span>;
+        if (reglas.riesgo === 0 && reglas.oportunidades === 0) {
+          // Sin ninguna regla cumplida pero con alguna todavía cargando: «—» diría «sin señales» y puede cambiar.
+          const cargandoAlguna = senales.reglas.some((r) => r.estado === "cargando");
+          return <span className="text-pc-text-muted">{cargandoAlguna ? "…" : "—"}</span>;
+        }
         return (
           <div className="flex flex-wrap items-center gap-1">
             {reglas.riesgo > 0 && (
@@ -453,6 +484,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     });
 
   const senalesCargandoAhora = senalesCargando(contextoSenales);
+  // El Excel exporta usuarios, uso, integraciones y SUNAT: a mitad de carga diría «sin datos» donde solo falta esperar.
+  const excelCargando = usuariosCargando || usoCargando || integracionesQuery.isPending || sunatQuery.isPending;
   const cuenta = (f: { cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[]; deSenales?: boolean }) =>
     !f.necesita.every((fuente) => respondio[fuente])
       ? "—"
@@ -464,21 +497,23 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     <div className="space-y-4">
       {caidos.length > 0 && (
         <ul className="space-y-1 rounded-xl border border-pc-bad/30 bg-pc-bad-soft p-3 text-[12px] text-pc-bad">
-          {caidos.map(([clave, q]) => (
-            <li key={clave} className="flex items-center gap-2">
-              <span>
-                {blockProblem(q.error) === "permiso"
-                  ? `Tu cuenta no tiene permiso para ver ${NOMBRE_BLOQUE[clave]}`
-                  : `No se pudo leer ${NOMBRE_BLOQUE[clave]}`}
-                : esas columnas dicen «sin datos».
-              </span>
-              {blockProblem(q.error) !== "permiso" && (
-                <button type="button" onClick={() => void q.refetch()} className="font-semibold underline">
-                  Reintentar
-                </button>
-              )}
-            </li>
-          ))}
+          {caidos.map(([clave, q]) => {
+            const permiso = blockProblem(q.error) === "permiso";
+            return (
+              <li key={clave} className="flex items-center gap-2">
+                <span>
+                  {permiso ? `Tu cuenta no tiene permiso para ver ${NOMBRE_BLOQUE[clave]}` : `No se pudo leer ${NOMBRE_BLOQUE[clave]}`}:{" "}
+                  {SOLO_RIESGO.has(clave) ? NOTA_RIESGO : "esas columnas dicen «sin datos»"}.
+                </span>
+                {!permiso && (
+                  <button type="button" onClick={() => void q.refetch()} className="font-semibold underline">
+                    Reintentar
+                  </button>
+                )}
+                {ALIMENTAN_RIESGO.has(clave) && <span>El aviso de riesgo cuenta sin esa regla.</span>}
+              </li>
+            );
+          })}
         </ul>
       )}
       {integracionesCaidas && (
@@ -559,7 +594,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         />
 
         <div className="ml-auto flex gap-2">
-          <BotonExcel onClick={() => void exportar()} disabled={visibles.length === 0} />
+          <BotonExcel
+            onClick={() => void exportar()}
+            disabled={visibles.length === 0 || excelCargando}
+            title={excelCargando ? "Esperá a que termine de cargar" : undefined}
+          />
           <button
             type="button"
             onClick={() => setNuevaEmpresa(true)}
@@ -581,7 +620,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         pageSize={25}
         itemName="clientes"
         onRowClick={(r) => setAbiertaKey(r.key)}
-        emptyMessage="Ningún cliente con estos filtros"
+        emptyMessage={
+          "deSenales" in filtroActual && filtroActual.deSenales && senalesCargandoAhora
+            ? "Cargando señales…"
+            : "Ningún cliente con estos filtros"
+        }
       />
 
       <ClienteFicha

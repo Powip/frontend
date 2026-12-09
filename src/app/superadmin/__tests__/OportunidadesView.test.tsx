@@ -107,7 +107,8 @@ const clienteDe = (userId: string, state: ClientState, addOns: AdminClient["addO
     scheduled: null,
     addOns,
     extraRucs: [],
-    firstPaymentAt: null,
+    // Una cuenta de más de 30 días: antes, «paga un add-on que no usa» no se mide.
+    firstPaymentAt: "2026-10-01T10:00:00",
     lastPaymentAt: null,
     lastPaymentAmount: null,
     paymentsCount: 1,
@@ -277,6 +278,14 @@ function agregarSinEmpresa(addOns: AdminClient["addOns"] = []) {
 
 const pintar = () =>
   render(
+    <QueryClientProvider client={new QueryClient()}>
+      <OportunidadesView now={NOW} />
+    </QueryClientProvider>,
+  );
+
+/** Vuelve a pintar con lo que quedó en los mocks (como cuando llega una fuente). */
+const repintar = (vista: ReturnType<typeof pintar>) =>
+  vista.rerender(
     <QueryClientProvider client={new QueryClient()}>
       <OportunidadesView now={NOW} />
     </QueryClientProvider>,
@@ -954,6 +963,22 @@ describe("alertas proactivas (plan 13 R1)", () => {
     ]);
   });
 
+  it("addon-sin-uso solo cuenta con 30 días de cuenta: con el primer pago de hace 29 días Beta no sale por Courier; con 30 sí", () => {
+    conIngresosRecientes();
+    const conPrimerPago = (dia: string) => {
+      const actual = (mockHooks.clients as { data: AdminClients }).data;
+      mockHooks.clients = ok({ ...actual, clients: actual.clients.map((c) => (c.userId === "u2" ? { ...c, firstPaymentAt: dia } : c)) });
+    };
+    // Hoy es el 2026-12-08 en Lima.
+    conPrimerPago("2026-11-09T10:00:00");
+    const vista = pintar();
+    expect(filasDeAlertas().find((f) => f[0] === "Beta")?.[1]).toBe("—");
+    vista.unmount();
+    conPrimerPago("2026-11-08T10:00:00");
+    pintar();
+    expect(filasDeAlertas().find((f) => f[0] === "Beta")?.[1]).toBe("paga Courier (Shalom/Olva) y no lo usó en 30 días");
+  });
+
   it("sin ningún cliente con señales lo dice", () => {
     cargar([{ nombre: "Alfa" }], { sunat: [] });
     conIngresosRecientes();
@@ -1002,10 +1027,58 @@ describe("alertas proactivas (plan 13 R1)", () => {
     expect(screen.getByText(/pueden faltar alertas/)).toBeInTheDocument();
   });
 
-  it("mientras una fuente carga tampoco se marca, y se avisa lo mismo", () => {
+  it("mientras una fuente carga no se marca ni se afirma nada: «Cargando señales…», sin «Ningún cliente» ni «pueden faltar»", () => {
     cargar([{ nombre: "Alfa" }], { sunat: [] });
     mockHooks.users = cargando();
+    const vista = pintar();
+    expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+    expect(screen.queryByText("Ningún cliente con señales por ahora")).not.toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+    vista.unmount();
+
+    // Cualquiera de las fuentes de las señales cuenta, también las que no son de esta regla (precios, SUNAT, uso).
+    for (const fuente of ["planes", "sunat", "usage"] as const) {
+      cargar([{ nombre: "Alfa" }], { sunat: [] });
+      conIngresosRecientes();
+      mockHooks[fuente] = cargando();
+      const otra = pintar();
+      expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+      expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+      otra.unmount();
+    }
+  });
+
+  it("al llegar la fuente se dice lo que hay: «Ningún cliente con señales» y, si todo llegó, ninguna nota", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    conIngresosRecientes();
+    mockHooks.planes = cargando();
+    const vista = pintar();
+    expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+    mockHooks.planes = ok([{ id: "p1", name: "Plan Base", price: 99, durationInDays: 30 }]);
+    repintar(vista);
+    expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+  });
+
+  it("las alertas que ya se pueden afirmar siguen a la vista mientras otra fuente carga, sin la nota de «faltan datos»", () => {
+    conCuentasViejas();
+    mockHooks.planes = cargando();
     pintar();
+    expect(filasDeAlertas().map((f) => f[0])).toEqual(["Beta", "Gamma", "Alfa"]);
+    expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+  });
+
+  it("con una fuente caída y otra cargando se dice primero que carga; al terminar queda la nota de lo que falló", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    mockHooks.users = fallo(500);
+    mockHooks.planes = cargando();
+    const vista = pintar();
+    expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+    mockHooks.planes = ok([{ id: "p1", name: "Plan Base", price: 99, durationInDays: 30 }]);
+    repintar(vista);
     expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
     expect(screen.getByText(/pueden faltar alertas/)).toBeInTheDocument();
   });

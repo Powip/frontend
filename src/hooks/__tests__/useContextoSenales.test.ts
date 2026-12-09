@@ -35,7 +35,7 @@ it("con todo cargado arma el catálogo, el uso, SUNAT y los planes, y nada está
   expect(ctx.usage).toEqual({ rows: [] });
   expect(ctx.sunat).toEqual({ ok: true, rows: [] });
   expect(ctx.planes).toEqual([{ name: "Basic", price: 99, durationInDays: 30 }]);
-  expect(ctx.cargando).toEqual({ usuarios: false, uso: false, addons: false, precios: false });
+  expect(ctx.cargando).toEqual({ usuarios: false, uso: false, sunat: false, addons: false, precios: false });
 });
 
 it("cada fuente cargando enciende su bandera y deja su dato en null", () => {
@@ -48,23 +48,33 @@ it("cada fuente cargando enciende su bandera y deja su dato en null", () => {
   expect(ctx.planes).toBeNull();
 });
 
-it("cargaYFalla: el uso carga solo mientras nada haya fallado", () => {
+it("usoYSunatSeparados: el uso y SUNAT tienen cada uno su bandera; una no enciende la otra", () => {
   mockHooks.usage = cargando;
-  expect(contexto().cargando?.uso).toBe(true);
+  expect(contexto().cargando).toMatchObject({ uso: true, sunat: false });
 
-  // SUNAT todavía carga pero el uso ya falló: esa regla no va a tener dato, dice «sin datos» y no «cargando».
+  mockHooks.usage = llego({ rows: [] });
+  mockHooks.sunat = cargando;
+  expect(contexto().cargando).toMatchObject({ uso: false, sunat: true });
+
+  mockHooks.usage = cargando;
+  expect(contexto().cargando).toMatchObject({ uso: true, sunat: true });
+});
+
+it("cargaYFalla: cada bloque carga solo mientras no haya fallado, sin depender del otro", () => {
+  // El uso ya falló y SUNAT todavía carga: lo del uso dice «sin datos»; lo de SUNAT sigue esperando.
   mockHooks.usage = fallo;
   mockHooks.sunat = cargando;
-  expect(contexto().cargando?.uso).toBe(false);
+  expect(contexto().cargando).toMatchObject({ uso: false, sunat: true });
 
   // Al revés: SUNAT falló y el uso todavía carga.
   mockHooks.usage = cargando;
   mockHooks.sunat = fallo;
-  expect(contexto().cargando?.uso).toBe(false);
+  expect(contexto().cargando).toMatchObject({ uso: true, sunat: false });
 
-  // Los dos cargando.
-  mockHooks.sunat = cargando;
-  expect(contexto().cargando?.uso).toBe(true);
+  // Aunque el estado llegara marcado como pendiente y con error a la vez, el error manda.
+  mockHooks.usage = { data: undefined, isPending: true, isError: true };
+  mockHooks.sunat = { data: undefined, isPending: true, isError: true };
+  expect(contexto().cargando).toMatchObject({ uso: false, sunat: false });
 });
 
 it("un bloque caído no es «cargando» y deja su dato en null", () => {

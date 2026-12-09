@@ -1243,10 +1243,20 @@ describe("SUNAT como integración informativa (plan 18 F2, fix 1)", () => {
   it.each([
     ["la consulta falla", () => ({ ...caido })],
     ["ms-sunat no respondió (ok:false)", () => ok({ sunat: { ok: false } })],
-    ["todavía no llega", () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() })],
-  ])("sin los datos de SUNAT (%s) no se muestra y no hay error", (_caso, bloque) => {
+  ])("sin los datos de SUNAT (%s) no se muestra en la columna y se dice que «En riesgo» cuenta sin esa regla", (_caso, bloque) => {
     conIntegraciones();
     mockHooks.sunat = bloque();
+    pintar();
+    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
+    expect(celdaIntegraciones("Empresa c1")).not.toHaveTextContent("SUNAT");
+    expect(screen.getByText("No se pudo leer comprobantes de SUNAT: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+    // La columna de integraciones no tiene nada que decir: su error es solo el de integraciones.
+    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
+  });
+
+  it("sin los datos de SUNAT (todavía no llega) no se muestra y no hay error", () => {
+    conIntegraciones();
+    mockHooks.sunat = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
     pintar();
     expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
     expect(celdaIntegraciones("Empresa c1")).not.toHaveTextContent("SUNAT");
@@ -1441,7 +1451,8 @@ describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
   });
 
   it("la columna cuenta reglas, no señales: dos add-ons sin uso son «1 de riesgo» y el tooltip lista los dos", async () => {
-    conSenales({ autoRenewal: true });
+    // Una cuenta de más de 30 días: antes, un add-on recién contratado no se mide.
+    conSenales({ autoRenewal: true, firstPaymentAt: "2026-10-01T10:00:00" });
     const actual = (mockHooks.clients as { data: AdminClients }).data;
     const pagado = (code: string) => ({ code, name: code, amount: 49, endDate: null, manual: false });
     mockHooks.clients = ok({
@@ -1487,6 +1498,144 @@ describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
     sinEntrar(14);
     vista = pintar();
     expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+  });
+
+  describe("un solo modelo de carga (revisión final)", () => {
+    it("con «En riesgo» activo y las señales cargando, la tabla vacía dice «Cargando señales…», no «Ningún cliente»", () => {
+      // El catálogo de planes todavía no llegó: nadie está en riesgo todavía, pero todavía no se puede afirmar.
+      mockHooks.planes = pendiente;
+      mockQuery = "filtro=en-riesgo";
+      const vista = pintar();
+      expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+      expect(screen.queryByText("Ningún cliente con estos filtros")).not.toBeInTheDocument();
+      vista.unmount();
+
+      // Con «Con oportunidad» pasa lo mismo (sin cortesías ni exentas, nadie es candidato todavía).
+      const actual = (mockHooks.clients as { data: AdminClients }).data;
+      mockHooks.clients = ok({ ...actual, exemptCompanyIds: [], clients: [client("u1")] });
+      mockQuery = "filtro=con-oportunidad";
+      const otra = pintar();
+      expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
+      otra.unmount();
+
+      // Cargado, la tabla vacía sí lo dice.
+      mockHooks.planes = ok(PLANES);
+      mockQuery = "filtro=en-riesgo";
+      pintar();
+      expect(screen.getByText("Ningún cliente con estos filtros")).toBeInTheDocument();
+      expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
+    });
+
+    it("un filtro que no sale de las señales conserva su mensaje aunque las señales carguen", () => {
+      mockHooks.planes = pendiente;
+      mockQuery = "filtro=cortesia";
+      pintar();
+      expect(screen.getByText("Ningún cliente con estos filtros")).toBeInTheDocument();
+      expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
+    });
+
+    it("la celda «Señales» dice «…» si la fila no tiene ninguna regla cumplida y alguna todavía carga; cargado, «—»", () => {
+      // Sin el catálogo de add-ons, la regla «Add-on sin cobrar» de quien paga está cargando.
+      mockHooks.overview = pendiente;
+      const vista = pintar();
+      expect(celdaSenales("Empresa c1")).toHaveTextContent("…");
+      expect(celdaSenales("Empresa c1")).not.toHaveTextContent("—");
+      // Quien no paga no tiene reglas pendientes: «—».
+      expect(celdaSenales("Empresa c4")).toHaveTextContent("—");
+      vista.unmount();
+
+      mockHooks.overview = ok({ addOnCatalog: [] });
+      pintar();
+      expect(celdaSenales("Empresa c1")).toHaveTextContent("—");
+    });
+
+    it("la celda «Señales» muestra lo que ya se cumplió aunque otra regla siga cargando", () => {
+      conSenales();
+      mockHooks.overview = pendiente;
+      pintar();
+      expect(celdaSenales("Empresa c1")).toHaveTextContent("2 de riesgo");
+      expect(celdaSenales("Empresa c1")).not.toHaveTextContent("…");
+    });
+
+    it("Excel se deshabilita mientras carga alguna de las fuentes que exporta, con su tooltip; al llegar se habilita", () => {
+      (descargarTabla as jest.Mock).mockClear();
+      for (const fuente of ["users", "usage", "integraciones", "sunat"] as const) {
+        mockHooks[fuente] = pendiente;
+        const vista = pintar();
+        const boton = screen.getByRole("button", { name: "Excel" });
+        expect(boton).toBeDisabled();
+        expect(boton).toHaveAttribute("title", "Esperá a que termine de cargar");
+        fireEvent.click(boton);
+        expect(descargarTabla).not.toHaveBeenCalled();
+        vista.unmount();
+        // Se restablece lo que se pisó.
+        if (fuente === "users") mockHooks.users = ok([user("u1")]);
+        if (fuente === "usage") mockHooks.usage = ok(uso);
+        if (fuente === "integraciones") mockHooks.integraciones = ok({ ok: true, data: [] });
+        if (fuente === "sunat") mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
+      }
+      pintar();
+      const boton = screen.getByRole("button", { name: "Excel" });
+      expect(boton).toBeEnabled();
+      expect(boton).not.toHaveAttribute("title");
+      fireEvent.click(boton);
+      expect(descargarTabla).toHaveBeenCalledTimes(1);
+    });
+
+    it("una fuente caída no deja el Excel esperando: se exporta con «sin datos»", () => {
+      mockHooks.users = caido;
+      mockHooks.usage = caido;
+      pintar();
+      expect(screen.getByRole("button", { name: "Excel" })).toBeEnabled();
+    });
+  });
+
+  describe("datos parciales: se dice qué regla falta (revisión final)", () => {
+    const lista = () => screen.getByText(/No se pudo leer/).closest("ul") as HTMLElement;
+
+    it.each([
+      ["planes", "precios de los planes"],
+      ["overview", "catálogo de add-ons"],
+    ] as const)("si cae «%s», se dice y cuenta sin esa regla; no es una columna «sin datos» y se puede reintentar", (fuente, nombre) => {
+      conSenales();
+      const bloque = { ...caido, refetch: jest.fn() };
+      mockHooks[fuente] = bloque;
+      pintar();
+      expect(screen.getByText(`No se pudo leer ${nombre}: el aviso de riesgo cuenta sin esa regla.`)).toBeInTheDocument();
+      expect(screen.queryByText(/esas columnas dicen/)).not.toBeInTheDocument();
+      // Lo que no depende de la fuente caída sigue contando.
+      expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+      fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
+      expect(bloque.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("si cae «usuarios» (que ya alimentaba columnas), se agrega que el aviso de riesgo cuenta sin esa regla", () => {
+      conSenales();
+      mockHooks.users = caido;
+      pintar();
+      expect(screen.getByText("No se pudo leer usuarios: esas columnas dicen «sin datos».")).toBeInTheDocument();
+      expect(screen.getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+    });
+
+    it("si cae el uso, lo mismo; las fuentes que ya no fallan no escriben nada", () => {
+      mockHooks.usage = caido;
+      pintar();
+      expect(screen.getByText("No se pudo leer uso: esas columnas dicen «sin datos».")).toBeInTheDocument();
+      expect(screen.getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+    });
+
+    it("sin ninguna caída no se escribe ninguna nota", () => {
+      pintar();
+      expect(screen.queryByText(/cuenta sin esa regla/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    });
+
+    it("sin permiso para leer las fuentes de riesgo se dice sin ofrecer reintentar", () => {
+      mockHooks.planes = { ...caido, error: { response: { status: 403 } } };
+      pintar();
+      expect(screen.getByText("Tu cuenta no tiene permiso para ver precios de los planes: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    });
   });
 
   describe("ficha", () => {

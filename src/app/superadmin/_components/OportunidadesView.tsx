@@ -32,7 +32,7 @@ import {
   type Oportunidad,
   type ParAddOn,
 } from "@/lib/superadmin/oportunidades";
-import { type ContextoSenales, contarReglas, evaluarSenales, type SenalesDeFila } from "@/lib/superadmin/senales";
+import { type ContextoSenales, contarReglas, evaluarSenales, type SenalesDeFila, senalesCargando } from "@/lib/superadmin/senales";
 import type { AdminClients, AdminOffer, AdminOverview, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
 import type { Company } from "@/services/companyService";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
@@ -283,13 +283,13 @@ function Contenido({
           const rb = contarReglas(b.senales);
           return rb.riesgo - ra.riesgo || rb.oportunidades - ra.oportunidades || a.row.name.localeCompare(b.row.name);
         }),
-      // Solo si una fuente falló o carga. Lo que le falta a un cliente con la fuente cargada (una empresa sin usuarios en la
-      // lista) no es una fuente caída: el aviso no se repite para siempre.
-      faltanDatos: evaluadas.some((a) =>
-        a.senales.reglas.some((r) => r.estado === "cargando" || (r.estado === "sin-datos" && r.alcance === "fuente")),
-      ),
+      // Solo si una fuente FALLÓ. Mientras alguna carga no hay nada que avisar (se dice «Cargando señales…»), y lo que le falta a
+      // un cliente con la fuente ya cargada (una empresa sin usuarios en la lista) no es una fuente caída: no se repite para siempre.
+      faltanDatos: evaluadas.some((a) => a.senales.reglas.some((r) => r.estado === "sin-datos" && r.alcance === "fuente")),
     };
   }, [rows, now, contextoSenales]);
+  // Mientras alguna fuente carga las alertas están a medias: ni «ningún cliente» ni «faltan datos» se pueden afirmar.
+  const cargandoSenales = senalesCargando(contextoSenales);
   const [ofreciendo, setOfreciendo] = useState<{ rowKey: string; fila: FilaAddOn } | null>(null);
 
   const columnasOportunidades: ColumnaTabla<Oportunidad>[] = [
@@ -417,11 +417,11 @@ function Contenido({
           pageSize={POR_PAGINA}
           itemName="alertas"
           ordenable={false}
-          emptyMessage="Ningún cliente con señales por ahora"
+          emptyMessage={cargandoSenales ? "Cargando señales…" : "Ningún cliente con señales por ahora"}
         />
-        {faltanDatos && (
+        {faltanDatos && !cargandoSenales && (
           <p className="text-[12px] text-pc-text-muted">
-            Sin datos de algunas fuentes (usuarios, uso, add-ons o precios): pueden faltar alertas.
+            Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
           </p>
         )}
       </Seccion>

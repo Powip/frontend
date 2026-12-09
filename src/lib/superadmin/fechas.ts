@@ -103,7 +103,7 @@ export function haceTexto(iso: string | null | undefined, ahora: Date = new Date
   if (minutos < 60) return `hace ${minutos} min`;
   const horas = Math.floor(minutos / 60);
   if (horas < 24) return `hace ${horas} h`;
-  const dias = Math.floor(horas / 24);
+  const dias = diasEnteros(iso, ahora);
   if (dias < 30) return dias === 1 ? "hace 1 día" : `hace ${dias} días`;
   if (dias < 365) {
     const meses = Math.floor(dias / 30);

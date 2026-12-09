@@ -12,13 +12,16 @@ import {
   useAdminClients,
   useAdminOverview,
   useIntegraciones,
+  usePlanes,
   usePlatformUsage,
   useServicios,
+  useSunatUsage,
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
 import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
 import { blockProblem, buildAvisos, buildClientRows, mesesConMovimiento } from "@/lib/superadmin/model";
+import { senalesCargando } from "@/lib/superadmin/senales";
 import type { AdminOverview } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { Bloque, type QueryBloque, SuperKpi } from "./ui";
@@ -101,7 +104,15 @@ const NOMBRE: Record<string, string> = {
   companies: "empresas",
   servicios: "servicios de Powip",
   integraciones: "integraciones",
+  planes: "precios de los planes",
+  sunat: "comprobantes de SUNAT",
 };
+
+/** Fuentes que el Resumen ya mira y que también alimentan las reglas del aviso de riesgo: si caen, el aviso cuenta sin ellas. */
+const ALIMENTAN_RIESGO = new Set(["overview", "usage", "users"]);
+/** Fuentes que solo sirven al aviso de riesgo: si caen, no se pierde ningún otro aviso. */
+const SOLO_RIESGO = new Set(["planes", "sunat"]);
+const NOTA_RIESGO = "el aviso de riesgo cuenta sin esa regla";
 
 export function ResumenView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
@@ -117,6 +128,17 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
   // Plan 13 R1: add-ons, uso, SUNAT y precios de los planes para «N clientes que pagan están en riesgo».
   const contextoSenales = useContextoSenales();
+  // Precios de los planes y comprobantes de SUNAT: no son críticos, pero si fallan el aviso de riesgo cuenta sin esas reglas y se dice.
+  const planesQuery = usePlanes();
+  const sunatQuery = useSunatUsage();
+  const sunatCaida: QueryBloque<unknown> = {
+    data: sunatQuery.data,
+    isPending: sunatQuery.isPending,
+    isError: sunatQuery.isError || sunatQuery.data?.sunat?.ok === false,
+    isFetching: sunatQuery.isFetching,
+    error: sunatQuery.error,
+    refetch: sunatQuery.refetch,
+  };
 
   // `servicios` e `integraciones` no frenan la carga (los avisos de siempre salen sin ellos), pero si fallan se dice:
   // sin eso, «Nada pendiente» afirmaría algo que no se pudo mirar. Que ms-integrations no responda llega como
@@ -129,10 +151,17 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
     error: integracionesQuery.error,
     refetch: integracionesQuery.refetch,
   };
-  const fuentes = { overview, clients, usage, users, companies, servicios, integraciones: integracionesCaidas } as Record<
-    string,
-    QueryBloque<unknown>
-  >;
+  const fuentes = {
+    overview,
+    clients,
+    usage,
+    users,
+    companies,
+    servicios,
+    integraciones: integracionesCaidas,
+    planes: planesQuery,
+    sunat: sunatCaida,
+  } as Record<string, QueryBloque<unknown>>;
   const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
 
   const avisos = useMemo(() => {
@@ -157,6 +186,8 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, integraciones, contextoSenales, now]);
 
   const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
+  // Mientras las señales cargan, «Nada pendiente» no se puede afirmar: el aviso de riesgo todavía no sabe si va a salir.
+  const cargandoAvisos = cargando || (avisos.length === 0 && senalesCargando(contextoSenales));
 
   return (
     <div className="space-y-5">
@@ -166,7 +197,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
 
       <section aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h2>
-        {cargando ? (
+        {cargandoAvisos ? (
           <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
             <Skeleton className="h-5 w-80" />
             <Skeleton className="h-5 w-64" />
@@ -198,24 +229,33 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
         )}
         {caidos.length > 0 && (
           <ul className="mt-3 space-y-1 border-t border-pc-border-soft pt-3 text-[12px] text-pc-bad">
-            {caidos.map(([clave, q]) => (
-              <li key={clave} className="flex items-center gap-2">
-                {blockProblem(q.error) === "permiso" ? (
-                  <span>Tu cuenta no tiene permiso para ver {NOMBRE[clave]}: los avisos que dependen de eso no se muestran.</span>
-                ) : (
-                  <>
-                    <span>No se pudo leer {NOMBRE[clave]}: los avisos que dependen de eso no se muestran.</span>
-                    <button
-                      type="button"
-                      onClick={() => void q.refetch()}
-                      className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
-                    >
-                      Reintentar
-                    </button>
-                  </>
-                )}
-              </li>
-            ))}
+            {caidos.map(([clave, q]) => {
+              // Lo que se pierde: de las fuentes solo del aviso de riesgo, esa regla; del resto, los avisos que dependen de ella.
+              const consecuencia = SOLO_RIESGO.has(clave) ? NOTA_RIESGO : "los avisos que dependen de eso no se muestran";
+              return (
+                <li key={clave} className="flex items-center gap-2">
+                  {blockProblem(q.error) === "permiso" ? (
+                    <span>
+                      Tu cuenta no tiene permiso para ver {NOMBRE[clave]}: {consecuencia}.
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        No se pudo leer {NOMBRE[clave]}: {consecuencia}.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void q.refetch()}
+                        className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+                      >
+                        Reintentar
+                      </button>
+                    </>
+                  )}
+                  {ALIMENTAN_RIESGO.has(clave) && <span>El aviso de riesgo cuenta sin esa regla.</span>}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

@@ -222,12 +222,13 @@ export function EstadoUso({ estado }: { estado: UsageState | null }) {
 }
 
 /** Botón «Excel» de una tabla. */
-export function BotonExcel({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+export function BotonExcel({ onClick, disabled, title }: { onClick: () => void; disabled?: boolean; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className="rounded-lg border border-pc-border bg-pc-card px-3 py-1.5 text-[12px] font-semibold text-pc-text outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
     >
       Excel

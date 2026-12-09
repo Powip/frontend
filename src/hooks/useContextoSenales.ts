@@ -24,9 +24,10 @@ export function useContextoSenales(): ContextoSenales {
   const datosDeSunat = sunat.data?.sunat ?? null;
   const datosDePlanes = planes.data ?? null;
   const usuariosCargando = users.isPending;
-  // El uso se espera solo mientras nada haya fallado: si el uso o SUNAT fallaron, las reglas que los piden ya no van a
-  // tener dato y dicen «sin datos», aunque el otro bloque siga cargando.
-  const usoCargando = (usage.isPending || sunat.isPending) && !usage.isError && !sunat.isError;
+  // Cada bloque se espera solo mientras no haya fallado, y cada regla mira el que de verdad usa: las guías y los pedidos
+  // salen del uso de la red; los comprobantes, de SUNAT. Si uno falla, lo suyo dice «sin datos» aunque el otro siga cargando.
+  const usoCargando = usage.isPending && !usage.isError;
+  const sunatCargando = sunat.isPending && !sunat.isError;
   const addOnsCargando = overview.isPending;
   const preciosCargando = planes.isPending;
 
@@ -37,8 +38,19 @@ export function useContextoSenales(): ContextoSenales {
       usage: datosDeUso,
       sunat: datosDeSunat,
       planes: datosDePlanes,
-      cargando: { usuarios: usuariosCargando, uso: usoCargando, addons: addOnsCargando, precios: preciosCargando },
+      cargando: { usuarios: usuariosCargando, uso: usoCargando, sunat: sunatCargando, addons: addOnsCargando, precios: preciosCargando },
     }),
-    [hayOverview, catalogo, datosDeUso, datosDeSunat, datosDePlanes, usuariosCargando, usoCargando, addOnsCargando, preciosCargando],
+    [
+      hayOverview,
+      catalogo,
+      datosDeUso,
+      datosDeSunat,
+      datosDePlanes,
+      usuariosCargando,
+      usoCargando,
+      sunatCargando,
+      addOnsCargando,
+      preciosCargando,
+    ],
   );
 }
