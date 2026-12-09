@@ -1,7 +1,7 @@
 /**
  * Tests: fechas del superadmin en hora de Lima.
  */
-import { addDays, haceTexto, horaLima, limaDay, limaMonth, monthLabel, monthName, previousMonth } from "../fechas";
+import { addDays, diasEntre, haceTexto, horaLima, limaDay, limaMonth, monthLabel, monthName, previousMonth } from "../fechas";
 
 it("un instante UTC se lleva al día de Lima", () => {
   expect(limaDay("2026-12-01T04:59:00Z")).toBe("2026-11-30");
@@ -35,4 +35,13 @@ it("hace cuánto, en palabras", () => {
 
 it("la hora se muestra en Lima", () => {
   expect(horaLima(new Date("2026-12-02T19:32:00Z"))).toBe("14:32");
+});
+
+it("diasEntre cuenta días enteros entre dos días de Lima, con signo", () => {
+  expect(diasEntre("2026-12-10", "2026-12-25")).toBe(15);
+  expect(diasEntre("2026-12-25", "2026-12-25")).toBe(0);
+  expect(diasEntre("2026-12-25", "2026-12-10")).toBe(-15);
+  // Cruza el fin de año y un bisiesto sin perder ni ganar un día.
+  expect(diasEntre("2026-12-31", "2027-01-01")).toBe(1);
+  expect(diasEntre("2028-02-28", "2028-03-01")).toBe(2);
 });

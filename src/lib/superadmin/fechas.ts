@@ -67,6 +67,15 @@ export function addDays(dia: string, n: number): string {
   return new Date(Date.UTC(a, m - 1, d) + n * DIA_MS).toISOString().slice(0, 10);
 }
 
+/** Días enteros de `desde` a `hasta` (dos "yyyy-MM-dd" de Lima); negativo si `hasta` es anterior. */
+export function diasEntre(desde: string, hasta: string): number {
+  const utc = (dia: string) => {
+    const [a, m, d] = dia.split("-").map(Number);
+    return Date.UTC(a, m - 1, d);
+  };
+  return Math.round((utc(hasta) - utc(desde)) / DIA_MS);
+}
+
 /** "dd-MM" o "dd-MM-yyyy" para tablas. */
 export function diaCorto(dia: string | null | undefined, conAño = false): string {
   if (!dia) return "—";

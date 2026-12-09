@@ -143,6 +143,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     [companies.data, clients.data, users.data, usage.data, now],
   );
   const abierta = abiertaKey ? (rows.find((r) => r.key === abiertaKey) ?? null) : null;
+  // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
+  const empresasDelDueño = useMemo(
+    () => (abierta?.ownerId ? rows.filter((r) => r.ownerId === abierta.ownerId && r.companyId) : []),
+    [rows, abierta?.ownerId],
+  );
 
   const filtroActual = filtro === RENOVACION_APAGADA.id ? RENOVACION_APAGADA : FILTROS.find((f) => f.id === filtro)!;
   const usoActual = USOS.find((u) => u.id === uso)!;
@@ -418,6 +423,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         clients={clients.data ?? null}
         now={now}
         nowDialogos={nowProp}
+        empresasDelDueño={empresasDelDueño}
         onOpenChange={(abrir) => {
           if (!abrir) setAbiertaKey(null);
         }}

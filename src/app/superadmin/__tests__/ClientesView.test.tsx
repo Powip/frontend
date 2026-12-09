@@ -545,3 +545,154 @@ it("la lista se ve en páginas de 25 y la ficha muestra los pagos de a 10", () =
   expect(within(pagos).getAllByRole("row").slice(1)).toHaveLength(10);
   expect(within(screen.getByRole("dialog")).getByText("Mostrando 1 - 10 de 12 pagos")).toBeInTheDocument();
 });
+
+// FEAT-37 E3 (P3): baja, deshacer baja y cortar ahora desde la ficha.
+describe("bajas desde la ficha", () => {
+  const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: true };
+  const botonesDe = (nombre: string) => {
+    fireEvent.click(screen.getByRole("button", { name: nombre }));
+    return screen.getByRole("dialog");
+  };
+
+  it("fichaConBajaNoOfreceCobrarNiCambiar: en una manual deja deshacer y cortar, y dice hasta cuándo", () => {
+    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA }), client("u2")]);
+    pintar();
+    const ficha = botonesDe("Empresa c1");
+    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Dar de baja"]) {
+      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    }
+    expect(within(ficha).getByText("Baja programada para el 24-12-2026 · Se va")).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Deshacer baja" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+  });
+
+  it("deshacerSoloEnManual: en Flow no hay botón y la ficha dice que Flow no lo permite", () => {
+    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1", ...BAJA, canUndoCancel: false }), client("u2")]);
+    pintar();
+    const ficha = botonesDe("Empresa c1");
+    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Dar de baja", "Deshacer baja"]) {
+      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    }
+    expect(
+      within(ficha).getByText("Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo"),
+    ).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+  });
+
+  it("deshacerSoloEnManual: aunque el backend diga canUndoCancel, en Flow no se ofrece", () => {
+    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1", ...BAJA, canUndoCancel: true })]);
+    pintar();
+    expect(within(botonesDe("Empresa c1")).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
+  });
+
+  it("deshacerSoloEnManual: una manual sin canUndoCancel no lo ofrece y no inventa el texto de Flow", () => {
+    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA, canUndoCancel: false })]);
+    pintar();
+    const ficha = botonesDe("Empresa c1");
+    expect(within(ficha).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
+    expect(within(ficha).queryByText(/Flow no permite deshacer/)).not.toBeInTheDocument();
+  });
+
+  it("la baja sin motivo no deja un « · » colgado", () => {
+    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA, cancelReason: null })]);
+    pintar();
+    expect(within(botonesDe("Empresa c1")).getByText("Baja programada para el 24-12-2026")).toBeInTheDocument();
+  });
+
+  it("sin baja se ofrece «Dar de baja» y «Cortar ahora», en manual y en Flow", () => {
+    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1" }), client("u2", { gateway: "MANUAL", subscriptionId: "s2" })]);
+    const vista = pintar();
+    let ficha = botonesDe("Empresa c1");
+    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
+    expect(within(ficha).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
+    vista.unmount();
+    pintar();
+    ficha = botonesDe("Empresa c2");
+    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+  });
+
+  it("otra pasarela, un cliente que ya se fue o sin suscripción no ofrecen dar de baja ni cortar", () => {
+    conClientes([
+      client("u1", { gateway: "MERCADOPAGO", subscriptionId: "s1" }),
+      client("u3", { state: "LOST", subscriptionId: "s3", ...BAJA }),
+    ]);
+    const vista = pintar();
+    for (const empresa of ["Empresa c1", "Empresa c3"]) {
+      const ficha = botonesDe(empresa);
+      for (const nombre of ["Dar de baja", "Cortar ahora", "Deshacer baja"]) {
+        expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+      }
+      vista.unmount();
+      pintar();
+    }
+  });
+
+  it("quien se fue con la baja ya vigente no muestra la línea de baja programada", () => {
+    conClientes([client("u3", { state: "LOST", subscriptionId: "s3", ...BAJA })]);
+    pintar();
+    expect(within(botonesDe("Empresa c3")).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
+  });
+
+  it("sin empresa no se puede cortar ahora (el backend pide la empresa), pero sí dar de baja", () => {
+    conClientes([client("u9", { gateway: "MANUAL", subscriptionId: "s9" })]);
+    pintar();
+    const ficha = botonesDe("Nombre u9 Prueba");
+    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Cortar ahora" })).not.toBeInTheDocument();
+  });
+
+  it("los botones abren sus diálogos", () => {
+    conClientes([
+      client("u1", { gateway: "FLOW", subscriptionId: "s1" }),
+      client("u2", { gateway: "MANUAL", subscriptionId: "s2", ...BAJA }),
+    ]);
+    const vista = pintar();
+    let ficha = botonesDe("Empresa c1");
+    fireEvent.click(within(ficha).getByRole("button", { name: "Dar de baja" }));
+    expect(screen.getByRole("heading", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(screen.getByText(/Sigue con acceso hasta el 24-12-2026/)).toBeInTheDocument();
+    vista.unmount();
+
+    const otra = pintar();
+    ficha = botonesDe("Empresa c2");
+    fireEvent.click(within(ficha).getByRole("button", { name: "Deshacer baja" }));
+    expect(screen.getByRole("heading", { name: "Deshacer baja" })).toBeInTheDocument();
+    otra.unmount();
+
+    pintar();
+    ficha = botonesDe("Empresa c2");
+    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
+    expect(screen.getByRole("heading", { name: "Cortar ahora" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre de la empresa")).toBeInTheDocument();
+  });
+
+  it("un dueño con varias empresas elige cuál cortar, con los nombres de sus filas y su exención", () => {
+    mockHooks.companies = ok([
+      { id: "c1", name: "Empresa c1", userId: "u1", stores: [] },
+      { id: "c5", name: "Empresa c5", userId: "u1", stores: [] },
+      { id: "c2", name: "Empresa c2", userId: "u2", stores: [] },
+    ]);
+    const actual = (mockHooks.clients as { data: AdminClients }).data;
+    mockHooks.clients = ok({ ...actual, exemptCompanyIds: ["c5"], clients: [client("u1", { gateway: "FLOW", subscriptionId: "s1" }), client("u2")] });
+    pintar();
+    const ficha = botonesDe("Empresa c1");
+    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
+    const dialogo = screen.getByRole("dialog", { name: "Cortar ahora" });
+    const select = within(dialogo).getByLabelText("Empresa");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elegí la empresa", "Empresa c1", "Empresa c5"]);
+    expect(within(dialogo).queryByText(/está exenta/)).not.toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "c5" } });
+    expect(within(dialogo).getByText(/está exenta/)).toBeInTheDocument();
+  });
+
+  it("una empresa exenta lo avisa al cortar", () => {
+    conClientes([client("u3", { gateway: "FLOW", subscriptionId: "s3" })]);
+    pintar();
+    const ficha = botonesDe("Empresa c3");
+    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
+    expect(screen.getByText(/Esta empresa está exenta/)).toBeInTheDocument();
+  });
+});

@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { usePaginas } from "@/hooks/usePaginas";
 import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
+import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
@@ -15,6 +16,7 @@ import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadm
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
+import { BajaDialog, CortarAhoraDialog, DeshacerBajaDialog, type EmpresaDelCorte } from "./acciones/BajaDialog";
 import { CambiarPlanDialog, DeshacerCambioDePlanDialog, textoBajadaPendiente } from "./acciones/CambiarPlanDialog";
 import { CanalDialog } from "./acciones/CanalDialog";
 import { CompletarAltaDialog } from "./acciones/CompletarAltaDialog";
@@ -163,7 +165,19 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   );
 }
 
-type Accion = "pago" | "extender" | "addon" | "cambiarPlan" | "deshacerCambio" | "eximir" | "quitarExencion" | "suspension" | "reenviar" | "completar";
+type Accion =
+  | "pago"
+  | "extender"
+  | "addon"
+  | "cambiarPlan"
+  | "deshacerCambio"
+  | "baja"
+  | "deshacerBaja"
+  | "cortar"
+  | "eximir" | "quitarExencion"
+  | "suspension"
+  | "reenviar"
+  | "completar";
 
 function Excepcion({ o }: { o: AccessOverride }) {
   const que = o.kind === "SUSPEND" ? "Suspendida" : "Exenta";
@@ -182,7 +196,7 @@ function CompletarAlta({ ownerId, row, onClose }: { ownerId: string; row: Client
 }
 
 /** Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). */
-function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
+function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDelDueño: ClientRow[]; now?: Date }) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
   const client = row.client?.subscriptionId ? row.client : null;
   const companyId = row.companyId;
@@ -203,6 +217,12 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const enFlow = client?.gateway === "FLOW";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
+  // E3: dar de baja y cortar se ofrecen en manual y en Flow, mientras la suscripción no haya terminado.
+  const sePuedeDarDeBaja = !!client && (manual || enFlow) && row.state !== "LOST";
+  // «Cortar ahora» se hace sobre una empresa del dueño (el backend la pide): con varias, la persona elige cuál.
+  const empresas: EmpresaDelCorte[] = (empresasDelDueño.length > 0 ? empresasDelDueño : [row])
+    .filter((r) => r.companyId)
+    .map((r) => ({ id: r.companyId as string, name: r.name, exempt: r.exempt, suspended: r.suspended }));
   const cerrar = () => setAbierta(null);
   const boton = (accion: Accion, texto: string) => (
     <button type="button" onClick={() => setAbierta(accion)} className={BOTON_ACCION}>
@@ -229,11 +249,20 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
           {enFlow && boton("deshacerCambio", "Deshacer cambio")}
         </div>
       )}
+      {client && row.bajaProgramada && (
+        <div className="space-y-0.5 text-[13px]">
+          <p className="font-medium">{`Baja programada para el ${diaCorto(client.endDate, true)}${client.cancelReason ? ` · ${client.cancelReason}` : ""}`}</p>
+          {enFlow && <p className="text-pc-text-muted">{FLOW_NO_DESHACE_BAJA}</p>}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        {client && manual && boton("pago", "Registrar pago")}
-        {client && manual && boton("extender", "Extender")}
+        {client && manual && !row.bajaProgramada && boton("pago", "Registrar pago")}
+        {client && manual && !row.bajaProgramada && boton("extender", "Extender")}
         {client && (manual || enFlow) && !row.bajaProgramada && row.state !== "LOST" && boton("cambiarPlan", "Cambiar plan")}
         {client && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
+        {sePuedeDarDeBaja && !row.bajaProgramada && boton("baja", "Dar de baja")}
+        {client && row.bajaProgramada && manual && client.canUndoCancel && boton("deshacerBaja", "Deshacer baja")}
+        {sePuedeDarDeBaja && empresas.length > 0 && boton("cortar", "Cortar ahora")}
         {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
         {companyId && boton("suspension", row.suspended ? "Levantar suspensión" : "Suspender")}
@@ -246,6 +275,11 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
       {client && abierta === "cambiarPlan" && <CambiarPlanDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "deshacerCambio" && <DeshacerCambioDePlanDialog client={client} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "baja" && <BajaDialog client={client} onClose={cerrar} />}
+      {client && abierta === "deshacerBaja" && <DeshacerBajaDialog client={client} onClose={cerrar} />}
+      {client && empresas.length > 0 && abierta === "cortar" && (
+        <CortarAhoraDialog client={client} empresas={empresas} now={now} onClose={cerrar} />
+      )}
       {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
       {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
@@ -330,11 +364,14 @@ export function ClienteFicha({
   clients,
   now,
   nowDialogos,
+  empresasDelDueño = [],
   onOpenChange,
 }: {
   row: ClientRow | null;
   clients: AdminClients | null;
   now: Date;
+  /** Las filas (empresas) del mismo dueño, la abierta incluida: «Cortar ahora» pide elegir cuál si son varias. */
+  empresasDelDueño?: ClientRow[];
   /** Solo pruebas. En la app cada diálogo toma la hora al abrirse: la vista puede llevar días abierta. */
   nowDialogos?: Date;
   onOpenChange: (open: boolean) => void;
@@ -412,7 +449,7 @@ export function ClienteFicha({
               </Seccion>
             )}
 
-            <Acciones key={`acciones-${row.key}`} row={row} now={nowDialogos} />
+            <Acciones key={`acciones-${row.key}`} row={row} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
