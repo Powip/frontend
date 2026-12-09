@@ -221,6 +221,37 @@ describe("formulario de la OC", () => {
   });
 });
 
+describe("factor vacío = 1", () => {
+  it("mientras está vacío cuenta como 1; al salir de la casilla se rellena con 1 y la OC se emite con factor 1", async () => {
+    const user = userEvent.setup();
+    const draft = { id: "oc-9", number: "OC-0009", status: "BORRADOR" } as PurchaseOrder;
+    jest.mocked(createPurchaseOrder).mockResolvedValue(draft);
+    jest.mocked(placePurchaseOrder).mockResolvedValue({ ...draft, status: "PEDIDA" });
+    await fillHeaderAndAddPolo(user);
+    const factor = screen.getByLabelText("Factor: Polo · Talla: M");
+    await user.clear(factor);
+    expect(screen.getByTestId("units-v-1")).toHaveTextContent("1");
+    // El precio sugerido (costo promedio 10 × factor) se recalcula con 1.
+    expect(screen.getByLabelText("Precio: Polo · Talla: M")).toHaveValue("10");
+    await user.tab();
+    expect(factor).toHaveValue("1");
+    await user.click(screen.getByRole("button", { name: "Emitir orden" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ status: "PEDIDA" })));
+    expect(jest.mocked(createPurchaseOrder).mock.calls[0][0].lines).toEqual([
+      expect.objectContaining({ variantId: "v-1", purchaseQuantity: 1, purchaseFactor: 1, unitPrice: 10 }),
+    ]);
+  });
+
+  it("la columna Factor explica qué es", async () => {
+    setup();
+    await screen.findByRole("option", { name: "Textiles" });
+    expect(screen.getByRole("columnheader", { name: "Factor" })).toHaveAttribute(
+      "title",
+      "Cuántas unidades trae cada unidad de compra (Caja × 12 → 12). Si compras por unidad: 1.",
+    );
+  });
+});
+
 describe("precio por proveedor como sugerencia (FEAT-24 H13-D4)", () => {
   const lastPrice: SupplierPrice = {
     variantId: "v-1",
