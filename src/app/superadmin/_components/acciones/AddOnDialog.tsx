@@ -11,11 +11,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { esMontoValido, pasarelaQueCobra } from "@/lib/superadmin/acciones";
+import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
+import { DURACION_PLAN_DIAS, esMontoValido, esPlanAnual, pasarelaQueCobra } from "@/lib/superadmin/acciones";
 import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
 import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
+import { addOnPrice } from "@/types/onboarding";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, IdsDeFlow, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
@@ -47,11 +49,29 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
 
   const cortesia = modo === "cortesia";
   const pagoFlow = modo === "flow";
+  // Con la renovación de Flow apagada (la baja también la apaga) el backend rechaza sumar add-ons pagos: SUBSCRIPTION_CANCELING.
+  const puedePagarEnFlow = enFlow && client.autoRenewal !== false;
   const yaLoTiene = client.addOns.find((a) => a.code === code) ?? null;
-  const yaLoPagaEnFlow = !manual && !!yaLoTiene && !yaLoTiene.manual;
+  // Un add-on pago de Flow con fecha de fin ya se está quitando (Flow lo deja hasta el fin de la suscripción): no cuenta como
+  // activo, y volver a agregarlo con «Pago en Flow» deshace la quita. De cortesía el backend lo rechaza (sigue activo).
+  const seEstaQuitando = !manual && !!yaLoTiene && !yaLoTiene.manual && !!yaLoTiene.endDate;
+  const yaLoPagaEnFlow = !manual && !!yaLoTiene && !yaLoTiene.manual && !yaLoTiene.endDate;
   const hastaValida = !cortesia || !hasta || hasta >= hoy;
   const valido =
-    !!code && !!motivo.trim() && (cortesia || pagoFlow || esMontoValido(monto)) && hastaValida && !yaLoPagaEnFlow && !!client.subscriptionId;
+    !!code &&
+    !!motivo.trim() &&
+    (cortesia || pagoFlow || esMontoValido(monto)) &&
+    hastaValida &&
+    !yaLoPagaEnFlow &&
+    (!seEstaQuitando || pagoFlow) &&
+    !!client.subscriptionId;
+  // Lo que Flow suma: el precio del catálogo en el ciclo del plan (mensual o anual). Sin monto, el texto de antes.
+  const precioFlow = (() => {
+    const item = activos.find((a) => a.code === code);
+    if (!item) return null;
+    const precio = addOnPrice(item, esPlanAnual(client.durationDays ?? DURACION_PLAN_DIAS));
+    return Number.isFinite(precio) && precio > 0 ? precio : null;
+  })();
 
   // Pago en Flow: sin monto ni fecha de fin (el backend cobra el precio del catálogo). FLOW_REVIEW_NEEDED trae los ids de Flow.
   const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
@@ -86,7 +106,9 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
         manual
           ? "Con el monto pactado con el cliente o de cortesía."
           : enFlow
-            ? "De cortesía, sin cobro, o pago en Flow."
+            ? puedePagarEnFlow
+              ? "De cortesía, sin cobro, o pago en Flow."
+              : "De cortesía, sin cobro."
             : "Sin cobro, hasta la fecha que elijas o sin fecha."
       }
       guardando={guardando}
@@ -114,7 +136,10 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
         {catalogo.isError && <Nota tono="warn">No se pudo cargar el catálogo de add-ons.</Nota>}
         {/* Texto a revisar (Octa): nombra la pasarela de la suscripción (Shopify o, si no, Flow). */}
         {yaLoPagaEnFlow && <Nota tono="warn">{`Ese add-on ya lo paga con ${pasarelaQueCobra(client.gateway)}.`}</Nota>}
-        {yaLoTiene && !yaLoPagaEnFlow && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
+        {seEstaQuitando && yaLoTiene?.endDate && (
+          <Nota>{`Ese add-on se está quitando: rige hasta el ${diaCorto(yaLoTiene.endDate, true)}. Si lo agregás con Pago en Flow, se deshace la baja.`}</Nota>
+        )}
+        {yaLoTiene && !yaLoPagaEnFlow && !seEstaQuitando && <Nota>Ya lo tiene: se reemplazan el monto y la fecha.</Nota>}
         {(manual || enFlow) && (
           <fieldset className="flex gap-4">
             <legend className="sr-only">Cómo se da</legend>
@@ -128,7 +153,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
               <input type="radio" name="addon-modo" checked={cortesia} onChange={() => setModo("cortesia")} />
               <span>Cortesía</span>
             </label>
-            {enFlow && (
+            {puedePagarEnFlow && (
               <label className="flex items-center gap-2">
                 <input type="radio" name="addon-modo" checked={pagoFlow} onChange={() => setModo("flow")} />
                 <span>Pago en Flow</span>
@@ -136,7 +161,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
             )}
           </fieldset>
         )}
-        {pagoFlow && <Nota>Flow lo suma a la próxima factura</Nota>}
+        {pagoFlow && <Nota>{precioFlow !== null ? `Flow suma ${formatSolesDecimales(precioFlow)} a la próxima factura` : "Flow lo suma a la próxima factura"}</Nota>}
         {modo === "pactado" && (
           <Campo id="addon-monto" label="Monto pactado (S/)">
             <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
@@ -164,17 +189,22 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
 
 /** Último día del add-on al quitarlo; null = se quita hoy. Misma regla que el backend. */
 export function finAlQuitar(addOn: AdminClientAddOn, client: AdminClient, hoy: LimaDay): LimaDay | null {
-  if (addOn.manual || client.gateway !== "MANUAL" || !client.endDate) return null;
+  if (addOn.manual) return null;
+  // Pago en Flow: lo saca Flow y rige hasta el último día pagado, que es el fin de la suscripción (hoy si ya pasó).
+  if (client.gateway === "FLOW") return client.endDate && client.endDate > hoy ? client.endDate : hoy;
+  if (client.gateway !== "MANUAL" || !client.endDate) return null;
   const fin = addOn.endDate && addOn.endDate < client.endDate ? addOn.endDate : client.endDate;
   return fin < hoy ? null : fin;
 }
 
 /**
  * Se ofrece para cortesías, para add-ons pagos de una manual y (E3) para los pagos de una suscripción de Flow. En Mercado
- * Pago, solo las cortesías.
+ * Pago, solo las cortesías. Un pago de Flow con fecha de fin ya se está quitando: no se ofrece otra vez (el backend daría 404).
  */
 export function sePuedeQuitar(addOn: AdminClientAddOn, client: AdminClient): boolean {
-  return !!addOn.code && !!client.subscriptionId && (addOn.manual || client.gateway === "MANUAL" || client.gateway === "FLOW");
+  if (!addOn.code || !client.subscriptionId) return false;
+  if (client.gateway === "FLOW" && !addOn.manual) return !addOn.endDate;
+  return addOn.manual || client.gateway === "MANUAL" || client.gateway === "FLOW";
 }
 
 export function QuitarAddOnDialog({

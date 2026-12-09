@@ -45,7 +45,8 @@ export interface ClientRow {
   suspended: boolean;
   /**
    * E3: la suscripción tiene la baja programada (sigue con acceso hasta su fin). La ficha no ofrece cobrar, extender ni
-   * cambiar el plan. Con la baja ya vigente (estado «Se fue») es false: ya no hay nada programado.
+   * cambiar el plan. Solo con el estado PAYING o COURTESY: el backend nunca informa una baja programada como en mora, y
+   * una baja ya vigente o cortada (también `cancelRequestedAt` lleno) queda en «Se fue» o, si nunca pagó, en «Sin plan».
    */
   bajaProgramada: boolean;
   /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
@@ -145,10 +146,11 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       state,
       exempt: !!company && exentas.has(company.id),
       suspended: !!company && suspendidas.has(company.id),
-      bajaProgramada: client?.cancelRequestedAt != null && state !== "LOST",
+      bajaProgramada: client?.cancelRequestedAt != null && (state === "PAYING" || state === "COURTESY"),
       overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
-      renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false,
+      // La baja de Flow también apaga la renovación (autoRenewal=false): esa es una decisión del panel, no un descuido.
+      renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false && client?.cancelRequestedAt == null,
       usage: usageRow,
       usageKnown: !!usageRow,
       lastSignInAt,
@@ -312,7 +314,9 @@ export function buildAvisos(f: {
 
   if (f.overview) {
     const limite = addDays(f.overview.today, 7);
-    const vencen = f.overview.expiring.filter((e) => e.endDate <= limite);
+    // Quien tiene una baja programada se va al vencer: no hay a quién cobrarle ni a quién renovar.
+    const conBaja = new Set(f.rows.filter((r) => r.bajaProgramada && r.client).map((r) => r.client?.userId));
+    const vencen = f.overview.expiring.filter((e) => e.endDate <= limite && !conBaja.has(e.userId));
     const aMano = vencen.filter((e) => e.gateway === "MANUAL" && !e.scheduled).length;
     if (vencen.length > 0)
       avisos.push({
@@ -341,7 +345,7 @@ export function buildAvisos(f: {
         id: "bajas-7-dias",
         tono: "warn",
         texto: `${n} ${plural(n, "baja programada", "bajas programadas")} en los próximos 7 días`,
-        href: "/superadmin/clientes",
+        href: "/superadmin/clientes?filtro=baja-programada",
       });
   }
 
@@ -368,7 +372,10 @@ export function buildAvisos(f: {
   }
 
   if (f.clients) {
-    const n = f.clients.clients.filter((c) => c.state === "PAYING" && cobraSola(c.gateway) && c.autoRenewal === false).length;
+    // Sin las bajas programadas: la baja de Flow también apaga la renovación (misma regla que `renewalOff`).
+    const n = f.clients.clients.filter(
+      (c) => c.state === "PAYING" && cobraSola(c.gateway) && c.autoRenewal === false && c.cancelRequestedAt == null,
+    ).length;
     if (n > 0)
       avisos.push({
         id: "renovacion",

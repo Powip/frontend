@@ -5,6 +5,9 @@ import type { LimaDay, ManualPaymentMethod } from "./types";
 /** Duración si el backend no la informa (todos los planes manuales de hoy son mensuales). */
 export const DURACION_PLAN_DIAS = 30;
 
+/** Ciclo anual: la misma regla que la pantalla del cliente (`PlanBillingClient`) y que el backend (`AddOn.isAnnual`). */
+export const esPlanAnual = (durationDays: number): boolean => durationDays >= 365;
+
 /** Texto fijo del diseño (§11) para las acciones sobre clientes manuales. */
 export const AVISO_MANUAL =
   "Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago";

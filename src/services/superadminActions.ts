@@ -118,12 +118,18 @@ export async function getOfertas(days = 90): Promise<AdminOffer[]> {
 }
 
 // FEAT-37 E3 — cambiar el plan, bajas y cortar ahora. Mismas reglas que las de arriba: solo superadmin y un requestId
-// por intento. Los errores suben tal cual (`mensajeError(e, "plan")` los lee). Con `FLOW_ERROR` y `FLOW_REVIEW_NEEDED`
-// nunca se manda un requestId nuevo solo: lo decide la persona después de mirar Flow.
+// por intento. Los errores suben tal cual (`mensajeError(e, "plan")` o `mensajeError(e, "baja")` los lee, según la acción).
+// Con `FLOW_ERROR` y `FLOW_REVIEW_NEEDED` nunca se manda un requestId nuevo solo: lo decide la persona después de mirar Flow.
+
+/** El preview llama a Flow: `axiosAuth` no trae tope de tiempo y un cálculo lento dejaría «Calculando…» para siempre. */
+const TIMEOUT_PREVIEW_MS = 20_000;
 
 /** Qué pasaría al cambiar a `planId`: lo que Flow cobra hoy y desde cuándo rige. No cambia nada. */
 export async function previsualizarPlan(subscriptionId: string, planId: string): Promise<PlanPreview> {
-  const { data } = await axiosAuth.get(`${base()}/subscriptions/${id(subscriptionId)}/plan-preview`, { params: { planId } });
+  const { data } = await axiosAuth.get(`${base()}/subscriptions/${id(subscriptionId)}/plan-preview`, {
+    params: { planId },
+    timeout: TIMEOUT_PREVIEW_MS,
+  });
   return data;
 }
 

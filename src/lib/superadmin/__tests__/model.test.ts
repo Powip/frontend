@@ -261,6 +261,26 @@ describe("baja programada", () => {
     const sinSuscripcion = buildClientRows({ ...base, companies: [company("c2", "u2")], clients: clients([]) })[0];
     expect(sinSuscripcion.bajaProgramada).toBe(false);
   });
+
+  it("bajaTerminadaNoEsProgramada: cortada o terminada sin haber pagado (NEVER_PAID) tampoco es una baja programada", () => {
+    // `cancelNowLocked` deja la suscripción en CANCELED con `cancelRequestedAt` lleno: sin pagos el estado es «Sin plan».
+    expect(fila({ state: "NEVER_PAID", cancelRequestedAt: "2026-12-01T10:30:00" }).bajaProgramada).toBe(false);
+    // El backend nunca informa una baja programada como en mora: ya no se le espera cobro.
+    expect(fila({ state: "OVERDUE", cancelRequestedAt: "2026-12-01T10:30:00" }).bajaProgramada).toBe(false);
+  });
+
+  it("solo pagando o de cortesía hay una baja programada", () => {
+    expect(fila({ state: "PAYING", cancelRequestedAt: "2026-12-01T10:30:00" }).bajaProgramada).toBe(true);
+    expect(fila({ state: "COURTESY", cancelRequestedAt: "2026-12-01T10:30:00" }).bajaProgramada).toBe(true);
+  });
+
+  it("renovacionApagadaSinBajas: la baja de Flow apaga la renovación, pero no es una renovación apagada por error", () => {
+    expect(fila({ autoRenewal: false }).renewalOff).toBe(true);
+    expect(fila({ autoRenewal: false, cancelRequestedAt: "2026-12-01T10:30:00" })).toMatchObject({
+      renewalOff: false,
+      bajaProgramada: true,
+    });
+  });
 });
 
 describe("usageState", () => {
@@ -415,12 +435,14 @@ describe("buildAvisos", () => {
         { id: "c5", over: { endDate: "2026-12-05", cancelRequestedAt: null } }, // sin baja programada: no
         { id: "c6", over: conBaja("2026-12-05", { state: "LOST" }) }, // ya se fue: no
         { id: "c7", over: conBaja(null) }, // sin fecha de fin: no
+        { id: "c8", over: conBaja("2026-12-05", { state: "NEVER_PAID" }) }, // cortada sin haber pagado: no
+        { id: "c9", over: conBaja("2026-12-05", { state: "OVERDUE" }) }, // el backend no la informa en mora: no
       ]);
       expect(aviso(f)).toEqual({
         id: "bajas-7-dias",
         tono: "warn",
         texto: "2 bajas programadas en los próximos 7 días",
-        href: "/superadmin/clientes",
+        href: "/superadmin/clientes?filtro=baja-programada",
       });
     });
 
@@ -453,6 +475,64 @@ describe("buildAvisos", () => {
       expect(rows.filter((r) => r.bajaProgramada)).toHaveLength(2);
       const f = { overview: overview(), clients: cl, rows, users: [], companies, now: NOW };
       expect(aviso(f)?.texto).toBe("1 baja programada en los próximos 7 días");
+    });
+  });
+
+  describe("las bajas no cuentan como renovación apagada ni como vencimientos", () => {
+    const BAJA = { cancelRequestedAt: "2026-11-30T10:00:00", cancelReason: "motivo", canUndoCancel: false };
+    const armar = (lista: { id: string; over: Partial<AdminClient> }[], expiring: AdminOverview["expiring"] = []) => {
+      const companies = lista.map((x) => company(x.id, `u-${x.id}`));
+      const cl = clients(lista.map((x) => client(`u-${x.id}`, x.over)));
+      const rows = buildClientRows({ companies, clients: cl, users: [], usage: null, now: NOW });
+      return { overview: overview({ expiring }), clients: cl, rows, users: [], companies, now: NOW };
+    };
+    const vence = (userId: string, gateway: string, endDate = "2026-12-05"): AdminOverview["expiring"][number] => ({
+      userId,
+      subscriptionId: `s-${userId}`,
+      plan: "Basic",
+      gateway,
+      endDate,
+      amount: 99,
+      autoRenewal: gateway === "FLOW",
+      scheduled: false,
+    });
+
+    it("renovacionApagadaSinBajas: la baja de Flow (autoRenewal=false) no suma al aviso de renovación apagada", () => {
+      const f = armar([
+        { id: "c1", over: { autoRenewal: false } }, // apagada por otra vía: cuenta
+        { id: "c2", over: { autoRenewal: false, ...BAJA } }, // la baja del panel: no
+      ]);
+      const aviso = buildAvisos(f).find((a) => a.id === "renovacion");
+      expect(aviso?.texto).toBe("1 paga y tiene la renovación apagada");
+      expect(f.rows.filter((r) => r.renewalOff).map((r) => r.companyId)).toEqual(["c1"]);
+    });
+
+    it("renovacionApagadaSinBajas: si todas las apagadas son bajas, no sale el aviso", () => {
+      const f = armar([{ id: "c1", over: { autoRenewal: false, ...BAJA } }]);
+      expect(buildAvisos(f).map((a) => a.id)).not.toContain("renovacion");
+    });
+
+    it("vencenSinBajas: quienes tienen una baja programada se restan de «vencen» y de «se cobran a mano»", () => {
+      const f = armar(
+        [
+          { id: "c1", over: { gateway: "MANUAL", autoRenewal: false } }, // vence y se cobra a mano
+          { id: "c2", over: { gateway: "MANUAL", autoRenewal: false, ...BAJA } }, // vence pero se va: no
+          { id: "c3", over: { gateway: "FLOW", ...BAJA } }, // vence pero se va: no
+          { id: "c4", over: { gateway: "FLOW" } }, // vence y renueva solo
+        ],
+        [vence("u-c1", "MANUAL"), vence("u-c2", "MANUAL"), vence("u-c3", "FLOW"), vence("u-c4", "FLOW")],
+      );
+      expect(buildAvisos(f).find((a) => a.id === "vencen")?.texto).toBe("2 vencen en 7 días · 1 se cobra a mano");
+    });
+
+    it("vencenSinBajas: si todas las que vencen tienen baja, no sale el aviso", () => {
+      const f = armar([{ id: "c1", over: { gateway: "MANUAL", autoRenewal: false, ...BAJA } }], [vence("u-c1", "MANUAL")]);
+      expect(buildAvisos(f).map((a) => a.id)).not.toContain("vencen");
+    });
+
+    it("vencenSinBajas: una baja ya terminada (NEVER_PAID) no resta: no era una baja programada", () => {
+      const f = armar([{ id: "c1", over: { gateway: "MANUAL", state: "NEVER_PAID", ...BAJA } }], [vence("u-c1", "MANUAL")]);
+      expect(buildAvisos(f).find((a) => a.id === "vencen")?.texto).toBe("1 vence en 7 días · 1 se cobra a mano");
     });
   });
 

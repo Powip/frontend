@@ -217,9 +217,12 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
   const enFlow = client?.gateway === "FLOW";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
+  // Sin un plan vivo: «Se fue» o «Sin plan». Una suscripción cortada ahora queda CANCELED con la fecha de fin de hoy y, si
+  // el cliente nunca pagó, en «Sin plan» (no en «Se fue»): cada acción sobre ella da SUBSCRIPTION_ENDED.
+  const terminada = row.state === "LOST" || row.state === "NEVER_PAID";
   // E3: dar de baja y cortar se ofrecen en manual y en Flow, mientras la suscripción no haya terminado y tenga fecha de fin
   // (sin ella el backend responde NO_END_DATE).
-  const sePuedeDarDeBaja = !!client?.endDate && (manual || enFlow) && row.state !== "LOST";
+  const sePuedeDarDeBaja = !!client?.endDate && (manual || enFlow) && !terminada;
   // «Cortar ahora» se hace sobre una empresa del dueño (el backend la pide): con varias, la persona elige cuál.
   const empresas: EmpresaDelCorte[] = (empresasDelDueño.length > 0 ? empresasDelDueño : [row])
     .filter((r) => r.companyId)
@@ -247,7 +250,8 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
       {client?.pendingPlan && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
           <span className="font-medium">{textoBajadaPendiente(client.pendingPlan, client.nextChargeDate)}</span>
-          {enFlow && boton("deshacerCambio", "Deshacer cambio")}
+          {/* Con la baja programada ya no hay cambios de plan: la bajada pendiente se muestra, pero no se deshace. */}
+          {enFlow && !row.bajaProgramada && boton("deshacerCambio", "Deshacer cambio")}
         </div>
       )}
       {client && row.bajaProgramada && (
@@ -259,7 +263,7 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
       <div className="flex flex-wrap gap-2">
         {client && manual && !row.bajaProgramada && boton("pago", "Registrar pago")}
         {client && manual && !row.bajaProgramada && boton("extender", "Extender")}
-        {client && (manual || enFlow) && !row.bajaProgramada && row.state !== "LOST" && boton("cambiarPlan", "Cambiar plan")}
+        {client && (manual || enFlow) && !row.bajaProgramada && !terminada && boton("cambiarPlan", "Cambiar plan")}
         {/* Con la baja programada el backend rechaza sumar add-ons (SUBSCRIPTION_CANCELING); quitar los que tiene sigue. */}
         {client && !row.bajaProgramada && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
         {sePuedeDarDeBaja && !row.bajaProgramada && boton("baja", "Dar de baja")}
@@ -277,7 +281,7 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
       {client && abierta === "cambiarPlan" && <CambiarPlanDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "deshacerCambio" && <DeshacerCambioDePlanDialog client={client} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
-      {client && abierta === "baja" && <BajaDialog client={client} onClose={cerrar} />}
+      {client && abierta === "baja" && <BajaDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "deshacerBaja" && <DeshacerBajaDialog client={client} onClose={cerrar} />}
       {client && empresas.length > 0 && abierta === "cortar" && (
         <CortarAhoraDialog client={client} empresas={empresas} now={now} onClose={cerrar} />

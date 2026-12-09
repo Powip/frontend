@@ -165,7 +165,7 @@ describe("Add-ons", () => {
   it("en Flow la cortesía sigue igual", async () => {
     (agregarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={onClose} now={NOW} />);
     expect(screen.getByRole("heading", { name: "Agregar add-on" })).toBeInTheDocument();
     expect(screen.queryByText(/llega más adelante/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Cortesía")).toBeChecked();
@@ -213,14 +213,14 @@ describe("Add-ons", () => {
   it("addOnPagoEnFlow", async () => {
     (agregarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={onClose} now={NOW} />);
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.change(screen.getByLabelText("Hasta (opcional)"), { target: { value: "2027-01-10" } });
-    expect(screen.queryByText("Flow lo suma a la próxima factura")).not.toBeInTheDocument();
+    expect(screen.queryByText(/a la próxima factura/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
-    expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
+    expect(screen.getByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
     // El precio es el del catálogo y no lleva fecha de fin: no hay campos para ninguno de los dos.
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Hasta (opcional)")).not.toBeInTheDocument();
@@ -245,7 +245,7 @@ describe("Add-ons", () => {
         response: { status: 409, data: { code: "FLOW_REVIEW_NEEDED", error: "revisar", details: { subscriptionId: "s1", addOnId: "x1", addOnCode: "ia" } } },
       }),
     );
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
@@ -259,7 +259,7 @@ describe("Add-ons", () => {
 
   it("mientras guarda bloquea los campos, para que una falla no deje valores cambiados bajo el mismo requestId", async () => {
     (agregarAddOn as jest.Mock).mockReturnValue(new Promise(() => {}));
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
@@ -274,7 +274,7 @@ describe("Add-ons", () => {
 
   it("pago en Flow: después de PENDING_INVOICE no vuelve a ofrecer confirmar", async () => {
     (agregarAddOn as jest.Mock).mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={jest.fn()} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
@@ -287,7 +287,7 @@ describe("Add-ons", () => {
   it("pago en Flow: tras una falla sin respuesta reintenta lo mismo con el mismo requestId", async () => {
     (agregarAddOn as jest.Mock).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce([]);
     const onClose = jest.fn();
-    conQuery(<AddOnDialog client={client({ gateway: "FLOW" })} onClose={onClose} now={NOW} />);
+    conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={onClose} now={NOW} />);
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
@@ -332,6 +332,121 @@ describe("Add-ons", () => {
     });
   });
 
+  describe("pago en Flow: precio y renovación", () => {
+    const elegirIa = async (c: AdminClient) => {
+      conQuery(<AddOnDialog client={c} onClose={jest.fn()} now={NOW} />);
+      await screen.findByRole("option", { name: "Asistente IA" });
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    };
+
+    it("pagoEnFlowMuestraElPrecio: dice cuánto suma Flow, el del catálogo", async () => {
+      await elegirIa(client({ gateway: "FLOW", autoRenewal: true }));
+      fireEvent.click(screen.getByLabelText("Pago en Flow"));
+      expect(screen.getByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
+      expect(screen.queryByText("Flow lo suma a la próxima factura")).not.toBeInTheDocument();
+    });
+
+    it("pagoEnFlowMuestraElPrecio: en un plan anual usa el monto anual del catálogo", async () => {
+      (fetchAddOns as jest.Mock).mockResolvedValue([{ id: "a1", code: "ia", name: "Asistente IA", amount: 30, annualAmount: 330, currency: "PEN", active: true }]);
+      await elegirIa(client({ gateway: "FLOW", autoRenewal: true, durationDays: 365 }));
+      fireEvent.click(screen.getByLabelText("Pago en Flow"));
+      expect(screen.getByText("Flow suma S/ 330.00 a la próxima factura")).toBeInTheDocument();
+    });
+
+    it("pagoEnFlowMuestraElPrecio: sin elegir add-on, o sin monto en el catálogo, queda el texto de antes", async () => {
+      (fetchAddOns as jest.Mock).mockResolvedValue([{ id: "a1", code: "ia", name: "Asistente IA", amount: 0, currency: "PEN", active: true }]);
+      conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
+      await screen.findByRole("option", { name: "Asistente IA" });
+      fireEvent.click(screen.getByLabelText("Pago en Flow"));
+      expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+      expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
+    });
+
+    it("renovacionApagadaSinPagoEnFlow: con la renovación de Flow apagada solo se ofrece la cortesía", async () => {
+      conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: false })} onClose={jest.fn()} now={NOW} />);
+      await screen.findByRole("option", { name: "Asistente IA" });
+      expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Cortesía")).toBeChecked();
+      expect(screen.getByText("De cortesía, sin cobro.")).toBeInTheDocument();
+    });
+
+    it("con la renovación prendida (o sin dato) «Pago en Flow» se ofrece", async () => {
+      const { unmount } = conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
+      expect(screen.getByLabelText("Pago en Flow")).toBeInTheDocument();
+      unmount();
+      conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: null })} onClose={jest.fn()} now={NOW} />);
+      expect(screen.getByLabelText("Pago en Flow")).toBeInTheDocument();
+    });
+  });
+
+  describe("un add-on pago en Flow que ya se está quitando", () => {
+    // `removeAddOn` lo deja en la lista con la fecha de fin de la suscripción; volver a agregarlo deshace la baja.
+    const quitandose = { code: "ia", name: "Asistente IA", amount: 30, endDate: "2026-12-12", manual: false };
+    const flowConQuita = () => client({ gateway: "FLOW", autoRenewal: true, addOns: [quitandose] });
+
+    it("addOnYaQuitadoSePuedeVolverAAgregar: con «Pago en Flow» se vuelve a agregar y se deshace la quita", async () => {
+      (agregarAddOn as jest.Mock).mockResolvedValue([]);
+      const onClose = jest.fn();
+      conQuery(<AddOnDialog client={flowConQuita()} onClose={onClose} now={NOW} />);
+      await screen.findByRole("option", { name: "Asistente IA" });
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+      expect(screen.queryByText("Ese add-on ya lo paga con Flow.")).not.toBeInTheDocument();
+      expect(screen.getByText(/se está quitando/)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Se arrepintió" } });
+      // Por defecto va de cortesía, que el backend rechaza (ya está activo): solo se deja volver a agregar con Flow.
+      expect(confirmar()).toBeDisabled();
+      fireEvent.click(screen.getByLabelText("Pago en Flow"));
+      expect(confirmar()).toBeEnabled();
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(agregarAddOn).toHaveBeenCalledWith("s1", {
+        requestId: expect.any(String),
+        code: "ia",
+        amount: null,
+        courtesy: false,
+        until: null,
+        reason: "Se arrepintió",
+      });
+    });
+
+    it("un add-on pago de Flow que no se está quitando sigue sin poder agregarse otra vez", async () => {
+      const c = client({ gateway: "FLOW", autoRenewal: true, addOns: [{ ...quitandose, endDate: null }] });
+      conQuery(<AddOnDialog client={c} onClose={jest.fn()} now={NOW} />);
+      await screen.findByRole("option", { name: "Asistente IA" });
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+      expect(screen.getByText("Ese add-on ya lo paga con Flow.")).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("Pago en Flow"));
+      fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Otra vez" } });
+      expect(confirmar()).toBeDisabled();
+    });
+
+    it("quitarAddOnPagoEnFlowDiceHastaCuando: el texto dice hasta el fin de la suscripción, no «Se quita hoy»", () => {
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} now={NOW} />);
+      expect(screen.getByText("Rige hasta el 12-12-2026.")).toBeInTheDocument();
+      expect(screen.queryByText("Se quita hoy.")).not.toBeInTheDocument();
+    });
+
+    it("si la suscripción ya llegó a su fin, Flow lo deja hasta hoy", () => {
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", endDate: "2026-12-08" })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} now={NOW} />);
+      expect(screen.getByText("Rige hasta el 10-12-2026.")).toBeInTheDocument();
+    });
+
+    it("la cortesía de una suscripción de Flow se quita hoy, con o sin fecha propia", () => {
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW" })} addOn={{ ...quitandose, amount: 0, manual: true }} onClose={jest.fn()} now={NOW} />);
+      expect(screen.getByText("Se quita hoy.")).toBeInTheDocument();
+    });
+
+    it("sePuedeQuitar: el pago de Flow que ya se quita no vuelve a ofrecer «Quitar»; la cortesía con fecha sí", () => {
+      const flow = client({ gateway: "FLOW", autoRenewal: true });
+      expect(sePuedeQuitar(quitandose, flow)).toBe(false);
+      expect(sePuedeQuitar({ ...quitandose, endDate: null }, flow)).toBe(true);
+      expect(sePuedeQuitar({ ...quitandose, amount: 0, manual: true }, flow)).toBe(true);
+      // En manual el pago con fecha (la del fin de lo pagado) se puede volver a quitar: el backend lo acepta.
+      expect(sePuedeQuitar(quitandose, client())).toBe(true);
+    });
+  });
+
   it("quitar un add-on pago en manual dice hasta cuándo rige", async () => {
     (quitarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
@@ -347,14 +462,14 @@ describe("Add-ons", () => {
 
   it("quitar una cortesía dice que se quita hoy", () => {
     const addOn = { code: "ia", name: "Asistente IA", amount: 0, endDate: "2027-01-10", manual: true };
-    conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW" })} addOn={addOn} onClose={jest.fn()} now={NOW} />);
+    conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={addOn} onClose={jest.fn()} now={NOW} />);
     expect(screen.getByText("Se quita hoy.")).toBeInTheDocument();
   });
 
   describe("quitar un add-on pago en Flow", () => {
     const pagoEnFlow = { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false };
     const NOTA_FLOW = "Flow lo saca de la próxima factura. Lo ya cobrado no se devuelve";
-    const flow = () => client({ gateway: "FLOW" });
+    const flow = () => client({ gateway: "FLOW", autoRenewal: true });
     const motivo = () => fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
 
     it("explica que Flow lo saca de la próxima factura y manda el DELETE", async () => {
@@ -428,11 +543,11 @@ describe("Add-ons", () => {
   it("sePuedeQuitar: cortesías, pagos de una manual y pagos de Flow; en Mercado Pago solo cortesías", () => {
     const pago = { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false };
     const cortesia = { ...pago, amount: 0, manual: true };
-    expect(sePuedeQuitar(pago, client({ gateway: "FLOW" }))).toBe(true);
+    expect(sePuedeQuitar(pago, client({ gateway: "FLOW", autoRenewal: true }))).toBe(true);
     expect(sePuedeQuitar(pago, client({ gateway: "MANUAL" }))).toBe(true);
     expect(sePuedeQuitar(pago, client({ gateway: "MERCADOPAGO" }))).toBe(false);
     expect(sePuedeQuitar(cortesia, client({ gateway: "MERCADOPAGO" }))).toBe(true);
     expect(sePuedeQuitar(pago, client({ gateway: "FLOW", subscriptionId: null }))).toBe(false);
-    expect(sePuedeQuitar({ ...pago, code: "" }, client({ gateway: "FLOW" }))).toBe(false);
+    expect(sePuedeQuitar({ ...pago, code: "" }, client({ gateway: "FLOW", autoRenewal: true }))).toBe(false);
   });
 });

@@ -630,6 +630,25 @@ describe("bajas desde la ficha", () => {
     }
   });
 
+  it("bajaTerminadaNoEsProgramada: una suscripción cortada o terminada sin haber pagado no ofrece nada de la baja ni cambiar plan", () => {
+    // `cancelNowLocked` deja `cancelRequestedAt` lleno y, sin pagos, el estado es NEVER_PAID («Sin plan»), no LOST.
+    conClientes([
+      client("u1", { state: "NEVER_PAID", gateway: "MANUAL", subscriptionId: "s1", ...BAJA }),
+      client("u2", { state: "NEVER_PAID", gateway: "FLOW", subscriptionId: "s2", ...BAJA, canUndoCancel: false }),
+    ]);
+    const vista = pintar();
+    for (const empresa of ["Empresa c1", "Empresa c2"]) {
+      const ficha = botonesDe(empresa);
+      expect(within(ficha).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
+      expect(within(ficha).queryByText(/Flow no permite deshacer/)).not.toBeInTheDocument();
+      for (const nombre of ["Cortar ahora", "Dar de baja", "Cambiar plan", "Deshacer baja"]) {
+        expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+      }
+      vista.unmount();
+      pintar();
+    }
+  });
+
   it("quien se fue con la baja ya vigente no muestra la línea de baja programada", () => {
     conClientes([client("u3", { state: "LOST", subscriptionId: "s3", ...BAJA })]);
     pintar();
@@ -651,6 +670,22 @@ describe("bajas desde la ficha", () => {
       vista.unmount();
       pintar();
     }
+  });
+
+  it("con la baja programada no se ofrece «Deshacer cambio» de la bajada de plan pendiente", () => {
+    // El texto de la bajada pendiente se queda (es información); el botón no: con la baja programada no hay cambios de plan.
+    conClientes([
+      client("u1", { gateway: "FLOW", subscriptionId: "s1", pendingPlan: "Basic", ...BAJA, canUndoCancel: false }),
+      client("u2", { gateway: "FLOW", subscriptionId: "s2", pendingPlan: "Basic" }),
+    ]);
+    const vista = pintar();
+    let ficha = botonesDe("Empresa c1");
+    expect(within(ficha).getByText(/Baja a Basic/)).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Deshacer cambio" })).not.toBeInTheDocument();
+    vista.unmount();
+    pintar();
+    ficha = botonesDe("Empresa c2");
+    expect(within(ficha).getByRole("button", { name: "Deshacer cambio" })).toBeInTheDocument();
   });
 
   it("sin baja programada «Agregar add-on» sigue ofreciéndose", () => {
@@ -734,5 +769,45 @@ describe("bajas desde la ficha", () => {
     const ficha = botonesDe("Empresa c3");
     fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
     expect(screen.getByText(/Esta empresa está exenta/)).toBeInTheDocument();
+  });
+});
+
+// FEAT-37 E3: el aviso «bajas programadas en los próximos 7 días» abre Clientes con este filtro (solo por enlace).
+describe("filtros de enlace", () => {
+  const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: false };
+
+  it("bajaProgramadaFiltra: el enlace del aviso deja solo las filas con baja programada", () => {
+    conClientes([
+      client("u1", { ...BAJA }),
+      client("u2", { gateway: "MANUAL", ...BAJA }),
+      client("u3"),
+      client("u4", { state: "NEVER_PAID", ...BAJA }), // cortada sin haber pagado: no es una baja programada
+      client("u9", { mrr: 129 }),
+    ]);
+    mockQuery = "filtro=baja-programada";
+    pintar();
+    expect(filas()).toHaveLength(2);
+    const texto = filas().map((f) => f.textContent).join("|");
+    expect(texto).toContain("Empresa c1");
+    expect(texto).toContain("Empresa c2");
+    expect(texto).not.toContain("Empresa c3");
+    expect(texto).not.toContain("Empresa c4");
+    // Como el de «Renovación apagada», no es uno de los chips fijos: aparece con su cuenta y se quita con la ✕.
+    expect(screen.getByRole("button", { name: "Quitar filtro Baja programada" })).toHaveTextContent("Baja programada 2");
+    fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Baja programada" }));
+    expect(filas()).toHaveLength(5);
+  });
+
+  it("renovacionApagadaSinBajas: el filtro «Renovación apagada» no trae las bajas de Flow", () => {
+    conClientes([
+      client("u1", { autoRenewal: false }),
+      client("u2", { autoRenewal: false, ...BAJA }),
+      client("u3"),
+    ]);
+    mockQuery = "filtro=renovacion-apagada";
+    pintar();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c1");
+    expect(screen.getByRole("button", { name: "Quitar filtro Renovación apagada" })).toHaveTextContent("Renovación apagada 1");
   });
 });

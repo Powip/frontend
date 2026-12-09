@@ -33,6 +33,10 @@ function pago(d: Detalle): string {
   return p.renew === true && fin ? `${base} y renovó hasta el ${diaCorto(fin)}` : base;
 }
 
+/** E3: el add-on que Flow suma o saca de su factura lleva `flow: true` en el detalle. */
+const PAGO_EN_FLOW = " (pago en Flow)";
+const enFlow = (d: Detalle): string => (d.flow === true ? PAGO_EN_FLOW : "");
+
 function addOnAgregado(d: Detalle): string {
   const nombre = texto(d.name) ?? texto(d.code) ?? "un add-on";
   const despues = objeto(d.after);
@@ -41,7 +45,7 @@ function addOnAgregado(d: Detalle): string {
     return `Agregó ${nombre} de cortesía${hasta ? ` hasta el ${diaCorto(hasta)}` : ""}`;
   }
   const monto = numero(despues.amount);
-  return monto !== null && monto > 0 ? `Agregó ${nombre} (${soles(monto)})` : `Agregó ${nombre}`;
+  return `${monto !== null && monto > 0 ? `Agregó ${nombre} (${soles(monto)})` : `Agregó ${nombre}`}${enFlow(d)}`;
 }
 
 function ofertaDeAddOn(d: Detalle): string {
@@ -135,7 +139,7 @@ export function textoAccion(a: AdminAction): string {
     case "ADDON_ADDED":
       return addOnAgregado(d);
     case "ADDON_REMOVED":
-      return `Quitó ${texto(d.name) ?? texto(d.code) ?? "un add-on"}`;
+      return `Quitó ${texto(d.name) ?? texto(d.code) ?? "un add-on"}${enFlow(d)}`;
     case "EXEMPTION_SET": {
       const hasta = texto(objeto(d.after).until);
       return hasta ? `Eximió hasta el ${diaCorto(hasta)}` : "Eximió sin fecha";

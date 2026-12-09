@@ -273,11 +273,36 @@ describe("en Flow", () => {
     expect(confirmar()).toBeEnabled();
   });
 
+  it("previewConTimeout: si el cálculo se corta por el tope de tiempo, dice que se pruebe de nuevo y deja reintentar", async () => {
+    // axios corta con ECONNABORTED y sin respuesta: es una falla sin respuesta clara, no un rechazo del backend.
+    const timeout = Object.assign(new Error("timeout of 20000ms exceeded"), { isAxiosError: true, code: "ECONNABORTED" });
+    mockPreview.mockRejectedValueOnce(timeout).mockResolvedValueOnce(SUBE);
+    pintar();
+    await elegirPlan("p2");
+    expect(await screen.findByText(/No se pudo calcular lo que cobra Flow. Probá de nuevo/)).toBeInTheDocument();
+    expect(screen.queryByText("Calculando lo que cobra Flow…")).not.toBeInTheDocument();
+    escribirMotivo();
+    expect(confirmar()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText(/Flow le cobra S\/ 66.67 a la tarjeta hoy/)).toBeInTheDocument();
+    expect(confirmar()).toBeEnabled();
+  });
+
   it("un 502 de Flow en el preview tampoco deja confirmar", async () => {
     mockPreview.mockRejectedValue(errorHttp(502, { code: "FLOW_ERROR", error: "Flow respondió mal" }));
     pintar();
     await elegirPlan("p2");
     expect(await screen.findByText("No se pudo calcular lo que cobra Flow. Probá de nuevo")).toBeInTheDocument();
+    escribirMotivo();
+    expect(confirmar()).toBeDisabled();
+  });
+
+  it("una suscripción programada a la que le falta el importe del primer cobro tampoco se confirma", async () => {
+    mockPreview.mockResolvedValue({ ...PROGRAMADA, nextTotal: null });
+    pintar(client({ gateway: "MANUAL", scheduled: { plan: "Basic", startDate: "2026-12-21", amount: 99 } }));
+    await elegirPlan("p2");
+    expect(await screen.findByText("No se pudo calcular lo que cobra Flow. Probá de nuevo")).toBeInTheDocument();
+    expect(screen.queryByText(/Se reemplaza la suscripción programada/)).not.toBeInTheDocument();
     escribirMotivo();
     expect(confirmar()).toBeDisabled();
   });

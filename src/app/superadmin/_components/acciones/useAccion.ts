@@ -25,7 +25,8 @@ import {
  * devuelve un texto, no es un éxito. Se muestra como error, el diálogo sigue abierto para reintentar, y las listas se
  * refrescan porque algo sí se guardó.
  *
- * `contexto` es el de `mensajeError`: `"plan"` en cambiar plan, bajas y cortar ahora (E3).
+ * `contexto` es el de `mensajeError` (ver `ContextoError`): `"plan"` en cambiar plan, deshacer el cambio y los add-ons de Flow;
+ * `"baja"` en programar la baja, deshacerla y cortar ahora (E3). Sin contexto, el de «Registrar pago» y «Extender».
  *
  * FEAT-37 E3 — `FLOW_REVIEW_NEEDED`: Flow pudo haber aplicado el cambio. Cuenta como `incierto` (campos bloqueados, el
  * requestId no cambia: nunca se reintenta con uno nuevo solo), pero no lleva el aviso de «reintentá sin cambiar nada»:

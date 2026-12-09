@@ -31,7 +31,17 @@ it("previsualizarPlan pide plan-preview con el planId y devuelve lo que calcula 
   const preview = { kind: "UP", chargeToday: 90, currency: "PEN", effectiveOn: "2027-01-05", nextTotal: 189 };
   get.mockResolvedValue({ data: preview });
   await expect(previsualizarPlan(SUB, "p-2")).resolves.toBe(preview);
-  expect(get).toHaveBeenCalledWith(`${BASE}/subscriptions/s%201/plan-preview`, { params: { planId: "p-2" } });
+  expect(get).toHaveBeenCalledWith(`${BASE}/subscriptions/s%201/plan-preview`, { params: { planId: "p-2" }, timeout: 20_000 });
+});
+
+it("previsualizarSinCuelgue: el preview tiene su propio tope de 20 s (axiosAuth no trae uno)", async () => {
+  get.mockResolvedValue({ data: { kind: "DOWN", chargeToday: null, currency: "PEN", effectiveOn: "2027-01-05", nextTotal: 99 } });
+  await previsualizarPlan(SUB, "p-2");
+  expect(get.mock.calls[0][1]).toMatchObject({ timeout: 20_000 });
+  // Las otras llamadas del archivo no lo llevan: es solo del preview.
+  post.mockResolvedValue({ data: RESULTADO });
+  await cambiarPlan(SUB, { requestId: "r-1", planId: "p-2", reason: "x" });
+  expect(post.mock.calls[0][2]).toBeUndefined();
 });
 
 it("cambiarPlan hace POST a /plan con el cuerpo tal cual, con o sin la diferencia", async () => {

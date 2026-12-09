@@ -19,11 +19,22 @@ const conFlow = (client: AdminClient) => client.gateway === "FLOW" || !!client.s
 const rucsQueRenuevan = (client: AdminClient) => client.extraRucs.filter((r) => r.renewing).length;
 
 /**
- * Lo que dice el diálogo de baja (textos fijos del plan 9; solo se suman los agregados que corresponden). Cada línea va
- * aparte: la primera siempre, «Flow no le cobra más» si hay Flow, y los RUC extra si renuevan.
+ * Sin días pagados: el último ya pasó (en Lima). El backend no programa nada: la baja rige en el acto y queda como «Se fue».
+ * Con el último día igual a hoy todavía rige hasta ese día.
  */
-export function textoDeBaja(client: AdminClient): string[] {
-  const lineas = [`Sigue con acceso hasta el ${diaCorto(client.endDate, true)}. Desde el día siguiente queda como "Se fue"`];
+const yaVencio = (client: AdminClient, hoy: LimaDay): boolean => !!client.endDate && client.endDate < hoy;
+
+/**
+ * Lo que dice el diálogo de baja (textos fijos del plan 9; solo se suman los agregados que corresponden). Cada línea va
+ * aparte: la primera siempre, «Flow no le cobra más» si hay Flow, y los RUC extra si renuevan. Con la suscripción ya
+ * vencida (`hoy` es el día de Lima), la primera dice que la baja corre hoy en vez de prometer acceso.
+ */
+export function textoDeBaja(client: AdminClient, hoy?: LimaDay): string[] {
+  const lineas = [
+    hoy && yaVencio(client, hoy)
+      ? `Ya venció el ${diaCorto(client.endDate, true)}: la baja corre hoy. Queda como "Se fue"`
+      : `Sigue con acceso hasta el ${diaCorto(client.endDate, true)}. Desde el día siguiente queda como "Se fue"`,
+  ];
   if (conFlow(client)) lineas.push("Flow no le cobra más");
   const rucs = rucsQueRenuevan(client);
   if (rucs === 1) lineas.push("Su RUC extra deja de renovarse");
@@ -59,11 +70,17 @@ export function avisosDeBajaDeshecha(resultado: Partial<BajaDeshecha> | null | u
 }
 
 /** Programa la baja al final del período pagado. */
-export function BajaDialog({ client, onClose }: { client: AdminClient; onClose: () => void }) {
+export function BajaDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
+  const hoy = hoyLima(now ?? new Date());
+  const vencida = yaVencio(client, hoy);
   const [motivo, setMotivo] = useState("");
   const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
     (requestId) => programarBaja(client.subscriptionId ?? "", { requestId, reason: motivo.trim() }),
-    client.endDate ? `Baja programada: sigue con acceso hasta el ${diaCorto(client.endDate, true)}` : "Baja programada",
+    vencida
+      ? `Baja aplicada hoy: ya venció el ${diaCorto(client.endDate, true)} y queda como "Se fue"`
+      : client.endDate
+        ? `Baja programada: sigue con acceso hasta el ${diaCorto(client.endDate, true)}`
+        : "Baja programada",
     undefined,
     "baja",
   );
@@ -77,12 +94,16 @@ export function BajaDialog({ client, onClose }: { client: AdminClient; onClose: 
   return (
     <DialogoAccion
       titulo="Dar de baja"
-      descripcion={`Programa la baja de ${client.plan ?? "la suscripción"} al final del período pagado.`}
+      descripcion={
+        vencida
+          ? `Da de baja ${client.plan ?? "la suscripción"}: no quedan días pagados.`
+          : `Programa la baja de ${client.plan ?? "la suscripción"} al final del período pagado.`
+      }
       guardando={guardando}
       onClose={onClose}
     >
       <ul className="list-inside list-disc space-y-0.5 font-semibold text-pc-text">
-        {textoDeBaja(client).map((linea) => (
+        {textoDeBaja(client, hoy).map((linea) => (
           <li key={linea}>{linea}</li>
         ))}
       </ul>

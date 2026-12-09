@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
-import { DURACION_PLAN_DIAS, esIncierto, esMontoValido, MEDIOS, mensajeError } from "@/lib/superadmin/acciones";
+import { DURACION_PLAN_DIAS, esIncierto, esMontoValido, esPlanAnual, MEDIOS, mensajeError } from "@/lib/superadmin/acciones";
 import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import type { AdminClient, ManualPaymentMethod, PlanPreview } from "@/lib/superadmin/types";
 import { fetchPlans } from "@/services/onboardingService";
@@ -22,9 +22,6 @@ const FALLO_CALCULO_FLOW = "No se pudo calcular lo que cobra Flow. Probá de nue
 const FALLO_CALCULO = "No se pudo calcular el cambio. Probá de nuevo";
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
-
-/** Ciclo anual: la misma regla que la pantalla del cliente (`PlanBillingClient`). */
-const esAnual = (durationDays: number) => durationDays >= 365;
 
 /**
  * El texto de cada caso del preview (fijos del plan 9; el importe y las fechas los pone el backend). En un plan anual,
@@ -48,12 +45,14 @@ const TIPOS_DE_PREVIEW: readonly string[] = ["UP", "DOWN", "SCHEDULED", "MANUAL"
 const esNumero = (valor: unknown): valor is number => typeof valor === "number" && Number.isFinite(valor);
 
 /**
- * Un preview que se puede mostrar. Un tipo que este panel no conoce (el backend suma uno nuevo) o una subida sin importe
- * (nulo o ausente) se tratan como un preview fallido: no hay texto honesto que mostrar y no se confirma.
+ * Un preview que se puede mostrar. Un tipo que este panel no conoce (el backend suma uno nuevo) o una subida o una programada sin
+ * importe (nulo o ausente) se tratan como un preview fallido: no hay texto honesto que mostrar y no se confirma.
  */
 function sePuedeMostrar(p: PlanPreview): boolean {
   if (!TIPOS_DE_PREVIEW.includes(p.kind)) return false;
   if (p.kind === "UP") return esNumero(p.chargeToday) && esNumero(p.nextTotal);
+  // El texto de la programada también dice el importe del primer cobro de Flow.
+  if (p.kind === "SCHEDULED") return esNumero(p.nextTotal);
   return true;
 }
 
@@ -198,7 +197,7 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
             )}
           </Nota>
         )}
-        {previewListo && <p className="font-semibold text-pc-text">{textoDelCaso(preview, esAnual(duracion))}</p>}
+        {previewListo && <p className="font-semibold text-pc-text">{textoDelCaso(preview, esPlanAnual(duracion))}</p>}
 
         {esManual && (
           <>

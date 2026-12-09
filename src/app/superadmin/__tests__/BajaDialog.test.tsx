@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AdminClient } from "@/lib/superadmin/types";
 import { cortarAhora, deshacerBaja, programarBaja } from "@/services/superadminActions";
+import { toast } from "sonner";
 import { BajaDialog, CortarAhoraDialog, DeshacerBajaDialog, type EmpresaDelCorte } from "../_components/acciones/BajaDialog";
 
 jest.mock("@/services/superadminActions", () => ({
@@ -88,7 +89,7 @@ beforeEach(() => {
 const envolver = (hijo: React.ReactNode) => <QueryClientProvider client={new QueryClient()}>{hijo}</QueryClientProvider>;
 
 const pintarBaja = (c: AdminClient = client(), onClose = jest.fn()) => {
-  render(envolver(<BajaDialog client={c} onClose={onClose} />));
+  render(envolver(<BajaDialog client={c} onClose={onClose} now={NOW} />));
   return onClose;
 };
 const pintarDeshacer = (c: AdminClient = conBaja(), onClose = jest.fn()) => {
@@ -135,6 +136,64 @@ describe("BajaDialog", () => {
       }),
     );
     expect(screen.getByText("Sus 2 RUC extra dejan de renovarse")).toBeInTheDocument();
+  });
+
+  describe("una suscripción que ya venció (el backend corta en el acto)", () => {
+    // Hoy en Lima: 10-12-2026. Con el último día pagado antes de hoy no hay nada que respetar: la baja rige hoy.
+    const YA_VENCIO = 'Ya venció el 08-12-2026: la baja corre hoy. Queda como "Se fue"';
+
+    it("bajaVencidaDiceQueCorreHoy: en mora, con el fin antes de hoy, no promete acceso", () => {
+      pintarBaja(manual({ state: "OVERDUE", endDate: "2026-12-08" }));
+      expect(screen.getByText(YA_VENCIO)).toBeInTheDocument();
+      expect(screen.queryByText(/Sigue con acceso hasta/)).not.toBeInTheDocument();
+    });
+
+    it("bajaVencidaDiceQueCorreHoy: suma las líneas de Flow y de RUC extra como siempre", () => {
+      pintarBaja(
+        client({
+          state: "OVERDUE",
+          endDate: "2026-12-08",
+          extraRucs: [
+            { activeUntil: "2026-12-30", amount: 20, renewing: true },
+            { activeUntil: "2026-12-30", amount: 20, renewing: true },
+          ],
+        }),
+      );
+      expect(screen.getByText(YA_VENCIO)).toBeInTheDocument();
+      expect(screen.getByText("Flow no le cobra más")).toBeInTheDocument();
+      expect(screen.getByText("Sus 2 RUC extra dejan de renovarse")).toBeInTheDocument();
+    });
+
+    it("bajaVencidaDiceQueCorreHoy: el aviso de éxito dice lo mismo", async () => {
+      (toast.success as jest.Mock).mockClear();
+      mockBaja.mockResolvedValue(RESPUESTA);
+      const onClose = pintarBaja(manual({ state: "OVERDUE", endDate: "2026-12-08" }));
+      escribirMotivo();
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith('Baja aplicada hoy: ya venció el 08-12-2026 y queda como "Se fue"');
+    });
+
+    it("con el último día pagado igual a hoy todavía rige hasta ese día (el backend corta solo si es anterior)", () => {
+      pintarBaja(manual({ endDate: "2026-12-10" }));
+      expect(screen.getByText('Sigue con acceso hasta el 10-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
+      expect(screen.queryByText(/Ya venció/)).not.toBeInTheDocument();
+    });
+
+    it("el día de Lima manda: a las 02:00 UTC del 11 todavía es el 10 en Lima", () => {
+      render(envolver(<BajaDialog client={manual({ endDate: "2026-12-10" })} onClose={jest.fn()} now={new Date("2026-12-11T02:00:00Z")} />));
+      expect(screen.getByText(/Sigue con acceso hasta el 10-12-2026/)).toBeInTheDocument();
+    });
+
+    it("una suscripción vigente conserva su aviso de éxito de siempre", async () => {
+      (toast.success as jest.Mock).mockClear();
+      mockBaja.mockResolvedValue(RESPUESTA);
+      const onClose = pintarBaja(manual());
+      escribirMotivo();
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith("Baja programada: sigue con acceso hasta el 24-12-2026");
+    });
   });
 
   it("con un solo RUC extra lo dice en singular", () => {

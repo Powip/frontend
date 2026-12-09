@@ -43,6 +43,19 @@ it("texto de cada acción", () => {
   expect(textoAccion(accion("SUSPENSION_LIFTED", { lifted: [] }))).toBe("Levantó la suspensión");
 });
 
+it("addOnsDeFlowDicenPagoEnFlow: agregar y quitar un add-on pago en Flow lo aclara", () => {
+  const flow = { flow: true };
+  expect(
+    textoAccion(accion("ADDON_ADDED", { code: "COURIER", name: "Courier", before: null, after: { amount: 25, courtesy: false, endDate: null }, ...flow })),
+  ).toBe("Agregó Courier (S/ 25) (pago en Flow)");
+  expect(textoAccion(accion("ADDON_ADDED", { code: "COURIER", name: "Courier", ...flow }))).toBe("Agregó Courier (pago en Flow)");
+  expect(textoAccion(accion("ADDON_REMOVED", { code: "COURIER", name: "Courier", ...flow }))).toBe("Quitó Courier (pago en Flow)");
+  expect(textoAccion(accion("ADDON_REMOVED", { code: "COURIER", ...flow }))).toBe("Quitó COURIER (pago en Flow)");
+  // Sin la marca (o con otro valor) el texto es el de siempre.
+  expect(textoAccion(accion("ADDON_REMOVED", { code: "COURIER", name: "Courier", flow: false }))).toBe("Quitó Courier");
+  expect(textoAccion(accion("ADDON_REMOVED", { code: "COURIER", name: "Courier", flow: "true" }))).toBe("Quitó Courier");
+});
+
 it("acción desconocida muestra su nombre", () => {
   expect(textoAccion(accion("USER_DEACTIVATED"))).toBe("USER_DEACTIVATED");
 });

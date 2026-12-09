@@ -31,7 +31,8 @@ type Filtro =
   | "sin-empresa"
   | "sin-canal"
   | "suspendidas"
-  | "renovacion-apagada";
+  | "renovacion-apagada"
+  | "baja-programada";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
 // `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
@@ -56,12 +57,21 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
   // Suspendidas desde el panel: la lista sale de las suscripciones y se cruza con las empresas (E2 F7, «Qué atender hoy»).
   { id: "suspendidas", label: "Suspendidas", cumple: (r) => r.suspended, necesita: ["suscripciones", "empresas"] },
 ];
+// Filtros que solo se abren desde un enlace (los avisos de «Qué atender hoy»): no tienen chip fijo; mientras están activos
+// aparece uno con su cuenta y una ✕ para quitarlo.
 const RENOVACION_APAGADA = {
   id: "renovacion-apagada" as const,
   label: "Renovación apagada",
   cumple: (r: ClientRow) => r.renewalOff,
   necesita: ["suscripciones"] as Fuente[],
 };
+const BAJA_PROGRAMADA = {
+  id: "baja-programada" as const,
+  label: "Baja programada",
+  cumple: (r: ClientRow) => r.bajaProgramada,
+  necesita: ["suscripciones"] as Fuente[],
+};
+const FILTROS_DE_ENLACE = [RENOVACION_APAGADA, BAJA_PROGRAMADA];
 
 const USOS: { id: Uso; label: string; cumple: (r: ClientRow) => boolean }[] = [
   { id: "todas", label: "Todo uso", cumple: () => true },
@@ -109,7 +119,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
 
   const [filtro, setFiltro] = useState<Filtro>(() => {
     const valor = params?.get("filtro");
-    return valor && [...FILTROS.map((f) => f.id), RENOVACION_APAGADA.id].includes(valor as Filtro) ? (valor as Filtro) : "todos";
+    return valor && [...FILTROS, ...FILTROS_DE_ENLACE].some((f) => f.id === valor) ? (valor as Filtro) : "todos";
   });
   const [uso, setUso] = useState<Uso>(() => {
     const valor = params?.get("uso");
@@ -149,7 +159,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     [rows, abierta?.ownerId],
   );
 
-  const filtroActual = filtro === RENOVACION_APAGADA.id ? RENOVACION_APAGADA : FILTROS.find((f) => f.id === filtro)!;
+  const filtroDeEnlace = FILTROS_DE_ENLACE.find((f) => f.id === filtro) ?? null;
+  const filtroActual = filtroDeEnlace ?? FILTROS.find((f) => f.id === filtro)!;
   const usoActual = USOS.find((u) => u.id === uso)!;
   const texto = busqueda.trim().toLowerCase();
   const visibles = rows.filter(
@@ -335,17 +346,17 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
               </button>
             );
           })}
-          {filtro === RENOVACION_APAGADA.id && (
+          {filtroDeEnlace && (
             <button
               type="button"
-              aria-label="Quitar filtro Renovación apagada"
+              aria-label={`Quitar filtro ${filtroDeEnlace.label}`}
               onClick={() => {
                 setFiltro("todos");
                 sincronizarUrl({ filtro: null });
               }}
               className="rounded-full border border-pc-primary bg-pc-primary px-3 py-1 text-[12px] font-semibold text-white"
             >
-              {RENOVACION_APAGADA.label} {cuenta(RENOVACION_APAGADA)} ✕
+              {filtroDeEnlace.label} {cuenta(filtroDeEnlace)} ✕
             </button>
           )}
         </div>
