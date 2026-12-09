@@ -140,3 +140,93 @@ it("el filtro del historial tiene el grupo Altas", () => {
     acciones: ["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"],
   });
 });
+
+// FEAT-37 E3: cambio de plan y bajas. El detalle lo arma `AdminActionsServiceImpl` de ms-subscription.
+it("textosDeCambioDePlanYBajas: cambio de plan según el caso", () => {
+  const cambio = (detail: Record<string, unknown> | null) => textoAccion(accion("PLAN_CHANGED", detail));
+  expect(cambio({ from: "Basic", to: "Medium", kind: "UP", chargeToday: 90, effectiveOn: "2027-01-05" })).toBe(
+    "Cambió el plan de Basic a Medium (Flow cobró S/ 90 hoy)",
+  );
+  expect(cambio({ from: "Medium", to: "Basic", kind: "DOWN", chargeToday: null, effectiveOn: "2027-01-05" })).toBe(
+    "Cambió el plan de Medium a Basic (rige desde el 05-01)",
+  );
+  expect(cambio({ from: "Basic", to: "Medium", kind: "SCHEDULED", chargeToday: null, effectiveOn: "2026-12-21" })).toBe(
+    "Cambió el plan de Basic a Medium (primer cobro el 21-12)",
+  );
+  expect(cambio({ from: "Basic", to: "Medium", kind: "MANUAL", chargeToday: null, effectiveOn: "2026-12-10" })).toBe(
+    "Cambió el plan de Basic a Medium",
+  );
+  expect(
+    cambio({
+      from: "Basic",
+      to: "Medium",
+      kind: "MANUAL",
+      effectiveOn: "2026-12-10",
+      payment: { amount: 30.5, paidOn: "2026-12-10", method: "YAPE", operation: null },
+    }),
+  ).toBe("Cambió el plan de Basic a Medium y registró una diferencia de S/ 30.50 (Yape)");
+  expect(cambio({ from: "Medium", to: "Basic", kind: "DOWN", effectiveOn: "2027-01-05", alreadyInFlow: true })).toBe(
+    "Cambió el plan de Medium a Basic (rige desde el 05-01; ya estaba aplicado en Flow)",
+  );
+});
+
+it("textosDeCambioDePlanYBajas: deshacer la bajada de plan", () => {
+  const deshacer = (detail: Record<string, unknown> | null) => textoAccion(accion("PLAN_CHANGE_UNDONE", detail));
+  expect(deshacer({ plan: "Medium", undone: "Basic", pendingPlanDate: "2027-01-05", flow: true })).toBe(
+    "Deshizo la bajada de plan a Basic: sigue con Medium",
+  );
+  expect(deshacer({ undone: "Basic" })).toBe("Deshizo la bajada de plan a Basic");
+  expect(deshacer(null)).toBe("Deshizo el cambio de plan programado");
+});
+
+it("textosDeCambioDePlanYBajas: baja programada", () => {
+  const baja = (detail: Record<string, unknown> | null) => textoAccion(accion("CANCEL_SCHEDULED", detail));
+  expect(baja({ kind: "AT_PERIOD_END", gateway: "MANUAL", endDate: "2027-01-11", scheduledCanceled: [], extraRucs: [] })).toBe(
+    "Programó la baja: sigue con acceso hasta el 11-01",
+  );
+  expect(
+    baja({
+      kind: "AT_PERIOD_END",
+      endDate: "2027-01-11",
+      scheduledCanceled: ["s-2"],
+      extraRucs: [{ id: "r-1" }, { id: "r-2" }],
+    }),
+  ).toBe("Programó la baja: sigue con acceso hasta el 11-01 (2 RUC extra dejan de renovarse; se canceló la Flow programada)");
+  expect(baja({ kind: "AT_PERIOD_END", endDate: "2027-01-11", extraRucs: [{ id: "r-1" }] })).toBe(
+    "Programó la baja: sigue con acceso hasta el 11-01 (1 RUC extra deja de renovarse)",
+  );
+  expect(baja({ kind: "NOW", endDate: "2026-12-05" })).toBe("Dio de baja ya mismo: no le quedaban días pagados");
+  expect(baja(null)).toBe("Programó la baja");
+});
+
+it("textosDeCambioDePlanYBajas: deshacer la baja avisa lo que no vuelve", () => {
+  const deshacer = (detail: Record<string, unknown> | null) => textoAccion(accion("CANCEL_UNDONE", detail));
+  expect(deshacer({ rucsNotRestored: 0, scheduledFlowsNotRestored: [] })).toBe("Deshizo la baja");
+  expect(deshacer({ rucsNotRestored: 2, scheduledFlowsNotRestored: [{ subscriptionId: "s-2", startDate: "2026-12-21" }] })).toBe(
+    "Deshizo la baja (2 RUC extra no vuelven; la Flow programada no vuelve)",
+  );
+  expect(deshacer({ rucsNotRestored: 1 })).toBe("Deshizo la baja (1 RUC extra no vuelve)");
+  expect(deshacer(null)).toBe("Deshizo la baja");
+});
+
+it("textosDeCambioDePlanYBajas: cortar ahora dice los días pagados que perdió", () => {
+  const cortar = (detail: Record<string, unknown> | null) => textoAccion(accion("CANCELED_NOW", detail));
+  expect(cortar({ gateway: "FLOW", previousEndDate: "2026-12-22", lostDays: 12 })).toBe("Cortó el acceso ahora (perdió 12 días pagados)");
+  expect(cortar({ lostDays: 1 })).toBe("Cortó el acceso ahora (perdió 1 día pagado)");
+  expect(cortar({ lostDays: 0 })).toBe("Cortó el acceso ahora");
+  expect(cortar({})).toBe("Cortó el acceso ahora");
+  expect(cortar(null)).toBe("Cortó el acceso ahora");
+});
+
+it("textosDeCambioDePlanYBajas: el filtro del historial tiene los grupos de planes y bajas", () => {
+  expect(TIPOS_ACCION.find((t) => t.id === "planes")).toEqual({
+    id: "planes",
+    label: "Cambios de plan",
+    acciones: ["PLAN_CHANGED", "PLAN_CHANGE_UNDONE"],
+  });
+  expect(TIPOS_ACCION.find((t) => t.id === "bajas")).toEqual({
+    id: "bajas",
+    label: "Bajas",
+    acciones: ["CANCEL_SCHEDULED", "CANCEL_UNDONE", "CANCELED_NOW"],
+  });
+});

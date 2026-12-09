@@ -6,10 +6,13 @@ import type {
   AdminOffer,
   AdminPayment,
   AdminSubscription,
+  BajaDeshecha,
   LimaDay,
   ManualPaymentMethod,
   OfferChannel,
   OfferDiscount,
+  PlanPreview,
+  ResultadoSuscripcion,
 } from "@/lib/superadmin/types";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
@@ -111,5 +114,62 @@ export async function ofrecerAddOn(
 /** T4-2: ofertas de los últimos `days` días (la más nueva primero). */
 export async function getOfertas(days = 90): Promise<AdminOffer[]> {
   const { data } = await axiosAuth.get(`${base()}/offers`, { params: { days } });
+  return data;
+}
+
+// FEAT-37 E3 — cambiar el plan, bajas y cortar ahora. Mismas reglas que las de arriba: solo superadmin y un requestId
+// por intento. Los errores suben tal cual (`mensajeError(e, "plan")` los lee). Con `FLOW_ERROR` y `FLOW_REVIEW_NEEDED`
+// nunca se manda un requestId nuevo solo: lo decide la persona después de mirar Flow.
+
+/** Qué pasaría al cambiar a `planId`: lo que Flow cobra hoy y desde cuándo rige. No cambia nada. */
+export async function previsualizarPlan(subscriptionId: string, planId: string): Promise<PlanPreview> {
+  const { data } = await axiosAuth.get(`${base()}/subscriptions/${id(subscriptionId)}/plan-preview`, { params: { planId } });
+  return data;
+}
+
+/** Cambia el plan. `difference` es solo de una manual (la diferencia que ya cobró el superadmin); en Flow da 422. */
+export async function cambiarPlan(
+  subscriptionId: string,
+  body: {
+    requestId: string;
+    planId: string;
+    difference?: { amount: number; paidOn: LimaDay; method: ManualPaymentMethod; operation?: string | null };
+    reason: string;
+  },
+): Promise<ResultadoSuscripcion> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/plan`, body);
+  return data;
+}
+
+/** Deshace una bajada de plan programada en Flow. */
+export async function deshacerCambioDePlan(
+  subscriptionId: string,
+  body: { requestId: string; reason: string },
+): Promise<ResultadoSuscripcion> {
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/plan-change`, { data: body });
+  return data;
+}
+
+/** Programa la baja al fin del período pagado. Repetirla con una baja ya programada también da 200. */
+export async function programarBaja(
+  subscriptionId: string,
+  body: { requestId: string; reason: string },
+): Promise<ResultadoSuscripcion> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, body);
+  return data;
+}
+
+/** Deshace una baja programada (solo una manual: la de Flow da 409 `FLOW_CANNOT_UNDO`). */
+export async function deshacerBaja(subscriptionId: string, body: { requestId: string; reason: string }): Promise<BajaDeshecha> {
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, { data: body });
+  return data;
+}
+
+/** Corta el acceso hoy. `confirmation` es el nombre de la empresa tal como lo escribió la persona. */
+export async function cortarAhora(
+  subscriptionId: string,
+  body: { requestId: string; reason: string; companyId: string; confirmation: string },
+): Promise<ResultadoSuscripcion> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-now`, body);
   return data;
 }

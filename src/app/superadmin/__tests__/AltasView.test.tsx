@@ -97,6 +97,9 @@ const cliente = (userId: string, over: Partial<AdminClient> = {}): AdminClient =
   flowCharging: null,
   acquisitionChannel: "OTHER",
   acquisitionPartnerCode: null,
+  cancelRequestedAt: null,
+  cancelReason: null,
+  canUndoCancel: false,
   ...over,
 });
 

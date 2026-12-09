@@ -154,6 +154,7 @@ it("sin empresa no hay botones de empresa", () => {
         nextAmount: 99, pendingPlan: null, scheduled: null, addOns: [], extraRucs: [], firstPaymentAt: null,
         lastPaymentAt: null, lastPaymentAmount: null, paymentsCount: 1, totalPaid: 99, lastFailedAt: null,
         checkoutAttempts: 0, subscriptionId: null, flowCharging: null, acquisitionChannel: null, acquisitionPartnerCode: null,
+        cancelRequestedAt: null, cancelReason: null, canUndoCancel: false,
       },
     ],
   });

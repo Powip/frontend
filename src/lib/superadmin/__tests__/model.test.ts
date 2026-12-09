@@ -55,6 +55,9 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   flowCharging: null,
   acquisitionChannel: null,
   acquisitionPartnerCode: null,
+  cancelRequestedAt: null,
+  cancelReason: null,
+  canUndoCancel: false,
   ...over,
 });
 
@@ -233,6 +236,30 @@ describe("buildClientRows", () => {
       usage: usage([{ companyId: "c1", created: 0, leads: 4 }]),
     });
     expect(row).toMatchObject({ usageState: "ABANDONADA", receivesNobodyEnters: true });
+  });
+});
+
+describe("baja programada", () => {
+  const fila = (over: Partial<AdminClient>) =>
+    buildClientRows({ ...base, companies: [company("c1", "u1")], clients: clients([client("u1", over)]) })[0];
+
+  it("filaConBajaProgramada: la fila lo sabe con el cancelRequestedAt de la suscripción", () => {
+    expect(fila({ cancelRequestedAt: "2026-12-01T10:30:00", cancelReason: "Cierra el negocio", canUndoCancel: true }).bajaProgramada).toBe(true);
+    expect(fila({ cancelRequestedAt: "2026-12-01T10:30:00", gateway: "FLOW" }).bajaProgramada).toBe(true);
+    expect(fila({}).bajaProgramada).toBe(false);
+  });
+
+  it("filaConBajaProgramada: un ms-subscription viejo no manda el campo y no hay baja", () => {
+    const viejo = { ...client("u1") } as Partial<AdminClient>;
+    delete viejo.cancelRequestedAt;
+    expect(fila(viejo).bajaProgramada).toBe(false);
+  });
+
+  it("filaConBajaProgramada: quien ya se fue o no tiene suscripción no tiene baja programada", () => {
+    // La baja ya rigió (o se cortó): el estado es «Se fue» y la ficha no ofrece acciones sobre ella.
+    expect(fila({ state: "LOST", cancelRequestedAt: "2026-12-01T10:30:00" }).bajaProgramada).toBe(false);
+    const sinSuscripcion = buildClientRows({ ...base, companies: [company("c2", "u2")], clients: clients([]) })[0];
+    expect(sinSuscripcion.bajaProgramada).toBe(false);
   });
 });
 

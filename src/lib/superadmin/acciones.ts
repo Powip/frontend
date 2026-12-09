@@ -1,5 +1,5 @@
 // FEAT-37 tanda 2 — reglas puras de las acciones de cobro del superadmin.
-import { addDays, diaCorto } from "./fechas";
+import { addDays, diaCorto, hoyLima, limaDay } from "./fechas";
 import type { LimaDay, ManualPaymentMethod } from "./types";
 
 /** Duración si el backend no la informa (todos los planes manuales de hoy son mensuales). */
@@ -79,7 +79,39 @@ const MENSAJES: Record<string, string> = {
   ACQUISITION_REQUIRED: "Falta decir por dónde llegó el cliente",
   START_DATE_OUT_OF_RANGE: "El inicio no puede ser futuro ni de hace más de 60 días",
   DUPLICATE_ADDON: "Hay un add-on repetido: dejalo una sola vez",
+  // FEAT-37 E3: cambiar el plan, bajas y cortar ahora. Cada texto dice qué pasó y qué hacer.
+  SUBSCRIPTION_ENDED: "La suscripción ya terminó. Para que vuelva, hacé un alta nueva.",
+  SUBSCRIPTION_CANCELING:
+    "Tiene la baja programada: no se le puede cambiar el plan ni sumar add-ons. Si es manual, deshacé la baja primero.",
+  GATEWAY_NOT_SUPPORTED: "Esta suscripción es de otra pasarela (por ejemplo, Mercado Pago): el panel solo opera las manuales y las de Flow.",
+  NO_FLOW_SUBSCRIPTION:
+    "Esta suscripción de Flow no está activa o todavía no empezó a cobrar, así que no se puede hacer desde acá. Revisala en Flow.",
+  SAME_PLAN: "Ya está en ese plan: elegí otro.",
+  PENDING_INVOICE: "Flow tiene un cobro pendiente de esta suscripción. Cuando se pague, volvé a intentarlo.",
+  PLAN_NOT_AVAILABLE: "Ese plan no está disponible para este cliente: elegí otro de la lista.",
+  SCHEDULED_DUE:
+    "El primer cobro de la suscripción programada es hoy: no se puede cambiar el plan ahora. Esperá a que entre el pago y hacelo sobre la suscripción nueva.",
+  FLOW_PLAN_UNKNOWN: "No se pudo confirmar en Flow el plan actual. No se cambió nada: probá de nuevo más tarde.",
+  NOT_FOR_FLOW: "En Flow la diferencia la cobra Flow a la tarjeta: no se registra a mano. Quitá la diferencia y confirmá de nuevo.",
+  NO_PENDING_CHANGE: "No hay un cambio de plan programado (puede que ya se haya deshecho). Actualizá la pantalla.",
+  NO_END_DATE: "Esta suscripción no tiene fecha de fin: no se puede dar de baja desde el panel. Revisala a mano.",
+  FLOW_CANNOT_UNDO: "Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo",
+  NO_CANCEL_SCHEDULED: "Esta suscripción no tiene una baja programada (puede que ya se haya deshecho). Actualizá la pantalla.",
+  CONFIRMATION_MISMATCH: "El nombre que escribiste no coincide con el de la empresa. Escribilo igual y probá de nuevo.",
+  COMPANY_MISMATCH: "Esa empresa no es la de este cliente o ya no existe. Cerrá, actualizá la pantalla y elegila de nuevo.",
+  COMPANY_UNAVAILABLE: "No se pudo consultar la empresa. No se tocó nada: probá de nuevo en un momento.",
+  UNTIL_NOT_FOR_FLOW: "En Flow el add-on se cobra hasta que se quite: no lleva fecha de fin.",
+  ADDON_NOT_AVAILABLE: "Ese add-on no está disponible para este plan: elegí otro.",
+  ADDON_ALREADY_ACTIVE: "Ya tiene ese add-on.",
+  // Flow devolvió un error: el pedido pudo no haberse aplicado. «Reintentar» conserva el requestId (ver `esIncierto`).
+  FLOW_ERROR: "Flow no respondió bien. Probá de nuevo en un momento.",
+  // La llamada anterior pudo haber llegado a Flow. Con el mismo requestId el backend repite este 409 sin volver a llamar.
+  FLOW_REVIEW_NEEDED:
+    "Flow pudo haber aplicado el cambio. Revisá en Flow cómo quedó antes de volver a intentar: si ya está aplicado, no lo repitas; si no, cerrá esta ventana y abrila de nuevo.",
 };
+
+/** Texto fijo del diseño (§11) para la baja de una suscripción de Flow: no se deshace, el cliente vuelve por el checkout. */
+export const FLOW_NO_DESHACE_BAJA = MENSAJES.FLOW_CANNOT_UNDO;
 
 /**
  * END_DATE_OUT_OF_RANGE significa otra cosa en el alta, y distinta según cómo entra el cliente (ms-subscription 66a8ce9):
@@ -117,7 +149,16 @@ interface RespuestaError {
         code?: unknown;
         error?: unknown;
         message?: unknown;
-        details?: { nextChargeDate?: unknown; hasCompany?: unknown; gateway?: unknown };
+        details?: {
+          nextChargeDate?: unknown;
+          hasCompany?: unknown;
+          gateway?: unknown;
+          subscriptionFlowId?: unknown;
+          scheduledFlowIds?: unknown;
+          extraRucs?: unknown;
+          toPlan?: unknown;
+          addOnCode?: unknown;
+        };
       }
     | string;
 }
@@ -128,9 +169,77 @@ interface RespuestaError {
  */
 export function esIncierto(error: unknown): boolean {
   const response = (error as { response?: RespuestaError } | null)?.response;
+  const code = typeof response?.data === "object" ? response.data?.code : undefined;
   // El correo del link que no salió responde 502, pero ms-auth no registró nada: se reintenta con el mismo requestId.
-  if (typeof response?.data === "object" && response.data?.code === "EMAIL_SEND_FAILED") return false;
+  // Tampoco COMPANY_UNAVAILABLE (503): se cortó antes de tocar nada.
+  if (code === "EMAIL_SEND_FAILED" || code === "COMPANY_UNAVAILABLE") return false;
+  // FLOW_REVIEW_NEEDED es un 409 y no un 5xx, pero Flow pudo haber aplicado el cambio: igual que FLOW_ERROR (502), nunca
+  // se reintenta con un requestId nuevo solo. Los campos quedan bloqueados y la persona mira Flow antes de abrir otro intento.
+  if (code === "FLOW_REVIEW_NEEDED") return true;
   return response?.status === undefined || response.status >= 500;
+}
+
+/** El 409 `FLOW_REVIEW_NEEDED`: una llamada a Flow no terminó y Flow pudo haber aplicado el cambio. */
+export function esRevisionDeFlow(error: unknown): boolean {
+  const data = (error as { response?: RespuestaError } | null)?.response?.data;
+  return typeof data === "object" && data !== null && data.code === "FLOW_REVIEW_NEEDED";
+}
+
+/**
+ * Lo que hay que mirar en Flow después de un `FLOW_REVIEW_NEEDED`. Los `details` cambian según la ruta: cambiar plan
+ * trae `subscriptionFlowId` y `toPlan`; deshacer el cambio, solo `subscriptionFlowId`; baja y cortar ahora suman
+ * `scheduledFlowIds` y `extraRucs[{id, flowSubscriptionId}]`; un add-on trae `addOnCode`. `ids` junta todos los ids de
+ * Flow sin repetir, la suscripción primero.
+ */
+export interface RevisionDeFlow {
+  subscriptionFlowId: string | null;
+  scheduledFlowIds: string[];
+  extraRucFlowIds: string[];
+  toPlan: string | null;
+  addOnCode: string | null;
+  ids: string[];
+}
+
+const idDeFlow = (valor: unknown): string | null =>
+  typeof valor === "string" && valor.trim() ? valor : typeof valor === "number" && Number.isFinite(valor) ? String(valor) : null;
+
+const idsDe = (valor: unknown): string[] =>
+  Array.isArray(valor) ? valor.map(idDeFlow).filter((id): id is string => id !== null) : [];
+
+/** Los ids de Flow para mostrar en el diálogo; null si el error no es un `FLOW_REVIEW_NEEDED`. Sin `details` no se rompe. */
+export function revisionDeFlow(error: unknown): RevisionDeFlow | null {
+  if (!esRevisionDeFlow(error)) return null;
+  const data = (error as { response: { data: Exclude<RespuestaError["data"], string | undefined> } }).response.data;
+  const details = typeof data.details === "object" && data.details !== null ? data.details : {};
+  const subscriptionFlowId = idDeFlow(details.subscriptionFlowId);
+  const scheduledFlowIds = idsDe(details.scheduledFlowIds);
+  const extraRucFlowIds = Array.isArray(details.extraRucs)
+    ? details.extraRucs.map((r) => idDeFlow((r as { flowSubscriptionId?: unknown } | null)?.flowSubscriptionId)).filter((id): id is string => id !== null)
+    : [];
+  const ids = [...new Set([...(subscriptionFlowId ? [subscriptionFlowId] : []), ...scheduledFlowIds, ...extraRucFlowIds])];
+  return { subscriptionFlowId, scheduledFlowIds, extraRucFlowIds, toPlan: idDeFlow(details.toPlan), addOnCode: idDeFlow(details.addOnCode), ids };
+}
+
+/** Los espacios de Unicode (`White_Space`, lo que cuenta `\s` de Java con `UNICODE_CHARACTER_CLASS`): el NBSP incluido. */
+const ESPACIOS = /[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+/** Lo que recorta `String.strip` de Java en los bordes: el espacio y los separadores 0x1C a 0x1F. */
+const BORDES = /^[ \u001c-\u001f]+|[ \u001c-\u001f]+$/g;
+
+/** Misma normalización que `normalizeName` del backend: NFC, todo espacio como uno solo, bordes recortados, minúsculas. */
+function normalizarNombre(nombre: string): string {
+  return nombre.normalize("NFC").replace(ESPACIOS, " ").replace(BORDES, "").toLowerCase();
+}
+
+/**
+ * ¿El nombre que escribió la persona es el de la empresa? Igual que `sameCompanyName` del backend (`cancel-now`):
+ * sin distinguir mayúsculas, en NFC y con todo espacio Unicode (el NBSP incluido) colapsado a uno y recortado. Lo
+ * escrito vacío o sin nombre al que comparar nunca coincide. No se usa `trim()` de JS: recorta también el BOM, que
+ * el backend no recorta.
+ */
+export function nombreCoincide(escrito: string, nombre: string | null | undefined): boolean {
+  if (typeof nombre !== "string") return false;
+  const buscado = normalizarNombre(nombre);
+  return buscado !== "" && buscado === normalizarNombre(escrito);
 }
 
 export const AVISO_INCIERTO =
@@ -159,16 +268,46 @@ function primerMensajeDeCampo(data: object): string | null {
 }
 
 /**
+ * Dónde ocurre el error, para los códigos que significan otra cosa según la pantalla: `"alta"` (alta completa) y
+ * `"plan"` (cambiar plan, baja, deshacer y cortar ahora de la E3).
+ */
+export type ContextoError = "alta" | "plan";
+
+const MENSAJE_NO_ENCONTRADO =
+  "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
+
+const FLOW_COBRANDO_FIN = "Esperá a que entre el pago y hacelo sobre la suscripción nueva";
+
+/**
+ * FLOW_CHARGING en plan y bajas: hay una suscripción de Flow programada (FEAT-25) que va a cobrar o ya está cobrando.
+ * Según su `nextChargeDate` contra hoy en Lima: futuro (se espera al cobro), hoy (está cobrando) o ya pasó (el primer
+ * cobro no se confirmó: esperar no sirve, hay que mirar en Flow).
+ */
+function textoFlowCobrando(nextChargeDate: unknown): string {
+  const fecha = typeof nextChargeDate === "string" && nextChargeDate ? limaDay(nextChargeDate) : null;
+  if (!fecha) return `Flow está cobrando la suscripción programada. ${FLOW_COBRANDO_FIN}`;
+  const hoy = hoyLima();
+  if (fecha < hoy) {
+    return `El primer cobro de Flow del ${diaCorto(fecha)} no se confirmó. Revisalo en Flow antes de dar de baja: si el cobro fue rechazado, hay que cancelar esa suscripción en Flow y avisar para limpiarla`;
+  }
+  if (fecha === hoy) return `Flow está cobrando hoy la suscripción programada. ${FLOW_COBRANDO_FIN}`;
+  return `Flow está cobrando la suscripción programada (primer cobro el ${diaCorto(fecha)}). ${FLOW_COBRANDO_FIN}`;
+}
+
+/**
  * Texto para la persona a partir del error de una acción. `contexto: "alta"` ajusta los códigos que significan otra
  * cosa en el alta completa: END_DATE_OUT_OF_RANGE dice que el plan ya habría vencido si el alta es con pago (`modo`
- * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender».
+ * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender». `contexto: "plan"` es el de
+ * cambiar el plan, las bajas y cortar ahora: FLOW_CHARGING habla de la suscripción programada y un 404 sin código
+ * (suscripción, plan o add-on que no están) se lee por el estado.
  */
-export function mensajeError(error: unknown, contexto?: "alta", modo?: "pago" | "cortesia"): string {
+export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "pago" | "cortesia"): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
   const code = typeof data.code === "string" ? data.code : null;
   if (code === "FLOW_CHARGING") {
+    if (contexto === "plan") return textoFlowCobrando(data.details?.nextChargeDate);
     const fecha = typeof data.details?.nextChargeDate === "string" ? data.details.nextChargeDate : null;
     // Texto a revisar (Octa)
     const pasarela = pasarelaQueCobra(typeof data.details?.gateway === "string" ? data.details.gateway : null);
@@ -181,6 +320,8 @@ export function mensajeError(error: unknown, contexto?: "alta", modo?: "pago" | 
   if (code === "ALREADY_HAS_PLAN") return textoYaTienePlan(data.details?.gateway);
   if (contexto === "alta" && code === "END_DATE_OUT_OF_RANGE") return modo === "pago" ? FIN_ALTA_CON_PAGO : FIN_ALTA_CORTESIA;
   if (code && MENSAJES[code]) return MENSAJES[code];
+  // El 404 de ms-subscription no trae código y su texto nombra el id que no encontró: se lee por el estado.
+  if (contexto === "plan" && !code && response.status === 404) return MENSAJE_NO_ENCONTRADO;
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";
   if (response.status === 403) return "No tenés permiso para esta acción.";
   // Un 429 sin el código de ms-auth (por ejemplo, de la puerta de entrada) se lee igual: se mandó demasiado seguido.

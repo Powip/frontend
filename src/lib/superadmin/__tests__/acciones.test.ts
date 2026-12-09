@@ -1,7 +1,17 @@
 /**
  * Tests: reglas puras de las acciones de cobro del superadmin (FEAT-37 tanda 2).
  */
-import { coberturaManual, DURACION_PLAN_DIAS, esIncierto, MEDIOS, mensajeError } from "../acciones";
+import {
+  coberturaManual,
+  DURACION_PLAN_DIAS,
+  esIncierto,
+  esRevisionDeFlow,
+  FLOW_NO_DESHACE_BAJA,
+  MEDIOS,
+  mensajeError,
+  nombreCoincide,
+  revisionDeFlow,
+} from "../acciones";
 
 function errorConRespuesta(status: number, data: unknown) {
   return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
@@ -255,5 +265,289 @@ describe("esIncierto", () => {
 
   it("EMAIL_SEND_FAILED (502) no es incierto: ms-auth no registró nada y se puede reintentar", () => {
     expect(esIncierto(errorConRespuesta(502, { code: "EMAIL_SEND_FAILED" }))).toBe(false);
+  });
+});
+
+it("esIncierto: FLOW_ERROR y FLOW_REVIEW_NEEDED nunca se reintentan con un requestId nuevo, así que son inciertos", () => {
+  // 502: Flow pudo haber aplicado el cambio. «Reintentar» conserva el requestId y los campos quedan bloqueados.
+  expect(esIncierto(errorConRespuesta(502, { code: "FLOW_ERROR", error: "x" }))).toBe(true);
+  // 409: no es un 5xx, pero una llamada anterior pudo haber llegado a Flow.
+  expect(esIncierto(errorConRespuesta(409, { code: "FLOW_REVIEW_NEEDED", error: "x" }))).toBe(true);
+  // Los demás 409 del contrato son una respuesta clara.
+  for (const code of ["SUBSCRIPTION_ENDED", "FLOW_CHARGING", "NO_END_DATE", "SAME_PLAN", "PENDING_INVOICE", "FLOW_PLAN_UNKNOWN"]) {
+    expect(esIncierto(errorConRespuesta(409, { code }))).toBe(false);
+  }
+});
+
+it("esIncierto: COMPANY_UNAVAILABLE (503) no tocó nada, se puede volver a intentar", () => {
+  expect(esIncierto(errorConRespuesta(503, { code: "COMPANY_UNAVAILABLE" }))).toBe(false);
+});
+
+describe("nombreCoincide", () => {
+  it("nombreCoincideIgnoraMayusculasYEspacios: mayúsculas, espacios de más y de los bordes", () => {
+    expect(nombreCoincide("Tienda Demo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("tienda demo", "TIENDA DEMO")).toBe(true);
+    expect(nombreCoincide("  Tienda   Demo  ", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda\t\nDemo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Ñandú", "ñANDÚ")).toBe(true);
+  });
+
+  it("nombreCoincideIgnoraMayusculasYEspacios: todo espacio Unicode, también el NBSP, vale como un espacio", () => {
+    expect(nombreCoincide("Tienda\u00a0Demo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("\u00a0Tienda\u00a0\u00a0Demo\u00a0", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda\u2003Demo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda\u3000Demo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda\u202fDemo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda\u0085Demo", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("Tienda Demo", "Tienda\u00a0\u00a0Demo")).toBe(true);
+  });
+
+  it("nombreCoincideIgnoraMayusculasYEspacios: normaliza a NFC (la tilde suelta es la misma letra)", () => {
+    expect(nombreCoincide("Cafe\u0301 Sur", "Caf\u00e9 Sur")).toBe(true);
+    expect(nombreCoincide("Caf\u00e9 Sur", "Cafe\u0301 Sur")).toBe(true);
+  });
+
+  it("nombreCoincideIgnoraMayusculasYEspacios: igual que el backend, solo cuenta como espacio lo que él cuenta", () => {
+    // Java \s con UNICODE_CHARACTER_CLASS no incluye el espacio de ancho cero ni el BOM, aunque el \s de JS sí el BOM.
+    expect(nombreCoincide("Tienda\u200bDemo", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("Tienda\ufeffDemo", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("TiendaDemo", "Tienda Demo")).toBe(false);
+    // En los bordes: `strip` de Java recorta los separadores 0x1C a 0x1F, pero no el BOM (el `trim` de JS sí lo recorta).
+    expect(nombreCoincide("\u001fTienda Demo\u001c", "Tienda Demo")).toBe(true);
+    expect(nombreCoincide("\ufeffTienda Demo", "Tienda Demo")).toBe(false);
+  });
+
+  it("nombreCoincideIgnoraMayusculasYEspacios: otro nombre, vacío o sin nombre nunca coincide", () => {
+    expect(nombreCoincide("Tienda Demo 2", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("Tienda", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("   \u00a0 ", "Tienda Demo")).toBe(false);
+    expect(nombreCoincide("", "")).toBe(false);
+    expect(nombreCoincide("   ", "  ")).toBe(false);
+    expect(nombreCoincide("Tienda Demo", "")).toBe(false);
+    expect(nombreCoincide("Tienda Demo", null)).toBe(false);
+    expect(nombreCoincide("Tienda Demo", undefined)).toBe(false);
+  });
+});
+
+// FEAT-37 E3: cambio de plan, bajas y cortar ahora. ms-subscription contesta {timestamp, status, code, error, details?}.
+describe("mensajeError de plan y bajas", () => {
+  const subs = (status: number, code: string, details?: Record<string, unknown>) =>
+    errorConRespuesta(status, { code, error: "Texto del backend que no se muestra", ...(details ? { details } : {}) });
+  const texto = (status: number, code: string, details?: Record<string, unknown>) =>
+    mensajeError(subs(status, code, details), "plan");
+
+  it("cada código de las rutas de E3 tiene su texto en español (no cae al texto del backend)", () => {
+    const codigos: [number, string][] = [
+      [409, "SUBSCRIPTION_ENDED"],
+      [409, "SUBSCRIPTION_CANCELING"],
+      [409, "GATEWAY_NOT_SUPPORTED"],
+      [409, "NOT_PAYABLE"],
+      [409, "NO_FLOW_SUBSCRIPTION"],
+      [409, "SAME_PLAN"],
+      [409, "PENDING_INVOICE"],
+      [409, "REQUEST_ID_REUSED"],
+      [409, "SCHEDULED_DUE"],
+      [409, "FLOW_PLAN_UNKNOWN"],
+      [409, "FLOW_REVIEW_NEEDED"],
+      [409, "FLOW_CHARGING"],
+      [409, "NO_PENDING_CHANGE"],
+      [409, "NO_END_DATE"],
+      [409, "FLOW_CANNOT_UNDO"],
+      [409, "NO_CANCEL_SCHEDULED"],
+      [409, "ADDON_ALREADY_ACTIVE"],
+      [422, "PLAN_NOT_AVAILABLE"],
+      [422, "PAID_ON_OUT_OF_RANGE"],
+      [422, "NOT_FOR_FLOW"],
+      [422, "COMPANY_MISMATCH"],
+      [422, "CONFIRMATION_MISMATCH"],
+      [422, "UNTIL_NOT_FOR_FLOW"],
+      [422, "ADDON_NOT_AVAILABLE"],
+      [503, "COMPANY_UNAVAILABLE"],
+      [502, "FLOW_ERROR"],
+      [400, "VALIDATION_ERROR"],
+    ];
+    for (const [status, code] of codigos) {
+      const mensaje = texto(status, code);
+      expect(mensaje).not.toContain("no se muestra");
+      expect(mensaje).not.toContain("Esta acción todavía no está disponible");
+      expect(mensaje.length).toBeGreaterThan(15);
+      // Sin código ni jerga: nada de nombres de código en el texto para la persona.
+      expect(mensaje).not.toMatch(/[A-Z]{3,}_[A-Z_]+/);
+    }
+  });
+
+  it("textos que piden una acción concreta", () => {
+    expect(texto(409, "SUBSCRIPTION_ENDED")).toBe("La suscripción ya terminó. Para que vuelva, hacé un alta nueva.");
+    expect(texto(409, "SAME_PLAN")).toBe("Ya está en ese plan: elegí otro.");
+    expect(texto(422, "CONFIRMATION_MISMATCH")).toContain("no coincide");
+    expect(texto(422, "COMPANY_MISMATCH")).toContain("empresa");
+    expect(texto(503, "COMPANY_UNAVAILABLE")).toContain("No se tocó nada");
+    expect(texto(422, "NOT_FOR_FLOW")).toContain("Flow");
+    expect(texto(409, "NO_CANCEL_SCHEDULED")).toContain("baja programada");
+  });
+
+  it("FLOW_CANNOT_UNDO usa el texto fijo del diseño, el mismo de la ficha", () => {
+    expect(FLOW_NO_DESHACE_BAJA).toBe("Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo");
+    expect(texto(409, "FLOW_CANNOT_UNDO")).toBe(FLOW_NO_DESHACE_BAJA);
+    // Y es el mismo sin importar el contexto.
+    expect(mensajeError(subs(409, "FLOW_CANNOT_UNDO"))).toBe(FLOW_NO_DESHACE_BAJA);
+  });
+
+  // Hoy en Lima: 2026-12-10 (15:00 UTC son las 10:00 allá).
+  describe("FLOW_CHARGING en plan y bajas según la fecha del primer cobro", () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date("2026-12-10T15:00:00Z") });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("con el cobro por venir dice cuándo es y que hay que esperar", () => {
+      expect(texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-21" })).toBe(
+        "Flow está cobrando la suscripción programada (primer cobro el 21-12). Esperá a que entre el pago y hacelo sobre la suscripción nueva",
+      );
+      // Mañana también es futuro.
+      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-11" })).toContain("primer cobro el 11-12");
+    });
+
+    it("con el cobro hoy dice que Flow está cobrando hoy", () => {
+      expect(texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-10" })).toBe(
+        "Flow está cobrando hoy la suscripción programada. Esperá a que entre el pago y hacelo sobre la suscripción nueva",
+      );
+    });
+
+    it("con el cobro ya pasado no pide esperar: el cobro no se confirmó y hay que mirar en Flow", () => {
+      const mensaje = texto(409, "FLOW_CHARGING", { subscriptionId: "s-9", nextChargeDate: "2026-12-05" });
+      expect(mensaje).toBe(
+        "El primer cobro de Flow del 05-12 no se confirmó. Revisalo en Flow antes de dar de baja: si el cobro fue rechazado, hay que cancelar esa suscripción en Flow y avisar para limpiarla",
+      );
+      expect(mensaje).not.toContain("Esperá");
+    });
+
+    it("sin fecha dice que Flow está cobrando y que hay que esperar", () => {
+      expect(texto(409, "FLOW_CHARGING")).toBe(
+        "Flow está cobrando la suscripción programada. Esperá a que entre el pago y hacelo sobre la suscripción nueva",
+      );
+    });
+
+    it("la fecha se compara con el día de Lima, no con el de UTC", () => {
+      // 02:00 UTC del 11-12 son las 21:00 del 10-12 en Lima: el 10-12 sigue siendo «hoy».
+      jest.setSystemTime(new Date("2026-12-11T02:00:00Z"));
+      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-10" })).toContain("cobrando hoy");
+      expect(texto(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-09" })).toContain("no se confirmó");
+    });
+  });
+
+  it("FLOW_CHARGING fuera del contexto de plan y bajas conserva el texto de «Registrar pago»", () => {
+    expect(mensajeError(subs(409, "FLOW_CHARGING", { nextChargeDate: "2026-12-21" }))).toBe(
+      "Este cliente paga con Flow: Flow le cobra el 21-12. No se registra a mano.",
+    );
+  });
+
+  it("NO_END_DATE dice que hay que revisarla a mano", () => {
+    const mensaje = texto(409, "NO_END_DATE");
+    expect(mensaje).toContain("no tiene fecha de fin");
+    expect(mensaje).toContain("a mano");
+  });
+
+  it("FLOW_REVIEW_NEEDED: Flow pudo haberlo aplicado, hay que mirar en Flow antes de volver a intentar", () => {
+    const mensaje = texto(409, "FLOW_REVIEW_NEEDED", { subscriptionId: "s-1", subscriptionFlowId: "sus_demo1" });
+    expect(mensaje).toContain("Flow pudo haber aplicado");
+    expect(mensaje).toContain("Revisá en Flow");
+    expect(mensaje).toContain("antes de volver a intentar");
+    // Es el mismo para todas las rutas y no depende del contexto.
+    expect(mensajeError(subs(409, "FLOW_REVIEW_NEEDED"))).toBe(mensaje);
+  });
+
+  it("FLOW_ERROR: Flow no respondió bien", () => {
+    expect(texto(502, "FLOW_ERROR")).toContain("Flow no respondió bien");
+  });
+
+  it("un 404 sin código se lee por el estado, con el texto de que no se encontró", () => {
+    const mensaje = mensajeError(errorConRespuesta(404, { status: 404, error: "Plan no encontrado con id: 123" }), "plan");
+    expect(mensaje).toContain("No se encontró");
+    expect(mensaje).not.toContain("123");
+    expect(mensajeError(errorConRespuesta(404, {}), "plan")).toContain("No se encontró");
+  });
+
+  it("un 500 genérico se muestra como error genérico", () => {
+    expect(mensajeError(errorConRespuesta(500, {}), "plan")).toBe("No se pudo guardar (error 500).");
+  });
+});
+
+describe("revisionDeFlow", () => {
+  const revision = (details?: unknown) =>
+    errorConRespuesta(409, { code: "FLOW_REVIEW_NEEDED", error: "x", ...(details === undefined ? {} : { details }) });
+
+  it("esRevisionDeFlow solo es cierto con ese código", () => {
+    expect(esRevisionDeFlow(revision())).toBe(true);
+    expect(esRevisionDeFlow(errorConRespuesta(409, { code: "FLOW_CHARGING" }))).toBe(false);
+    expect(esRevisionDeFlow(errorConRespuesta(502, { code: "FLOW_ERROR" }))).toBe(false);
+    expect(esRevisionDeFlow(new Error("Network Error"))).toBe(false);
+    expect(esRevisionDeFlow(null)).toBe(false);
+  });
+
+  it("cambiar plan: el id de Flow y el plan al que iba", () => {
+    expect(revisionDeFlow(revision({ subscriptionId: "s-1", subscriptionFlowId: "sus_demo1", toPlan: "Medium" }))).toEqual({
+      subscriptionFlowId: "sus_demo1",
+      scheduledFlowIds: [],
+      extraRucFlowIds: [],
+      toPlan: "Medium",
+      addOnCode: null,
+      ids: ["sus_demo1"],
+    });
+  });
+
+  it("deshacer el cambio: solo el id de Flow", () => {
+    expect(revisionDeFlow(revision({ subscriptionId: "s-1", subscriptionFlowId: "sus_demo1" }))?.ids).toEqual(["sus_demo1"]);
+  });
+
+  it("baja y cortar ahora: la suscripción, las Flow programadas y las de los RUC extra", () => {
+    const r = revisionDeFlow(
+      revision({
+        subscriptionId: "s-1",
+        subscriptionFlowId: "sus_demo1",
+        scheduledFlowIds: ["sus_prog1", "sus_prog2"],
+        extraRucs: [
+          { id: "r-1", flowSubscriptionId: "sus_ruc1" },
+          { id: "r-2", flowSubscriptionId: null },
+          { id: "r-3", flowSubscriptionId: "sus_ruc3" },
+        ],
+      }),
+    );
+    expect(r?.subscriptionFlowId).toBe("sus_demo1");
+    expect(r?.scheduledFlowIds).toEqual(["sus_prog1", "sus_prog2"]);
+    expect(r?.extraRucFlowIds).toEqual(["sus_ruc1", "sus_ruc3"]);
+    expect(r?.ids).toEqual(["sus_demo1", "sus_prog1", "sus_prog2", "sus_ruc1", "sus_ruc3"]);
+  });
+
+  it("add-ons: el código del add-on", () => {
+    const r = revisionDeFlow(revision({ subscriptionId: "s-1", addOnId: "a-1", addOnCode: "demo-addon" }));
+    expect(r?.addOnCode).toBe("demo-addon");
+    expect(r?.ids).toEqual([]);
+  });
+
+  it("sin details no se rompe: devuelve la revisión sin ids, para que el diálogo igual avise", () => {
+    expect(revisionDeFlow(revision())).toEqual({
+      subscriptionFlowId: null,
+      scheduledFlowIds: [],
+      extraRucFlowIds: [],
+      toPlan: null,
+      addOnCode: null,
+      ids: [],
+    });
+    expect(revisionDeFlow(revision("raro"))?.ids).toEqual([]);
+    expect(revisionDeFlow(revision({ scheduledFlowIds: "no-es-lista", extraRucs: [null, 3, {}] }))?.ids).toEqual([]);
+  });
+
+  it("no repite ids y acepta ids numéricos", () => {
+    const r = revisionDeFlow(revision({ subscriptionFlowId: 4021, scheduledFlowIds: [4021, "4021", "sus_a", "sus_a"] }));
+    expect(r?.ids).toEqual(["4021", "sus_a"]);
+  });
+
+  it("con cualquier otro error devuelve null", () => {
+    expect(revisionDeFlow(errorConRespuesta(502, { code: "FLOW_ERROR" }))).toBeNull();
+    expect(revisionDeFlow(new Error("Network Error"))).toBeNull();
   });
 });

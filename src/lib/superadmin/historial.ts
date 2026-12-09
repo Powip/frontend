@@ -63,6 +63,66 @@ function suscripcionManual(d: Detalle): string {
   return `${base}${plan ? ` de ${plan}` : ""}${hasta}`;
 }
 
+/** `1 RUC extra deja de renovarse` / `N RUC extra dejan de renovarse`. */
+const rucsQueDejanDeRenovarse = (n: number) => (n === 1 ? "1 RUC extra deja de renovarse" : `${n} RUC extra dejan de renovarse`);
+const rucsQueNoVuelven = (n: number) => (n === 1 ? "1 RUC extra no vuelve" : `${n} RUC extra no vuelven`);
+const entreParentesis = (partes: string[]) => (partes.length > 0 ? ` (${partes.join("; ")})` : "");
+const cuantos = (valor: unknown): number => (Array.isArray(valor) ? valor.length : 0);
+
+/** Cambio de plan (E3): el caso lo dice `kind`, que viene de la misma cuenta del preview. */
+function cambioDePlan(d: Detalle): string {
+  const desde = texto(d.from);
+  const hacia = texto(d.to);
+  const base = hacia ? `Cambió el plan${desde ? ` de ${desde}` : ""} a ${hacia}` : "Cambió el plan";
+  const fecha = texto(d.effectiveOn);
+  const hoy = numero(d.chargeToday);
+  const partes: string[] = [];
+  if (d.kind === "UP" && hoy !== null && hoy > 0) partes.push(`Flow cobró ${soles(hoy)} hoy`);
+  if (d.kind === "DOWN" && fecha) partes.push(`rige desde el ${diaCorto(fecha)}`);
+  if (d.kind === "SCHEDULED" && fecha) partes.push(`primer cobro el ${diaCorto(fecha)}`);
+  if (d.alreadyInFlow === true) partes.push("ya estaba aplicado en Flow");
+  const p = objeto(d.payment);
+  const monto = numero(p.amount);
+  const como = medio(p.method);
+  const diferencia = monto !== null ? ` y registró una diferencia de ${soles(monto)}${como ? ` (${como})` : ""}` : "";
+  // Una manual con diferencia lleva el medio entre paréntesis: lo de Flow, si hubiera, va después.
+  return `${base}${diferencia}${entreParentesis(partes)}`;
+}
+
+function bajadaDeshecha(d: Detalle): string {
+  const bajada = texto(d.undone);
+  if (!bajada) return "Deshizo el cambio de plan programado";
+  const sigue = texto(d.plan);
+  return `Deshizo la bajada de plan a ${bajada}${sigue ? `: sigue con ${sigue}` : ""}`;
+}
+
+function bajaProgramada(d: Detalle): string {
+  if (d.kind === "NOW") return "Dio de baja ya mismo: no le quedaban días pagados";
+  const fin = texto(d.endDate);
+  const base = fin ? `Programó la baja: sigue con acceso hasta el ${diaCorto(fin)}` : "Programó la baja";
+  const rucs = cuantos(d.extraRucs);
+  const flow = cuantos(d.scheduledCanceled);
+  return `${base}${entreParentesis([
+    ...(rucs > 0 ? [rucsQueDejanDeRenovarse(rucs)] : []),
+    ...(flow > 0 ? [flow === 1 ? "se canceló la Flow programada" : `se cancelaron ${flow} Flow programadas`] : []),
+  ])}`;
+}
+
+function bajaDeshecha(d: Detalle): string {
+  const rucs = numero(d.rucsNotRestored) ?? 0;
+  const flow = cuantos(d.scheduledFlowsNotRestored);
+  return `Deshizo la baja${entreParentesis([
+    ...(rucs > 0 ? [rucsQueNoVuelven(rucs)] : []),
+    ...(flow > 0 ? [flow === 1 ? "la Flow programada no vuelve" : `${flow} Flow programadas no vuelven`] : []),
+  ])}`;
+}
+
+function corteInmediato(d: Detalle): string {
+  const perdidos = numero(d.lostDays);
+  if (perdidos === null || perdidos <= 0) return "Cortó el acceso ahora";
+  return `Cortó el acceso ahora (perdió ${perdidos === 1 ? "1 día pagado" : `${perdidos} días pagados`})`;
+}
+
 export function textoAccion(a: AdminAction): string {
   const d = objeto(a.detail);
   switch (a.action) {
@@ -100,6 +160,16 @@ export function textoAccion(a: AdminAction): string {
       return "Mandó el link para crear la contraseña";
     case "MANUAL_SUBSCRIPTION_CREATED":
       return suscripcionManual(d);
+    case "PLAN_CHANGED":
+      return cambioDePlan(d);
+    case "PLAN_CHANGE_UNDONE":
+      return bajadaDeshecha(d);
+    case "CANCEL_SCHEDULED":
+      return bajaProgramada(d);
+    case "CANCEL_UNDONE":
+      return bajaDeshecha(d);
+    case "CANCELED_NOW":
+      return corteInmediato(d);
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -113,6 +183,8 @@ export function textoAccion(a: AdminAction): string {
 export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] = [
   { id: "pagos", label: "Pagos", acciones: ["PAYMENT_REGISTERED"] },
   { id: "extensiones", label: "Extensiones", acciones: ["SUBSCRIPTION_EXTENDED"] },
+  { id: "planes", label: "Cambios de plan", acciones: ["PLAN_CHANGED", "PLAN_CHANGE_UNDONE"] },
+  { id: "bajas", label: "Bajas", acciones: ["CANCEL_SCHEDULED", "CANCEL_UNDONE", "CANCELED_NOW"] },
   { id: "addons", label: "Add-ons", acciones: ["ADDON_ADDED", "ADDON_REMOVED"] },
   { id: "exenciones", label: "Exenciones", acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] },
   { id: "suspensiones", label: "Suspensiones", acciones: ["SUSPENSION_SET", "SUSPENSION_LIFTED"] },

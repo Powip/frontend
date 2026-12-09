@@ -116,6 +116,12 @@ export interface AdminClient {
   acquisitionChannel: string | null;
   /** T4-1: código del socio, solo con el canal de referidos; null en el resto. */
   acquisitionPartnerCode: string | null;
+  /** E3: cuándo se programó la baja de la suscripción que se muestra (hora de Lima, sin zona); null = no hay baja. */
+  cancelRequestedAt: LimaDateTime | null;
+  /** E3: el motivo con que se programó la baja; null si no hay baja. */
+  cancelReason: string | null;
+  /** E3: solo una suscripción manual con la baja programada se puede deshacer; la de Flow no (Flow no reactiva). */
+  canUndoCancel: boolean;
 }
 
 export interface AdminClients {
@@ -199,6 +205,44 @@ export interface AdminSubscription {
 }
 
 export type AdminClientAddOn = AdminClient["addOns"][number];
+
+/** Respuesta de cambiar el plan, deshacer el cambio, programar la baja y cortar ahora (`AdminPaymentResultDto`). */
+export interface ResultadoSuscripcion {
+  subscription: AdminSubscription;
+  /** La diferencia que se guardó como prorrateo (solo al cambiar el plan de una manual); null en el resto. */
+  payment: AdminPayment | null;
+}
+
+/**
+ * Respuesta de deshacer una baja (`AdminUndoCancelResultDto`): lo que la baja había cancelado y no vuelve.
+ * `scheduledFlowsNotRestored` va vacía en una baja guardada antes de que se anotaran.
+ */
+export interface BajaDeshecha {
+  subscription: AdminSubscription;
+  /** RUC extra que la baja dio de baja: el cliente los compra de nuevo. */
+  rucsNotRestored: number;
+  /** Flow programadas (migración FEAT-25) que la baja canceló en Flow: tampoco vuelven. */
+  scheduledFlowsNotRestored: { subscriptionId: string; startDate: LimaDay }[];
+}
+
+/**
+ * Qué pasaría al cambiar de plan (`AdminPlanPreviewDto`): la única fuente del texto del diálogo, el panel no calcula.
+ * - `UP` (Flow): Flow cobra `chargeToday` a la tarjeta hoy; desde `effectiveOn` paga `nextTotal`.
+ * - `DOWN` (Flow): rige desde `effectiveOn`; hasta ahí sigue con el plan actual.
+ * - `SCHEDULED`: se reemplaza la Flow programada; su primer cobro es `effectiveOn`.
+ * - `MANUAL`: rige en el acto; la diferencia, si la hay, se guarda como prorrateo.
+ */
+export type PlanPreviewKind = "UP" | "DOWN" | "SCHEDULED" | "MANUAL";
+
+export interface PlanPreview {
+  kind: PlanPreviewKind;
+  /** Solo en `UP`; null en el resto. */
+  chargeToday: number | null;
+  currency: string;
+  effectiveOn: LimaDay;
+  /** El plan nuevo más los add-ons que siguen. */
+  nextTotal: number;
+}
 
 export interface AdminPayment {
   date: LimaDateTime;

@@ -43,6 +43,11 @@ export interface ClientRow {
   exempt: boolean;
   /** Suspendida desde el panel (tanda 2): nadie de la empresa entra. */
   suspended: boolean;
+  /**
+   * E3: la suscripción tiene la baja programada (sigue con acceso hasta su fin). La ficha no ofrece cobrar, extender ni
+   * cambiar el plan. Con la baja ya vigente (estado «Se fue») es false: ya no hay nada programado.
+   */
+  bajaProgramada: boolean;
   /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
   overrides: AccessOverride[];
   paidWithoutCompany: boolean;
@@ -140,6 +145,7 @@ export function buildClientRows({ companies, clients, users, usage, now }: Fuent
       state,
       exempt: !!company && exentas.has(company.id),
       suspended: !!company && suspendidas.has(company.id),
+      bajaProgramada: client?.cancelRequestedAt != null && state !== "LOST",
       overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
       renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false,

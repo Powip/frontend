@@ -61,6 +61,9 @@ const cliente = (over: Partial<AdminClient> = {}): AdminClient => ({
   durationDays: 30,
   acquisitionChannel: null,
   acquisitionPartnerCode: null,
+  cancelRequestedAt: null,
+  cancelReason: null,
+  canUndoCancel: false,
   ...over,
 });
 

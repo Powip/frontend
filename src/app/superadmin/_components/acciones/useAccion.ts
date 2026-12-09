@@ -3,7 +3,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { AVISO_INCIERTO, esIncierto, mensajeError } from "@/lib/superadmin/acciones";
+import {
+  AVISO_INCIERTO,
+  type ContextoError,
+  esIncierto,
+  esRevisionDeFlow,
+  mensajeError,
+  type RevisionDeFlow,
+  revisionDeFlow,
+} from "@/lib/superadmin/acciones";
 
 /**
  * FEAT-37 tanda 2 — una acción del superadmin dentro de un diálogo. El requestId nace al abrir el diálogo y se
@@ -15,17 +23,26 @@ import { AVISO_INCIERTO, esIncierto, mensajeError } from "@/lib/superadmin/accio
  * `falla` es para una respuesta 200 que trae un paso sin hacer (la empresa del alta con el almacén en `failed`): si
  * devuelve un texto, no es un éxito. Se muestra como error, el diálogo sigue abierto para reintentar, y las listas se
  * refrescan porque algo sí se guardó.
+ *
+ * `contexto` es el de `mensajeError`: `"plan"` en cambiar plan, bajas y cortar ahora (E3).
+ *
+ * FEAT-37 E3 — `FLOW_REVIEW_NEEDED`: Flow pudo haber aplicado el cambio. Cuenta como `incierto` (campos bloqueados, el
+ * requestId no cambia: nunca se reintenta con uno nuevo solo), pero no lleva el aviso de «reintentá sin cambiar nada»:
+ * con el mismo requestId el backend repite el 409 sin volver a llamar a Flow. En su lugar `revisionFlow` trae los ids de
+ * Flow para mostrarlos; el diálogo tiene que dejar de ofrecer «Confirmar» y pedir que se mire Flow y se abra uno nuevo.
  */
 export function useAccion<T>(
   fn: (requestId: string) => Promise<T>,
   exito: string | ((resultado: T) => string),
   falla?: (resultado: T) => string | null,
+  contexto?: ContextoError,
 ) {
   const queryClient = useQueryClient();
   const [requestId] = useState(() => crypto.randomUUID());
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [incierto, setIncierto] = useState(false);
+  const [revisionFlow, setRevisionFlow] = useState<RevisionDeFlow | null>(null);
   const enCurso = useRef(false);
 
   const ejecutar = async (): Promise<T | undefined> => {
@@ -33,6 +50,7 @@ export function useAccion<T>(
     enCurso.current = true;
     setGuardando(true);
     setError(null);
+    setRevisionFlow(null);
     try {
       const resultado = await fn(requestId);
       const incompleto = falla?.(resultado) ?? null;
@@ -47,9 +65,11 @@ export function useAccion<T>(
       return resultado;
     } catch (e) {
       const dudoso = esIncierto(e);
-      const mensaje = mensajeError(e);
+      const mensaje = mensajeError(e, contexto);
       setIncierto(dudoso);
-      setError(dudoso ? `${mensaje.endsWith(".") ? mensaje : `${mensaje}.`} ${AVISO_INCIERTO}` : mensaje);
+      setRevisionFlow(revisionDeFlow(e));
+      // Con FLOW_REVIEW_NEEDED el texto ya dice qué hacer: no se suma el de «reintentá sin cambiar nada».
+      setError(dudoso && !esRevisionDeFlow(e) ? `${mensaje.endsWith(".") ? mensaje : `${mensaje}.`} ${AVISO_INCIERTO}` : mensaje);
       // Si se guardó, la ficha y el historial lo muestran.
       if (dudoso) void queryClient.invalidateQueries({ queryKey: ["superadmin"] });
       return undefined;
@@ -59,5 +79,5 @@ export function useAccion<T>(
     }
   };
 
-  return { requestId, ejecutar, guardando, error, incierto };
+  return { requestId, ejecutar, guardando, error, incierto, revisionFlow };
 }

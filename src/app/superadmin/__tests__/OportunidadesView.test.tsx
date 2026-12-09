@@ -111,6 +111,9 @@ const clienteDe = (userId: string, state: ClientState, addOns: AdminClient["addO
     durationDays: 30,
     acquisitionChannel: null,
     acquisitionPartnerCode: null,
+    cancelRequestedAt: null,
+    cancelReason: null,
+    canUndoCancel: false,
   }) as AdminClient;
 
 const pagado = (code: string, amount = 49): AdminClient["addOns"][number] => ({
