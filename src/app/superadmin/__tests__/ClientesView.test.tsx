@@ -905,6 +905,20 @@ it("avisoLlevaAlFiltro: el enlace del aviso abre Clientes con el mismo número d
   expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
 });
 
+it("dinsidesSeVeComoDinsides: la columna y la ficha muestran el nombre, no el código, y no entra al corte", () => {
+  conIntegraciones();
+  mockHooks.integraciones = ok({ ok: true, data: [integ("c2", [["dinsides", null, "INFO"], ["shopify", null]])] });
+  pintar();
+  expect(celdaIntegraciones("Empresa c2")).toHaveTextContent("Dinsides, Shopify");
+  expect(celdaIntegraciones("Empresa c2").textContent).not.toContain("dinsides");
+  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+  const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
+  const items = within(titulo.closest("section") as HTMLElement).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Dinsides");
+  expect(items[0]).toHaveTextContent("Informativa");
+  expect(items[0].textContent).not.toContain("dinsides");
+});
+
 it("una empresa sin nada conectado dice «Ninguna», que no es lo mismo que «—» (sin dato)", () => {
   pintar(); // el bloque llegó y no lista a nadie
   expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Ninguna");

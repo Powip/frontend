@@ -122,7 +122,11 @@ interface EmpresaConCasos {
 /** ms-sunat `GET /api/v1/internal/platform/problems`. */
 export interface ProblemasSunat {
   sinEnviar: { count7d: number; oldest: string | null; empresas: EmpresaConCasos[]; masViejos: number };
-  rechazados: { count24h: number; count7d: number; empresas: EmpresaConCasos[] };
+  /**
+   * `oldest` = el `updated_at` más viejo de los rechazados de la ventana de 7 días (ISO UTC o null, como el de `sinEnviar`).
+   * Opcional: ms-sunat de antes no lo manda, y el guard no lo exige (es solo la línea «desde hace X»).
+   */
+  rechazados: { count24h: number; count7d: number; oldest?: string | null; empresas: EmpresaConCasos[] };
 }
 
 interface EmpresaConCasos24h7d {

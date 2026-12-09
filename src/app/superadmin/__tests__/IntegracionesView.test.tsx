@@ -497,6 +497,61 @@ describe("Servicios de Powip", () => {
     expect(parrafo.textContent?.split(" Se mira en ")).toHaveLength(2);
   });
 
+  describe("rechazadosDeSunatDicenDesdeCuando", () => {
+    const conRechazados = (rechazados: Record<string, unknown>) => {
+      const base = SERVICIOS.problemas.sunat;
+      if (!base.ok) throw new Error("el dato de prueba de SUNAT debe estar leído");
+      mockHooks.servicios = consulta({
+        ...SERVICIOS,
+        problemas: { ...SERVICIOS.problemas, sunat: { ok: true, data: { ...base.data, rechazados: { ...base.data.rechazados, ...rechazados } } } },
+      });
+      pintar();
+      return within(region()).getByText("SUNAT", { selector: "span" }).closest("li") as HTMLElement;
+    };
+
+    it("con `oldest` dice «desde hace X» del más viejo rechazado, como la línea de sin enviar", () => {
+      // HOY es 2026-12-09 15:00 UTC.
+      const sunat = conRechazados({ oldest: "2026-12-07T15:00:00.000Z" });
+      expect(sunat).toHaveTextContent("Lo más viejo rechazado, desde hace 2 días");
+      expect(sunat).not.toHaveTextContent("Lo más viejo sin enviar");
+    });
+
+    it("con rechazados y sin enviar viejos salen las dos líneas, cada una con lo suyo", () => {
+      const base = SERVICIOS.problemas.sunat;
+      if (!base.ok) throw new Error("el dato de prueba de SUNAT debe estar leído");
+      mockHooks.servicios = consulta({
+        ...SERVICIOS,
+        problemas: {
+          ...SERVICIOS.problemas,
+          sunat: {
+            ok: true,
+            data: {
+              ...base.data,
+              sinEnviar: { ...base.data.sinEnviar, oldest: "2026-12-08T15:00:00.000Z" },
+              rechazados: { ...base.data.rechazados, oldest: "2026-12-05T15:00:00.000Z" },
+            },
+          },
+        },
+      });
+      pintar();
+      const sunat = within(region()).getByText("SUNAT", { selector: "span" }).closest("li") as HTMLElement;
+      expect(sunat).toHaveTextContent("Lo más viejo sin enviar, desde hace 1 día");
+      expect(sunat).toHaveTextContent("Lo más viejo rechazado, desde hace 4 días");
+    });
+
+    it.each([
+      ["sin el dato", {}],
+      ["en null", { oldest: null }],
+      ["con un texto que no es fecha", { oldest: "ayer" }],
+    ])("%s: no sale la línea, no hay error y lo demás de SUNAT sigue", (_caso, extra) => {
+      const sunat = conRechazados(extra);
+      expect(sunat).not.toHaveTextContent("Lo más viejo rechazado");
+      expect(sunat).not.toHaveTextContent("NaN");
+      expect(sunat).toHaveTextContent("0 sin enviar en 7 días · 2 rechazados en 7 días (1 en 24 h)");
+      expect(within(region()).queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    });
+  });
+
   it("el stock con mensajes sin publicar dice cuántos hay en ventas y en logística, y desde cuándo", () => {
     mockHooks.servicios = consulta({
       ...SERVICIOS,

@@ -244,6 +244,20 @@ describe("leerServicios", () => {
     expect(r.problemas.integraciones.ok).toBe(true);
   });
 
+  it.each([
+    ["sin `oldest` (ms-sunat de antes)", undefined],
+    ["con `oldest` en null", null],
+    ["con `oldest` ISO", "2026-12-05T12:00:00.000Z"],
+    ["con `oldest` que no es una fecha (no tumba el bloque: es solo una línea de texto)", "ayer"],
+  ])("guardDeSunatAceptaRechazadosOldest: %s → el bloque sale bien y el dato llega tal cual", async (_caso, oldest) => {
+    const rechazados: Record<string, unknown> = { ...SUNAT_PROBLEMAS.rechazados };
+    if (oldest !== undefined) rechazados.oldest = oldest;
+    const cuerpo = { ...SUNAT_PROBLEMAS, rechazados };
+    const { deps } = armar({ respuestas: respuestas({ "https://sunat.example.test/api/v1/internal/platform/problems": cuerpo }) });
+    const r = await leerServicios(deps);
+    expect(r.problemas.sunat).toEqual({ ok: true, data: cuerpo });
+  });
+
   it("cacheDe30s: dos lecturas dentro de 30 s hacen una sola ronda de llamadas; pasados los 30 s, otra", async () => {
     const { deps, reloj, leer } = armar({});
     const a = await leerServicios(deps);

@@ -432,6 +432,9 @@ function desde(oldest: string | null, now: Date): string | null {
   return oldest ? `desde ${haceTexto(oldest, now)}` : null;
 }
 
+/** Una fecha que sí se puede leer, o null: un dato que falta o que no es fecha no deja «hace NaN min» en pantalla. */
+const fechaLegible = (x: unknown): string | null => (typeof x === "string" && !Number.isNaN(Date.parse(x)) ? x : null);
+
 function ProblemasAbiertos({
   problemas,
   now,
@@ -462,6 +465,9 @@ function ProblemasAbiertos({
           regla="Sin enviar: comprobantes cuyo envío a SUNAT falló y ya no se reintenta (7 días). Rechazados: SUNAT los devolvió con error (CDR rechazado). Se mira en ms-sunat: sunat_outbox (estado FAILED) y sunat_document (cdr_status REJECTED)."
           extra={[
             ...(desde(sunat.data.sinEnviar.oldest, now) ? [`Lo más viejo sin enviar, ${desde(sunat.data.sinEnviar.oldest, now)}`] : []),
+            ...(desde(fechaLegible(sunat.data.rechazados.oldest), now)
+              ? [`Lo más viejo rechazado, ${desde(fechaLegible(sunat.data.rechazados.oldest), now)}`]
+              : []),
             ...(sunat.data.sinEnviar.masViejos > 0
               ? [`${formatNumber(sunat.data.sinEnviar.masViejos)} ${plural(sunat.data.sinEnviar.masViejos, "más viejo", "más viejos")} sin cerrar`]
               : []),

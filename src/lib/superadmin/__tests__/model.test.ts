@@ -18,6 +18,7 @@ import {
   INTEGRACIONES_DEL_CORTE,
   isCustomRole,
   mesesConMovimiento,
+  nombreIntegracion,
   pendientesDeAlta,
   registradosSinPagar,
   roleLabel,
@@ -824,6 +825,11 @@ describe("mesesConMovimiento", () => {
 
 
 describe("integraciones por empresa (plan 18 F2)", () => {
+  it("dinsidesTieneNombre: el código dinsides se muestra «Dinsides»; uno que no conocemos, tal cual", () => {
+    expect(nombreIntegracion("dinsides")).toBe("Dinsides");
+    expect(nombreIntegracion("tiktok")).toBe("tiktok");
+  });
+
   // La regla de acceso encendida; sin plan = lo que diga `accessWithoutSubscription`.
   const REGLA = { accessDeadline: "2026-12-15", accessWithoutSubscription: "BLOQUEADO" as const };
   const conectadas = (companyId: string, codigos: string[], ultimaActividad: string | null = null): IntegracionesDeEmpresa => ({

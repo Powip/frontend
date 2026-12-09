@@ -277,6 +277,7 @@ const NOMBRE_INTEGRACION: Record<string, string> = {
   meta_ads: "Meta Ads",
   whatsapp: "WhatsApp",
   mercourier: "Mercourier",
+  dinsides: "Dinsides",
   sunat: "SUNAT",
 };
 
