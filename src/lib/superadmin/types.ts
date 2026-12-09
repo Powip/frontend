@@ -92,8 +92,11 @@ export interface AdminClient {
   checkoutAttempts: number;
   /** Id de la suscripción que se muestra: sobre ella actúa el panel. */
   subscriptionId: string | null;
-  /** La Flow que le va a cobrar; con ella no se registran pagos manuales ni se extiende la manual. */
-  flowCharging: { subscriptionId: string; nextChargeDate: LimaDay | null } | null;
+  /**
+   * La Flow o la Shopify que le va a cobrar; con ella no se registran pagos manuales ni se extiende la manual.
+   * `gateway` ("FLOW" | "SHOPIFY") es la de ese cobro, no la de la suscripción principal; si no viene, se asume Flow.
+   */
+  flowCharging: { subscriptionId: string; nextChargeDate: LimaDay | null; gateway?: string | null } | null;
   /** Duración del plan de esa suscripción: la misma con la que el backend corre el período al registrar un pago. */
   durationDays?: number;
 }

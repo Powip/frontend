@@ -41,6 +41,8 @@ function cuentaYMonto(n: number, monto: number): string {
 
 function comoSeCobra(e: AdminExpiring): string {
   if (e.gateway === "FLOW") return e.autoRenewal ? "Se cobra solo" : "Renovación apagada";
+  // Texto a revisar (Octa)
+  if (e.gateway === "SHOPIFY") return e.autoRenewal ? "Lo cobra Shopify" : "Renovación apagada en Shopify";
   if (e.gateway === "MANUAL") return e.scheduled ? "Programada" : "A mano";
   return "—";
 }
@@ -129,6 +131,7 @@ function Contenido({
   ];
 
   const { mrr, projection } = overview;
+  const conShopify = overview.payingByGateway.some((g) => g.gateway === "SHOPIFY");
 
   return (
     <div className="space-y-5">
@@ -140,10 +143,12 @@ function Contenido({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Tarjeta titulo={`Proyección de ${monthName(mesActual)}`} subtitulo="Lo cobrado más lo que Flow cobra solo en lo que queda del mes">
+        {/* Texto a revisar (Octa): lo automático suma lo que cobran solas Flow y Shopify. */}
+        <Tarjeta titulo={`Proyección de ${monthName(mesActual)}`} subtitulo="Lo cobrado más lo que Flow y Shopify cobran solos en lo que queda del mes">
           <div className="space-y-1.5 text-[13px]">
             <Linea label="Cobrado hasta hoy" valor={projection.collected} />
-            <Linea label="+ Cobros automáticos de Flow" valor={projection.automatic} />
+            {/* Texto a revisar (Octa) */}
+            <Linea label="+ Cobros automáticos de Flow y Shopify" valor={projection.automatic} />
             <Linea label="= Proyección" valor={projection.total} fuerte />
             <p className="pt-2 text-[12px] text-pc-text-muted">Aparte, sin sumar:</p>
             <Linea label="Manuales por cobrar" valor={projection.manualToCollect} />
@@ -213,6 +218,12 @@ function Contenido({
             ]}
             emptyMessage="Nadie paga hoy"
           />
+          {conShopify && (
+            // Texto a revisar (Octa)
+            <p className="mt-3 text-xs text-pc-text-muted">
+              Shopify cobra en dólares: acá se muestra en soles a S/ 3.471 por US$.
+            </p>
+          )}
         </Tarjeta>
       </div>
 

@@ -27,7 +27,15 @@ export function ExtenderDialog({ client, onClose, now }: { client: AdminClient; 
   );
 
   if (client.flowCharging) {
-    return <ConFlowCobrando titulo="Extender" cuando={client.flowCharging.nextChargeDate} queNo="No se extiende a mano." onClose={onClose} />;
+    return (
+      <ConFlowCobrando
+        titulo="Extender"
+        cuando={client.flowCharging.nextChargeDate}
+        queNo="No se extiende a mano."
+        gateway={client.flowCharging.gateway}
+        onClose={onClose}
+      />
+    );
   }
 
   const confirmar = async () => {

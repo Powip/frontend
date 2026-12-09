@@ -70,3 +70,26 @@ export const linkShopifyApp = async ({
   });
   return response.data;
 };
+
+/** Respuesta de `POST /shopify/app/billing/claim`. */
+export interface ShopifyBillingClaim {
+  required: boolean;
+  active: boolean;
+  pricingUrl: string | null;
+}
+
+/** El reclamo consulta a Shopify antes de responder: necesita más margen que el tiempo de espera por defecto. */
+const CLAIM_TIMEOUT_MS = 60_000;
+
+/**
+ * Asocia a la cuenta que inició sesión el plan que la tienda de Shopify contrató (la cuenta sale de la
+ * sesión). El cuerpo lleva solo el código con el que la app abrió el alta.
+ */
+export const claimShopifyBilling = async (code: string): Promise<ShopifyBillingClaim> => {
+  const response = await axiosAuth.post(
+    `${API_INTEGRATIONS}/shopify/app/billing/claim`,
+    { code },
+    { timeout: CLAIM_TIMEOUT_MS },
+  );
+  return response.data;
+};

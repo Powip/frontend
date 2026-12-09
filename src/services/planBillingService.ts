@@ -37,6 +37,8 @@ const MESSAGES: Record<string, string> = {
   ADDON_ALREADY_ACTIVE: "Ya tienes ese add-on.",
   ADDON_NOT_FOUND: "No tienes ese add-on.",
   FLOW_UNAVAILABLE: "No pudimos comunicarnos con Flow. Intenta de nuevo en unos minutos.",
+  // Texto a revisar (Octa)
+  SHOPIFY_MANAGED: "Tu plan lo cobra Shopify: los cambios se hacen desde Shopify.",
 };
 
 /** Mensaje en español para el `code` que devuelve ms-subscription. */

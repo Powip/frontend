@@ -50,6 +50,26 @@ const base: PlanBilling = {
   payments: [],
   availablePlans: [medium],
   availableAddOns: [{ id: "a-sunat", code: "sunat", name: "SUNAT", description: null, amount: 29 }],
+  shopify: null,
+};
+
+const shopifyBilling: PlanBilling = {
+  ...base,
+  mode: "SHOPIFY_ACTIVE",
+  currency: "USD",
+  plan: { id: "p-medium", name: "Medium", price: 55, durationInDays: 30 },
+  paidUntil: "2026-12-30",
+  nextChargeDate: "2026-12-30",
+  nextChargeTotal: 55,
+  availablePlans: [],
+  availableAddOns: [],
+  addOns: [{ id: "a-courier", code: "courier", name: "Integración Courier", amount: 0, endsOn: null }],
+  shopify: {
+    shopDomain: "tienda-1.myshopify.com",
+    pricingUrl: "https://admin.shopify.com/store/tienda-1/charges/powip/pricing_plans",
+    priceUsd: 55,
+    inTrial: false,
+  },
 };
 
 const asRole = (role: string) =>
@@ -199,6 +219,36 @@ describe("Plan y facturación", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Quitar add-on" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(service.fetchPlanBilling).toHaveBeenCalledTimes(2);
+  });
+
+  describe("plan que cobra Shopify", () => {
+    it.each(["SHOPIFY_ACTIVE", "SHOPIFY_CANCELING"] as const)(
+      "modo %s: muestra la vista de Shopify y ni los botones de Flow, ni la lista de planes, ni los adicionales a la carta",
+      async (mode) => {
+        jest.mocked(service.fetchPlanBilling).mockResolvedValue({ ...shopifyBilling, mode });
+        render(<PlanBillingClient />);
+
+        expect(await screen.findByText("Lo cobra Shopify")).toBeInTheDocument();
+        expect(screen.getByText("Plan Medium")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Cambiar plan en Shopify" })).toBeInTheDocument();
+
+        // Nada que lleve a pagar con Flow ni a cambiar el plan desde Powip.
+        expect(document.querySelector('a[href="/pasate-a-flow"]')).toBeNull();
+        expect(document.body.textContent).not.toMatch(/Flow/);
+        for (const name of ["Cambiar plan", "Darse de baja", "Agregar", "Quitar", "Deshacer"]) {
+          expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+        }
+        expect(screen.queryByRole("link", { name: /Pasarme a Flow|Registrar tarjeta o Yape/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /Basic|Medium ·|Scale/ })).not.toBeInTheDocument();
+        expect(screen.queryByText("Mi plan y add-ons")).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "Couriers" })).not.toBeInTheDocument();
+      },
+    );
+
+    it("billingErrorMessage con code SHOPIFY_MANAGED: el texto de que lo cambia Shopify", () => {
+      const err = { isAxiosError: true, response: { data: { code: "SHOPIFY_MANAGED" } } };
+      expect(service.billingErrorMessage(err)).toBe("Tu plan lo cobra Shopify: los cambios se hacen desde Shopify.");
+    });
   });
 
   describe("vista comercial (addons.html)", () => {
