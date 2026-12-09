@@ -80,6 +80,11 @@ const mockHooks = {
   companies: ok([]) as unknown,
   servicios: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
   integraciones: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
+  sunat: ok({ sunat: { ok: true, rows: [] } }) as unknown,
+  planes: ok([
+    { id: "p1", name: "Basic", price: 99, durationInDays: 30 },
+    { id: "p2", name: "Lite", price: 49, durationInDays: 30 },
+  ]) as unknown,
 };
 
 jest.mock("@/hooks/useSuperadminData", () => ({
@@ -90,6 +95,9 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
   useServicios: () => mockHooks.servicios,
   useIntegraciones: () => mockHooks.integraciones,
+  // Plan 13 R1: las señales de riesgo piden los comprobantes de SUNAT y los precios de los planes.
+  useSunatUsage: () => mockHooks.sunat,
+  usePlanes: () => mockHooks.planes,
 }));
 
 const pintar = () =>
@@ -322,5 +330,107 @@ describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
     mockHooks.integraciones = ok({ ok: true, data: [] });
     pintar();
     expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
+  });
+});
+
+describe("clientes en riesgo (plan 13 R1)", () => {
+  const SIN_RIESGO = ok({
+    generatedAt: "",
+    today: "2026-12-02",
+    accessDeadline: null,
+    pilotCompanyIds: [],
+    exemptCompanyIds: [],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
+    accessWithoutSubscription: null,
+    clients: [],
+  });
+  const cliente = (userId: string, over: Record<string, unknown> = {}) => ({
+    userId,
+    state: "PAYING",
+    chargeInProgress: false,
+    access: "OK",
+    plan: "Basic",
+    gateway: "FLOW",
+    startDate: "2026-11-25",
+    endDate: "2026-12-24",
+    autoRenewal: true,
+    mrr: 99,
+    planMrr: 99,
+    addOnsMrr: 0,
+    nextChargeDate: "2026-12-25",
+    nextAmount: 99,
+    pendingPlan: null,
+    scheduled: null,
+    addOns: [],
+    extraRucs: [],
+    firstPaymentAt: null,
+    lastPaymentAt: null,
+    lastPaymentAmount: null,
+    paymentsCount: 1,
+    totalPaid: 99,
+    lastFailedAt: null,
+    checkoutAttempts: 0,
+    subscriptionId: null,
+    flowCharging: null,
+    acquisitionChannel: null,
+    acquisitionPartnerCode: null,
+    cancelRequestedAt: null,
+    cancelReason: null,
+    canUndoCancel: false,
+    ...over,
+  });
+  const usuario = (id: string, companyId: string, lastSignInAt: string | null) => ({
+    id,
+    name: "A",
+    surname: "B",
+    email: `${id}@example.test`,
+    phoneNumber: null,
+    companyId,
+    roleName: "ADMINISTRADOR",
+    status: true,
+    createdAt: null,
+    lastSignInAt,
+  });
+  const fila = (companyId: string) => ({ companyId, created: 5, leads: 0, worked: 30, workedPrev: 30, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 });
+
+  const conClientes = (clientes: unknown[], usuarios: unknown[]) => {
+    mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
+    mockHooks.companies = ok(clientes.map((c, i) => ({ id: `c${i + 1}`, name: `Empresa c${i + 1}`, userId: (c as { userId: string }).userId, stores: [] })));
+    mockHooks.clients = ok({ ...(SIN_RIESGO.data as object), clients: clientes });
+    mockHooks.users = ok(usuarios);
+    mockHooks.usage = ok({ ...usoVacio, rows: clientes.map((_, i) => fila(`c${i + 1}`)) });
+  };
+
+  afterEach(() => {
+    mockHooks.clients = SIN_RIESGO;
+    mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
+  });
+
+  it("avisoConMrr: «N clientes que pagan están en riesgo · S/ X de MRR» y lleva al filtro", () => {
+    conClientes(
+      [cliente("u1", { mrr: 99 }), cliente("u2", { mrr: 129 }), cliente("u3", { mrr: 500 })],
+      [usuario("u1", "c1", "2026-11-01T10:00:00Z"), usuario("u2", "c2", "2026-12-01T10:00:00Z"), usuario("u3", "c3", "2026-12-01T10:00:00Z")],
+    );
+    // u1: 31 días sin ingresos. u2: renovación apagada (abajo). u3: sin señales.
+    mockHooks.clients = ok({ ...(SIN_RIESGO.data as object), clients: [cliente("u1", { mrr: 99 }), cliente("u2", { mrr: 129, autoRenewal: false }), cliente("u3", { mrr: 500 })] });
+    pintar();
+    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+    const texto = "2 clientes que pagan están en riesgo · S/ 228 de MRR";
+    expect(within(lista).getByText(texto)).toBeInTheDocument();
+    expect(within(lista).getByRole("link", { name: `Ver: ${texto}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=en-riesgo");
+  });
+
+  it("sin clientes en riesgo no sale el aviso", () => {
+    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
+    pintar();
+    expect(screen.queryByText(/en riesgo/)).not.toBeInTheDocument();
+  });
+
+  it("sinDatoNoSeMarca: con el bloque de usuarios caído, «sin ingresos» no suma al aviso", () => {
+    conClientes([cliente("u1")], []);
+    mockHooks.users = falla(500);
+    pintar();
+    expect(screen.queryByText(/en riesgo/)).not.toBeInTheDocument();
   });
 });

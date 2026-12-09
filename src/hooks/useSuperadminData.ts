@@ -10,6 +10,7 @@ import { getAuthActions } from "@/services/superadminAlta";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
 import { getIntegracionesPorEmpresa, getMonitor, getServicios, getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
+import { fetchPlans } from "@/services/onboardingService";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
 
@@ -158,6 +159,24 @@ export function useOffers() {
 export function useSunatUsage() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "sunat-usage"], queryFn: getUsoAddOns, enabled: habilitado, ...comun });
+}
+
+const CATALOGO_PLANES_MS = 5 * 60_000;
+
+/**
+ * Plan 13 R1: los planes con su precio, para saber si una bajada de plan programada es a uno más barato. Misma clave y misma
+ * consulta que el alta y «Cambiar plan»: se comparte la carga. Falla sin tumbar el resto: la regla queda «sin datos».
+ */
+export function usePlanes() {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["alta", "planes"],
+    queryFn: ({ signal }) => fetchPlans(signal),
+    enabled: habilitado,
+    staleTime: CATALOGO_PLANES_MS,
+    refetchOnWindowFocus: false,
+    retry: retrySuperadmin,
+  });
 }
 
 /** Plan 11: «Servicios de Powip» (salud y problemas abiertos). La ruta guarda 30 s: pedirla seguido no cuesta. */

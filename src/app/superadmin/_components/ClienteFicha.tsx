@@ -12,6 +12,7 @@ import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
+import { type ReglaEvaluada, type SenalesDeFila, textoSinDato } from "@/lib/superadmin/senales";
 import {
   accessLabel,
   type ClientRow,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/superadmin/model";
 import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
+import { cn } from "@/lib/utils";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
 import { BajaDialog, CortarAhoraDialog, DeshacerBajaDialog, type EmpresaDelCorte } from "./acciones/BajaDialog";
 import { CambiarPlanDialog, DeshacerCambioDePlanDialog, textoBajadaPendiente } from "./acciones/CambiarPlanDialog";
@@ -374,6 +376,70 @@ function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
 }
 
 /**
+ * Plan 13 R1 (tanda-3-diseno §5.5): las reglas de riesgo o de oportunidad que aplican a este cliente. Las que se cumplen
+ * dicen su dato; la que no tiene dato dice «sin datos» (o «cargando» mientras se pide) y no cuenta; las que no se cumplen
+ * no se escriben.
+ */
+function BloqueSenales({
+  titulo,
+  reglas,
+  vacio,
+  tono,
+}: {
+  titulo: string;
+  reglas: ReglaEvaluada[];
+  vacio: string;
+  tono: "bad" | "info";
+}) {
+  const visibles = reglas.filter((r) => r.estado !== "no");
+  return (
+    <Seccion titulo={titulo}>
+      {visibles.length === 0 ? (
+        <p className="text-pc-text-muted">{vacio}</p>
+      ) : (
+        <ul className="space-y-1.5 text-[13px]">
+          {visibles.map((r) =>
+            r.estado === "cumple" ? (
+              r.senales.map((s) => (
+                <li key={`${r.id}-${s.dato}`}>
+                  <span aria-hidden className={cn("mr-1.5", tono === "bad" ? "text-pc-bad" : "text-pc-info")}>
+                    ●
+                  </span>
+                  <span className="font-medium text-pc-text">{r.regla}</span>
+                  {/* Cuando el dato repite la regla («renovación apagada en Flow») no se escribe dos veces. */}
+                  {s.dato.toLowerCase() !== r.regla.toLowerCase() && <span className="text-pc-text-muted">{` · ${s.dato}`}</span>}
+                </li>
+              ))
+            ) : (
+              <li key={r.id} className="text-pc-text-muted">
+                <span aria-hidden className="mr-1.5">
+                  ○
+                </span>
+                {`${r.regla} · ${textoSinDato(r)}`}
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </Seccion>
+  );
+}
+
+/** «Señales» (riesgo) solo para quien paga; «Oportunidades» para quien tenga alguna regla que le aplique. */
+function SenalesFicha({ senales }: { senales: SenalesDeFila }) {
+  const deRiesgo = senales.reglas.filter((r) => r.tipo === "riesgo");
+  const deOportunidad = senales.reglas.filter((r) => r.tipo === "oportunidad");
+  return (
+    <>
+      {deRiesgo.length > 0 && <BloqueSenales titulo="Señales" reglas={deRiesgo} vacio="Sin señales de riesgo" tono="bad" />}
+      {deOportunidad.length > 0 && (
+        <BloqueSenales titulo="Oportunidades" reglas={deOportunidad} vacio="Sin oportunidades por ahora" tono="info" />
+      )}
+    </>
+  );
+}
+
+/**
  * Plan 18 F2 (tanda-3-diseno §4.4 y §5.3): lo que la empresa tiene conectado hoy y su última actividad. Solo se muestra,
  * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide el equipo.
  */
@@ -412,6 +478,7 @@ function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
 export function ClienteFicha({
   row,
   clients,
+  senales = null,
   now,
   nowDialogos,
   empresasDelDueño = [],
@@ -419,6 +486,8 @@ export function ClienteFicha({
 }: {
   row: ClientRow | null;
   clients: AdminClients | null;
+  /** Plan 13 R1: las reglas de riesgo y de oportunidad de este cliente. Sin ellas la ficha no muestra esos dos bloques. */
+  senales?: SenalesDeFila | null;
   now: Date;
   /** Las filas (empresas) del mismo dueño, la abierta incluida: «Cortar ahora» pide elegir cuál si son varias. */
   empresasDelDueño?: ClientRow[];
@@ -454,6 +523,8 @@ export function ClienteFicha({
                 {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
               </SheetDescription>
             </SheetHeader>
+
+            {senales && <SenalesFicha senales={senales} />}
 
             <Seccion titulo="Datos y contacto">
               <dl className="space-y-1">

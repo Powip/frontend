@@ -12,6 +12,7 @@ import {
   buildClientRows,
   changedUserFields,
   conectadaSinAcceso,
+  enRiesgo,
   esDelCorte,
   FILTRO_CONECTADA_SIN_ACCESO,
   gatewayLabel,
@@ -19,11 +20,21 @@ import {
   isCustomRole,
   mesesConMovimiento,
   nombreIntegracion,
+  oportunidades,
   pendientesDeAlta,
   registradosSinPagar,
   roleLabel,
   usageState,
 } from "../model";
+import { filasAddOns } from "../addons";
+import {
+  type ContextoSenales,
+  evaluarSenales,
+  TEXTO_EN_RIESGO,
+  UMBRAL_CAIDA_PORCENTAJE,
+  UMBRAL_DIAS_SIN_INGRESO,
+  UMBRAL_PEDIDOS_PREVIOS,
+} from "../senales";
 import type { AdminClient, AdminClients, AdminOverview, PlatformUsage, UserSummary } from "../types";
 
 const NOW = new Date("2026-12-02T15:00:00Z");
@@ -1155,6 +1166,485 @@ describe("integraciones por empresa (plan 18 F2)", () => {
       const vence = { userId: "u7", subscriptionId: "s7", plan: "Basic", gateway: "FLOW", endDate: "2026-12-05", amount: 99, autoRenewal: true, scheduled: false };
       const ids = buildAvisos({ ...f, overview: overview({ overdue: { customers: 1, amount: 10 }, expiring: [vence] }) }).map((a) => a.id);
       expect(ids).toEqual(["mora", "suspendidas", "conectadas-sin-acceso", "vencen"]);
+    });
+  });
+});
+
+
+// Plan 13, R1: señales de riesgo y oportunidades (tanda-3-diseno §4.5 y §4.6; tanda-4-diseno §9). Datos inventados.
+describe("señales de riesgo y oportunidades", () => {
+  const CATALOGO: AdminOverview["addOnCatalog"] = [
+    { code: "courier", name: "Courier", monthlyAmount: 49, active: true },
+    { code: "sunat", name: "Facturación electrónica", monthlyAmount: 39, active: true },
+    { code: "marketplace", name: "Marketplace", monthlyAmount: 29, active: true },
+  ];
+  const PLANES = [
+    { name: "Basic", price: 99, durationInDays: 30 },
+    { name: "Lite", price: 49, durationInDays: 30 },
+    { name: "Pro", price: 199, durationInDays: 30 },
+    { name: "Basic Anual", price: 990, durationInDays: 365 },
+    { name: "Lite Anual", price: 490, durationInDays: 365 },
+  ];
+  const pagado = (code: string, amount = 49): AdminClient["addOns"][number] => ({ code, name: code, amount, endDate: null, manual: false });
+  const regalado = (code: string): AdminClient["addOns"][number] => ({ code, name: code, amount: 0, endDate: null, manual: true });
+
+  interface Caso {
+    cliente?: Partial<AdminClient>;
+    /** Días desde el último ingreso del dueño; null = nunca entró. */
+    ingresoHace?: number | null;
+    /** null = el bloque de uso no llegó. */
+    uso?: Partial<PlatformUsage["rows"][number]> | null;
+    /** false = el bloque de usuarios no llegó. */
+    usuarios?: boolean;
+    exenta?: boolean;
+    sunat?: { companyId: string; count: number }[];
+    ctx?: Partial<ContextoSenales>;
+  }
+
+  /** Un cliente que paga y no cumple ninguna regla de riesgo, con lo que cada caso le cambia. */
+  const caso = (o: Caso = {}) => {
+    const { cliente = {}, ingresoHace = 1, uso = { worked: 30, workedPrev: 30 }, usuarios = true, exenta = false, sunat = [], ctx = {} } = o;
+    const datosDeUso = uso === null ? null : usage([{ companyId: "c1", ...uso }]);
+    const [row] = buildClientRows({
+      companies: [company("c1", "u1")],
+      clients: clients([client("u1", cliente)], exenta ? { exemptCompanyIds: ["c1"] } : {}),
+      users: usuarios ? [user("u1", { lastSignInAt: ingresoHace === null ? null : diasAtras(ingresoHace) })] : null,
+      usage: datosDeUso,
+      now: NOW,
+    });
+    const contexto: ContextoSenales = {
+      filasAddOns: filasAddOns(CATALOGO),
+      usage: datosDeUso,
+      sunat: { ok: true, rows: sunat },
+      planes: PLANES,
+      ...ctx,
+    };
+    return { row, ctx: contexto };
+  };
+  const riesgoDe = (o: Caso = {}) => {
+    const { row, ctx } = caso(o);
+    return enRiesgo(row, NOW, ctx).map((s) => s.dato);
+  };
+  const oportunidadesDe = (o: Caso = {}) => {
+    const { row, ctx } = caso(o);
+    return oportunidades(row, ctx).map((s) => s.dato);
+  };
+  const regla = (o: Caso, id: string) => {
+    const { row, ctx } = caso(o);
+    return evaluarSenales(row, NOW, ctx).reglas.find((r) => r.id === id);
+  };
+
+  it("un cliente que paga y no cumple ninguna regla no está en riesgo", () => {
+    expect(riesgoDe()).toEqual([]);
+  });
+
+  it("umbrales: 14 días, 60 % y 20 pedidos son constantes y el InfoTip las repite", () => {
+    expect([UMBRAL_DIAS_SIN_INGRESO, UMBRAL_CAIDA_PORCENTAJE, UMBRAL_PEDIDOS_PREVIOS]).toEqual([14, 60, 20]);
+    expect(TEXTO_EN_RIESGO).toContain(`${UMBRAL_DIAS_SIN_INGRESO} días`);
+    expect(TEXTO_EN_RIESGO).toContain(`${UMBRAL_CAIDA_PORCENTAJE} %`);
+    expect(TEXTO_EN_RIESGO).toContain(`${UMBRAL_PEDIDOS_PREVIOS} pedidos`);
+  });
+
+  describe("bordesDeDiasPorcentajeYPedidos", () => {
+    it("nadie entró en 14 días: con 13 no, con 14 sí; el dato dice cuántos", () => {
+      expect(riesgoDe({ ingresoHace: 13 })).toEqual([]);
+      expect(riesgoDe({ ingresoHace: 13.9 })).toEqual([]);
+      expect(riesgoDe({ ingresoHace: 14 })).toEqual(["sin ingresos hace 14 días"]);
+      expect(riesgoDe({ ingresoHace: 21 })).toEqual(["sin ingresos hace 21 días"]);
+    });
+
+    it("el último ingreso es el más nuevo de todo el equipo, no solo el del dueño", () => {
+      const [row] = buildClientRows({
+        ...base,
+        companies: [company("c1", "u1")],
+        clients: clients([client("u1")]),
+        users: [user("u1", { lastSignInAt: diasAtras(40) }), user("u2", { companyId: "c1", lastSignInAt: diasAtras(3) })],
+        usage: usage([{ companyId: "c1", worked: 30, workedPrev: 30 }]),
+      });
+      expect(enRiesgo(row, NOW)).toEqual([]);
+    });
+
+    it("una empresa donde nadie entró nunca está sin ingresos", () => {
+      expect(riesgoDe({ ingresoHace: null })).toEqual(["nadie entró nunca"]);
+    });
+
+    it("una baja del 60 % o más sí; del 59 % no; el dato dice «trabajados 12 contra 48»", () => {
+      expect(riesgoDe({ uso: { worked: 41, workedPrev: 100 } })).toEqual([]); // 59 %
+      expect(riesgoDe({ uso: { worked: 40, workedPrev: 100 } })).toEqual(["trabajados 40 contra 100"]); // 60 %
+      expect(riesgoDe({ uso: { worked: 12, workedPrev: 48 } })).toEqual(["trabajados 12 contra 48"]); // 75 %
+      expect(riesgoDe({ uso: { worked: 0, workedPrev: 100 } })).toEqual(["trabajados 0 contra 100"]);
+    });
+
+    it("pide al menos 20 pedidos antes: con 20 cuenta, con 19 no, aunque la baja sea total", () => {
+      expect(riesgoDe({ uso: { worked: 8, workedPrev: 20 } })).toEqual(["trabajados 8 contra 20"]); // 60 % justo
+      expect(riesgoDe({ uso: { worked: 9, workedPrev: 20 } })).toEqual([]); // 55 %
+      expect(riesgoDe({ uso: { worked: 0, workedPrev: 19 } })).toEqual([]);
+      expect(riesgoDe({ uso: { worked: 0, workedPrev: 0 } })).toEqual([]);
+    });
+
+    it("subir los pedidos no es una baja", () => {
+      expect(riesgoDe({ uso: { worked: 90, workedPrev: 30 } })).toEqual([]);
+    });
+  });
+
+  it("moraNoEsRiesgo: quien está en mora no aparece, aunque cumpla varias reglas", () => {
+    const o: Caso = {
+      cliente: {
+        state: "OVERDUE",
+        autoRenewal: false,
+        lastFailedAt: "2026-11-28T09:00:00",
+        lastPaymentAt: "2026-10-28T09:00:00",
+        cancelRequestedAt: "2026-11-30T10:00:00",
+        pendingPlan: "Lite",
+      },
+      ingresoHace: 40,
+      uso: { worked: 0, workedPrev: 100 },
+    };
+    expect(riesgoDe(o)).toEqual([]);
+    const { row, ctx } = caso(o);
+    expect(evaluarSenales(row, NOW, ctx).reglas.filter((r) => r.tipo === "riesgo")).toEqual([]);
+  });
+
+  it("solo quien paga entra en riesgo: cortesía, se fue y sin plan no", () => {
+    for (const state of ["COURTESY", "LOST", "NEVER_PAID"] as const) {
+      expect(riesgoDe({ cliente: { state, autoRenewal: false }, ingresoHace: 40 })).toEqual([]);
+    }
+  });
+
+  describe("renovación apagada", () => {
+    it("renovación apagada en Flow cuenta", () => {
+      expect(riesgoDe({ cliente: { gateway: "FLOW", autoRenewal: false } })).toEqual(["renovación apagada en Flow"]);
+    });
+
+    it("manualConRenovacionApagadaNoCuenta: una suscripción manual sin renovación automática no es «renovación apagada»", () => {
+      expect(riesgoDe({ cliente: { gateway: "MANUAL", autoRenewal: false } })).toEqual([]);
+      expect(riesgoDe({ cliente: { gateway: "FLOW", autoRenewal: true } })).toEqual([]);
+      expect(riesgoDe({ cliente: { gateway: "FLOW", autoRenewal: null } })).toEqual([]);
+    });
+
+    it("con la baja programada la renovación está apagada por la baja: cuenta solo la baja", () => {
+      expect(riesgoDe({ cliente: { gateway: "FLOW", autoRenewal: false, cancelRequestedAt: "2026-12-01T10:00:00" } })).toEqual([
+        "baja programada para el 24-12",
+      ]);
+    });
+  });
+
+  describe("último cobro rechazado", () => {
+    it("un rechazo posterior al último pago cuenta, con su día", () => {
+      expect(riesgoDe({ cliente: { lastPaymentAt: "2026-11-25T10:00:00", lastFailedAt: "2026-11-28T09:00:00" } })).toEqual([
+        "último cobro rechazado el 28-11",
+      ]);
+    });
+
+    it("un rechazo anterior al último pago ya se pagó: no cuenta", () => {
+      expect(riesgoDe({ cliente: { lastPaymentAt: "2026-11-30T10:00:00", lastFailedAt: "2026-11-28T09:00:00" } })).toEqual([]);
+      expect(riesgoDe({ cliente: { lastFailedAt: null } })).toEqual([]);
+    });
+
+    it("un rechazo sin ningún pago registrado cuenta", () => {
+      expect(riesgoDe({ cliente: { lastPaymentAt: null, lastFailedAt: "2026-11-28T09:00:00" } })).toEqual([
+        "último cobro rechazado el 28-11",
+      ]);
+    });
+  });
+
+  it("bajaProgramadaEsRiesgo: la baja programada cuenta con su fecha; sin fecha de fin lo dice sin día", () => {
+    expect(riesgoDe({ cliente: { cancelRequestedAt: "2026-12-01T10:00:00", endDate: "2026-12-24" } })).toEqual([
+      "baja programada para el 24-12",
+    ]);
+    expect(riesgoDe({ cliente: { cancelRequestedAt: "2026-12-01T10:00:00", endDate: null } })).toEqual(["baja programada"]);
+  });
+
+  describe("bajada de plan programada: solo cuenta si el plan nuevo es más barato", () => {
+    const bajando = (pendingPlan: string, cliente: Partial<AdminClient> = {}): Caso => ({
+      cliente: { plan: "Basic", pendingPlan, nextChargeDate: "2026-12-25", ...cliente },
+    });
+
+    it("un plan más barato por mes cuenta: «baja a Lite el 25-12»", () => {
+      expect(riesgoDe(bajando("Lite"))).toEqual(["baja a Lite el 25-12"]);
+    });
+
+    it("uno más caro o igual no cuenta", () => {
+      expect(riesgoDe(bajando("Pro"))).toEqual([]);
+      expect(riesgoDe({ ...bajando("Lite"), ctx: { planes: [{ name: "Basic", price: 49, durationInDays: 30 }, { name: "Lite", price: 49, durationInDays: 30 }] } })).toEqual([]);
+    });
+
+    it("compara por mes: un plan anual se divide en 12", () => {
+      const anual = (pendingPlan: string) => bajando(pendingPlan, { plan: "Basic Anual", durationDays: 365 });
+      expect(riesgoDe(anual("Lite Anual"))).toEqual(["baja a Lite Anual el 25-12"]);
+    });
+
+    it("sin la fecha del cobro dice «en la próxima renovación»", () => {
+      expect(riesgoDe(bajando("Lite", { nextChargeDate: null }))).toEqual(["baja a Lite en la próxima renovación"]);
+    });
+
+    it("sin precios (catálogo caído, o un plan que no figura) no se marca: queda «sin datos»", () => {
+      expect(riesgoDe({ ...bajando("Lite"), ctx: { planes: null } })).toEqual([]);
+      expect(regla({ ...bajando("Lite"), ctx: { planes: null } }, "bajada-de-plan")).toMatchObject({ estado: "sin-datos", fuente: "precios" });
+      expect(regla(bajando("Plan que no figura"), "bajada-de-plan")).toMatchObject({ estado: "sin-datos", fuente: "precios" });
+      expect(regla(bajando("Lite", { plan: "Plan que no figura" }), "bajada-de-plan")).toMatchObject({ estado: "sin-datos" });
+    });
+
+    it("sin ninguna bajada pendiente no hay nada que comparar ni datos que pedir", () => {
+      expect(regla({ ctx: { planes: null } }, "bajada-de-plan")).toMatchObject({ estado: "no" });
+    });
+  });
+
+  describe("paga un add-on que no usa", () => {
+    it("un add-on cobrado con uso 0 en 30 días cuenta: «paga {add-on} y no lo usó en 30 días»", () => {
+      const o: Caso = { cliente: { addOns: [pagado("courier")] }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 } };
+      expect(riesgoDe(o)).toEqual(["paga Courier (Shalom/Olva) y no lo usó en 30 días"]);
+    });
+
+    it("uno por cada add-on que paga y no usa", () => {
+      const o: Caso = {
+        cliente: { addOns: [pagado("courier"), pagado("sunat", 39)] },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 },
+      };
+      expect(riesgoDe(o)).toEqual([
+        "paga Courier (Shalom/Olva) y no lo usó en 30 días",
+        "paga Facturación Electrónica y no lo usó en 30 días",
+      ]);
+    });
+
+    it("si lo usa, o es de regalo, o no lo tiene, no cuenta", () => {
+      expect(riesgoDe({ cliente: { addOns: [pagado("courier")] }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 4 } })).toEqual([]);
+      expect(riesgoDe({ cliente: { addOns: [regalado("courier")] }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 } })).toEqual([]);
+      expect(riesgoDe({})).toEqual([]);
+    });
+
+    it("el uso que no se puede medir (guías ilegibles, o el bloque de uso caído) queda «sin datos» y no se marca", () => {
+      const conGuiasIlegibles: Caso = { cliente: { addOns: [pagado("courier")] }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null } };
+      expect(riesgoDe(conGuiasIlegibles)).toEqual([]);
+      expect(regla(conGuiasIlegibles, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+      const sinUso: Caso = { cliente: { addOns: [pagado("courier")] }, uso: null, ctx: { usage: null } };
+      expect(regla(sinUso, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+    });
+
+    it("sin el catálogo de add-ons (overview caído) la regla queda «sin datos»; sin add-ons no hay nada que pedir", () => {
+      const sinCatalogo: Caso = { cliente: { addOns: [pagado("courier")] }, ctx: { filasAddOns: null } };
+      expect(regla(sinCatalogo, "addon-sin-uso")).toMatchObject({ estado: "sin-datos", fuente: "addons" });
+      expect(regla({ ctx: { filasAddOns: null } }, "addon-sin-uso")).toMatchObject({ estado: "no" });
+    });
+
+    it("lo que ya es uso conocido de otro add-on no tapa al que no se pudo medir, y uno que cumple gana a uno sin datos", () => {
+      const o: Caso = {
+        cliente: { addOns: [pagado("sunat", 39), pagado("courier")] },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null },
+        sunat: [],
+      };
+      // SUNAT: 0 comprobantes (cumple). Courier: guías ilegibles (sin datos).
+      expect(riesgoDe(o)).toEqual(["paga Facturación Electrónica y no lo usó en 30 días"]);
+    });
+  });
+
+  describe("sinDatoNoSeMarca", () => {
+    it("sin el bloque de usuarios, «sin ingresos» no se marca ni como cumplida ni como no cumplida", () => {
+      const o: Caso = { usuarios: false, ingresoHace: 99 };
+      expect(riesgoDe(o)).toEqual([]);
+      expect(regla(o, "sin-ingresos")).toMatchObject({ estado: "sin-datos", fuente: "usuarios", senales: [] });
+    });
+
+    it("una empresa sin ningún usuario en la lista tampoco tiene dato de ingresos", () => {
+      const [row] = buildClientRows({
+        ...base,
+        companies: [company("c1", "u1")],
+        clients: clients([client("u1")]),
+        users: [],
+        usage: usage([{ companyId: "c1", worked: 30, workedPrev: 30 }]),
+      });
+      expect(evaluarSenales(row, NOW).reglas.find((r) => r.id === "sin-ingresos")).toMatchObject({ estado: "sin-datos" });
+    });
+
+    it("sin el bloque de uso, «trabajados bajaron» no se marca", () => {
+      const o: Caso = { uso: null, ctx: { usage: null } };
+      expect(riesgoDe(o)).toEqual([]);
+      expect(regla(o, "trabajados-caen")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+    });
+
+    it("mientras la fuente carga dice «cargando» y no «sin datos»", () => {
+      expect(regla({ usuarios: false, ctx: { cargando: { usuarios: true } } }, "sin-ingresos")).toMatchObject({ estado: "cargando" });
+      expect(regla({ uso: null, ctx: { usage: null, cargando: { uso: true } } }, "trabajados-caen")).toMatchObject({ estado: "cargando" });
+      expect(regla({ cliente: { pendingPlan: "Lite" }, ctx: { planes: null, cargando: { precios: true } } }, "bajada-de-plan")).toMatchObject({
+        estado: "cargando",
+      });
+      // Una fuente que cargó bien no pinta «cargando» aunque otra siga cargando.
+      expect(regla({ usuarios: false, ctx: { cargando: { uso: true } } }, "sin-ingresos")).toMatchObject({ estado: "sin-datos" });
+    });
+
+    it("una regla sin datos no tapa a las que sí se pueden calcular", () => {
+      const o: Caso = { usuarios: false, cliente: { gateway: "FLOW", autoRenewal: false } };
+      expect(riesgoDe(o)).toEqual(["renovación apagada en Flow"]);
+    });
+
+    it("sin contexto (solo la fila) se calculan las reglas de la fila y las que piden precios o add-ons quedan sin datos", () => {
+      const { row } = caso({ cliente: { cancelRequestedAt: "2026-12-01T10:00:00", pendingPlan: "Lite", addOns: [pagado("courier")] } });
+      const r = evaluarSenales(row, NOW);
+      expect(r.riesgo.map((s) => s.dato)).toEqual(["baja programada para el 24-12"]);
+      expect(r.reglas.find((x) => x.id === "bajada-de-plan")?.estado).toBe("sin-datos");
+      expect(r.reglas.find((x) => x.id === "addon-sin-uso")?.estado).toBe("sin-datos");
+    });
+  });
+
+  it("varias reglas a la vez: salen todas las que se cumplen, con regla y dato", () => {
+    const { row, ctx } = caso({
+      ingresoHace: 21,
+      uso: { worked: 12, workedPrev: 48 },
+      cliente: { autoRenewal: false },
+    });
+    expect(enRiesgo(row, NOW, ctx)).toEqual([
+      { regla: expect.stringContaining("14 días"), dato: "sin ingresos hace 21 días" },
+      { regla: expect.stringContaining("60 %"), dato: "trabajados 12 contra 48" },
+      { regla: "Renovación apagada en Flow", dato: "renovación apagada en Flow" },
+    ]);
+  });
+
+  describe("oportunidades", () => {
+    it("cadaOportunidadConSuDato: cortesía y Activa es candidata a pagar", () => {
+      expect(oportunidadesDe({ cliente: { state: "COURTESY" } })).toEqual(["en cortesía y Activa · candidata a pagar"]);
+    });
+
+    it("exenta y Activa también; exenta o en cortesía pero Fría o Abandonada no", () => {
+      expect(oportunidadesDe({ cliente: { state: "LOST" }, exenta: true })).toEqual(["exenta y Activa · candidata a pagar"]);
+      expect(oportunidadesDe({ cliente: { state: "COURTESY" }, exenta: true })).toEqual(["en cortesía y Activa · candidata a pagar"]);
+      const fria = { ingresoHace: 20, uso: { worked: 0, workedPrev: 0 } };
+      expect(oportunidadesDe({ cliente: { state: "COURTESY" }, ...fria })).toEqual([]);
+      expect(oportunidadesDe({ cliente: { state: "LOST" }, exenta: true, ...fria })).toEqual([]);
+    });
+
+    it("quien ya paga o debe no es «candidato a empezar a pagar», aunque esté exento", () => {
+      expect(oportunidadesDe({ exenta: true })).toEqual([]);
+      expect(oportunidadesDe({ cliente: { state: "OVERDUE" }, exenta: true })).toEqual([]);
+    });
+
+    it("«Activa» sin dato (usuarios o uso caídos) queda «sin datos»", () => {
+      const sinUsuarios: Caso = { cliente: { state: "COURTESY" }, usuarios: false, uso: { worked: 0, workedPrev: 0 } };
+      expect(oportunidadesDe(sinUsuarios)).toEqual([]);
+      expect(regla(sinUsuarios, "cortesia-activa")).toMatchObject({ estado: "sin-datos", fuente: "usuarios" });
+      const sinUso: Caso = { cliente: { state: "COURTESY" }, uso: null, ingresoHace: 20, ctx: { usage: null } };
+      expect(regla(sinUso, "cortesia-activa")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+    });
+
+    it("un add-on que usa sin tenerlo (Sin cobrar) es una oportunidad: «usa {add-on} sin pagarlo · ofrecer {add-on}»", () => {
+      const o: Caso = { uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 } };
+      expect(oportunidadesDe(o)).toEqual(["usa Courier (Shalom/Olva) sin pagarlo · ofrecer Courier (Shalom/Olva)"]);
+    });
+
+    it("un add-on regalado también es Sin cobrar: uno por add-on, con su dato", () => {
+      const o: Caso = {
+        cliente: { addOns: [regalado("courier"), regalado("sunat")] },
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 },
+      };
+      expect(oportunidadesDe(o)).toEqual([
+        "usa Courier (Shalom/Olva) sin pagarlo · ofrecer Courier (Shalom/Olva)",
+        "tiene Facturación Electrónica sin cobrar · ofrecer Facturación Electrónica",
+      ]);
+    });
+
+    it("ya no hay oportunidades por «hizo N guías» ni «emitió N comprobantes»: sin add-on y sin uso no sale nada", () => {
+      expect(oportunidadesDe({ uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 0 } })).toEqual([]);
+    });
+
+    it("lo que cobra y usa no es una oportunidad; un add-on apagado en el catálogo no se ofrece", () => {
+      const cobrado: Caso = { cliente: { addOns: [pagado("courier")] }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 } };
+      expect(oportunidadesDe(cobrado)).toEqual([]);
+      const apagado: Caso = {
+        uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 },
+        ctx: { filasAddOns: filasAddOns([{ code: "courier", name: "Courier", monthlyAmount: 49, active: false }]) },
+      };
+      expect(oportunidadesDe(apagado)).toEqual([]);
+    });
+
+    it("solo quien paga tiene oportunidades de add-ons; una cortesía con uso del courier no", () => {
+      expect(oportunidadesDe({ cliente: { state: "COURTESY" }, uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: 7 } })).toEqual([
+        "en cortesía y Activa · candidata a pagar",
+      ]);
+    });
+
+    it("sin el catálogo o con el uso ilegible queda «sin datos» y no se marca", () => {
+      const sinCatalogo: Caso = { ctx: { filasAddOns: null } };
+      expect(oportunidadesDe(sinCatalogo)).toEqual([]);
+      expect(regla(sinCatalogo, "addon-sin-cobrar")).toMatchObject({ estado: "sin-datos", fuente: "addons" });
+      const ilegible: Caso = { uso: { worked: 30, workedPrev: 30, shalomOlvaGuides: null } };
+      expect(regla(ilegible, "addon-sin-cobrar")).toMatchObject({ estado: "sin-datos", fuente: "uso" });
+      expect(regla({ ...sinCatalogo, ctx: { filasAddOns: null, cargando: { addons: true } } }, "addon-sin-cobrar")).toMatchObject({ estado: "cargando" });
+    });
+  });
+
+  describe("avisoConMrr", () => {
+    const armarAviso = (casos: Caso[]) => {
+      const companies = casos.map((_, i) => company(`c${i + 1}`, `u${i + 1}`));
+      const lista = casos.map((o, i) => client(`u${i + 1}`, o.cliente));
+      const users = casos.map((o, i) =>
+        user(`u${i + 1}`, { lastSignInAt: o.ingresoHace === null ? null : diasAtras(o.ingresoHace ?? 1) }),
+      );
+      const uso = usage(casos.map((o, i) => ({ companyId: `c${i + 1}`, worked: 30, workedPrev: 30, ...o.uso })));
+      const cl = clients(lista);
+      const rows = buildClientRows({ companies, clients: cl, users, usage: uso, now: NOW });
+      const ctx: ContextoSenales = { filasAddOns: filasAddOns(CATALOGO), usage: uso, sunat: { ok: true, rows: [] }, planes: PLANES };
+      return { overview: overview(), clients: cl, rows, users, companies, now: NOW, contextoSenales: ctx };
+    };
+    const delAviso = (f: Parameters<typeof buildAvisos>[0]) => buildAvisos(f).filter((a) => a.id === "en-riesgo");
+
+    it("«N clientes que pagan están en riesgo · S/ X de MRR», con el enlace al filtro", () => {
+      const f = armarAviso([
+        { cliente: { mrr: 99 }, ingresoHace: 30 },
+        { cliente: { mrr: 129 }, uso: { worked: 5, workedPrev: 50 } },
+        { cliente: { mrr: 500 } },
+      ]);
+      expect(delAviso(f)).toEqual([
+        { id: "en-riesgo", tono: "warn", texto: "2 clientes que pagan están en riesgo · S/ 228 de MRR", href: "/superadmin/clientes?filtro=en-riesgo" },
+      ]);
+    });
+
+    it("en singular", () => {
+      expect(delAviso(armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }])).map((a) => a.texto)).toEqual([
+        "1 cliente que paga está en riesgo · S/ 99 de MRR",
+      ]);
+    });
+
+    it("la mora y quien no paga no suman, ni en el número ni en el MRR", () => {
+      const f = armarAviso([
+        { cliente: { mrr: 99 }, ingresoHace: 30 },
+        { cliente: { state: "OVERDUE", mrr: 900 }, ingresoHace: 30 },
+        { cliente: { state: "COURTESY", mrr: 0 }, ingresoHace: 30 },
+      ]);
+      expect(delAviso(f).map((a) => a.texto)).toEqual(["1 cliente que paga está en riesgo · S/ 99 de MRR"]);
+    });
+
+    it("dos empresas del mismo dueño comparten la suscripción: el MRR no se cuenta dos veces", () => {
+      const companies = [company("c1", "u1"), company("c2", "u1", "Empresa c2")];
+      const cl = clients([client("u1", { mrr: 99 })]);
+      const users = [user("u1", { lastSignInAt: diasAtras(30) })];
+      const uso = usage([{ companyId: "c1", worked: 30, workedPrev: 30 }, { companyId: "c2", worked: 30, workedPrev: 30 }]);
+      const rows = buildClientRows({ companies, clients: cl, users, usage: uso, now: NOW });
+      const f = { overview: overview(), clients: cl, rows, users, companies, now: NOW, contextoSenales: {} };
+      expect(delAviso(f).map((a) => a.texto)).toEqual(["1 cliente que paga está en riesgo · S/ 99 de MRR"]);
+    });
+
+    it("una regla sin datos no cuenta: sin usuarios no hay aviso por «sin ingresos»", () => {
+      const f = armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }]);
+      const sinUsuarios = buildClientRows({ companies: f.companies, clients: f.clients, users: null, usage: f.contextoSenales.usage ?? null, now: NOW });
+      expect(delAviso({ ...f, rows: sinUsuarios })).toEqual([]);
+    });
+
+    it("sin ninguno en riesgo, o sin el contexto de señales, no sale", () => {
+      expect(delAviso(armarAviso([{ cliente: { mrr: 99 } }]))).toEqual([]);
+      const f = armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }]);
+      expect(delAviso({ ...f, contextoSenales: undefined })).toEqual([]);
+      expect(delAviso({ ...f, contextoSenales: null })).toEqual([]);
+    });
+
+    it("sin suscripciones o sin empresas no se cuenta nada", () => {
+      const f = armarAviso([{ cliente: { mrr: 99 }, ingresoHace: 30 }]);
+      expect(delAviso({ ...f, clients: null })).toEqual([]);
+      expect(delAviso({ ...f, companies: null })).toEqual([]);
+    });
+
+    it("va después de la renovación apagada y antes de los registrados", () => {
+      const f = armarAviso([{ cliente: { mrr: 99, autoRenewal: false }, ingresoHace: 30 }]);
+      const ids = buildAvisos({ ...f, users: [...f.users, user("u5", { roleName: "USUARIO", createdAt: "2026-11-10T15:00:00Z" })] }).map((a) => a.id);
+      expect(ids).toEqual(["renovacion", "en-riesgo", "registrados"]);
     });
   });
 });

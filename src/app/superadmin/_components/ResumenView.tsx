@@ -7,6 +7,7 @@ import { PanelCard } from "@/components/panel-control/PanelCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/chart";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
+import { useContextoSenales } from "@/hooks/useContextoSenales";
 import {
   useAdminClients,
   useAdminOverview,
@@ -114,6 +115,8 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   // Plan 18 F2: tampoco es crítica. Sin ella (o con su bloque en `ok: false`) el aviso de «conectadas sin acceso» no sale.
   const integracionesQuery = useIntegraciones();
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
+  // Plan 13 R1: add-ons, uso, SUNAT y precios de los planes para «N clientes que pagan están en riesgo».
+  const contextoSenales = useContextoSenales();
 
   // `servicios` e `integraciones` no frenan la carga (los avisos de siempre salen sin ellos), pero si fallan se dice:
   // sin eso, «Nada pendiente» afirmaría algo que no se pudo mirar. Que ms-integrations no responda llega como
@@ -149,8 +152,9 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
       companies: companies.data ?? null,
       now,
       plataforma: servicios.data ?? null,
+      contextoSenales,
     });
-  }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, integraciones, now]);
+  }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, integraciones, contextoSenales, now]);
 
   const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
 

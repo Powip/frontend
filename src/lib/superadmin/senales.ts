@@ -1,0 +1,295 @@
+import { type AddOnDeCliente, addOnsDeFila, type FilaAddOn, mensual, type SunatUso } from "./addons";
+import { diaCorto, diasDesde } from "./fechas";
+import type { ClientRow } from "./model";
+import type { PlatformUsage } from "./types";
+
+// FEAT-37 plan 13, R1 — señales de riesgo y oportunidades (tanda-3-diseno §4.5 y §4.6; tanda-4-diseno §9). Son funciones
+// puras sobre lo que el panel ya tiene: la fila del cliente y el contexto (catálogo de add-ons, uso, SUNAT y precios de
+// los planes). Cada regla termina en uno de cuatro estados:
+//   cumple    → entra en el chip, la columna, el filtro y el aviso, con su dato.
+//   no        → hay datos y no se cumple.
+//   sin-datos → falta la fuente (Usuarios, uso, add-ons o precios): no cuenta ni como cumplida ni como no cumplida.
+//   cargando  → lo mismo, pero la fuente todavía está pidiéndose: la pantalla dice «cargando» y no «sin datos».
+
+/** Cuántos días sin que entre nadie de la empresa hacen de un cliente que paga uno en riesgo. */
+export const UMBRAL_DIAS_SIN_INGRESO = 14;
+/** Cuánto tienen que bajar los pedidos trabajados (contra los 30 días anteriores) para que cuente, en %. */
+export const UMBRAL_CAIDA_PORCENTAJE = 60;
+/** Los pedidos trabajados antes que se piden para que la baja cuente: con menos, un par de pedidos no dice nada. */
+export const UMBRAL_PEDIDOS_PREVIOS = 20;
+
+/** El texto de la ayuda («?») de Clientes: dice las mismas constantes con las que se calcula. */
+export const TEXTO_EN_RIESGO =
+  `Un cliente que paga está en riesgo si se cumple al menos una de estas reglas: nadie de su empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días; ` +
+  `los pedidos trabajados bajaron ${UMBRAL_CAIDA_PORCENTAJE} % o más contra los 30 días anteriores, siempre que antes hubiera al menos ${UMBRAL_PEDIDOS_PREVIOS} pedidos; ` +
+  "renovación apagada en Flow; el último cobro fue rechazado; tiene una bajada de plan o una baja programada; " +
+  "o paga un add-on que no usó en 30 días. Quien está en mora ya tiene su propio estado y no se repite acá. " +
+  "Una regla sin datos no se marca ni cuenta.";
+
+/** Una regla que se cumple, con el dato que la prueba («sin ingresos hace 21 días»). */
+export interface Senal {
+  regla: string;
+  dato: string;
+}
+
+/** De dónde sale el dato de una regla: lo que falta (o está cargando) cuando queda «sin datos». */
+export type FuenteSenal = "usuarios" | "uso" | "addons" | "precios";
+
+export type EstadoRegla = "cumple" | "no" | "sin-datos" | "cargando";
+
+export interface ReglaEvaluada {
+  id: string;
+  tipo: "riesgo" | "oportunidad";
+  regla: string;
+  estado: EstadoRegla;
+  /** Solo con `sin-datos` o `cargando`: la fuente que falta. */
+  fuente: FuenteSenal | null;
+  /** Solo con `cumple`. Una regla puede dar varias (una por add-on). */
+  senales: Senal[];
+}
+
+export interface SenalesDeFila {
+  riesgo: Senal[];
+  oportunidades: Senal[];
+  /** Las reglas que aplican a este cliente, en su orden, con su estado. */
+  reglas: ReglaEvaluada[];
+}
+
+export const SIN_SENALES: SenalesDeFila = { riesgo: [], oportunidades: [], reglas: [] };
+
+/** Un plan del catálogo con su precio: lo que devuelve `GET /plans`. */
+export interface PlanDeCatalogo {
+  name: string;
+  price: number;
+  durationInDays: number;
+}
+
+export interface ContextoSenales {
+  /** Las filas del catálogo de add-ons (`filasAddOns(overview.addOnCatalog)`). null = el catálogo no llegó. */
+  filasAddOns?: FilaAddOn[] | null;
+  /** El uso de toda la red; null = no llegó (el uso de los add-ons queda desconocido). */
+  usage?: PlatformUsage | null;
+  /** Los comprobantes de SUNAT por empresa; null o `ok: false` = no llegaron. */
+  sunat?: SunatUso;
+  /** Los planes con su precio. null = no llegaron (sin ellos no se sabe si una bajada de plan es más barata). */
+  planes?: PlanDeCatalogo[] | null;
+  /** Fuentes que todavía se están pidiendo: la regla que dependa de una dice «cargando». */
+  cargando?: Partial<Record<FuenteSenal, boolean>>;
+}
+
+type Resultado = { estado: "cumple"; datos: string[] } | { estado: "no" } | { estado: "sin-datos"; fuente: FuenteSenal };
+
+const NO: Resultado = { estado: "no" };
+const sinDatos = (fuente: FuenteSenal): Resultado => ({ estado: "sin-datos", fuente });
+
+interface Regla {
+  id: string;
+  tipo: "riesgo" | "oportunidad";
+  regla: string;
+  aplica: (row: ClientRow) => boolean;
+  evaluar: (row: ClientRow, now: Date, ctx: ContextoSenales) => Resultado;
+}
+
+const PAGA = (row: ClientRow) => row.state === "PAYING";
+
+/** Los add-ons de la fila con su estado y su uso, o null si el catálogo no llegó. */
+function itemsDeAddOns(row: ClientRow, ctx: ContextoSenales): AddOnDeCliente[] | null {
+  if (!ctx.filasAddOns) return null;
+  return addOnsDeFila(row, ctx.filasAddOns, ctx.usage ?? null, ctx.sunat ?? null);
+}
+
+const nombreDePlan = (nombre: string) => nombre.trim().toLowerCase();
+
+/** Lo que cuesta por mes el plan de ese nombre y ciclo, o null si el catálogo no lo trae con un precio válido. */
+function precioMensual(planes: PlanDeCatalogo[], nombre: string, duracion: number): number | null {
+  const plan = planes.find((p) => nombreDePlan(p.name) === nombreDePlan(nombre) && p.durationInDays === duracion);
+  return plan && Number.isFinite(plan.price) ? mensual(plan.price, plan.durationInDays) : null;
+}
+
+const REGLAS: Regla[] = [
+  {
+    id: "sin-ingresos",
+    tipo: "riesgo",
+    regla: `Nadie de la empresa entró en ${UMBRAL_DIAS_SIN_INGRESO} días`,
+    aplica: PAGA,
+    evaluar: (row, now) => {
+      // Sin la lista de usuarios, o sin ningún usuario de esta empresa en ella, no hay último ingreso que mirar.
+      if (!row.signInKnown || row.team.length === 0) return sinDatos("usuarios");
+      if (!row.lastSignInAt) return { estado: "cumple", datos: ["nadie entró nunca"] };
+      const dias = Math.floor(diasDesde(row.lastSignInAt, now));
+      return dias >= UMBRAL_DIAS_SIN_INGRESO
+        ? { estado: "cumple", datos: [`sin ingresos hace ${dias} días`] }
+        : NO;
+    },
+  },
+  {
+    id: "trabajados-caen",
+    tipo: "riesgo",
+    regla: `Los pedidos trabajados bajaron ${UMBRAL_CAIDA_PORCENTAJE} % o más (con al menos ${UMBRAL_PEDIDOS_PREVIOS} antes)`,
+    aplica: PAGA,
+    evaluar: (row) => {
+      const uso = row.usage;
+      if (!uso) return sinDatos("uso");
+      if (uso.workedPrev < UMBRAL_PEDIDOS_PREVIOS) return NO;
+      // En enteros: (antes − ahora) / antes ≥ 60 % sin que un decimal de coma flotante mueva el borde.
+      const bajo = (uso.workedPrev - uso.worked) * 100 >= UMBRAL_CAIDA_PORCENTAJE * uso.workedPrev;
+      return bajo ? { estado: "cumple", datos: [`trabajados ${uso.worked} contra ${uso.workedPrev}`] } : NO;
+    },
+  },
+  {
+    id: "renovacion-apagada",
+    tipo: "riesgo",
+    regla: "Renovación apagada en Flow",
+    aplica: PAGA,
+    // `renewalOff` ya es solo Flow con `autoRenewal = false` y sin baja programada (la baja de Flow también apaga la renovación).
+    evaluar: (row) => (row.renewalOff ? { estado: "cumple", datos: ["renovación apagada en Flow"] } : NO),
+  },
+  {
+    id: "cobro-rechazado",
+    tipo: "riesgo",
+    regla: "Último cobro rechazado",
+    aplica: PAGA,
+    evaluar: (row) => {
+      const c = row.client;
+      if (!c?.lastFailedAt) return NO;
+      // Las dos fechas son de Lima y sin zona: comparan como texto.
+      const posterior = !c.lastPaymentAt || c.lastFailedAt > c.lastPaymentAt;
+      return posterior
+        ? { estado: "cumple", datos: [`último cobro rechazado el ${diaCorto(c.lastFailedAt)}`] }
+        : NO;
+    },
+  },
+  {
+    id: "bajada-de-plan",
+    tipo: "riesgo",
+    regla: "Bajada de plan programada",
+    aplica: PAGA,
+    evaluar: (row, _now, ctx) => {
+      const c = row.client;
+      if (!c?.pendingPlan) return NO;
+      // Una bajada es a un plan más barato por mes: sin los precios de los dos planes no se puede afirmar.
+      if (!ctx.planes || !c.plan) return sinDatos("precios");
+      const duracion = c.durationDays ?? 30;
+      const actual = precioMensual(ctx.planes, c.plan, duracion);
+      const pendiente = precioMensual(ctx.planes, c.pendingPlan, duracion);
+      if (actual === null || pendiente === null) return sinDatos("precios");
+      if (pendiente >= actual) return NO;
+      const cuando = c.nextChargeDate ? `el ${diaCorto(c.nextChargeDate)}` : "en la próxima renovación";
+      return { estado: "cumple", datos: [`baja a ${c.pendingPlan} ${cuando}`] };
+    },
+  },
+  {
+    id: "baja-programada",
+    tipo: "riesgo",
+    regla: "Baja programada",
+    aplica: PAGA,
+    evaluar: (row) => {
+      if (!row.bajaProgramada) return NO;
+      const fin = row.client?.endDate;
+      return { estado: "cumple", datos: [fin ? `baja programada para el ${diaCorto(fin)}` : "baja programada"] };
+    },
+  },
+  {
+    id: "addon-sin-uso",
+    tipo: "riesgo",
+    regla: "Paga un add-on que no usa",
+    aplica: PAGA,
+    evaluar: (row, _now, ctx) => {
+      // Sin add-ons no hay nada que medir, ni catálogo que pedir.
+      if ((row.client?.addOns?.length ?? 0) === 0) return NO;
+      const items = itemsDeAddOns(row, ctx);
+      if (!items) return sinDatos("addons");
+      // Las mismas filas que la lista «Paga y no lo usa» de Oportunidades: solo los add-ons a la venta.
+      const aVenta = items.filter((i) => i.fila.activo);
+      const sinUso = aVenta.filter((i) => i.noLoUsa);
+      if (sinUso.length > 0) {
+        return { estado: "cumple", datos: sinUso.map((i) => `paga ${i.fila.label} y no lo usó en 30 días`) };
+      }
+      // Paga un add-on cuyo uso no se pudo medir: no se sabe si lo usa.
+      return aVenta.some((i) => i.estado === "CONTRATADO" && i.usoDesconocido) ? sinDatos("uso") : NO;
+    },
+  },
+  {
+    id: "addon-sin-cobrar",
+    tipo: "oportunidad",
+    regla: "Add-on sin cobrar",
+    aplica: PAGA,
+    evaluar: (row, _now, ctx) => {
+      const items = itemsDeAddOns(row, ctx);
+      if (!items) return sinDatos("addons");
+      const aVenta = items.filter((i) => i.fila.activo);
+      const sinCobrar = aVenta.filter((i) => i.estado === "SIN_COBRAR");
+      if (sinCobrar.length > 0) {
+        return {
+          estado: "cumple",
+          datos: sinCobrar.map((i) => {
+            const dato = (i.uso ?? 0) > 0 ? `usa ${i.fila.label} sin pagarlo` : `tiene ${i.fila.label} sin cobrar`;
+            return `${dato} · ofrecer ${i.fila.label}`;
+          }),
+        };
+      }
+      // Un add-on activo que no tiene y cuyo uso no se pudo medir: no se sabe si lo usa sin pagarlo.
+      return aVenta.some((i) => !i.tieneAddOn && i.usoDesconocido) ? sinDatos("uso") : NO;
+    },
+  },
+  {
+    id: "cortesia-activa",
+    tipo: "oportunidad",
+    regla: "En cortesía o exenta, con uso Activo",
+    // Candidata a EMPEZAR a pagar: quien ya paga o debe no lo es, aunque esté exento del corte.
+    aplica: (row) => row.state === "COURTESY" || (row.exempt && row.state !== null && row.state !== "PAYING" && row.state !== "OVERDUE"),
+    evaluar: (row) => {
+      // Sin empresa no hay uso que medir.
+      if (!row.companyId) return NO;
+      if (row.usageState === null) return sinDatos(row.signInKnown ? "uso" : "usuarios");
+      if (row.usageState !== "ACTIVA") return NO;
+      const motivo = row.state === "COURTESY" ? "en cortesía" : "exenta";
+      return { estado: "cumple", datos: [`${motivo} y Activa · candidata a pagar`] };
+    },
+  },
+];
+
+function evaluarReglas(tipo: Regla["tipo"] | null, row: ClientRow, now: Date, ctx: ContextoSenales): ReglaEvaluada[] {
+  const evaluadas: ReglaEvaluada[] = [];
+  for (const r of REGLAS) {
+    if ((tipo && r.tipo !== tipo) || !r.aplica(row)) continue;
+    const res = r.evaluar(row, now, ctx);
+    const base = { id: r.id, tipo: r.tipo, regla: r.regla };
+    if (res.estado === "cumple") {
+      evaluadas.push({ ...base, estado: "cumple", fuente: null, senales: res.datos.map((dato) => ({ regla: r.regla, dato })) });
+    } else if (res.estado === "sin-datos") {
+      evaluadas.push({ ...base, estado: ctx.cargando?.[res.fuente] ? "cargando" : "sin-datos", fuente: res.fuente, senales: [] });
+    } else {
+      evaluadas.push({ ...base, estado: "no", fuente: null, senales: [] });
+    }
+  }
+  return evaluadas;
+}
+
+const senalesDe = (reglas: ReglaEvaluada[], tipo: Regla["tipo"]): Senal[] =>
+  reglas.filter((r) => r.tipo === tipo).flatMap((r) => r.senales);
+
+/** Todas las reglas que aplican a la fila con su estado, y las señales de riesgo y de oportunidad que se cumplen. */
+export function evaluarSenales(row: ClientRow, now: Date, ctx: ContextoSenales = {}): SenalesDeFila {
+  const reglas = evaluarReglas(null, row, now, ctx);
+  return { riesgo: senalesDe(reglas, "riesgo"), oportunidades: senalesDe(reglas, "oportunidad"), reglas };
+}
+
+/**
+ * Las reglas de riesgo que se cumplen (§4.5). Solo un cliente en «Paga»: la mora tiene su propio estado y no se repite
+ * acá. Sin `ctx`, las reglas que piden precios o add-ons quedan sin datos y no cuentan.
+ */
+export function enRiesgo(row: ClientRow, now: Date, ctx: ContextoSenales = {}): Senal[] {
+  return senalesDe(evaluarReglas("riesgo", row, now, ctx), "riesgo");
+}
+
+/**
+ * Las oportunidades que se cumplen (§4.6 con el ajuste de la tanda 4): los add-ons en «Sin cobrar» de quien paga y
+ * la cortesía o exención con uso Activo. Ninguna depende de la hora (`now` solo es para las que se sumen después).
+ */
+export function oportunidades(row: ClientRow, ctx: ContextoSenales = {}, now: Date = new Date()): Senal[] {
+  return senalesDe(evaluarReglas("oportunidad", row, now, ctx), "oportunidad");
+}
+
+/** Lo que se escribe donde una regla no tiene dato. */
+export const textoSinDato = (r: Pick<ReglaEvaluada, "estado">): string => (r.estado === "cargando" ? "cargando" : "sin datos");

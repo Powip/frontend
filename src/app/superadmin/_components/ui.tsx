@@ -168,6 +168,33 @@ export function Pastilla({ tono = "neutro", children, className }: { tono?: Tono
   );
 }
 
+/**
+ * Una pastilla que dice por qué: las razones salen en un tooltip al pasar el mouse o al enfocarla con el teclado. No abre
+ * la fila donde está.
+ */
+export function PastillaConRazones({ tono, razones, children }: { tono: Tono; razones: string[]; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={(event) => event.stopPropagation()}
+          className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+        >
+          <Pastilla tono={tono}>{children}</Pastilla>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs text-xs">
+        <ul className="space-y-0.5">
+          {razones.map((razon, i) => (
+            <li key={`${i}-${razon}`}>{razon}</li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export const ESTADO_CLIENTE: Record<ClientState, { texto: string; tono: Tono }> = {
   PAYING: { texto: "Paga", tono: "ok" },
   OVERDUE: { texto: "En mora", tono: "bad" },

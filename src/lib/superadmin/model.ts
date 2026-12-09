@@ -5,6 +5,7 @@ import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { IntegracionConectada, IntegracionesDeEmpresa } from "@/lib/server/plataforma";
 import type { Company } from "@/services/companyService";
 import { addDays, diasDesde, hoyLima, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
+import { type ContextoSenales, enRiesgo } from "./senales";
 import type {
   AccessOverride,
   AdminClient,
@@ -16,6 +17,9 @@ import type {
   PlatformUsageRow,
   UserSummary,
 } from "./types";
+
+// Plan 13 R1: las señales de riesgo y de oportunidad viven en `senales.ts`; acá se re-exportan las que usa el resto.
+export { enRiesgo, oportunidades, type Senal } from "./senales";
 
 export type UsageState = "ACTIVA" | "FRIA" | "ABANDONADA";
 
@@ -382,6 +386,7 @@ export interface Aviso {
     | "bajas-7-dias"
     | "exenciones"
     | "renovacion"
+    | "en-riesgo"
     | "registrados"
     | "sin-uso";
   texto: string;
@@ -412,6 +417,8 @@ export function buildAvisos(f: {
   now: Date;
   /** Plan 11: sin esta lectura (o con su bloque caído) esos dos avisos no salen. */
   plataforma?: PlataformaParaAvisos | null;
+  /** Plan 13 R1: con el contexto de las señales (add-ons, uso, precios) sale «N clientes que pagan están en riesgo». Sin él no sale. */
+  contextoSenales?: ContextoSenales | null;
 }): Aviso[] {
   const avisos: Aviso[] = [];
 
@@ -566,6 +573,26 @@ export function buildAvisos(f: {
         tono: "warn",
         texto: `${n} ${plural(n, "paga y tiene", "pagan y tienen")} la renovación apagada`,
         href: "/superadmin/clientes?filtro=renovacion-apagada",
+      });
+  }
+
+  // Clientes que pagan y cumplen al menos una regla de riesgo (§4.5). Una regla sin datos no cuenta. Dos empresas de un
+  // mismo dueño comparten la suscripción: el cliente y su MRR (el `mrr` por cliente que ya muestra Clientes) van una vez.
+  if (f.contextoSenales && f.clients && f.companies) {
+    const mrrPorCliente = new Map<string, number>();
+    for (const r of f.rows) {
+      if (r.client && enRiesgo(r, f.now, f.contextoSenales).length > 0) {
+        mrrPorCliente.set(r.client.userId, typeof r.client.mrr === "number" ? r.client.mrr : 0);
+      }
+    }
+    const n = mrrPorCliente.size;
+    const mrr = [...mrrPorCliente.values()].reduce((suma, valor) => suma + valor, 0);
+    if (n > 0)
+      avisos.push({
+        id: "en-riesgo",
+        tono: "warn",
+        texto: `${n} ${plural(n, "cliente que paga está", "clientes que pagan están")} en riesgo · ${formatSoles(mrr)} de MRR`,
+        href: "/superadmin/clientes?filtro=en-riesgo",
       });
   }
 

@@ -30,6 +30,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   usePlatformUsage: () => mockHooks.usage,
   useSunatUsage: () => mockHooks.sunat,
   useOffers: () => mockHooks.offers,
+  usePlanes: () => mockHooks.planes,
 }));
 
 const mockOfrecer = ofrecerAddOn as jest.Mock;
@@ -204,6 +205,7 @@ function cargar(
   );
   mockHooks.sunat = ok({ sunat: { ok: true, rows: extra.sunat ?? [] } });
   mockHooks.offers = ok(extra.ofertas ?? []);
+  mockHooks.planes = ok([{ id: "p1", name: "Plan Base", price: 99, durationInDays: 30 }]);
 }
 
 /** Alfa y Beta tienen add-ons; Gamma paga sin ellos y usa SUNAT; Delta está en mora (no cuenta). */
@@ -894,8 +896,72 @@ describe("carga, fallas y datos viejos", () => {
     expect(screen.getByText(/\+S\/ 0 MRR potencial/)).toBeInTheDocument();
   });
 
-  it("no muestra «Alertas proactivas»: llega con el plan 13", () => {
+});
+
+describe("alertas proactivas (plan 13 R1)", () => {
+  const tablaAlertas = () => screen.getByRole("table", { name: "Alertas proactivas" });
+  const filasDeAlertas = () =>
+    within(tablaAlertas())
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => celdas(r));
+  /** Todos entraron ayer: sin «nadie entró» de por medio. */
+  const conIngresosRecientes = () => {
+    const usuarios = (mockHooks.users as { data: UserSummary[] }).data;
+    mockHooks.users = ok(usuarios.map((u) => ({ ...u, lastSignInAt: "2026-12-07T10:00:00Z" })));
+  };
+
+  it("alertasProactivas: lista a los clientes con señales, con lo que las dispara y el enlace a su ficha", () => {
     pintar();
-    expect(screen.queryByText("Alertas proactivas")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Alertas proactivas" })).toBeInTheDocument();
+    // Beta: nadie entró y paga Courier sin usarlo, con Facturación regalada. Gamma: nadie entró y usa Facturación sin pagarla (oportunidad).
+    // Alfa: solo nadie entró. Delta está en mora: no es riesgo.
+    expect(filasDeAlertas()).toEqual([
+      [
+        "Beta",
+        "nadie entró nunca · paga Courier (Shalom/Olva) y no lo usó en 30 días",
+        "tiene Facturación Electrónica sin cobrar · ofrecer Facturación Electrónica",
+      ],
+      ["Gamma", "nadie entró nunca", "usa Facturación Electrónica sin pagarlo · ofrecer Facturación Electrónica"],
+      ["Alfa", "nadie entró nunca", "—"],
+    ]);
+    expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c3");
+  });
+
+  it("una oportunidad sola también entra: Gamma, que paga y usa un add-on sin cobrarlo, sin ninguna señal de riesgo", () => {
+    conIngresosRecientes();
+    pintar();
+    expect(filasDeAlertas()).toEqual([
+      [
+        "Beta",
+        "paga Courier (Shalom/Olva) y no lo usó en 30 días",
+        "tiene Facturación Electrónica sin cobrar · ofrecer Facturación Electrónica",
+      ],
+      ["Gamma", "—", "usa Facturación Electrónica sin pagarlo · ofrecer Facturación Electrónica"],
+    ]);
+  });
+
+  it("sin ningún cliente con señales lo dice", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    conIngresosRecientes();
+    pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.queryByText(/pueden faltar alertas/)).not.toBeInTheDocument();
+  });
+
+  it("sinDatoNoSeMarca: con usuarios caído, «nadie entró» no genera alerta y se avisa que pueden faltar", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    mockHooks.users = fallo(500);
+    pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.getByText(/pueden faltar alertas/)).toBeInTheDocument();
+  });
+
+  it("mientras una fuente carga tampoco se marca, y se avisa lo mismo", () => {
+    cargar([{ nombre: "Alfa" }], { sunat: [] });
+    mockHooks.users = cargando();
+    pintar();
+    expect(screen.getByText("Ningún cliente con señales por ahora")).toBeInTheDocument();
+    expect(screen.getByText(/pueden faltar alertas/)).toBeInTheDocument();
   });
 });

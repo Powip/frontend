@@ -10,6 +10,7 @@ import {
   formatSoles,
   formatSolesDecimales,
 } from "@/features/panel-control/shared/utils/format";
+import { useContextoSenales } from "@/hooks/useContextoSenales";
 import {
   useAdminClients,
   useAdminOverview,
@@ -22,7 +23,7 @@ import {
 import { datosParaOfrecer, type FilaAddOn, type SunatUso, ultimaOferta } from "@/lib/superadmin/addons";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { haceTexto } from "@/lib/superadmin/fechas";
-import { blockProblem, buildClientRows } from "@/lib/superadmin/model";
+import { blockProblem, buildClientRows, type ClientRow } from "@/lib/superadmin/model";
 import {
   armarRed,
   COLUMNAS_EXCEL,
@@ -31,13 +32,15 @@ import {
   type Oportunidad,
   type ParAddOn,
 } from "@/lib/superadmin/oportunidades";
+import { type ContextoSenales, evaluarSenales, type SenalesDeFila } from "@/lib/superadmin/senales";
 import type { AdminClients, AdminOffer, AdminOverview, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
 import type { Company } from "@/services/companyService";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
 import { Pastilla, SuperKpi } from "./ui";
 
 // FEAT-37 T4-2 — Oportunidades (tanda-4-diseno §8.6): los add-ons de la red, los dos avisos del jefe (tiene y no se
-// cobra, paga y no lo usa) y a quién venderle qué. «Alertas proactivas» llega con el plan 13 y por ahora no se muestra.
+// cobra, paga y no lo usa), a quién venderle qué y, con el plan 13, las «Alertas proactivas»: los clientes con señales de
+// riesgo o de oportunidad.
 
 const SIN_DATO = "—";
 const POR_PAGINA = 10;
@@ -192,6 +195,49 @@ function Ofrecer({
 
 const claveOportunidad = (o: Oportunidad) => `${o.row.key}|${o.fila.key}`;
 
+// --- Alertas proactivas ---
+
+/** Un cliente con alguna señal que se cumple, con lo que la dispara. */
+interface Alerta {
+  row: ClientRow;
+  senales: SenalesDeFila;
+}
+
+const datos = (lista: { dato: string }[]): string => lista.map((s) => s.dato).join(" · ");
+
+const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
+  {
+    id: "empresa",
+    header: "Empresa",
+    align: "left",
+    cell: (a) => (
+      <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(a.row.key)}`} className={CLASE_ENLACE}>
+        {a.row.name}
+      </Link>
+    ),
+  },
+  {
+    id: "riesgo",
+    header: "En riesgo",
+    align: "left",
+    cell: (a) =>
+      a.senales.riesgo.length > 0 ? <span className="text-[12px] text-pc-bad">{datos(a.senales.riesgo)}</span> : SIN_DATO,
+  },
+  {
+    id: "oportunidad",
+    header: "Oportunidad",
+    align: "left",
+    cell: (a) =>
+      a.senales.oportunidades.length > 0 ? (
+        <span className="text-[12px] text-pc-info">{datos(a.senales.oportunidades)}</span>
+      ) : (
+        SIN_DATO
+      ),
+  },
+];
+
+const claveAlerta = (a: Alerta) => a.row.key;
+
 // --- La vista ---
 
 function Contenido({
@@ -202,6 +248,7 @@ function Contenido({
   usage,
   sunat,
   ofertas,
+  contextoSenales,
   now,
 }: {
   overview: AdminOverview;
@@ -212,6 +259,7 @@ function Contenido({
   usage: PlatformUsage | null;
   sunat: SunatUso;
   ofertas: AdminOffer[] | undefined;
+  contextoSenales: ContextoSenales;
   now: Date;
 }) {
   const rows = useMemo(
@@ -223,6 +271,21 @@ function Contenido({
     () => armarRed({ rows, catalogo: overview.addOnCatalog ?? [], byAddOn: overview.byAddOn ?? [], usage, sunat }),
     [rows, overview.addOnCatalog, overview.byAddOn, usage, sunat],
   );
+  // Las mismas reglas que Clientes y el Resumen. Una regla sin datos no cuenta: solo se avisa que pueden faltar alertas.
+  const { alertas, faltanDatos } = useMemo(() => {
+    const evaluadas = rows.map((row) => ({ row, senales: evaluarSenales(row, now, contextoSenales) }));
+    return {
+      alertas: evaluadas
+        .filter((a) => a.senales.riesgo.length > 0 || a.senales.oportunidades.length > 0)
+        .sort(
+          (a, b) =>
+            b.senales.riesgo.length - a.senales.riesgo.length ||
+            b.senales.oportunidades.length - a.senales.oportunidades.length ||
+            a.row.name.localeCompare(b.row.name),
+        ),
+      faltanDatos: evaluadas.some((a) => a.senales.reglas.some((r) => r.estado === "sin-datos" || r.estado === "cargando")),
+    };
+  }, [rows, now, contextoSenales]);
   const [ofreciendo, setOfreciendo] = useState<{ rowKey: string; fila: FilaAddOn } | null>(null);
 
   const columnasOportunidades: ColumnaTabla<Oportunidad>[] = [
@@ -338,6 +401,27 @@ function Contenido({
         />
       </Seccion>
 
+      <Seccion
+        titulo="Alertas proactivas"
+        subtitulo="Clientes con señales de riesgo o de oportunidad, con lo que las dispara"
+      >
+        <AdminTable
+          caption="Alertas proactivas"
+          columns={COLUMNAS_ALERTAS}
+          rows={alertas}
+          getRowKey={claveAlerta}
+          pageSize={POR_PAGINA}
+          itemName="alertas"
+          ordenable={false}
+          emptyMessage="Ningún cliente con señales por ahora"
+        />
+        {faltanDatos && (
+          <p className="text-[12px] text-pc-text-muted">
+            Sin datos de algunas fuentes (usuarios, uso, add-ons o precios): pueden faltar alertas.
+          </p>
+        )}
+      </Seccion>
+
       {ofreciendo && filaOfrecida && datosOferta && (
         <OfrecerDialog {...datosOferta} fila={ofreciendo.fila} onClose={() => setOfreciendo(null)} />
       )}
@@ -355,6 +439,7 @@ export function OportunidadesView({ now: nowProp }: { now?: Date }) {
   const usage = usePlatformUsage();
   const sunat = useSunatUsage();
   const ofertas = useOffers();
+  const contextoSenales = useContextoSenales();
 
   const principales = [
     { nombre: "los add-ons de la red", query: overview },
@@ -390,6 +475,7 @@ export function OportunidadesView({ now: nowProp }: { now?: Date }) {
       usage={usage.data ?? null}
       sunat={sunat.data?.sunat ?? null}
       ofertas={ofertas.data}
+      contextoSenales={contextoSenales}
       now={now}
     />
   );

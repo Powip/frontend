@@ -12,6 +12,7 @@ import {
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
+import { useContextoSenales } from "@/hooks/useContextoSenales";
 import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
 import {
   blockProblem,
@@ -24,11 +25,22 @@ import {
   nombreIntegracion,
 } from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
+import { evaluarSenales, SIN_SENALES, type SenalesDeFila, TEXTO_EN_RIESGO } from "@/lib/superadmin/senales";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { cn } from "@/lib/utils";
 import { ClienteFicha } from "./ClienteFicha";
 import { NuevaEmpresaModal } from "./NuevaEmpresaModal";
-import { BotonExcel, ESTADO_CLIENTE, ESTADO_USO, EstadoCliente, EstadoUso, Pastilla, type QueryBloque } from "./ui";
+import {
+  BotonExcel,
+  Definicion,
+  ESTADO_CLIENTE,
+  ESTADO_USO,
+  EstadoCliente,
+  EstadoUso,
+  Pastilla,
+  PastillaConRazones,
+  type QueryBloque,
+} from "./ui";
 
 // FEAT-37 — Clientes (tanda-1-diseno §6.2): una fila por empresa más las de quienes pagaron sin empresa.
 
@@ -44,13 +56,17 @@ type Filtro =
   | "suspendidas"
   | typeof FILTRO_CONECTADA_SIN_ACCESO
   | "renovacion-apagada"
-  | "baja-programada";
+  | "baja-programada"
+  | "en-riesgo"
+  | "con-oportunidad";
 type Uso = "todas" | "activa" | "fria" | "abandonada" | "recibe-sin-uso";
 
 // `necesita`: bloques sin los cuales la cuenta del chip sería un cero inventado (se muestra «—»).
 // Sin empresas, las filas salen solo de las suscripciones y no traen a quien nunca pagó.
 type Fuente = "suscripciones" | "empresas" | "integraciones";
-const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; necesita: Fuente[] }[] = [
+/** Las señales de una fila (plan 13 R1): los filtros «En riesgo» y «Con oportunidad» las leen de acá. */
+type SenalesDe = (r: ClientRow) => SenalesDeFila;
+const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[] }[] = [
   { id: "todos", label: "Todos", cumple: () => true, necesita: [] },
   { id: "pagan", label: "Pagan", cumple: (r) => r.state === "PAYING", necesita: ["suscripciones"] },
   { id: "mora", label: "En mora", cumple: (r) => r.state === "OVERDUE", necesita: ["suscripciones"] },
@@ -75,6 +91,19 @@ const FILTROS: { id: Filtro; label: string; cumple: (r: ClientRow) => boolean; n
     label: "Conectada y sin acceso",
     cumple: conectadaSinAcceso,
     necesita: ["suscripciones", "empresas", "integraciones"],
+  },
+  // Plan 13 R1: las reglas de §4.5 y §4.6. Una regla sin datos no cuenta; la cuenta del chip es de lo que sí se pudo calcular.
+  {
+    id: "en-riesgo",
+    label: "En riesgo",
+    cumple: (r, senales) => senales(r).riesgo.length > 0,
+    necesita: ["suscripciones", "empresas"],
+  },
+  {
+    id: "con-oportunidad",
+    label: "Con oportunidad",
+    cumple: (r, senales) => senales(r).oportunidades.length > 0,
+    necesita: ["suscripciones", "empresas"],
   },
 ];
 // Filtros que solo se abren desde un enlace (los avisos de «Qué atender hoy»): no tienen chip fijo; mientras están activos
@@ -146,6 +175,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   // Plan 18 F2: no es una fuente crítica. La consulta puede fallar o el servidor responder `ok: false`: en los dos casos
   // la columna dice «—» y el filtro no se ofrece, pero la lista de clientes se arma igual.
   const integracionesQuery = useIntegraciones();
+  // Plan 13 R1: add-ons, uso, SUNAT y precios de los planes para las señales; cada fuente falla sola.
+  const contextoSenales = useContextoSenales();
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
   const integracionesCaidas = integracionesQuery.isError || integracionesQuery.data?.ok === false;
   // Los comprobantes de SUNAT suman «SUNAT» como integración informativa. Si no llegan, simplemente no se muestra.
@@ -189,6 +220,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       }).sort((a, b) => (b.client?.mrr ?? 0) - (a.client?.mrr ?? 0) || a.name.localeCompare(b.name)),
     [companies.data, clients.data, users.data, usage.data, now, integraciones, sunat],
   );
+  const senalesPorFila = useMemo(
+    () => new Map(rows.map((r) => [r.key, evaluarSenales(r, now, contextoSenales)])),
+    [rows, now, contextoSenales],
+  );
+  const senalesDe: SenalesDe = (r) => senalesPorFila.get(r.key) ?? SIN_SENALES;
   const abierta = abiertaKey ? (rows.find((r) => r.key === abiertaKey) ?? null) : null;
   // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
   const empresasDelDueño = useMemo(
@@ -204,7 +240,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const texto = busqueda.trim().toLowerCase();
   const visibles = rows.filter(
     (r) =>
-      filtroActual.cumple(r) &&
+      filtroActual.cumple(r, senalesDe) &&
       usoActual.cumple(r) &&
       (!soloExentas || r.exempt) &&
       (!texto ||
@@ -256,15 +292,51 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       id: "estado",
       header: "Estado",
       align: "left",
-      cell: (r) => (
-        <div className="flex flex-wrap items-center gap-1">
-          <EstadoCliente state={r.state} />
-          {r.exempt && <Pastilla tono="info">Exenta</Pastilla>}
-          {r.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
-          {r.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
-        </div>
-      ),
+      cell: (r) => {
+        const { riesgo } = senalesDe(r);
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <EstadoCliente state={r.state} />
+            {r.exempt && <Pastilla tono="info">Exenta</Pastilla>}
+            {r.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
+            {r.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
+            {riesgo.length > 0 && (
+              <PastillaConRazones tono="bad" razones={riesgo.map((s) => s.dato)}>
+                En riesgo
+              </PastillaConRazones>
+            )}
+          </div>
+        );
+      },
       sortValue: (r) => (r.state ? ORDEN_ESTADO[r.state] : null),
+    },
+    {
+      id: "senales",
+      header: "Señales",
+      align: "left",
+      cell: (r) => {
+        const { riesgo, oportunidades } = senalesDe(r);
+        if (riesgo.length === 0 && oportunidades.length === 0) return <span className="text-pc-text-muted">—</span>;
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            {riesgo.length > 0 && (
+              <PastillaConRazones tono="bad" razones={riesgo.map((s) => s.dato)}>
+                {`${riesgo.length} de riesgo`}
+              </PastillaConRazones>
+            )}
+            {oportunidades.length > 0 && (
+              <PastillaConRazones tono="info" razones={oportunidades.map((s) => s.dato)}>
+                {`${oportunidades.length} ${oportunidades.length === 1 ? "oportunidad" : "oportunidades"}`}
+              </PastillaConRazones>
+            )}
+          </div>
+        );
+      },
+      // Primero las de riesgo, luego las oportunidades.
+      sortValue: (r) => {
+        const { riesgo, oportunidades } = senalesDe(r);
+        return riesgo.length * 1000 + oportunidades.length;
+      },
     },
     { id: "plan", header: "Plan y add-ons", align: "left", cell: planYAddOns, sortValue: planYAddOns },
     {
@@ -356,8 +428,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       })),
     });
 
-  const cuenta = (f: { cumple: (r: ClientRow) => boolean; necesita: Fuente[] }) =>
-    f.necesita.every((fuente) => respondio[fuente]) ? rows.filter(f.cumple).length : "—";
+  const cuenta = (f: { cumple: (r: ClientRow, senales: SenalesDe) => boolean; necesita: Fuente[] }) =>
+    f.necesita.every((fuente) => respondio[fuente]) ? rows.filter((r) => f.cumple(r, senalesDe)).length : "—";
 
   return (
     <div className="space-y-4">
@@ -413,6 +485,9 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
               </button>
             );
           })}
+          <span className="inline-flex items-center">
+            <Definicion termino="En riesgo">{TEXTO_EN_RIESGO}</Definicion>
+          </span>
           {filtroDeEnlace && (
             <button
               type="button"
@@ -499,6 +574,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
       <ClienteFicha
         row={abierta}
         clients={clients.data ?? null}
+        senales={abierta ? senalesDe(abierta) : null}
         now={now}
         nowDialogos={nowProp}
         empresasDelDueño={empresasDelDueño}
