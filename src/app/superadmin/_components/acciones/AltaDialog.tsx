@@ -73,6 +73,8 @@ export interface AltaDialogProps {
   prefill?: PrefillAlta;
   onClose: () => void;
   onAbrirFicha: (destino: DestinoFicha) => void;
+  /** Se llama una sola vez cuando todas las líneas terminan (✓ o el link salteado), con la cuenta y la empresa del alta. */
+  onAltaCompleta?: (destino: DestinoFicha) => void;
   now?: Date;
 }
 
@@ -111,7 +113,7 @@ function Texto({
   );
 }
 
-export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, now }: AltaDialogProps) {
+export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompleta, now }: AltaDialogProps) {
   const queryClient = useQueryClient();
   const hoy = hoyLima(now ?? new Date());
   const desdeAtras = addDays(hoy, -DIAS_ATRAS);
@@ -124,6 +126,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, now }: Alta
   const [incierto, setIncierto] = useState<PasoAlta | null>(null);
   const [notas, setNotas] = useState<Partial<Record<LineaAlta, string>>>({});
   const enMarcha = useRef(false);
+  const avisada = useRef(false);
 
   // Paso 0: buscar. Solo el alta nueva busca; las otras ya traen la cuenta.
   const [fase, setFase] = useState<"buscar" | "form">(origen.tipo === "nueva" ? "buscar" : "form");
@@ -314,7 +317,13 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, now }: Alta
         // La empresa puede quedar guardada con el almacén o el dueño sin resolver: se reintenta ese mismo paso.
         if (actual.pasos[paso].estado === "fallo") break;
       }
-      if (pasoActual(actual) === null) toast.success("Cliente dado de alta");
+      if (pasoActual(actual) === null) {
+        toast.success("Cliente dado de alta");
+        if (!avisada.current) {
+          avisada.current = true;
+          onAltaCompleta?.({ userId: actual.userId ?? "", companyId: actual.empresaId ?? null });
+        }
+      }
     } finally {
       setEnCurso(null);
       enMarcha.current = false;

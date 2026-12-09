@@ -652,6 +652,53 @@ describe("pasos y reintentos", () => {
   });
 });
 
+describe("onAltaCompleta", () => {
+  it("avisa una sola vez, con la cuenta y la empresa, cuando todas las líneas terminan", async () => {
+    const onAltaCompleta = jest.fn();
+    pintar({ onAltaCompleta });
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(onAltaCompleta).toHaveBeenCalledTimes(1);
+    expect(onAltaCompleta).toHaveBeenCalledWith({ userId: "u-1", companyId: "c-1" });
+    expect(onAltaCompleta.mock.invocationCallOrder[0]).toBeGreaterThan(mockInvitar.mock.invocationCallOrder[0]);
+  });
+
+  it("con el link salteado también avisa", async () => {
+    const onAltaCompleta = jest.fn();
+    pintar({ onAltaCompleta });
+    await formularioCompleto();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mandar link para crear la contraseña" }));
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).not.toHaveBeenCalled();
+    expect(onAltaCompleta).toHaveBeenCalledTimes(1);
+    expect(onAltaCompleta).toHaveBeenCalledWith({ userId: "u-1", companyId: "c-1" });
+  });
+
+  it("con un paso en ✗ no avisa, y al reintentar con éxito avisa una sola vez", async () => {
+    const onAltaCompleta = jest.fn();
+    mockEmpresa.mockResolvedValueOnce({ ...EMPRESA_OK, warehouse: "failed" });
+    pintar({ onAltaCompleta });
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Reintentar" });
+    expect(onAltaCompleta).not.toHaveBeenCalled();
+
+    await pulsar("Reintentar");
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(onAltaCompleta).toHaveBeenCalledTimes(1);
+    expect(onAltaCompleta).toHaveBeenCalledWith({ userId: "u-1", companyId: "c-1" });
+  });
+
+  it("sin la función, el alta termina igual", async () => {
+    pintar();
+    await formularioCompleto();
+    await darDeAlta();
+    expect(await screen.findByRole("button", { name: "Abrir ficha" })).toBeInTheDocument();
+  });
+});
+
 describe("desde la cola de Altas", () => {
   it("«Pagó sin empresa» arranca en la empresa y retoma el link pendiente", async () => {
     mockHistorial.mockResolvedValue([accion("OWNER_CREATED", "u-5")]);

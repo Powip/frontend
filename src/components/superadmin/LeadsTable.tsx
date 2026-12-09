@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { LeadActivationFlow } from './LeadActivationFlow';
+import { LeadAltaDialog } from './LeadAltaDialog';
 import { LeadDetailsModal } from './LeadDetailsModal';
 import { LeadActivitiesDrawer } from './LeadActivitiesDrawer';
 import { leadService } from '@/services/leadService';
@@ -75,9 +75,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({ leads, token }) => {
   const itemsPerPage = 10;
   const router = useRouter();
 
-  // We are not using the hook's mutation here because LeadActivationFlow handles it,
-  // but if we were using it in this file, we would pass the token.
-  // Actually, LeadActivationFlow will need the token too.
+  // «Dar de alta» abre el alta completa (LeadAltaDialog), que también necesita el token para actualizar el lead.
 
   const filteredLeads = leads.filter(lead => {
     const matchesSearch = 
@@ -376,12 +374,9 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({ leads, token }) => {
         </div>
       )}
 
-      <LeadActivationFlow 
-        lead={selectedLead}
-        open={isActivationOpen}
-        onClose={() => setIsActivationOpen(false)}
-        token={token}
-      />
+      {isActivationOpen && selectedLead && (
+        <LeadAltaDialog lead={selectedLead} token={token} onClose={() => setIsActivationOpen(false)} />
+      )}
 
       <LeadDetailsModal 
         isOpen={isDetailsOpen}
