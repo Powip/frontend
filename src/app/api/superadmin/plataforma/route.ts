@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
+import { leerMonitor, leerServicios } from "@/lib/server/plataforma";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 /**
- * FEAT-37 T4-2 — datos de la plataforma que el navegador no puede pedir: ms-sunat solo acepta el token interno,
- * que no sale del servidor. Por ahora una sola parte, `uso-addons` (comprobantes emitidos por empresa).
+ * FEAT-37 — datos de la plataforma que el navegador no puede pedir: las rutas internas de los servicios solo aceptan
+ * el token interno, que no sale del servidor. Tres partes (`?parte=`):
+ *
+ * - `uso-addons` (T4-2): comprobantes emitidos por empresa en ms-sunat.
+ * - `servicios` (plan 11): la salud de cada servicio y los problemas abiertos (SUNAT, Shalom, Olva, Flow y colas de stock).
+ * - `monitor` (plan 18): volumen, uptime y estado de cada integración (ms-ventas y ms-integrations).
  *
  * Como `shopify-health`, antes de usar el token se confirma con ms-auth que el JWT es de un superadmin
- * (`resolveSuperadminSession`). Si ms-sunat no responde, la ruta contesta 200 con `sunat.ok false`: el bloque cae
- * solo y el resto de la pantalla sigue (el uso de SUNAT se muestra «—»).
+ * (`resolveSuperadminSession`). Si ms-auth no responde (503), no se llama a ninguna ruta interna. Si un backend no
+ * responde, su bloque sale con error y el resto de la pantalla sigue (el valor se muestra «—»).
  */
 
 const SUNAT_TIMEOUT_MS = 3000;
@@ -65,14 +70,17 @@ export async function GET(request: Request) {
   const session = await resolveSuperadminSession(authHeader);
   if (!session.ok) {
     const error =
-      session.status === 401 ? "Unauthorized" : session.status === 403 ? "Forbidden: Superadmin access required" : "No se pudo verificar la sesión";
+      session.status === 401
+        ? "Unauthorized"
+        : session.status === 403
+          ? "Forbidden: Superadmin access required"
+          : "No se pudo validar la sesión: ms-auth no responde";
     return NextResponse.json({ error }, { status: session.status });
   }
 
   const parte = new URL(request.url).searchParams.get("parte");
-  if (parte !== "uso-addons") {
-    return NextResponse.json({ error: "Parámetro parte no válido" }, { status: 400 });
-  }
-
-  return NextResponse.json({ sunat: await leerEmitidos() });
+  if (parte === "uso-addons") return NextResponse.json({ sunat: await leerEmitidos() });
+  if (parte === "servicios") return NextResponse.json(await leerServicios());
+  if (parte === "monitor") return NextResponse.json(await leerMonitor());
+  return NextResponse.json({ error: "Parámetro parte no válido" }, { status: 400 });
 }

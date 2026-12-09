@@ -115,11 +115,14 @@ export function Bloque<T>({
   query,
   nombre,
   variante = "tabla",
+  detalle,
   children,
 }: {
   query: QueryBloque<T>;
   nombre: string;
   variante?: SkeletonVariant;
+  /** Lo que el servidor dijo del error, si dijo algo: reemplaza el texto de siempre. */
+  detalle?: (error: unknown) => string | undefined;
   children: (data: T) => ReactNode;
 }) {
   if (query.isError) {
@@ -131,7 +134,7 @@ export function Bloque<T>({
     return (
       <PanelNoDisponible
         titulo={`No se pudo leer ${nombre}`}
-        mensaje="El resto del panel sigue funcionando."
+        mensaje={detalle?.(query.error) ?? "El resto del panel sigue funcionando."}
         onRetry={() => void query.refetch()}
         reintentando={!!query.isFetching}
       />

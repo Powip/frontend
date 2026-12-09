@@ -30,7 +30,7 @@ const SECCIONES = [
   { href: "/superadmin/oportunidades", label: "Oportunidades" },
   { href: "/superadmin/usuarios", label: "Usuarios" },
   { href: "/superadmin/historial", label: "Historial" },
-  { href: "/superadmin/plataforma", label: "Plataforma" },
+  { href: "/superadmin/integraciones", label: "Integraciones" },
   { href: "/superadmin/configuracion", label: "Configuración" },
   { href: "/superadmin/crm", label: "CRM" },
 ];

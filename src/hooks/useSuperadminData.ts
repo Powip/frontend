@@ -8,7 +8,7 @@ import type { AdminAction } from "@/lib/superadmin/types";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAuthActions } from "@/services/superadminAlta";
 import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
-import { getUsoAddOns } from "@/services/superadminPlataforma";
+import { getMonitor, getServicios, getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
@@ -158,6 +158,18 @@ export function useOffers() {
 export function useSunatUsage() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "sunat-usage"], queryFn: getUsoAddOns, enabled: habilitado, ...comun });
+}
+
+/** Plan 11: «Servicios de Powip» (salud y problemas abiertos). La ruta guarda 30 s: pedirla seguido no cuesta. */
+export function useServicios() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "servicios"], queryFn: getServicios, enabled: habilitado, ...comun });
+}
+
+/** Plan 18: el monitor de integraciones (volumen, uptime y estado). */
+export function useMonitor() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "monitor"], queryFn: getMonitor, enabled: habilitado, ...comun });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */

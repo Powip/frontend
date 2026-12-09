@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Tests: GET /api/superadmin/plataforma?parte=uso-addons (FEAT-37 T4-2)
+ * Tests: GET /api/superadmin/plataforma (FEAT-37 T4-2 `uso-addons`; T4-3 `servicios` y `monitor`)
  * El token interno solo se usa si ms-auth confirma que el JWT es de un superadmin. Si ms-sunat falla, el bloque
  * cae solo: 200 con `sunat.ok false`.
  */
@@ -169,6 +169,177 @@ describe("GET /api/superadmin/plataforma", () => {
       expect(await b.json()).toEqual({ sunat: { ok: false } });
       expect(mockedAxios.get).not.toHaveBeenCalled();
       expect(console.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("parte=servicios y parte=monitor", () => {
+    const VARIABLES = {
+      NEXT_PUBLIC_API_SUBS: "http://subs/api/v1",
+      NEXT_PUBLIC_API_COMPANY: "http://company",
+      NEXT_PUBLIC_API_VENTAS: "http://ventas",
+      NEXT_PUBLIC_API_INVENTORY: "http://logistics",
+      NEXT_PUBLIC_API_PRODUCTOS: "http://products",
+      NEXT_PUBLIC_API_INTEGRATIONS: "http://integrations",
+      NEXT_PUBLIC_API_COURIER: "http://courier",
+      NEXT_PUBLIC_API_GATEWAY: "http://gateway",
+    } as const;
+    let antes: Record<string, string | undefined>;
+    beforeAll(() => {
+      antes = Object.fromEntries(Object.keys(VARIABLES).map((k) => [k, process.env[k]]));
+      Object.assign(process.env, VARIABLES);
+    });
+    afterAll(() => {
+      for (const [k, v] of Object.entries(antes)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+
+    /** Una red de mentira: lo que no figura responde 404. */
+    const red = (extra: Record<string, unknown> = {}) => {
+      const mapa: Record<string, unknown> = {
+        "http://sunat/api/v1/internal/platform/problems": {
+          sinEnviar: { count7d: 0, oldest: null, empresas: [], masViejos: 0 },
+          rechazados: { count24h: 0, count7d: 0, empresas: [] },
+        },
+        "http://integrations/internal/platform/problems": {
+          shalomNoResponde: { count24h: 0, count7d: 0, oldest: null, empresas: [] },
+          shalomRastreo: { count7d: 0 },
+          olva: { count24h: 0, count7d: 0, oldest: null, empresas: [] },
+          flow: { cuarentena: 0, oldest: null },
+        },
+        "http://ventas/internal/platform/stock-queue": { count: 0, oldest: null },
+        "http://logistics/internal/platform/stock-queue": { count: 0, oldest: null },
+        ...extra,
+      };
+      mockedAxios.get.mockImplementation(async (url: string) => {
+        if (url.endsWith("/health")) return { data: { status: "ok" } };
+        if (url in mapa) return { data: mapa[url] };
+        throw Object.assign(new Error("404"), { response: { status: 404 } });
+      });
+      return mapa;
+    };
+
+    it.each(["servicios", "monitor"])("authCaidoNoLlamaALasInternas (%s): ms-auth no responde → 503 con su texto y ninguna llamada", async (parte) => {
+      resolveSession.mockResolvedValueOnce({ ok: false, status: 503 });
+      const res = await GET(req("Bearer real", parte));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "No se pudo validar la sesión: ms-auth no responde" });
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it.each(["servicios", "monitor"])("%s: sin Authorization → 401 y sin llamadas", async (parte) => {
+      const res = await GET(req(undefined, parte));
+      expect(res.status).toBe(401);
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [401, "servicios"],
+      [403, "servicios"],
+      [403, "monitor"],
+    ] as const)("sesión %i en %s → ese estado y sin llamadas", async (status, parte) => {
+      resolveSession.mockResolvedValueOnce({ ok: false, status });
+      const res = await GET(req("Bearer real", parte));
+      expect(res.status).toBe(status);
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it("servicios: devuelve la salud de los 10 servicios y los 4 bloques de problemas, con el token interno solo en las rutas internas", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      red();
+      const res = await GET(req("Bearer real", "servicios"));
+      expect(res.status).toBe(200);
+      const cuerpo = await res.json();
+      expect(cuerpo.servicios.map((s: { id: string }) => s.id)).toEqual([
+        "auth",
+        "subscription",
+        "company",
+        "ventas",
+        "logistics",
+        "products",
+        "integrations",
+        "courier",
+        "sunat",
+        "gateway",
+      ]);
+      expect(cuerpo.problemas.sunat.ok).toBe(true);
+      expect(cuerpo.problemas.logisticaStock).toEqual({ ok: true, data: { count: 0, oldest: null } });
+      expect(typeof cuerpo.generadoEn).toBe("string");
+      const urls = mockedAxios.get.mock.calls.map((c) => c[0]);
+      expect(urls).toContain("http://auth/health");
+      expect(urls).toContain("http://subs/actuator/health");
+      expect(urls).toContain("http://sunat/api/v1/health");
+      for (const [url, opciones] of mockedAxios.get.mock.calls) {
+        const interna = String(url).includes("/internal/platform/");
+        expect((opciones as { headers?: unknown })?.headers).toEqual(interna ? { "x-internal-token": "tok" } : undefined);
+        expect((opciones as { timeout?: number })?.timeout).toBe(3000);
+      }
+    });
+
+    const totales = { orders: 10, gmv: 1000, ticket: 100, leads: 1 };
+    const uptime = { calls30d: 0, uptime30d: null, measuringSince: null, calls24h: 0, degraded24h: false };
+    const VOLUMEN = {
+      from: "2026-11-09T05:00:00.000Z",
+      to: "2026-12-09T15:00:00.000Z",
+      network: totales,
+      sources: [],
+      channels: { whatsapp: { companies: 1, ...totales }, meta: { companies: 1, ...totales } },
+      couriers: [],
+      mercadoPago: { payments: 5, amount: 500, powipCommission: 2.5 },
+      mercadoPagoUptime: uptime,
+    };
+    const ESTADO = {
+      generatedAt: "2026-12-09T15:00:00.000Z",
+      from: "2026-11-09T05:00:00.000Z",
+      to: "2026-12-09T15:00:00.000Z",
+      connected: { shopify: 3, yavendio: 0, google: 0, eva: 1, shalom: 0, mercourier: 0, dinsides: 0, aliclik: 0 },
+      yape: { payments: 2, amount: 40, commission: null },
+      uptime: [],
+    };
+
+    it("monitor: pide ms-ventas y ms-integrations con el token interno y devuelve el monitor armado", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      red({
+        "http://ventas/internal/platform/integration-volume": VOLUMEN,
+        "http://integrations/internal/platform/integration-status": ESTADO,
+      });
+      const res = await GET(req("Bearer real", "monitor"));
+      expect(res.status).toBe(200);
+      const cuerpo = await res.json();
+      expect(cuerpo.monitor.kpis).toMatchObject({ integracionesActivas: 13, pedidos: 10, transacciones: 7, comision: 2.5 });
+      expect(cuerpo.monitor.canales).toMatchObject({ error: false, faltan: [] });
+      expect(typeof cuerpo.generadoEn).toBe("string");
+      expect(mockedAxios.get.mock.calls.map((c) => c[0]).sort()).toEqual([
+        "http://integrations/internal/platform/integration-status",
+        "http://integrations/internal/platform/problems",
+        "http://ventas/internal/platform/integration-volume",
+      ]);
+      for (const [, opciones] of mockedAxios.get.mock.calls) {
+        expect(opciones).toMatchObject({ headers: { "x-internal-token": "tok" }, timeout: 3000 });
+      }
+    });
+
+    it("monitor: si ms-ventas no responde, llega igual con esa sección en error y lo de ms-integrations a la vista", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      red({ "http://integrations/internal/platform/integration-status": ESTADO });
+      const res = await GET(req("Bearer real", "monitor"));
+      expect(res.status).toBe(200);
+      const { monitor } = await res.json();
+      expect(monitor.canales).toMatchObject({ error: true, faltan: ["ms-ventas"] });
+      expect(monitor.apps.error).toBe(false);
+    });
+
+    it("servicios: un servicio caído y un bloque caído no tumban la respuesta (200)", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      red();
+      mockedAxios.get.mockImplementationOnce(async () => {
+        throw Object.assign(new Error("x"), { response: { status: 503 } });
+      });
+      const res = await GET(req("Bearer real", "servicios"));
+      expect(res.status).toBe(200);
+      const cuerpo = await res.json();
+      expect(cuerpo.servicios.filter((s: { estado: string }) => s.estado === "caido")).toHaveLength(1);
     });
   });
 

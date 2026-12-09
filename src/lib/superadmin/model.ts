@@ -255,13 +255,35 @@ export function pendientesDeAlta({
 }
 
 export interface Aviso {
-  id: "sin-empresa" | "mora" | "suspendidas" | "vencen" | "bajas-7-dias" | "exenciones" | "renovacion" | "registrados" | "sin-uso";
+  id:
+    | "servicios"
+    | "sunat-rechazados"
+    | "sin-empresa"
+    | "mora"
+    | "suspendidas"
+    | "vencen"
+    | "bajas-7-dias"
+    | "exenciones"
+    | "renovacion"
+    | "registrados"
+    | "sin-uso";
   texto: string;
   href: string;
   tono: "warn" | "bad" | "info";
 }
 
 const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+/**
+ * Lo que `/api/superadmin/plataforma?parte=servicios` trae y le sirve a «Qué atender hoy» (plan 11): la salud de cada
+ * servicio y el bloque de problemas de SUNAT. Solo la forma que se lee, para no atar el modelo a la ruta del servidor.
+ */
+export interface PlataformaParaAvisos {
+  servicios: ReadonlyArray<{ estado: string }>;
+  problemas: { sunat: { ok: boolean; data?: { rechazados: { count24h: number } } } };
+}
+
+const HREF_SERVICIOS = "/superadmin/integraciones#servicios";
 
 /** «Qué atender hoy». Un aviso sale solo si su número es mayor que 0 y sus fuentes llegaron. */
 export function buildAvisos(f: {
@@ -271,8 +293,32 @@ export function buildAvisos(f: {
   users: UserSummary[] | null;
   companies: Company[] | null;
   now: Date;
+  /** Plan 11: sin esta lectura (o con su bloque caído) esos dos avisos no salen. */
+  plataforma?: PlataformaParaAvisos | null;
 }): Aviso[] {
   const avisos: Aviso[] = [];
+
+  // Un servicio que no responde y los comprobantes que SUNAT rechazó van primero: son lo más urgente. «Lento» y «sin
+  // configurar» no son una caída.
+  if (f.plataforma) {
+    const caidos = f.plataforma.servicios.filter((s) => s.estado === "caido").length;
+    if (caidos > 0)
+      avisos.push({
+        id: "servicios",
+        tono: "bad",
+        texto: `${caidos} ${plural(caidos, "servicio no responde", "servicios no responden")}`,
+        href: HREF_SERVICIOS,
+      });
+    const sunat = f.plataforma.problemas.sunat;
+    const rechazados = sunat.ok ? (sunat.data?.rechazados.count24h ?? 0) : 0;
+    if (rechazados > 0)
+      avisos.push({
+        id: "sunat-rechazados",
+        tono: "bad",
+        texto: `SUNAT: ${rechazados} ${plural(rechazados, "rechazado", "rechazados")} en 24 h`,
+        href: HREF_SERVICIOS,
+      });
+  }
 
   if (f.clients && f.companies) {
     const n = f.rows.filter((r) => r.paidWithoutCompany).length;

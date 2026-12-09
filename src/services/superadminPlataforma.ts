@@ -1,4 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
+import type { RespuestaMonitor, Servicios } from "@/lib/server/plataforma";
 
 // FEAT-37 T4-2 — datos de la plataforma que no salen de ms-subscription. Los pide la ruta de servidor
 // `/api/superadmin/plataforma` (la que guarda el token interno hacia ms-sunat), con el `Bearer` de la sesión.
@@ -10,5 +11,17 @@ export interface UsoAddOns {
 
 export async function getUsoAddOns(): Promise<UsoAddOns> {
   const { data } = await axiosAuth.get("/api/superadmin/plataforma?parte=uso-addons");
+  return data;
+}
+
+/** Plan 11: la salud de cada servicio y los problemas abiertos. Cada bloque llega con `ok`: uno caído no tumba al resto. */
+export async function getServicios(): Promise<Servicios> {
+  const { data } = await axiosAuth.get("/api/superadmin/plataforma?parte=servicios");
+  return data;
+}
+
+/** Plan 18: volumen, uptime y estado de cada integración, ya armados por el servidor. */
+export async function getMonitor(): Promise<RespuestaMonitor> {
+  const { data } = await axiosAuth.get("/api/superadmin/plataforma?parte=monitor");
   return data;
 }

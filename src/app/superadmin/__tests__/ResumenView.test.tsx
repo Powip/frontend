@@ -78,6 +78,7 @@ const mockHooks = {
   usage: ok(usoVacio) as unknown,
   users: ok([]) as unknown,
   companies: ok([]) as unknown,
+  servicios: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
 };
 
 jest.mock("@/hooks/useSuperadminData", () => ({
@@ -86,6 +87,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   usePlatformUsage: () => mockHooks.usage,
   useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
+  useServicios: () => mockHooks.servicios,
 }));
 
 const pintar = () =>
@@ -100,6 +102,7 @@ beforeEach(() => {
   mockHooks.users = ok([]);
   mockHooks.usage = ok(usoVacio);
   mockHooks.companies = ok([]);
+  mockHooks.servicios = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
 });
 
 it("las tarjetas muestran los valores de control", () => {
@@ -135,6 +138,32 @@ it("arma «Qué atender hoy» y cada aviso lleva a su lista", () => {
   const lista = screen.getByRole("region", { name: "Qué atender hoy" });
   expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
   expect(within(lista).getByRole("link", { name: /Ver/ })).toHaveAttribute("href", "/superadmin/clientes?filtro=mora");
+});
+
+it("suma «N servicios no responden» y «SUNAT: N rechazados en 24 h» cuando llega la lectura de la plataforma, con su enlace", () => {
+  mockHooks.servicios = ok({
+    generadoEn: "2026-12-02T15:00:00.000Z",
+    servicios: [
+      { id: "ventas", nombre: "ventas", estado: "caido", ms: null },
+      { id: "sunat", nombre: "sunat", estado: "ok", ms: 120 },
+    ],
+    problemas: { sunat: { ok: true, data: { rechazados: { count24h: 2 } } } },
+  });
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).getByText("1 servicio no responde")).toBeInTheDocument();
+  expect(within(lista).getByText("SUNAT: 2 rechazados en 24 h")).toBeInTheDocument();
+  expect(within(lista).getByRole("link", { name: "Ver: 1 servicio no responde" })).toHaveAttribute("href", "/superadmin/integraciones#servicios");
+  // Los de siempre siguen.
+  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+});
+
+it("si la lectura de la plataforma falla, los avisos de siempre salen igual y no se anuncia nada caído", () => {
+  mockHooks.servicios = falla(503);
+  pintar();
+  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+  expect(within(lista).queryByText(/no responde/)).not.toBeInTheDocument();
 });
 
 it("sin nada pendiente lo dice", () => {

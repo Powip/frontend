@@ -630,6 +630,50 @@ describe("buildAvisos", () => {
   });
 });
 
+describe("buildAvisos: servicios y SUNAT (plan 11)", () => {
+  const base = () => ({ overview: overview(), clients: clients([]), rows: [], users: [], companies: [], now: NOW });
+  const servicios = (...estados: string[]) => estados.map((estado, i) => ({ id: `s${i}`, estado }));
+  const sunat = (count24h: number) => ({ ok: true, data: { rechazados: { count24h } } });
+  const HREF = "/superadmin/integraciones#servicios";
+
+  it("avisosSumanServiciosCaidosYRechazos: «N servicios no responden» y «SUNAT: N rechazados en 24 h» salen con su enlace", () => {
+    const plataforma = { servicios: servicios("ok", "caido", "caido", "lento"), problemas: { sunat: sunat(3) } };
+    expect(buildAvisos({ ...base(), plataforma })).toEqual([
+      { id: "servicios", tono: "bad", texto: "2 servicios no responden", href: HREF },
+      { id: "sunat-rechazados", tono: "bad", texto: "SUNAT: 3 rechazados en 24 h", href: HREF },
+    ]);
+  });
+
+  it("en singular", () => {
+    const plataforma = { servicios: servicios("caido"), problemas: { sunat: sunat(1) } };
+    expect(buildAvisos({ ...base(), plataforma }).map((a) => a.texto)).toEqual(["1 servicio no responde", "SUNAT: 1 rechazado en 24 h"]);
+  });
+
+  it("solo cuando no son cero: un servicio lento o sin configurar no es un servicio caído", () => {
+    const plataforma = { servicios: servicios("ok", "lento", "sin-configurar"), problemas: { sunat: sunat(0) } };
+    expect(buildAvisos({ ...base(), plataforma })).toEqual([]);
+  });
+
+  it("sin la lectura de la plataforma, o con el bloque de SUNAT caído, no salen y los demás avisos siguen igual", () => {
+    expect(buildAvisos({ ...base(), plataforma: null })).toEqual([]);
+    const soloServicios = { servicios: servicios("caido"), problemas: { sunat: { ok: false } } };
+    expect(buildAvisos({ ...base(), plataforma: soloServicios }).map((a) => a.id)).toEqual(["servicios"]);
+  });
+
+  it("no toca los avisos que ya había: salen los mismos, en el mismo orden, detrás de los dos nuevos", () => {
+    const f = {
+      ...base(),
+      overview: overview({ overdue: { customers: 2, amount: 257 } }),
+    };
+    const antes = buildAvisos(f);
+    expect(antes.length).toBeGreaterThan(0);
+    const plataforma = { servicios: servicios("caido"), problemas: { sunat: sunat(2) } };
+    const despues = buildAvisos({ ...f, plataforma });
+    expect(despues.slice(2)).toEqual(antes);
+    expect(despues.slice(0, 2).map((a) => a.id)).toEqual(["servicios", "sunat-rechazados"]);
+  });
+});
+
 describe("registradosSinPagar", () => {
   it("solo usuarios sin empresa, sin pagos de plan, con rol USUARIO", () => {
     const users = [

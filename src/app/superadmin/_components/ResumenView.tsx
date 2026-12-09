@@ -11,6 +11,7 @@ import {
   useAdminClients,
   useAdminOverview,
   usePlatformUsage,
+  useServicios,
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
@@ -105,6 +106,8 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
   const usage = usePlatformUsage();
   const users = useUsersSummary();
   const companies = useSuperadminCompanies();
+  // Plan 11: los avisos de servicios caídos y SUNAT. No es una fuente crítica del Resumen: si no llega, esos dos avisos no salen.
+  const servicios = useServicios();
 
   const fuentes = { overview, clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
   const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
@@ -124,8 +127,9 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
       users: users.data ?? null,
       companies: companies.data ?? null,
       now,
+      plataforma: servicios.data ?? null,
     });
-  }, [overview.data, clients.data, usage.data, users.data, companies.data, now]);
+  }, [overview.data, clients.data, usage.data, users.data, companies.data, servicios.data, now]);
 
   const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
 
