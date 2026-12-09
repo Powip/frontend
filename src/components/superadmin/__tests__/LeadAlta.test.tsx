@@ -87,6 +87,23 @@ const LINK_OK = { sentTo: "lia@ejemplo.test", expiresAt: "2026-12-13T15:00:00Z" 
 
 const respuesta = (ok: boolean, cuerpo: unknown = {}, statusText = "") => ({ ok, status: ok ? 200 : 500, statusText, json: async () => cuerpo });
 
+const ACTIVACIONES = "/api/superadmin/leads/activations";
+type Init = { method?: string };
+
+/**
+ * El servidor del CRM de mentira: todavía no hay activación del lead, la crea y acepta el resto. `propia` puede
+ * contestar antes (o lanzar) para una ruta en particular.
+ */
+function servidor(propia?: (url: string, init?: Init) => unknown) {
+  mockFetch.mockImplementation(async (url: string, init?: Init) => {
+    const contestada = propia?.(url, init);
+    if (contestada) return contestada;
+    if (url === ACTIVACIONES && (init?.method ?? "GET") === "GET") return respuesta(true, { data: [] });
+    if (url === ACTIVACIONES && init?.method === "POST") return respuesta(true, { data: { id: "act-nueva" } });
+    return respuesta(true);
+  });
+}
+
 let uuids = 0;
 beforeAll(() => {
   // jsdom no trae randomUUID; el navegador sí.
@@ -107,7 +124,7 @@ beforeEach(() => {
   mockEmpresa.mockResolvedValue(EMPRESA_OK);
   mockInvitar.mockResolvedValue(LINK_OK);
   mockHistorial.mockResolvedValue([]);
-  mockFetch.mockResolvedValue(respuesta(true));
+  servidor();
   global.fetch = mockFetch as unknown as typeof fetch;
 });
 
@@ -189,23 +206,29 @@ describe("después del alta", () => {
     expect(mockFetch).not.toHaveBeenCalled();
     await pulsar("Dar de alta");
     await screen.findByRole("button", { name: "Abrir ficha" });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(5));
 
     // 1. Onboarding de la empresa creada, con la sesión y sin cuerpo.
     expect(mockFetch.mock.calls[0]).toEqual([
       "/api/superadmin/businesses/c-1/onboarding",
       { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` } },
     ]);
-    // 2. La activación pasa a alta_completa con la empresa.
-    const [urlActivacion, opcionesActivacion] = mockFetch.mock.calls[1];
-    expect(urlActivacion).toBe("/api/superadmin/leads/activations/lead-1");
+    // 2. El lead suelto no trae su activación: se busca y, como no hay, se crea con sus datos.
+    expect(mockFetch.mock.calls[1]).toEqual([ACTIVACIONES, { headers: { Authorization: `Bearer ${TOKEN}` } }]);
+    const [urlCreacion, opcionesCreacion] = mockFetch.mock.calls[2];
+    expect(urlCreacion).toBe(ACTIVACIONES);
+    expect(opcionesCreacion.method).toBe("POST");
+    expect(JSON.parse(opcionesCreacion.body)).toEqual({ lead_id: "lead-1", business_name: "Tienda de prueba", contact_name: "Lia Prueba Lead" });
+    // 3. La activación pasa a alta_completa con la empresa.
+    const [urlActivacion, opcionesActivacion] = mockFetch.mock.calls[3];
+    expect(urlActivacion).toBe(`${ACTIVACIONES}/act-nueva`);
     expect(opcionesActivacion.method).toBe("PATCH");
     expect(opcionesActivacion.headers).toEqual({ "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` });
     const cuerpoActivacion = JSON.parse(opcionesActivacion.body);
     expect(cuerpoActivacion).toEqual({ activation_status: "alta_completa", activation_date: expect.any(String), business_id: "c-1" });
     expect(new Date(cuerpoActivacion.activation_date).toISOString()).toBe(cuerpoActivacion.activation_date);
-    // 3. El lead pasa a cerrado con su empresa.
-    const [urlLead, opcionesLead] = mockFetch.mock.calls[2];
+    // 4. El lead pasa a cerrado con su empresa.
+    const [urlLead, opcionesLead] = mockFetch.mock.calls[4];
     expect(urlLead).toBe("/api/superadmin/leads/lead-1");
     expect(opcionesLead.method).toBe("PATCH");
     expect(opcionesLead.headers).toEqual({ "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` });
@@ -221,9 +244,23 @@ describe("después del alta", () => {
     expect(screen.queryByText("Alta de cliente")).not.toBeInTheDocument();
   });
 
+  it("un lead que ya tiene activación la reutiliza y no crea otra", async () => {
+    servidor((url, init) =>
+      url === ACTIVACIONES && (init?.method ?? "GET") === "GET" ? respuesta(true, { data: [{ id: "act-7", lead_id: "lead-1" }] }) : undefined,
+    );
+    await abrirDesdeLaTarjeta();
+    await completarLoQueFalta();
+    await pulsar("Dar de alta");
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(4));
+    expect(mockFetch.mock.calls.some(([, init]) => init?.method === "POST" && init?.body)).toBe(false);
+    expect(mockFetch.mock.calls[2][0]).toBe(`${ACTIVACIONES}/act-7`);
+    expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("altaBienPeroLeadFallaAvisaSinDeshacer", async () => {
-    mockFetch.mockImplementation(async (url: string) =>
-      url.startsWith("/api/superadmin/leads/activations/") ? respuesta(false, { error: "sin conexión con la base" }, "Internal Server Error") : respuesta(true),
+    servidor((url) =>
+      url.startsWith(`${ACTIVACIONES}/`) ? respuesta(false, { error: "sin conexión con la base" }, "Internal Server Error") : undefined,
     );
     const consola = jest.spyOn(console, "error").mockImplementation(() => {});
     await abrirDesdeLaTarjeta();
@@ -250,9 +287,8 @@ describe("después del alta", () => {
   });
 
   it("si la red cae al actualizar el lead también avisa y deja el alta como está", async () => {
-    mockFetch.mockImplementation(async (url: string) => {
-      if (url.startsWith("/api/superadmin/leads/activations/")) throw new Error("Failed to fetch");
-      return respuesta(true);
+    servidor((url) => {
+      if (url.startsWith(`${ACTIVACIONES}/`)) throw new Error("Failed to fetch");
     });
     const consola = jest.spyOn(console, "error").mockImplementation(() => {});
     await abrirDesdeLaTarjeta();
@@ -266,13 +302,13 @@ describe("después del alta", () => {
   });
 
   it("el onboarding que falla no corta: el lead se actualiza igual", async () => {
-    mockFetch.mockImplementation(async (url: string) => (url.includes("/onboarding") ? respuesta(false) : respuesta(true)));
+    servidor((url) => (url.includes("/onboarding") ? respuesta(false) : undefined));
     const consola = jest.spyOn(console, "error").mockImplementation(() => {});
     await abrirDesdeLaTarjeta();
     await completarLoQueFalta();
     await pulsar("Dar de alta");
     await screen.findByRole("button", { name: "Abrir ficha" });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(5));
     expect(llamadasA("/api/superadmin/leads/lead-1")).toHaveLength(1);
     expect(toast.warning).not.toHaveBeenCalled();
     expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
@@ -290,8 +326,9 @@ describe("después del alta", () => {
 
     await pulsar("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
-    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(5));
     expect(llamadasA("/api/superadmin/businesses/c-1/onboarding")).toHaveLength(1);
+    expect(llamadasA("/api/superadmin/leads/lead-1")).toHaveLength(1);
   });
 
   it("cerrar sin dar de alta no escribe nada del lead", async () => {

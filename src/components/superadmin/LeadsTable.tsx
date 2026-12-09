@@ -114,7 +114,7 @@ export const LeadsTable: React.FC<LeadsTableProps> = ({ leads, token }) => {
       await leadService.deleteLead(id, token);
       toast.success('Lead eliminado correctamente');
       router.refresh();
-    } catch (error) {
+    } catch {
       toast.error('Error al eliminar lead');
     } finally {
       setIsDeleting(null);

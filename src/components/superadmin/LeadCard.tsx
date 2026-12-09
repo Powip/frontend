@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Clock, Rocket } from "lucide-react";
+import { AlertCircle, Rocket } from "lucide-react";
 import { differenceInHours, differenceInDays, parseISO } from 'date-fns';
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

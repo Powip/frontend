@@ -1,6 +1,7 @@
 // FEAT-37 E2 (F8) — «Dar de alta» del CRM. Dos cosas: qué datos del lead se le pasan al alta completa y qué se le
-// escribe al lead cuando el alta terminó. Lo segundo es, tal cual, lo que hacía `LeadActivationFlow` (que sigue en
-// el repo sin uso hasta la limpieza): mismas rutas de `/api/superadmin/*`, mismos cuerpos, mismo orden.
+// escribe al lead cuando el alta terminó. Lo segundo es lo que hacía `LeadActivationFlow` (que sigue en el repo sin
+// uso hasta la limpieza): mismas rutas de `/api/superadmin/*`, mismos cuerpos, mismo orden; la diferencia es que un
+// lead suelto (el CRM no tiene su activación a mano) la busca o la crea antes de cerrarla.
 import type { PrefillAlta } from "@/app/superadmin/_components/acciones/AltaDialog";
 
 // Un lead del CRM (o una activación con su lead adentro): el CRM viejo no tiene tipos y las dos formas llegan así.
@@ -35,15 +36,62 @@ export function prefillDeLead(lead: LeadCrm): PrefillAlta {
   };
 }
 
+const ACTIVACIONES = "/api/superadmin/leads/activations";
+
+/** El motivo que devolvió el servidor, o el texto del estado HTTP. */
+async function motivoDe(res: Response): Promise<string> {
+  const cuerpo = await res.json().catch(() => ({}));
+  return cuerpo?.error || res.statusText || `HTTP ${res.status}`;
+}
+
+/** El id de la activación de ese lead, si ya existe. El servidor no tiene una ruta por lead: se lee la lista. */
+async function buscarActivacion(leadId: string, token: string): Promise<string | null> {
+  const res = await fetch(ACTIVACIONES, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Error al leer las activaciones: ${await motivoDe(res)}`);
+  const cuerpo = await res.json().catch(() => ({}));
+  const filas: LeadCrm[] = Array.isArray(cuerpo?.data) ? cuerpo.data : [];
+  return filas.find((fila) => fila?.lead_id === leadId)?.id ?? null;
+}
+
+/** La activación de un lead suelto: la que ya tiene o, si no tiene, una nueva (a lo sumo una por lead). */
+async function activacionDelLead(lead: LeadCrm, token: string): Promise<string> {
+  const existente = await buscarActivacion(lead.id, token);
+  if (existente) return existente;
+
+  const res = await fetch(ACTIVACIONES, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      lead_id: lead.id,
+      business_name: lead.business_name,
+      contact_name: lead.contact_name,
+      plan: lead.plan_interest,
+      assigned_to: lead.assigned_to,
+    }),
+  });
+  if (res.ok) {
+    const cuerpo = await res.json().catch(() => ({}));
+    if (cuerpo?.data?.id) return cuerpo.data.id;
+    throw new Error("Error al crear la activación: la respuesta no trae el id");
+  }
+  // Otra pantalla la creó entre la lectura y este intento: se toma esa.
+  if (res.status === 409) {
+    const otra = await buscarActivacion(lead.id, token);
+    if (otra) return otra;
+  }
+  throw new Error(`Error al crear la activación: ${await motivoDe(res)}`);
+}
+
 /**
- * Lo que se le escribe al lead después de un alta exitosa, igual que antes:
+ * Lo que se le escribe al lead después de un alta exitosa:
  * 1. Los pasos iniciales de onboarding de la empresa (`POST /businesses/:id/onboarding`). Si falla, solo se anota
  *    en la consola: no corta nada.
  * 2. La activación pasa a `alta_completa` (`PATCH /leads/activations/:id`; el servidor crea el registro de
- *    postventa y la actividad). Si falla, se lanza el error.
+ *    postventa y la actividad). Si falla, se lanza el error. Una fila de activación (trae `lead_id` o un `lead`
+ *    adentro) usa su propio id; un lead suelto usa la activación que ya tiene o se le crea una (`GET` y `POST` de
+ *    `/leads/activations`; si el `POST` dice 409 porque ya existe, se vuelve a leer y se usa esa).
  * 3. El lead pasa a `cerrado` y queda con su empresa (`PATCH /leads/:id`). Si falla, solo avisa en la consola.
- * Sin token no se actualiza el estado del lead (como antes). El id de la activación es el de la fila que se recibe
- * y el del lead es `lead.lead.id`, `lead.lead_id` o el de la fila (la misma regla de siempre).
+ * Sin token no se actualiza el estado del lead: solo el onboarding. Nada se borra.
  */
 export async function actualizarLeadTrasAlta({
   lead,
@@ -65,10 +113,11 @@ export async function actualizarLeadTrasAlta({
   }
 
   if (!token) return;
-  const activationId = lead.id;
-  const leadId = lead.lead?.id || lead.lead_id || lead.id;
+  const esActivacion = Boolean(lead.lead_id || lead.lead);
+  const leadId: string = esActivacion ? lead.lead?.id || lead.lead_id : lead.id;
+  const activationId: string = esActivacion ? lead.id : await activacionDelLead(lead, token);
 
-  const activationRes = await fetch(`/api/superadmin/leads/activations/${activationId}`, {
+  const activationRes = await fetch(`${ACTIVACIONES}/${activationId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({
@@ -77,10 +126,7 @@ export async function actualizarLeadTrasAlta({
       business_id: businessId,
     }),
   });
-  if (!activationRes.ok) {
-    const err = await activationRes.json().catch(() => ({}));
-    throw new Error(`Error al actualizar activación: ${err?.error || activationRes.statusText}`);
-  }
+  if (!activationRes.ok) throw new Error(`Error al actualizar activación: ${await motivoDe(activationRes)}`);
 
   const leadRes = await fetch(`/api/superadmin/leads/${leadId}`, {
     method: "PATCH",
@@ -88,8 +134,7 @@ export async function actualizarLeadTrasAlta({
     body: JSON.stringify({ pipeline_stage: "cerrado", business_id: businessId }),
   });
   if (!leadRes.ok) {
-    const err = await leadRes.json().catch(() => ({}));
     // No corta: la activación ya quedó guardada.
-    console.warn("[LeadAlta] No se pudo cerrar el lead:", err?.error || leadRes.statusText);
+    console.warn("[LeadAlta] No se pudo cerrar el lead:", await motivoDe(leadRes));
   }
 }
