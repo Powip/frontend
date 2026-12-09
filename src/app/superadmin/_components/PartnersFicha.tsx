@@ -66,7 +66,7 @@ const esAlcance = (valor: string): valor is PartnerReadScope => (ALCANCES as str
 const notaDeAlcance = (alcance: PartnerReadScope) =>
   alcance === "all_store_orders"
     ? "Wizybot tiene que mandar el teléfono del cliente para leer un pedido, y recibe por webhook los cambios de todos los pedidos de la tienda."
-    : "Hoy no ve ningún pedido: falta la atribución (T4).";
+    : "Ve solo los pedidos que Wizybot marque como cerrados por él (atribución), desde que la tienda los confirma. Los cambios de estado de antes de marcarlos puede que no le lleguen por webhook.";
 
 /** El selector de alcance y su texto chico. Con `vacio`, arranca sin elegir y hay que elegir a conciencia. */
 function SelectorAlcance({

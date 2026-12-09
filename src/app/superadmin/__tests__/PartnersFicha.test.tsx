@@ -42,7 +42,8 @@ const SOLO_WIZYBOT = "Solo los pedidos que cierre Wizybot";
 const TODOS = "Todos los pedidos de la tienda";
 const NOTA_TODOS =
   "Wizybot tiene que mandar el teléfono del cliente para leer un pedido, y recibe por webhook los cambios de todos los pedidos de la tienda.";
-const NOTA_SOLO_WIZYBOT = "Hoy no ve ningún pedido: falta la atribución (T4).";
+const NOTA_SOLO_WIZYBOT =
+  "Ve solo los pedidos que Wizybot marque como cerrados por él (atribución), desde que la tienda los confirma. Los cambios de estado de antes de marcarlos puede que no le lleguen por webhook.";
 const AVISO_AMPLIAR =
   "El cliente tiene que volver a autorizar la conexión con el texto nuevo. Hasta que lo haga, las claves responden 403 y Wizybot no puede leer nada.";
 const AVISO_ACHICAR =
@@ -193,7 +194,7 @@ describe("sin conexiones", () => {
     expect(dialogo.queryByText(NOTA_SOLO_WIZYBOT)).not.toBeInTheDocument();
   });
 
-  it("elegir «Solo los pedidos que cierre Wizybot» avisa que hoy no ve ningún pedido", async () => {
+  it("elegir «Solo los pedidos que cierre Wizybot» explica que ve los pedidos que Wizybot marque como suyos", async () => {
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
     const dialogo = within(await screen.findByRole("dialog"));
