@@ -35,8 +35,9 @@ const CANALES: ChannelOption[] = [
   { code: "OTHER", label: "Otro" },
 ];
 let mockCanales: ChannelOption[] = CANALES;
+let mockClientes: { userId: string; state: string }[] = [];
 jest.mock("@/hooks/useSuperadminData", () => ({
-  useAdminClients: () => ({ data: { acquisitionChannels: mockCanales } }),
+  useAdminClients: () => ({ data: { acquisitionChannels: mockCanales, clients: mockClientes } }),
 }));
 
 const mockBuscar = buscarCuentas as jest.Mock;
@@ -105,6 +106,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockCanales = CANALES;
+  mockClientes = [];
   [mockBuscar, mockCuenta, mockPlan, mockEmpresa, mockInvitar, mockHistorial].forEach((m) => m.mockReset());
   (toast.success as jest.Mock).mockClear();
   (fetchPlans as jest.Mock).mockReset().mockResolvedValue(PLANES);
@@ -292,6 +294,55 @@ describe("alta nueva", () => {
     expect(screen.getByText("La cortesía puede ser de hoy a 92 días.")).toBeInTheDocument();
   });
 
+  it("planYaVencidoConPagoNoDejaDarDeAlta: el inicio más la duración del plan no puede caer antes de hoy", async () => {
+    pintar();
+    await formularioCompleto();
+    // Plan de 30 días que empezó hace 46 días: terminó el 24-11 y el backend lo rechazaría.
+    escribir("Inicio", "2026-10-25");
+    expect(screen.getByText("Cubre del 25-10 al 24-11")).toBeInTheDocument();
+    expect(screen.getByText("El plan ya habría vencido: elegí una fecha de inicio más reciente.")).toBeInTheDocument();
+    expect(boton("Dar de alta")).toBeDisabled();
+    // El borde: si termina hoy, todavía vale.
+    escribir("Inicio", "2026-11-10");
+    expect(screen.getByText("Cubre del 10-11 al 10-12")).toBeInTheDocument();
+    expect(screen.queryByText(/El plan ya habría vencido/)).not.toBeInTheDocument();
+    expect(boton("Dar de alta")).toBeEnabled();
+  });
+
+  it("una cortesía con inicio antiguo no es un plan vencido: lo decide su fecha de fin", async () => {
+    pintar();
+    await formularioCompleto();
+    escribir("Inicio", "2026-10-25");
+    expect(boton("Dar de alta")).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Cortesía" }));
+    escribir("Cortesía hasta", "2027-01-05");
+    escribir("Motivo", "Prueba de un mes");
+    expect(screen.queryByText(/El plan ya habría vencido/)).not.toBeInTheDocument();
+    expect(boton("Dar de alta")).toBeEnabled();
+  });
+
+  it("END_DATE_OUT_OF_RANGE del backend, con pago, dice que el plan ya habría vencido", async () => {
+    pintar();
+    mockPlan.mockRejectedValueOnce(errorHttp(422, { code: "END_DATE_OUT_OF_RANGE", message: "texto del backend" }));
+    await formularioCompleto();
+    await darDeAlta();
+    expect(await screen.findByText("El plan ya habría vencido: elegí una fecha de inicio más reciente.")).toBeInTheDocument();
+    expect(screen.queryByText(/La cortesía no puede vencer/)).not.toBeInTheDocument();
+    expect(mockEmpresa).not.toHaveBeenCalled();
+  });
+
+  it("END_DATE_OUT_OF_RANGE del backend, con cortesía, habla de la cortesía", async () => {
+    pintar();
+    mockPlan.mockRejectedValueOnce(errorHttp(422, { code: "END_DATE_OUT_OF_RANGE", message: "texto del backend" }));
+    await formularioCompleto();
+    fireEvent.click(screen.getByRole("radio", { name: "Cortesía" }));
+    escribir("Cortesía hasta", "2027-01-05");
+    escribir("Motivo", "Prueba de un mes");
+    await darDeAlta();
+    expect(await screen.findByText("La cortesía no puede vencer antes de hoy ni más de 92 días después de hoy.")).toBeInTheDocument();
+    expect(screen.queryByText(/El plan ya habría vencido/)).not.toBeInTheDocument();
+  });
+
   it("pideElCanalYLoMandaEnElPasoPlan", async () => {
     pintar();
     await formularioCompleto(null);
@@ -367,6 +418,35 @@ describe("buscar la cuenta", () => {
     fireEvent.click(boton("Abrir ficha"));
     expect(onAbrirFicha).toHaveBeenCalledWith({ userId: "u-7", companyId: "c-7" });
     expect(mockCuenta).not.toHaveBeenCalled();
+  });
+
+  it.each(["PAYING", "OVERDUE", "COURTESY"])(
+    "cuentaSinEmpresaQueYaTienePlan (%s) no ofrece usarla y manda a Altas",
+    async (state) => {
+      mockClientes = [{ userId: "u-9", state }];
+      pintar();
+      mockBuscar.mockResolvedValue([encontrada()]);
+      await buscar("eva@ejemplo.test");
+      expect(await screen.findByText("Ya tiene plan: creale la empresa desde Altas")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Usar esta cuenta" })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["LOST", "NEVER_PAID"])("una cuenta sin empresa con estado %s sí se puede usar", async (state) => {
+    mockClientes = [{ userId: "u-9", state }];
+    pintar();
+    mockBuscar.mockResolvedValue([encontrada()]);
+    await buscar("eva@ejemplo.test");
+    expect(await screen.findByRole("button", { name: "Usar esta cuenta" })).toBeInTheDocument();
+    expect(screen.queryByText(/Ya tiene plan/)).not.toBeInTheDocument();
+  });
+
+  it("el plan de otra persona no cuenta", async () => {
+    mockClientes = [{ userId: "u-otro", state: "PAYING" }];
+    pintar();
+    mockBuscar.mockResolvedValue([encontrada()]);
+    await buscar("eva@ejemplo.test");
+    expect(await screen.findByRole("button", { name: "Usar esta cuenta" })).toBeInTheDocument();
   });
 
   it("una cuenta desactivada no se puede usar", async () => {
@@ -520,6 +600,24 @@ describe("pasos y reintentos", () => {
     expect(mockInvitar).toHaveBeenCalledTimes(1);
     expect(mockInvitar.mock.calls[0][1].requestId).toBe(mockCuenta.mock.calls[0][0].requestId);
     expect(toast.success).toHaveBeenCalledWith("Cliente dado de alta");
+  });
+
+  it("con la empresa ya guardada y un paso pendiente, sus campos no se pueden editar", async () => {
+    pintar();
+    mockEmpresa.mockResolvedValueOnce({ ...EMPRESA_OK, warehouse: "failed" });
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Reintentar" });
+    // El backend recupera la empresa por su dueño e ignora el cuerpo: lo que se cambie no se guardaría.
+    for (const etiqueta of [
+      "Nombre de la empresa",
+      "RUC (opcional)",
+      "Dirección de facturación",
+      "Teléfono de la empresa",
+      "Correo de facturación",
+    ]) {
+      expect(screen.getByLabelText(etiqueta)).toBeDisabled();
+    }
   });
 
   it("el dueño sin vincular también deja el paso 3 en ✗", async () => {
@@ -772,6 +870,14 @@ describe("link por defecto", () => {
     mockHistorial.mockRejectedValue(errorHttp(500, {}));
     await conElHistorialResuelto();
     expect(screen.getByRole("checkbox", { name: LINK })).not.toBeChecked();
+    // El link queda destildado: lo dice, para que no parezca que no hacía falta.
+    expect(screen.getByText("No se pudo leer el historial de la cuenta: revisá si hace falta mandar el link.")).toBeInTheDocument();
+  });
+
+  it("con el historial leído no avisa nada", async () => {
+    mockHistorial.mockResolvedValue([]);
+    await conElHistorialResuelto();
+    expect(screen.queryByText(/No se pudo leer el historial/)).not.toBeInTheDocument();
   });
 
   it("una cuenta que se registró sola (sin OWNER_CREATED) no arranca tildada", async () => {
@@ -788,5 +894,88 @@ describe("link por defecto", () => {
     await darDeAlta();
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockInvitar).not.toHaveBeenCalled();
+  });
+});
+
+describe("el link se decide en su paso, con lo que dijo la cuenta", () => {
+  const LINK = "Mandar link para crear la contraseña";
+  const EXISTENTE = { userId: "u-7", created: false, role: "ADMINISTRADOR" };
+
+  it("formularioNuevoConCreatedFalseNoMandaElLinkSinTildar", async () => {
+    // El correo era de una cuenta sin empresa con el mismo documento: el backend la devuelve (created=false).
+    mockCuenta.mockResolvedValue(EXISTENTE);
+    pintar();
+    await formularioCompleto();
+    // Antes de crear la cuenta se supone nueva: arranca tildado.
+    expect(screen.getByRole("checkbox", { name: LINK })).toBeChecked();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).not.toHaveBeenCalled();
+    expect(mockHistorial).toHaveBeenCalledWith(expect.objectContaining({ userId: "u-7" }));
+    expect(screen.getByText("no se mandó el link")).toBeInTheDocument();
+    // El checkbox muestra lo que se hizo.
+    expect(screen.getByRole("checkbox", { name: LINK })).not.toBeChecked();
+  });
+
+  it("formularioNuevoConCreatedFalseYHistorialSinInviteLoManda", async () => {
+    // Un alta anterior se cortó después de crear la cuenta y antes de mandar el link.
+    mockCuenta.mockResolvedValue(EXISTENTE);
+    mockHistorial.mockResolvedValue([accion("OWNER_CREATED", "u-7")]);
+    pintar();
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).toHaveBeenCalledWith("u-7", { requestId: mockCuenta.mock.calls[0][0].requestId });
+    expect(screen.getByRole("checkbox", { name: LINK })).toBeChecked();
+  });
+
+  it("historialCaidoNoMandaYLoDice", async () => {
+    mockCuenta.mockResolvedValue(EXISTENTE);
+    mockHistorial.mockRejectedValue(errorHttp(500, {}));
+    pintar();
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).not.toHaveBeenCalled();
+    // El paso queda salteado con el motivo, y la ficha es donde se manda.
+    expect(screen.getByText("no se pudo leer el historial: mandalo desde la ficha")).toBeInTheDocument();
+    expect(screen.queryByText("no se mandó el link")).not.toBeInTheDocument();
+  });
+
+  it("una cuenta creada en esta alta manda el link aunque el historial no se pueda leer", async () => {
+    mockHistorial.mockRejectedValue(errorHttp(500, {}));
+    pintar();
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Enviado a ana@ejemplo.test")).toBeInTheDocument();
+  });
+
+  it("lo que se eligió a mano manda sobre el historial", async () => {
+    mockCuenta.mockResolvedValue(EXISTENTE);
+    mockHistorial.mockResolvedValue([accion("OWNER_CREATED", "u-7")]);
+    pintar();
+    await formularioCompleto();
+    fireEvent.click(screen.getByRole("checkbox", { name: LINK }));
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).not.toHaveBeenCalled();
+    expect(screen.getByText("no se mandó el link")).toBeInTheDocument();
+  });
+
+  it("Reintentar del link vuelve a leer el historial antes de decidir", async () => {
+    mockCuenta.mockResolvedValue(EXISTENTE);
+    mockHistorial.mockResolvedValue([accion("OWNER_CREATED", "u-7")]);
+    mockInvitar.mockRejectedValueOnce(errorHttp(502, { code: "EMAIL_SEND_FAILED", message: "smtp" }));
+    pintar();
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Reintentar" });
+    const lecturas = mockHistorial.mock.calls.length;
+    await pulsar("Reintentar");
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockInvitar).toHaveBeenCalledTimes(2);
+    expect(mockHistorial.mock.calls.length).toBeGreaterThan(lecturas);
   });
 });

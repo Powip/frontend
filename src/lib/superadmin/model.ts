@@ -208,7 +208,8 @@ export interface PendientesDeAlta {
   sinPlan: RegistradoSinPagar[];
 }
 
-const CON_PLAN: ClientState[] = ["PAYING", "OVERDUE", "COURTESY"];
+/** Los estados de un cliente con un plan vivo (paga, debe o está de cortesía). */
+export const CON_PLAN: ClientState[] = ["PAYING", "OVERDUE", "COURTESY"];
 const ROLES_SIN_ALTA = ["USUARIO", "ADMINISTRADOR"];
 
 /**

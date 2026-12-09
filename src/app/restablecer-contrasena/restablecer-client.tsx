@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 
 import { isValidPassword, PASSWORD_RULE, passwordErrorMessage } from "@/lib/passwordPolicy";
 import axios from "axios";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useSearchParams } from "next/navigation";
@@ -14,6 +15,12 @@ import { useSearchParams } from "next/navigation";
 type Credencial = { token: string | null; crear: boolean };
 
 const SIN_CREDENCIAL: Credencial = { token: null, crear: false };
+
+// Con el link del alta («crear») el texto habla de «link» y de crear la contraseña, no de recuperarla.
+const LINK_NO_SIRVE_RESTABLECER = "El enlace de recuperación no es válido o ha expirado.";
+const LINK_NO_SIRVE_CREAR = "El link para crear tu contraseña no es válido o ya venció. Pedí que te manden uno nuevo.";
+const ERROR_GENERAL_RESTABLECER = "Hemos tenido un error al actualizar su contraseña. Intentalo más tarde.";
+const ERROR_GENERAL_CREAR = "No pudimos crear tu contraseña. Probá de nuevo en un rato; si sigue, pedí que te manden otro link.";
 
 export default function RestablecerClient() {
   const searchParams = useSearchParams();
@@ -49,6 +56,8 @@ export default function RestablecerClient() {
   });
 
   const [loading, setLoading] = useState(false);
+  // Crear la contraseña termina en una pantalla fija: un toast se va y la persona queda sin saber qué sigue.
+  const [creada, setCreada] = useState(false);
 
   const validatePasswords = (): boolean => {
     const { password, confirmPassword } = data;
@@ -75,7 +84,7 @@ export default function RestablecerClient() {
     if (!validatePasswords()) return;
 
     if (!token) {
-      toast.error("El enlace de recuperación no es válido o ha expirado.");
+      toast.error(crear ? LINK_NO_SIRVE_CREAR : LINK_NO_SIRVE_RESTABLECER);
       return;
     }
 
@@ -96,6 +105,7 @@ export default function RestablecerClient() {
 
       if (crear) {
         toast.success("Listo. Ya podés entrar con tu correo y tu contraseña");
+        setCreada(true);
       } else {
         toast.success("Contraseña actualizada!", {
           description: "Hemos actualizado su contraseña correctamente",
@@ -104,19 +114,31 @@ export default function RestablecerClient() {
 
       setData({ password: "", confirmPassword: "" });
     } catch (error) {
-      toast.error(
-        passwordErrorMessage(
-          error,
-          "Hemos tenido un error al actualizar su contraseña. Intentalo más tarde."
-        )
-      );
-      console.error(error);
+      toast.error(passwordErrorMessage(error, crear ? ERROR_GENERAL_CREAR : ERROR_GENERAL_RESTABLECER));
+      // Solo el status: el AxiosError completo trae el token y la contraseña nueva en `config.data`.
+      console.error("No se pudo guardar la contraseña", (error as { response?: { status?: number } } | null)?.response?.status);
     } finally {
       setLoading(false);
     }
   };
 
   if (!listo) return <div className="p-20">Cargando...</div>;
+
+  if (crear && creada) {
+    return (
+      <div className="p-20">
+        <Card>
+          <CardHeader>Contraseña creada</CardHeader>
+          <CardContent className="space-y-4">
+            <p role="status">Listo. Ya podés entrar con tu correo y tu contraseña</p>
+            <Button asChild className="w-full">
+              <Link href="/login">Ir a iniciar sesión</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="p-20">

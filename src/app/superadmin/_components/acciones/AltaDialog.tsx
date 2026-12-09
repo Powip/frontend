@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { useAdminClients } from "@/hooks/useSuperadminData";
@@ -28,6 +28,7 @@ import {
   saltearPaso,
 } from "@/lib/superadmin/alta";
 import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
+import { CON_PLAN } from "@/lib/superadmin/model";
 import type { CuentaEncontrada, ManualPaymentMethod } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
 import { asegurarDueño, crearEmpresaAlta, crearSuscripcionManual, getAuthActions, invitar } from "@/services/superadminAlta";
@@ -46,6 +47,8 @@ const CORTESIA_MAX_DIAS = 92;
 const LARGO_CODIGO_PARTNER = 60;
 const CATALOGO_MS = 5 * 60_000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const SIN_LINK = "no se mandó el link";
+const HISTORIAL_ILEGIBLE = "no se pudo leer el historial: mandalo desde la ficha";
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
 const lleno = (texto: string) => texto.trim().length > 0;
@@ -77,6 +80,9 @@ export interface AltaDialogProps {
   onAltaCompleta?: (destino: DestinoFicha) => void;
   now?: Date;
 }
+
+/** La clave del historial de ms-auth de una cuenta: la comparten la consulta del diálogo y la lectura del paso del link. */
+const claveHistorial = (userId: string | null) => ["alta-historial", userId] as const;
 
 function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
@@ -177,12 +183,17 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
   });
   const { data: clientes } = useAdminClients();
   const canales = clientes?.acquisitionChannels ?? [];
+  // Quién ya tiene un plan vivo: esa cuenta no se usa en un alta nueva (el paso del plan daría ALREADY_HAS_PLAN).
+  const conPlan = useMemo(
+    () => new Set((clientes?.clients ?? []).filter((c) => CON_PLAN.includes(c.state)).map((c) => c.userId)),
+    [clientes?.clients],
+  );
 
   // El link por defecto: a una cuenta creada en esta alta sí, a una que ya existía no, salvo un alta cortada después
   // de crear la cuenta y antes de mandar el link (lo dice el historial de ms-auth).
   const userIdConocido = alta.userId ?? existingUserId;
   const historiaQ = useQuery({
-    queryKey: ["alta-historial", userIdConocido],
+    queryKey: claveHistorial(userIdConocido),
     queryFn: () => getAuthActions({ userId: userIdConocido ?? undefined }),
     enabled: !!userIdConocido,
     retry: false,
@@ -206,21 +217,6 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
   const hastaValida = dentro(hasta, hoy, addDays(hoy, CORTESIA_MAX_DIAS));
   const addOnsValidos = Object.values(addOnsSel).every((monto) => esMontoValido(monto));
   const pagoValido = modo === "pago" ? esMontoValido(montoPagoFinal) && fechaPagoValida : hastaValida && lleno(motivo);
-  const valido: Record<PasoAlta, boolean> = {
-    cuenta:
-      existingUserId !== null ||
-      (correoValido(cuenta.email) && lleno(cuenta.nombre) && lleno(cuenta.apellido) && lleno(cuenta.documento) && lleno(cuenta.telefono)),
-    plan: !!plan && inicioValido && addOnsValidos && pagoValido && canales.some((c) => c.code === canal),
-    empresa: lleno(empresa.nombre) && lleno(empresa.direccion) && lleno(telefonoEmpresaFinal) && correoValido(correoFacturacionFinal),
-    link: true,
-  };
-  const hecho = (paso: PasoAlta) => alta.pasos[paso].estado === "ok" || alta.pasos[paso].estado === "salteado";
-  const puedeCorrer = PASOS_ALTA.every((paso) => hecho(paso) || valido[paso]);
-  const terminada = corrio && pasoActual(alta) === null;
-
-  /** Un paso que salió bien (o falló sin respuesta clara) no se edita; mientras corre, nada. */
-  const bloqueado = (paso: PasoAlta) => corriendo || hecho(paso) || incierto === paso;
-
   const cobertura =
     plan && inicioValido
       ? modo === "pago"
@@ -230,6 +226,26 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
           : null
       : null;
   const conAnio = modo === "pago" && (plan?.durationInDays ?? 0) > 31;
+  // Con pago, lo cubierto va desde el inicio: si ya terminó antes de hoy, el backend responde END_DATE_OUT_OF_RANGE.
+  const yaVencido = modo === "pago" && cobertura !== null && cobertura.until < hoy;
+  const valido: Record<PasoAlta, boolean> = {
+    cuenta:
+      existingUserId !== null ||
+      (correoValido(cuenta.email) && lleno(cuenta.nombre) && lleno(cuenta.apellido) && lleno(cuenta.documento) && lleno(cuenta.telefono)),
+    plan: !!plan && inicioValido && addOnsValidos && pagoValido && canales.some((c) => c.code === canal) && !yaVencido,
+    empresa: lleno(empresa.nombre) && lleno(empresa.direccion) && lleno(telefonoEmpresaFinal) && correoValido(correoFacturacionFinal),
+    link: true,
+  };
+  const hecho = (paso: PasoAlta) => alta.pasos[paso].estado === "ok" || alta.pasos[paso].estado === "salteado";
+  const puedeCorrer = PASOS_ALTA.every((paso) => hecho(paso) || valido[paso]);
+  const terminada = corrio && pasoActual(alta) === null;
+
+  /**
+   * Un paso que salió bien (o falló sin respuesta clara) no se edita; mientras corre, nada. Con la empresa ya guardada
+   * (aunque el almacén o el dueño hayan fallado) tampoco: el backend la recupera por su dueño e ignora lo que se cambie.
+   */
+  const bloqueado = (paso: PasoAlta) =>
+    corriendo || hecho(paso) || incierto === paso || (paso === "empresa" && !!alta.empresaId);
 
   /** Llama al servicio del paso con el requestId del alta y devuelve el alta con su resultado. */
   const ejecutarPaso = async (paso: PasoAlta, actual: Alta): Promise<Alta> => {
@@ -286,6 +302,29 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
     return aplicarResultado(actual, "link", resultado);
   };
 
+  /**
+   * Si el link se manda y, si no, por qué. Se decide acá, con lo que el paso de cuenta ya dijo, y no al hacer clic:
+   * lo que el usuario tildó o destildó manda; una cuenta creada en esta alta lleva link; una que ya existía lo lleva
+   * solo si un alta anterior se cortó entre crearla y mandarlo, y eso lo dice el historial de ms-auth leído ahora.
+   * Si el historial no se puede leer, no se manda: queda salteado y se manda desde la ficha.
+   */
+  const decidirLink = async (actual: Alta): Promise<{ mandar: boolean; detalle: string }> => {
+    if (linkElegido !== null) return { mandar: linkElegido, detalle: SIN_LINK };
+    if (actual.cuentaCreada === true) return { mandar: true, detalle: SIN_LINK };
+    const userId = actual.userId;
+    if (!userId) return { mandar: false, detalle: SIN_LINK };
+    try {
+      const historial = await queryClient.fetchQuery({
+        queryKey: claveHistorial(userId),
+        queryFn: () => getAuthActions({ userId }),
+        staleTime: 0,
+      });
+      return { mandar: linkPendienteSegunHistorial(historial, userId), detalle: SIN_LINK };
+    } catch {
+      return { mandar: false, detalle: HISTORIAL_ILEGIBLE };
+    }
+  };
+
   /** Corre desde el primer paso que falta: «Dar de alta» y «Reintentar» hacen lo mismo. */
   const correr = async () => {
     if (enMarcha.current) return;
@@ -295,16 +334,19 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
     let actual = alta;
     try {
       for (let paso = pasoActual(actual); paso; paso = pasoActual(actual)) {
-        if (paso === "link" && !mandarLink) {
-          actual = saltearPaso(actual, "link", "no se mandó el link");
-          setAlta(actual);
-          continue;
-        }
         setEnCurso(paso);
+        if (paso === "link") {
+          const decision = await decidirLink(actual);
+          if (!decision.mandar) {
+            actual = saltearPaso(actual, "link", decision.detalle);
+            setAlta(actual);
+            continue;
+          }
+        }
         try {
           actual = await ejecutarPaso(paso, actual);
         } catch (e) {
-          const mensaje = mensajeError(e, "alta");
+          const mensaje = mensajeError(e, "alta", modo);
           const dudoso = esIncierto(e);
           setIncierto(dudoso ? paso : null);
           actual = aplicarResultado(actual, paso, {
@@ -377,6 +419,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
               }}
               onNueva={() => setFase("form")}
               onAbrirFicha={onAbrirFicha}
+              conPlan={conPlan}
             />
           )}
           {enFormulario && existingUserId && (
@@ -427,6 +470,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
             {cobertura && (
               <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(cobertura.from, conAnio)} al ${diaCorto(cobertura.until, conAnio)}`}</p>
             )}
+            {yaVencido && <Nota tono="warn">El plan ya habría vencido: elegí una fecha de inicio más reciente.</Nota>}
             <Nota>{AVISO_MANUAL}</Nota>
 
             {catalogo.length > 0 && (
@@ -534,6 +578,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
             <span>Mandar link para crear la contraseña</span>
           </label>
           <p className="text-[12px] text-pc-text-muted">El link vence en 72 horas. A una cuenta que ya existía solo se le manda si lo tildás.</p>
+          {historiaQ.isError && <Nota tono="warn">No se pudo leer el historial de la cuenta: revisá si hace falta mandar el link.</Nota>}
         </CamposAccion>
       )}
 

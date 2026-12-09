@@ -225,11 +225,14 @@ describe("mensajeError del alta completa", () => {
     expect(mensajeError(subs(409, "ALREADY_HAS_PLAN", { gateway: "OTRA" }))).toContain("ya tiene un plan");
   });
 
-  it("END_DATE_OUT_OF_RANGE habla de la cortesía solo en el alta (en Extender sigue hablando del nuevo fin)", () => {
+  it("END_DATE_OUT_OF_RANGE cambia de sentido según el alta: con pago, el plan ya habría vencido; con cortesía, la fecha; en Extender, el nuevo fin", () => {
     const error = subs(422, "END_DATE_OUT_OF_RANGE");
     expect(mensajeError(error)).toContain("nuevo fin");
+    expect(mensajeError(error, "alta", "pago")).toBe("El plan ya habría vencido: elegí una fecha de inicio más reciente.");
+    expect(mensajeError(error, "alta", "cortesia")).toContain("cortesía");
+    // Sin saber cómo entra, el alta mantiene el texto de la cortesía (nunca el de «Extender»).
     expect(mensajeError(error, "alta")).toContain("cortesía");
-    expect(mensajeError(subs(422, "PAID_ON_OUT_OF_RANGE"), "alta")).toContain("pago");
+    expect(mensajeError(subs(422, "PAID_ON_OUT_OF_RANGE"), "alta", "pago")).toContain("pago");
   });
 
   it("los 401 y 403 del alta siguen siendo sesión y permiso", () => {

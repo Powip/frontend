@@ -7,19 +7,31 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { buildClientRows } from "@/lib/superadmin/model";
-import type { AdminClients, UserSummary } from "@/lib/superadmin/types";
+import type { AdminAction, AdminClients, UserSummary } from "@/lib/superadmin/types";
 import { invitar } from "@/services/superadminAlta";
 import { ReenviarLinkDialog } from "../_components/acciones/ReenviarLinkDialog";
 import { ClienteFicha } from "../_components/ClienteFicha";
 
 jest.mock("@/services/superadminAlta", () => ({ invitar: jest.fn(), crearEmpresaAlta: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+// El historial que devuelve la ficha (el de ms-auth y el de suscripciones, ya juntos).
+let mockAcciones: AdminAction[] = [];
+let mockAccionesCaido = false;
 jest.mock("@/hooks/useSuperadminData", () => {
   const vacio = () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn(), aviso: null });
+  const historial = () => ({
+    data: mockAccionesCaido ? undefined : mockAcciones,
+    isPending: mockAccionesCaido,
+    isError: mockAccionesCaido,
+    isFetching: false,
+    error: null,
+    refetch: jest.fn(),
+    aviso: null,
+  });
   const sinDatos = () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() });
   return {
     useClientPayments: vacio,
-    useAdminActions: vacio,
+    useAdminActions: historial,
     useUsersSummary: vacio,
     useAdminOverview: sinDatos,
     usePlatformUsage: sinDatos,
@@ -45,7 +57,22 @@ beforeAll(() => {
   });
 });
 
+const accion = (action: string, targetUserId: string): AdminAction => ({
+  id: `${action}-${targetUserId}`,
+  createdAt: "2026-12-09T15:00:00Z",
+  actorUserId: "admin-1",
+  action,
+  targetUserId,
+  companyId: null,
+  subscriptionId: null,
+  reason: null,
+  detail: null,
+  source: "usuarios",
+});
+
 beforeEach(() => {
+  mockAcciones = [];
+  mockAccionesCaido = false;
   mockInvitar.mockReset().mockResolvedValue(LINK_OK);
   (toast.success as jest.Mock).mockClear();
 });
@@ -171,6 +198,36 @@ describe("en la ficha", () => {
     }
     const ids = mockInvitar.mock.calls.map(([, body]) => (body as { requestId: string }).requestId);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  const AVISO = "Nunca se le mandó el link para crear la contraseña.";
+
+  it("altaCortadaAvisaQueNuncaSeLeMandoElLink: cuenta creada por el panel y sin link enviado", () => {
+    mockAcciones = [accion("OWNER_CREATED", "u-1")];
+    const f = ficha();
+    expect(within(f).getByText(AVISO)).toBeInTheDocument();
+    // Junto a la acción que lo arregla.
+    expect(within(f).getByRole("button", { name: "Reenviar link" })).toBeInTheDocument();
+  });
+
+  it("con el link ya mandado no avisa", () => {
+    mockAcciones = [accion("OWNER_CREATED", "u-1"), accion("INVITE_SENT", "u-1")];
+    expect(within(ficha()).queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  it("una cuenta que se registró sola (sin OWNER_CREATED) no avisa", () => {
+    mockAcciones = [];
+    expect(within(ficha()).queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  it("el alta de otra cuenta no cuenta", () => {
+    mockAcciones = [accion("OWNER_CREATED", "u-otro")];
+    expect(within(ficha()).queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  it("si el historial no se pudo leer no inventa el aviso", () => {
+    mockAccionesCaido = true;
+    expect(within(ficha()).queryByText(AVISO)).not.toBeInTheDocument();
   });
 
   it("sin dueño no hay botón", () => {

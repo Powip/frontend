@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { usePaginas } from "@/hooks/usePaginas";
 import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
-import { datosParaCompletarAlta, puedeCompletarAlta } from "@/lib/superadmin/alta";
+import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { textoAccion } from "@/lib/superadmin/historial";
 import { accessLabel, type ClientRow, fullName, roleLabel } from "@/lib/superadmin/model";
@@ -121,9 +121,14 @@ function Pagos({ userId }: { userId: string | null }) {
 const BOTON_ACCION =
   "rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary";
 
+/** El filtro del historial de la ficha: lo comparten la sección «Historial» y «Acciones» (misma clave, una sola carga). */
+function filtroHistorial(ownerId: string | null, companyId: string | null) {
+  return ownerId || companyId ? { ...(ownerId ? { userId: ownerId } : {}), ...(companyId ? { companyId } : {}), limit: 10 } : null;
+}
+
 /** Las 10 acciones más nuevas sobre el dueño o la empresa. Si el historial no responde, el resto de la ficha sigue. */
 function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; companyId: string | null }) {
-  const filtro = ownerId || companyId ? { ...(ownerId ? { userId: ownerId } : {}), ...(companyId ? { companyId } : {}), limit: 10 } : null;
+  const filtro = filtroHistorial(ownerId, companyId);
   const acciones = useAdminActions(filtro);
   const users = useUsersSummary();
   if (!filtro) return null;
@@ -181,6 +186,9 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
   const client = row.client?.subscriptionId ? row.client : null;
   const companyId = row.companyId;
   const ownerId = row.ownerId;
+  // Un alta cortada entre crear la cuenta y mandar el link no se ve en ningún otro lado: el historial de ms-auth lo dice.
+  const historial = useAdminActions(filtroHistorial(ownerId, companyId));
+  const sinLink = !!ownerId && !!historial.data && linkPendienteSegunHistorial(historial.data, ownerId);
   if (!client && !companyId && !ownerId) return null;
   // Un alta que se cortó después de crear la empresa: el dueño sin vincular o el almacén sin asociar.
   const completar = puedeCompletarAlta({
@@ -223,6 +231,7 @@ function Acciones({ row, now }: { row: ClientRow; now?: Date }) {
         {ownerId && boton("reenviar", "Reenviar link")}
         {completar && boton("completar", "Completar alta")}
       </div>
+      {sinLink && <Nota tono="warn">Nunca se le mandó el link para crear la contraseña.</Nota>}
       {client && abierta === "pago" && <RegistrarPagoDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "extender" && <ExtenderDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}

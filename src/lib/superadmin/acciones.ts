@@ -81,11 +81,13 @@ const MENSAJES: Record<string, string> = {
   DUPLICATE_ADDON: "Hay un add-on repetido: dejalo una sola vez",
 };
 
-/** Textos que cambian cuando la acción es el alta: el mismo código del backend significa otra cosa. */
-const MENSAJES_ALTA: Record<string, string> = {
-  // En «Extender» es el nuevo fin; en el alta, la fecha de fin de la cortesía.
-  END_DATE_OUT_OF_RANGE: "La cortesía no puede vencer antes de hoy ni más de 92 días después de hoy.",
-};
+/**
+ * END_DATE_OUT_OF_RANGE significa otra cosa en el alta, y distinta según cómo entra el cliente (ms-subscription 66a8ce9):
+ * con pago, el inicio más la duración del plan cae antes de hoy; con cortesía, la fecha de fin está fuera de rango.
+ * En «Extender» es el nuevo fin.
+ */
+const FIN_ALTA_CON_PAGO = "El plan ya habría vencido: elegí una fecha de inicio más reciente.";
+const FIN_ALTA_CORTESIA = "La cortesía no puede vencer antes de hoy ni más de 92 días después de hoy.";
 
 /** Cómo se nombra cada pasarela de `ALREADY_HAS_PLAN`. */
 const PASARELAS: Record<string, string> = {
@@ -158,9 +160,10 @@ function primerMensajeDeCampo(data: object): string | null {
 
 /**
  * Texto para la persona a partir del error de una acción. `contexto: "alta"` ajusta los códigos que significan otra
- * cosa en el alta completa (por ejemplo, END_DATE_OUT_OF_RANGE habla de la cortesía y no de «Extender»).
+ * cosa en el alta completa: END_DATE_OUT_OF_RANGE dice que el plan ya habría vencido si el alta es con pago (`modo`
+ * «pago») y habla de la cortesía en cualquier otro caso, no del nuevo fin de «Extender».
  */
-export function mensajeError(error: unknown, contexto?: "alta"): string {
+export function mensajeError(error: unknown, contexto?: "alta", modo?: "pago" | "cortesia"): string {
   const response = (error as { response?: RespuestaError } | null)?.response;
   if (!response) return "No se pudo conectar. Probá de nuevo";
   const data = typeof response.data === "object" && response.data !== null ? response.data : {};
@@ -176,7 +179,7 @@ export function mensajeError(error: unknown, contexto?: "alta"): string {
   if (code === "DOCUMENT_IN_USE") return textoEnUso("documento", data.details?.hasCompany);
   if (code === "EMAIL_IN_USE") return textoEnUso("correo", data.details?.hasCompany);
   if (code === "ALREADY_HAS_PLAN") return textoYaTienePlan(data.details?.gateway);
-  if (contexto === "alta" && code && MENSAJES_ALTA[code]) return MENSAJES_ALTA[code];
+  if (contexto === "alta" && code === "END_DATE_OUT_OF_RANGE") return modo === "pago" ? FIN_ALTA_CON_PAGO : FIN_ALTA_CORTESIA;
   if (code && MENSAJES[code]) return MENSAJES[code];
   if (response.status === 401) return "La sesión venció. Volvé a entrar.";
   if (response.status === 403) return "No tenés permiso para esta acción.";

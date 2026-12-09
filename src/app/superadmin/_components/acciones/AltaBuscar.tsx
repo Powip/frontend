@@ -21,12 +21,15 @@ export function AltaBuscar({
   onUsar,
   onNueva,
   onAbrirFicha,
+  conPlan,
 }: {
   inicial: string;
   onSinCoincidencias: () => void;
   onUsar: (cuenta: CuentaEncontrada) => void;
   onNueva: () => void;
   onAbrirFicha: (destino: { userId: string; companyId: string | null }) => void;
+  /** Las cuentas que ya tienen un plan vivo (paga, debe o cortesía): el alta nueva no sirve, falta solo la empresa. */
+  conPlan?: ReadonlySet<string>;
 }) {
   const [q, setQ] = useState(inicial);
   const [buscando, setBuscando] = useState(false);
@@ -86,6 +89,9 @@ export function AltaBuscar({
                   <button type="button" onClick={() => onAbrirFicha({ userId: c.id, companyId: c.companyId })} className={BOTON}>
                     Abrir ficha
                   </button>
+                ) : conPlan?.has(c.id) ? (
+                  // El paso del plan daría ALREADY_HAS_PLAN: lo que le falta es la empresa, que se crea desde Altas.
+                  c.active && <p className="max-w-[14rem] text-right text-[12px] font-medium text-amber-900">Ya tiene plan: creale la empresa desde Altas</p>
                 ) : (
                   c.active && (
                     <button type="button" onClick={() => onUsar(c)} className={BOTON}>
