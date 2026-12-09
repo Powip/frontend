@@ -130,8 +130,14 @@ beforeEach(() => {
 
 function envolver(hijo: React.ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}>{hijo}</QueryClientProvider>);
+  const invalidar = jest.spyOn(queryClient, "invalidateQueries");
+  render(<QueryClientProvider client={queryClient}>{hijo}</QueryClientProvider>);
+  return { invalidar };
 }
+
+/** Las listas del CRM que tienen que volver a pedirse después de tocar el lead. */
+const CLAVES_DEL_CRM = [["leads"], ["lead-activations"], ["lead-postventa"]];
+const clavesInvalidadas = (invalidar: jest.SpyInstance) => invalidar.mock.calls.map(([filtro]) => filtro?.queryKey);
 
 const escribir = (label: string, valor: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: valor } });
 const boton = (name: string) => screen.getByRole("button", { name });
@@ -142,9 +148,10 @@ const pulsar = (nombre: string) =>
 
 /** Abre el alta desde la tarjeta del CRM. */
 async function abrirDesdeLaTarjeta(lead = LEAD) {
-  envolver(<LeadCard lead={lead} token={TOKEN} />);
+  const { invalidar } = envolver(<LeadCard lead={lead} token={TOKEN} />);
   fireEvent.click(screen.getByRole("button", { name: "Dar de alta" }));
   await screen.findByText("Alta de cliente");
+  return { invalidar };
 }
 
 /** Busca (sin coincidencias) y completa lo que el CRM no sabe: documento, plan, canal y dirección. */
@@ -201,7 +208,7 @@ describe("el lead llena el alta", () => {
 
 describe("después del alta", () => {
   it("altaExitosaActualizaElLeadComoHoy", async () => {
-    await abrirDesdeLaTarjeta();
+    const { invalidar } = await abrirDesdeLaTarjeta();
     await completarLoQueFalta();
     expect(mockFetch).not.toHaveBeenCalled();
     await pulsar("Dar de alta");
@@ -234,8 +241,9 @@ describe("después del alta", () => {
     expect(opcionesLead.headers).toEqual({ "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` });
     expect(JSON.parse(opcionesLead.body)).toEqual({ pipeline_stage: "cerrado", business_id: "c-1" });
 
-    // La lista del CRM se refresca y no hay aviso de falla.
+    // Las listas del CRM se vuelven a pedir (los tres tabs) y no hay aviso de falla.
     expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
+    expect(clavesInvalidadas(invalidar)).toEqual(expect.arrayContaining(CLAVES_DEL_CRM));
     expect(toast.warning).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("Cliente dado de alta");
     // El diálogo sigue abierto para abrir la ficha.
@@ -283,6 +291,28 @@ describe("después del alta", () => {
     expect(mockRouter.refresh).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
     expect(boton("Abrir ficha")).toBeInTheDocument();
+    consola.mockRestore();
+  });
+
+  it("si solo falla cerrar el lead también avisa y no deja pasar el error en silencio", async () => {
+    servidor((url, init) => (url === "/api/superadmin/leads/lead-1" && init?.method === "PATCH" ? respuesta(false, { error: "lead bloqueado" }) : undefined));
+    const consola = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { invalidar } = await abrirDesdeLaTarjeta();
+    await completarLoQueFalta();
+    await pulsar("Dar de alta");
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1));
+
+    const aviso = (toast.warning as jest.Mock).mock.calls[0][0] as string;
+    expect(aviso).toContain("El cliente quedó dado de alta, pero no se pudo actualizar el lead");
+    expect(aviso).toContain("lead bloqueado");
+    expect(aviso).toContain("a mano");
+    // La activación sí se cerró: las listas se vuelven a pedir aunque el lead haya quedado sin su empresa.
+    expect(llamadasA(`${ACTIVACIONES}/act-nueva`)).toHaveLength(1);
+    expect(clavesInvalidadas(invalidar)).toEqual(expect.arrayContaining(CLAVES_DEL_CRM));
+    expect(mockRouter.refresh).not.toHaveBeenCalled();
+    expect(mockFetch.mock.calls.some(([, opciones]) => opciones?.method === "DELETE")).toBe(false);
+    expect(toast.success).toHaveBeenCalledWith("Cliente dado de alta");
     consola.mockRestore();
   });
 

@@ -90,7 +90,7 @@ async function activacionDelLead(lead: LeadCrm, token: string): Promise<string> 
  *    postventa y la actividad). Si falla, se lanza el error. Una fila de activación (trae `lead_id` o un `lead`
  *    adentro) usa su propio id; un lead suelto usa la activación que ya tiene o se le crea una (`GET` y `POST` de
  *    `/leads/activations`; si el `POST` dice 409 porque ya existe, se vuelve a leer y se usa esa).
- * 3. El lead pasa a `cerrado` y queda con su empresa (`PATCH /leads/:id`). Si falla, solo avisa en la consola.
+ * 3. El lead pasa a `cerrado` y queda con su empresa (`PATCH /leads/:id`). Si falla, se lanza el error.
  * Sin token no se actualiza el estado del lead: solo el onboarding. Nada se borra.
  */
 export async function actualizarLeadTrasAlta({
@@ -133,8 +133,6 @@ export async function actualizarLeadTrasAlta({
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({ pipeline_stage: "cerrado", business_id: businessId }),
   });
-  if (!leadRes.ok) {
-    // No corta: la activación ya quedó guardada.
-    console.warn("[LeadAlta] No se pudo cerrar el lead:", await motivoDe(leadRes));
-  }
+  // Si falla, el lead quedó sin su empresa: se lanza para que el usuario lo sepa (la activación ya quedó cerrada).
+  if (!leadRes.ok) throw new Error(`Error al cerrar el lead: ${await motivoDe(leadRes)}`);
 }

@@ -182,15 +182,15 @@ describe("actualizarLeadTrasAlta", () => {
     expect(urls()).toEqual(["POST /api/superadmin/businesses/c-1/onboarding", `PATCH ${ACTIVACIONES}/act-1`]);
   });
 
-  it("si el lead no se cierra solo avisa en la consola y termina", async () => {
-    const aviso = jest.spyOn(console, "warn").mockImplementation(() => {});
+  it("si el lead no se cierra lanza el error: el alta ya está hecha pero el lead quedó sin su empresa", async () => {
     mockFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
       if (url === "/api/superadmin/leads/lead-1") return respuesta(false, { error: "x" });
       if (url === ACTIVACIONES && init?.method === undefined) return respuesta(true, { data: [{ id: "act-1", lead_id: "lead-1" }] });
       return respuesta(true);
     });
-    await expect(actualizarLeadTrasAlta({ lead: { id: "lead-1" }, businessId: "c-1", token: "t" })).resolves.toBeUndefined();
-    expect(aviso).toHaveBeenCalledWith("[LeadAlta] No se pudo cerrar el lead:", "x");
-    aviso.mockRestore();
+    await expect(actualizarLeadTrasAlta({ lead: { id: "lead-1" }, businessId: "c-1", token: "t" })).rejects.toThrow("Error al cerrar el lead: x");
+    // La activación sí se cerró antes: nada se deshace.
+    expect(urls()).toContain(`PATCH ${ACTIVACIONES}/act-1`);
+    expect(urls().some((u) => u.startsWith("DELETE"))).toBe(false);
   });
 });
