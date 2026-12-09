@@ -12,6 +12,7 @@ import {
   buildClientRows,
   changedUserFields,
   conectadaSinAcceso,
+  esDelCorte,
   FILTRO_CONECTADA_SIN_ACCESO,
   gatewayLabel,
   INTEGRACIONES_DEL_CORTE,
@@ -829,6 +830,11 @@ describe("integraciones por empresa (plan 18 F2)", () => {
     companyId,
     conectadas: codigos.map((codigo) => ({ codigo, ultimaActividad })),
   });
+  /** Una empresa con integraciones a las que el servicio les puso su `grupo`. */
+  const conGrupo = (companyId: string, lista: Array<[string, string | undefined]>): IntegracionesDeEmpresa => ({
+    companyId,
+    conectadas: lista.map(([codigo, grupo]) => ({ codigo, grupo, ultimaActividad: null })),
+  });
   /** La fila de c1 con su integración y el acceso que le toque a su suscripción. */
   const filaDeC1 = (
     codigos: string[],
@@ -940,31 +946,184 @@ describe("integraciones por empresa (plan 18 F2)", () => {
     expect(conectadaSinAcceso({ ...filaDeC1(["shopify"]), exempt: true })).toBe(false);
   });
 
+  it("suspendidaYExentaCuenta: la suspensión se evalúa antes que la exención", () => {
+    // ms-subscription (`SubscriptionAccessServiceImpl.entitlements`) mira la suspensión ANTES que la exención y la
+    // corta como BLOQUEADA aunque la empresa esté en la lista de exentas: lo que cortaría el corte es lo que se cuenta.
+    const fila = filaDeC1(["shopify"], { access: "OK", over: { exemptCompanyIds: ["c1"], suspendedCompanyIds: ["c1"] } });
+    expect(fila).toMatchObject({ exempt: true, suspended: true, acceso: "Suspendida" });
+    expect(conectadaSinAcceso(fila)).toBe(true);
+  });
+
+  describe("el grupo lo manda el servicio; la copia de la lista del corte es el respaldo", () => {
+    const fila = (lista: Array<[string, string | undefined]>) => {
+      const [f] = buildClientRows({
+        ...base,
+        companies: [company("c1", "u1")],
+        clients: clients([client("u1", { access: "BLOQUEADO" })], REGLA),
+        integraciones: [conGrupo("c1", lista)],
+      });
+      return f;
+    };
+
+    it("esDelCorte: CORTE e INFO mandan; sin grupo o con otro valor decide la lista del corte", () => {
+      expect(esDelCorte({ codigo: "integracion-nueva", grupo: "CORTE" })).toBe(true);
+      expect(esDelCorte({ codigo: "shopify", grupo: "INFO" })).toBe(false);
+      for (const grupo of [undefined, "", "corte", "OTRO"]) {
+        expect(esDelCorte({ codigo: "eva", grupo })).toBe(true);
+        expect(esDelCorte({ codigo: "olva", grupo })).toBe(false);
+      }
+    });
+
+    it("grupo CORTE cuenta aunque el front no conozca el código (una integración nueva en el corte)", () => {
+      expect(conectadaSinAcceso(fila([["integracion-nueva", "CORTE"]]))).toBe(true);
+    });
+
+    it("grupo INFO deja afuera un código que está en la copia de la lista del corte", () => {
+      expect(conectadaSinAcceso(fila([["shopify", "INFO"]]))).toBe(false);
+      // Y una del corte junto a esa sí cuenta.
+      expect(conectadaSinAcceso(fila([["shopify", "INFO"], ["eva", "CORTE"]]))).toBe(true);
+    });
+
+    it("sin grupo o con un grupo desconocido, la copia de la lista decide", () => {
+      expect(conectadaSinAcceso(fila([["shopify", undefined]]))).toBe(true);
+      expect(conectadaSinAcceso(fila([["olva", undefined]]))).toBe(false);
+      expect(conectadaSinAcceso(fila([["shopify", "OTRO"]]))).toBe(true);
+    });
+  });
+
+  describe("el id de la empresa se compara sin mayúsculas ni espacios", () => {
+    const filas = (integracionesId: string, companyId: string) =>
+      buildClientRows({
+        ...base,
+        companies: [company(companyId, "u1")],
+        clients: clients([client("u1", { access: "BLOQUEADO" })], REGLA),
+        integraciones: [conectadas(integracionesId, ["shopify"])],
+        sunat: { ok: true, rows: [{ companyId: integracionesId, count: 3 }] },
+      });
+
+    it("un id en mayúsculas o con espacios en el servicio se une con la empresa", () => {
+      for (const id of ["C1", " c1 ", "C1\n"]) {
+        const [fila] = filas(id, "c1");
+        expect(fila.integraciones?.map((i) => i.codigo)).toEqual(["shopify", "sunat"]);
+        expect(conectadaSinAcceso(fila)).toBe(true);
+      }
+    });
+
+    it("también al revés: el id de la empresa en mayúsculas", () => {
+      const [fila] = filas("c1", "C1");
+      expect(fila.integraciones?.map((i) => i.codigo)).toEqual(["shopify", "sunat"]);
+    });
+
+    it("ids distintos no se mezclan", () => {
+      const [fila] = filas("c10", "c1");
+      expect(fila.integraciones).toEqual([]);
+    });
+  });
+
+  describe("SUNAT como integración informativa", () => {
+    const con = (sunat: { ok: boolean; rows?: { companyId: string; count: number }[] } | null | undefined, integraciones: IntegracionesDeEmpresa[] | null = [conectadas("c1", ["olva"])]) =>
+      buildClientRows({
+        ...base,
+        companies: [company("c1", "u1"), company("c2", "u2")],
+        clients: clients([client("u1", { access: "BLOQUEADO" }), client("u2", { access: "BLOQUEADO" })], REGLA),
+        integraciones,
+        sunat,
+      });
+
+    it("quien emitió comprobantes en 30 días suma «SUNAT», informativa y con el detalle; quien no emitió, no", () => {
+      const [c1, c2] = con({ ok: true, rows: [{ companyId: "c1", count: 12 }, { companyId: "c2", count: 0 }] });
+      expect(c1.integraciones).toEqual([
+        { codigo: "olva", ultimaActividad: null },
+        { codigo: "sunat", grupo: "INFO", ultimaActividad: null, detalle: "12 comprobantes en 30 días" },
+      ]);
+      expect(c2.integraciones).toEqual([]);
+      expect(con({ ok: true, rows: [{ companyId: "c1", count: 1 }] })[0].integraciones?.at(-1)?.detalle).toBe("1 comprobante en 30 días");
+    });
+
+    it("SUNAT nunca cuenta como «conectada y sin acceso», ni sola ni junto a las informativas", () => {
+      const filas = con({ ok: true, rows: [{ companyId: "c1", count: 50 }, { companyId: "c2", count: 50 }] }, [conectadas("c1", ["olva"])]);
+      expect(filas.map(conectadaSinAcceso)).toEqual([false, false]);
+      expect(esDelCorte({ codigo: "sunat" })).toBe(false);
+    });
+
+    it("sin los datos de SUNAT (null, ok:false o sin filas) simplemente no se muestra, sin error", () => {
+      for (const sunat of [null, undefined, { ok: false }, { ok: true }]) {
+        const [c1] = con(sunat);
+        expect(c1.integraciones).toEqual([{ codigo: "olva", ultimaActividad: null }]);
+      }
+    });
+
+    it("con el bloque de integraciones caído la fila sigue en «sin dato» aunque SUNAT haya llegado", () => {
+      const [c1] = con({ ok: true, rows: [{ companyId: "c1", count: 5 }] }, null);
+      expect(c1.integraciones).toBeNull();
+    });
+
+    it("una fila de SUNAT mal formada (sin id de texto) no tumba nada", () => {
+      const sunat = { ok: true, rows: [null, { companyId: 7, count: 3 }, { companyId: "c1", count: 4 }] } as unknown as Parameters<typeof con>[0];
+      const [c1] = con(sunat);
+      expect(c1.integraciones?.map((i) => i.codigo)).toEqual(["olva", "sunat"]);
+    });
+  });
+
   describe("aviso de «Qué atender hoy»", () => {
-    const armar = (casos: Array<{ id: string; userId: string; codigos: string[]; access?: AdminClient["access"] }>, over: Partial<AdminClients> = {}) => {
+    type Caso = { id: string; userId: string; codigos: string[]; access?: AdminClient["access"]; actividad?: string | null };
+    const armar = (casos: Caso[], over: Partial<AdminClients> = {}) => {
       const companies = casos.map((c) => company(c.id, c.userId));
       const cl = clients(casos.map((c) => client(c.userId, { access: c.access ?? "BLOQUEADO" })), { ...REGLA, ...over });
-      const rows = buildClientRows({ ...base, companies, clients: cl, integraciones: casos.map((c) => conectadas(c.id, c.codigos)) });
+      const rows = buildClientRows({ ...base, companies, clients: cl, integraciones: casos.map((c) => conectadas(c.id, c.codigos, c.actividad ?? null)) });
       return { overview: overview(), clients: cl, rows, users: [], companies, now: NOW };
     };
     const solo = (f: ReturnType<typeof armar>) => buildAvisos(f).filter((a) => a.id === "conectadas-sin-acceso");
 
     it("avisoLlevaAlFiltro: el texto del diseño y el enlace al filtro «Conectada y sin acceso»", () => {
       const f = armar([
-        { id: "c1", userId: "u1", codigos: ["shopify"] },
+        { id: "c1", userId: "u1", codigos: ["shopify"], actividad: diasAtras(2) },
         { id: "c2", userId: "u2", codigos: ["eva", "olva"] },
         { id: "c3", userId: "u3", codigos: ["olva"] }, // solo informativa
-        { id: "c4", userId: "u4", codigos: ["shopify"], access: "OK" }, // con acceso
+        { id: "c4", userId: "u4", codigos: ["shopify"], access: "OK", actividad: diasAtras(1) }, // con acceso
       ]);
       expect(solo(f)).toEqual([
         {
           id: "conectadas-sin-acceso",
           tono: "warn",
-          texto: "2 empresas sin acceso siguen conectadas (Shopify sincronizó en 7 días)",
+          texto: "2 empresas sin acceso siguen conectadas (1 sincronizó Shopify en 7 días)",
           href: `/superadmin/clientes?filtro=${FILTRO_CONECTADA_SIN_ACCESO}`,
         },
       ]);
       expect(FILTRO_CONECTADA_SIN_ACCESO).toBe("conectada-sin-acceso");
+    });
+
+    it("avisoDiceCuantasSincronizaronShopify: N es la del filtro y M las que sincronizaron Shopify en 7 días", () => {
+      const f = armar([
+        { id: "c1", userId: "u1", codigos: ["shopify"], actividad: diasAtras(3) }, // sí
+        { id: "c2", userId: "u2", codigos: ["shopify", "olva"], actividad: diasAtras(7) }, // justo 7 días: sí
+        { id: "c3", userId: "u3", codigos: ["shopify"], actividad: diasAtras(7.01) }, // un poco más: no
+        { id: "c4", userId: "u4", codigos: ["shopify"], actividad: null }, // sin dato: no
+        { id: "c5", userId: "u5", codigos: ["google"], actividad: diasAtras(1) }, // actividad reciente, pero no es Shopify
+      ]);
+      expect(solo(f).map((a) => a.texto)).toEqual(["5 empresas sin acceso siguen conectadas (2 sincronizaron Shopify en 7 días)"]);
+      // N sigue siendo lo que cuenta el filtro.
+      expect(f.rows.filter(conectadaSinAcceso)).toHaveLength(5);
+    });
+
+    it("M no cuenta a quien tiene acceso ni a una exenta, aunque haya sincronizado Shopify", () => {
+      const f = armar(
+        [
+          { id: "c1", userId: "u1", codigos: ["shopify"], actividad: diasAtras(1) },
+          { id: "c2", userId: "u2", codigos: ["shopify"], actividad: diasAtras(1) }, // exenta
+          { id: "c3", userId: "u3", codigos: ["shopify"], actividad: diasAtras(1), access: "OK" },
+        ],
+        { exemptCompanyIds: ["c2"] },
+      );
+      expect(solo(f).map((a) => a.texto)).toEqual(["1 empresa sin acceso sigue conectada (1 sincronizó Shopify en 7 días)"]);
+    });
+
+    it("sinNingunaSincronizacionNoHayParentesis: con M = 0 el aviso no afirma nada de Shopify", () => {
+      const f = armar([
+        { id: "c1", userId: "u1", codigos: ["shopify"], actividad: diasAtras(30) },
+        { id: "c2", userId: "u2", codigos: ["eva"] },
+      ]);
+      expect(solo(f).map((a) => a.texto)).toEqual(["2 empresas sin acceso siguen conectadas"]);
     });
 
     it("cuenta cada empresa, no cada integración, y deja afuera a las exentas", () => {
@@ -975,7 +1134,7 @@ describe("integraciones por empresa (plan 18 F2)", () => {
         ],
         { exemptCompanyIds: ["c2"] },
       );
-      expect(solo(f).map((a) => a.texto)).toEqual(["1 empresa sin acceso sigue conectada (Shopify sincronizó en 7 días)"]);
+      expect(solo(f).map((a) => a.texto)).toEqual(["1 empresa sin acceso sigue conectada"]);
     });
 
     it("sin ninguna, o sin el bloque de integraciones, el aviso no sale", () => {

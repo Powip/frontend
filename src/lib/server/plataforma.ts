@@ -236,12 +236,14 @@ function esProblemasIntegraciones(x: unknown): x is ProblemasIntegraciones {
 }
 
 /**
- * Una integración conectada de una empresa (ms-integrations `GET /internal/platform/integrations`). El servicio manda
- * también el grupo (`CORTE`/`INFO`) y las guías de 30 días; el panel decide el grupo con su propia lista del corte
- * (`INTEGRACIONES_DEL_CORTE`, en el modelo) y no usa las guías, así que acá solo se tipa lo que se lee.
+ * Una integración conectada de una empresa (ms-integrations `GET /internal/platform/integrations`). `grupo` lo pone el
+ * servicio con su propia lista del corte (`INTEGRATIONS_CUT_BY_ENFORCEMENT`): `CORTE` = la corta `INTEGRATIONS_ENFORCEMENT`,
+ * `INFO` = solo informativa. Es la fuente de verdad del grupo; si falta o trae otro valor, el panel usa su copia de esa
+ * lista (`INTEGRACIONES_DEL_CORTE`, en el modelo). Las guías de 30 días que manda el servicio no se leen.
  */
 export interface IntegracionConectada {
   codigo: string;
+  grupo?: string;
   /** ISO; null = el servicio no tiene una fecha de uso barata para esa integración. */
   ultimaActividad: string | null;
 }
@@ -257,6 +259,7 @@ const esFechaOnula = (x: unknown): boolean => x === null || (typeof x === "strin
 /**
  * Cada fila es un objeto con `companyId` de texto y una lista `conectadas` de objetos con `codigo` de texto y una fecha
  * válida o null: es lo que el panel busca y muestra. Una fecha que no se puede leer dejaría «hace NaN días» en pantalla.
+ * `grupo` no se exige: sin él (un servicio más viejo) el panel decide el grupo con su copia de la lista del corte.
  */
 function esIntegracionesPorEmpresa(x: unknown): x is IntegracionesDeEmpresa[] {
   return (

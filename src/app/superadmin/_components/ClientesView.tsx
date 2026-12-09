@@ -8,6 +8,7 @@ import {
   useAdminClients,
   useIntegraciones,
   usePlatformUsage,
+  useSunatUsage,
   useSuperadminCompanies,
   useUsersSummary,
 } from "@/hooks/useSuperadminData";
@@ -128,6 +129,10 @@ const dependeDeIntegraciones = (f: { necesita: Fuente[] }) => f.necesita.include
 
 const nombresIntegraciones = (r: ClientRow): string => (r.integraciones ?? []).map((i) => nombreIntegracion(i.codigo)).join(", ");
 
+/** Lo mismo que dice la pantalla: «Ninguna» si el servicio respondió sin nada, «sin datos» si no llegó. */
+const integracionesParaExcel = (r: ClientRow): string =>
+  r.integraciones === null ? "sin datos" : r.integraciones.length === 0 ? "Ninguna" : nombresIntegraciones(r);
+
 export function ClientesView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
   const params = useSearchParams();
@@ -143,6 +148,8 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const integracionesQuery = useIntegraciones();
   const integraciones = integracionesQuery.data?.ok ? integracionesQuery.data.data : null;
   const integracionesCaidas = integracionesQuery.isError || integracionesQuery.data?.ok === false;
+  // Los comprobantes de SUNAT suman «SUNAT» como integración informativa. Si no llegan, simplemente no se muestra.
+  const sunat = useSunatUsage().data?.sunat ?? null;
   const respondio: Record<Fuente, boolean> = { suscripciones: !!clients.data, empresas: !!companies.data, integraciones: !!integraciones };
 
   const [filtro, setFiltro] = useState<Filtro>(() => {
@@ -178,8 +185,9 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         usage: usage.data ?? null,
         now,
         integraciones,
+        sunat,
       }).sort((a, b) => (b.client?.mrr ?? 0) - (a.client?.mrr ?? 0) || a.name.localeCompare(b.name)),
-    [companies.data, clients.data, users.data, usage.data, now, integraciones],
+    [companies.data, clients.data, users.data, usage.data, now, integraciones, sunat],
   );
   const abierta = abiertaKey ? (rows.find((r) => r.key === abiertaKey) ?? null) : null;
   // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
@@ -344,7 +352,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         leads: r.usage?.leads ?? null,
         trabajados: r.usage?.worked ?? null,
         entregados: r.usage?.delivered ?? null,
-        integraciones: r.integraciones ? nombresIntegraciones(r) : "sin datos",
+        integraciones: integracionesParaExcel(r),
       })),
     });
 

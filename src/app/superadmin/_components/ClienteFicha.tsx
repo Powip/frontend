@@ -391,9 +391,11 @@ function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
             <li key={i.codigo} className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
                 <span className="font-medium text-pc-text">{nombreIntegracion(i.codigo)}</span>
-                <Pastilla tono={esDelCorte(i.codigo) ? "warn" : "info"}>{esDelCorte(i.codigo) ? "Entra en el corte" : "Informativa"}</Pastilla>
+                <Pastilla tono={esDelCorte(i) ? "warn" : "info"}>{esDelCorte(i) ? "Entra en el corte" : "Informativa"}</Pastilla>
               </span>
-              <span className="whitespace-nowrap text-pc-text-muted">{i.ultimaActividad ? haceTexto(i.ultimaActividad, now) : "sin dato"}</span>
+              <span className="whitespace-nowrap text-pc-text-muted">
+                {i.ultimaActividad ? haceTexto(i.ultimaActividad, now) : (i.detalle ?? "sin dato")}
+              </span>
             </li>
           ))}
         </ul>

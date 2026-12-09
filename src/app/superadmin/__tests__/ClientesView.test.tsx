@@ -101,7 +101,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminActions: () => ok([]),
   // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
   useAdminOverview: () => ok({ addOnCatalog: [] }),
-  useSunatUsage: () => ok({ sunat: { ok: true, rows: [] } }),
+  useSunatUsage: () => mockHooks.sunat,
   useOffers: () => ok([]),
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
@@ -140,6 +140,8 @@ beforeEach(() => {
   mockHooks.usage = ok(uso);
   // Plan 18 F2: el bloque de integraciones llega (la respuesta de la ruta del servidor) y nadie tiene nada conectado.
   mockHooks.integraciones = ok({ ok: true, data: [] });
+  // Los comprobantes que emitió cada empresa en 30 días (ms-sunat): ninguna emitió.
+  mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
 });
 
 const pintar = () =>
@@ -819,9 +821,10 @@ describe("filtros de enlace", () => {
 // Integraciones por empresa (plan 18 F2)
 // ---------------------------------------------------------------------------------------------------------------
 
-const integ = (companyId: string, conectadas: Array<[string, string | null]>) => ({
+// Sin `grupo` salvo que se pida: así el grupo sale de la copia de la lista del corte (el respaldo del panel).
+const integ = (companyId: string, conectadas: Array<[string, string | null, string?]>) => ({
   companyId,
-  conectadas: conectadas.map(([codigo, ultimaActividad]) => ({ codigo, grupo: "X", ultimaActividad })),
+  conectadas: conectadas.map(([codigo, ultimaActividad, grupo]) => ({ codigo, ultimaActividad, ...(grupo ? { grupo } : {}) })),
 });
 
 /**
@@ -894,7 +897,7 @@ it("avisoLlevaAlFiltro: el enlace del aviso abre Clientes con el mismo número d
   const integraciones = (mockHooks.integraciones as { data: { data: ReturnType<typeof integ>[] } }).data.data;
   const rows = buildClientRows({ companies, clients, users: [], usage: null, now: NOW, integraciones });
   const aviso = buildAvisos({ overview: null, clients, rows, users: [], companies, now: NOW }).find((a) => a.id === "conectadas-sin-acceso");
-  expect(aviso?.texto).toBe("2 empresas sin acceso siguen conectadas (Shopify sincronizó en 7 días)");
+  expect(aviso?.texto).toBe("2 empresas sin acceso siguen conectadas (1 sincronizó Shopify en 7 días)");
 
   mockQuery = new URL(aviso!.href, "http://localhost").searchParams.toString();
   pintar();
@@ -953,6 +956,14 @@ it("Reintentar vuelve a pedir las integraciones", () => {
   const aviso = screen.getByText(/No se pudo leer integraciones/).closest("li")!;
   fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
   expect(refetch).toHaveBeenCalledTimes(1);
+});
+
+it("el Excel dice «Ninguna» igual que la pantalla cuando el servicio respondió sin nada, y «sin datos» sin empresa", () => {
+  pintar(); // el bloque llegó y no lista a nadie
+  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; integraciones: string }[];
+  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Ninguna");
+  expect(filasExcel.find((f) => f.empresa === "Nombre u9 Prueba")?.integraciones).toBe("sin datos");
 });
 
 it("el Excel lleva las integraciones de cada empresa", () => {
@@ -1014,5 +1025,93 @@ describe("ficha: bloque Integraciones", () => {
     pintar();
     fireEvent.click(screen.getByRole("button", { name: "Nombre u9 Prueba" }));
     expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Integraciones" })).not.toBeInTheDocument();
+  });
+});
+
+describe("SUNAT como integración informativa (plan 18 F2, fix 1)", () => {
+  const conSunat = (rows: { companyId: string; count: number }[]) => {
+    conIntegraciones();
+    mockHooks.sunat = ok({ sunat: { ok: true, rows } });
+  };
+  const seccionIntegraciones = () => {
+    const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
+    return within(titulo.closest("section") as HTMLElement);
+  };
+
+  it("sunatEnLaColumnaYLaFicha: quien emitió comprobantes en 30 días lo muestra, como informativa y con el detalle", () => {
+    conSunat([{ companyId: "c1", count: 12 }, { companyId: "c4", count: 0 }]);
+    pintar();
+    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom, SUNAT");
+    // Con 0 emitidos no aparece.
+    expect(celdaIntegraciones("Empresa c4")).not.toHaveTextContent("SUNAT");
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    const items = seccionIntegraciones().getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[2]).toHaveTextContent("SUNAT");
+    expect(items[2]).toHaveTextContent("Informativa");
+    expect(items[2]).toHaveTextContent("12 comprobantes en 30 días");
+  });
+
+  it("SUNAT nunca cuenta como «conectada y sin acceso»: c1 (bloqueada, con SUNAT) no entra al filtro", () => {
+    conSunat([{ companyId: "c1", count: 12 }]);
+    mockQuery = "filtro=conectada-sin-acceso";
+    pintar();
+    expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toBeInTheDocument();
+    expect(filas().map((f) => f.textContent).join("|")).not.toContain("Empresa c1");
+  });
+
+  it.each([
+    ["la consulta falla", () => ({ ...caido })],
+    ["ms-sunat no respondió (ok:false)", () => ok({ sunat: { ok: false } })],
+    ["todavía no llega", () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() })],
+  ])("sin los datos de SUNAT (%s) no se muestra y no hay error", (_caso, bloque) => {
+    conIntegraciones();
+    mockHooks.sunat = bloque();
+    pintar();
+    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
+    expect(celdaIntegraciones("Empresa c1")).not.toHaveTextContent("SUNAT");
+    expect(screen.queryByText(/SUNAT/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+  });
+});
+
+describe("el grupo que manda el servicio (plan 18 F2, fix 1)", () => {
+  const seccionIntegraciones = () => {
+    const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
+    return within(titulo.closest("section") as HTMLElement);
+  };
+
+  it("fichaUsaElGrupoDelBackend: CORTE marca «Entra en el corte» aunque el panel no conozca el código; INFO marca «Informativa» aunque esté en su lista", () => {
+    conIntegraciones();
+    mockHooks.integraciones = ok({
+      ok: true,
+      data: [
+        integ("c2", [["integracion-nueva", null, "CORTE"], ["shopify", null, "INFO"], ["eva", null]]),
+        integ("c1", [["shopify", null, "INFO"]]),
+      ],
+    });
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    const items = seccionIntegraciones().getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("integracion-nueva");
+    expect(items[0]).toHaveTextContent("Entra en el corte");
+    expect(items[1]).toHaveTextContent("Shopify");
+    expect(items[1]).toHaveTextContent("Informativa");
+    // Sin grupo, la copia de la lista del corte decide.
+    expect(items[2]).toHaveTextContent("EVA");
+    expect(items[2]).toHaveTextContent("Entra en el corte");
+  });
+
+  it("el filtro usa el mismo grupo: c2 entra por el código nuevo y c1 (Shopify marcada INFO) no", () => {
+    conIntegraciones();
+    mockHooks.integraciones = ok({
+      ok: true,
+      data: [integ("c2", [["integracion-nueva", null, "CORTE"]]), integ("c1", [["shopify", null, "INFO"]])],
+    });
+    mockQuery = "filtro=conectada-sin-acceso";
+    pintar();
+    expect(screen.getByRole("button", { name: "Conectada y sin acceso 1" })).toBeInTheDocument();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c2");
   });
 });

@@ -745,6 +745,12 @@ describe("leerIntegracionesPorEmpresa", () => {
     expect(leer).toHaveBeenCalledTimes(2);
   });
 
+  it("el grupo no es obligatorio: sin él (un servicio más viejo) la fila es buena y el panel usa su copia de la lista del corte", async () => {
+    const sinGrupo = [{ companyId: "c-1", conectadas: [{ codigo: "shopify", ultimaActividad: null }, { codigo: "olva", ultimaActividad: null }] }];
+    const { deps } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: sinGrupo }) });
+    expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: true, data: sinGrupo });
+  });
+
   it("una lista vacía es una respuesta buena: ninguna empresa tiene nada conectado", async () => {
     const { deps } = armar({ respuestas: respuestas({ [URL_INTEGRACIONES]: [] }) });
     expect(await leerIntegracionesPorEmpresa(deps)).toEqual({ ok: true, data: [] });

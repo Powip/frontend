@@ -30,6 +30,17 @@ export interface Fuentes {
    * `integraciones: null` = «sin dato», que no es lo mismo que «ninguna».
    */
   integraciones?: IntegracionesDeEmpresa[] | null;
+  /**
+   * Plan 18 F2: los comprobantes que cada empresa emitió en SUNAT en 30 días (`?parte=uso-addons`). Quien emitió suma
+   * «SUNAT» a sus integraciones, como informativa. Sin esto (null, `ok: false` o sin filas) no se muestra y no es un error.
+   */
+  sunat?: { ok: boolean; rows?: { companyId: string; count: number }[] } | null;
+}
+
+/** Una integración de la fila: lo que manda ms-integrations, o «SUNAT» (que sale de ms-sunat y trae su `detalle`). */
+export interface IntegracionDeFila extends IntegracionConectada {
+  /** Texto que reemplaza a «sin dato» cuando no hay `ultimaActividad` (SUNAT: «12 comprobantes en 30 días»). */
+  detalle?: string;
 }
 
 export interface ClientRow {
@@ -63,7 +74,7 @@ export interface ClientRow {
    * Plan 18 F2: lo que la empresa tiene conectado hoy. `null` = no se sabe (el bloque de integraciones no llegó, o la
    * fila no tiene empresa); `[]` = el servicio respondió y no tiene nada.
    */
-  integraciones: IntegracionConectada[] | null;
+  integraciones: IntegracionDeFila[] | null;
   paidWithoutCompany: boolean;
   renewalOff: boolean;
   usage: PlatformUsageRow | null;
@@ -124,7 +135,10 @@ function ultimoIngreso(team: UserSummary[]): string | null {
   return mayor;
 }
 
-export function buildClientRows({ companies, clients, users, usage, now, integraciones }: Fuentes): ClientRow[] {
+/** Los ids de empresa de los servicios se unen sin mayúsculas ni espacios: un uuid en mayúsculas es el mismo uuid. */
+const claveEmpresa = (id: string): string => id.trim().toLowerCase();
+
+export function buildClientRows({ companies, clients, users, usage, now, integraciones, sunat }: Fuentes): ClientRow[] {
   const clientePorDueño = new Map((clients?.clients ?? []).map((c) => [c.userId, c]));
   const usuarioPorId = new Map((users ?? []).map((u) => [u.id, u]));
   const usoPorEmpresa = new Map((usage?.rows ?? []).map((r) => [r.companyId, r]));
@@ -136,7 +150,39 @@ export function buildClientRows({ companies, clients, users, usage, now, integra
   }
   const dueños = new Set((companies ?? []).map((c) => c.userId));
   const signInKnown = users !== null;
-  const integracionesPorEmpresa = integraciones ? new Map(integraciones.map((i) => [i.companyId, i.conectadas])) : null;
+  let integracionesPorEmpresa: Map<string, IntegracionConectada[]> | null = null;
+  if (integraciones) {
+    integracionesPorEmpresa = new Map();
+    for (const i of integraciones) {
+      const clave = claveEmpresa(i.companyId);
+      integracionesPorEmpresa.set(clave, [...(integracionesPorEmpresa.get(clave) ?? []), ...i.conectadas]);
+    }
+  }
+  const emitidosPorEmpresa = new Map<string, number>();
+  if (sunat?.ok && sunat.rows) {
+    for (const r of sunat.rows) {
+      if (r && typeof r.companyId === "string" && typeof r.count === "number") {
+        const clave = claveEmpresa(r.companyId);
+        emitidosPorEmpresa.set(clave, (emitidosPorEmpresa.get(clave) ?? 0) + r.count);
+      }
+    }
+  }
+  const integracionesDe = (companyId: string): IntegracionDeFila[] | null => {
+    if (!integracionesPorEmpresa) return null;
+    const clave = claveEmpresa(companyId);
+    const lista: IntegracionDeFila[] = [...(integracionesPorEmpresa.get(clave) ?? [])];
+    const emitidos = emitidosPorEmpresa.get(clave) ?? 0;
+    // SUNAT es solo informativa: nunca entra en el corte.
+    if (emitidos > 0) {
+      lista.push({
+        codigo: "sunat",
+        grupo: "INFO",
+        ultimaActividad: null,
+        detalle: `${emitidos} ${plural(emitidos, "comprobante", "comprobantes")} en 30 días`,
+      });
+    }
+    return lista;
+  };
 
   const fila = (company: Company | null, ownerId: string | null): ClientRow => {
     const client = ownerId ? (clientePorDueño.get(ownerId) ?? null) : null;
@@ -166,7 +212,7 @@ export function buildClientRows({ companies, clients, users, usage, now, integra
       overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
       acceso: accessLabel({ suspended, companyId: company?.id ?? null, exempt, client }, clients),
       // Una empresa que el servicio no lista no tiene nada conectado; sin el bloque no se sabe.
-      integraciones: company && integracionesPorEmpresa ? (integracionesPorEmpresa.get(company.id) ?? []) : null,
+      integraciones: company ? integracionesDe(company.id) : null,
       paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
       // La baja de Flow también apaga la renovación (autoRenewal=false): esa es una decisión del panel, no un descuido.
       renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false && client?.cancelRequestedAt == null,
@@ -207,15 +253,17 @@ export function accessLabel(
 }
 
 /**
- * Las integraciones que corta `INTEGRATIONS_ENFORCEMENT` cuando la empresa está BLOQUEADA. Es una COPIA de
- * `INTEGRATIONS_CUT_BY_ENFORCEMENT` de ms-integrations (`src/common/entitlements/company-entitlements.service.ts`),
- * que es la única lista de verdad: si allá se suma una integración, hay que sumarla acá (la prueba de este archivo
- * fija la lista para que un cambio no pase sin querer). Olva, Shalom, Meta Ads, WhatsApp y Mercourier son solo
- * informativas (el corte no las toca).
+ * Respaldo del grupo de las integraciones que corta `INTEGRATIONS_ENFORCEMENT` cuando la empresa está BLOQUEADA. Es una
+ * COPIA de `INTEGRATIONS_CUT_BY_ENFORCEMENT` de ms-integrations (`src/common/entitlements/company-entitlements.service.ts`),
+ * la única lista de verdad. Solo decide cuando el servicio no manda `grupo` (o manda algo que no es `CORTE` ni `INFO`):
+ * `esDelCorte` obedece primero al `grupo` de cada integración. La prueba de este archivo fija la lista para que un
+ * cambio no pase sin querer. Olva, Shalom, Meta Ads, WhatsApp, Mercourier y SUNAT son solo informativas.
  */
 export const INTEGRACIONES_DEL_CORTE: readonly string[] = ["shopify", "google", "yavendio", "aliclik", "eva"];
 
-export const esDelCorte = (codigo: string): boolean => INTEGRACIONES_DEL_CORTE.includes(codigo);
+/** ¿La corta `INTEGRATIONS_ENFORCEMENT`? Manda el `grupo` del servicio; sin él, la copia de la lista del corte. */
+export const esDelCorte = (i: Pick<IntegracionConectada, "codigo" | "grupo">): boolean =>
+  i.grupo === "CORTE" ? true : i.grupo === "INFO" ? false : INTEGRACIONES_DEL_CORTE.includes(i.codigo);
 
 /** Nombres cortos para la columna de Clientes y la ficha. Un código que no figura se muestra tal cual. */
 const NOMBRE_INTEGRACION: Record<string, string> = {
@@ -229,6 +277,7 @@ const NOMBRE_INTEGRACION: Record<string, string> = {
   meta_ads: "Meta Ads",
   whatsapp: "WhatsApp",
   mercourier: "Mercourier",
+  sunat: "SUNAT",
 };
 
 export const nombreIntegracion = (codigo: string): string => NOMBRE_INTEGRACION[codigo] ?? codigo;
@@ -245,7 +294,7 @@ export const FILTRO_CONECTADA_SIN_ACCESO = "conectada-sin-acceso";
  * integraciones (null) no se puede afirmar nada: no cuenta.
  */
 export function conectadaSinAcceso(row: ClientRow): boolean {
-  if (!row.integraciones?.some((i) => esDelCorte(i.codigo))) return false;
+  if (!row.integraciones?.some(esDelCorte)) return false;
   if (row.acceso === "Suspendida") return true;
   return !row.exempt && row.acceso === "Bloqueado";
 }
@@ -425,16 +474,23 @@ export function buildAvisos(f: {
       });
   }
 
-  // Empresas que no pagan y siguen trayendo datos: lo que cortaría INTEGRATIONS_ENFORCEMENT (tanda-3-diseno §5.3). El
-  // número es el del filtro al que lleva el enlace; «(Shopify sincronizó en 7 días)» es la descripción de la regla, no
-  // una condición más. Sin el bloque de integraciones las filas no traen qué hay conectado y no sale.
+  // Empresas que no pagan y siguen trayendo datos: lo que cortaría INTEGRATIONS_ENFORCEMENT (tanda-3-diseno §5.3). N es
+  // el número del filtro al que lleva el enlace. La parte entre paréntesis se calcula (no se afirma de antemano): cuántas
+  // de esas empresas sincronizaron Shopify en los últimos 7 días; con 0 no se escribe. Sin el bloque de integraciones
+  // las filas no traen qué hay conectado y el aviso no sale.
   if (f.clients && f.companies) {
-    const n = f.rows.filter(conectadaSinAcceso).length;
+    const sinAcceso = f.rows.filter(conectadaSinAcceso);
+    const n = sinAcceso.length;
+    const sincronizaron = sinAcceso.filter((r) =>
+      r.integraciones?.some((i) => i.codigo === "shopify" && i.ultimaActividad !== null && diasDesde(i.ultimaActividad, f.now) <= 7),
+    ).length;
     if (n > 0)
       avisos.push({
         id: "conectadas-sin-acceso",
         tono: "warn",
-        texto: `${n} ${plural(n, "empresa sin acceso sigue conectada", "empresas sin acceso siguen conectadas")} (Shopify sincronizó en 7 días)`,
+        texto:
+          `${n} ${plural(n, "empresa sin acceso sigue conectada", "empresas sin acceso siguen conectadas")}` +
+          (sincronizaron > 0 ? ` (${sincronizaron} ${plural(sincronizaron, "sincronizó", "sincronizaron")} Shopify en 7 días)` : ""),
         href: `/superadmin/clientes?filtro=${FILTRO_CONECTADA_SIN_ACCESO}`,
       });
   }

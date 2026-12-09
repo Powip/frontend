@@ -203,7 +203,7 @@ it("con suscripciones caídas no dice «Nada pendiente»: avisa qué bloque falt
 });
 
 describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
-  const AVISO = "1 empresa sin acceso sigue conectada (Shopify sincronizó en 7 días)";
+  const AVISO = "1 empresa sin acceso sigue conectada (1 sincronizó Shopify en 7 días)";
   // Una empresa sin suscripción, con la regla de acceso encendida: queda BLOQUEADA y conserva su Shopify.
   const conEmpresaSinAcceso = () => {
     mockHooks.companies = ok([{ id: "c1", name: "Empresa 1", userId: "u1" }]);
@@ -236,11 +236,23 @@ describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
 
   it("el aviso sale con su texto y lleva al filtro «Conectada y sin acceso»", () => {
     conEmpresaSinAcceso();
-    mockHooks.integraciones = ok({ ok: true, data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: null }] }] });
+    // Shopify sincronizó hace un día (el reloj de la vista es 2026-12-02 15:00Z).
+    mockHooks.integraciones = ok({
+      ok: true,
+      data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: "2026-12-01T15:00:00.000Z" }] }],
+    });
     pintar();
     const lista = screen.getByRole("region", { name: "Qué atender hoy" });
     expect(within(lista).getByText(AVISO)).toBeInTheDocument();
     expect(within(lista).getByRole("link", { name: `Ver: ${AVISO}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=conectada-sin-acceso");
+  });
+
+  it("si ninguna sincronizó Shopify en 7 días, el aviso no afirma nada de Shopify", () => {
+    conEmpresaSinAcceso();
+    mockHooks.integraciones = ok({ ok: true, data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: null }] }] });
+    pintar();
+    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
+    expect(within(lista).getByText("1 empresa sin acceso sigue conectada")).toBeInTheDocument();
   });
 
   it("si el bloque de integraciones falla, los avisos de siempre salen igual y este no", () => {
