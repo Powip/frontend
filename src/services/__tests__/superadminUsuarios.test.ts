@@ -3,16 +3,18 @@
  * ruta real de ms-auth (`/api/v1/auth/admin/users/{id}/...`) con el cuerpo que espera, y devuelve lo que contesta.
  */
 import axiosAuth from "@/lib/axiosAuth";
-import { cambiarEstado, cambiarRol, editarPerfil, mandarLinkContrasena } from "../superadminUsuarios";
+import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "../superadminUsuarios";
 
-jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { post: jest.fn(), put: jest.fn() } }));
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 
+const get = axiosAuth.get as jest.Mock;
 const post = axiosAuth.post as jest.Mock;
 const put = axiosAuth.put as jest.Mock;
 const AUTH = "https://auth.test/api/v1/auth/admin/users";
 
 beforeEach(() => {
   process.env.NEXT_PUBLIC_API_USERS = "https://auth.test/api/v1";
+  get.mockReset();
   post.mockReset();
   put.mockReset();
 });
@@ -44,6 +46,13 @@ it("editarPerfil: PUT /users/{id}/profile con lo que cambió, sin campos de más
   await expect(editarPerfil("u-1", body)).resolves.toBe(resumen);
   expect(put).toHaveBeenCalledWith(`${AUTH}/u-1/profile`, body);
   expect(Object.keys(put.mock.calls[0][1]).sort()).toEqual(["district", "phoneNumber", "reason", "requestId"]);
+});
+
+it("getPerfilUsuario: GET /users/{id}/profile (la lectura del superadmin) y devuelve los datos tal cual, con sus null", async () => {
+  const perfil = { id: "u-1", name: "Ana", surname: null, phoneNumber: null, identityDocument: "00000001", address: null, district: null };
+  get.mockResolvedValue({ data: perfil });
+  await expect(getPerfilUsuario("u-1")).resolves.toBe(perfil);
+  expect(get).toHaveBeenCalledWith(`${AUTH}/u-1/profile`);
 });
 
 it("el id de la cuenta va codificado en la ruta", async () => {

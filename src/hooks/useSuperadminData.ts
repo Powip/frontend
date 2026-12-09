@@ -90,8 +90,13 @@ export function useAdminActions(filtro: FiltroAcciones | null) {
     enabled: habilitado && filtro !== null,
     ...comun,
   });
-  // ms-auth no guarda acciones por empresa: una consulta solo por empresa no tiene nada que pedirle.
-  const filtroUsuarios = filtro && (filtro.userId || !filtro.companyId) ? { userId: filtro.userId, limit: filtro.limit } : null;
+  // ms-auth pide la empresa junto al dueño: trae lo del dueño Y lo de cualquier cuenta de esa empresa (las acciones de
+  // Usuarios sobre sus empleados). Una consulta solo por empresa, sin dueño, no tiene nada que pedirle. El `companyId` va en
+  // la clave de la consulta: la ficha de otra empresa con el mismo dueño no reusa la respuesta.
+  const filtroUsuarios =
+    filtro && (filtro.userId || !filtro.companyId)
+      ? { userId: filtro.userId, ...(filtro.userId && filtro.companyId ? { companyId: filtro.companyId } : {}), limit: filtro.limit }
+      : null;
   const usuarios = useQuery({
     queryKey: ["superadmin", "auth-actions", filtroUsuarios],
     queryFn: () => getAuthActions(filtroUsuarios ?? {}),

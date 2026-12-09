@@ -7,8 +7,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { UserSummary } from "@/lib/superadmin/types";
-import { cambiarEstado, cambiarRol, editarPerfil, mandarLinkContrasena } from "@/services/superadminUsuarios";
-import { createCompanyUser, createPlatformUser, getUserProfile } from "@/services/userService";
+import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "@/services/superadminUsuarios";
+import { createCompanyUser, createPlatformUser } from "@/services/userService";
 import { UsuariosView } from "../_components/UsuariosView";
 
 let mockQuery = "";
@@ -24,7 +24,6 @@ jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: { accessToken: "t", user: { email: "admin@example.test", ...(mockSesionId ? { id: mockSesionId } : {}) } } }),
 }));
 jest.mock("@/services/userService", () => ({
-  getUserProfile: jest.fn(),
   updateUser: jest.fn().mockResolvedValue({}),
   createCompanyUser: jest.fn(),
   createPlatformUser: jest.fn(),
@@ -35,6 +34,7 @@ jest.mock("@/services/superadminUsuarios", () => ({
   cambiarRol: jest.fn(),
   mandarLinkContrasena: jest.fn(),
   editarPerfil: jest.fn(),
+  getPerfilUsuario: jest.fn(),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn() }));
@@ -107,18 +107,15 @@ beforeEach(() => {
   (cambiarEstado as jest.Mock).mockResolvedValue({ userId: "u1", active: false });
   (cambiarRol as jest.Mock).mockResolvedValue({ userId: "u1", role: "COURIER", ownerChanged: false });
   (mandarLinkContrasena as jest.Mock).mockResolvedValue({ sentTo: "n\u2022\u2022\u2022@example.test" });
-  (getUserProfile as jest.Mock).mockResolvedValue({
+  // «Editar» lee con la ruta del superadmin (`GET /users/{id}/profile`), que sirve con cualquier rol de la cuenta.
+  (getPerfilUsuario as jest.Mock).mockReset().mockResolvedValue({
     id: "u1",
     name: "Nombre u1",
     surname: "Prueba",
-    email: "u1@example.test",
-    address: null,
-    city: "LIMA",
-    province: null,
-    district: null,
     phoneNumber: "900000000",
     identityDocument: "00000001",
-    status: true,
+    address: null,
+    district: null,
   });
   mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u0" }]);
   mockHooks.clients = ok({
@@ -199,7 +196,7 @@ it("editarYaNoCambiaElRolYPideDireccion: «Editar» abre el perfil sin el rol y 
     expect(within(dialogo).getByLabelText(campo)).toBeInTheDocument();
   }
   expect(within(dialogo).queryByLabelText("Rol")).not.toBeInTheDocument();
-  expect(getUserProfile).toHaveBeenCalledWith("u1", "t");
+  expect(getPerfilUsuario).toHaveBeenCalledWith("u1");
 });
 
 it("editar cambiando solo el teléfono manda solo el teléfono, por la ruta del perfil", async () => {
@@ -377,6 +374,29 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
     expect(correos()).toEqual(["a4@example.test"]);
   });
 
+  it("filtroEstado: un valor desconocido en la URL se ve como Todos los estados y no esconde a nadie", async () => {
+    const { descargarTabla } = jest.requireMock("@/lib/superadmin/excel") as { descargarTabla: jest.Mock };
+    for (const raro of ["pausado", "ACTIVO", "inactivo,activo", "%20"]) {
+      mockQuery = `estado=${raro}`;
+      const { unmount } = pintar();
+      const filtro = screen.getByRole("combobox", { name: "Filtrar por estado" }) as HTMLSelectElement;
+      expect(filtro.value).toBe("");
+      expect(filtro.selectedOptions[0]).toHaveTextContent("Todos los estados");
+      expect(correos()).toHaveLength(4);
+      expect(screen.getByText("4 de 4 usuarios")).toBeInTheDocument();
+      unmount();
+    }
+    mockQuery = "estado=pausado";
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: /Excel/i }));
+    await waitFor(() => expect(descargarTabla).toHaveBeenCalled());
+    const { filtros } = descargarTabla.mock.calls.at(-1)[0] as { filtros: [string, string][] };
+    expect(filtros).toContainEqual(["Estado", "Todos"]);
+    // Y elegir uno de verdad sigue filtrando.
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por estado" }), { target: { value: "activo" } });
+    expect(correos()).toEqual(["a1@example.test", "a3@example.test"]);
+  });
+
   it("filtroEstado: la columna dice Activo o Inactivo con texto", () => {
     pintar();
     expect(fila("a1@example.test")).toHaveTextContent("Activo");
@@ -442,6 +462,56 @@ describe("menú por fila (plan 12 FU1)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // Las demás filas no se ven afectadas.
     expect(within(fila("n1@example.test")).getAllByRole("menuitem").every((o) => o.getAttribute("aria-disabled") !== "true")).toBe(true);
+  });
+
+  it("una cuenta de rol propio de la empresa (CUSTOM_…) se puede editar desde la fila: abre con sus datos", async () => {
+    mockHooks.users = ok([user("c9", { roleName: "CUSTOM_VENDEDORA_0001" })]);
+    (getPerfilUsuario as jest.Mock).mockResolvedValue({
+      id: "c9",
+      name: "Rosa",
+      surname: "Ejemplo",
+      phoneNumber: "911222333",
+      identityDocument: "00000009",
+      address: "Calle de prueba 123",
+      district: null,
+    });
+    pintar();
+    expect(opcion("c9@example.test", "Editar")).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(opcion("c9@example.test", "Editar"));
+    const dialogo = await screen.findByRole("dialog", { name: "Editar usuario" });
+    await within(dialogo).findByLabelText("Teléfono");
+    expect(getPerfilUsuario).toHaveBeenCalledWith("c9");
+    expect((within(dialogo).getByLabelText("Nombre") as HTMLInputElement).value).toBe("Rosa");
+    expect((within(dialogo).getByLabelText("Dirección") as HTMLInputElement).value).toBe("Calle de prueba 123");
+    expect(within(dialogo).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("SYSTEM y SUPERADMIN: «Cambiar rol» dice «Cuenta protegida», no «rol propio de la empresa»", async () => {
+    mockHooks.users = ok([user("s1", { roleName: "SYSTEM" }), user("s2", { roleName: "SUPERADMIN" })]);
+    pintar();
+    for (const correo of ["s1@example.test", "s2@example.test"]) {
+      const cambiarRolItem = opcion(correo, "Cambiar rol");
+      expect(cambiarRolItem).toHaveAttribute("aria-disabled", "true");
+      const tip = await textoDelTip(cambiarRolItem);
+      expect(tip).toContain("Cuenta protegida");
+      expect(tip).not.toContain("rol propio");
+      fireEvent.click(cambiarRolItem);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
+  });
+
+  it("una cuenta desactivada no recibe el link: «Mandar link» deshabilitado con «La cuenta está desactivada»", async () => {
+    mockHooks.users = ok([user("i1", { status: false }), user("i2")]);
+    pintar();
+    const link = opcion("i1@example.test", /Mandar link/);
+    expect(link).toHaveAttribute("aria-disabled", "true");
+    expect(await textoDelTip(link)).toContain("La cuenta está desactivada");
+    fireEvent.click(link);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mandarLinkContrasena).not.toHaveBeenCalled();
+    // «Reactivar» sí se ofrece, y la cuenta activa sí recibe el link.
+    expect(opcion("i1@example.test", "Reactivar")).not.toHaveAttribute("aria-disabled");
+    expect(opcion("i2@example.test", /Mandar link/)).not.toHaveAttribute("aria-disabled");
   });
 
   it("sin el id de la sesión no se deshabilita ninguna fila por «propia»", () => {

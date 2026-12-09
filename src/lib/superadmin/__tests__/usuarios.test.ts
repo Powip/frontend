@@ -6,8 +6,11 @@ import type { UserSummary } from "../types";
 import {
   cambiaAdministrador,
   esDueno,
+  esRolProtegido,
   MOTIVO_DUENO,
+  MOTIVO_INACTIVA,
   MOTIVO_PROPIA,
+  MOTIVO_PROTEGIDA,
   MOTIVO_ROL_PROPIO,
   motivosDeFila,
   ROLES_GLOBALES,
@@ -105,8 +108,17 @@ describe("motivosDeFila", () => {
     expect(motivosDeFila(user({ roleName: "ADMINISTRADOR" }), "otro")).toEqual({ ...SIN_MOTIVOS, estado: MOTIVO_DUENO });
   });
 
-  it("al dueño ya desactivado sí se lo puede reactivar", () => {
-    expect(motivosDeFila(user({ roleName: "ADMINISTRADOR", status: false }), "otro")).toEqual(SIN_MOTIVOS);
+  it("al dueño ya desactivado sí se lo puede reactivar (el link no: está desactivado)", () => {
+    expect(motivosDeFila(user({ roleName: "ADMINISTRADOR", status: false }), "otro")).toEqual({ ...SIN_MOTIVOS, link: MOTIVO_INACTIVA });
+  });
+
+  it("una cuenta desactivada no recibe el link: dice que está desactivada, y lo demás sigue disponible", () => {
+    expect(MOTIVO_INACTIVA).toBe("La cuenta está desactivada");
+    expect(motivosDeFila(user({ status: false }), "otro")).toEqual({ ...SIN_MOTIVOS, link: MOTIVO_INACTIVA });
+  });
+
+  it("la propia cuenta desactivada sigue con el motivo de ser la propia", () => {
+    expect(motivosDeFila(user({ id: "yo", status: false }), "yo").link).toBe(MOTIVO_PROPIA);
   });
 
   it("un administrador sin empresa se puede desactivar", () => {
@@ -122,6 +134,22 @@ describe("motivosDeFila", () => {
     expect(motivosDeFila(user({ roleName: "VENDEDOR_SENIOR" }), "otro").rol).toBe(MOTIVO_ROL_PROPIO);
     expect(motivosDeFila(user({ roleName: null }), "otro").rol).toBeNull();
     for (const rol of ROLES_GLOBALES) expect(motivosDeFila(user({ roleName: rol, companyId: null }), "otro").rol).toBeNull();
+  });
+
+  it("SYSTEM y SUPERADMIN no son un rol propio de la empresa: «Cuenta protegida» en Cambiar rol, sin tocar lo demás", () => {
+    expect(MOTIVO_PROTEGIDA).toBe("Cuenta protegida");
+    for (const rol of ["SYSTEM", "SUPERADMIN", " superadmin ", "system"]) {
+      expect(motivosDeFila(user({ roleName: rol }), "otro")).toEqual({ ...SIN_MOTIVOS, rol: MOTIVO_PROTEGIDA });
+    }
+  });
+
+  it("esRolProtegido: solo SYSTEM y SUPERADMIN, sin distinguir mayúsculas ni espacios", () => {
+    expect(esRolProtegido("SYSTEM")).toBe(true);
+    expect(esRolProtegido(" Superadmin")).toBe(true);
+    expect(esRolProtegido("ADMINISTRADOR")).toBe(false);
+    expect(esRolProtegido("CUSTOM_tienda_x")).toBe(false);
+    expect(esRolProtegido(null)).toBe(false);
+    expect(esRolProtegido(undefined)).toBe(false);
   });
 
   it("el motivo de la propia cuenta gana sobre el del dueño y el del rol propio", () => {

@@ -8,8 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import type { UserSummary } from "@/lib/superadmin/types";
-import { cambiarEstado, cambiarRol, editarPerfil, mandarLinkContrasena } from "@/services/superadminUsuarios";
-import { getUserProfile } from "@/services/userService";
+import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "@/services/superadminUsuarios";
 import { EstadoDialog, LinkContrasenaDialog, PerfilDialog, RolDialog } from "../_components/acciones/UsuarioDialogs";
 
 jest.mock("@/services/superadminUsuarios", () => ({
@@ -17,8 +16,8 @@ jest.mock("@/services/superadminUsuarios", () => ({
   cambiarRol: jest.fn(),
   mandarLinkContrasena: jest.fn(),
   editarPerfil: jest.fn(),
+  getPerfilUsuario: jest.fn(),
 }));
-jest.mock("@/services/userService", () => ({ getUserProfile: jest.fn() }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { id: "admin-1", email: "admin@example.test" } } }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 
@@ -26,7 +25,7 @@ const mockEstado = cambiarEstado as jest.Mock;
 const mockRol = cambiarRol as jest.Mock;
 const mockLink = mandarLinkContrasena as jest.Mock;
 const mockPerfil = editarPerfil as jest.Mock;
-const mockLeer = getUserProfile as jest.Mock;
+const mockLeer = getPerfilUsuario as jest.Mock;
 
 const MASCARADO = "j•••@dominio.test";
 
@@ -67,18 +66,15 @@ beforeEach(() => {
   mockRol.mockReset().mockResolvedValue({ userId: "u-1", role: "OPERACIONES", ownerChanged: false });
   mockLink.mockReset().mockResolvedValue({ sentTo: MASCARADO });
   mockPerfil.mockReset().mockResolvedValue({ id: "u-1" });
+  // La lectura del superadmin (`GET /users/{id}/profile`): solo lo que «Editar» puede cambiar; los vacíos vienen en null.
   mockLeer.mockReset().mockResolvedValue({
     id: "u-1",
     name: "Juan",
     surname: "Prueba",
-    email: "juan.prueba@dominio.test",
     phoneNumber: "900000000",
     identityDocument: "00000001",
     address: null,
     district: null,
-    city: "LIMA",
-    province: "LIMA",
-    status: true,
   });
   (toast.success as jest.Mock).mockClear();
   (toast.info as jest.Mock).mockClear();
@@ -264,15 +260,24 @@ describe("RolDialog", () => {
     expect(toast.success).toHaveBeenCalledWith("Rol cambiado a VENTAS. Cambió quién administra la empresa.");
   });
 
-  it("ROLE_NOT_ALLOWED (422) se muestra con su texto y el diálogo sigue abierto", async () => {
-    mockRol.mockRejectedValue(errorDeAuth(422, "ROLE_NOT_ALLOWED"));
+  it("ROLE_NOT_ALLOWED (422) muestra el texto del servidor y el diálogo sigue abierto", async () => {
+    mockRol.mockRejectedValue(errorDeAuth(422, "ROLE_NOT_ALLOWED", undefined, "La cuenta tiene un rol propio de su empresa."));
     const onClose = jest.fn();
     conQuery(<RolDialog user={user()} onClose={onClose} />);
     elegir("COURIER");
     escribirMotivo();
     fireEvent.click(screen.getByRole("button", { name: "Cambiar rol" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ese rol no se puede poner desde el panel");
+    expect(await screen.findByRole("alert")).toHaveTextContent("La cuenta tiene un rol propio de su empresa.");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("ROLE_NOT_ALLOWED (422) sin texto del servidor cae al del front", async () => {
+    mockRol.mockRejectedValue(errorHttp(422, { code: "ROLE_NOT_ALLOWED" }));
+    conQuery(<RolDialog user={user()} onClose={jest.fn()} />);
+    elegir("COURIER");
+    escribirMotivo();
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar rol" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese rol no se puede poner desde el panel");
   });
 
   it("un choque de lectura (user_write_conflict) se reintenta con el mismo requestId y sin bloquear los campos", async () => {
@@ -371,9 +376,9 @@ describe("PerfilDialog", () => {
   const guardar = () => screen.getByRole("button", { name: "Guardar" });
   const cambiar = (label: string, valor: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: valor } });
 
-  it("lee el usuario completo y pide dirección y distrito, pero ya no el rol", async () => {
+  it("lee el usuario con la ruta del superadmin y pide dirección y distrito, pero ya no el rol", async () => {
     await abrir();
-    expect(mockLeer).toHaveBeenCalledWith("u-1", "t");
+    expect(mockLeer).toHaveBeenCalledWith("u-1");
     for (const campo of ["Nombre", "Apellido", "Teléfono", "Documento", "Dirección", "Distrito", "Motivo"]) {
       expect(screen.getByLabelText(campo)).toBeInTheDocument();
     }
@@ -499,11 +504,121 @@ describe("PerfilDialog", () => {
     expect(requestIdDe(mockPerfil, 1)).toBe(requestIdDe(mockPerfil, 0));
   });
 
-  it("si no se puede leer el usuario completo no deja editar", async () => {
-    mockLeer.mockResolvedValue(null);
-    conQuery(<PerfilDialog user={user()} onClose={jest.fn()} />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo leer el usuario completo");
-    expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar" })).toBeDisabled();
+  it("una cuenta con rol propio de la empresa (CUSTOM_…) abre con sus datos: la lectura es la del superadmin", async () => {
+    mockLeer.mockResolvedValue({
+      id: "u-9",
+      name: "Rosa",
+      surname: "Ejemplo",
+      phoneNumber: "911222333",
+      identityDocument: "00000009",
+      address: "Calle de prueba 123",
+      district: "Distrito de prueba",
+    });
+    await abrir(user({ id: "u-9", name: "Rosa", surname: "Ejemplo", roleName: "CUSTOM_VENDEDORA_0001" }));
+    expect(mockLeer).toHaveBeenCalledWith("u-9");
+    expect((screen.getByLabelText("Nombre") as HTMLInputElement).value).toBe("Rosa");
+    expect((screen.getByLabelText("Documento") as HTMLInputElement).value).toBe("00000009");
+    expect((screen.getByLabelText("Dirección") as HTMLInputElement).value).toBe("Calle de prueba 123");
+    expect((screen.getByLabelText("Distrito") as HTMLInputElement).value).toBe("Distrito de prueba");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("los datos que vienen en null se muestran vacíos y no se mandan si no se tocan", async () => {
+    mockLeer.mockResolvedValue({ id: "u-1", name: "Juan", surname: null, phoneNumber: null, identityDocument: null, address: null, district: null });
+    await abrir();
+    expect((screen.getByLabelText("Apellido") as HTMLInputElement).value).toBe("");
+    cambiar("Nombre", "Juana");
+    escribirMotivo();
+    fireEvent.click(guardar());
+    await waitFor(() => expect(mockPerfil).toHaveBeenCalled());
+    expect(Object.keys(mockPerfil.mock.calls[0][1] as object).sort()).toEqual(["name", "reason", "requestId"]);
+  });
+
+  describe("cuando la lectura falla no deja editar y explica por qué", () => {
+    const sinCampos = () => {
+      expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar" })).toBeDisabled();
+    };
+    const abrirConFalla = async (error: unknown) => {
+      mockLeer.mockRejectedValue(error);
+      conQuery(<PerfilDialog user={user()} onClose={jest.fn()} />);
+      return screen.findByRole("alert");
+    };
+
+    it("un 409 de cuenta protegida o del propio superadmin dice el motivo de ms-auth", async () => {
+      expect(await abrirConFalla(errorDeAuth(409, "PROTECTED"))).toHaveTextContent("Es una cuenta protegida: no se cambia desde el panel.");
+      sinCampos();
+    });
+
+    it("un 409 SUPERADMIN o SELF se lee con su texto, no con el genérico", async () => {
+      expect(await abrirConFalla(errorDeAuth(409, "SUPERADMIN"))).toHaveTextContent("Es superadmin: no se cambia desde el panel.");
+      sinCampos();
+    });
+
+    it("un 409 SELF se lee con su texto", async () => {
+      expect(await abrirConFalla(errorDeAuth(409, "SELF"))).toHaveTextContent("Es tu propia cuenta: no se cambia desde el panel.");
+      sinCampos();
+    });
+
+    it("un 404 USER_NOT_FOUND dice que no se encontró la cuenta", async () => {
+      expect(await abrirConFalla(errorDeAuth(404, "USER_NOT_FOUND"))).toHaveTextContent("No se encontró la cuenta");
+      sinCampos();
+    });
+
+    it("un 404 sin código (la ruta todavía no está) dice que la acción no está disponible", async () => {
+      expect(await abrirConFalla(errorHttp(404, {}))).toHaveTextContent("Esta acción todavía no está disponible");
+      sinCampos();
+    });
+
+    it("cualquier otra falla (500, sin red) dice que no se pudo leer el usuario completo", async () => {
+      expect(await abrirConFalla(errorHttp(500, {}))).toHaveTextContent("No se pudo leer el usuario completo");
+      sinCampos();
+    });
+  });
+
+  it("el error de un campo se va en cuanto se edita ese campo, y los otros campos no lo limpian", async () => {
+    mockPerfil.mockRejectedValue(errorDeAuth(400, "INVALID_FIELD", { field: "phoneNumber" }, "El teléfono no puede pasar de 30 caracteres."));
+    await abrir();
+    cambiar("Teléfono", "9".repeat(31));
+    escribirMotivo();
+    fireEvent.click(guardar());
+    const campo = screen.getByLabelText("Teléfono");
+    await waitFor(() => expect(campo).toBeInvalid());
+    // Editar otro campo no borra el error de este.
+    cambiar("Nombre", "Juana");
+    expect(campo).toBeInvalid();
+    expect(campo).toHaveAccessibleDescription("El teléfono no puede pasar de 30 caracteres.");
+    // Editar este sí.
+    cambiar("Teléfono", "988777666");
+    expect(campo).toBeValid();
+    expect(campo).not.toHaveAccessibleDescription("El teléfono no puede pasar de 30 caracteres.");
+    expect(screen.queryByText("El teléfono no puede pasar de 30 caracteres.")).not.toBeInTheDocument();
+    // Y el texto del campo no reaparece arriba como error general.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("si el segundo intento falla en el mismo campo, el error vuelve a marcarlo", async () => {
+    mockPerfil.mockRejectedValue(errorDeAuth(400, "INVALID_FIELD", { field: "phoneNumber" }, "El teléfono no puede pasar de 30 caracteres."));
+    await abrir();
+    cambiar("Teléfono", "9".repeat(31));
+    escribirMotivo();
+    fireEvent.click(guardar());
+    const campo = screen.getByLabelText("Teléfono");
+    await waitFor(() => expect(campo).toBeInvalid());
+    cambiar("Teléfono", "9".repeat(32));
+    expect(campo).toBeValid();
+    fireEvent.click(guardar());
+    await waitFor(() => expect(campo).toBeInvalid());
+  });
+
+  it("el error de un campo usa el token pc-bad, no un rojo suelto", async () => {
+    mockPerfil.mockRejectedValue(errorDeAuth(400, "INVALID_FIELD", { field: "name" }, "El nombre no puede quedar en blanco."));
+    await abrir();
+    cambiar("Nombre", "");
+    escribirMotivo();
+    fireEvent.click(guardar());
+    const texto = await screen.findByText("El nombre no puede quedar en blanco.");
+    expect(texto.className).toContain("text-pc-bad");
+    expect(texto.className).not.toContain("text-red-700");
   });
 });

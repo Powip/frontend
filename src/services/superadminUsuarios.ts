@@ -1,5 +1,12 @@
 import axiosAuth from "@/lib/axiosAuth";
-import type { EstadoCambiado, LinkContrasenaEnviado, PerfilBody, RolCambiado, UserSummary } from "@/lib/superadmin/types";
+import type {
+  EstadoCambiado,
+  LinkContrasenaEnviado,
+  PerfilBody,
+  PerfilUsuario,
+  RolCambiado,
+  UserSummary,
+} from "@/lib/superadmin/types";
 
 // FEAT-37 T3-4 — acciones del superadmin sobre cuentas (solo superadmin). ms-auth escribe cada una en `admin_action`
 // con su requestId: repetirlo devuelve lo hecho sin aplicarlo de nuevo.
@@ -34,5 +41,14 @@ export async function mandarLinkContrasena(userId: string, body: { requestId: st
 /** Editar el perfil: manda solo lo que cambió. Devuelve la cuenta como la lista de usuarios. */
 export async function editarPerfil(userId: string, body: PerfilBody): Promise<UserSummary> {
   const { data } = await axiosAuth.put(`${auth()}/${id(userId)}/profile`, body);
+  return data;
+}
+
+/**
+ * Los datos que «Editar» muestra, leídos con el permiso de superadmin (sirve con cualquier rol de la cuenta). Da los mismos
+ * 409 que `PUT /profile` (`SELF`, `SUPERADMIN`, `PROTECTED`) y 404 `USER_NOT_FOUND`.
+ */
+export async function getPerfilUsuario(userId: string): Promise<PerfilUsuario> {
+  const { data } = await axiosAuth.get(`${auth()}/${id(userId)}/profile`);
   return data;
 }

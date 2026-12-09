@@ -60,8 +60,12 @@ export async function invitar(userId: string, body: { requestId: string }): Prom
   return data;
 }
 
-/** Historial de acciones sobre cuentas (alta del dueño, links). ms-auth no conoce la suscripción: va en null. */
-export async function getAuthActions(filtro: { userId?: string; limit?: number } = {}): Promise<AdminAction[]> {
+/**
+ * Historial de acciones sobre cuentas (alta del dueño, links, acciones de Usuarios). ms-auth no conoce la suscripción: va
+ * en null. Con `userId` y `companyId` juntos trae lo del usuario Y lo de cualquier cuenta de esa empresa; sin `companyId`,
+ * solo lo del usuario.
+ */
+export async function getAuthActions(filtro: { userId?: string; companyId?: string; limit?: number } = {}): Promise<AdminAction[]> {
   const { data } = await axiosAuth.get(`${auth()}/actions`, { params: filtro });
   return (data as Omit<AdminAction, "source" | "subscriptionId">[]).map((a) => ({
     ...a,

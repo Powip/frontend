@@ -137,28 +137,44 @@ const CAMPOS_DE_PERFIL: Record<string, string> = {
   district: "distrito",
 };
 
-/** Usuarios (T3-4): `{from, to, ownerChanged}`. Un `ownerChanged` que no es el booleano `true` no se afirma. */
-function rolCambiado(d: Detalle): string {
+/** « de Ana Pérez»: de quién es la cuenta, cuando no es la del dueño de la ficha. Sin nombre, nada. */
+const deLaCuenta = (cuenta: string | null | undefined): string => (cuenta?.trim() ? ` de ${cuenta.trim()}` : "");
+
+/**
+ * Usuarios (T3-4): `{from, to, ownerChanged}`. Un `ownerChanged` que no es el booleano `true` no se afirma. Con el nombre de
+ * la cuenta el cambio va después de dos puntos para no leerse como «rol de Ana de VENTAS»: «Cambió el rol de Ana: de VENTAS
+ * a COURIER».
+ */
+function rolCambiado(d: Detalle, cuenta?: string | null): string {
   const desde = texto(d.from);
   const hacia = texto(d.to);
-  const base = `Cambió el rol${desde ? ` de ${desde}` : ""}${hacia ? ` a ${hacia}` : ""}`;
+  const nombre = cuenta?.trim();
+  const base = nombre
+    ? `Cambió el rol de ${nombre}${desde || hacia ? `: ${[desde && `de ${desde}`, hacia && `a ${hacia}`].filter(Boolean).join(" ")}` : ""}`
+    : `Cambió el rol${desde ? ` de ${desde}` : ""}${hacia ? ` a ${hacia}` : ""}`;
   return d.ownerChanged === true ? `${base} (cambió quién administra la empresa)` : base;
 }
 
 /** Usuarios (T3-4): `{sentTo}` ya enmascarado por ms-auth. */
-function linkDeContrasena(d: Detalle): string {
-  const base = "Mandó el link para cambiar la contraseña";
+function linkDeContrasena(d: Detalle, cuenta?: string | null): string {
+  const base = `Mandó el link para cambiar la contraseña${deLaCuenta(cuenta)}`;
   const a = texto(d.sentTo);
   return a ? `${base} a ${a}` : base;
 }
 
 /** Usuarios (T3-4): `{fields: [...]}`. Un campo que este front no conoce se muestra tal cual. */
-function perfilEditado(d: Detalle): string {
+function perfilEditado(d: Detalle, cuenta?: string | null): string {
+  const base = `Editó el perfil${deLaCuenta(cuenta)}`;
   const campos = Array.isArray(d.fields) ? d.fields.map(texto).filter((c): c is string => c !== null) : [];
-  return campos.length > 0 ? `Editó el perfil (${campos.map((c) => CAMPOS_DE_PERFIL[c] ?? c).join(", ")})` : "Editó el perfil";
+  return campos.length > 0 ? `${base} (${campos.map((c) => CAMPOS_DE_PERFIL[c] ?? c).join(", ")})` : base;
 }
 
-export function textoAccion(a: AdminAction): string {
+/**
+ * `cuenta` es el nombre de la persona sobre la que se hizo una acción de Usuarios (T3-4), para cuando no es la del dueño
+ * de la ficha: «Desactivó la cuenta de Ana Pérez». Quien llama lo pasa solo si sabe el nombre; sin él el texto es el de
+ * siempre. Las demás acciones lo ignoran.
+ */
+export function textoAccion(a: AdminAction, cuenta?: string | null): string {
   const d = objeto(a.detail);
   switch (a.action) {
     case "PAYMENT_REGISTERED":
@@ -206,15 +222,15 @@ export function textoAccion(a: AdminAction): string {
     case "CANCELED_NOW":
       return corteInmediato(d);
     case "USER_DEACTIVATED":
-      return "Desactivó la cuenta";
+      return `Desactivó la cuenta${deLaCuenta(cuenta)}`;
     case "USER_REACTIVATED":
-      return "Reactivó la cuenta";
+      return `Reactivó la cuenta${deLaCuenta(cuenta)}`;
     case "USER_ROLE_CHANGED":
-      return rolCambiado(d);
+      return rolCambiado(d, cuenta);
     case "PASSWORD_LINK_SENT":
-      return linkDeContrasena(d);
+      return linkDeContrasena(d, cuenta);
     case "USER_PROFILE_UPDATED":
-      return perfilEditado(d);
+      return perfilEditado(d, cuenta);
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -242,3 +258,17 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
     acciones: ["USER_DEACTIVATED", "USER_REACTIVATED", "USER_ROLE_CHANGED", "PASSWORD_LINK_SENT", "USER_PROFILE_UPDATED"],
   },
 ];
+
+/**
+ * El nombre de la cuenta que se suma al texto de una acción de Usuarios (T3-4): solo para una fila de ms-auth cuyo destino
+ * NO es el dueño de la empresa (las del dueño ya se leen en su ficha y en su fila). `nombreDe` devuelve el nombre de un
+ * usuario o nada si no se lo conoce: sin nombre, null, y el texto queda como siempre.
+ */
+export function cuentaDeLaAccion(
+  a: AdminAction,
+  duenoId: string | null | undefined,
+  nombreDe: (userId: string) => string | null | undefined,
+): string | null {
+  if (a.source !== "usuarios" || !a.targetUserId || a.targetUserId === duenoId) return null;
+  return nombreDe(a.targetUserId)?.trim() || null;
+}

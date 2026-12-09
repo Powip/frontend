@@ -1,7 +1,7 @@
 /**
  * Tests: texto de cada acción del historial del superadmin (FEAT-37 tanda 2). Datos inventados.
  */
-import { textoAccion, TIPOS_ACCION } from "../historial";
+import { cuentaDeLaAccion, textoAccion, TIPOS_ACCION } from "../historial";
 import type { AdminAction } from "../types";
 
 const accion = (action: string, detail: Record<string, unknown> | null = null): AdminAction => ({
@@ -295,5 +295,76 @@ it("textosDelHistorial: el filtro del historial tiene el grupo Usuarios", () => 
     id: "usuarios",
     label: "Usuarios",
     acciones: ["USER_DEACTIVATED", "USER_REACTIVATED", "USER_ROLE_CHANGED", "PASSWORD_LINK_SENT", "USER_PROFILE_UPDATED"],
+  });
+});
+
+describe("el nombre de la cuenta en el texto", () => {
+  it("las cinco acciones de Usuarios dicen de quién son cuando se pasa el nombre", () => {
+    expect(textoAccion(deUsuario("USER_DEACTIVATED"), "Ana Pérez")).toBe("Desactivó la cuenta de Ana Pérez");
+    expect(textoAccion(deUsuario("USER_REACTIVATED"), "Ana Pérez")).toBe("Reactivó la cuenta de Ana Pérez");
+    expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS", to: "OPERACIONES", ownerChanged: false }), "Ana Pérez")).toBe(
+      "Cambió el rol de Ana Pérez: de VENTAS a OPERACIONES",
+    );
+    expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS", to: "ADMINISTRADOR", ownerChanged: true }), "Ana Pérez")).toBe(
+      "Cambió el rol de Ana Pérez: de VENTAS a ADMINISTRADOR (cambió quién administra la empresa)",
+    );
+    expect(textoAccion(deUsuario("PASSWORD_LINK_SENT", { sentTo: "a\u2022\u2022\u2022@dominio.test" }), "Ana Pérez")).toBe(
+      "Mandó el link para cambiar la contraseña de Ana Pérez a a\u2022\u2022\u2022@dominio.test",
+    );
+    expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", { fields: ["name"] }), "Ana Pérez")).toBe("Editó el perfil de Ana Pérez (nombre)");
+  });
+
+  it("un cambio de rol con detalle incompleto y nombre no deja dos puntos sueltos", () => {
+    expect(textoAccion(deUsuario("USER_ROLE_CHANGED", null), "Ana Pérez")).toBe("Cambió el rol de Ana Pérez");
+    expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { to: "VENTAS" }), "Ana Pérez")).toBe("Cambió el rol de Ana Pérez: a VENTAS");
+    expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS" }), "Ana Pérez")).toBe("Cambió el rol de Ana Pérez: de VENTAS");
+  });
+
+  it("sin nombre (null, undefined o en blanco) no se agrega nada", () => {
+    for (const cuenta of [undefined, null, "", "   "]) {
+      expect(textoAccion(deUsuario("USER_DEACTIVATED"), cuenta)).toBe("Desactivó la cuenta");
+      expect(textoAccion(deUsuario("USER_ROLE_CHANGED", { from: "VENTAS", to: "COURIER" }), cuenta)).toBe("Cambió el rol de VENTAS a COURIER");
+      expect(textoAccion(deUsuario("USER_PROFILE_UPDATED", { fields: ["name"] }), cuenta)).toBe("Editó el perfil (nombre)");
+    }
+  });
+
+  it("el nombre va recortado", () => {
+    expect(textoAccion(deUsuario("USER_DEACTIVATED"), "  Ana Pérez ")).toBe("Desactivó la cuenta de Ana Pérez");
+  });
+
+  it("las acciones que no son de Usuarios ignoran el nombre", () => {
+    expect(textoAccion(accion("SUSPENSION_SET", { suspended: true }), "Ana Pérez")).not.toContain("Ana");
+    expect(textoAccion(deUsuario("INVITE_SENT"), "Ana Pérez")).not.toContain("Ana");
+    expect(textoAccion(deUsuario("OWNER_CREATED"), "Ana Pérez")).not.toContain("Ana");
+  });
+});
+
+describe("cuentaDeLaAccion: cuándo se agrega el nombre", () => {
+  const nombres: Record<string, string> = { u1: "Carla Dueña", u2: "Pedro Empleado" };
+  const nombreDe = (id: string) => nombres[id];
+  const fila = (over: Partial<AdminAction>): AdminAction => ({ ...deUsuario("USER_DEACTIVATED"), ...over });
+
+  it("una cuenta que no es la del dueño, con nombre conocido, da el nombre", () => {
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2" }), "u1", nombreDe)).toBe("Pedro Empleado");
+  });
+
+  it("la cuenta del dueño no repite su nombre", () => {
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u1" }), "u1", nombreDe)).toBeNull();
+  });
+
+  it("sin dueño conocido, una cuenta con nombre sí lo lleva", () => {
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2" }), null, nombreDe)).toBe("Pedro Empleado");
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2" }), undefined, nombreDe)).toBe("Pedro Empleado");
+  });
+
+  it("sin nombre conocido (o en blanco) no da nada", () => {
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u-borrado" }), "u1", nombreDe)).toBeNull();
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2" }), "u1", () => "  ")).toBeNull();
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2" }), "u1", () => null)).toBeNull();
+  });
+
+  it("sin cuenta de destino, o en una fila que no es de ms-auth, no da nada", () => {
+    expect(cuentaDeLaAccion(fila({ targetUserId: null }), "u1", nombreDe)).toBeNull();
+    expect(cuentaDeLaAccion(fila({ targetUserId: "u2", source: "suscripciones" }), "u1", nombreDe)).toBeNull();
   });
 });

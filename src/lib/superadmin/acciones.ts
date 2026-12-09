@@ -357,6 +357,7 @@ const MENSAJES_USUARIO: Record<string, string> = {
   EMAIL_SEND_FAILED: "No se pudo enviar el correo",
 };
 
+const NO_DISPONIBLE = "Esta acción todavía no está disponible.";
 const ESPERAR_UN_MINUTO = "Esperá un minuto antes de volver a mandarlo";
 
 /** `details.retryAfterSeconds` de un TOO_SOON (1 a 60): «Esperá 42 s»; sin un número válido, el minuto entero. */
@@ -370,8 +371,12 @@ function textoDeUsuario(code: string | null, data: Exclude<RespuestaError["data"
   if (code === "TOO_SOON" || (!code && status === 429)) return textoEsperar(data.details?.retryAfterSeconds);
   // Dice qué campo y qué pasa («El nombre no puede quedar en blanco.») y no repite el valor.
   if (code === "INVALID_FIELD") return textoDelBackend(data) ?? "Revisá ese dato";
+  // Los tres motivos de ROLE_NOT_ALLOWED (rol pedido fuera de la lista, cuenta con rol propio, rol sin sembrar) llegan con
+  // su propio texto: se muestra el del servidor y, si no trae, el del front.
+  if (code === "ROLE_NOT_ALLOWED") return textoDelBackend(data) ?? MENSAJES.ROLE_NOT_ALLOWED;
   if (code && MENSAJES_USUARIO[code]) return MENSAJES_USUARIO[code];
-  if (!code && status === 404) return MENSAJES_USUARIO.USER_NOT_FOUND;
+  // Un 404 sin código no es «la cuenta no existe»: es una ruta que todavía no está (un despliegue a medias).
+  if (!code && status === 404) return NO_DISPONIBLE;
   return null;
 }
 
@@ -433,6 +438,6 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
     const deCampo = primerMensajeDeCampo(data);
     if (deCampo) return deCampo;
   }
-  if (response.status === 404) return "Esta acción todavía no está disponible.";
+  if (response.status === 404) return NO_DISPONIBLE;
   return `No se pudo guardar (error ${response.status ?? "desconocido"}).`;
 }

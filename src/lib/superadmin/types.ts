@@ -588,3 +588,17 @@ export interface PerfilBody {
   address?: string;
   district?: string;
 }
+
+/**
+ * Respuesta de `GET /users/{id}/profile` (solo superadmin): los datos que `PUT /profile` edita. Sirve para llenar «Editar»
+ * también con una cuenta de rol propio de la empresa (`GET /user/{id}` le da 404 al superadmin). Los valores pueden ser null.
+ */
+export interface PerfilUsuario {
+  id: string;
+  name: string | null;
+  surname: string | null;
+  phoneNumber: string | null;
+  identityDocument: string | null;
+  address: string | null;
+  district: string | null;
+}

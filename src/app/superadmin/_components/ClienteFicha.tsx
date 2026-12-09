@@ -11,7 +11,7 @@ import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/use
 import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
-import { textoAccion } from "@/lib/superadmin/historial";
+import { cuentaDeLaAccion, textoAccion } from "@/lib/superadmin/historial";
 import { type ReglaEvaluada, type SenalesDeFila, textoSinDato } from "@/lib/superadmin/senales";
 import {
   accessLabel,
@@ -22,7 +22,7 @@ import {
   nombreIntegracion,
   roleLabel,
 } from "@/lib/superadmin/model";
-import type { AccessOverride, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import type { AccessOverride, AdminAction, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { cn } from "@/lib/utils";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
@@ -145,10 +145,17 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
   const acciones = useAdminActions(filtro);
   const users = useUsersSummary();
   if (!filtro) return null;
+  const usuario = (id: string | null) => (id ? users.data?.find((x) => x.id === id) : undefined);
   const nombre = (id: string | null) => {
-    const u = id ? users.data?.find((x) => x.id === id) : undefined;
+    const u = usuario(id);
     return u ? fullName(u) : "—";
   };
+  // Las acciones sobre otra cuenta de la empresa (no el dueño) dicen de quién son.
+  const cuenta = (a: AdminAction) =>
+    cuentaDeLaAccion(a, ownerId, (id) => {
+      const u = usuario(id);
+      return u ? fullName(u) : null;
+    });
   return (
     <Seccion titulo="Historial">
       {acciones.aviso && <Nota tono="warn">{acciones.aviso}</Nota>}
@@ -165,7 +172,7 @@ function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; compan
             .map((a) => (
               <li key={a.id}>
                 <span className="tabular-nums text-pc-text-muted">{diaCorto(a.createdAt, true)}</span>
-                {` · ${textoAccion(a)} · ${nombre(a.actorUserId)}`}
+                {` · ${textoAccion(a, cuenta(a))} · ${nombre(a.actorUserId)}`}
                 {a.reason && <span className="block text-[12px] text-pc-text-muted">{a.reason}</span>}
               </li>
             ))}

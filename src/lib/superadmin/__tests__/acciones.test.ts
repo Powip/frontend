@@ -648,7 +648,6 @@ describe("mensajeError de las acciones sobre usuarios", () => {
       [409, "SUPERADMIN", "Es superadmin: no se cambia desde el panel."],
       [409, "SELF", "Es tu propia cuenta: no se cambia desde el panel."],
       [409, "OWNER_USE_SUSPEND", "Es el dueño de la empresa: usá Suspender en la ficha de la empresa."],
-      [422, "ROLE_NOT_ALLOWED", "Ese rol no se puede poner desde el panel: tiene que ser uno de la lista, y una cuenta con un rol propio de la empresa se cambia desde la empresa."],
       [409, "INACTIVE", "La cuenta está desactivada: reactivala primero."],
       [409, "NO_EMAIL", "La cuenta no tiene un correo válido: no se le puede mandar el link."],
       [409, "INTEGRITY_CONFLICT", "No se pudo guardar el cambio por un conflicto con los datos guardados. Recargá y probá de nuevo."],
@@ -693,11 +692,28 @@ describe("mensajeError de las acciones sobre usuarios", () => {
     expect(mensajeError(errorConRespuesta(400, { code: "INVALID_FIELD", details: { field: "name" } }), "usuario")).toBe("Revisá ese dato");
   });
 
-  it("REQUEST_ID_REUSED y el 404 hablan de la cuenta, no del cliente", () => {
+  it("REQUEST_ID_REUSED habla de la acción y USER_NOT_FOUND de la cuenta, no del cliente", () => {
     expect(usuario(409, "REQUEST_ID_REUSED")).toBe("Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo");
     expect(usuario(404, "USER_NOT_FOUND")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
-    expect(mensajeError(errorConRespuesta(404, {}), "usuario")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
-    expect(mensajeError(errorConRespuesta(404, "Not Found"), "usuario")).toBe("No se encontró la cuenta: puede que ya no exista. Actualizá la pantalla.");
+  });
+
+  it("un 404 sin código no es «la cuenta no existe»: es una acción que todavía no está disponible", () => {
+    expect(mensajeError(errorConRespuesta(404, {}), "usuario")).toBe("Esta acción todavía no está disponible.");
+    expect(mensajeError(errorConRespuesta(404, "Not Found"), "usuario")).toBe("Esta acción todavía no está disponible.");
+    // Con código sigue diciendo que no se encontró la cuenta.
+    expect(mensajeError(errorConRespuesta(404, { code: "USER_NOT_FOUND" }), "usuario")).toMatch(/^No se encontró la cuenta/);
+  });
+
+  it("ROLE_NOT_ALLOWED muestra el texto del servidor cuando lo trae, y cae al del front si no", () => {
+    const delFront =
+      "Ese rol no se puede poner desde el panel: tiene que ser uno de la lista, y una cuenta con un rol propio de la empresa se cambia desde la empresa.";
+    expect(usuario(422, "ROLE_NOT_ALLOWED", undefined, "La cuenta tiene un rol propio de su empresa.")).toBe(
+      "La cuenta tiene un rol propio de su empresa.",
+    );
+    expect(mensajeError(errorConRespuesta(422, { code: "ROLE_NOT_ALLOWED" }), "usuario")).toBe(delFront);
+    expect(mensajeError(errorConRespuesta(422, { code: "ROLE_NOT_ALLOWED", message: "   " }), "usuario")).toBe(delFront);
+    // Fuera del contexto «usuario» no cambia: el texto del front.
+    expect(mensajeError(auth(422, "ROLE_NOT_ALLOWED", undefined, "Texto del servidor"))).toBe(delFront);
   });
 
   it("los 401 y 403 siguen siendo sesión y permiso", () => {

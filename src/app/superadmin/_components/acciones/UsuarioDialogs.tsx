@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth } from "@/contexts/AuthContext";
-import { campoDeError } from "@/lib/superadmin/acciones";
+import { campoDeError, mensajeError } from "@/lib/superadmin/acciones";
 import { changedUserFields, fullName, roleLabel } from "@/lib/superadmin/model";
 import type { PerfilBody, UserSummary } from "@/lib/superadmin/types";
 import { cambiaAdministrador, esAdministrador, ROLES_GLOBALES } from "@/lib/superadmin/usuarios";
-import { cambiarEstado, cambiarRol, editarPerfil, mandarLinkContrasena } from "@/services/superadminUsuarios";
-import { getUserProfile } from "@/services/userService";
+import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "@/services/superadminUsuarios";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
@@ -191,41 +189,55 @@ const CAMPOS: { clave: ClavePerfil; label: string }[] = [
   { clave: "district", label: "Distrito" },
 ];
 
+const FALLO_LECTURA = "No se pudo leer el usuario completo: no se puede editar sin arriesgar sus datos.";
+
 /**
- * Lee antes el usuario completo y manda solo lo que cambió (un campo mandado en blanco da 400 `INVALID_FIELD`: el dato es
- * obligatorio). El error de un campo, `INVALID_FIELD` o `DOCUMENT_IN_USE`, sale junto a ese campo y no arriba.
+ * Por qué no se pudo leer. Los 409 (`SELF`, `SUPERADMIN`, `PROTECTED`) y el 404 son respuestas de ms-auth con motivo
+ * propio: se dicen como en el resto de las acciones de la cuenta. Cualquier otra falla (sin red, 5xx) no dice nada útil.
+ */
+function textoDeFalloLectura(error: unknown): string {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return status === 409 || status === 404 ? mensajeError(error, "usuario") : FALLO_LECTURA;
+}
+
+/**
+ * Lee antes el usuario con la ruta del superadmin (sirve con cualquier rol, también el propio de una empresa) y manda solo
+ * lo que cambió (un campo mandado en blanco da 400 `INVALID_FIELD`: el dato es obligatorio). El error de un campo,
+ * `INVALID_FIELD` o `DOCUMENT_IN_USE`, sale junto a ese campo y no arriba, y se va cuando la persona edita ese campo.
  */
 export function PerfilDialog({ user, onClose }: { user: UserSummary; onClose: () => void }) {
-  const { auth } = useAuth();
   const [original, setOriginal] = useState<Record<string, string | null> | null>(null);
   const [form, setForm] = useState<Record<string, string> | null>(null);
-  const [falloLectura, setFalloLectura] = useState(false);
+  const [falloLectura, setFalloLectura] = useState<string | null>(null);
   const [motivo, setMotivo] = useState("");
+  // El error de un campo que la persona ya editó (se guarda el error): su marca se va hasta el próximo intento.
+  const [errorEditado, setErrorEditado] = useState<unknown>(null);
 
   useEffect(() => {
     let vigente = true;
-    if (!auth?.accessToken) return;
-    void getUserProfile(user.id, auth.accessToken).then((perfil) => {
-      if (!vigente) return;
-      if (!perfil) {
-        setFalloLectura(true);
-        return;
-      }
-      const leido: Record<ClavePerfil, string | null> = {
-        name: perfil.name ?? null,
-        surname: perfil.surname ?? null,
-        phoneNumber: perfil.phoneNumber ?? null,
-        identityDocument: perfil.identityDocument ?? null,
-        address: perfil.address ?? null,
-        district: perfil.district ?? null,
-      };
-      setOriginal(leido);
-      setForm(Object.fromEntries(Object.entries(leido).map(([k, v]) => [k, v ?? ""])));
-    });
+    // La lectura del superadmin sirve con cualquier rol de la cuenta (la de `/auth/user/{id}` le da 404 con un `CUSTOM_…`).
+    getPerfilUsuario(user.id).then(
+      (perfil) => {
+        if (!vigente) return;
+        const leido: Record<ClavePerfil, string | null> = {
+          name: perfil.name ?? null,
+          surname: perfil.surname ?? null,
+          phoneNumber: perfil.phoneNumber ?? null,
+          identityDocument: perfil.identityDocument ?? null,
+          address: perfil.address ?? null,
+          district: perfil.district ?? null,
+        };
+        setOriginal(leido);
+        setForm(Object.fromEntries(Object.entries(leido).map(([k, v]) => [k, v ?? ""])));
+      },
+      (e: unknown) => {
+        if (vigente) setFalloLectura(textoDeFalloLectura(e));
+      },
+    );
     return () => {
       vigente = false;
     };
-  }, [auth?.accessToken, user.id]);
+  }, [user.id]);
 
   const cambios = original && form ? changedUserFields(original, form) : {};
   const hayCambios = Object.keys(cambios).length > 0;
@@ -236,10 +248,13 @@ export function PerfilDialog({ user, onClose }: { user: UserSummary; onClose: ()
     "usuario",
   );
   const confirmar = async () => {
+    // Un intento nuevo empieza sin campos «ya editados»: si vuelve a fallar en el mismo campo, se vuelve a marcar.
+    setErrorEditado(null);
     if (await ejecutar()) onClose();
   };
   const campoConError = errorOriginal ? campoDeError(errorOriginal) : null;
   const errorEnUnCampo = !!campoConError && CAMPOS.some((c) => c.clave === campoConError);
+  const errorEditadoYa = errorOriginal !== null && errorEditado === errorOriginal;
 
   return (
     <DialogoAccion
@@ -251,7 +266,7 @@ export function PerfilDialog({ user, onClose }: { user: UserSummary; onClose: ()
     >
       {falloLectura ? (
         <p role="alert" className="text-pc-bad">
-          No se pudo leer el usuario completo: no se puede editar sin arriesgar sus datos.
+          {falloLectura}
         </p>
       ) : !form ? (
         <p className="text-pc-text-muted">Cargando usuario…</p>
@@ -259,19 +274,22 @@ export function PerfilDialog({ user, onClose }: { user: UserSummary; onClose: ()
         <CamposAccion bloqueado={incierto}>
           <div className="grid gap-3 sm:grid-cols-2">
             {CAMPOS.map(({ clave, label }) => {
-              const conError = errorEnUnCampo && campoConError === clave;
+              const conError = errorEnUnCampo && campoConError === clave && !errorEditadoYa;
               return (
                 <Campo key={clave} id={`perfil-${clave}`} label={label}>
                   <input
                     id={`perfil-${clave}`}
                     value={form[clave]}
-                    onChange={(e) => setForm((f) => (f ? { ...f, [clave]: e.target.value } : f))}
+                    onChange={(e) => {
+                      setForm((f) => (f ? { ...f, [clave]: e.target.value } : f));
+                      if (campoConError === clave) setErrorEditado(errorOriginal);
+                    }}
                     aria-invalid={conError || undefined}
                     aria-describedby={conError ? `perfil-${clave}-error` : undefined}
                     className={ESTILO_CAMPO}
                   />
                   {conError && (
-                    <p id={`perfil-${clave}-error`} className="text-[12px] text-red-700">
+                    <p id={`perfil-${clave}-error`} className="text-[12px] text-pc-bad">
                       {error}
                     </p>
                   )}

@@ -6,7 +6,7 @@ import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/
 import { useAdminActions, useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
-import { TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
+import { cuentaDeLaAccion, TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
 import { buildClientRows, fullName } from "@/lib/superadmin/model";
 import type { AdminAction } from "@/lib/superadmin/types";
 import { Nota } from "./acciones/ui";
@@ -46,8 +46,10 @@ export function HistorialView() {
     });
     const porEmpresa = new Map(rows.filter((r) => r.companyId).map((r) => [r.companyId as string, r]));
     const porDueño = new Map(rows.filter((r) => r.ownerId).map((r) => [r.ownerId as string, r]));
+    const filaDelCliente = (a: AdminAction) =>
+      (a.companyId && porEmpresa.get(a.companyId)) || (a.targetUserId && porDueño.get(a.targetUserId)) || null;
     const cliente = (a: AdminAction): Fila["cliente"] => {
-      const row = (a.companyId && porEmpresa.get(a.companyId)) || (a.targetUserId && porDueño.get(a.targetUserId)) || null;
+      const row = filaDelCliente(a);
       if (row) return { key: row.key, nombre: row.name };
       if (a.companyId) return { key: a.companyId, nombre: `Empresa ${a.companyId.slice(0, 8)}` };
       if (a.targetUserId) return { key: `user:${a.targetUserId}`, nombre: nombreUsuario.get(a.targetUserId) ?? `Usuario ${a.targetUserId.slice(0, 8)}` };
@@ -58,7 +60,8 @@ export function HistorialView() {
       .map((a) => ({
         accion: a,
         quien: (a.actorUserId && nombreUsuario.get(a.actorUserId)) || "—",
-        texto: textoAccion(a),
+        // Una acción de Usuarios sobre una cuenta que no es la del dueño de ese cliente dice de quién es.
+        texto: textoAccion(a, cuentaDeLaAccion(a, filaDelCliente(a)?.ownerId, (id) => nombreUsuario.get(id))),
         cliente: cliente(a),
       }));
   }, [acciones.data, users.data, companies.data, clients.data]);

@@ -165,4 +165,10 @@ describe("getAuthActions", () => {
     await expect(getAuthActions()).resolves.toEqual([]);
     expect(get).toHaveBeenCalledWith(`${AUTH}/actions`, { params: {} });
   });
+
+  it("con el usuario y la empresa pide las dos cosas: ms-auth trae lo del usuario y lo de cualquier cuenta de la empresa", async () => {
+    get.mockResolvedValue({ data: [] });
+    await getAuthActions({ userId: "u-1", companyId: "c-1", limit: 10 });
+    expect(get).toHaveBeenCalledWith(`${AUTH}/actions`, { params: { userId: "u-1", companyId: "c-1", limit: 10 } });
+  });
 });

@@ -118,7 +118,8 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
   const { valores, cambiar } = useFiltrosUrl(CLAVES_URL, { conEspera: ["q"], ruta: "/superadmin/usuarios" });
   const rol = valores.rol;
   const empresa = valores.empresa;
-  const estado = valores.estado;
+  // Un valor desconocido en la URL (un enlace viejo o escrito a mano) se ve como «Todos los estados».
+  const estado = ESTADOS.some((e) => e.value === valores.estado) ? valores.estado : "";
   const sinPagar = valores.filtro === "sin-pagar";
   const mes = valores.mes || previousMonth(limaMonth(now.toISOString()));
   const busqueda = valores.q;

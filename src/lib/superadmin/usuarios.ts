@@ -8,6 +8,8 @@ export const ROLES_GLOBALES = ["USUARIO", "ADMINISTRADOR", "VENTAS", "OPERACIONE
 export const MOTIVO_PROPIA = "Es tu propia cuenta";
 export const MOTIVO_DUENO = "Es el dueño: usá Suspender en la ficha";
 export const MOTIVO_ROL_PROPIO = "Tiene un rol propio de la empresa";
+export const MOTIVO_PROTEGIDA = "Cuenta protegida";
+export const MOTIVO_INACTIVA = "La cuenta está desactivada";
 
 /** ms-auth compara los roles sin distinguir mayúsculas ni espacios en los bordes. */
 const normal = (rol: string | null | undefined): string => (rol ?? "").trim().toUpperCase();
@@ -17,9 +19,15 @@ export const esAdministrador = (rol: string | null | undefined): boolean => norm
 /** El dueño de una empresa: un ADMINISTRADOR con empresa. Se desactiva con «Suspender» de la ficha, no desde Usuarios. */
 export const esDueno = (user: UserSummary): boolean => !!user.companyId && esAdministrador(user.roleName);
 
-/** Un rol que no es de la lista global (el de una empresa, `CUSTOM_…`): se cambia desde la empresa. Sin rol no cuenta. */
+/** Los roles de sistema: ms-auth no toca esas cuentas desde el panel (409 `PROTECTED`). */
+export const esRolProtegido = (rol: string | null | undefined): boolean => ["SYSTEM", "SUPERADMIN"].includes(normal(rol));
+
+/**
+ * Un rol que no es de la lista global (el de una empresa, `CUSTOM_…`): se cambia desde la empresa. Sin rol no cuenta, ni
+ * `SYSTEM` / `SUPERADMIN`, que son otra cosa (cuenta protegida).
+ */
 export const tieneRolPropio = (rol: string | null | undefined): boolean =>
-  normal(rol) !== "" && !(ROLES_GLOBALES as readonly string[]).includes(normal(rol));
+  normal(rol) !== "" && !esRolProtegido(rol) && !(ROLES_GLOBALES as readonly string[]).includes(normal(rol));
 
 /**
  * ¿Cambiar a `nuevoRol` cambia quién administra la empresa de la cuenta? El mismo cálculo que `ownerChanged` de ms-auth:
@@ -38,7 +46,8 @@ export interface MotivosDeFila {
 
 /**
  * La propia cuenta (id de la sesión): nada se ofrece. El dueño no se desactiva (reactivarlo sí). Un rol propio de la
- * empresa no se cambia. El superadmin no se deshabilita acá: sin una marca en `users/summary` no se adivina, y el 409
+ * empresa no se cambia, y uno de sistema (`SYSTEM`, `SUPERADMIN`) tampoco: «Cuenta protegida». Una cuenta desactivada no
+ * recibe el link. El superadmin no se deshabilita acá: sin una marca en `users/summary` no se adivina, y el 409
  * `SUPERADMIN` del servidor muestra su texto.
  */
 export function motivosDeFila(user: UserSummary, sesionId: string | null | undefined): MotivosDeFila {
@@ -47,8 +56,8 @@ export function motivosDeFila(user: UserSummary, sesionId: string | null | undef
   }
   return {
     editar: null,
-    rol: tieneRolPropio(user.roleName) ? MOTIVO_ROL_PROPIO : null,
+    rol: esRolProtegido(user.roleName) ? MOTIVO_PROTEGIDA : tieneRolPropio(user.roleName) ? MOTIVO_ROL_PROPIO : null,
     estado: user.status && esDueno(user) ? MOTIVO_DUENO : null,
-    link: null,
+    link: user.status ? null : MOTIVO_INACTIVA,
   };
 }
