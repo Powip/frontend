@@ -36,9 +36,12 @@ export function diasPagadosRestantes(endDate: LimaDay | null, hoy: LimaDay): num
   return endDate ? Math.max(0, diasEntre(hoy, limaDay(endDate))) : 0;
 }
 
-/** Texto fijo del plan 9 para «Cortar ahora». */
-export function textoCortarAhora(dias: number): string {
-  return `Pierde el acceso hoy. Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}. Flow no le cobra más. No hay devolución`;
+/**
+ * Texto fijo del plan 9 para «Cortar ahora». «Flow no le cobra más» solo si hay Flow (la suscripción o una programada), igual
+ * que en el texto de la baja.
+ */
+export function textoCortarAhora(dias: number, hayFlow: boolean): string {
+  return `Pierde el acceso hoy. Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}.${hayFlow ? " Flow no le cobra más." : ""} No hay devolución`;
 }
 
 const cuenta = (valor: unknown): number => (typeof valor === "number" && Number.isFinite(valor) && valor > 0 ? Math.floor(valor) : 0);
@@ -105,7 +108,7 @@ export function BajaDialog({ client, onClose }: { client: AdminClient; onClose: 
 export function DeshacerBajaDialog({ client, onClose }: { client: AdminClient; onClose: () => void }) {
   const [motivo, setMotivo] = useState("");
   const [avisos, setAvisos] = useState<string[] | null>(null);
-  const { ejecutar, guardando, error, incierto } = useAccion(
+  const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
     (requestId) => deshacerBaja(client.subscriptionId ?? "", { requestId, reason: motivo.trim() }),
     "Se deshizo la baja",
     undefined,
@@ -120,6 +123,8 @@ export function DeshacerBajaDialog({ client, onClose }: { client: AdminClient; o
     else setAvisos(noVuelve);
   };
 
+  // Igual que en los otros dos: después de FLOW_REVIEW_NEEDED o PENDING_INVOICE no se ofrece confirmar otra vez.
+  const sinConfirmar = !!revisionFlow || sinReintento;
   return (
     <DialogoAccion
       titulo="Deshacer baja"
@@ -139,13 +144,14 @@ export function DeshacerBajaDialog({ client, onClose }: { client: AdminClient; o
         </>
       ) : (
         <>
-          <CamposAccion bloqueado={incierto || guardando}>
+          <CamposAccion bloqueado={incierto || sinReintento || guardando}>
             <Motivo id="deshacer-baja-motivo" value={motivo} onChange={setMotivo} />
           </CamposAccion>
           <ErrorAccion error={error} />
+          <IdsDeFlow revision={revisionFlow} />
           <Botones
             onClose={onClose}
-            onConfirm={() => void confirmar()}
+            onConfirm={sinConfirmar ? undefined : () => void confirmar()}
             guardando={guardando}
             deshabilitado={!motivo.trim() || !client.subscriptionId}
           />
@@ -209,7 +215,7 @@ export function CortarAhoraDialog({
       guardando={guardando}
       onClose={onClose}
     >
-      <Nota tono="warn">{textoCortarAhora(dias)}</Nota>
+      <Nota tono="warn">{textoCortarAhora(dias, conFlow(client))}</Nota>
       {sigueEntrando && <Nota tono="warn">Esta empresa está exenta: aunque cortes, sigue entrando hasta que se quite la exención</Nota>}
       <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         {empresas.length > 1 && (

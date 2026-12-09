@@ -308,6 +308,32 @@ describe("DeshacerBajaDialog", () => {
     );
   });
 
+  it("FLOW_REVIEW_NEEDED muestra los ids, bloquea el motivo y ya no ofrece confirmar", async () => {
+    mockDeshacer.mockRejectedValue(
+      errorHttp(409, { code: "FLOW_REVIEW_NEEDED", error: "revisar", details: { subscriptionId: "s1", subscriptionFlowId: "sub_flow_77" } }),
+    );
+    pintarDeshacer();
+    escribirMotivo();
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Flow pudo haber aplicado el cambio");
+    expect(screen.getByText("sub_flow_77")).toBeInTheDocument();
+    noHayBoton("Confirmar");
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
+    expect(mockDeshacer).toHaveBeenCalledTimes(1);
+  });
+
+  it("después de PENDING_INVOICE no vuelve a ofrecer confirmar y bloquea el motivo", async () => {
+    mockDeshacer.mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
+    pintarDeshacer();
+    escribirMotivo();
+    fireEvent.click(confirmar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Flow tiene un cobro pendiente");
+    noHayBoton("Confirmar");
+    expect(screen.getByLabelText("Motivo")).toBeDisabled();
+  });
+
   it("un error de red reintenta con el mismo requestId", async () => {
     mockDeshacer.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce({ subscription: { id: "s1" }, rucsNotRestored: 0, scheduledFlowsNotRestored: [] });
     const onClose = pintarDeshacer();
@@ -371,6 +397,19 @@ describe("CortarAhoraDialog", () => {
   it("cortarMuestraLosDiasPerdidos: endDate menos hoy en Lima", () => {
     // Hoy en Lima es 10-12-2026; el período paga hasta el 24: 14 días.
     pintarCortar();
+    expect(
+      screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
+    ).toBeInTheDocument();
+  });
+
+  it("«Flow no le cobra más» solo con Flow: una manual sin Flow no lo dice", () => {
+    pintarCortar(manual());
+    expect(screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. No hay devolución")).toBeInTheDocument();
+    expect(screen.queryByText(/Flow no le cobra más/)).not.toBeInTheDocument();
+  });
+
+  it("«Flow no le cobra más» también con una Flow programada (el corte la cancela), igual que la baja", () => {
+    pintarCortar(manual({ scheduled: { plan: "Medium", startDate: "2026-12-25", amount: 199 } }));
     expect(
       screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
     ).toBeInTheDocument();

@@ -217,8 +217,9 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
   const enFlow = client?.gateway === "FLOW";
   const exencion = row.overrides.find((o) => o.kind === "EXEMPT") ?? null;
   const exentaPorConfiguracion = row.exempt && !exencion;
-  // E3: dar de baja y cortar se ofrecen en manual y en Flow, mientras la suscripción no haya terminado.
-  const sePuedeDarDeBaja = !!client && (manual || enFlow) && row.state !== "LOST";
+  // E3: dar de baja y cortar se ofrecen en manual y en Flow, mientras la suscripción no haya terminado y tenga fecha de fin
+  // (sin ella el backend responde NO_END_DATE).
+  const sePuedeDarDeBaja = !!client?.endDate && (manual || enFlow) && row.state !== "LOST";
   // «Cortar ahora» se hace sobre una empresa del dueño (el backend la pide): con varias, la persona elige cuál.
   const empresas: EmpresaDelCorte[] = (empresasDelDueño.length > 0 ? empresasDelDueño : [row])
     .filter((r) => r.companyId)
@@ -259,7 +260,8 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
         {client && manual && !row.bajaProgramada && boton("pago", "Registrar pago")}
         {client && manual && !row.bajaProgramada && boton("extender", "Extender")}
         {client && (manual || enFlow) && !row.bajaProgramada && row.state !== "LOST" && boton("cambiarPlan", "Cambiar plan")}
-        {client && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
+        {/* Con la baja programada el backend rechaza sumar add-ons (SUBSCRIPTION_CANCELING); quitar los que tiene sigue. */}
+        {client && !row.bajaProgramada && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
         {sePuedeDarDeBaja && !row.bajaProgramada && boton("baja", "Dar de baja")}
         {client && row.bajaProgramada && manual && client.canUndoCancel && boton("deshacerBaja", "Deshacer baja")}
         {sePuedeDarDeBaja && empresas.length > 0 && boton("cortar", "Cortar ahora")}

@@ -636,6 +636,46 @@ describe("bajas desde la ficha", () => {
     expect(within(botonesDe("Empresa c3")).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
   });
 
+  it("con la baja programada no se ofrece agregar ni regalar add-ons, pero sí quitar los que tiene", () => {
+    const addOns = [{ code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true }];
+    conClientes([
+      client("u1", { gateway: "MANUAL", subscriptionId: "s1", addOns, ...BAJA }),
+      client("u2", { gateway: "FLOW", subscriptionId: "s2", addOns, ...BAJA, canUndoCancel: false }),
+    ]);
+    const vista = pintar();
+    for (const empresa of ["Empresa c1", "Empresa c2"]) {
+      const ficha = botonesDe(empresa);
+      expect(within(ficha).queryByRole("button", { name: "Agregar add-on" })).not.toBeInTheDocument();
+      expect(within(ficha).queryByRole("button", { name: "Regalar add-on" })).not.toBeInTheDocument();
+      expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
+      vista.unmount();
+      pintar();
+    }
+  });
+
+  it("sin baja programada «Agregar add-on» sigue ofreciéndose", () => {
+    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1" })]);
+    pintar();
+    expect(within(botonesDe("Empresa c1")).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+  });
+
+  it("sin fecha de fin no se ofrece dar de baja ni cortar ahora (el backend da NO_END_DATE)", () => {
+    conClientes([
+      client("u1", { gateway: "MANUAL", subscriptionId: "s1", endDate: null }),
+      client("u2", { gateway: "FLOW", subscriptionId: "s2", endDate: null }),
+    ]);
+    const vista = pintar();
+    for (const empresa of ["Empresa c1", "Empresa c2"]) {
+      const ficha = botonesDe(empresa);
+      expect(within(ficha).queryByRole("button", { name: "Dar de baja" })).not.toBeInTheDocument();
+      expect(within(ficha).queryByRole("button", { name: "Cortar ahora" })).not.toBeInTheDocument();
+      // El resto de las acciones sigue.
+      expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+      vista.unmount();
+      pintar();
+    }
+  });
+
   it("sin empresa no se puede cortar ahora (el backend pide la empresa), pero sí dar de baja", () => {
     conClientes([client("u9", { gateway: "MANUAL", subscriptionId: "s9" })]);
     pintar();
