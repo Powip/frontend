@@ -7,7 +7,7 @@ import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { useAdminClients, useAdminOverview, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
-import { buildClientRows, fullName, gatewayLabel, mesesConMovimiento, usuariosConBaja, vencenEn } from "@/lib/superadmin/model";
+import { fullName, gatewayLabel, mesesConMovimiento, usuariosConBaja, vencenEn } from "@/lib/superadmin/model";
 import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
@@ -423,19 +423,14 @@ export function IngresosView() {
   const companies = useSuperadminCompanies();
   const users = useUsersSummary();
 
-  const { nombrePorUsuario, conBaja } = useMemo(() => {
-    const filas = buildClientRows({
-      companies: companies.data ?? null,
-      clients: clients.data ?? null,
-      users: users.data ?? null,
-      usage: null,
-      now: new Date(),
-    });
+  // El nombre de cada dueño: el de su (primera) empresa o, sin empresa, el suyo.
+  const nombrePorUsuario = useMemo(() => {
     const mapa = new Map<string, string>();
-    for (const fila of filas) if (fila.ownerId && !mapa.has(fila.ownerId)) mapa.set(fila.ownerId, fila.name);
+    for (const c of companies.data ?? []) if (c.userId && !mapa.has(c.userId)) mapa.set(c.userId, c.name);
     for (const u of users.data ?? []) if (!mapa.has(u.id)) mapa.set(u.id, fullName(u));
-    return { nombrePorUsuario: mapa, conBaja: usuariosConBaja(filas) };
-  }, [companies.data, clients.data, users.data]);
+    return mapa;
+  }, [companies.data, users.data]);
+  const conBaja = useMemo(() => usuariosConBaja(clients.data?.clients ?? []), [clients.data]);
 
   const enMora = clients.data ? clients.data.clients.filter((c) => c.state === "OVERDUE") : null;
   const clientePorUsuario = useMemo(() => new Map((clients.data?.clients ?? []).map((c) => [c.userId, c])), [clients.data]);

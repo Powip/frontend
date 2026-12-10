@@ -9,8 +9,8 @@ import type { ReactNode } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { blockProblem, type UsageState } from "@/lib/superadmin/model";
-import type { ClientState } from "@/lib/superadmin/types";
+import { blockProblem } from "@/lib/superadmin/model";
+import type { ClientState, UsageState } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 
 /** El «?» con la definición de un número, igual que el `InfoTip` del Panel pero con texto propio. */

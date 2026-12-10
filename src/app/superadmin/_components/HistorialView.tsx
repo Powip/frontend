@@ -7,7 +7,7 @@ import { useAdminActions, useAdminClients, useSuperadminCompanies, useUsersSumma
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
-import { buildClientRows, fullName } from "@/lib/superadmin/model";
+import { fullName } from "@/lib/superadmin/model";
 import type { AdminAction } from "@/lib/superadmin/types";
 import { Nota } from "./acciones/ui";
 import { Bloque, BotonExcel } from "./ui";
@@ -37,20 +37,21 @@ export function HistorialView() {
 
   const filas = useMemo<Fila[]>(() => {
     const nombreUsuario = new Map((users.data ?? []).map((u) => [u.id, fullName(u)]));
-    const rows = buildClientRows({
-      companies: companies.data ?? null,
-      clients: clients.data ?? null,
-      users: users.data ?? null,
-      usage: null,
-      now: new Date(),
-    });
-    const porEmpresa = new Map(rows.filter((r) => r.companyId).map((r) => [r.companyId as string, r]));
-    const porDueño = new Map(rows.filter((r) => r.ownerId).map((r) => [r.ownerId as string, r]));
-    const filaDelCliente = (a: AdminAction) =>
+    // Solo hacen falta los nombres: la empresa de la acción o, si no, la del dueño (la última, como la ficha que abre).
+    const porEmpresa = new Map((companies.data ?? []).map((c) => [c.id, c]));
+    const porDueño = new Map((companies.data ?? []).filter((c) => c.userId).map((c) => [c.userId, c]));
+    const empresaDelCliente = (a: AdminAction) =>
       (a.companyId && porEmpresa.get(a.companyId)) || (a.targetUserId && porDueño.get(a.targetUserId)) || null;
+    // Quien tiene suscripción y ninguna empresa es un cliente por sí mismo (su ficha es `user:<id>`): es su propio dueño.
+    const conSuscripcion = new Set((clients.data?.clients ?? []).filter((c) => c.state !== "NEVER_PAID").map((c) => c.userId));
+    const dueñoDelCliente = (a: AdminAction): string | undefined => {
+      const empresa = empresaDelCliente(a);
+      if (empresa) return empresa.userId;
+      return a.targetUserId && conSuscripcion.has(a.targetUserId) ? a.targetUserId : undefined;
+    };
     const cliente = (a: AdminAction): Fila["cliente"] => {
-      const row = filaDelCliente(a);
-      if (row) return { key: row.key, nombre: row.name };
+      const empresa = empresaDelCliente(a);
+      if (empresa) return { key: empresa.id, nombre: empresa.name };
       if (a.companyId) return { key: a.companyId, nombre: `Empresa ${a.companyId.slice(0, 8)}` };
       if (a.targetUserId) return { key: `user:${a.targetUserId}`, nombre: nombreUsuario.get(a.targetUserId) ?? `Usuario ${a.targetUserId.slice(0, 8)}` };
       return null;
@@ -61,7 +62,7 @@ export function HistorialView() {
         accion: a,
         quien: (a.actorUserId && nombreUsuario.get(a.actorUserId)) || "—",
         // Una acción de Usuarios sobre una cuenta que no es la del dueño de ese cliente dice de quién es.
-        texto: textoAccion(a, cuentaDeLaAccion(a, filaDelCliente(a)?.ownerId, (id) => nombreUsuario.get(id))),
+        texto: textoAccion(a, cuentaDeLaAccion(a, dueñoDelCliente(a), (id) => nombreUsuario.get(id))),
         cliente: cliente(a),
       }));
   }, [acciones.data, users.data, companies.data, clients.data]);

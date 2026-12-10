@@ -8,7 +8,8 @@ import { CATALOGO, type FilaIntegracion, type GrupoIntegracion, type ProveedorUp
  * - «Servicios de Powip» (plan 11, tanda-3-diseno §4.2, §4.3 y §5.2): la salud de cada servicio y los problemas que
  *   ninguno resuelve solo.
  * - El monitor de integraciones (plan 18, tanda-4-diseno §7): volumen, uptime y estado de cada integración.
- * - Las integraciones conectadas de cada empresa (plan 18 F2, tanda-3-diseno §4.4 y §5.3), para Clientes y la ficha.
+ * - Las integraciones conectadas de cada empresa (plan 18 F2, tanda-3-diseno §4.4 y §5.3). Desde T5-1 Clientes y la
+ *   ficha las leen de `admin/insights`; `?parte=integraciones` y `?parte=uso-addons` quedan sin consumidor en el panel.
  *
  * Todo corre en el servidor porque las rutas internas solo aceptan `x-internal-token`. Cada llamada tiene 3 s; cada
  * bloque cae solo (`ok: false`) y los demás se muestran. Las respuestas buenas se guardan 30 s; una falla no se guarda,
@@ -242,8 +243,9 @@ function esProblemasIntegraciones(x: unknown): x is ProblemasIntegraciones {
 /**
  * Una integración conectada de una empresa (ms-integrations `GET /internal/platform/integrations`). `grupo` lo pone el
  * servicio con su propia lista del corte (`INTEGRATIONS_CUT_BY_ENFORCEMENT`): `CORTE` = la corta `INTEGRATIONS_ENFORCEMENT`,
- * `INFO` = solo informativa. Es la fuente de verdad del grupo; si falta o trae otro valor, el panel usa su copia de esa
- * lista (`INTEGRACIONES_DEL_CORTE`, en el modelo). Las guías de 30 días que manda el servicio no se leen.
+ * `INFO` = solo informativa. Es la fuente de verdad del grupo. Desde T5-1 el panel ya no arma las integraciones de cada
+ * empresa: le llegan resueltas (con `cut`) en `admin/insights` de ms-subscription, que guarda su propia copia de respaldo
+ * de esa lista. Las guías de 30 días que manda el servicio no se leen.
  */
 export interface IntegracionConectada {
   codigo: string;
@@ -375,7 +377,7 @@ const leerIntegraciones = (deps: Dependencias) =>
 
 /**
  * `?parte=integraciones`: lo conectado de cada empresa. Un solo servicio (ms-integrations), 3 s y 30 s de caché; sin
- * respuesta o con una forma que no es la esperada sale `{ ok: false }` y Clientes dice «—», sin tumbar nada más.
+ * respuesta o con una forma que no es la esperada sale `{ ok: false }`, sin tumbar nada más.
  */
 export async function leerIntegracionesPorEmpresa(parcial: Partial<Dependencias> = {}): Promise<Bloque<IntegracionesDeEmpresa[]>> {
   return (await leerIntegraciones(conDefectos(parcial))).bloque;

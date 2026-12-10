@@ -6,7 +6,7 @@ import { AdminTable, type ColumnaTabla, claseBotonPrimario, claseBotonSecundario
 import { useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import type { OrigenAlta } from "@/lib/superadmin/alta";
-import { type ClientRow, fullName, gatewayLabel, pendientesDeAlta, type RegistradoSinPagar } from "@/lib/superadmin/model";
+import { fullName, gatewayLabel, type PlanSinEmpresa, pendientesDeAlta, type RegistradoSinPagar } from "@/lib/superadmin/model";
 import type { UserSummary } from "@/lib/superadmin/types";
 import { AltaDialog, type DestinoFicha, type PrefillAlta } from "./acciones/AltaDialog";
 import { Bloque, EstadoCliente, Pastilla, type QueryBloque } from "./ui";
@@ -90,7 +90,6 @@ function Persona({ nombre, correo }: { nombre: string; correo: string | null }) 
 }
 
 export function AltasView({ now: nowProp }: { now?: Date }) {
-  const [now] = useState(() => nowProp ?? new Date());
   const router = useRouter();
   const clients = useAdminClients();
   const companies = useSuperadminCompanies();
@@ -104,7 +103,6 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       users: users.data ?? [],
       companies: companies.data,
       clients: clients.data,
-      now,
     });
     return {
       conPlanSinEmpresa: [...conPlanSinEmpresa].sort((a, b) =>
@@ -112,7 +110,7 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       ),
       sinPlan: [...sinPlan].sort((a, b) => (b.user.createdAt ?? "").localeCompare(a.user.createdAt ?? "")),
     };
-  }, [clients.data, companies.data, users.data, now]);
+  }, [clients.data, companies.data, users.data]);
   const texto = busqueda.trim().toLowerCase();
   const sinPlanVisibles = texto
     ? pendientes.sinPlan.filter((r) => [fullName(r.user), r.user.name, r.user.surname, r.user.email].some((v) => v?.toLowerCase().includes(texto)))
@@ -127,7 +125,7 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
     router.push(`/superadmin/clientes?ficha=${encodeURIComponent(companyId ?? `user:${userId}`)}`);
   };
 
-  const columnasPago: ColumnaTabla<ClientRow>[] = [
+  const columnasPago: ColumnaTabla<PlanSinEmpresa>[] = [
     {
       id: "cliente",
       header: "Cliente",

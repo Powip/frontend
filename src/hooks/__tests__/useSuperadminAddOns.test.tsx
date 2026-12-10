@@ -1,22 +1,22 @@
 /**
- * Tests: useOffers y useSunatUsage (FEAT-37 T4-2) — piden con la clave acordada y solo con una sesión de superadmin.
+ * Tests: useOffers (FEAT-37 T4-2) — pide con la clave acordada y solo con una sesión de superadmin. El uso de SUNAT por
+ * empresa ya no se pide desde el navegador: llega dentro de `admin/insights` (T5-1).
  */
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 
-import { useOffers, useSunatUsage } from "../useSuperadminData";
+import { useOffers } from "../useSuperadminData";
 
 const mockAuth: { current: unknown } = { current: null };
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: mockAuth.current }) }));
 jest.mock("@/config/permissions.config", () => ({ isSuperadmin: (u?: { platformAdmin?: boolean }) => !!u?.platformAdmin }));
 jest.mock("@/services/superadminActions", () => ({ getAdminActions: jest.fn(), getOfertas: jest.fn() }));
-jest.mock("@/services/superadminPlataforma", () => ({ getUsoAddOns: jest.fn() }));
+jest.mock("@/services/superadminPlataforma", () => ({}));
 jest.mock("@/services/superadminService", () => ({}));
 jest.mock("@/services/superadminUnitEconomics", () => ({}));
 
 import { getOfertas } from "@/services/superadminActions";
-import { getUsoAddOns } from "@/services/superadminPlataforma";
 
 const SUPERADMIN = { accessToken: "t", user: { platformAdmin: true } };
 
@@ -40,18 +40,9 @@ it("useOffers pide las ofertas con 90 días y guarda bajo ['superadmin', 'offers
   expect(client.getQueryData(["superadmin", "offers"])).toEqual([{ id: "o-1" }]);
 });
 
-it("useSunatUsage guarda bajo ['superadmin', 'sunat-usage']", async () => {
-  (getUsoAddOns as jest.Mock).mockResolvedValue({ sunat: { ok: false } });
-  const { client, wrapper } = envoltorio();
-  const { result } = renderHook(() => useSunatUsage(), { wrapper });
-  await waitFor(() => expect(result.current.data).toEqual({ sunat: { ok: false } }));
-  expect(client.getQueryData(["superadmin", "sunat-usage"])).toEqual({ sunat: { ok: false } });
-});
-
-it("sin sesión de superadmin ninguno de los dos pide nada", () => {
+it("sin sesión de superadmin no pide nada", () => {
   mockAuth.current = { accessToken: "t", user: { platformAdmin: false } };
   const { wrapper } = envoltorio();
-  renderHook(() => ({ a: useOffers(), b: useSunatUsage() }), { wrapper });
+  renderHook(() => useOffers(), { wrapper });
   expect(getOfertas).not.toHaveBeenCalled();
-  expect(getUsoAddOns).not.toHaveBeenCalled();
 });
