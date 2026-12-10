@@ -1,10 +1,11 @@
 /**
  * Tests: «Dar de baja», «Deshacer baja» y «Cortar ahora» del superadmin (FEAT-37 E3). Datos inventados.
+ * D5-6: si la baja rige hoy y los días pagados que se pierden vienen de la vista previa del backend (mockeada).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AdminClient } from "@/lib/superadmin/types";
-import { cortarAhora, deshacerBaja, programarBaja } from "@/services/superadminActions";
+import type { AdminClient, VistaPreviaBaja } from "@/lib/superadmin/types";
+import { cortarAhora, deshacerBaja, previsualizarBaja, programarBaja } from "@/services/superadminActions";
 import { toast } from "sonner";
 import { BajaDialog, CortarAhoraDialog, DeshacerBajaDialog, type EmpresaDelCorte } from "../_components/acciones/BajaDialog";
 
@@ -12,15 +13,23 @@ jest.mock("@/services/superadminActions", () => ({
   programarBaja: jest.fn(),
   deshacerBaja: jest.fn(),
   cortarAhora: jest.fn(),
+  previsualizarBaja: jest.fn(),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const mockBaja = programarBaja as jest.Mock;
 const mockDeshacer = deshacerBaja as jest.Mock;
 const mockCortar = cortarAhora as jest.Mock;
+const mockPrevia = previsualizarBaja as jest.Mock;
 
-// Hoy en Lima: 10-12-2026.
-const NOW = new Date("2026-12-10T15:00:00Z");
+/** Lo que respondería el backend (valores fijos): vigente, termina el 24-12 y le quedan 14 días. */
+const previa = (over: Partial<VistaPreviaBaja> = {}): VistaPreviaBaja => ({
+  endDate: "2026-12-24",
+  immediate: false,
+  lostDays: 14,
+  durationDays: 30,
+  ...over,
+});
 
 const client = (over: Partial<AdminClient> = {}): AdminClient => ({
   userId: "u1",
@@ -64,6 +73,7 @@ const conBaja = (over: Partial<AdminClient> = {}) =>
   manual({ cancelRequestedAt: "2026-12-05T10:00:00", cancelReason: "Cierra el negocio", canUndoCancel: true, ...over });
 
 const RESPUESTA = { subscription: { id: "s1" }, payment: null };
+const RESPUESTA_CANCELADA = { subscription: { id: "s1", status: "CANCELED" }, payment: null };
 
 const DEMO: EmpresaDelCorte = { id: "c1", name: "Empresa Demo", exempt: false, suspended: false };
 
@@ -84,12 +94,14 @@ beforeEach(() => {
   mockBaja.mockReset();
   mockDeshacer.mockReset();
   mockCortar.mockReset();
+  mockPrevia.mockReset();
+  mockPrevia.mockResolvedValue(previa());
 });
 
 const envolver = (hijo: React.ReactNode) => <QueryClientProvider client={new QueryClient()}>{hijo}</QueryClientProvider>;
 
 const pintarBaja = (c: AdminClient = client(), onClose = jest.fn()) => {
-  render(envolver(<BajaDialog client={c} onClose={onClose} now={NOW} />));
+  render(envolver(<BajaDialog client={c} onClose={onClose} />));
   return onClose;
 };
 const pintarDeshacer = (c: AdminClient = conBaja(), onClose = jest.fn()) => {
@@ -97,7 +109,7 @@ const pintarDeshacer = (c: AdminClient = conBaja(), onClose = jest.fn()) => {
   return onClose;
 };
 const pintarCortar = (c: AdminClient = client(), empresas: EmpresaDelCorte[] = [DEMO], onClose = jest.fn()) => {
-  render(envolver(<CortarAhoraDialog client={c} empresas={empresas} onClose={onClose} now={NOW} />));
+  render(envolver(<CortarAhoraDialog client={c} empresas={empresas} onClose={onClose} />));
   return onClose;
 };
 
@@ -107,25 +119,26 @@ const escribirMotivo = (texto = "Lo pidió el cliente") => fireEvent.change(scre
 const escribirNombre = (texto: string) => fireEvent.change(screen.getByLabelText("Nombre de la empresa"), { target: { value: texto } });
 
 describe("BajaDialog", () => {
-  it("bajaMuestraHastaCuandoYLoQueCorta: una manual sin nada más dice solo hasta cuándo", () => {
+  it("bajaMuestraHastaCuandoYLoQueCorta: una manual sin nada más dice solo hasta cuándo", async () => {
     pintarBaja(manual());
-    expect(screen.getByText('Sigue con acceso hasta el 24-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
+    expect(await screen.findByText('Sigue con acceso hasta el 24-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
     expect(screen.queryByText(/Flow no le cobra más/)).not.toBeInTheDocument();
     expect(screen.queryByText(/RUC extra/)).not.toBeInTheDocument();
   });
 
-  it("bajaMuestraHastaCuandoYLoQueCorta: con Flow suma «Flow no le cobra más»", () => {
+  it("bajaMuestraHastaCuandoYLoQueCorta: con Flow suma «Flow no le cobra más»", async () => {
     pintarBaja(client());
-    expect(screen.getByText('Sigue con acceso hasta el 24-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
+    expect(mockPrevia).toHaveBeenCalledWith("s1", expect.anything());
+    expect(await screen.findByText('Sigue con acceso hasta el 24-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
     expect(screen.getByText("Flow no le cobra más")).toBeInTheDocument();
   });
 
-  it("bajaMuestraHastaCuandoYLoQueCorta: una manual con una Flow programada también suma «Flow no le cobra más»", () => {
+  it("bajaMuestraHastaCuandoYLoQueCorta: una manual con una Flow programada también suma «Flow no le cobra más»", async () => {
     pintarBaja(manual({ scheduled: { plan: "Medium", startDate: "2026-12-25", amount: 199 } }));
-    expect(screen.getByText("Flow no le cobra más")).toBeInTheDocument();
+    expect(await screen.findByText("Flow no le cobra más")).toBeInTheDocument();
   });
 
-  it("bajaMuestraHastaCuandoYLoQueCorta: con RUC extra suma cuántos dejan de renovarse (solo los que renuevan)", () => {
+  it("bajaMuestraHastaCuandoYLoQueCorta: con RUC extra suma cuántos dejan de renovarse (solo los que renuevan)", async () => {
     pintarBaja(
       client({
         extraRucs: [
@@ -135,20 +148,22 @@ describe("BajaDialog", () => {
         ],
       }),
     );
-    expect(screen.getByText("Sus 2 RUC extra dejan de renovarse")).toBeInTheDocument();
+    expect(await screen.findByText("Sus 2 RUC extra dejan de renovarse")).toBeInTheDocument();
   });
 
   describe("una suscripción que ya venció (el backend corta en el acto)", () => {
-    // Hoy en Lima: 10-12-2026. Con el último día pagado antes de hoy no hay nada que respetar: la baja rige hoy.
+    // Sin días pagados (lo dice la vista previa: `immediate`) no hay nada que respetar: la baja rige hoy.
     const YA_VENCIO = 'Ya venció el 08-12-2026: la baja corre hoy. Queda como "Se fue"';
+    beforeEach(() => mockPrevia.mockResolvedValue(previa({ endDate: "2026-12-08", immediate: true, lostDays: 0 })));
 
-    it("bajaVencidaDiceQueCorreHoy: en mora, con el fin antes de hoy, no promete acceso", () => {
+    it("bajaVencidaDiceQueCorreHoy: en mora, sin días pagados, no promete acceso", async () => {
       pintarBaja(manual({ state: "OVERDUE", endDate: "2026-12-08" }));
-      expect(screen.getByText(YA_VENCIO)).toBeInTheDocument();
+      expect(await screen.findByText(YA_VENCIO)).toBeInTheDocument();
+      expect(screen.getByText("Da de baja Basic: no quedan días pagados.")).toBeInTheDocument();
       expect(screen.queryByText(/Sigue con acceso hasta/)).not.toBeInTheDocument();
     });
 
-    it("bajaVencidaDiceQueCorreHoy: suma las líneas de Flow y de RUC extra como siempre", () => {
+    it("bajaVencidaDiceQueCorreHoy: suma las líneas de Flow y de RUC extra como siempre", async () => {
       pintarBaja(
         client({
           state: "OVERDUE",
@@ -159,14 +174,14 @@ describe("BajaDialog", () => {
           ],
         }),
       );
-      expect(screen.getByText(YA_VENCIO)).toBeInTheDocument();
+      expect(await screen.findByText(YA_VENCIO)).toBeInTheDocument();
       expect(screen.getByText("Flow no le cobra más")).toBeInTheDocument();
       expect(screen.getByText("Sus 2 RUC extra dejan de renovarse")).toBeInTheDocument();
     });
 
-    it("bajaVencidaDiceQueCorreHoy: el aviso de éxito dice lo mismo", async () => {
+    it("bajaVencidaDiceQueCorreHoy: el aviso de éxito dice lo mismo (lo decide la respuesta: quedó CANCELED)", async () => {
       (toast.success as jest.Mock).mockClear();
-      mockBaja.mockResolvedValue(RESPUESTA);
+      mockBaja.mockResolvedValue(RESPUESTA_CANCELADA);
       const onClose = pintarBaja(manual({ state: "OVERDUE", endDate: "2026-12-08" }));
       escribirMotivo();
       fireEvent.click(confirmar());
@@ -174,15 +189,31 @@ describe("BajaDialog", () => {
       expect(toast.success).toHaveBeenCalledWith('Baja aplicada hoy: ya venció el 08-12-2026 y queda como "Se fue"');
     });
 
-    it("con el último día pagado igual a hoy todavía rige hasta ese día (el backend corta solo si es anterior)", () => {
+    it("con días pagados (aunque el último sea hoy) el backend dice que no es inmediata: rige hasta ese día", async () => {
+      mockPrevia.mockResolvedValue(previa({ endDate: "2026-12-10", immediate: false, lostDays: 0 }));
       pintarBaja(manual({ endDate: "2026-12-10" }));
-      expect(screen.getByText('Sigue con acceso hasta el 10-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
+      expect(await screen.findByText('Sigue con acceso hasta el 10-12-2026. Desde el día siguiente queda como "Se fue"')).toBeInTheDocument();
       expect(screen.queryByText(/Ya venció/)).not.toBeInTheDocument();
     });
 
-    it("el día de Lima manda: a las 02:00 UTC del 11 todavía es el 10 en Lima", () => {
-      render(envolver(<BajaDialog client={manual({ endDate: "2026-12-10" })} onClose={jest.fn()} now={new Date("2026-12-11T02:00:00Z")} />));
-      expect(screen.getByText(/Sigue con acceso hasta el 10-12-2026/)).toBeInTheDocument();
+    it("sin vista previa no promete acceso ni dice que corre hoy: nombra el último día pagado y deja confirmar", async () => {
+      mockPrevia.mockRejectedValue(new Error("Network Error"));
+      mockBaja.mockResolvedValue(RESPUESTA);
+      const onClose = pintarBaja(manual({ endDate: "2026-12-08" }));
+      expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
+      expect(screen.getByText('Último día pagado: 08-12-2026. Después queda como "Se fue"')).toBeInTheDocument();
+      expect(screen.queryByText(/Sigue con acceso hasta/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Ya venció/)).not.toBeInTheDocument();
+      escribirMotivo();
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it("mientras calcula dice «Calculando…»", async () => {
+      mockPrevia.mockReturnValue(new Promise(() => {}));
+      pintarBaja(manual());
+      expect(await screen.findByText("Calculando…")).toBeInTheDocument();
+      expect(screen.queryByText(/Sigue con acceso hasta/)).not.toBeInTheDocument();
     });
 
     it("una suscripción vigente conserva su aviso de éxito de siempre", async () => {
@@ -196,9 +227,9 @@ describe("BajaDialog", () => {
     });
   });
 
-  it("con un solo RUC extra lo dice en singular", () => {
+  it("con un solo RUC extra lo dice en singular", async () => {
     pintarBaja(client({ extraRucs: [{ activeUntil: "2026-12-24", amount: 20, renewing: true }] }));
-    expect(screen.getByText("Su RUC extra deja de renovarse")).toBeInTheDocument();
+    expect(await screen.findByText("Su RUC extra deja de renovarse")).toBeInTheDocument();
   });
 
   it("pide motivo y manda el requestId y el motivo", async () => {
@@ -453,55 +484,53 @@ describe("CortarAhoraDialog", () => {
     });
   });
 
-  it("cortarMuestraLosDiasPerdidos: endDate menos hoy en Lima", () => {
-    // Hoy en Lima es 10-12-2026; el período paga hasta el 24: 14 días.
+  it("cortarMuestraLosDiasPerdidos: los días que da el backend (lostDays)", async () => {
     pintarCortar();
     expect(
-      screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
+      await screen.findByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
     ).toBeInTheDocument();
+    expect(mockPrevia).toHaveBeenCalledWith("s1", expect.anything());
   });
 
-  it("«Flow no le cobra más» solo con Flow: una manual sin Flow no lo dice", () => {
+  it("«Flow no le cobra más» solo con Flow: una manual sin Flow no lo dice", async () => {
     pintarCortar(manual());
-    expect(screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. No hay devolución")).toBeInTheDocument();
+    expect(await screen.findByText("Pierde el acceso hoy. Pierde 14 días pagados. No hay devolución")).toBeInTheDocument();
     expect(screen.queryByText(/Flow no le cobra más/)).not.toBeInTheDocument();
   });
 
-  it("«Flow no le cobra más» también con una Flow programada (el corte la cancela), igual que la baja", () => {
+  it("«Flow no le cobra más» también con una Flow programada (el corte la cancela), igual que la baja", async () => {
     pintarCortar(manual({ scheduled: { plan: "Medium", startDate: "2026-12-25", amount: 199 } }));
     expect(
-      screen.getByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
+      await screen.findByText("Pierde el acceso hoy. Pierde 14 días pagados. Flow no le cobra más. No hay devolución"),
     ).toBeInTheDocument();
   });
 
-  it("cortarMuestraLosDiasPerdidos: usa el día de Lima, no el de UTC", () => {
-    // 02:00 UTC del 11-12 todavía es 21:00 del 10-12 en Lima.
-    render(envolver(<CortarAhoraDialog client={client({ endDate: "2026-12-24" })} empresas={[DEMO]} onClose={jest.fn()} now={new Date("2026-12-11T02:00:00Z")} />));
-    expect(screen.getByText(/Pierde 14 días pagados/)).toBeInTheDocument();
+  it("cortarMuestraLosDiasPerdidos: 0 y un día, en singular", async () => {
+    mockPrevia.mockResolvedValue(previa({ lostDays: 0 }));
+    const { unmount } = render(envolver(<CortarAhoraDialog client={client()} empresas={[DEMO]} onClose={jest.fn()} />));
+    expect(await screen.findByText(/Pierde 0 días pagados/)).toBeInTheDocument();
+    unmount();
+    mockPrevia.mockResolvedValue(previa({ lostDays: 1 }));
+    pintarCortar(client());
+    expect(await screen.findByText(/Pierde 1 día pagado\./)).toBeInTheDocument();
   });
 
-  it("cortarMuestraLosDiasPerdidos: con el último día pagado son 0 y nunca negativos", () => {
-    pintarCortar(client({ endDate: "2026-12-10" }));
-    expect(screen.getByText(/Pierde 0 días pagados/)).toBeInTheDocument();
-  });
-
-  it("cortarMuestraLosDiasPerdidos: un vencimiento ya pasado no da días negativos", () => {
-    pintarCortar(client({ endDate: "2026-12-01", state: "OVERDUE" }));
-    expect(screen.getByText(/Pierde 0 días pagados/)).toBeInTheDocument();
-    expect(screen.queryByText(/-\d/)).not.toBeInTheDocument();
-  });
-
-  it("cortarMuestraLosDiasPerdidos: un día, en singular", () => {
-    pintarCortar(client({ endDate: "2026-12-11" }));
-    expect(screen.getByText(/Pierde 1 día pagado\./)).toBeInTheDocument();
-  });
-
-  it("T5-3: en un plan anual dice que pierde los meses pagados, sin número", () => {
+  it("D5-6: en un plan anual también dice el número (lo calcula el backend)", async () => {
+    mockPrevia.mockResolvedValue(previa({ endDate: "2027-08-01", lostDays: 234, durationDays: 365 }));
     pintarCortar(manual({ durationDays: 365, endDate: "2027-08-01" }));
-    expect(
-      screen.getByText("Pierde el acceso hoy. Es un plan anual: pierde los meses que ya pagó por adelantado. No hay devolución"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/días pagados/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Pierde el acceso hoy. Pierde 234 días pagados. No hay devolución")).toBeInTheDocument();
+  });
+
+  it("sin vista previa no inventa el número y deja cortar igual", async () => {
+    mockPrevia.mockRejectedValue(new Error("Network Error"));
+    mockCortar.mockResolvedValue(RESPUESTA);
+    const onClose = pintarCortar(manual());
+    expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
+    expect(screen.getByText("Pierde el acceso hoy. Pierde los días que ya pagó. No hay devolución")).toBeInTheDocument();
+    escribirMotivo();
+    escribirNombre("Empresa Demo");
+    fireEvent.click(confirmar("Cortar ahora"));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("con una sola empresa no pide elegir y dice cuál es", () => {

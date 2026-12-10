@@ -105,7 +105,9 @@ describe("tarjeta «Suscripción»", () => {
       cliente({
         planMrr: 99,
         addOnsMrr: 49,
-        mrr: 148,
+        // D5-6: el total lo suma el backend (sin RUC extra); el mrr de 168 incluye un RUC extra de 20.
+        monthlyTotal: 148,
+        mrr: 168,
         nextAmount: 148,
         nextChargeDate: "2026-12-25",
         addOns: [{ code: "courier", name: "Courier", amount: 49, endDate: "2027-01-24", manual: false }],
@@ -121,6 +123,16 @@ describe("tarjeta «Suscripción»", () => {
     expect(s.getByText("Próximo pago").nextElementSibling).toHaveTextContent("S/ 148.00 el 25-12-2026");
     expect(s.getByText("Método de pago").nextElementSibling).toHaveTextContent("Flow");
     expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Paga");
+  });
+
+  it("el total mensual es el del backend (monthlyTotal), no la suma en el navegador", () => {
+    pintar(fila(cliente({ planMrr: 99, addOnsMrr: 49, monthlyTotal: 150, mrr: 170 })));
+    expect(tarjeta("Suscripción").getByText("Total mensual").nextElementSibling).toHaveTextContent(/^S\/ 150\.00$/);
+  });
+
+  it("con un ms-subscription viejo (sin monthlyTotal) el total sale del MRR", () => {
+    pintar(fila(cliente({ planMrr: 99, addOnsMrr: 49, mrr: 148 })));
+    expect(tarjeta("Suscripción").getByText("Total mensual").nextElementSibling).toHaveTextContent(/^S\/ 148\.00$/);
   });
 
   it("con un ms-subscription viejo (sin planMrr ni addOnsMrr) el total sale del MRR y el add-on dice «—» sin «/mes»", () => {

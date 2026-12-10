@@ -10,6 +10,7 @@ import {
   crearSuscripcionManual,
   getAuthActions,
   invitar,
+  previsualizarAlta,
 } from "../superadminAlta";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -76,6 +77,30 @@ describe("crearSuscripcionManual", () => {
     };
     await expect(crearSuscripcionManual("u 1", body)).resolves.toBe(resultado);
     expect(post).toHaveBeenCalledWith(`${SUBS}/clients/u%201/manual-subscription`, body);
+  });
+});
+
+describe("previsualizarAlta (D5-6)", () => {
+  const body = {
+    planId: "p-1",
+    startDate: "2026-12-08",
+    addOns: [{ code: "SHALOM_PREMIUM", amount: null }],
+    payment: { paidOn: "2026-12-08" },
+    courtesyUntil: null,
+  };
+  const signal = new AbortController().signal;
+
+  it("con la cuenta conocida va a /clients/{userId}/manual-subscription/preview", async () => {
+    const previa = { total: 129 };
+    post.mockResolvedValue({ data: previa });
+    await expect(previsualizarAlta("u 1", body, signal)).resolves.toBe(previa);
+    expect(post).toHaveBeenCalledWith(`${SUBS}/clients/u%201/manual-subscription/preview`, body, { timeout: 10_000, signal });
+  });
+
+  it("sin cuenta todavía va a /manual-subscription/preview", async () => {
+    post.mockResolvedValue({ data: {} });
+    await previsualizarAlta(null, body, signal);
+    expect(post).toHaveBeenCalledWith(`${SUBS}/manual-subscription/preview`, body, { timeout: 10_000, signal });
   });
 });
 

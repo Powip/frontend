@@ -1,7 +1,7 @@
 // FEAT-37 tanda 2 — reglas puras de las acciones de cobro del superadmin.
 import { enLista, nombresDePasos } from "./activacion";
-import { addDays, diaCorto, hoyLima, limaDay } from "./fechas";
-import type { LimaDay, ManualPaymentMethod } from "./types";
+import { diaCorto, hoyLima, limaDay } from "./fechas";
+import type { ManualPaymentMethod } from "./types";
 
 /** Duración si el backend no la informa (todos los planes manuales de hoy son mensuales). */
 export const DURACION_PLAN_DIAS = 30;
@@ -25,21 +25,6 @@ export const MEDIOS: { value: ManualPaymentMethod; label: string }[] = [
   { value: "EFECTIVO", label: "Efectivo" },
   { value: "OTRO", label: "Otro" },
 ];
-
-/**
- * Qué período cubre un pago manual. Misma regla que `ManualCoverage` del backend: si llega antes del vencimiento
- * (o ese mismo día) cubre desde el día siguiente al fin; si llega después, desde el día del pago. Último día
- * incluido. Solo sirve para mostrar: el valor que vale es el que devuelve el backend.
- */
-export function coberturaManual(
-  currentEnd: LimaDay | null,
-  paidOn: LimaDay,
-  durationDays: number,
-): { from: LimaDay; until: LimaDay } {
-  const anticipado = currentEnd !== null && currentEnd >= paidOn;
-  const inicio = anticipado ? currentEnd : paidOn;
-  return { from: anticipado ? addDays(currentEnd, 1) : paidOn, until: addDays(inicio, durationDays) };
-}
 
 const MENSAJES: Record<string, string> = {
   CANCELED_USE_ALTA: "Está dada de baja: usá Alta.",

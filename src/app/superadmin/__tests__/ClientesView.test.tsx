@@ -39,7 +39,12 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", user: { email: "x" } } }) }));
 jest.mock("@/services/companyService", () => ({ createCompany: jest.fn() }));
 jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResolvedValue(undefined) }));
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
+// Las vistas previas de los diálogos (D5-6) se prueban en cada diálogo; acá quedan sin respuesta.
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  keepPreviousData: undefined,
+  useQuery: () => ({ data: undefined, isFetching: false, isError: false, isPlaceholderData: false, refetch: jest.fn() }),
+}));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/services/superadminListas", () => ({ getClientesPagina: jest.fn() }));
 

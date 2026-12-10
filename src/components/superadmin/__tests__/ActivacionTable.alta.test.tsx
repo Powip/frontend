@@ -13,6 +13,7 @@ import {
   crearSuscripcionManual,
   getAuthActions,
   invitar,
+  previsualizarAlta,
 } from "@/services/superadminAlta";
 import { ActivacionTable } from "../ActivacionTable";
 
@@ -23,6 +24,7 @@ jest.mock("@/services/superadminAlta", () => ({
   crearEmpresaAlta: jest.fn(),
   invitar: jest.fn(),
   getAuthActions: jest.fn(),
+  previsualizarAlta: jest.fn(),
 }));
 jest.mock("@/services/onboardingService", () => ({ fetchPlans: jest.fn(), fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -79,6 +81,21 @@ beforeAll(() => {
   });
 });
 
+/** D5-6: la vista previa del alta (la arma el backend); fija para el plan Basic de 99. */
+const PREVIA_ALTA = {
+  currency: "PEN",
+  plan: "Basic",
+  durationDays: 30,
+  annual: false,
+  planAmount: 99,
+  addOns: [],
+  total: 99,
+  perMonth: 99,
+  courtesy: false,
+  period: { start: "2026-12-10", end: "2027-01-09" },
+  warnings: [],
+};
+
 beforeEach(() => {
   [buscarCuentas, asegurarDueño, crearSuscripcionManual, crearEmpresaAlta, invitar, getAuthActions, mockFetch].forEach((m) =>
     (m as jest.Mock).mockReset(),
@@ -95,6 +112,7 @@ beforeEach(() => {
   (crearEmpresaAlta as jest.Mock).mockResolvedValue({ id: "c-1", name: "Negocio de prueba", store_id: "t-1", ownerSync: "ok", warehouse: "ok" });
   (invitar as jest.Mock).mockResolvedValue({ sentTo: "lia@ejemplo.test", expiresAt: "2026-12-13T15:00:00Z" });
   (getAuthActions as jest.Mock).mockResolvedValue([]);
+  (previsualizarAlta as jest.Mock).mockReset().mockResolvedValue(PREVIA_ALTA);
   mockFetch.mockImplementation(async () => respuesta(true));
   global.fetch = mockFetch as unknown as typeof fetch;
 });
@@ -177,6 +195,8 @@ describe("Dar de alta en la tabla de activaciones", () => {
     escribir("Plan", "p-basic");
     fireEvent.click(screen.getByRole("radio", { name: "Meta Ads" }));
     escribir("Dirección de facturación", "Av. Ejemplo 123");
+    // El monto sugerido del pago llega con la vista previa del backend (D5-6).
+    await waitFor(() => expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("99"));
     await pulsar("Dar de alta");
     await screen.findByRole("button", { name: "Abrir ficha" });
     await waitFor(() => expect(mockRouter.refresh).toHaveBeenCalledTimes(1));

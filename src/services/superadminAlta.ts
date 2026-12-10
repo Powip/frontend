@@ -9,6 +9,8 @@ import type {
   DueñoAsegurado,
   EmpresaAltaCreada,
   InvitacionEnviada,
+  VistaPreviaAlta,
+  VistaPreviaAltaBody,
 } from "@/lib/superadmin/types";
 
 // FEAT-37 E2 — alta completa del cliente desde el panel (solo superadmin). Llama a ms-auth (cuenta del dueño y link
@@ -35,6 +37,20 @@ export async function asegurarDueño(body: AsegurarDueñoBody): Promise<DueñoAs
 /** Paso 2: la suscripción manual del cliente (con su pago o como cortesía) y el canal por el que llegó. */
 export async function crearSuscripcionManual(userId: string, body: AltaSuscripcionBody): Promise<AltaSuscripcionResultado> {
   const { data } = await axiosAuth.post(`${subs()}/clients/${id(userId)}/manual-subscription`, body);
+  return data;
+}
+
+/**
+ * D5-6: vista previa del paso 2 (montos, total, total por mes, período y avisos), calculada por el backend con las mismas
+ * funciones que el alta. Sin `userId` (la cuenta todavía no se creó) va a la ruta sin cliente: no cambia ningún número.
+ */
+export async function previsualizarAlta(
+  userId: string | null,
+  body: VistaPreviaAltaBody,
+  signal?: AbortSignal,
+): Promise<VistaPreviaAlta> {
+  const url = userId ? `${subs()}/clients/${id(userId)}/manual-subscription/preview` : `${subs()}/manual-subscription/preview`;
+  const { data } = await axiosAuth.post(url, body, { timeout: 10_000, signal });
   return data;
 }
 

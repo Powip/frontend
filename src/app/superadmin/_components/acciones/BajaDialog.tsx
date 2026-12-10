@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { DURACION_PLAN_DIAS, esPlanAnual, nombreCoincide } from "@/lib/superadmin/acciones";
-import { diaCorto, diasEntre, hoyLima, limaDay } from "@/lib/superadmin/fechas";
-import type { AdminClient, BajaDeshecha, LimaDay } from "@/lib/superadmin/types";
-import { cortarAhora, deshacerBaja, programarBaja } from "@/services/superadminActions";
+import { nombreCoincide } from "@/lib/superadmin/acciones";
+import { diaCorto } from "@/lib/superadmin/fechas";
+import type { AdminClient, BajaDeshecha } from "@/lib/superadmin/types";
+import { cortarAhora, deshacerBaja, previsualizarBaja, programarBaja } from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, IdsDeFlow, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
+import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
 
 // FEAT-37 E3 — dar de baja al final de lo pagado, deshacer esa baja (solo una manual) y cortar el acceso ahora.
 // Los tres usan el contexto «baja» de `mensajeError`. Con `FLOW_ERROR` o `FLOW_REVIEW_NEEDED` nunca se reintenta con un
 // requestId nuevo solo: «Reintentar» conserva el mismo y, si Flow pudo haber aplicado el cambio, se ofrece solo cerrar.
+// D5-6: si la baja rige hoy (sin días pagados) y cuántos días pagados se pierden al cortar los da la vista previa del
+// backend (`cancel-preview`), con las mismas funciones que la baja y el corte.
 
 /** Una suscripción de Flow, o una manual con una Flow programada (FEAT-25): la baja y el corte también la cancelan. */
 const conFlow = (client: AdminClient) => client.gateway === "FLOW" || !!client.scheduled;
@@ -18,22 +21,31 @@ const conFlow = (client: AdminClient) => client.gateway === "FLOW" || !!client.s
 /** RUC extra que se están renovando: son los que la baja deja de renovar. */
 const rucsQueRenuevan = (client: AdminClient) => client.extraRucs.filter((r) => r.renewing).length;
 
-/**
- * Sin días pagados: el último ya pasó (en Lima). El backend no programa nada: la baja rige en el acto y queda como «Se fue».
- * Con el último día igual a hoy todavía rige hasta ese día.
- */
-const yaVencio = (client: AdminClient, hoy: LimaDay): boolean => !!client.endDate && client.endDate < hoy;
+/** La vista previa de la baja: la comparten «Dar de baja» y «Cortar ahora». */
+function useVistaPreviaBaja(client: AdminClient) {
+  const subscriptionId = client.subscriptionId ?? "";
+  return useVistaPrevia({
+    clave: ["baja", subscriptionId],
+    cuerpo: null,
+    pedir: (_cuerpo, signal) => previsualizarBaja(subscriptionId, signal),
+    habilitada: !!client.subscriptionId,
+  });
+}
 
 /**
  * Lo que dice el diálogo de baja (textos fijos del plan 9; solo se suman los agregados que corresponden). Cada línea va
- * aparte: la primera siempre, «Flow no le cobra más» si hay Flow, y los RUC extra si renuevan. Con la suscripción ya
- * vencida (`hoy` es el día de Lima), la primera dice que la baja corre hoy en vez de prometer acceso.
+ * aparte: la primera siempre, «Flow no le cobra más» si hay Flow, y los RUC extra si renuevan. `sinDiasPagados` lo dice
+ * el backend (`immediate` de la vista previa): true = ya venció y la baja corre hoy; false = sigue con acceso hasta el
+ * fin; null = no se sabe (sin vista previa): solo se nombra el último día pagado.
  */
-export function textoDeBaja(client: AdminClient, hoy?: LimaDay): string[] {
+export function textoDeBaja(client: AdminClient, sinDiasPagados: boolean | null = false): string[] {
+  const fin = diaCorto(client.endDate, true);
   const lineas = [
-    hoy && yaVencio(client, hoy)
-      ? `Ya venció el ${diaCorto(client.endDate, true)}: la baja corre hoy. Queda como "Se fue"`
-      : `Sigue con acceso hasta el ${diaCorto(client.endDate, true)}. Desde el día siguiente queda como "Se fue"`,
+    sinDiasPagados === true
+      ? `Ya venció el ${fin}: la baja corre hoy. Queda como "Se fue"`
+      : sinDiasPagados === false
+        ? `Sigue con acceso hasta el ${fin}. Desde el día siguiente queda como "Se fue"`
+        : `Último día pagado: ${fin}. Después queda como "Se fue"`,
   ];
   if (conFlow(client)) lineas.push("Flow no le cobra más");
   const rucs = rucsQueRenuevan(client);
@@ -42,20 +54,14 @@ export function textoDeBaja(client: AdminClient, hoy?: LimaDay): string[] {
   return lineas;
 }
 
-/** Días pagados que quedan: `endDate` menos hoy en Lima, enteros y nunca negativos. Sin fecha de fin, 0. */
-export function diasPagadosRestantes(endDate: LimaDay | null, hoy: LimaDay): number {
-  return endDate ? Math.max(0, diasEntre(hoy, limaDay(endDate))) : 0;
-}
-
 /**
  * Texto fijo del plan 9 para «Cortar ahora». «Flow no le cobra más» solo si hay Flow (la suscripción o una programada), igual
- * que en el texto de la baja. T5-3: en un plan anual no se dice un número (no se calculan meses en el navegador): pierde
- * los meses que ya pagó.
+ * que en el texto de la baja. `dias` = días pagados que se pierden (`lostDays` de la vista previa, también en un anual);
+ * null = no se sabe (sin vista previa).
  */
-export function textoCortarAhora(dias: number, hayFlow: boolean, anual = false): string {
-  const pierde = anual
-    ? "Es un plan anual: pierde los meses que ya pagó por adelantado."
-    : `Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}.`;
+export function textoCortarAhora(dias: number | null, hayFlow: boolean): string {
+  const pierde =
+    dias === null ? "Pierde los días que ya pagó." : `Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}.`;
   return `Pierde el acceso hoy. ${pierde}${hayFlow ? " Flow no le cobra más." : ""} No hay devolución`;
 }
 
@@ -74,17 +80,19 @@ export function avisosDeBajaDeshecha(resultado: Partial<BajaDeshecha> | null | u
 }
 
 /** Programa la baja al final del período pagado. */
-export function BajaDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
-  const hoy = hoyLima(now ?? new Date());
-  const vencida = yaVencio(client, hoy);
+export function BajaDialog({ client, onClose }: { client: AdminClient; onClose: () => void }) {
+  const vista = useVistaPreviaBaja(client);
+  const vencida = vista.vigente ? vista.vigente.immediate : null;
   const [motivo, setMotivo] = useState("");
   const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
     (requestId) => programarBaja(client.subscriptionId ?? "", { requestId, reason: motivo.trim() }),
-    vencida
-      ? `Baja aplicada hoy: ya venció el ${diaCorto(client.endDate, true)} y queda como "Se fue"`
-      : client.endDate
-        ? `Baja programada: sigue con acceso hasta el ${diaCorto(client.endDate, true)}`
-        : "Baja programada",
+    // Lo que pasó lo dice la respuesta: sin días pagados, la baja ya quedó CANCELED.
+    (r) =>
+      r.subscription.status === "CANCELED"
+        ? `Baja aplicada hoy: ya venció el ${diaCorto(client.endDate, true)} y queda como "Se fue"`
+        : client.endDate
+          ? `Baja programada: sigue con acceso hasta el ${diaCorto(client.endDate, true)}`
+          : "Baja programada",
     undefined,
     "baja",
   );
@@ -106,11 +114,16 @@ export function BajaDialog({ client, onClose, now }: { client: AdminClient; onCl
       guardando={guardando}
       onClose={onClose}
     >
-      <ul className="list-inside list-disc space-y-0.5 font-semibold text-pc-text">
-        {textoDeBaja(client, hoy).map((linea) => (
-          <li key={linea}>{linea}</li>
-        ))}
-      </ul>
+      {vista.calculando ? (
+        <EstadoVistaPrevia vista={vista} />
+      ) : (
+        <ul className="list-inside list-disc space-y-0.5 font-semibold text-pc-text">
+          {textoDeBaja(client, vencida).map((linea) => (
+            <li key={linea}>{linea}</li>
+          ))}
+        </ul>
+      )}
+      {vista.fallo && <EstadoVistaPrevia vista={vista} />}
       <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         <Motivo id="baja-motivo" value={motivo} onChange={setMotivo} />
       </CamposAccion>
@@ -203,14 +216,13 @@ export function CortarAhoraDialog({
   client,
   empresas,
   onClose,
-  now,
 }: {
   client: AdminClient;
   empresas: EmpresaDelCorte[];
   onClose: () => void;
-  now?: Date;
 }) {
-  const dias = diasPagadosRestantes(client.endDate, hoyLima(now ?? new Date()));
+  const vista = useVistaPreviaBaja(client);
+  const dias = vista.vigente ? vista.vigente.lostDays : null;
   // Con una sola empresa queda elegida; con varias, la persona elige (sin ninguna por defecto).
   const [empresaId, setEmpresaId] = useState(empresas.length === 1 ? empresas[0].id : "");
   const [escrito, setEscrito] = useState("");
@@ -240,7 +252,8 @@ export function CortarAhoraDialog({
       guardando={guardando}
       onClose={onClose}
     >
-      <Nota tono="warn">{textoCortarAhora(dias, conFlow(client), esPlanAnual(client.durationDays ?? DURACION_PLAN_DIAS))}</Nota>
+      <Nota tono="warn">{textoCortarAhora(dias, conFlow(client))}</Nota>
+      <EstadoVistaPrevia vista={vista} />
       {sigueEntrando && <Nota tono="warn">Esta empresa está exenta: aunque cortes, sigue entrando hasta que se quite la exención</Nota>}
       <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         {empresas.length > 1 && (

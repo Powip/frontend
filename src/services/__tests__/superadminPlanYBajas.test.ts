@@ -7,7 +7,11 @@ import {
   cortarAhora,
   deshacerBaja,
   deshacerCambioDePlan,
+  previsualizarAddOn,
+  previsualizarBaja,
+  previsualizarPago,
   previsualizarPlan,
+  previsualizarQuitarAddOn,
   programarBaja,
 } from "../superadminActions";
 
@@ -97,4 +101,31 @@ it("un error del backend sube tal cual, para que mensajeError lo lea", async () 
   const error = Object.assign(new Error("Request failed"), { response: { status: 409, data: { code: "SAME_PLAN" } } });
   post.mockRejectedValue(error);
   await expect(cambiarPlan(SUB, { requestId: "r-1", planId: "p-1", reason: "x" })).rejects.toBe(error);
+});
+
+describe("vistas previas de los diálogos (D5-6)", () => {
+  const signal = new AbortController().signal;
+
+  it("previsualizarPago hace POST a payments/preview con el cuerpo, tope de 10 s y la señal para cancelar", async () => {
+    const previa = { currency: "PEN", kind: "RENEWAL", suggestedAmount: 99, coverage: null, durationDays: 30, warnings: [] };
+    post.mockResolvedValue({ data: previa });
+    const body = { amount: null, paidOn: "2026-12-10", kind: "RENEWAL" as const, renew: false };
+    await expect(previsualizarPago(SUB, body, signal)).resolves.toBe(previa);
+    expect(post).toHaveBeenCalledWith(`${BASE}/subscriptions/s%201/payments/preview`, body, { timeout: 10_000, signal });
+  });
+
+  it("previsualizarAddOn hace POST a add-ons/preview", async () => {
+    post.mockResolvedValue({ data: { code: "ia" } });
+    const body = { code: "ia", courtesy: false, amount: null };
+    await previsualizarAddOn(SUB, body, signal);
+    expect(post).toHaveBeenCalledWith(`${BASE}/subscriptions/s%201/add-ons/preview`, body, { timeout: 10_000, signal });
+  });
+
+  it("previsualizarQuitarAddOn y previsualizarBaja hacen POST sin cuerpo", async () => {
+    post.mockResolvedValue({ data: {} });
+    await previsualizarQuitarAddOn(SUB, "ia b", signal);
+    expect(post).toHaveBeenCalledWith(`${BASE}/subscriptions/s%201/add-ons/ia%20b/remove-preview`, undefined, { timeout: 10_000, signal });
+    await previsualizarBaja(SUB, signal);
+    expect(post).toHaveBeenLastCalledWith(`${BASE}/subscriptions/s%201/cancel-preview`, undefined, { timeout: 10_000, signal });
+  });
 });

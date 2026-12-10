@@ -14,6 +14,7 @@ import {
   crearSuscripcionManual,
   getAuthActions,
   invitar,
+  previsualizarAlta,
 } from "@/services/superadminAlta";
 import { LeadCard } from "../LeadCard";
 import { LeadsTable } from "../LeadsTable";
@@ -25,6 +26,7 @@ jest.mock("@/services/superadminAlta", () => ({
   crearEmpresaAlta: jest.fn(),
   invitar: jest.fn(),
   getAuthActions: jest.fn(),
+  previsualizarAlta: jest.fn(),
 }));
 jest.mock("@/services/onboardingService", () => ({ fetchPlans: jest.fn(), fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -113,6 +115,21 @@ beforeAll(() => {
   });
 });
 
+/** D5-6: la vista previa del alta (la arma el backend); fija para el plan Basic de 99. */
+const PREVIA_ALTA = {
+  currency: "PEN",
+  plan: "Basic",
+  durationDays: 30,
+  annual: false,
+  planAmount: 99,
+  addOns: [],
+  total: 99,
+  perMonth: 99,
+  courtesy: false,
+  period: { start: "2026-12-10", end: "2027-01-09" },
+  warnings: [],
+};
+
 beforeEach(() => {
   [mockBuscar, mockCuenta, mockPlan, mockEmpresa, mockInvitar, mockHistorial, mockFetch].forEach((m) => m.mockReset());
   [toast.success, toast.error, toast.warning, mockRouter.push, mockRouter.refresh].forEach((m) => (m as jest.Mock).mockClear());
@@ -124,6 +141,7 @@ beforeEach(() => {
   mockEmpresa.mockResolvedValue(EMPRESA_OK);
   mockInvitar.mockResolvedValue(LINK_OK);
   mockHistorial.mockResolvedValue([]);
+  (previsualizarAlta as jest.Mock).mockReset().mockResolvedValue(PREVIA_ALTA);
   servidor();
   global.fetch = mockFetch as unknown as typeof fetch;
 });
@@ -163,6 +181,8 @@ async function completarLoQueFalta() {
   escribir("Plan", "p-basic");
   fireEvent.click(screen.getByRole("radio", { name: "Meta Ads" }));
   escribir("Dirección de facturación", "Av. Ejemplo 123");
+  // El monto sugerido del pago llega con la vista previa del backend (D5-6).
+  await waitFor(() => expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("99"));
 }
 
 const llamadasA = (ruta: string) => mockFetch.mock.calls.filter(([url]) => url === ruta);

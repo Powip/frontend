@@ -8,7 +8,6 @@ import { useAdminClients } from "@/hooks/useSuperadminData";
 import {
   AVISO_INCIERTO,
   AVISO_MANUAL,
-  coberturaManual,
   esIncierto,
   esMontoValido,
   esPlanAnual,
@@ -32,20 +31,30 @@ import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import { CON_PLAN } from "@/lib/superadmin/model";
 import type { AvisoAlta, CuentaEncontrada, ManualPaymentMethod } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
-import { addOnPrice, type BackendAddOn } from "@/types/onboarding";
-import { asegurarDueño, crearEmpresaAlta, crearSuscripcionManual, getAuthActions, invitar } from "@/services/superadminAlta";
+import {
+  asegurarDueño,
+  crearEmpresaAlta,
+  crearSuscripcionManual,
+  getAuthActions,
+  invitar,
+  previsualizarAlta,
+} from "@/services/superadminAlta";
 import { CANAL_CON_PARTNER } from "./CanalDialog";
 import { AltaBuscar } from "./AltaBuscar";
 import { AltaPasos } from "./AltaPasos";
 import { Botones, Campo, CamposAccion, DialogoAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
+import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
 
 // FEAT-37 E2 — alta completa de un cliente desde el panel, en un diálogo. Busca la cuenta, junta los datos y corre
 // cuatro pasos (cuenta, plan y pago, empresa con almacén, link) con un solo requestId: si uno falla se marca ✗ y
 // «Reintentar» sigue desde ahí. Un paso que salió bien bloquea sus campos, porque repetirlo con el mismo requestId
 // devuelve lo que ya se hizo y no aplicaría un cambio.
-// T5-3: también planes anuales. Con uno anual los add-ons se precargan con su monto anual del catálogo
-// (`addOnPrice`), los textos dicen «por año» y los avisos del backend (`warnings`: un monto que parece mensual) se
-// muestran sin frenar el alta.
+// T5-3: también planes anuales: los textos dicen «por año» y los avisos del backend (`warnings`: un monto que parece
+// mensual) se muestran sin frenar el alta.
+// D5-6 (regla de oro): el navegador no calcula plata. El monto sugerido del pago (plan + add-ons), el de catálogo de cada
+// add-on en el ciclo del plan (un add-on vacío vale ese: lo pone el backend), el período y «ya habría vencido» salen de
+// la vista previa del backend (`manual-subscription/preview`), con las mismas funciones que el alta. Sin vista previa se
+// da de alta igual (el monto del pago se escribe a mano).
 
 const DIAS_ATRAS = 60;
 const CORTESIA_MAX_DIAS = 92;
@@ -213,8 +222,27 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
   const plan = planes.find((p) => p.id === planId) ?? null;
   const anual = !!plan && esPlanAnual(plan.durationInDays);
   const catalogo = (addOnsQ.data ?? []).filter((a) => a.active !== false);
-  const sumaAddOns = catalogo.reduce((total, a) => total + (esMontoValido(addOnsSel[a.code] ?? "") ? Number(addOnsSel[a.code]) : 0), 0);
-  const montoPagoFinal = montoPago ?? (plan ? String(redondear(plan.price + sumaAddOns)) : "");
+  const elegidos = catalogo.filter((a) => a.code in addOnsSel);
+  const hecho = (paso: PasoAlta) => alta.pasos[paso].estado === "ok" || alta.pasos[paso].estado === "salteado";
+  const enFormulario = fase === "form";
+  const sinCuentaYPlan = origen.tipo === "empresa";
+  /** Lo escrito en un add-on: vacío (o inválido) = null, el de catálogo del ciclo. */
+  const montoDeAddOn = (texto: string) => (esMontoValido(texto) ? redondear(Number(texto)) : null);
+
+  const vista = useVistaPrevia({
+    clave: ["alta", userIdConocido],
+    cuerpo: {
+      planId,
+      startDate: FECHA.test(inicio) ? inicio : null,
+      addOns: elegidos.map((a) => ({ code: a.code, amount: montoDeAddOn(addOnsSel[a.code]) })),
+      payment: modo === "pago" ? { paidOn: FECHA.test(fechaPago) ? fechaPago : null } : null,
+      courtesyUntil: modo === "cortesia" && FECHA.test(hasta) ? hasta : null,
+    },
+    pedir: (cuerpo, signal) => previsualizarAlta(userIdConocido, cuerpo, signal),
+    habilitada: enFormulario && !sinCuentaYPlan && !!planId && !hecho("plan"),
+  });
+  const previa = vista.vigente;
+  const montoPagoFinal = montoPago ?? (vista.datos ? String(vista.datos.total) : "");
   const conPartner = canal === CANAL_CON_PARTNER;
   const correoCuenta = elegida?.email ?? cuenta.email;
   const telefonoEmpresaFinal = telefonoEmpresa ?? cuenta.telefono;
@@ -223,28 +251,42 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
   const inicioValido = dentro(inicio, desdeAtras, hoy);
   const fechaPagoValida = dentro(fechaPago, desdeAtras, hoy);
   const hastaValida = dentro(hasta, hoy, addDays(hoy, CORTESIA_MAX_DIAS));
-  const addOnsValidos = Object.values(addOnsSel).every((monto) => esMontoValido(monto));
+  // Vacío = el de catálogo del ciclo del plan.
+  const addOnsValidos = Object.values(addOnsSel).every((monto) => monto.trim() === "" || esMontoValido(monto));
   const pagoValido = modo === "pago" ? esMontoValido(montoPagoFinal) && fechaPagoValida : hastaValida && lleno(motivo);
-  const cobertura =
-    plan && inicioValido
-      ? modo === "pago"
-        ? coberturaManual(null, inicio, plan.durationInDays)
-        : hastaValida
-          ? { from: inicio, until: hasta }
-          : null
+  // Sin tocar el monto del pago, se espera el sugerido antes de dar de alta (si la vista previa falla, se escribe a mano).
+  const esperandoMonto = modo === "pago" && montoPago === null && vista.calculando;
+  const periodo =
+    previa && inicioValido && previa.period.end && (modo === "pago" || hastaValida)
+      ? { from: previa.period.start, until: previa.period.end }
       : null;
   const conAnio = modo === "pago" && (plan?.durationInDays ?? 0) > 31;
-  // Con pago, lo cubierto va desde el inicio: si ya terminó antes de hoy, el backend responde END_DATE_OUT_OF_RANGE.
-  const yaVencido = modo === "pago" && cobertura !== null && cobertura.until < hoy;
+  // Los avisos del backend que bloquean son los 422 del alta (por ejemplo, «el plan ya habría vencido»). Los que ya dice
+  // el formulario (mismo campo, mismo botón frenado) no se repiten.
+  const avisosPrevia = previa?.warnings ?? [];
+  const yaLoDiceElFormulario = (code: string) =>
+    (code === "START_DATE_OUT_OF_RANGE" && !inicioValido) ||
+    (code === "PAID_ON_OUT_OF_RANGE" && !fechaPagoValida) ||
+    (code === "COURTESY_REQUIRED" && hasta === "") ||
+    (code === "END_DATE_OUT_OF_RANGE" && modo === "cortesia" && !hastaValida);
+  const avisosVisibles = avisosPrevia.filter((a) => !yaLoDiceElFormulario(a.code));
+  const bloqueaPrevia = avisosPrevia.some((a) => a.blocking);
+  const lineaPrevia = (code: string) => vista.datos?.addOns.find((l) => l.code === code) ?? null;
   const valido: Record<PasoAlta, boolean> = {
     cuenta:
       existingUserId !== null ||
       (correoValido(cuenta.email) && lleno(cuenta.nombre) && lleno(cuenta.apellido) && lleno(cuenta.documento) && lleno(cuenta.telefono)),
-    plan: !!plan && inicioValido && addOnsValidos && pagoValido && canales.some((c) => c.code === canal) && !yaVencido,
+    plan:
+      !!plan &&
+      inicioValido &&
+      addOnsValidos &&
+      pagoValido &&
+      canales.some((c) => c.code === canal) &&
+      !esperandoMonto &&
+      !bloqueaPrevia,
     empresa: lleno(empresa.nombre) && lleno(empresa.direccion) && lleno(telefonoEmpresaFinal) && correoValido(correoFacturacionFinal),
     link: true,
   };
-  const hecho = (paso: PasoAlta) => alta.pasos[paso].estado === "ok" || alta.pasos[paso].estado === "salteado";
   const puedeCorrer = PASOS_ALTA.every((paso) => hecho(paso) || valido[paso]);
   const terminada = corrio && pasoActual(alta) === null;
 
@@ -280,7 +322,8 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
         requestId,
         planId,
         startDate: inicio,
-        addOns: catalogo.filter((a) => a.code in addOnsSel).map((a) => ({ code: a.code, amount: redondear(Number(addOnsSel[a.code])) })),
+        // Vacío = null: el backend pone el de catálogo del ciclo del plan.
+        addOns: elegidos.map((a) => ({ code: a.code, amount: lleno(addOnsSel[a.code]) ? redondear(Number(addOnsSel[a.code])) : null })),
         payment:
           modo === "pago"
             ? { amount: redondear(Number(montoPagoFinal)), paidOn: fechaPago, method: medio, operation: operacion.trim() || null }
@@ -390,37 +433,17 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
     setFase("buscar");
   };
 
-  const alternarAddOn = (addOn: BackendAddOn, tildado: boolean) =>
+  /** Un add-on tildado empieza vacío: vale el de catálogo del ciclo del plan (lo muestra la vista previa). */
+  const alternarAddOn = (code: string, tildado: boolean) =>
     setAddOnsSel((actual) => {
       const siguiente = { ...actual };
-      if (tildado) siguiente[addOn.code] = String(addOnPrice(addOn, anual));
-      else delete siguiente[addOn.code];
+      if (tildado) siguiente[code] = "";
+      else delete siguiente[code];
       return siguiente;
     });
 
-  /**
-   * Cambiar entre un plan mensual y uno anual cambia el precio de lista de los add-ons ya tildados: el que tenía el de
-   * lista del otro ciclo pasa al de este; uno que se escribió a mano no se toca.
-   */
-  const elegirPlan = (id: string) => {
-    const nuevo = planes.find((p) => p.id === id) ?? null;
-    const anualNuevo = !!nuevo && esPlanAnual(nuevo.durationInDays);
-    if (anualNuevo !== anual) {
-      setAddOnsSel((actual) => {
-        const siguiente = { ...actual };
-        for (const a of catalogo) {
-          if (a.code in siguiente && siguiente[a.code] === String(addOnPrice(a, anual))) siguiente[a.code] = String(addOnPrice(a, anualNuevo));
-        }
-        return siguiente;
-      });
-    }
-    setPlanId(id);
-  };
-
   // Mientras la cuenta no esté creada se puede cambiar de idea: por ejemplo, el correo ya existía y conviene usar esa cuenta.
   const puedeBuscarOtra = origen.tipo === "nueva" && !bloqueado("cuenta");
-  const enFormulario = fase === "form";
-  const sinCuentaYPlan = origen.tipo === "empresa";
 
   return (
     <DialogoAccion
@@ -484,7 +507,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
           <CamposAccion bloqueado={bloqueado("plan")}>
             <div className="grid grid-cols-2 gap-3">
               <Campo id="alta-plan" label="Plan">
-                <select id="alta-plan" value={planId} disabled={planesQ.isPending} onChange={(e) => elegirPlan(e.target.value)} className={ESTILO_CAMPO}>
+                <select id="alta-plan" value={planId} disabled={planesQ.isPending} onChange={(e) => setPlanId(e.target.value)} className={ESTILO_CAMPO}>
                   <option value="">{planesQ.isPending ? "Cargando…" : "Elegí un plan"}</option>
                   {planes.map((p) => (
                     <option key={p.id} value={p.id}>{`${p.name} · ${formatSolesDecimales(p.price)}${esPlanAnual(p.durationInDays) ? " por año" : ""}`}</option>
@@ -495,12 +518,21 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
             </div>
             {planesQ.isError && <Nota tono="warn">No se pudo cargar la lista de planes.</Nota>}
             {!inicioValido && <Nota tono="warn">El inicio no puede ser futuro ni de hace más de {DIAS_ATRAS} días.</Nota>}
-            {cobertura && (
-              <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(cobertura.from, conAnio)} al ${diaCorto(cobertura.until, conAnio)}`}</p>
+            {periodo && (
+              <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(periodo.from, conAnio)} al ${diaCorto(periodo.until, conAnio)}`}</p>
             )}
-            {yaVencido && <Nota tono="warn">El plan ya habría vencido: elegí una fecha de inicio más reciente.</Nota>}
+            {avisosVisibles.map((aviso, i) => (
+              <Nota key={`${aviso.code}-${aviso.addOnCode ?? i}`} tono="warn">
+                {aviso.message}
+              </Nota>
+            ))}
+            {!!plan && <EstadoVistaPrevia vista={vista} />}
             {anual && (
-              <Nota>Plan anual: el plan y los add-ons se cobran por año. El monto del pago es el del año entero.</Nota>
+              <Nota>
+                {`Plan anual: el plan y los add-ons se cobran por año. El monto del pago es el del año entero${
+                  previa && modo === "pago" ? ` (${formatSolesDecimales(previa.total)}, ${formatSolesDecimales(previa.perMonth)} por mes)` : ""
+                }.`}
+              </Nota>
             )}
             <Nota>{AVISO_MANUAL}</Nota>
 
@@ -510,7 +542,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
                 {catalogo.map((a) => (
                   <div key={a.code} className="flex items-center justify-between gap-3">
                     <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={a.code in addOnsSel} onChange={(e) => alternarAddOn(a, e.target.checked)} />
+                      <input type="checkbox" checked={a.code in addOnsSel} onChange={(e) => alternarAddOn(a.code, e.target.checked)} />
                       <span>{a.name}</span>
                     </label>
                     {a.code in addOnsSel && (
@@ -522,15 +554,22 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
                           id={`alta-addon-${a.code}`}
                           inputMode="decimal"
                           value={addOnsSel[a.code]}
+                          placeholder={lineaPrevia(a.code) ? String(lineaPrevia(a.code)?.catalogAmount) : undefined}
                           onChange={(e) => setAddOnsSel((s) => ({ ...s, [a.code]: e.target.value }))}
                           className={`${ESTILO_CAMPO} w-24`}
                         />
+                        {lineaPrevia(a.code) && (
+                          <span className="whitespace-nowrap text-[12px] text-pc-text-muted">
+                            {`catálogo ${formatSolesDecimales(lineaPrevia(a.code)?.catalogAmount)}`}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
                 ))}
               </fieldset>
             )}
+            {elegidos.length > 0 && <p className="text-[12px] text-pc-text-muted">Un add-on vacío vale el de catálogo.</p>}
             {!addOnsValidos && <Nota tono="warn">Cada add-on lleva un monto mayor que cero, con hasta 2 decimales.</Nota>}
 
             <fieldset className="flex gap-4">

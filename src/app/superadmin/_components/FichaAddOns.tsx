@@ -50,11 +50,11 @@ function textoProximoPago(c: AdminClient): string {
 }
 
 /**
- * Plan más add-ons. Un ms-subscription viejo no manda el desglose (`planMrr`, `addOnsMrr`): el total es entonces el
- * `mrr` de siempre, y si tampoco está, null («—»), nunca un NaN.
+ * Plan más add-ons, sumado por el backend (`monthlyTotal`, D5-6: el navegador no suma plata). Un ms-subscription viejo no
+ * lo manda: el total es entonces el `mrr` de siempre, y si tampoco está, null («—»), nunca un NaN.
  */
 function totalMensual(c: AdminClient): number | null {
-  if (typeof c.planMrr === "number" && typeof c.addOnsMrr === "number") return c.planMrr + c.addOnsMrr;
+  if (typeof c.monthlyTotal === "number") return c.monthlyTotal;
   return typeof c.mrr === "number" ? c.mrr : null;
 }
 

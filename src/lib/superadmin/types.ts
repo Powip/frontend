@@ -139,6 +139,8 @@ export interface AdminClient {
   /** T4-2: parte del `mrr` que viene del plan y parte que viene de los add-ons. Un ms-subscription viejo no los manda. */
   planMrr?: number;
   addOnsMrr?: number;
+  /** D5-6: «Total mensual» de la ficha (plan + add-ons, sin RUC extra), sumado por el backend. Uno viejo no lo manda. */
+  monthlyTotal?: number;
   /** null si nadie va a cobrar (no paga ni debe, o renovación apagada en Flow). */
   nextChargeDate: LimaDay | null;
   /** En mora: lo que debe. */
@@ -565,8 +567,11 @@ export interface AltaSuscripcionBody {
   planId: string;
   /** Inicio; null o ausente = hoy. No puede ser futuro ni de hace más de 60 días. */
   startDate?: LimaDay | null;
-  /** Add-ons con el monto pactado (mayor que 0). Sin repetir códigos. */
-  addOns: { code: string; amount: number }[];
+  /**
+   * Add-ons con el monto pactado (mayor que 0). Sin repetir códigos. D5-6: `amount` null = el de catálogo del ciclo del
+   * plan (lo pone el backend; 12 × el mensual en un anual).
+   */
+  addOns: { code: string; amount: number | null }[];
   /** El pago que ya recibió el superadmin; null = cortesía. */
   payment: { amount: number; paidOn: LimaDay; method: ManualPaymentMethod; operation?: string | null } | null;
   /** Solo en cortesía: último día (de hoy a 92 días). */
@@ -587,6 +592,80 @@ export interface AvisoAlta {
   amount?: number | null;
   expectedAnnual?: number | null;
   message: string;
+  /**
+   * D5-6 (vistas previas): true = la acción lo rechazaría con un 422 de este mismo código y texto. Las acciones solo
+   * devuelven avisos que no bloquean.
+   */
+  blocking?: boolean;
+}
+
+// FEAT-37 D5-6 — vistas previas de los diálogos (regla de oro: el navegador no calcula plata ni fechas de plata). Las
+// arma ms-subscription con las mismas funciones que la acción; no escriben nada. Montos en soles con 2 decimales.
+
+/** Alta manual: montos, total, total por mes y período. `period.end` null = cortesía sin fecha. */
+export interface VistaPreviaAlta {
+  currency: string;
+  plan: string;
+  durationDays: number;
+  annual: boolean;
+  planAmount: number;
+  /** `amount` = el escrito o, vacío, `catalogAmount` (el de catálogo del ciclo del plan). */
+  addOns: { code: string; name: string; amount: number; catalogAmount: number }[];
+  /** Plan + add-ons: el monto sugerido del pago. */
+  total: number;
+  perMonth: number;
+  courtesy: boolean;
+  period: { start: LimaDay; end: LimaDay | null };
+  warnings: AvisoAlta[];
+}
+
+/** Cuerpo de la vista previa del alta: el del alta, con los montos opcionales. */
+export interface VistaPreviaAltaBody {
+  planId: string;
+  startDate: LimaDay | null;
+  addOns: { code: string; amount: number | null }[];
+  payment: { paidOn: LimaDay | null } | null;
+  courtesyUntil: LimaDay | null;
+}
+
+/** Registrar pago: el próximo cobro (null en un extra) y lo que cubre si renueva (null si no renueva o es extra). */
+export interface VistaPreviaPago {
+  currency: string;
+  kind: TipoPago;
+  suggestedAmount: number | null;
+  coverage: { from: LimaDay; to: LimaDay } | null;
+  durationDays: number;
+  warnings: AvisoAlta[];
+}
+
+/** Agregar add-on: lo que se guardaría por ciclo y por mes. */
+export interface VistaPreviaAddOn {
+  code: string;
+  name: string;
+  durationDays: number;
+  annual: boolean;
+  chargedBy: "MANUAL" | "FLOW" | "COURTESY";
+  catalogAmount: number;
+  amount: number;
+  perMonth: number;
+  warnings: AvisoAlta[];
+}
+
+/** Quitar add-on: `immediate` = se quita hoy (`lastDay` null); si no, rige hasta `lastDay`. */
+export interface VistaPreviaQuitarAddOn {
+  code: string;
+  name: string;
+  flow: boolean;
+  immediate: boolean;
+  lastDay: LimaDay | null;
+}
+
+/** Baja y cortar ahora: `immediate` = sin días pagados (la baja rige hoy); `lostDays` = los que se pierden al cortar. */
+export interface VistaPreviaBaja {
+  endDate: LimaDay | null;
+  immediate: boolean;
+  lostDays: number;
+  durationDays: number;
 }
 
 /** Respuesta de la suscripción manual (`AdminPaymentResultDto`): `payment` es null en una cortesía. */

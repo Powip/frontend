@@ -14,6 +14,10 @@ import type {
   PlanPreview,
   ResultadoSuscripcion,
   TipoPago,
+  VistaPreviaAddOn,
+  VistaPreviaBaja,
+  VistaPreviaPago,
+  VistaPreviaQuitarAddOn,
 } from "@/lib/superadmin/types";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
@@ -180,5 +184,58 @@ export async function cortarAhora(
   body: { requestId: string; reason: string; companyId: string; confirmation: string },
 ): Promise<ResultadoSuscripcion> {
   const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-now`, body);
+  return data;
+}
+
+// FEAT-37 D5-6 — vistas previas de los diálogos: los montos y las fechas de plata los calcula el backend con las mismas
+// funciones que la acción. Son POST (solo superadmin) y no escriben nada. No llaman a Flow: tope de 10 s.
+const TIMEOUT_VISTA_PREVIA_MS = 10_000;
+
+/** Registrar pago: monto sugerido (el próximo cobro) y lo que cubre si renueva. `amount` null = sin comparar. */
+export async function previsualizarPago(
+  subscriptionId: string,
+  body: { amount: number | null; paidOn: LimaDay; kind: TipoPago; renew: boolean },
+  signal?: AbortSignal,
+): Promise<VistaPreviaPago> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/payments/preview`, body, {
+    timeout: TIMEOUT_VISTA_PREVIA_MS,
+    signal,
+  });
+  return data;
+}
+
+/** Agregar add-on: lo que se guardaría (pactado, de Flow o cortesía). `amount` null = el de catálogo del ciclo. */
+export async function previsualizarAddOn(
+  subscriptionId: string,
+  body: { code: string; courtesy: boolean; amount: number | null },
+  signal?: AbortSignal,
+): Promise<VistaPreviaAddOn> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/add-ons/preview`, body, {
+    timeout: TIMEOUT_VISTA_PREVIA_MS,
+    signal,
+  });
+  return data;
+}
+
+/** Quitar add-on: hasta cuándo rige o si se quita hoy. */
+export async function previsualizarQuitarAddOn(
+  subscriptionId: string,
+  code: string,
+  signal?: AbortSignal,
+): Promise<VistaPreviaQuitarAddOn> {
+  const { data } = await axiosAuth.post(
+    `${base()}/subscriptions/${id(subscriptionId)}/add-ons/${id(code)}/remove-preview`,
+    undefined,
+    { timeout: TIMEOUT_VISTA_PREVIA_MS, signal },
+  );
+  return data;
+}
+
+/** Baja y cortar ahora: si la baja rige hoy y cuántos días pagados se pierden al cortar. */
+export async function previsualizarBaja(subscriptionId: string, signal?: AbortSignal): Promise<VistaPreviaBaja> {
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-preview`, undefined, {
+    timeout: TIMEOUT_VISTA_PREVIA_MS,
+    signal,
+  });
   return data;
 }

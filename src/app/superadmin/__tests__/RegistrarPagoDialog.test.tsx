@@ -1,17 +1,44 @@
 /**
  * Tests: «Registrar pago» de un cliente manual (FEAT-37 tanda 2). Datos inventados.
+ * D5-6: el monto sugerido, la cobertura y el aviso de monto distinto vienen de la vista previa del backend (mockeada).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AdminClient } from "@/lib/superadmin/types";
-import { registrarPago } from "@/services/superadminActions";
+import type { AdminClient, VistaPreviaPago } from "@/lib/superadmin/types";
+import { previsualizarPago, registrarPago } from "@/services/superadminActions";
 import { RegistrarPagoDialog } from "../_components/acciones/RegistrarPagoDialog";
 
-jest.mock("@/services/superadminActions", () => ({ registrarPago: jest.fn() }));
+jest.mock("@/services/superadminActions", () => ({ registrarPago: jest.fn(), previsualizarPago: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const mockRegistrar = registrarPago as jest.Mock;
+const mockPrevia = previsualizarPago as jest.Mock;
 const NOW = new Date("2026-12-10T15:00:00Z");
+
+type CuerpoPrevia = { amount: number | null; paidOn: string; kind: "RENEWAL" | "EXTRA"; renew: boolean };
+
+/** Lo que respondería el backend para una mensual que vence el 12-12 y cobra 99 (valores fijos, sin calcular). */
+function previaFija(cuerpo: CuerpoPrevia, over: Partial<VistaPreviaPago> = {}): VistaPreviaPago {
+  const extra = cuerpo.kind === "EXTRA";
+  const distinto = !extra && cuerpo.amount !== null && cuerpo.amount !== 99;
+  return {
+    currency: "PEN",
+    kind: cuerpo.kind,
+    suggestedAmount: extra ? null : 99,
+    coverage: cuerpo.renew && !extra ? { from: "2026-12-13", to: "2027-01-11" } : null,
+    durationDays: 30,
+    warnings: distinto
+      ? [{ code: "AMOUNT_DIFFERS", message: "El próximo cobro es S/ 99. Se registra el monto que pongas.", blocking: false }]
+      : [],
+    ...over,
+  };
+}
+
+/** Espera el monto sugerido: hasta que llega, «Confirmar» no se habilita. */
+async function esperarSugerido(valor = "99") {
+  await waitFor(() => expect(screen.getByLabelText("Monto (S/)")).toHaveValue(valor));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar" })).toBeEnabled());
+}
 
 const client = (over: Partial<AdminClient> = {}): AdminClient => ({
   userId: "u1",
@@ -73,45 +100,104 @@ beforeAll(() => {
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}` });
 });
 
-beforeEach(() => mockRegistrar.mockReset());
+beforeEach(() => {
+  mockRegistrar.mockReset();
+  mockPrevia.mockReset();
+  mockPrevia.mockImplementation((_id: string, cuerpo: CuerpoPrevia) => Promise.resolve(previaFija(cuerpo)));
+});
 
-it("muestra la cobertura y el aviso de Flow", () => {
+it("muestra la cobertura y el monto sugerido de la vista previa, y el aviso de Flow", async () => {
   pintar();
-  expect(screen.getByText("Cubre del 13-12 al 11-01")).toBeInTheDocument();
+  expect(await screen.findByText("Cubre del 13-12 al 11-01")).toBeInTheDocument();
   expect(
     screen.getByText("Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago"),
   ).toBeInTheDocument();
-  expect(screen.getByLabelText("Monto (S/)")).toHaveValue("99");
+  await esperarSugerido();
   expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
   expect(screen.getByLabelText("Medio")).toHaveValue("YAPE");
+  // Sin tocar el monto no se manda: el backend no compara.
+  expect(mockPrevia).toHaveBeenCalledWith("s1", { amount: null, paidOn: "2026-12-10", kind: "RENEWAL", renew: true }, expect.anything());
 });
 
-it("la cobertura usa la duración del plan que informa el backend", () => {
-  pintar(client({ durationDays: 365 }));
-  expect(screen.getByText("Cubre del 13-12-2026 al 12-12-2027")).toBeInTheDocument();
-});
-
-it("un pago atrasado cubre desde el día del pago", () => {
-  pintar(client({ endDate: "2026-11-30" }));
-  expect(screen.getByText("Cubre del 10-12 al 09-01")).toBeInTheDocument();
-});
-
-it("sin renovar no cambia el período", () => {
+it("mientras calcula dice «Calculando…» y no deja confirmar sin el monto", async () => {
+  let responder: (v: VistaPreviaPago) => void = () => {};
+  mockPrevia.mockImplementation(() => new Promise((ok) => (responder = ok)));
   pintar();
+  expect(await screen.findByText("Calculando…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+  responder(previaFija({ amount: null, paidOn: "2026-12-10", kind: "RENEWAL", renew: true }));
+  await esperarSugerido();
+  expect(screen.queryByText("Calculando…")).not.toBeInTheDocument();
+});
+
+it("la cobertura de un plan anual sale con el año (la duración la informa el backend)", async () => {
+  mockPrevia.mockImplementation((_id: string, cuerpo: CuerpoPrevia) =>
+    Promise.resolve(previaFija(cuerpo, { coverage: { from: "2026-12-13", to: "2027-12-12" }, durationDays: 365, suggestedAmount: 990 })),
+  );
+  pintar(client({ durationDays: 365 }));
+  expect(await screen.findByText("Cubre del 13-12-2026 al 12-12-2027")).toBeInTheDocument();
+  await esperarSugerido("990");
+});
+
+it("sin renovar no cambia el período", async () => {
+  pintar();
+  await screen.findByText("Cubre del 13-12 al 11-01");
   fireEvent.click(screen.getByLabelText("Renovar el período"));
-  expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument();
+  await waitFor(() => expect(mockPrevia).toHaveBeenLastCalledWith("s1", expect.objectContaining({ renew: false }), expect.anything()));
+  await waitFor(() => expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument());
   expect(screen.getByText("Solo se registra el pago: el período no cambia.")).toBeInTheDocument();
 });
 
-it("monto distinto avisa sin bloquear", () => {
+it("monto distinto avisa sin bloquear (el aviso lo da el backend)", async () => {
   pintar();
+  await esperarSugerido();
+  // Se tipea de a un carácter: se pide una sola vez, con lo último (400 ms sin cambios).
+  fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "8" } });
   fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "80" } });
-  expect(screen.getByText(/El próximo cobro es S\/ 99/)).toBeInTheDocument();
+  expect(await screen.findByText("El próximo cobro es S/ 99. Se registra el monto que pongas.")).toBeInTheDocument();
+  expect(mockPrevia).toHaveBeenLastCalledWith("s1", expect.objectContaining({ amount: 80 }), expect.anything());
+  expect(mockPrevia).not.toHaveBeenCalledWith("s1", expect.objectContaining({ amount: 8 }), expect.anything());
   expect(screen.getByRole("button", { name: "Confirmar" })).toBeEnabled();
 });
 
-it("monto inválido o fecha futura no dejan confirmar", () => {
+it("un aviso que bloquea (el 422 que daría el registro) no deja confirmar", async () => {
+  mockPrevia.mockImplementation((_id: string, cuerpo: CuerpoPrevia) =>
+    Promise.resolve(
+      previaFija(cuerpo, {
+        warnings: [{ code: "PAID_ON_OUT_OF_RANGE", message: "La fecha del pago no puede ser futura ni de hace más de 60 días.", blocking: true }],
+      }),
+    ),
+  );
   pintar();
+  expect(await screen.findByText("La fecha del pago no puede ser futura ni de hace más de 60 días.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+});
+
+it("si la vista previa falla, lo dice y se confirma igual con el monto escrito a mano", async () => {
+  mockPrevia.mockRejectedValue(new Error("Network Error"));
+  mockRegistrar.mockResolvedValue(RESPUESTA);
+  const onClose = pintar();
+  expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
+  expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Monto (S/)")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "99" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(mockRegistrar.mock.calls[0][1]).toMatchObject({ amount: 99, renew: true, kind: "RENEWAL" });
+});
+
+it("«Reintentar» vuelve a pedir la vista previa", async () => {
+  mockPrevia.mockRejectedValueOnce(new Error("Network Error"));
+  pintar();
+  fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByText("Cubre del 13-12 al 11-01")).toBeInTheDocument();
+  expect(mockPrevia).toHaveBeenCalledTimes(2);
+});
+
+it("monto inválido o fecha futura no dejan confirmar", async () => {
+  pintar();
+  await esperarSugerido();
   fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "0" } });
   expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "99" } });
@@ -122,6 +208,7 @@ it("monto inválido o fecha futura no dejan confirmar", () => {
 it("confirmar deshabilita y no cierra mientras guarda", async () => {
   mockRegistrar.mockReturnValue(new Promise(() => {}));
   const onClose = pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   const guardando = await screen.findByRole("button", { name: "Guardando…" });
   expect(guardando).toBeDisabled();
@@ -143,6 +230,7 @@ it("confirmar deshabilita y no cierra mientras guarda", async () => {
 it("el reintento usa el mismo requestId", async () => {
   mockRegistrar.mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce(RESPUESTA);
   const onClose = pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo conectar. Probá de nuevo");
   expect(onClose).not.toHaveBeenCalled();
@@ -152,8 +240,9 @@ it("el reintento usa el mismo requestId", async () => {
   expect(segunda[1].requestId).toBe(primera[1].requestId);
 });
 
-it("con Flow cobrando no hay formulario", () => {
+it("con Flow cobrando no hay formulario ni vista previa", () => {
   pintar(client({ flowCharging: { subscriptionId: "s9", nextChargeDate: "2026-12-21" } }));
+  expect(mockPrevia).not.toHaveBeenCalled();
   expect(screen.getByText("Flow le cobra el 21-12. No se registra a mano.")).toBeInTheDocument();
   expect(screen.queryByLabelText("Monto (S/)")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
@@ -186,6 +275,7 @@ it("con una Flow cobrando, con o sin gateway en el cobro, se nombra a Flow", () 
 it("un 409 con details.gateway SHOPIFY nombra a Shopify y no cierra", async () => {
   mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21", gateway: "SHOPIFY" } }));
   const onClose = pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Este cliente paga con Shopify: Shopify le cobra el 21-12. No se registra a mano.");
   expect(onClose).not.toHaveBeenCalled();
@@ -194,6 +284,7 @@ it("un 409 con details.gateway SHOPIFY nombra a Shopify y no cierra", async () =
 it("un 409 muestra el mensaje del backend y no cierra", async () => {
   mockRegistrar.mockRejectedValueOnce(errorHttp(409, { code: "FLOW_CHARGING", details: { nextChargeDate: "2026-12-21" } }));
   const onClose = pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Flow le cobra el 21-12");
   expect(onClose).not.toHaveBeenCalled();
@@ -202,6 +293,7 @@ it("un 409 muestra el mensaje del backend y no cierra", async () => {
 it("después de una falla sin respuesta bloquea los campos y solo deja reintentar lo mismo", async () => {
   mockRegistrar.mockRejectedValueOnce(new Error("Network Error"));
   pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
   expect(screen.getByLabelText("Monto (S/)")).toBeDisabled();
@@ -213,6 +305,7 @@ it("después de una falla sin respuesta bloquea los campos y solo deja reintenta
 it("un 5xx también bloquea los campos", async () => {
   mockRegistrar.mockRejectedValueOnce(errorHttp(504, {}));
   pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
   expect(screen.getByLabelText("Monto (S/)")).toBeDisabled();
@@ -221,6 +314,7 @@ it("un 5xx también bloquea los campos", async () => {
 it("después de un 409 los campos se pueden corregir", async () => {
   mockRegistrar.mockRejectedValueOnce(errorHttp(422, { code: "PAID_ON_OUT_OF_RANGE" }));
   pintar();
+  await esperarSugerido();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).not.toHaveTextContent("No sabemos si se guardó");
   expect(screen.getByLabelText("Monto (S/)")).toBeEnabled();
@@ -245,17 +339,20 @@ describe("Renovación o pago extra (T5-3)", () => {
     expect(screen.queryByText("Solo se registra el pago: el período no cambia.")).not.toBeInTheDocument();
   });
 
-  it("el monto sugerido (el del próximo cobro) no sirve para un extra: se vacía y vuelve al cambiar", () => {
+  it("el monto sugerido (el del próximo cobro) no sirve para un extra: se vacía y vuelve al cambiar", async () => {
     pintar();
+    await esperarSugerido();
     extra();
     expect(screen.getByLabelText("Monto (S/)")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    await waitFor(() => expect(mockPrevia).toHaveBeenLastCalledWith("s1", expect.objectContaining({ kind: "EXTRA", renew: false }), expect.anything()));
     fireEvent.click(screen.getByRole("radio", { name: "Renovación" }));
-    expect(screen.getByLabelText("Monto (S/)")).toHaveValue("99");
+    await esperarSugerido();
     // Uno escrito a mano no se toca.
     fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "40" } });
     extra();
     expect(screen.getByLabelText("Monto (S/)")).toHaveValue("40");
+    await waitFor(() => expect(mockPrevia).toHaveBeenLastCalledWith("s1", expect.objectContaining({ kind: "EXTRA", amount: 40 }), expect.anything()));
     expect(screen.queryByText(/El próximo cobro es/)).not.toBeInTheDocument();
   });
 
@@ -280,10 +377,12 @@ describe("Renovación o pago extra (T5-3)", () => {
   it("si al volver a Renovación se había destildado «Renovar», se respeta", async () => {
     mockRegistrar.mockResolvedValue(RESPUESTA);
     const onClose = pintar();
+    await esperarSugerido();
     fireEvent.click(screen.getByLabelText("Renovar el período"));
     extra();
     fireEvent.click(screen.getByRole("radio", { name: "Renovación" }));
     expect(screen.getByLabelText("Renovar el período")).not.toBeChecked();
+    await esperarSugerido();
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mockRegistrar.mock.calls[0][1]).toMatchObject({ renew: false, kind: "RENEWAL" });

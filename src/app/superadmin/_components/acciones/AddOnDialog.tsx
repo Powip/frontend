@@ -12,22 +12,26 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
-import { DURACION_PLAN_DIAS, esMontoValido, esPlanAnual, pasarelaQueCobra } from "@/lib/superadmin/acciones";
+import { esMontoValido, pasarelaQueCobra } from "@/lib/superadmin/acciones";
 import { diaCorto, hoyLima } from "@/lib/superadmin/fechas";
-import type { AdminClient, AdminClientAddOn, LimaDay } from "@/lib/superadmin/types";
+import type { AdminClient, AdminClientAddOn } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
-import { agregarAddOn, quitarAddOn } from "@/services/superadminActions";
-import { addOnPrice } from "@/types/onboarding";
+import { agregarAddOn, previsualizarAddOn, previsualizarQuitarAddOn, quitarAddOn } from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, DialogoAccion, ErrorAccion, ESTILO_CAMPO, IdsDeFlow, Motivo, Nota } from "./ui";
 import { useAccion } from "./useAccion";
+import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
 
 // FEAT-37 tanda 2 (E1) — add-ons desde el panel. En una manual: con monto pactado o de cortesía. En Flow: de cortesía
 // o pago en Flow (E3: sin monto ni fecha de fin, el backend usa el precio del catálogo y Flow lo suma a la próxima
 // factura). En Shopify o Mercado Pago: solo de cortesía.
+// D5-6: lo que suma Flow, el monto de catálogo del ciclo (vacío = ese) y hasta cuándo rige al quitarlo los da la vista
+// previa del backend (`add-ons/preview` y `remove-preview`), con las mismas funciones que la acción.
 
 type Modo = "pactado" | "cortesia" | "flow";
 
 const CATALOGO_MS = 5 * 60_000;
+
+const redondear = (n: number) => Math.round(n * 100) / 100;
 
 export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
   const hoy = hoyLima(now ?? new Date());
@@ -60,18 +64,22 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
   const valido =
     !!code &&
     !!motivo.trim() &&
-    (cortesia || pagoFlow || esMontoValido(monto)) &&
+    (cortesia || pagoFlow || monto.trim() === "" || esMontoValido(monto)) &&
     hastaValida &&
     !yaLoPagaEnFlow &&
     (!seEstaQuitando || pagoFlow) &&
     !!client.subscriptionId;
-  // Lo que Flow suma: el precio del catálogo en el ciclo del plan (mensual o anual). Sin monto, el texto de antes.
-  const precioFlow = (() => {
-    const item = activos.find((a) => a.code === code);
-    if (!item) return null;
-    const precio = addOnPrice(item, esPlanAnual(client.durationDays ?? DURACION_PLAN_DIAS));
-    return Number.isFinite(precio) && precio > 0 ? precio : null;
-  })();
+  const subscriptionId = client.subscriptionId ?? "";
+  // Pactado: el monto vacío es el de catálogo del ciclo del plan. Flow: lo que guarda Flow. Cortesía: sin plata.
+  const vista = useVistaPrevia({
+    clave: ["add-on", subscriptionId],
+    cuerpo: { code, courtesy: false, amount: modo === "pactado" && esMontoValido(monto) ? redondear(Number(monto)) : null },
+    pedir: (cuerpo, signal) => previsualizarAddOn(subscriptionId, cuerpo, signal),
+    habilitada: !!code && !!client.subscriptionId && (modo === "pactado" || pagoFlow),
+  });
+  const previa = vista.vigente;
+  const avisos = previa?.warnings ?? [];
+  const bloqueadoPorPrevia = avisos.some((a) => a.blocking);
 
   // Pago en Flow: sin monto ni fecha de fin (el backend cobra el precio del catálogo). FLOW_REVIEW_NEEDED trae los ids de Flow.
   const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
@@ -79,7 +87,8 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
       agregarAddOn(client.subscriptionId ?? "", {
         requestId,
         code,
-        amount: modo === "pactado" ? Math.round(Number(monto) * 100) / 100 : null,
+        // Vacío = el de catálogo del ciclo (lo pone el backend).
+        amount: modo === "pactado" && monto.trim() !== "" ? redondear(Number(monto)) : null,
         courtesy: cortesia,
         until: cortesia && hasta ? hasta : null,
         reason: motivo.trim(),
@@ -91,8 +100,7 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
 
   const elegir = (nuevo: string) => {
     setCode(nuevo);
-    const precio = activos.find((a) => a.code === nuevo)?.amount;
-    setMonto(precio && precio > 0 ? String(precio) : "");
+    setMonto("");
   };
 
   const confirmar = async () => {
@@ -161,12 +169,39 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
             )}
           </fieldset>
         )}
-        {pagoFlow && <Nota>{precioFlow !== null ? `Flow suma ${formatSolesDecimales(precioFlow)} a la próxima factura` : "Flow lo suma a la próxima factura"}</Nota>}
-        {modo === "pactado" && (
-          <Campo id="addon-monto" label="Monto pactado (S/)">
-            <input id="addon-monto" inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} className={ESTILO_CAMPO} />
-          </Campo>
+        {pagoFlow && (
+          <Nota>
+            {previa && previa.amount > 0
+              ? `Flow suma ${formatSolesDecimales(previa.amount)}${previa.annual ? " por año" : ""} a la próxima factura`
+              : "Flow lo suma a la próxima factura"}
+          </Nota>
         )}
+        {modo === "pactado" && (
+          <>
+            <Campo id="addon-monto" label="Monto pactado (S/)">
+              <input
+                id="addon-monto"
+                inputMode="decimal"
+                value={monto}
+                placeholder={previa && previa.catalogAmount > 0 ? String(previa.catalogAmount) : undefined}
+                onChange={(e) => setMonto(e.target.value)}
+                className={ESTILO_CAMPO}
+              />
+            </Campo>
+            {previa && previa.catalogAmount > 0 && (
+              <p className="text-[12px] text-pc-text-muted">
+                {`Vacío = ${formatSolesDecimales(previa.catalogAmount)}${previa.annual ? " por año" : ""}, el de catálogo.`}
+              </p>
+            )}
+          </>
+        )}
+        {(modo === "pactado" || pagoFlow) && !!code && <EstadoVistaPrevia vista={vista} />}
+        {(modo === "pactado" || pagoFlow) &&
+          avisos.map((aviso) => (
+            <Nota key={aviso.code} tono="warn">
+              {aviso.message}
+            </Nota>
+          ))}
         {cortesia && (
           <Campo id="addon-hasta" label="Hasta (opcional)">
             <input id="addon-hasta" type="date" value={hasta} min={hoy} onChange={(e) => setHasta(e.target.value)} className={ESTILO_CAMPO} />
@@ -181,20 +216,10 @@ export function AddOnDialog({ client, onClose, now }: { client: AdminClient; onC
         onClose={onClose}
         onConfirm={revisionFlow || sinReintento ? undefined : () => void confirmar()}
         guardando={guardando}
-        deshabilitado={!valido}
+        deshabilitado={!valido || bloqueadoPorPrevia}
       />
     </DialogoAccion>
   );
-}
-
-/** Último día del add-on al quitarlo; null = se quita hoy. Misma regla que el backend. */
-export function finAlQuitar(addOn: AdminClientAddOn, client: AdminClient, hoy: LimaDay): LimaDay | null {
-  if (addOn.manual) return null;
-  // Pago en Flow: lo saca Flow y rige hasta el último día pagado, que es el fin de la suscripción (hoy si ya pasó).
-  if (client.gateway === "FLOW") return client.endDate && client.endDate > hoy ? client.endDate : hoy;
-  if (client.gateway !== "MANUAL" || !client.endDate) return null;
-  const fin = addOn.endDate && addOn.endDate < client.endDate ? addOn.endDate : client.endDate;
-  return fin < hoy ? null : fin;
 }
 
 /**
@@ -211,15 +236,28 @@ export function QuitarAddOnDialog({
   client,
   addOn,
   onClose,
-  now,
 }: {
   client: AdminClient;
   addOn: AdminClientAddOn;
   onClose: () => void;
-  now?: Date;
 }) {
   const [motivo, setMotivo] = useState("");
-  const fin = finAlQuitar(addOn, client, hoyLima(now ?? new Date()));
+  const subscriptionId = client.subscriptionId ?? "";
+  // Hasta cuándo rige: lo calcula el backend con la misma regla que la quita (D5-6).
+  const vista = useVistaPrevia({
+    clave: ["quitar-add-on", subscriptionId, addOn.code],
+    cuerpo: null,
+    pedir: (_cuerpo, signal) => previsualizarQuitarAddOn(subscriptionId, addOn.code, signal),
+    habilitada: !!client.subscriptionId && !!addOn.code,
+  });
+  const previa = vista.vigente;
+  const cuando = previa
+    ? previa.immediate || !previa.lastDay
+      ? "Se quita hoy."
+      : `Rige hasta el ${diaCorto(previa.lastDay, true)}.`
+    : vista.calculando
+      ? "Calculando hasta cuándo rige…"
+      : "No se pudo calcular hasta cuándo rige.";
   // Un add-on pago en Flow se quita de su suscripción: Flow lo saca de la próxima factura. FLOW_REVIEW_NEEDED trae los ids de Flow.
   const pagoEnFlow = client.gateway === "FLOW" && !addOn.manual;
   const { ejecutar, guardando, error, incierto, revisionFlow, sinReintento } = useAccion(
@@ -245,12 +283,13 @@ export function QuitarAddOnDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{`Quitar ${addOn.name}`}</AlertDialogTitle>
-          <AlertDialogDescription>{fin ? `Rige hasta el ${diaCorto(fin, true)}.` : "Se quita hoy."}</AlertDialogDescription>
+          <AlertDialogDescription>{cuando}</AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-3 text-[13px]">
           <CamposAccion bloqueado={incierto || sinReintento || guardando}>
             <Motivo id="quitar-motivo" value={motivo} onChange={setMotivo} />
           </CamposAccion>
+          {vista.fallo && <EstadoVistaPrevia vista={vista} />}
           {pagoEnFlow && <Nota>Flow lo saca de la próxima factura. Lo ya cobrado no se devuelve</Nota>}
           <ErrorAccion error={error} />
           <IdsDeFlow revision={revisionFlow} />

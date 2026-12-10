@@ -5,13 +5,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { AdminClient } from "@/lib/superadmin/types";
+import type { AdminClient, VistaPreviaAddOn, VistaPreviaQuitarAddOn } from "@/lib/superadmin/types";
 import { fetchAddOns } from "@/services/onboardingService";
-import { agregarAddOn, extender, quitarAddOn } from "@/services/superadminActions";
+import { agregarAddOn, extender, previsualizarAddOn, previsualizarQuitarAddOn, quitarAddOn } from "@/services/superadminActions";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "../_components/acciones/AddOnDialog";
 import { ExtenderDialog } from "../_components/acciones/ExtenderDialog";
 
-jest.mock("@/services/superadminActions", () => ({ extender: jest.fn(), agregarAddOn: jest.fn(), quitarAddOn: jest.fn() }));
+jest.mock("@/services/superadminActions", () => ({
+  extender: jest.fn(),
+  agregarAddOn: jest.fn(),
+  quitarAddOn: jest.fn(),
+  previsualizarAddOn: jest.fn(),
+  previsualizarQuitarAddOn: jest.fn(),
+}));
 jest.mock("@/services/onboardingService", () => ({ fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -60,10 +66,40 @@ beforeAll(() => {
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => `00000000-0000-4000-8000-${String(++uuids).padStart(12, "0")}` });
 });
 
+/** D5-6: lo que respondería el backend para el add-on «ia» de una mensual (30 de catálogo); valores fijos. */
+const previaAddOn = (cuerpo: { code: string; courtesy: boolean; amount: number | null }, over: Partial<VistaPreviaAddOn> = {}): VistaPreviaAddOn => ({
+  code: cuerpo.code,
+  name: "Asistente IA",
+  durationDays: 30,
+  annual: false,
+  chargedBy: "MANUAL",
+  catalogAmount: 30,
+  amount: cuerpo.amount ?? 30,
+  perMonth: cuerpo.amount ?? 30,
+  warnings: [],
+  ...over,
+});
+const mockPreviaAddOn = previsualizarAddOn as jest.Mock;
+const mockPreviaQuitar = previsualizarQuitarAddOn as jest.Mock;
+const previaQuitar = (over: Partial<VistaPreviaQuitarAddOn> = {}): VistaPreviaQuitarAddOn => ({
+  code: "ia",
+  name: "Asistente IA",
+  flow: false,
+  immediate: false,
+  lastDay: "2026-12-12",
+  ...over,
+});
+
 beforeEach(() => {
   (extender as jest.Mock).mockReset();
   (agregarAddOn as jest.Mock).mockReset();
   (quitarAddOn as jest.Mock).mockReset();
+  mockPreviaAddOn.mockReset();
+  mockPreviaAddOn.mockImplementation((_id: string, cuerpo: { code: string; courtesy: boolean; amount: number | null }) =>
+    Promise.resolve(previaAddOn(cuerpo)),
+  );
+  mockPreviaQuitar.mockReset();
+  mockPreviaQuitar.mockResolvedValue(previaQuitar());
   (fetchAddOns as jest.Mock).mockResolvedValue([
     { id: "a1", code: "ia", name: "Asistente IA", amount: 30, currency: "PEN", active: true },
     { id: "a2", code: "viejo", name: "Add-on viejo", amount: 10, currency: "PEN", active: false },
@@ -220,7 +256,8 @@ describe("Add-ons", () => {
     expect(screen.queryByText(/a la próxima factura/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText("Pago en Flow"));
-    expect(screen.getByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
+    expect(await screen.findByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
+    expect(mockPreviaAddOn).toHaveBeenLastCalledWith("s1", { code: "ia", courtesy: false, amount: null }, expect.anything());
     // El precio es el del catálogo y no lleva fecha de fin: no hay campos para ninguno de los dos.
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Hasta (opcional)")).not.toBeInTheDocument();
@@ -316,7 +353,9 @@ describe("Add-ons", () => {
     expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
-    expect(screen.getByLabelText("Monto pactado (S/)")).toHaveValue("30");
+    // D5-6: el campo arranca vacío y vale el de catálogo del ciclo, que dice el backend.
+    expect(screen.getByLabelText("Monto pactado (S/)")).toHaveValue("");
+    expect(await screen.findByText("Vacío = S/ 30.00, el de catálogo.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Hasta (opcional)")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Monto pactado (S/)"), { target: { value: "25" } });
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado por WhatsApp" } });
@@ -332,6 +371,79 @@ describe("Add-ons", () => {
     });
   });
 
+  it("en manual, con el monto vacío manda null (el backend pone el de catálogo del ciclo)", async () => {
+    (agregarAddOn as jest.Mock).mockResolvedValue([]);
+    const onClose = jest.fn();
+    conQuery(<AddOnDialog client={client()} onClose={onClose} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado por WhatsApp" } });
+    await screen.findByText("Vacío = S/ 30.00, el de catálogo.");
+    fireEvent.click(confirmar());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((agregarAddOn as jest.Mock).mock.calls[0][1]).toMatchObject({ amount: null, courtesy: false });
+  });
+
+  it("en un anual manual el de catálogo es el del año y un monto mensual avisa sin bloquear", async () => {
+    mockPreviaAddOn.mockImplementation((_id: string, cuerpo: { code: string; courtesy: boolean; amount: number | null }) =>
+      Promise.resolve(
+        previaAddOn(cuerpo, {
+          durationDays: 365,
+          annual: true,
+          catalogAmount: 360,
+          amount: cuerpo.amount ?? 360,
+          warnings:
+            cuerpo.amount === 30
+              ? [{ code: "ADDON_AMOUNT_LOOKS_MONTHLY", addOnCode: "ia", message: "El plan es anual y Asistente IA quedó con S/ 30: parece el monto mensual.", blocking: false }]
+              : [],
+        }),
+      ),
+    );
+    conQuery(<AddOnDialog client={client({ durationDays: 365 })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    expect(await screen.findByText("Vacío = S/ 360.00 por año, el de catálogo.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Monto pactado (S/)"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado" } });
+    expect(await screen.findByText(/parece el monto mensual/)).toBeInTheDocument();
+    expect(confirmar()).toBeEnabled();
+  });
+
+  it("un aviso que bloquea (sin precio de catálogo ni monto) no deja confirmar; si la vista previa falla, sí", async () => {
+    mockPreviaAddOn.mockImplementation((_id: string, cuerpo: { code: string; courtesy: boolean; amount: number | null }) =>
+      Promise.resolve(
+        previaAddOn(cuerpo, {
+          catalogAmount: 0,
+          amount: cuerpo.amount ?? 0,
+          warnings: cuerpo.amount === null ? [{ code: "AMOUNT_REQUIRED", message: "Falta el monto pactado con el cliente.", blocking: true }] : [],
+        }),
+      ),
+    );
+    const { unmount } = conQuery(<AddOnDialog client={client()} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado" } });
+    expect(await screen.findByText("Falta el monto pactado con el cliente.")).toBeInTheDocument();
+    expect(confirmar()).toBeDisabled();
+    unmount();
+
+    mockPreviaAddOn.mockReset();
+    mockPreviaAddOn.mockRejectedValue(new Error("Network Error"));
+    conQuery(<AddOnDialog client={client()} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado" } });
+    expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
+    expect(confirmar()).toBeEnabled();
+  });
+
+  it("la cortesía no pide vista previa (no hay plata)", async () => {
+    conQuery(<AddOnDialog client={client({ gateway: "SHOPIFY" })} onClose={jest.fn()} now={NOW} />);
+    await screen.findByRole("option", { name: "Asistente IA" });
+    fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+    expect(mockPreviaAddOn).not.toHaveBeenCalled();
+  });
+
   describe("pago en Flow: precio y renovación", () => {
     const elegirIa = async (c: AdminClient) => {
       conQuery(<AddOnDialog client={c} onClose={jest.fn()} now={NOW} />);
@@ -342,24 +454,31 @@ describe("Add-ons", () => {
     it("pagoEnFlowMuestraElPrecio: dice cuánto suma Flow, el del catálogo", async () => {
       await elegirIa(client({ gateway: "FLOW", autoRenewal: true }));
       fireEvent.click(screen.getByLabelText("Pago en Flow"));
-      expect(screen.getByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
+      expect(await screen.findByText("Flow suma S/ 30.00 a la próxima factura")).toBeInTheDocument();
       expect(screen.queryByText("Flow lo suma a la próxima factura")).not.toBeInTheDocument();
     });
 
-    it("pagoEnFlowMuestraElPrecio: en un plan anual usa el monto anual del catálogo", async () => {
-      (fetchAddOns as jest.Mock).mockResolvedValue([{ id: "a1", code: "ia", name: "Asistente IA", amount: 30, annualAmount: 330, currency: "PEN", active: true }]);
+    it("pagoEnFlowMuestraElPrecio: en un plan anual dice el monto anual que da el backend", async () => {
+      mockPreviaAddOn.mockImplementation((_id: string, cuerpo: { code: string; courtesy: boolean; amount: number | null }) =>
+        Promise.resolve(previaAddOn(cuerpo, { chargedBy: "FLOW", durationDays: 365, annual: true, catalogAmount: 330, amount: 330, perMonth: 27.5 })),
+      );
       await elegirIa(client({ gateway: "FLOW", autoRenewal: true, durationDays: 365 }));
       fireEvent.click(screen.getByLabelText("Pago en Flow"));
-      expect(screen.getByText("Flow suma S/ 330.00 a la próxima factura")).toBeInTheDocument();
+      expect(await screen.findByText("Flow suma S/ 330.00 por año a la próxima factura")).toBeInTheDocument();
     });
 
-    it("pagoEnFlowMuestraElPrecio: sin elegir add-on, o sin monto en el catálogo, queda el texto de antes", async () => {
-      (fetchAddOns as jest.Mock).mockResolvedValue([{ id: "a1", code: "ia", name: "Asistente IA", amount: 0, currency: "PEN", active: true }]);
+    it("pagoEnFlowMuestraElPrecio: sin elegir add-on, sin monto en el catálogo o sin vista previa, queda el texto de antes", async () => {
+      mockPreviaAddOn.mockImplementation((_id: string, cuerpo: { code: string; courtesy: boolean; amount: number | null }) =>
+        Promise.resolve(previaAddOn(cuerpo, { chargedBy: "FLOW", catalogAmount: 0, amount: 0, perMonth: 0 })),
+      );
       conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
       await screen.findByRole("option", { name: "Asistente IA" });
       fireEvent.click(screen.getByLabelText("Pago en Flow"));
       expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
+      expect(mockPreviaAddOn).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+      await waitFor(() => expect(mockPreviaAddOn).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByText("Calculando…")).not.toBeInTheDocument());
       expect(screen.getByText("Flow lo suma a la próxima factura")).toBeInTheDocument();
     });
 
@@ -421,20 +540,24 @@ describe("Add-ons", () => {
       expect(confirmar()).toBeDisabled();
     });
 
-    it("quitarAddOnPagoEnFlowDiceHastaCuando: el texto dice hasta el fin de la suscripción, no «Se quita hoy»", () => {
-      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} now={NOW} />);
-      expect(screen.getByText("Rige hasta el 12-12-2026.")).toBeInTheDocument();
+    it("quitarAddOnPagoEnFlowDiceHastaCuando: el texto dice hasta el último día que da el backend, no «Se quita hoy»", async () => {
+      mockPreviaQuitar.mockResolvedValue(previaQuitar({ flow: true, lastDay: "2026-12-12" }));
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} />);
+      expect(await screen.findByText("Rige hasta el 12-12-2026.")).toBeInTheDocument();
       expect(screen.queryByText("Se quita hoy.")).not.toBeInTheDocument();
+      expect(mockPreviaQuitar).toHaveBeenCalledWith("s1", "ia", expect.anything());
     });
 
-    it("si la suscripción ya llegó a su fin, Flow lo deja hasta hoy", () => {
-      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", endDate: "2026-12-08" })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} now={NOW} />);
-      expect(screen.getByText("Rige hasta el 10-12-2026.")).toBeInTheDocument();
+    it("pinta el último día que calcula el backend (Flow lo deja hasta hoy si ya llegó a su fin)", async () => {
+      mockPreviaQuitar.mockResolvedValue(previaQuitar({ flow: true, lastDay: "2026-12-10" }));
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", endDate: "2026-12-08" })} addOn={{ ...quitandose, endDate: null }} onClose={jest.fn()} />);
+      expect(await screen.findByText("Rige hasta el 10-12-2026.")).toBeInTheDocument();
     });
 
-    it("la cortesía de una suscripción de Flow se quita hoy, con o sin fecha propia", () => {
-      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW" })} addOn={{ ...quitandose, amount: 0, manual: true }} onClose={jest.fn()} now={NOW} />);
-      expect(screen.getByText("Se quita hoy.")).toBeInTheDocument();
+    it("la cortesía de una suscripción de Flow se quita hoy", async () => {
+      mockPreviaQuitar.mockResolvedValue(previaQuitar({ immediate: true, lastDay: null }));
+      conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW" })} addOn={{ ...quitandose, amount: 0, manual: true }} onClose={jest.fn()} />);
+      expect(await screen.findByText("Se quita hoy.")).toBeInTheDocument();
     });
 
     it("sePuedeQuitar: el pago de Flow que ya se quita no vuelve a ofrecer «Quitar»; la cortesía con fecha sí", () => {
@@ -451,8 +574,8 @@ describe("Add-ons", () => {
     (quitarAddOn as jest.Mock).mockResolvedValue([]);
     const onClose = jest.fn();
     const addOn = { code: "ia", name: "Asistente IA", amount: 25, endDate: null, manual: false };
-    conQuery(<QuitarAddOnDialog client={client()} addOn={addOn} onClose={onClose} now={NOW} />);
-    expect(screen.getByText("Rige hasta el 12-12-2026.")).toBeInTheDocument();
+    conQuery(<QuitarAddOnDialog client={client()} addOn={addOn} onClose={onClose} />);
+    expect(await screen.findByText("Rige hasta el 12-12-2026.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Quitar" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
     fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
@@ -460,10 +583,24 @@ describe("Add-ons", () => {
     expect(quitarAddOn).toHaveBeenCalledWith("s1", "ia", { requestId: expect.any(String), reason: "Lo pidió el cliente" });
   });
 
-  it("quitar una cortesía dice que se quita hoy", () => {
+  it("quitar una cortesía dice que se quita hoy", async () => {
+    mockPreviaQuitar.mockResolvedValue(previaQuitar({ immediate: true, lastDay: null }));
     const addOn = { code: "ia", name: "Asistente IA", amount: 0, endDate: "2027-01-10", manual: true };
-    conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={addOn} onClose={jest.fn()} now={NOW} />);
-    expect(screen.getByText("Se quita hoy.")).toBeInTheDocument();
+    conQuery(<QuitarAddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} addOn={addOn} onClose={jest.fn()} />);
+    expect(await screen.findByText("Se quita hoy.")).toBeInTheDocument();
+  });
+
+  it("quitar sin vista previa: dice que no se pudo calcular y deja quitar igual", async () => {
+    (quitarAddOn as jest.Mock).mockResolvedValue([]);
+    mockPreviaQuitar.mockRejectedValue(new Error("Network Error"));
+    const onClose = jest.fn();
+    const addOn = { code: "ia", name: "Asistente IA", amount: 25, endDate: null, manual: false };
+    conQuery(<QuitarAddOnDialog client={client()} addOn={addOn} onClose={onClose} />);
+    expect(await screen.findByText("No se pudo calcular hasta cuándo rige.")).toBeInTheDocument();
+    expect(screen.getByText(/No hay vista previa/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Lo pidió el cliente" } });
+    fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   describe("quitar un add-on pago en Flow", () => {
@@ -475,7 +612,7 @@ describe("Add-ons", () => {
     it("explica que Flow lo saca de la próxima factura y manda el DELETE", async () => {
       (quitarAddOn as jest.Mock).mockResolvedValue([]);
       const onClose = jest.fn();
-      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} />);
       expect(screen.getByText(NOTA_FLOW)).toBeInTheDocument();
       motivo();
       fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
@@ -486,7 +623,7 @@ describe("Add-ons", () => {
     it("tras una falla sin respuesta reintenta con el mismo requestId", async () => {
       (quitarAddOn as jest.Mock).mockRejectedValueOnce(new Error("Network Error")).mockResolvedValueOnce([]);
       const onClose = jest.fn();
-      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={onClose} />);
       motivo();
       fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("No sabemos si se guardó");
@@ -502,7 +639,7 @@ describe("Add-ons", () => {
       (quitarAddOn as jest.Mock).mockRejectedValue(
         errorHttp(409, { code: "FLOW_REVIEW_NEEDED", error: "revisar", details: { subscriptionId: "s1", addOnId: "x1", addOnCode: "ia" } }),
       );
-      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} />);
       motivo();
       fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("Flow pudo haber aplicado el cambio");
@@ -514,7 +651,7 @@ describe("Add-ons", () => {
 
     it("después de PENDING_INVOICE no vuelve a ofrecer quitar", async () => {
       (quitarAddOn as jest.Mock).mockRejectedValue(errorHttp(409, { code: "PENDING_INVOICE", error: "pendiente" }));
-      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} />);
       motivo();
       fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
       expect(await screen.findByRole("alert")).toHaveTextContent("cerrá esta ventana y volvé a abrirla");
@@ -523,7 +660,7 @@ describe("Add-ons", () => {
 
     it("mientras guarda bloquea el motivo", async () => {
       (quitarAddOn as jest.Mock).mockReturnValue(new Promise(() => {}));
-      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={flow()} addOn={pagoEnFlow} onClose={jest.fn()} />);
       motivo();
       fireEvent.click(screen.getByRole("button", { name: "Quitar" }));
       await screen.findByRole("button", { name: "Guardando…" });
@@ -532,10 +669,10 @@ describe("Add-ons", () => {
 
     it("la cortesía en Flow y el add-on de una manual no llevan esa explicación", () => {
       const cortesia = { code: "ia", name: "Asistente IA", amount: 0, endDate: null, manual: true };
-      const { unmount } = conQuery(<QuitarAddOnDialog client={flow()} addOn={cortesia} onClose={jest.fn()} now={NOW} />);
+      const { unmount } = conQuery(<QuitarAddOnDialog client={flow()} addOn={cortesia} onClose={jest.fn()} />);
       expect(screen.queryByText(NOTA_FLOW)).not.toBeInTheDocument();
       unmount();
-      conQuery(<QuitarAddOnDialog client={client()} addOn={pagoEnFlow} onClose={jest.fn()} now={NOW} />);
+      conQuery(<QuitarAddOnDialog client={client()} addOn={pagoEnFlow} onClose={jest.fn()} />);
       expect(screen.queryByText(NOTA_FLOW)).not.toBeInTheDocument();
     });
   });

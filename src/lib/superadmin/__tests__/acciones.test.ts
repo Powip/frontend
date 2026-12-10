@@ -5,7 +5,6 @@ import {
   campoDeError,
   type ContextoError,
   codigoDeError,
-  coberturaManual,
   DURACION_PLAN_DIAS,
   esIncierto,
   esRevisionDeFlow,
@@ -22,23 +21,9 @@ function errorConRespuesta(status: number, data: unknown) {
   return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
 }
 
-describe("coberturaManual", () => {
-  it("un pago antes del vencimiento cubre desde el día siguiente al fin", () => {
-    expect(coberturaManual("2026-12-12", "2026-12-10", 30)).toEqual({ from: "2026-12-13", until: "2027-01-11" });
-  });
-
-  it("un pago el mismo día del vencimiento también es anticipado", () => {
-    expect(coberturaManual("2026-12-12", "2026-12-12", 30)).toEqual({ from: "2026-12-13", until: "2027-01-11" });
-  });
-
-  it("un pago atrasado cubre desde el día del pago", () => {
-    expect(coberturaManual("2026-11-30", "2026-12-10", 30)).toEqual({ from: "2026-12-10", until: "2027-01-09" });
-  });
-
-  it("sin fin cubre desde el pago", () => {
-    expect(coberturaManual(null, "2026-12-02", 30)).toEqual({ from: "2026-12-02", until: "2027-01-01" });
-  });
-
+describe("DURACION_PLAN_DIAS", () => {
+  // D5-6: la cobertura de un pago ya no se calcula acá (la da la vista previa del backend); la duración por defecto
+  // queda solo para el filtro de planes de «Cambiar plan».
   it("la E1 opera planes mensuales", () => {
     expect(DURACION_PLAN_DIAS).toBe(30);
   });

@@ -310,10 +310,10 @@ function Acciones({
       {client && abierta === "cambiarPlan" && <CambiarPlanDialog client={client} now={now} onClose={cerrar} />}
       {client && abierta === "deshacerCambio" && <DeshacerCambioDePlanDialog client={client} onClose={cerrar} />}
       {client && abierta === "addon" && <AddOnDialog client={client} now={now} onClose={cerrar} />}
-      {client && abierta === "baja" && <BajaDialog client={client} now={now} onClose={cerrar} />}
+      {client && abierta === "baja" && <BajaDialog client={client} onClose={cerrar} />}
       {client && abierta === "deshacerBaja" && <DeshacerBajaDialog client={client} onClose={cerrar} />}
       {client && empresas.length > 0 && abierta === "cortar" && (
-        <CortarAhoraDialog client={client} empresas={empresas} now={now} onClose={cerrar} />
+        <CortarAhoraDialog client={client} empresas={empresas} onClose={cerrar} />
       )}
       {companyId && abierta === "eximir" && <ExencionDialog companyId={companyId} vigente={exencion} porConfiguracion={exentaPorConfiguracion} now={now} onClose={cerrar} />}
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
@@ -352,7 +352,7 @@ function CanalAdquisicion({ row, client, clients }: { row: ClientRow; client: Ad
   );
 }
 
-function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
+function AddOnsYRuc({ client }: { client: AdminClient }) {
   const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
   return (
     <Seccion titulo="Add-ons y RUC extra">
@@ -389,7 +389,7 @@ function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
           </li>
         ))}
       </ul>
-      {quitando && <QuitarAddOnDialog client={client} addOn={quitando} now={now} onClose={() => setQuitando(null)} />}
+      {quitando && <QuitarAddOnDialog client={client} addOn={quitando} onClose={() => setQuitando(null)} />}
     </Seccion>
   );
 }
@@ -605,7 +605,7 @@ export function ClienteFicha({
 
             <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
 
-            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} now={nowDialogos} />}
+            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} />}
 
             {row.companyId && (
               <Seccion titulo="Uso (30 días)">

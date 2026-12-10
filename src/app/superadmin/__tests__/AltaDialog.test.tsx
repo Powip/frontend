@@ -1,11 +1,12 @@
 /**
  * Tests: diálogo del alta completa del superadmin (FEAT-37 E2, F3). Cinco líneas (cuenta, plan, empresa, almacén,
  * link) con cuatro pasos que comparten un requestId y se pueden reintentar. Datos inventados.
+ * D5-6: montos, período y «ya habría vencido» vienen de la vista previa del backend (mockeada con una tabla fija).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
-import type { AdminAction, ChannelOption, CuentaEncontrada } from "@/lib/superadmin/types";
+import type { AdminAction, AvisoAlta, ChannelOption, CuentaEncontrada, VistaPreviaAlta, VistaPreviaAltaBody } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
 import {
   asegurarDueño,
@@ -14,6 +15,7 @@ import {
   crearSuscripcionManual,
   getAuthActions,
   invitar,
+  previsualizarAlta,
 } from "@/services/superadminAlta";
 import { AltaDialog } from "../_components/acciones/AltaDialog";
 
@@ -24,6 +26,7 @@ jest.mock("@/services/superadminAlta", () => ({
   crearEmpresaAlta: jest.fn(),
   invitar: jest.fn(),
   getAuthActions: jest.fn(),
+  previsualizarAlta: jest.fn(),
 }));
 jest.mock("@/services/onboardingService", () => ({ fetchPlans: jest.fn(), fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -46,6 +49,7 @@ const mockPlan = crearSuscripcionManual as jest.Mock;
 const mockEmpresa = crearEmpresaAlta as jest.Mock;
 const mockInvitar = invitar as jest.Mock;
 const mockHistorial = getAuthActions as jest.Mock;
+const mockPrevia = previsualizarAlta as jest.Mock;
 
 const NOW = new Date("2026-12-10T15:00:00Z");
 
@@ -57,6 +61,54 @@ const ADDONS = [
   { id: "a-1", code: "COURIER", name: "Courier", amount: 30, annualAmount: 300, currency: "PEN", active: true },
   { id: "a-2", code: "VIEJO", name: "Add-on apagado", amount: 10, currency: "PEN", active: false },
 ];
+
+/** Fin del período con pago según el plan y el inicio: lo calcula el backend; acá es una tabla fija. */
+const FIN_CON_PAGO: Record<string, string> = {
+  "p-basic|2026-12-10": "2027-01-09",
+  "p-anual|2026-12-10": "2027-12-10",
+  "p-basic|2026-10-25": "2026-11-24",
+  "p-basic|2026-11-10": "2026-12-10",
+};
+const HOY = "2026-12-10";
+
+/** Respuesta fija de la vista previa del alta (Basic 99 / anual 990; Courier 30 / anual 300 de catálogo). */
+function previaAlta(cuerpo: VistaPreviaAltaBody): VistaPreviaAlta {
+  const anual = cuerpo.planId === "p-anual";
+  const planAmount = anual ? 990 : 99;
+  const addOns = cuerpo.addOns.map((a) => {
+    const catalogAmount = anual ? 300 : 30;
+    return { code: a.code, name: "Courier", amount: a.amount ?? catalogAmount, catalogAmount };
+  });
+  const total = planAmount + addOns.reduce((suma, a) => suma + a.amount, 0);
+  const start = cuerpo.startDate ?? HOY;
+  const conPago = cuerpo.payment !== null;
+  const end = conPago ? (FIN_CON_PAGO[`${cuerpo.planId}|${start}`] ?? null) : cuerpo.courtesyUntil;
+  const warnings: AvisoAlta[] = [];
+  if (conPago && end && end < HOY) {
+    warnings.push({ code: "END_DATE_OUT_OF_RANGE", message: "El plan ya habría vencido: elegí una fecha de inicio más reciente.", blocking: true });
+  }
+  if (!conPago && !cuerpo.courtesyUntil) {
+    warnings.push({ code: "COURTESY_REQUIRED", message: "Sin pago, indicá hasta cuándo es la cortesía y el motivo.", blocking: true });
+  }
+  for (const a of cuerpo.addOns) {
+    if (anual && a.amount !== null && a.amount < 180) {
+      warnings.push({ code: "ADDON_AMOUNT_LOOKS_MONTHLY", addOnCode: a.code, message: `Vista previa: Courier con S/ ${a.amount} parece mensual.`, blocking: false });
+    }
+  }
+  return {
+    currency: "PEN",
+    plan: anual ? "Basic anual" : "Basic",
+    durationDays: anual ? 365 : 30,
+    annual: anual,
+    planAmount,
+    addOns,
+    total,
+    perMonth: anual ? Math.round((total / 12) * 100) / 100 : total,
+    courtesy: !conPago,
+    period: { start, end },
+    warnings,
+  };
+}
 
 const CUENTA_NUEVA = { userId: "u-1", created: true, role: "ADMINISTRADOR" };
 const PLAN_OK = {
@@ -107,7 +159,8 @@ beforeAll(() => {
 beforeEach(() => {
   mockCanales = CANALES;
   mockClientes = [];
-  [mockBuscar, mockCuenta, mockPlan, mockEmpresa, mockInvitar, mockHistorial].forEach((m) => m.mockReset());
+  [mockBuscar, mockCuenta, mockPlan, mockEmpresa, mockInvitar, mockHistorial, mockPrevia].forEach((m) => m.mockReset());
+  mockPrevia.mockImplementation((_userId: string | null, cuerpo: VistaPreviaAltaBody) => Promise.resolve(previaAlta(cuerpo)));
   (toast.success as jest.Mock).mockClear();
   (fetchPlans as jest.Mock).mockReset().mockResolvedValue(PLANES);
   (fetchAddOns as jest.Mock).mockReset().mockResolvedValue(ADDONS);
@@ -160,6 +213,8 @@ async function llenarPlan(canal: string | null = "Meta Ads") {
   await screen.findByRole("option", { name: /^Basic · / });
   escribir("Plan", "p-basic");
   if (canal) fireEvent.click(screen.getByRole("radio", { name: canal }));
+  // El monto sugerido llega con la vista previa del backend.
+  await waitFor(() => expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("99"));
 }
 
 function llenarEmpresa() {
@@ -178,7 +233,13 @@ async function formularioCompleto(canal: string | null = "Meta Ads") {
   llenarEmpresa();
 }
 
-const darDeAlta = () => pulsar("Dar de alta");
+/** Espera a que el botón se habilite (la vista previa puede estar recalculando) y lo pulsa. */
+async function pulsarHabilitado(nombre: string) {
+  await waitFor(() => expect(boton(nombre)).toBeEnabled());
+  await pulsar(nombre);
+}
+
+const darDeAlta = () => pulsarHabilitado("Dar de alta");
 
 describe("alta nueva", () => {
   it("altaNuevaLlamaLosPasosEnOrdenConElMismoRequestId", async () => {
@@ -229,18 +290,56 @@ describe("alta nueva", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("muestra la cobertura del plan y el aviso de los clientes manuales", async () => {
+  it("muestra la cobertura del plan (de la vista previa) y el aviso de los clientes manuales", async () => {
     pintar();
     await formularioCompleto();
-    expect(screen.getByText("Cubre del 10-12 al 09-01")).toBeInTheDocument();
+    expect(await screen.findByText("Cubre del 10-12 al 09-01")).toBeInTheDocument();
     expect(
       screen.getByText("Verá el aviso de pasarse a Flow y se bloquea el día después del vencimiento si no se registra el pago"),
     ).toBeInTheDocument();
-    // El monto sugerido es el del plan más los add-ons tildados.
+    // El monto sugerido es el total del backend: plan más los add-ons tildados.
     expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("99");
+    expect(mockPrevia).toHaveBeenLastCalledWith(
+      null,
+      { planId: "p-basic", startDate: "2026-12-10", addOns: [], payment: { paidOn: "2026-12-10" }, courtesyUntil: null },
+      expect.anything(),
+    );
+    // Nunca se pide con el cuerpo de antes de elegir el plan.
+    expect(mockPrevia.mock.calls.every(([, cuerpo]) => cuerpo.planId === "p-basic")).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
-    expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("30");
-    expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("129");
+    // Vacío = el de catálogo del ciclo: lo dice el backend.
+    expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("");
+    expect(await screen.findByText(/^catálogo S\/ 30[.,]00$/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("129"));
+    expect(mockPrevia).toHaveBeenLastCalledWith(null, expect.objectContaining({ addOns: [{ code: "COURIER", amount: null }] }), expect.anything());
+  });
+
+  it("mientras calcula dice «Calculando…» y no deja dar de alta sin el monto", async () => {
+    pintar();
+    await formularioCompleto();
+    mockPrevia.mockImplementation(() => new Promise(() => {}));
+    escribir("Inicio", "2026-12-09");
+    expect(await screen.findByText("Calculando…")).toBeInTheDocument();
+    expect(boton("Dar de alta")).toBeDisabled();
+  });
+
+  it("si la vista previa falla, lo dice y se da de alta igual con el monto escrito a mano", async () => {
+    mockPrevia.mockRejectedValue(new Error("Network Error"));
+    pintar();
+    await buscar("ana@ejemplo.test");
+    await screen.findByLabelText("Correo");
+    llenarCuentaNueva();
+    await screen.findByRole("option", { name: /^Basic · / });
+    escribir("Plan", "p-basic");
+    fireEvent.click(screen.getByRole("radio", { name: "Meta Ads" }));
+    llenarEmpresa();
+    expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("");
+    escribir("Monto del pago (S/)", "99");
+    await darDeAlta();
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockPlan.mock.calls[0][1]).toMatchObject({ payment: { amount: 99 } });
   });
 
   it("ofrece los planes mensuales y los anuales (T5-3), y solo los add-ons activos", async () => {
@@ -256,47 +355,50 @@ describe("alta nueva", () => {
   });
 
   describe("alta anual (T5-3)", () => {
-    const AVISO_ANUAL = "Plan anual: el plan y los add-ons se cobran por año. El monto del pago es el del año entero.";
+    const AVISO_ANUAL = /^Plan anual: el plan y los add-ons se cobran por año\. El monto del pago es el del año entero/;
 
-    it("con un plan anual el add-on se precarga con su monto anual y los textos dicen «por año»", async () => {
+    it("con un plan anual el add-on vacío vale el anual de catálogo (lo dice el backend) y los textos dicen «por año»", async () => {
       pintar();
       await formularioCompleto();
       escribir("Plan", "p-anual");
       expect(screen.getByText(AVISO_ANUAL)).toBeInTheDocument();
-      expect(screen.getByText("Cubre del 10-12-2026 al 10-12-2027")).toBeInTheDocument();
+      expect(await screen.findByText("Cubre del 10-12-2026 al 10-12-2027")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
-      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("300");
-      expect(screen.getByLabelText("Monto del pago del año (S/)")).toHaveValue("1290");
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("");
+      expect(await screen.findByText(/^catálogo S\/ 300[.,]00$/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText("Monto del pago del año (S/)")).toHaveValue("1290"));
+      // El total y su equivalente por mes, del backend.
+      expect(screen.getByText(/del año entero \(S\/ 1,?290[.,]00, S\/ 107[.,]50 por mes\)\.$/)).toBeInTheDocument();
       await darDeAlta();
       await screen.findByRole("button", { name: "Abrir ficha" });
       expect(mockPlan).toHaveBeenCalledWith(
         "u-1",
-        expect.objectContaining({ planId: "p-anual", addOns: [{ code: "COURIER", amount: 300 }], payment: expect.objectContaining({ amount: 1290 }) }),
+        expect.objectContaining({ planId: "p-anual", addOns: [{ code: "COURIER", amount: null }], payment: expect.objectContaining({ amount: 1290 }) }),
       );
     });
 
-    it("sin monto anual en el catálogo usa el de 12 meses (addOnPrice)", async () => {
-      (fetchAddOns as jest.Mock).mockResolvedValue([{ ...ADDONS[0], annualAmount: null }]);
-      pintar();
-      await formularioCompleto();
-      escribir("Plan", "p-anual");
-      fireEvent.click(await screen.findByRole("checkbox", { name: "Courier" }));
-      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("360");
-    });
-
-    it("cambiar de mensual a anual pasa el add-on de lista al precio anual; uno escrito a mano no se toca", async () => {
+    it("cambiar de mensual a anual: el vacío sigue el catálogo del ciclo; uno escrito a mano no se toca", async () => {
       pintar();
       await formularioCompleto();
       fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
-      expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("30");
+      expect(await screen.findByText(/^catálogo S\/ 30[.,]00$/)).toBeInTheDocument();
       escribir("Plan", "p-anual");
-      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("300");
+      expect(await screen.findByText(/^catálogo S\/ 300[.,]00$/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("");
+      escribir("Monto pactado por año de Courier (S/)", "250");
       escribir("Plan", "p-basic");
-      expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("30");
-      escribir("Monto pactado de Courier (S/)", "25");
+      expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("250");
+      expect(screen.queryByText(AVISO_ANUAL)).not.toBeInTheDocument();
+    });
+
+    it("un aviso de la vista previa que no bloquea (monto que parece mensual) se ve antes de dar de alta", async () => {
+      pintar();
+      await formularioCompleto();
       escribir("Plan", "p-anual");
-      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("25");
-      expect(screen.queryByText(AVISO_ANUAL)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
+      escribir("Monto pactado por año de Courier (S/)", "30");
+      expect(await screen.findByText("Vista previa: Courier con S/ 30 parece mensual.")).toBeInTheDocument();
+      await waitFor(() => expect(boton("Dar de alta")).toBeEnabled());
     });
 
     it("los avisos del backend se muestran sin frenar el alta", async () => {
@@ -317,6 +419,8 @@ describe("alta nueva", () => {
       escribir("Plan", "p-anual");
       fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
       escribir("Monto pactado por año de Courier (S/)", "30");
+      // Con el monto escrito, el del pago sigue siendo el total del backend: se espera que llegue.
+      await waitFor(() => expect(screen.getByLabelText("Monto del pago del año (S/)")).toHaveValue("1020"));
       await darDeAlta();
       expect(await screen.findByRole("button", { name: "Abrir ficha" })).toBeInTheDocument();
       expect(screen.getByText("El monto de Courier (S/ 30) parece mensual: en un plan anual se esperaba cerca de S/ 300.")).toBeInTheDocument();
@@ -339,6 +443,7 @@ describe("alta nueva", () => {
     await formularioCompleto();
     fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
     escribir("Monto pactado de Courier (S/)", "25");
+    await waitFor(() => expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("124"));
     await darDeAlta();
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockPlan.mock.calls[0][1]).toMatchObject({
@@ -357,7 +462,7 @@ describe("alta nueva", () => {
     expect(boton("Dar de alta")).toBeDisabled();
     escribir("Motivo", "Prueba de un mes");
     expect(boton("Dar de alta")).toBeEnabled();
-    expect(screen.getByText("Cubre del 10-12 al 05-01")).toBeInTheDocument();
+    expect(await screen.findByText("Cubre del 10-12 al 05-01")).toBeInTheDocument();
     await darDeAlta();
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockPlan.mock.calls[0][1]).toMatchObject({
@@ -380,16 +485,17 @@ describe("alta nueva", () => {
   it("planYaVencidoConPagoNoDejaDarDeAlta: el inicio más la duración del plan no puede caer antes de hoy", async () => {
     pintar();
     await formularioCompleto();
-    // Plan de 30 días que empezó hace 46 días: terminó el 24-11 y el backend lo rechazaría.
+    // Plan de 30 días que empezó hace 46 días: terminó el 24-11 y el backend lo rechazaría. La vista previa lo avisa
+    // con el mismo código y texto que el 422 (`blocking`).
     escribir("Inicio", "2026-10-25");
-    expect(screen.getByText("Cubre del 25-10 al 24-11")).toBeInTheDocument();
+    expect(await screen.findByText("Cubre del 25-10 al 24-11")).toBeInTheDocument();
     expect(screen.getByText("El plan ya habría vencido: elegí una fecha de inicio más reciente.")).toBeInTheDocument();
     expect(boton("Dar de alta")).toBeDisabled();
     // El borde: si termina hoy, todavía vale.
     escribir("Inicio", "2026-11-10");
-    expect(screen.getByText("Cubre del 10-11 al 10-12")).toBeInTheDocument();
+    expect(await screen.findByText("Cubre del 10-11 al 10-12")).toBeInTheDocument();
     expect(screen.queryByText(/El plan ya habría vencido/)).not.toBeInTheDocument();
-    expect(boton("Dar de alta")).toBeEnabled();
+    await waitFor(() => expect(boton("Dar de alta")).toBeEnabled());
   });
 
   it("una cortesía con inicio antiguo no es un plan vencido: lo decide su fecha de fin", async () => {
@@ -400,6 +506,7 @@ describe("alta nueva", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Cortesía" }));
     escribir("Cortesía hasta", "2027-01-05");
     escribir("Motivo", "Prueba de un mes");
+    expect(await screen.findByText("Cubre del 25-10 al 05-01")).toBeInTheDocument();
     expect(screen.queryByText(/El plan ya habría vencido/)).not.toBeInTheDocument();
     expect(boton("Dar de alta")).toBeEnabled();
   });
@@ -629,7 +736,7 @@ describe("buscar la cuenta", () => {
     fireEvent.click(boton("Buscar otra cuenta"));
     await buscar("ana@ejemplo.test");
     fireEvent.click(await screen.findByRole("button", { name: "Usar esta cuenta" }));
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockCuenta).toHaveBeenCalledTimes(2);
     expect(mockCuenta.mock.calls[1][0]).toEqual({ requestId: mockCuenta.mock.calls[0][0].requestId, existingUserId: "u-9" });
@@ -675,7 +782,7 @@ describe("pasos y reintentos", () => {
     expect(screen.queryByRole("button", { name: "Abrir ficha" })).not.toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
 
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockCuenta).toHaveBeenCalledTimes(1);
     expect(mockPlan).toHaveBeenCalledTimes(1);
@@ -721,7 +828,7 @@ describe("pasos y reintentos", () => {
     expect(mockEmpresa).not.toHaveBeenCalled();
     expect(mockInvitar).not.toHaveBeenCalled();
 
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockCuenta).toHaveBeenCalledTimes(1);
     expect(mockPlan).toHaveBeenCalledTimes(2);
@@ -743,7 +850,7 @@ describe("pasos y reintentos", () => {
     expect(screen.getByLabelText("Monto del pago (S/)")).toBeEnabled();
     expect(screen.getByLabelText("Nombre de la empresa")).toBeEnabled();
     escribir("Monto del pago (S/)", "120");
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockPlan.mock.calls[1][1].payment.amount).toBe(120);
     // Con todo hecho, nada se puede editar.
@@ -760,7 +867,7 @@ describe("pasos y reintentos", () => {
     escribir("Nombre de la empresa", "");
     expect(boton("Reintentar")).toBeDisabled();
     escribir("Nombre de la empresa", "Tienda de prueba 2");
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockEmpresa.mock.calls[1][0].name).toBe("Tienda de prueba 2");
   });
@@ -775,7 +882,7 @@ describe("pasos y reintentos", () => {
     expect(screen.getByLabelText("Plan")).toBeDisabled();
     // Lo que no se intentó todavía se puede cambiar.
     expect(screen.getByLabelText("Nombre de la empresa")).toBeEnabled();
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockPlan.mock.calls[1][1].requestId).toBe(mockPlan.mock.calls[0][1].requestId);
   });
@@ -800,7 +907,7 @@ describe("pasos y reintentos", () => {
     expect(screen.queryByText(/No sabemos si se guardó/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Abrir ficha" })).not.toBeInTheDocument();
 
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockInvitar).toHaveBeenCalledTimes(2);
     expect(mockInvitar.mock.calls[1][1].requestId).toBe(mockInvitar.mock.calls[0][1].requestId);
@@ -866,7 +973,7 @@ describe("onAltaCompleta", () => {
     await screen.findByRole("button", { name: "Reintentar" });
     expect(onAltaCompleta).not.toHaveBeenCalled();
 
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(onAltaCompleta).toHaveBeenCalledTimes(1);
     expect(onAltaCompleta).toHaveBeenCalledWith({ userId: "u-1", companyId: "c-1" });
@@ -1056,7 +1163,7 @@ describe("el link se decide en su paso, con lo que dijo la cuenta", () => {
     await darDeAlta();
     await screen.findByRole("button", { name: "Reintentar" });
     const lecturas = mockHistorial.mock.calls.length;
-    await pulsar("Reintentar");
+    await pulsarHabilitado("Reintentar");
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockInvitar).toHaveBeenCalledTimes(2);
     expect(mockHistorial.mock.calls.length).toBeGreaterThan(lecturas);
