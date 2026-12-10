@@ -923,6 +923,100 @@ export interface AdminInsights {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// T5-7 · Paginación por el servidor: Clientes (`admin/insights` con `page`), la ficha (`admin/insights/{key}`), el
+// historial con cursor (ms-subscription y ms-auth), Usuarios (ms-auth `admin/users`) y los pagos de la ficha.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** El pie de una lista paginada. `page_size` es "all" solo cuando Clientes se pidió entero (el Excel). */
+export interface PageMeta {
+  page: number;
+  page_size: number | "all";
+  total: number;
+}
+
+export interface PaginaConMeta<T> {
+  data: T[];
+  meta: PageMeta;
+}
+
+/** Una página del historial: `nextCursor` null = no hay más en esa fuente. */
+export interface PaginaCursor<T> {
+  data: T[];
+  nextCursor: string | null;
+}
+
+/** Las columnas por las que Clientes ordena en el servidor (los `id` de las columnas de la tabla). */
+export type OrdenClientes =
+  | "empresa"
+  | "estado"
+  | "senales"
+  | "plan"
+  | "mrr"
+  | "vence"
+  | "pago"
+  | "uso"
+  | "ingreso"
+  | "trabajados"
+  | "integraciones";
+
+export type UsoClientes = "activa" | "fria" | "abandonada" | "recibe-sin-uso";
+
+/** Lo que pide la tabla de Clientes. null / "" / false = sin ese filtro (no se manda). */
+export interface ParamsClientes {
+  page: number;
+  pageSize: number | "all";
+  filtro: ChipClientes | null;
+  uso: UsoClientes | null;
+  exentas: boolean;
+  q: string;
+  sort: OrdenClientes | null;
+  dir: "asc" | "desc";
+}
+
+/** `admin/insights` con `page`: solo las filas de la página; `filterCounts`, `network` y `alerts` sobre el total. */
+export interface AdminInsightsPagina extends AdminInsights {
+  meta: PageMeta;
+}
+
+/** Una empresa del mismo dueño (para «Cortar ahora»). El backend no manda su exención ni su suspensión. */
+export interface EmpresaDelDueño {
+  key: string;
+  companyId: string;
+  name: string;
+}
+
+/** `admin/insights/{key}`: la fila de un cliente sin pedir la lista. 404 `CLIENT_NOT_FOUND`; 503 `SOURCE_UNAVAILABLE`. */
+export interface AdminInsightsFicha {
+  generatedAt: string;
+  today: LimaDay;
+  sources: Record<FuenteInsights, EstadoFuente>;
+  thresholds: InsightsThresholds;
+  riskHelp: string;
+  row: InsightsRow;
+  ownerCompanies: EmpresaDelDueño[];
+}
+
+/** Los filtros del historial que resuelve el servidor. `q` busca solo en el motivo. */
+export interface FiltroHistorial {
+  acciones: string[];
+  actorId: string | null;
+  /** El cliente: su dueño y su empresa (el servidor junta las dos, como en la ficha). */
+  userId: string | null;
+  companyId: string | null;
+  q: string;
+}
+
+/** Lo que pide la tabla de Usuarios. `rol` "propio" = cualquier `CUSTOM_…`; `companyId` "none" = sin empresa. */
+export interface ParamsUsuarios {
+  page: number;
+  pageSize: number;
+  rol: string | null;
+  estado: "activo" | "inactivo" | null;
+  companyId: string | null;
+  q: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // T5-4 · Perfil 360: ms-ventas `GET /order-header/summary/company/:companyId/profile?days=30` (solo superadmin)
 // ---------------------------------------------------------------------------------------------------------------
 

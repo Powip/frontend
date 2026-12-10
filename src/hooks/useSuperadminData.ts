@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,7 +13,6 @@ import {
   getAdminCohorts,
   getAdminInsights,
   getAdminOverview,
-  getClientPayments,
   getCompanyProfile,
   getPlatformCod,
   getPlatformFraud,
@@ -21,6 +20,7 @@ import {
   getSuperadminCompanies,
   getUsersSummary,
 } from "@/services/superadminService";
+import { getPagosPagina } from "@/services/superadminListas";
 import { getComprobantesEmpresa, getMonitor, getServicios } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
@@ -92,15 +92,23 @@ export function useSuperadminCompanies() {
   });
 }
 
-/** Pagos de un cliente: se piden al abrir su ficha. */
-export function useClientPayments(userId: string | null) {
+/** Los pagos de la ficha, de a 10 (T5-7: los pagina el servidor). */
+export const PAGOS_POR_PAGINA = 10;
+
+/**
+ * Una página de los pagos de un cliente: se piden al abrir su ficha. `data` son los pagos de la página y `meta` el total
+ * (sin `meta`, la página es todo). Al cambiar de página se ve la anterior hasta que llega la nueva.
+ */
+export function useClientPayments(userId: string | null, page = 1) {
   const { habilitado } = useHabilitado();
-  return useQuery({
-    queryKey: ["superadmin", "payments", userId],
-    queryFn: () => getClientPayments(userId as string),
+  const consulta = useQuery({
+    queryKey: ["superadmin", "payments", userId, page],
+    queryFn: () => getPagosPagina(userId as string, page, PAGOS_POR_PAGINA),
     enabled: habilitado && !!userId,
+    placeholderData: keepPreviousData,
     ...comun,
   });
+  return { ...consulta, data: consulta.data?.data, meta: consulta.data?.meta };
 }
 
 /**

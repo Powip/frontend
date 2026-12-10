@@ -7,7 +7,6 @@ import {
   getAdminCohorts,
   getAdminInsights,
   getAdminOverview,
-  getClientPayments,
   getCompanyProfile,
   getPlatformCod,
   getPlatformFraud,
@@ -49,11 +48,6 @@ it("clients lee el listado de ms-subscription", async () => {
 it("insights lee lo ya calculado de ms-subscription", async () => {
   await expect(getAdminInsights()).resolves.toEqual({ ok: true });
   expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/insights");
-});
-
-it("los pagos de un cliente van con el id codificado", async () => {
-  await getClientPayments("u 1/x");
-  expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/clients/u%201%2Fx/payments");
 });
 
 it("el listado liviano de usuarios sale de ms-auth", async () => {

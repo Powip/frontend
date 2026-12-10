@@ -4,7 +4,6 @@ import type {
   AdminCohorts,
   AdminInsights,
   AdminOverview,
-  AdminPayment,
   CompanyProfile,
   PlatformCod,
   PlatformFraud,
@@ -41,11 +40,6 @@ export async function getAdminClients(): Promise<AdminClients> {
  */
 export async function getAdminInsights(): Promise<AdminInsights> {
   const { data } = await axiosAuth.get(`${subs()}/subscriptions/admin/insights`);
-  return data;
-}
-
-export async function getClientPayments(userId: string): Promise<AdminPayment[]> {
-  const { data } = await axiosAuth.get(`${subs()}/subscriptions/admin/clients/${encodeURIComponent(userId)}/payments`);
   return data;
 }
 
