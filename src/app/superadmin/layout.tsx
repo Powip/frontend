@@ -18,6 +18,7 @@ import {
 } from "@/hooks/useSuperadminData";
 import { horaLima } from "@/lib/superadmin/fechas";
 import { cn } from "@/lib/utils";
+import { StepUpProvider } from "./_components/acciones/StepUpDialog";
 
 // FEAT-37 — /superadmin pasa a secciones con rutas propias, con la navegación por pestañas de Administración.
 
@@ -32,6 +33,7 @@ const SECCIONES = [
   { href: "/superadmin/historial", label: "Historial" },
   { href: "/superadmin/integraciones", label: "Integraciones" },
   { href: "/superadmin/configuracion", label: "Configuración" },
+  { href: "/superadmin/seguridad", label: "Seguridad" },
   { href: "/superadmin/crm", label: "CRM" },
 ];
 
@@ -121,7 +123,10 @@ export default function SuperadminLayout({ children }: { children: React.ReactNo
             </ul>
           </nav>
 
-          <main className="space-y-5 p-4 sm:p-6">{children}</main>
+          {/* FEAT-37 T5-8: un solo diálogo del código de la 2FA para todas las acciones con dinero del panel. */}
+          <StepUpProvider>
+            <main className="space-y-5 p-4 sm:p-6">{children}</main>
+          </StepUpProvider>
         </div>
       </TooltipProvider>
     </div>
