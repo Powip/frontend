@@ -1,4 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
+import { argsDePaso } from "@/lib/superadmin/tokenDePaso";
 import type {
   AdminAction,
   AltaEmpresaBody,
@@ -34,9 +35,12 @@ export async function asegurarDueño(body: AsegurarDueñoBody): Promise<DueñoAs
   return data;
 }
 
-/** Paso 2: la suscripción manual del cliente (con su pago o como cortesía) y el canal por el que llegó. */
+/**
+ * Paso 2: la suscripción manual del cliente (con su pago o como cortesía) y el canal por el que llegó. Mueve dinero:
+ * suma `X-Step-Up` si hay un token de paso vigente (FEAT-37 T5-8). Los demás pasos (ms-auth y ms-company) no lo piden.
+ */
 export async function crearSuscripcionManual(userId: string, body: AltaSuscripcionBody): Promise<AltaSuscripcionResultado> {
-  const { data } = await axiosAuth.post(`${subs()}/clients/${id(userId)}/manual-subscription`, body);
+  const { data } = await axiosAuth.post(`${subs()}/clients/${id(userId)}/manual-subscription`, body, ...argsDePaso());
   return data;
 }
 

@@ -1,4 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
+import { argsDePaso, configDePaso } from "@/lib/superadmin/tokenDePaso";
 import type {
   AccessOverride,
   AdminAction,
@@ -22,6 +23,10 @@ import type {
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
 // requestId: repetirlo devuelve el resultado sin aplicar el cambio de nuevo.
+//
+// FEAT-37 T5-8 — las que mueven dinero (todas menos ofertas, historial y el preview) suman `X-Step-Up` si hay un token
+// de paso vigente (`argsDePaso` / `configDePaso`). Con `MONEY_2FA_MODE=enforce` y sin token, ms-subscription responde
+// 403 `STEP_UP_REQUIRED`: `useAccion` pide el código y reintenta con el mismo requestId.
 
 const base = () => `${process.env.NEXT_PUBLIC_API_SUBS || "http://localhost:8081/api/v1"}/subscriptions/admin`;
 const id = (valor: string) => encodeURIComponent(valor);
@@ -39,7 +44,7 @@ export async function registrarPago(
     kind: TipoPago;
   },
 ): Promise<{ subscription: AdminSubscription; payment: AdminPayment | null }> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/payments`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/payments`, body, ...argsDePaso());
   return data;
 }
 
@@ -47,7 +52,7 @@ export async function extender(
   subscriptionId: string,
   body: { requestId: string; newEndDate: LimaDay; reason: string },
 ): Promise<AdminSubscription> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/extend`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/extend`, body, ...argsDePaso());
   return data;
 }
 
@@ -55,7 +60,7 @@ export async function agregarAddOn(
   subscriptionId: string,
   body: { requestId: string; code: string; amount: number | null; courtesy: boolean; until: LimaDay | null; reason: string },
 ): Promise<AdminClientAddOn[]> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/add-ons`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/add-ons`, body, ...argsDePaso());
   return data;
 }
 
@@ -66,6 +71,7 @@ export async function quitarAddOn(
 ): Promise<AdminClientAddOn[]> {
   const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/add-ons/${id(code)}`, {
     data: body,
+    ...configDePaso(),
   });
   return data;
 }
@@ -74,17 +80,17 @@ export async function eximir(
   companyId: string,
   body: { requestId: string; until: LimaDay | null; reason: string },
 ): Promise<AccessOverride[]> {
-  const { data } = await axiosAuth.post(`${base()}/companies/${id(companyId)}/exemption`, body);
+  const { data } = await axiosAuth.post(`${base()}/companies/${id(companyId)}/exemption`, body, ...argsDePaso());
   return data;
 }
 
 export async function quitarExencion(companyId: string, body: { requestId: string; reason: string }): Promise<AccessOverride[]> {
-  const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/exemption`, { data: body });
+  const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/exemption`, { data: body, ...configDePaso() });
   return data;
 }
 
 export async function suspender(companyId: string, body: { requestId: string; reason: string }): Promise<AccessOverride[]> {
-  const { data } = await axiosAuth.post(`${base()}/companies/${id(companyId)}/suspension`, body);
+  const { data } = await axiosAuth.post(`${base()}/companies/${id(companyId)}/suspension`, body, ...argsDePaso());
   return data;
 }
 
@@ -92,7 +98,7 @@ export async function levantarSuspension(
   companyId: string,
   body: { requestId: string; reason: string },
 ): Promise<AccessOverride[]> {
-  const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/suspension`, { data: body });
+  const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/suspension`, { data: body, ...configDePaso() });
   return data;
 }
 
@@ -150,7 +156,7 @@ export async function cambiarPlan(
     reason: string;
   },
 ): Promise<ResultadoSuscripcion> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/plan`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/plan`, body, ...argsDePaso());
   return data;
 }
 
@@ -159,7 +165,7 @@ export async function deshacerCambioDePlan(
   subscriptionId: string,
   body: { requestId: string; reason: string },
 ): Promise<ResultadoSuscripcion> {
-  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/plan-change`, { data: body });
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/plan-change`, { data: body, ...configDePaso() });
   return data;
 }
 
@@ -168,13 +174,13 @@ export async function programarBaja(
   subscriptionId: string,
   body: { requestId: string; reason: string },
 ): Promise<ResultadoSuscripcion> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, body, ...argsDePaso());
   return data;
 }
 
 /** Deshace una baja programada (solo una manual: la de Flow da 409 `FLOW_CANNOT_UNDO`). */
 export async function deshacerBaja(subscriptionId: string, body: { requestId: string; reason: string }): Promise<BajaDeshecha> {
-  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, { data: body });
+  const { data } = await axiosAuth.delete(`${base()}/subscriptions/${id(subscriptionId)}/cancel`, { data: body, ...configDePaso() });
   return data;
 }
 
@@ -183,7 +189,7 @@ export async function cortarAhora(
   subscriptionId: string,
   body: { requestId: string; reason: string; companyId: string; confirmation: string },
 ): Promise<ResultadoSuscripcion> {
-  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-now`, body);
+  const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/cancel-now`, body, ...argsDePaso());
   return data;
 }
 
