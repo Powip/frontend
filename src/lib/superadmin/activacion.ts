@@ -1,7 +1,16 @@
 // FEAT-37 T5-3 — Activación: nombres y etiquetas de lo que calcula ms-subscription (`admin/onboarding`). Nada se deduce
 // acá: los pasos, el estado, los días y las alertas llegan armados; esto solo les pone nombre.
 import { CON_PLAN } from "./model";
-import type { EstadoActivacion, EstadoPaso, FilaActivacion, FuenteActivacion, PasoActivacion, PasoChecklist } from "./types";
+import type {
+  AdminOnboarding,
+  EstadoActivacion,
+  EstadoPaso,
+  FilaActivacion,
+  FuenteActivacion,
+  InsightsAlert,
+  PasoActivacion,
+  PasoChecklist,
+} from "./types";
 
 type Tono = "ok" | "warn" | "bad" | "info" | "neutro";
 
@@ -97,4 +106,21 @@ export function altaPendiente(fila: FilaActivacion): "empresa" | "cuenta" | null
   if (fila.clientState && CON_PLAN.includes(fila.clientState)) return "empresa";
   if (fila.clientState === null || fila.clientState === "NEVER_PAID") return "cuenta";
   return null;
+}
+
+/** El enlace del aviso del Resumen: Altas con el filtro «Fuera de plazo». */
+export const HREF_FUERA_DE_PLAZO = "/superadmin/altas?filtro=fuera-de-plazo";
+
+/** «N altas fuera de plazo» para «Qué atender hoy», con el número que manda el backend (`outOfTime`); null si es 0. */
+export function avisoActivacion(cola: AdminOnboarding | undefined): InsightsAlert | null {
+  const n = cola?.outOfTime ?? 0;
+  if (n <= 0) return null;
+  return {
+    id: "altas-fuera-de-plazo",
+    tone: "warn",
+    text: n === 1 ? "1 alta fuera de plazo" : `${n} altas fuera de plazo`,
+    href: HREF_FUERA_DE_PLAZO,
+    count: n,
+    amount: null,
+  };
 }

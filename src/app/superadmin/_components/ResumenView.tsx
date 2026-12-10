@@ -7,7 +7,8 @@ import { PanelCard } from "@/components/panel-control/PanelCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/chart";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
-import { useAdminInsights, useAdminOverview, useServicios } from "@/hooks/useSuperadminData";
+import { useActivacion, useAdminInsights, useAdminOverview, useServicios } from "@/hooks/useSuperadminData";
+import { avisoActivacion } from "@/lib/superadmin/activacion";
 import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
 import { avisoServicios, blockProblem, mesesConMovimiento } from "@/lib/superadmin/model";
 import type { AdminOverview, FuenteInsights, InsightsAlert } from "@/lib/superadmin/types";
@@ -16,7 +17,8 @@ import { Bloque, SuperKpi } from "./ui";
 
 // FEAT-37 — Resumen (tanda-1-diseno §6.1): cinco tarjetas, «Qué atender hoy» y dos gráficos. Desde T5-1 los avisos
 // llegan armados en `alerts` de `admin/insights` (texto, tono, enlace y número); el navegador solo suma el de servicios
-// de Powip caídos (D5-4), que sale de la ruta del servidor.
+// de Powip caídos (D5-4), que sale de la ruta del servidor, y desde T5-3 «N altas fuera de plazo» (`outOfTime` de la cola
+// de Activación, con enlace a Altas filtrada).
 // Texto a revisar (Octa): `cobrado` y `pagan` nombran a Flow y a Shopify, que cobran solas.
 
 const DEF = {
@@ -115,11 +117,22 @@ export function ResumenView() {
   const insights = useAdminInsights();
   // No es una fuente crítica del Resumen: si no llega, el aviso de servicios caídos no sale (y se dice).
   const servicios = useServicios();
+  // T5-3: «N altas fuera de plazo» sale de la cola de Activación (`outOfTime`). Tampoco es crítica.
+  const activacion = useActivacion();
 
   const avisos = useMemo(() => {
     const deServicios = avisoServicios(servicios.data?.servicios);
-    return [...(deServicios ? [deServicios] : []), ...(insights.data?.alerts ?? [])];
-  }, [servicios.data, insights.data]);
+    const deInsights = insights.data?.alerts ?? [];
+    // El de Activación (un «warn») va después de los rojos del backend, sin tocar el orden de los demás.
+    const deActivacion = avisoActivacion(activacion.data);
+    const corte = deInsights.reduce((ultimo, a, i) => (a.tone === "bad" ? i + 1 : ultimo), 0);
+    return [
+      ...(deServicios ? [deServicios] : []),
+      ...deInsights.slice(0, corte),
+      ...(deActivacion ? [deActivacion] : []),
+      ...deInsights.slice(corte),
+    ];
+  }, [servicios.data, insights.data, activacion.data]);
 
   const caidos: Caida[] = [];
   if (insights.isError)
@@ -152,11 +165,22 @@ export function ResumenView() {
       permiso: blockProblem(servicios.error) === "permiso",
       refetch: servicios.refetch,
     });
+  if (activacion.isError)
+    caidos.push({
+      clave: "activacion",
+      nombre: "la cola de Activación",
+      consecuencia: "el aviso de altas fuera de plazo no se muestra",
+      riesgo: false,
+      permiso: blockProblem(activacion.error) === "permiso",
+      refetch: activacion.refetch,
+    });
 
   // Sin un estado «cargando» por regla: mientras insights no llega, esqueleto. Tampoco se afirma «Nada pendiente»
   // mientras los servicios todavía no respondieron.
   const cargandoAvisos =
-    (insights.data === undefined && !insights.isError) || (avisos.length === 0 && servicios.data === undefined && !servicios.isError);
+    (insights.data === undefined && !insights.isError) ||
+    (avisos.length === 0 && servicios.data === undefined && !servicios.isError) ||
+    (avisos.length === 0 && activacion.data === undefined && !activacion.isError);
 
   return (
     <div className="space-y-5">

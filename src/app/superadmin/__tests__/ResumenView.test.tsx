@@ -7,6 +7,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminInsights, AdminOverview, InsightsAlert } from "@/lib/superadmin/types";
 import { ResumenView } from "../_components/ResumenView";
+import { colaActivacion, filaActivacion } from "./fixtures/activacion";
 import { consultaCaida, consultaCargando, insights } from "./fixtures/insights";
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
@@ -86,6 +87,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => mockHooks.overview,
   useAdminInsights: () => mockHooks.insights,
   useServicios: () => mockHooks.servicios,
+  useActivacion: () => mockHooks.activacion,
 }));
 
 const conInsights = (over: Partial<AdminInsights>) => {
@@ -104,6 +106,7 @@ beforeEach(() => {
   mockHooks.overview = ok(overview);
   conInsights({ alerts: [MORA] });
   mockHooks.servicios = serviciosOk(["ok"]);
+  mockHooks.activacion = ok(colaActivacion([], { outOfTime: 0 }));
 });
 
 it("las tarjetas muestran los valores de control", () => {
@@ -211,6 +214,53 @@ describe("«Qué atender hoy»", () => {
     pintar();
     expect(screen.getByText("No se pudo leer suscripciones")).toBeInTheDocument();
     expect(within(lista()).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+  });
+});
+
+describe("T5-3: altas fuera de plazo", () => {
+  it("con `outOfTime` sale «N altas fuera de plazo» después de los rojos, con enlace a Altas filtrada", () => {
+    conInsights({ alerts: [SUNAT, MORA, RIESGO] });
+    mockHooks.activacion = ok(colaActivacion([filaActivacion()], { outOfTime: 3 }));
+    pintar();
+    const items = within(lista()).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent?.replace("Ver →", ""))).toEqual([
+      "SUNAT: 2 rechazados en 24 h",
+      "2 en mora · S/ 257",
+      "3 altas fuera de plazo",
+      "1 cliente que paga está en riesgo · S/ 99 de MRR",
+    ]);
+    expect(within(lista()).getByRole("link", { name: "Ver: 3 altas fuera de plazo" })).toHaveAttribute(
+      "href",
+      "/superadmin/altas?filtro=fuera-de-plazo",
+    );
+    expect(items[2].querySelector("span[aria-hidden]")?.className).toContain("bg-pc-warn");
+  });
+
+  it("una sola va en singular; con 0 no sale", () => {
+    mockHooks.activacion = ok(colaActivacion([], { outOfTime: 1 }));
+    const vista = pintar();
+    expect(within(lista()).getByText("1 alta fuera de plazo")).toBeInTheDocument();
+    vista.unmount();
+    mockHooks.activacion = ok(colaActivacion([], { outOfTime: 0 }));
+    pintar();
+    expect(within(lista()).queryByText(/fuera de plazo/)).not.toBeInTheDocument();
+  });
+
+  it("si la cola no responde se dice y se reintenta; los demás avisos salen", () => {
+    const refetch = jest.fn();
+    mockHooks.activacion = { ...consultaCaida(503), refetch };
+    pintar();
+    expect(within(lista()).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+    const nota = within(lista()).getByText(/No se pudo leer la cola de Activación: el aviso de altas fuera de plazo no se muestra/);
+    fireEvent.click(within(nota.closest("li") as HTMLElement).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("sin otros avisos, «Nada pendiente» espera a la cola", () => {
+    conInsights({ alerts: [] });
+    mockHooks.activacion = cargando();
+    pintar();
+    expect(within(lista()).getByRole("status", { name: "Cargando avisos" })).toBeInTheDocument();
   });
 });
 

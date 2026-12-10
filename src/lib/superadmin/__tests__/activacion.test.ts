@@ -1,8 +1,8 @@
 /**
  * Tests: etiquetas de la Activación (FEAT-37 T5-3). El cálculo está en ms-subscription; acá solo nombres. Datos inventados.
  */
-import { altaPendiente, enLista, motivoSinActivar, nombreDeFila, nombresDePasos, pasosDe } from "../activacion";
-import type { FilaActivacion, PasoActivacion } from "../types";
+import { altaPendiente, avisoActivacion, enLista, motivoSinActivar, nombreDeFila, nombresDePasos, pasosDe } from "../activacion";
+import type { AdminOnboarding, FilaActivacion, PasoActivacion } from "../types";
 
 const paso = (status: PasoActivacion["status"], code: string, text: string): PasoActivacion => ({ status, code, text, date: null });
 
@@ -89,5 +89,25 @@ describe("altaPendiente", () => {
     expect(altaPendiente(fila({ steps: { ...fila().steps, account: paso("DONE", "SIGNED_IN", "entró el 04-12") } }))).toBeNull();
     expect(altaPendiente(fila({ steps: { ...fila().steps, account: paso("NO_DATA", "NO_DATA", "sin datos de Auth") } }))).toBeNull();
     expect(altaPendiente(fila({ clientState: "LOST" }))).toBeNull();
+  });
+});
+
+describe("avisoActivacion (Resumen)", () => {
+  const cola = (outOfTime: number) => ({ outOfTime }) as AdminOnboarding;
+  it("usa el número del backend, en singular o plural, con enlace a Altas filtrada", () => {
+    expect(avisoActivacion(cola(4))).toEqual({
+      id: "altas-fuera-de-plazo",
+      tone: "warn",
+      text: "4 altas fuera de plazo",
+      href: "/superadmin/altas?filtro=fuera-de-plazo",
+      count: 4,
+      amount: null,
+    });
+    expect(avisoActivacion(cola(1))?.text).toBe("1 alta fuera de plazo");
+  });
+
+  it("sin cola o con 0 no hay aviso", () => {
+    expect(avisoActivacion(undefined)).toBeNull();
+    expect(avisoActivacion(cola(0))).toBeNull();
   });
 });
