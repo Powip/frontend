@@ -4,35 +4,53 @@ import { useState } from "react";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { AVISO_MANUAL, coberturaManual, DURACION_PLAN_DIAS, esMontoValido, MEDIOS } from "@/lib/superadmin/acciones";
 import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
-import type { AdminClient, ManualPaymentMethod } from "@/lib/superadmin/types";
+import type { AdminClient, ManualPaymentMethod, TipoPago } from "@/lib/superadmin/types";
 import { registrarPago } from "@/services/superadminActions";
 import { Botones, Campo, CamposAccion, ConFlowCobrando, DialogoAccion, ErrorAccion, ESTILO_CAMPO, Nota } from "./ui";
 import { useAccion } from "./useAccion";
 
 // FEAT-37 tanda 2 (E1) — registrar el pago de un cliente manual (Yape, transferencia…) y, si se elige, renovar
 // su período. Con una Flow que le va a cobrar no se registra nada a mano.
+// T5-3: «Renovación» (el de siempre) o «Pago extra» (una diferencia: se guarda aparte y no mueve el vencimiento; el
+// backend rechaza un extra que renueva con 422 EXTRA_CANNOT_RENEW).
 
 const DIAS_ATRAS = 60;
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
 
+/** Lo que explica «Pago extra» en el diálogo. */
+export const TEXTO_PAGO_EXTRA =
+  "Un pago extra (una diferencia por un cambio de plan, un add-on, etc.) se guarda aparte: no renueva y la fecha de vencimiento no se mueve.";
+
 export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminClient; onClose: () => void; now?: Date }) {
   const hoy = hoyLima(now ?? new Date());
   const esperado = redondear(client.nextAmount ?? client.mrr);
-  const [monto, setMonto] = useState(esperado > 0 ? String(esperado) : "");
+  const sugerido = esperado > 0 ? String(esperado) : "";
+  const [monto, setMonto] = useState(sugerido);
+  const [tipo, setTipo] = useState<TipoPago>("RENEWAL");
   const [fecha, setFecha] = useState(hoy);
   const [medio, setMedio] = useState<ManualPaymentMethod>("YAPE");
   const [operacion, setOperacion] = useState("");
   const [renovar, setRenovar] = useState(true);
+  const extra = tipo === "EXTRA";
+  const renueva = !extra && renovar;
+
+  /** El monto sugerido es el del próximo cobro: no sirve para un extra. Al volver, si quedó vacío, vuelve. */
+  const elegirTipo = (nuevo: TipoPago) => {
+    if (nuevo === tipo) return;
+    if (nuevo === "EXTRA" && monto === sugerido) setMonto("");
+    if (nuevo === "RENEWAL" && monto === "") setMonto(sugerido);
+    setTipo(nuevo);
+  };
 
   const montoValido = esMontoValido(monto);
   const desde = addDays(hoy, -DIAS_ATRAS);
   const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha <= hoy && fecha >= desde;
   const duracion = client.durationDays ?? DURACION_PLAN_DIAS;
-  const cobertura = renovar && fechaValida ? coberturaManual(client.endDate, fecha, duracion) : null;
+  const cobertura = renueva && fechaValida ? coberturaManual(client.endDate, fecha, duracion) : null;
   // Con períodos de más de un mes, sin el año la fecha se confunde.
   const conAnio = duracion > 31;
-  const montoDistinto = montoValido && esperado > 0 && redondear(Number(monto)) !== esperado;
+  const montoDistinto = !extra && montoValido && esperado > 0 && redondear(Number(monto)) !== esperado;
 
   const { ejecutar, guardando, error, incierto } = useAccion(
     (requestId) =>
@@ -42,9 +60,15 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
         paidOn: fecha,
         method: medio,
         operation: operacion.trim() || null,
-        renew: renovar,
+        renew: renueva,
+        kind: tipo,
       }),
-    (r) => (r.subscription.endDate ? `Pago registrado. Vence el ${diaCorto(r.subscription.endDate, true)}` : "Pago registrado"),
+    (r) =>
+      extra
+        ? "Pago extra registrado"
+        : r.subscription.endDate
+          ? `Pago registrado. Vence el ${diaCorto(r.subscription.endDate, true)}`
+          : "Pago registrado",
   );
 
   const confirmar = async () => {
@@ -71,6 +95,17 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
       onClose={onClose}
     >
       <CamposAccion bloqueado={incierto}>
+        <fieldset className="flex gap-4">
+          <legend className="sr-only">Tipo de pago</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="pago-tipo" checked={!extra} onChange={() => elegirTipo("RENEWAL")} />
+            <span>Renovación</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="pago-tipo" checked={extra} onChange={() => elegirTipo("EXTRA")} />
+            <span>Pago extra</span>
+          </label>
+        </fieldset>
         <div className="grid grid-cols-2 gap-3">
           <Campo id="pago-monto" label="Monto (S/)">
             <input
@@ -119,14 +154,15 @@ export function RegistrarPagoDialog({ client, onClose, now }: { client: AdminCli
         {!fechaValida && <Nota tono="warn">La fecha no puede ser futura ni de hace más de {DIAS_ATRAS} días.</Nota>}
         {montoDistinto && <Nota tono="warn">El próximo cobro es {formatSolesDecimales(esperado)}. Se registra el monto que pongas.</Nota>}
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={renovar} onChange={(e) => setRenovar(e.target.checked)} />
+          <input type="checkbox" checked={renueva} disabled={extra} onChange={(e) => setRenovar(e.target.checked)} />
           <span>Renovar el período</span>
         </label>
+        {extra && <Nota>{TEXTO_PAGO_EXTRA}</Nota>}
       </CamposAccion>
       {cobertura && (
         <p className="font-semibold text-pc-text">{`Cubre del ${diaCorto(cobertura.from, conAnio)} al ${diaCorto(cobertura.until, conAnio)}`}</p>
       )}
-      {!renovar && <p className="text-pc-text-muted">Solo se registra el pago: el período no cambia.</p>}
+      {!extra && !renovar && <p className="text-pc-text-muted">Solo se registra el pago: el período no cambia.</p>}
       <Nota>{AVISO_MANUAL}</Nota>
       <ErrorAccion error={error} />
       <Botones

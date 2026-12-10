@@ -13,6 +13,7 @@ import type {
   OfferDiscount,
   PlanPreview,
   ResultadoSuscripcion,
+  TipoPago,
 } from "@/lib/superadmin/types";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
@@ -30,6 +31,8 @@ export async function registrarPago(
     method: ManualPaymentMethod;
     operation: string | null;
     renew: boolean;
+    /** T5-3: RENEWAL (el de siempre) o EXTRA (una diferencia: no renueva; con `renew: true` da 422 EXTRA_CANNOT_RENEW). */
+    kind: TipoPago;
   },
 ): Promise<{ subscription: AdminSubscription; payment: AdminPayment | null }> {
   const { data } = await axiosAuth.post(`${base()}/subscriptions/${id(subscriptionId)}/payments`, body);

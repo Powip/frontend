@@ -136,6 +136,7 @@ it("confirmar deshabilita y no cierra mientras guarda", async () => {
     method: "YAPE",
     operation: null,
     renew: true,
+    kind: "RENEWAL",
   });
 });
 
@@ -223,4 +224,77 @@ it("después de un 409 los campos se pueden corregir", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
   expect(await screen.findByRole("alert")).not.toHaveTextContent("No sabemos si se guardó");
   expect(screen.getByLabelText("Monto (S/)")).toBeEnabled();
+});
+
+describe("Renovación o pago extra (T5-3)", () => {
+  const extra = () => fireEvent.click(screen.getByRole("radio", { name: "Pago extra" }));
+
+  it("arranca en Renovación", () => {
+    pintar();
+    expect(screen.getByRole("radio", { name: "Renovación" })).toBeChecked();
+    expect(screen.getByLabelText("Renovar el período")).toBeEnabled();
+  });
+
+  it("con Pago extra no se renueva: la casilla queda apagada y se explica que la fecha no se mueve", () => {
+    pintar();
+    extra();
+    expect(screen.getByLabelText("Renovar el período")).not.toBeChecked();
+    expect(screen.getByLabelText("Renovar el período")).toBeDisabled();
+    expect(screen.getByText(/no renueva y la fecha de vencimiento no se mueve/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Cubre del/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Solo se registra el pago: el período no cambia.")).not.toBeInTheDocument();
+  });
+
+  it("el monto sugerido (el del próximo cobro) no sirve para un extra: se vacía y vuelve al cambiar", () => {
+    pintar();
+    extra();
+    expect(screen.getByLabelText("Monto (S/)")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "Renovación" }));
+    expect(screen.getByLabelText("Monto (S/)")).toHaveValue("99");
+    // Uno escrito a mano no se toca.
+    fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "40" } });
+    extra();
+    expect(screen.getByLabelText("Monto (S/)")).toHaveValue("40");
+    expect(screen.queryByText(/El próximo cobro es/)).not.toBeInTheDocument();
+  });
+
+  it("manda kind EXTRA y renew false", async () => {
+    mockRegistrar.mockResolvedValue({ ...RESPUESTA, subscription: { ...RESPUESTA.subscription, endDate: "2026-12-12" } });
+    const onClose = pintar();
+    extra();
+    fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockRegistrar).toHaveBeenCalledWith("s1", {
+      requestId: expect.any(String),
+      amount: 40,
+      paidOn: "2026-12-10",
+      method: "YAPE",
+      operation: null,
+      renew: false,
+      kind: "EXTRA",
+    });
+  });
+
+  it("si al volver a Renovación se había destildado «Renovar», se respeta", async () => {
+    mockRegistrar.mockResolvedValue(RESPUESTA);
+    const onClose = pintar();
+    fireEvent.click(screen.getByLabelText("Renovar el período"));
+    extra();
+    fireEvent.click(screen.getByRole("radio", { name: "Renovación" }));
+    expect(screen.getByLabelText("Renovar el período")).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockRegistrar.mock.calls[0][1]).toMatchObject({ renew: false, kind: "RENEWAL" });
+  });
+
+  it("un 422 EXTRA_CANNOT_RENEW se explica", async () => {
+    mockRegistrar.mockRejectedValue(errorHttp(422, { status: 422, code: "EXTRA_CANNOT_RENEW", error: "x" }));
+    pintar();
+    extra();
+    fireEvent.change(screen.getByLabelText("Monto (S/)"), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Un pago extra no renueva el período");
+  });
 });

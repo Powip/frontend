@@ -496,6 +496,14 @@ describe("CortarAhoraDialog", () => {
     expect(screen.getByText(/Pierde 1 día pagado\./)).toBeInTheDocument();
   });
 
+  it("T5-3: en un plan anual dice que pierde los meses pagados, sin número", () => {
+    pintarCortar(manual({ durationDays: 365, endDate: "2027-08-01" }));
+    expect(
+      screen.getByText("Pierde el acceso hoy. Es un plan anual: pierde los meses que ya pagó por adelantado. No hay devolución"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/días pagados/)).not.toBeInTheDocument();
+  });
+
   it("con una sola empresa no pide elegir y dice cuál es", () => {
     pintarCortar();
     expect(screen.queryByLabelText("Empresa")).not.toBeInTheDocument();

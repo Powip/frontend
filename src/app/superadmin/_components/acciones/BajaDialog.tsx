@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { nombreCoincide } from "@/lib/superadmin/acciones";
+import { DURACION_PLAN_DIAS, esPlanAnual, nombreCoincide } from "@/lib/superadmin/acciones";
 import { diaCorto, diasEntre, hoyLima, limaDay } from "@/lib/superadmin/fechas";
 import type { AdminClient, BajaDeshecha, LimaDay } from "@/lib/superadmin/types";
 import { cortarAhora, deshacerBaja, programarBaja } from "@/services/superadminActions";
@@ -49,10 +49,14 @@ export function diasPagadosRestantes(endDate: LimaDay | null, hoy: LimaDay): num
 
 /**
  * Texto fijo del plan 9 para «Cortar ahora». «Flow no le cobra más» solo si hay Flow (la suscripción o una programada), igual
- * que en el texto de la baja.
+ * que en el texto de la baja. T5-3: en un plan anual no se dice un número (no se calculan meses en el navegador): pierde
+ * los meses que ya pagó.
  */
-export function textoCortarAhora(dias: number, hayFlow: boolean): string {
-  return `Pierde el acceso hoy. Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}.${hayFlow ? " Flow no le cobra más." : ""} No hay devolución`;
+export function textoCortarAhora(dias: number, hayFlow: boolean, anual = false): string {
+  const pierde = anual
+    ? "Es un plan anual: pierde los meses que ya pagó por adelantado."
+    : `Pierde ${dias === 1 ? "1 día pagado" : `${dias} días pagados`}.`;
+  return `Pierde el acceso hoy. ${pierde}${hayFlow ? " Flow no le cobra más." : ""} No hay devolución`;
 }
 
 const cuenta = (valor: unknown): number => (typeof valor === "number" && Number.isFinite(valor) && valor > 0 ? Math.floor(valor) : 0);
@@ -236,7 +240,7 @@ export function CortarAhoraDialog({
       guardando={guardando}
       onClose={onClose}
     >
-      <Nota tono="warn">{textoCortarAhora(dias, conFlow(client))}</Nota>
+      <Nota tono="warn">{textoCortarAhora(dias, conFlow(client), esPlanAnual(client.durationDays ?? DURACION_PLAN_DIAS))}</Nota>
       {sigueEntrando && <Nota tono="warn">Esta empresa está exenta: aunque cortes, sigue entrando hasta que se quite la exención</Nota>}
       <CamposAccion bloqueado={incierto || sinReintento || guardando}>
         {empresas.length > 1 && (
