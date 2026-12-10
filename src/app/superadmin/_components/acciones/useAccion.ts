@@ -13,6 +13,8 @@ import {
   type RevisionDeFlow,
   revisionDeFlow,
 } from "@/lib/superadmin/acciones";
+import { conTokenDePaso } from "@/lib/superadmin/tokenDePaso";
+import { usePedirCodigo } from "./StepUpDialog";
 
 /**
  * FEAT-37 tanda 2 — una acción del superadmin dentro de un diálogo. El requestId nace al abrir el diálogo y se
@@ -41,6 +43,12 @@ import {
  * limpia. No es una falla dudosa (no se bloquean los campos), pero con el mismo requestId el backend daría
  * `FLOW_REVIEW_NEEDED`: `sinReintento` avisa al diálogo que no ofrezca «Confirmar» otra vez (el texto ya dice que se cierre
  * y se abra de nuevo).
+ *
+ * FEAT-37 T5-8 — 2FA de las acciones con dinero: si ms-subscription responde 403 `STEP_UP_REQUIRED`, se abre el diálogo
+ * del código (`StepUpDialog`, vía `usePedirCodigo`), se guarda el token de paso y `fn` se corre UNA vez más con el MISMO
+ * requestId (el servicio suma el header `X-Step-Up`). Mientras tanto sigue en «Guardando…». Si se cancela, o fuera del
+ * panel (sin `StepUpProvider`), queda el texto de `mensajeError` para ese 403; no es una falla dudosa. Un 403 nunca
+ * dispara la renovación de sesión de `axiosAuth` (solo el 401).
  */
 export function useAccion<T>(
   fn: (requestId: string) => Promise<T>,
@@ -56,6 +64,7 @@ export function useAccion<T>(
   const [revisionFlow, setRevisionFlow] = useState<RevisionDeFlow | null>(null);
   const [sinReintento, setSinReintento] = useState(false);
   const [errorOriginal, setErrorOriginal] = useState<unknown>(null);
+  const pedirCodigo = usePedirCodigo();
   const enCurso = useRef(false);
 
   const ejecutar = async (): Promise<T | undefined> => {
@@ -67,7 +76,7 @@ export function useAccion<T>(
     setRevisionFlow(null);
     setSinReintento(false);
     try {
-      const resultado = await fn(requestId);
+      const resultado = await conTokenDePaso(() => fn(requestId), pedirCodigo);
       const incompleto = falla?.(resultado) ?? null;
       if (incompleto) {
         setIncierto(false);

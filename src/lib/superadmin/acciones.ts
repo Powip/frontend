@@ -120,6 +120,11 @@ const MENSAJES: Record<string, string> = {
   TRAINING_DATE_OUT_OF_RANGE: "La fecha de la capacitación no puede ser futura ni de hace más de 60 días.",
   REASON_REQUIRED: "Falta el motivo.",
   DISCARDED: "Está descartada: no se puede activar.",
+  // FEAT-37 T5-8: 2FA de las acciones con dinero. El 403 llega acá solo si se canceló el diálogo del código (o el
+  // servidor rechazó el token recién dado): no se guardó nada y se puede volver a confirmar.
+  STEP_UP_REQUIRED:
+    "Esta acción pide tu código de verificación en dos pasos. No se hizo nada: confirmá de nuevo para ingresarlo. Si todavía no la activaste, hacelo en Seguridad.",
+  TWO_FACTOR_NOT_ENROLLED: "Todavía no activaste la verificación en dos pasos. Activala en Seguridad para hacer esta acción.",
 };
 
 /** Lo que en la Activación (T5-3) se dice distinto que en el resto del panel. */

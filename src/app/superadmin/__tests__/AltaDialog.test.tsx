@@ -18,6 +18,9 @@ import {
   previsualizarAlta,
 } from "@/services/superadminAlta";
 import { AltaDialog } from "../_components/acciones/AltaDialog";
+import { StepUpProvider } from "../_components/acciones/StepUpDialog";
+import { tokenDePaso } from "@/lib/superadmin/tokenDePaso";
+import { pedirTokenDePaso } from "@/services/superadminSeguridad";
 
 jest.mock("@/services/superadminAlta", () => ({
   buscarCuentas: jest.fn(),
@@ -30,6 +33,7 @@ jest.mock("@/services/superadminAlta", () => ({
 }));
 jest.mock("@/services/onboardingService", () => ({ fetchPlans: jest.fn(), fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("@/services/superadminSeguridad", () => ({ pedirTokenDePaso: jest.fn() }));
 
 const CANALES: ChannelOption[] = [
   { code: "META_ADS", label: "Meta Ads" },
@@ -174,15 +178,14 @@ beforeEach(() => {
 
 type Props = Partial<Parameters<typeof AltaDialog>[0]>;
 
-function pintar(props: Props = {}) {
+function pintar(props: Props = {}, { conPasoExtra = false } = {}) {
   const onClose = jest.fn();
   const onAbrirFicha = jest.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidar = jest.spyOn(queryClient, "invalidateQueries");
+  const dialogo = <AltaDialog origen={{ tipo: "nueva" }} onClose={onClose} onAbrirFicha={onAbrirFicha} now={NOW} {...props} />;
   render(
-    <QueryClientProvider client={queryClient}>
-      <AltaDialog origen={{ tipo: "nueva" }} onClose={onClose} onAbrirFicha={onAbrirFicha} now={NOW} {...props} />
-    </QueryClientProvider>,
+    <QueryClientProvider client={queryClient}>{conPasoExtra ? <StepUpProvider>{dialogo}</StepUpProvider> : dialogo}</QueryClientProvider>,
   );
   return { onClose, onAbrirFicha, invalidar };
 }
@@ -1167,5 +1170,61 @@ describe("el link se decide en su paso, con lo que dijo la cuenta", () => {
     await screen.findByRole("button", { name: "Abrir ficha" });
     expect(mockInvitar).toHaveBeenCalledTimes(2);
     expect(mockHistorial.mock.calls.length).toBeGreaterThan(lecturas);
+  });
+});
+
+describe("2FA de las acciones con dinero (T5-8)", () => {
+  const PEDIDO = () => errorHttp(403, { status: 403, code: "STEP_UP_REQUIRED", error: "Confirmá con tu código" });
+  const mockPedirToken = pedirTokenDePaso as jest.Mock;
+
+  beforeEach(() => {
+    tokenDePaso.limpiar();
+    mockPedirToken.mockReset().mockResolvedValue({ stepUpToken: "tok-de-prueba", expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+  });
+  afterAll(() => tokenDePaso.limpiar());
+
+  it("el paso del plan con 403 pide el código y repite ese paso con el mismo requestId; la cuenta no se repite", async () => {
+    const tokens: (string | null)[] = [];
+    mockPlan.mockImplementation(async () => {
+      tokens.push(tokenDePaso.vigente());
+      if (tokens.length === 1) throw PEDIDO();
+      return PLAN_OK;
+    });
+    pintar({}, { conPasoExtra: true });
+    await formularioCompleto();
+    await darDeAlta();
+
+    expect(await screen.findByRole("dialog", { name: "Confirmá con tu código" })).toBeInTheDocument();
+    escribir("Código de 6 dígitos de la app", "123456");
+    await pulsar("Confirmar");
+
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(mockPedirToken).toHaveBeenCalledWith({ code: "123456" });
+    expect(mockCuenta).toHaveBeenCalledTimes(1);
+    expect(mockPlan).toHaveBeenCalledTimes(2);
+    expect(mockPlan.mock.calls[1][1].requestId).toBe(mockPlan.mock.calls[0][1].requestId);
+    expect(tokens).toEqual([null, "tok-de-prueba"]);
+    expect(mockEmpresa).toHaveBeenCalledTimes(1);
+  });
+
+  it("si se cancela, el plan queda en ✗ con el texto de la 2FA y «Reintentar» lo vuelve a pedir", async () => {
+    mockPlan.mockRejectedValueOnce(PEDIDO()).mockRejectedValueOnce(PEDIDO()).mockResolvedValueOnce(PLAN_OK);
+    pintar({}, { conPasoExtra: true });
+    await formularioCompleto();
+    await darDeAlta();
+    await screen.findByRole("dialog", { name: "Confirmá con tu código" });
+    await pulsar("Cancelar");
+
+    expect(await screen.findByText(/pide tu código de verificación en dos pasos/)).toBeInTheDocument();
+    expect(mockEmpresa).not.toHaveBeenCalled();
+    // Un 403 es una respuesta clara: el paso no queda bloqueado como dudoso.
+    expect(screen.queryByText(/No sabemos si se guardó/)).not.toBeInTheDocument();
+
+    await pulsar("Reintentar");
+    await screen.findByRole("dialog", { name: "Confirmá con tu código" });
+    escribir("Código de 6 dígitos de la app", "654321");
+    await pulsar("Confirmar");
+    await screen.findByRole("button", { name: "Abrir ficha" });
+    expect(new Set(mockPlan.mock.calls.map((c) => c[1].requestId)).size).toBe(1);
   });
 });

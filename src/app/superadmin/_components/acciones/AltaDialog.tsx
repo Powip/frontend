@@ -29,6 +29,7 @@ import {
 } from "@/lib/superadmin/alta";
 import { addDays, diaCorto, hoyLima } from "@/lib/superadmin/fechas";
 import { CON_PLAN } from "@/lib/superadmin/model";
+import { conTokenDePaso } from "@/lib/superadmin/tokenDePaso";
 import type { AvisoAlta, CuentaEncontrada, ManualPaymentMethod } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
 import {
@@ -42,6 +43,7 @@ import {
 import { CANAL_CON_PARTNER } from "./CanalDialog";
 import { AltaBuscar } from "./AltaBuscar";
 import { AltaPasos } from "./AltaPasos";
+import { usePedirCodigo } from "./StepUpDialog";
 import { Botones, Campo, CamposAccion, DialogoAccion, ESTILO_CAMPO, Motivo, Nota } from "./ui";
 import { EstadoVistaPrevia, useVistaPrevia } from "./useVistaPrevia";
 
@@ -149,6 +151,7 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
   const [avisosPlan, setAvisosPlan] = useState<AvisoAlta[]>([]);
   const enMarcha = useRef(false);
   const avisada = useRef(false);
+  const pedirCodigo = usePedirCodigo();
 
   // Paso 0: buscar. Solo el alta nueva busca; las otras ya traen la cuenta.
   const [fase, setFase] = useState<"buscar" | "form">(origen.tipo === "nueva" ? "buscar" : "form");
@@ -396,7 +399,11 @@ export function AltaDialog({ origen, prefill, onClose, onAbrirFicha, onAltaCompl
           }
         }
         try {
-          actual = await ejecutarPaso(paso, actual);
+          // T5-8: el paso del plan mueve dinero. Con la 2FA exigida y sin token de paso, pide el código y repite el
+          // mismo paso con el mismo requestId; si se cancela, queda en ✗ con el texto del 403 y «Reintentar» lo vuelve a pedir.
+          const este = paso;
+          const previo = actual;
+          actual = await conTokenDePaso(() => ejecutarPaso(este, previo), pedirCodigo);
         } catch (e) {
           const mensaje = mensajeError(e, "alta", modo);
           const dudoso = esIncierto(e);
