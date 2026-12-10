@@ -26,9 +26,12 @@ const medio = (valor: unknown) => MEDIOS.find((m) => m.value === valor)?.label ?
 function pago(d: Detalle): string {
   const p = objeto(d.payment);
   const monto = numero(p.amount);
-  if (monto === null) return "Registró un pago";
+  // T5-3 (D5-22): un pago extra (concepto PRORATION) no renueva.
+  const extra = p.kind === "EXTRA";
+  if (monto === null) return extra ? "Registró un pago extra" : "Registró un pago";
   const como = medio(p.method);
-  const base = `Registró un pago de ${soles(monto)}${como ? ` (${como})` : ""}`;
+  const base = `Registró un pago${extra ? " extra" : ""} de ${soles(monto)}${como ? ` (${como})` : ""}`;
+  if (extra) return base;
   const fin = texto(objeto(d.after).endDate);
   return p.renew === true && fin ? `${base} y renovó hasta el ${diaCorto(fin)}` : base;
 }
@@ -125,6 +128,25 @@ function corteInmediato(d: Detalle): string {
   const perdidos = numero(d.lostDays);
   if (perdidos === null || perdidos <= 0) return "Cortó el acceso ahora";
   return `Cortó el acceso ahora (perdió ${perdidos === 1 ? "1 día pagado" : `${perdidos} días pagados`})`;
+}
+
+/** Activación (T5-3): `{before, after}` con `{userId, name}`; `after.userId` null = se quitó. */
+function responsableDeActivacion(d: Detalle): string {
+  const despues = objeto(d.after);
+  if (!texto(despues.userId)) return "Quitó al responsable de la activación";
+  const nombre = texto(despues.name);
+  return nombre ? `Responsable de la activación: ${nombre}` : "Cambió el responsable de la activación";
+}
+
+function capacitacionMarcada(d: Detalle): string {
+  const fecha = texto(objeto(d.after).date);
+  return fecha ? `Marcó la capacitación del ${diaCorto(fecha)}` : "Marcó la capacitación";
+}
+
+function activacionCerrada(d: Detalle): string {
+  const dias = numero(d.days);
+  if (dias === null) return "Activó al cliente";
+  return `Activó al cliente (${dias === 1 ? "1 día" : `${dias} días`} en activación)`;
 }
 
 /** Nombre de cada campo del perfil en el detalle de `USER_PROFILE_UPDATED` (ms-auth guarda solo los nombres, nunca los valores). */
@@ -231,6 +253,20 @@ export function textoAccion(a: AdminAction, cuenta?: string | null): string {
       return linkDeContrasena(d, cuenta);
     case "USER_PROFILE_UPDATED":
       return perfilEditado(d, cuenta);
+    case "ONBOARDING_RESPONSIBLE_SET":
+      return responsableDeActivacion(d);
+    case "ONBOARDING_TRAINING_DONE":
+      return capacitacionMarcada(d);
+    case "ONBOARDING_TRAINING_UNDONE":
+      return "Desmarcó la capacitación";
+    case "ONBOARDING_INTEGRATION_WAIVED":
+      return "Marcó que no necesita integración";
+    case "ONBOARDING_INTEGRATION_UNWAIVED":
+      return "Quitó «no necesita integración»";
+    case "ONBOARDING_ACTIVATED":
+      return activacionCerrada(d);
+    case "ONBOARDING_DISCARDED":
+      return "Descartó la activación";
     case "SET_UNIT_ECONOMICS_INPUTS": {
       const mes = texto(d.month);
       return mes ? `Cambió los supuestos de ${monthLabel(mes)}` : "Cambió los supuestos";
@@ -252,6 +288,19 @@ export const TIPOS_ACCION: { id: string; label: string; acciones: string[] }[] =
   { id: "unit-economics", label: "Unit Economics", acciones: ["SET_UNIT_ECONOMICS_INPUTS", "SET_ACQUISITION_CHANNEL"] },
   { id: "ofertas", label: "Ofertas", acciones: ["OFFER_ADDON"] },
   { id: "altas", label: "Altas", acciones: ["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"] },
+  {
+    id: "activacion",
+    label: "Activación",
+    acciones: [
+      "ONBOARDING_RESPONSIBLE_SET",
+      "ONBOARDING_TRAINING_DONE",
+      "ONBOARDING_TRAINING_UNDONE",
+      "ONBOARDING_INTEGRATION_WAIVED",
+      "ONBOARDING_INTEGRATION_UNWAIVED",
+      "ONBOARDING_ACTIVATED",
+      "ONBOARDING_DISCARDED",
+    ],
+  },
   {
     id: "usuarios",
     label: "Usuarios",

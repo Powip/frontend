@@ -14,6 +14,7 @@ import {
   MEDIOS,
   mensajeError,
   nombreCoincide,
+  pasosQueFaltan,
   revisionDeFlow,
 } from "../acciones";
 
@@ -158,7 +159,7 @@ describe("mensajeError del alta completa", () => {
       [429, "TOO_SOON", auth],
       [502, "EMAIL_SEND_FAILED", auth],
       [409, "ALREADY_HAS_PLAN", subs],
-      [422, "ANNUAL_NOT_SUPPORTED", subs],
+      [422, "EXTRA_CANNOT_RENEW", subs],
       [422, "COURTESY_REQUIRED", subs],
       [422, "ACQUISITION_REQUIRED", subs],
       [422, "START_DATE_OUT_OF_RANGE", subs],
@@ -182,7 +183,8 @@ describe("mensajeError del alta completa", () => {
     expect(mensajeError(auth(409, "HAS_COMPANY"))).toContain("ya tiene una empresa");
     expect(mensajeError(auth(409, "PROTECTED_ROLE"))).toContain("rol");
     expect(mensajeError(auth(400, "EMAIL_DOMAIN_NO_MAIL"))).toContain("correo");
-    expect(mensajeError(subs(422, "ANNUAL_NOT_SUPPORTED"))).toContain("anuales");
+    // T5-3: el alta acepta anuales; un pago extra no renueva.
+    expect(mensajeError(subs(422, "EXTRA_CANNOT_RENEW"))).toContain("Un pago extra no renueva");
     expect(mensajeError(subs(422, "COURTESY_REQUIRED"))).toContain("cortesía");
     expect(mensajeError(subs(422, "ACQUISITION_REQUIRED"))).toContain("por dónde llegó");
   });
@@ -804,5 +806,51 @@ describe("campoDeError", () => {
     expect(campoDeError(errorConRespuesta(409, { code: "SELF" }))).toBeNull();
     expect(campoDeError(new Error("Network Error"))).toBeNull();
     expect(campoDeError(null)).toBeNull();
+  });
+});
+
+describe("mensajeError de la Activación (T5-3)", () => {
+  const subs = (status: number, code: string, details?: unknown, error = "texto del backend") =>
+    errorConRespuesta(status, { status, code, error, ...(details ? { details } : {}) });
+
+  it("CHECKLIST_INCOMPLETE dice qué pasos faltan, con sus nombres", () => {
+    const e = subs(409, "CHECKLIST_INCOMPLETE", { missing: ["PAYMENT", "TRAINING"], steps: {} });
+    expect(mensajeError(e, "activacion")).toBe("No se activó: falta Pago y Capacitación. La ficha ya muestra cómo está cada paso.");
+    expect(pasosQueFaltan(e)).toEqual(["Pago", "Capacitación"]);
+  });
+
+  it("CHECKLIST_INCOMPLETE sin la lista no inventa pasos", () => {
+    const e = subs(409, "CHECKLIST_INCOMPLETE");
+    expect(mensajeError(e, "activacion")).toBe("No se activó: faltan pasos del checklist. La ficha ya muestra cómo está cada paso.");
+    expect(pasosQueFaltan(e)).toEqual([]);
+    expect(pasosQueFaltan(subs(409, "DISCARDED"))).toEqual([]);
+    expect(pasosQueFaltan(new Error("Network Error"))).toEqual([]);
+  });
+
+  it("un paso que el panel no conoce se muestra tal cual", () => {
+    expect(pasosQueFaltan(subs(409, "CHECKLIST_INCOMPLETE", { missing: ["ACCOUNT", "OTRO"] }))).toEqual(["Cuenta", "OTRO"]);
+  });
+
+  it("ALREADY_ACTIVE en la Activación es la activación, no un add-on", () => {
+    expect(mensajeError(subs(409, "ALREADY_ACTIVE"), "activacion")).toBe("Ya está activada: no se puede descartar.");
+    expect(mensajeError(subs(409, "ALREADY_ACTIVE"))).toContain("add-on");
+  });
+
+  it.each([
+    [422, "NOTHING_TO_CHANGE", "nada para cambiar"],
+    [422, "RESPONSIBLE_NAME_REQUIRED", "elegilo de la lista"],
+    [422, "TRAINING_DATE_OUT_OF_RANGE", "60 días"],
+    [422, "REASON_REQUIRED", "motivo"],
+    [409, "DISCARDED", "descartada"],
+    [404, "NOT_FOUND", "Actualizá la pantalla"],
+    [409, "REQUEST_ID_REUSED", "abrilo de nuevo"],
+  ])("%s %s tiene su texto en español", (status, code, texto) => {
+    const mensaje = mensajeError(subs(status, code), "activacion");
+    expect(mensaje).toContain(texto);
+    expect(mensaje).not.toContain("texto del backend");
+  });
+
+  it("un 409 no es incierto: los campos se pueden corregir", () => {
+    expect(esIncierto(subs(409, "CHECKLIST_INCOMPLETE"))).toBe(false);
   });
 });

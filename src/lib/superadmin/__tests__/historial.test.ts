@@ -368,3 +368,41 @@ describe("cuentaDeLaAccion: cuándo se agrega el nombre", () => {
     expect(cuentaDeLaAccion(fila({ targetUserId: "u2", source: "suscripciones" }), "u1", nombreDe)).toBeNull();
   });
 });
+
+it("Activación (T5-3): responsable, capacitación, «no necesita», activar y descartar", () => {
+  const persona = (userId: string | null, name: string | null) => ({ userId, name });
+  expect(textoAccion(accion("ONBOARDING_RESPONSIBLE_SET", { before: persona(null, null), after: persona("s1", "Zoe Torres") }))).toBe(
+    "Responsable de la activación: Zoe Torres",
+  );
+  expect(textoAccion(accion("ONBOARDING_RESPONSIBLE_SET", { before: persona("s1", "Zoe Torres"), after: persona(null, null) }))).toBe(
+    "Quitó al responsable de la activación",
+  );
+  expect(textoAccion(accion("ONBOARDING_RESPONSIBLE_SET", { after: persona("s1", null) }))).toBe("Cambió el responsable de la activación");
+  expect(textoAccion(accion("ONBOARDING_TRAINING_DONE", { before: null, after: { date: "2026-12-08", note: "por Meet" } }))).toBe(
+    "Marcó la capacitación del 08-12",
+  );
+  expect(textoAccion(accion("ONBOARDING_TRAINING_DONE", null))).toBe("Marcó la capacitación");
+  expect(textoAccion(accion("ONBOARDING_TRAINING_UNDONE", { before: { date: "2026-12-08" } }))).toBe("Desmarcó la capacitación");
+  expect(textoAccion(accion("ONBOARDING_INTEGRATION_WAIVED", { before: null }))).toBe("Marcó que no necesita integración");
+  expect(textoAccion(accion("ONBOARDING_INTEGRATION_UNWAIVED", { before: "vende por WhatsApp" }))).toBe("Quitó «no necesita integración»");
+  expect(textoAccion(accion("ONBOARDING_ACTIVATED", { days: 9, entryDate: "2026-12-01" }))).toBe("Activó al cliente (9 días en activación)");
+  expect(textoAccion(accion("ONBOARDING_ACTIVATED", { days: 1 }))).toBe("Activó al cliente (1 día en activación)");
+  expect(textoAccion(accion("ONBOARDING_ACTIVATED", null))).toBe("Activó al cliente");
+  expect(textoAccion(accion("ONBOARDING_DISCARDED", { state: "PAYMENT" }))).toBe("Descartó la activación");
+  expect(TIPOS_ACCION.find((t) => t.id === "activacion")?.acciones).toHaveLength(7);
+});
+
+it("un pago extra (T5-3) lo dice y no habla de renovar", () => {
+  const extra = accion("PAYMENT_REGISTERED", {
+    before: { endDate: "2027-06-30" },
+    after: { endDate: "2027-06-30" },
+    payment: { amount: 120.5, paidOn: "2026-12-10", method: "TRANSFERENCIA", operation: null, renew: false, kind: "EXTRA" },
+  });
+  expect(textoAccion(extra)).toBe("Registró un pago extra de S/ 120.50 (Transferencia)");
+  expect(textoAccion(accion("PAYMENT_REGISTERED", { payment: { kind: "EXTRA" } }))).toBe("Registró un pago extra");
+  const renovacion = accion("PAYMENT_REGISTERED", {
+    after: { endDate: "2027-12-10" },
+    payment: { amount: 799, method: "YAPE", renew: true, kind: "RENEWAL" },
+  });
+  expect(textoAccion(renovacion)).toBe("Registró un pago de S/ 799 (Yape) y renovó hasta el 10-12");
+});

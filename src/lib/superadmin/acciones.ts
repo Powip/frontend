@@ -1,4 +1,5 @@
 // FEAT-37 tanda 2 — reglas puras de las acciones de cobro del superadmin.
+import { enLista, nombresDePasos } from "./activacion";
 import { addDays, diaCorto, hoyLima, limaDay } from "./fechas";
 import type { LimaDay, ManualPaymentMethod } from "./types";
 
@@ -76,7 +77,6 @@ const MENSAJES: Record<string, string> = {
   EMAIL_DOMAIN_NO_MAIL: "Ese correo no recibe mensajes: revisá que esté bien escrito o usá otro",
   EMAIL_SEND_FAILED: "No se pudo mandar el correo. Probá de nuevo",
   TOO_SOON: "Esperá un minuto antes de volver a mandarlo",
-  ANNUAL_NOT_SUPPORTED: "Los planes anuales no se pueden dar de alta desde el panel: elegí uno mensual",
   COURTESY_REQUIRED: "Sin pago, indicá hasta cuándo es la cortesía y el motivo",
   ACQUISITION_REQUIRED: "Falta decir por dónde llegó el cliente",
   START_DATE_OUT_OF_RANGE: "El inicio no puede ser futuro ni de hace más de 60 días",
@@ -127,7 +127,33 @@ const MENSAJES: Record<string, string> = {
   // La llamada anterior pudo haber llegado a Flow. Con el mismo requestId el backend repite este 409 sin volver a llamar.
   FLOW_REVIEW_NEEDED:
     "Flow pudo haber aplicado el cambio. Revisá en Flow cómo quedó antes de volver a intentar: si ya está aplicado, no lo repitas; si no, cerrá esta ventana y abrila de nuevo.",
+  // FEAT-37 T5-3: «Registrar pago» con tipo (D5-22).
+  EXTRA_CANNOT_RENEW: "Un pago extra no renueva el período: elegí «Renovación» si este pago corre la fecha de vencimiento.",
+  // FEAT-37 T5-3: Activación.
+  NOTHING_TO_CHANGE: "No hay nada para cambiar.",
+  RESPONSIBLE_NAME_REQUIRED: "Para reasignar hace falta el nombre del superadmin: elegilo de la lista.",
+  TRAINING_DATE_OUT_OF_RANGE: "La fecha de la capacitación no puede ser futura ni de hace más de 60 días.",
+  REASON_REQUIRED: "Falta el motivo.",
+  DISCARDED: "Está descartada: no se puede activar.",
 };
+
+/** Lo que en la Activación (T5-3) se dice distinto que en el resto del panel. */
+const MENSAJES_ACTIVACION: Record<string, string> = {
+  // En el resto del panel ALREADY_ACTIVE es de un add-on.
+  ALREADY_ACTIVE: "Ya está activada: no se puede descartar.",
+  NOT_FOUND: "No se encontró a este cliente en la Activación: puede que ya no exista. Actualizá la pantalla.",
+  REQUEST_ID_REUSED: "Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo",
+};
+
+/**
+ * El 409 `CHECKLIST_INCOMPLETE` de «Activar»: los pasos que faltan, de `details.missing` (otro superadmin pudo cambiar algo
+ * desde que se abrió la ficha). [] si el error no es ese o no trae la lista.
+ */
+export function pasosQueFaltan(error: unknown): string[] {
+  const data = (error as { response?: RespuestaError } | null)?.response?.data;
+  if (typeof data !== "object" || data === null || data.code !== "CHECKLIST_INCOMPLETE") return [];
+  return nombresDePasos(data.details?.missing);
+}
 
 /** Texto fijo del diseño (§11) para la baja de una suscripción de Flow: no se deshace, el cliente vuelve por el checkout. */
 export const FLOW_NO_DESHACE_BAJA = MENSAJES.FLOW_CANNOT_UNDO;
@@ -181,6 +207,7 @@ interface RespuestaError {
           addOnCode?: unknown;
           retryAfterSeconds?: unknown;
           field?: unknown;
+          missing?: unknown;
         };
       }
     | string;
@@ -321,9 +348,10 @@ function primerMensajeDeCampo(data: object): string | null {
  * - `"plan"`: cambiar el plan y su preview (E3).
  * - `"baja"`: programar la baja, deshacerla y cortar ahora (E3).
  * - `"usuario"`: las acciones sobre una cuenta de Usuarios (T3-4): desactivar, rol, link de contraseña y perfil.
+ * - `"activacion"`: la Activación (T5-3): responsable, capacitación, «no necesita integración», activar y descartar.
  * Sin contexto es el de «Registrar pago» y «Extender» (E1).
  */
-export type ContextoError = "alta" | "plan" | "baja" | "usuario";
+export type ContextoError = "alta" | "plan" | "baja" | "usuario" | "activacion";
 
 const MENSAJE_NO_ENCONTRADO =
   "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
@@ -436,6 +464,15 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
   if (contexto === "usuario") {
     const propio = textoDeUsuario(code, data, response.status, esRutaInexistente(error));
     if (propio) return propio;
+  }
+  if (contexto === "activacion") {
+    if (code === "CHECKLIST_INCOMPLETE") {
+      const faltan = pasosQueFaltan(error);
+      return faltan.length > 0
+        ? `No se activó: falta ${enLista(faltan)}. La ficha ya muestra cómo está cada paso.`
+        : "No se activó: faltan pasos del checklist. La ficha ya muestra cómo está cada paso.";
+    }
+    if (code && MENSAJES_ACTIVACION[code]) return MENSAJES_ACTIVACION[code];
   }
   if (code === "FLOW_CHARGING") {
     if (contexto === "plan") return textoFlowCobraPlan(data.details?.nextChargeDate);

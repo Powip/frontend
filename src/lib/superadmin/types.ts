@@ -294,6 +294,15 @@ export interface PlanPreview {
   effectiveOn: LimaDay;
   /** El plan nuevo más los add-ons que siguen. */
   nextTotal: number;
+  /**
+   * T5-3 (solo `MANUAL`): la diferencia que sugiere el backend, (precio nuevo − actual) × días que quedan ÷ duración, con
+   * 2 decimales. null al bajar de plan, sin días o en Flow. El panel la muestra y no la recalcula.
+   */
+  suggestedDifference?: number | null;
+  /** T5-3: días que le quedan a la suscripción (de hoy al fin), entre 0 y la duración; null en Flow. */
+  daysLeft?: number | null;
+  /** T5-3: duración del ciclo (30 o 365 días); null en Flow. */
+  durationDays?: number | null;
 }
 
 export interface AdminPayment {
@@ -568,11 +577,28 @@ export interface AltaSuscripcionBody {
   acquisition: { channel: string; partnerCode?: string | null };
 }
 
+/**
+ * T5-3 (alta anual): el backend avisa, sin bloquear, si un add-on pago de un plan anual parece mensual (vale menos de 6 × su
+ * mensual de catálogo). `message` ya viene armado.
+ */
+export interface AvisoAlta {
+  code: string;
+  addOnCode?: string | null;
+  amount?: number | null;
+  expectedAnnual?: number | null;
+  message: string;
+}
+
 /** Respuesta de la suscripción manual (`AdminPaymentResultDto`): `payment` es null en una cortesía. */
 export interface AltaSuscripcionResultado {
   subscription: AdminSubscription;
   payment: AdminPayment | null;
+  /** T5-3: solo si hay algo que avisar; sin avisos la clave no viene. */
+  warnings?: AvisoAlta[];
 }
+
+/** T5-3 (D5-22): «Registrar pago» como renovación (concepto PLAN, puede correr la fecha) o pago extra (PRORATION, no renueva). */
+export type TipoPago = "RENEWAL" | "EXTRA";
 
 /** Datos de la empresa del alta. El servicio los manda con los nombres de `CreateCompanyDto` de ms-company. */
 export interface AltaEmpresaBody {
@@ -1045,4 +1071,133 @@ export interface PlatformFraud {
   companyRejections: { window: VentanaDias; rows: FraudeEmpresa[] };
   shopifyFraud: { window: VentanaDias; rows: FraudeShopify[] };
   crossCompany: { enabled: false } | { enabled: true; window: VentanaDias; rows: FraudeComprador[] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T5-3 · Activación: ms-subscription `GET|PATCH /subscriptions/admin/onboarding…` y ms-auth `GET /auth/admin/platform-admins`
+// ---------------------------------------------------------------------------------------------------------------
+// El backend deduce los cuatro pasos, el estado, los días y las alertas: el panel pinta lo que llega.
+
+/**
+ * PAYMENT → ACCOUNT → INTEGRATION → TRAINING → READY (la cola), ACTIVE, DISCARDED, LEGACY (activo antes del checklist) y
+ * OLD_UNPAID (registrado sin pagar fuera de la ventana y sin responsable).
+ */
+export type EstadoActivacion =
+  | "PAYMENT"
+  | "ACCOUNT"
+  | "INTEGRATION"
+  | "TRAINING"
+  | "READY"
+  | "ACTIVE"
+  | "DISCARDED"
+  | "LEGACY"
+  | "OLD_UNPAID";
+
+/** Los cuatro pasos, en el orden del checklist. */
+export type PasoChecklist = "PAYMENT" | "ACCOUNT" | "INTEGRATION" | "TRAINING";
+
+/** `NO_DATA`: la fuente no respondió; no cuenta como hecho. */
+export type EstadoPaso = "DONE" | "PENDING" | "NO_DATA";
+
+/** Un paso: `text` es lo que se muestra («cortesía hasta 15-12», «link vencido el 05-12»); `date` es la fecha del texto. */
+export interface PasoActivacion {
+  status: EstadoPaso;
+  code: string;
+  text: string;
+  date: LimaDay | null;
+}
+
+export interface AlertaActivacion {
+  code: string;
+  text: string;
+}
+
+export interface MarcaActivacion {
+  /** Instante (…Z). */
+  at: string;
+  byName: string | null;
+  /** Solo en el descarte. */
+  reason: string | null;
+}
+
+export interface FilaActivacion {
+  userId: string;
+  /** Nombre y apellido del dueño; null si Auth no respondió. */
+  name: string | null;
+  email: string | null;
+  phoneNumber: string | null;
+  companyId: string | null;
+  /** null si la empresa no llegó o no tiene: el panel lo busca en las filas de insights. */
+  companyName: string | null;
+  /** El estado comercial de Clientes; null = sin suscripción. */
+  clientState: ClientState | null;
+  plan: string | null;
+  gateway: string | null;
+  acquisitionChannel: string | null;
+  entryDate: LimaDay;
+  /** De la entrada a la activación o a hoy. */
+  days: number;
+  paidOn: LimaDay | null;
+  state: EstadoActivacion;
+  steps: { payment: PasoActivacion; account: PasoActivacion; integration: PasoActivacion; training: PasoActivacion };
+  /** Los pasos que faltan para activar (también los «sin datos»), en orden. */
+  missing: PasoChecklist[];
+  /** Solo en la cola (PAYMENT a READY). */
+  alerts: AlertaActivacion[];
+  responsible: { userId: string; name: string | null; since: string | null } | null;
+  training: { date: LimaDay; byName: string | null; note: string | null; recordedAt: string | null } | null;
+  integrationWaiver: { at: string; byName: string | null; reason: string | null } | null;
+  activated: MarcaActivacion | null;
+  discarded: MarcaActivacion | null;
+}
+
+/** Las fuentes que junta la Activación; una en ERROR deja sus pasos «sin datos». */
+export type FuenteActivacion = "subscriptions" | "companies" | "users" | "onboardingUsers" | "integrations" | "sunat";
+
+export interface UmbralesActivacion {
+  noPayment: number;
+  noCompany: number;
+  noIntegration: number;
+  noTraining: number;
+  tooLong: number;
+  window: number;
+  trainingMaxDaysBack: number;
+}
+
+/** `GET admin/onboarding?estado=&dias=`. `counts` cuenta todos los estados sin filtro; `outOfTime`, la cola con alertas. */
+export interface AdminOnboarding {
+  generatedAt: string;
+  today: LimaDay;
+  since: LimaDay;
+  windowDays: number;
+  sources: Partial<Record<FuenteActivacion, EstadoFuente>>;
+  thresholds: UmbralesActivacion;
+  counts: Partial<Record<EstadoActivacion, number>>;
+  outOfTime: number;
+  rows: FilaActivacion[];
+}
+
+/** `GET admin/onboarding/{userId}` y la respuesta de cada escritura. */
+export interface AdminOnboardingDetail {
+  generatedAt: string;
+  today: LimaDay;
+  since: LimaDay;
+  sources: Partial<Record<FuenteActivacion, EstadoFuente>>;
+  thresholds: UmbralesActivacion;
+  row: FilaActivacion;
+}
+
+/** `PATCH admin/onboarding/{userId}`: al menos una de las tres partes; una parte ausente no se toca. */
+export interface CambioActivacion {
+  requestId: string;
+  /** `userId` null = quitar; el propio = «Tomar»; otro = «Reasignar» (con `name`). */
+  responsible?: { userId: string | null; name?: string | null };
+  training?: { done: boolean; date?: LimaDay | null; note?: string | null };
+  integrationWaiver?: { waived: boolean; reason?: string | null };
+}
+
+/** `GET /api/v1/auth/admin/platform-admins`: los superadmins activos, por nombre (nunca el correo). */
+export interface PlatformAdmin {
+  id: string;
+  name: string | null;
 }

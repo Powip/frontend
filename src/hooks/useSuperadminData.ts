@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import type { AdminAction } from "@/lib/superadmin/types";
+import type { AdminAction, EstadoActivacion } from "@/lib/superadmin/types";
+import { getActivacion, getActivacionDe, getPlatformAdmins } from "@/services/superadminActivacion";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAuthActions } from "@/services/superadminAlta";
 import {
@@ -66,9 +67,9 @@ export function useAdminClients() {
  * ms-subscription. Una sola lectura: mientras carga, cada pantalla muestra su esqueleto; una fuente caída llega en
  * `sources` como ERROR, no como un error de la consulta.
  */
-export function useAdminInsights() {
+export function useAdminInsights(activo = true) {
   const { habilitado } = useHabilitado();
-  return useQuery({ queryKey: ["superadmin", "insights"], queryFn: getAdminInsights, enabled: habilitado, ...comun });
+  return useQuery({ queryKey: ["superadmin", "insights"], queryFn: getAdminInsights, enabled: habilitado && activo, ...comun });
 }
 
 export function usePlatformUsage() {
@@ -233,6 +234,38 @@ export function usePlatformCod() {
 export function usePlatformFraud() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "platform-fraud"], queryFn: getPlatformFraud, enabled: habilitado, ...comun });
+}
+
+/**
+ * T5-3: la cola de Activación, calculada en ms-subscription. null = la de siempre (PAYMENT a READY; la comparten Altas y el
+ * aviso del Resumen); con estados, solo esos (Activas, Descartadas, «activos antes del checklist», los más viejos).
+ * `activo` false = no pedir (un filtro que no la necesita).
+ */
+export function useActivacion(estados: EstadoActivacion[] | null = null, activo = true) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "onboarding", estados ? estados.join(",") : "cola"],
+    queryFn: () => getActivacion(estados),
+    enabled: habilitado && activo,
+    ...comun,
+  });
+}
+
+/** T5-3: la activación de un dueño (bloque de la ficha). null = no pedir. */
+export function useActivacionDe(userId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "onboarding-detail", userId],
+    queryFn: () => getActivacionDe(userId as string),
+    enabled: habilitado && !!userId,
+    ...comun,
+  });
+}
+
+/** T5-3: los superadmins para «Reasignar». Se pide solo con el diálogo abierto. */
+export function usePlatformAdmins(activo: boolean) {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "platform-admins"], queryFn: getPlatformAdmins, enabled: habilitado && activo, ...comun });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */
