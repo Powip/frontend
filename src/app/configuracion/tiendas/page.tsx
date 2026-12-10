@@ -858,6 +858,7 @@ export default function TiendasPage() {
                 </div>
               </CardContent>
             </Card>
+            <GestionAlmacenes section="stores" />
           </TabsContent>
 
           <TabsContent value="envios" className="space-y-8">
