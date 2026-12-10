@@ -14,6 +14,7 @@ import type {
   AdminMonth,
   AdminOverview,
   ClientState,
+  InsightsAlert,
   PlatformUsage,
   PlatformUsageRow,
   UserSummary,
@@ -426,6 +427,24 @@ export function usuariosConBaja(rows: ClientRow[]): Set<string> {
 export function vencenEn(expiring: AdminExpiring[], hoy: string, dias: number, conBaja: ReadonlySet<string>): AdminExpiring[] {
   const limite = addDays(hoy, dias);
   return expiring.filter((e) => e.endDate <= limite && !conBaja.has(e.userId));
+}
+
+/**
+ * El único aviso de «Qué atender hoy» que arma el navegador (T5-1, D5-4): los servicios de Powip que no responden, de
+ * `/api/superadmin/plataforma?parte=servicios`. El resto llega calculado en `alerts` de `admin/insights`. «Lento» y «sin
+ * configurar» no son una caída.
+ */
+export function avisoServicios(servicios: ReadonlyArray<{ estado: string }> | null | undefined): InsightsAlert | null {
+  const caidos = (servicios ?? []).filter((s) => s.estado === "caido").length;
+  if (caidos === 0) return null;
+  return {
+    id: "servicios",
+    tone: "bad",
+    text: `${caidos} ${plural(caidos, "servicio no responde", "servicios no responden")}`,
+    href: HREF_SERVICIOS,
+    count: caidos,
+    amount: null,
+  };
 }
 
 /** «Qué atender hoy». Un aviso sale solo si su número es mayor que 0 y sus fuentes llegaron. */

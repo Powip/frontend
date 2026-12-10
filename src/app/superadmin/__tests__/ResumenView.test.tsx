@@ -1,21 +1,15 @@
 /**
- * Tests: Resumen del superadmin — tarjetas con los valores de control, «Qué atender hoy», bloque caído y 403 de usuarios.
- * Datos inventados con los totales de control de tanda-1-diseno §4.
+ * Tests: Resumen del superadmin — tarjetas con los valores de control y «Qué atender hoy». Desde T5-1 los avisos llegan
+ * armados en `alerts` de `admin/insights`; el navegador solo suma el de servicios caídos. Cuándo sale cada aviso se
+ * prueba en ms-subscription. Datos inventados con los totales de control de tanda-1-diseno §4.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { AdminOverview, PlatformUsage } from "@/lib/superadmin/types";
+import type { AdminInsights, AdminOverview, InsightsAlert } from "@/lib/superadmin/types";
 import { ResumenView } from "../_components/ResumenView";
+import { consultaCaida, consultaCargando, insights } from "./fixtures/insights";
 
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
-const falla = (status: number) => ({
-  data: undefined,
-  isPending: false,
-  isError: true,
-  isFetching: false,
-  error: { response: { status } },
-  refetch: jest.fn(),
-});
 
 const mes = (month: string, over: Partial<AdminOverview["months"][number]> = {}) => ({
   month,
@@ -60,60 +54,44 @@ const overview: AdminOverview = {
   addOnCatalog: [],
 };
 
-const usoVacio: PlatformUsage = { generatedAt: "", from: "2026-11-03", to: "2026-12-02", rows: [] };
-
-const mockHooks = {
-  overview: ok(overview) as unknown,
-  clients: ok({
-    generatedAt: "",
-    today: "2026-12-02",
-    accessDeadline: null,
-    pilotCompanyIds: [],
-    exemptCompanyIds: [],
-    suspendedCompanyIds: [],
-    accessOverrides: [],
-    accessWithoutSubscription: null,
-    clients: [],
-  }) as unknown,
-  usage: ok(usoVacio) as unknown,
-  users: ok([]) as unknown,
-  companies: ok([]) as unknown,
-  servicios: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
-  integraciones: { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() } as unknown,
-  sunat: ok({ sunat: { ok: true, rows: [] } }) as unknown,
-  planes: ok([
-    { id: "p1", name: "Basic", price: 99, durationInDays: 30 },
-    { id: "p2", name: "Lite", price: 49, durationInDays: 30 },
-  ]) as unknown,
+const MORA: InsightsAlert = { id: "mora", tone: "bad", text: "2 en mora · S/ 257", href: "/superadmin/clientes?filtro=mora", count: 2, amount: 257 };
+const RIESGO: InsightsAlert = {
+  id: "en-riesgo",
+  tone: "warn",
+  text: "1 cliente que paga está en riesgo · S/ 99 de MRR",
+  href: "/superadmin/clientes?filtro=en-riesgo",
+  count: 1,
+  amount: 99,
 };
+const SUNAT: InsightsAlert = { id: "sunat-rechazados", tone: "bad", text: "SUNAT: 2 rechazados en 24 h", href: "/superadmin/integraciones#servicios", count: 2, amount: null };
 
+const cargando = () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() });
+const serviciosOk = (estados: string[] = []) =>
+  ok({ generadoEn: "2026-12-02T15:00:00.000Z", servicios: estados.map((estado, i) => ({ id: `s${i}`, nombre: `s${i}`, estado, ms: null })) });
+
+const mockHooks: Record<string, unknown> = {};
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => mockHooks.overview,
-  useAdminClients: () => mockHooks.clients,
-  usePlatformUsage: () => mockHooks.usage,
-  useUsersSummary: () => mockHooks.users,
-  useSuperadminCompanies: () => mockHooks.companies,
+  useAdminInsights: () => mockHooks.insights,
   useServicios: () => mockHooks.servicios,
-  useIntegraciones: () => mockHooks.integraciones,
-  // Plan 13 R1: las señales de riesgo piden los comprobantes de SUNAT y los precios de los planes.
-  useSunatUsage: () => mockHooks.sunat,
-  usePlanes: () => mockHooks.planes,
 }));
+
+const conInsights = (over: Partial<AdminInsights>) => {
+  mockHooks.insights = ok(insights(over));
+};
 
 const pintar = () =>
   render(
     <TooltipProvider>
-      <ResumenView now={new Date("2026-12-02T15:00:00Z")} />
+      <ResumenView />
     </TooltipProvider>,
   );
+const lista = () => screen.getByRole("region", { name: "Qué atender hoy" });
 
 beforeEach(() => {
   mockHooks.overview = ok(overview);
-  mockHooks.users = ok([]);
-  mockHooks.usage = ok(usoVacio);
-  mockHooks.companies = ok([]);
-  mockHooks.servicios = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-  mockHooks.integraciones = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+  conInsights({ alerts: [MORA] });
+  mockHooks.servicios = serviciosOk(["ok"]);
 });
 
 it("las tarjetas muestran los valores de control", () => {
@@ -144,438 +122,162 @@ it.each([
   expect(definicion.textContent).not.toMatch(/cobros automáticos de Flow|cobro de Flow en curso|suscripción de Flow o manual/);
 });
 
-it("arma «Qué atender hoy» y cada aviso lleva a su lista", () => {
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
-  expect(within(lista).getByRole("link", { name: /Ver/ })).toHaveAttribute("href", "/superadmin/clientes?filtro=mora");
-});
-
-it("suma «N servicios no responden» y «SUNAT: N rechazados en 24 h» cuando llega la lectura de la plataforma, con su enlace", () => {
-  mockHooks.servicios = ok({
-    generadoEn: "2026-12-02T15:00:00.000Z",
-    servicios: [
-      { id: "ventas", nombre: "ventas", estado: "caido", ms: null },
-      { id: "sunat", nombre: "sunat", estado: "ok", ms: 120 },
-    ],
-    problemas: { sunat: { ok: true, data: { rechazados: { count24h: 2 } } } },
-  });
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).getByText("1 servicio no responde")).toBeInTheDocument();
-  expect(within(lista).getByText("SUNAT: 2 rechazados en 24 h")).toBeInTheDocument();
-  expect(within(lista).getByRole("link", { name: "Ver: 1 servicio no responde" })).toHaveAttribute("href", "/superadmin/integraciones#servicios");
-  // Los de siempre siguen.
-  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
-});
-
-it("si la lectura de la plataforma falla, los avisos de siempre salen igual y no se inventa un aviso de servicios caídos", () => {
-  mockHooks.servicios = falla(503);
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
-  expect(within(lista).queryByText(/no responde/)).not.toBeInTheDocument();
-});
-
-it("serviciosCaidoNoDiceNadaPendiente: si falla la lectura de servicios, «Nada pendiente» no sale y se dice qué faltó", () => {
-  const refetch = jest.fn();
-  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-  mockHooks.servicios = { ...falla(503), refetch };
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
-  expect(within(lista).getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
-  expect(within(lista).getByText("No se pudo leer servicios de Powip: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
-  fireEvent.click(within(lista).getByRole("button", { name: "Reintentar" }));
-  expect(refetch).toHaveBeenCalledTimes(1);
-});
-
-it("sin permiso para leer los servicios tampoco dice «Nada pendiente»", () => {
-  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-  mockHooks.servicios = falla(403);
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
-  expect(within(lista).getByText(/Tu cuenta no tiene permiso para ver servicios de Powip/)).toBeInTheDocument();
-});
-
-it("mientras servicios e integraciones cargan no frenan los avisos ni se anuncian caídos", () => {
-  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).getByText("Nada pendiente")).toBeInTheDocument();
-  expect(within(lista).queryByText(/No se pudo leer/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("status", { name: "Cargando avisos" })).not.toBeInTheDocument();
-});
-
-it("sin nada pendiente lo dice", () => {
-  mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-  pintar();
-  expect(within(screen.getByRole("region", { name: "Qué atender hoy" })).getByText("Nada pendiente")).toBeInTheDocument();
-});
-
-it("si suscripciones no responde, solo cae su bloque", () => {
-  mockHooks.overview = falla(404);
-  mockHooks.companies = ok([{ id: "c1", name: "Empresa 1", userId: "u1" }]);
-  mockHooks.users = ok([
-    { id: "u1", name: "A", surname: "B", email: "a@example.test", phoneNumber: null, companyId: "c1", roleName: "ADMINISTRADOR", status: true, createdAt: null, lastSignInAt: null },
-  ]);
-  mockHooks.usage = ok({ ...usoVacio, rows: [{ companyId: "c1", created: 8, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }] });
-  pintar();
-  expect(screen.getByText("No se pudo leer suscripciones")).toBeInTheDocument();
-  expect(screen.getByText("1 cuenta recibe pedidos y nadie entra")).toBeInTheDocument();
-});
-
-it("un 403 de usuarios no rompe la página", () => {
-  mockHooks.users = falla(403);
-  pintar();
-  expect(screen.getByRole("region", { name: "MRR" })).toBeInTheDocument();
-  expect(screen.getByText(/Tu cuenta no tiene permiso para ver usuarios/)).toBeInTheDocument();
-});
-
-it("con suscripciones caídas no dice «Nada pendiente»: avisa qué bloque falta", () => {
-  mockHooks.overview = falla(500);
-  pintar();
-  const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-  expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
-  expect(within(lista).getByText(/No se pudo leer suscripciones: los avisos/)).toBeInTheDocument();
-});
-
-describe("empresas sin acceso que siguen conectadas (plan 18 F2)", () => {
-  const AVISO = "1 empresa sin acceso sigue conectada (1 sincronizó Shopify en 7 días)";
-  // Una empresa sin suscripción, con la regla de acceso encendida: queda BLOQUEADA y conserva su Shopify.
-  const conEmpresaSinAcceso = () => {
-    mockHooks.companies = ok([{ id: "c1", name: "Empresa 1", userId: "u1" }]);
-    mockHooks.clients = ok({
-      generatedAt: "",
-      today: "2026-12-02",
-      accessDeadline: "2026-12-15",
-      pilotCompanyIds: [],
-      exemptCompanyIds: [],
-      suspendedCompanyIds: [],
-      accessOverrides: [],
-      accessWithoutSubscription: "BLOQUEADO",
-      clients: [],
-    });
-  };
-
-  afterEach(() => {
-    mockHooks.clients = ok({
-      generatedAt: "",
-      today: "2026-12-02",
-      accessDeadline: null,
-      pilotCompanyIds: [],
-      exemptCompanyIds: [],
-      suspendedCompanyIds: [],
-      accessOverrides: [],
-      accessWithoutSubscription: null,
-      clients: [],
-    });
-  });
-
-  it("el aviso sale con su texto y lleva al filtro «Conectada y sin acceso»", () => {
-    conEmpresaSinAcceso();
-    // Shopify sincronizó hace un día (el reloj de la vista es 2026-12-02 15:00Z).
-    mockHooks.integraciones = ok({
-      ok: true,
-      data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: "2026-12-01T15:00:00.000Z" }] }],
-    });
+describe("«Qué atender hoy»", () => {
+  it("pinta los avisos del backend en su orden, con su texto y su enlace", () => {
+    conInsights({ alerts: [SUNAT, MORA, RIESGO] });
     pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    expect(within(lista).getByText(AVISO)).toBeInTheDocument();
-    expect(within(lista).getByRole("link", { name: `Ver: ${AVISO}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=conectada-sin-acceso");
-  });
-
-  it("si ninguna sincronizó Shopify en 7 días, el aviso no afirma nada de Shopify", () => {
-    conEmpresaSinAcceso();
-    mockHooks.integraciones = ok({ ok: true, data: [{ companyId: "c1", conectadas: [{ codigo: "shopify", ultimaActividad: null }] }] });
-    pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    expect(within(lista).getByText("1 empresa sin acceso sigue conectada")).toBeInTheDocument();
-  });
-
-  it("si el bloque de integraciones falla, los avisos de siempre salen igual y este no", () => {
-    conEmpresaSinAcceso();
-    mockHooks.integraciones = falla(503);
-    pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
-    expect(within(lista).queryByText(/siguen conectadas|sigue conectada/)).not.toBeInTheDocument();
-    // No frena los avisos de siempre, pero sí se dice que no se pudo leer (así «Nada pendiente» no afirma de más).
-    expect(within(lista).getByText("No se pudo leer integraciones: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
-  });
-
-  it("si el servidor responde ok:false, tampoco sale y se dice que no se pudo leer", () => {
-    conEmpresaSinAcceso();
-    mockHooks.integraciones = ok({ ok: false });
-    pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    expect(within(lista).queryByText(/conectada/)).not.toBeInTheDocument();
-    expect(within(lista).getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
-  });
-
-  it("integracionesCaidasNoDiceNadaPendiente: sin otros avisos, con la consulta caída o con ok:false no sale «Nada pendiente»", () => {
-    for (const caida of [falla(503), ok({ ok: false })]) {
-      mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-      mockHooks.integraciones = caida;
-      const { unmount } = pintar();
-      const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-      expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
-      expect(within(lista).getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
-      unmount();
-    }
-  });
-
-  it("con las integraciones bien leídas no se anuncia nada caído", () => {
-    mockHooks.integraciones = ok({ ok: true, data: [] });
-    pintar();
-    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
-  });
-});
-
-describe("clientes en riesgo (plan 13 R1)", () => {
-  const SIN_RIESGO = ok({
-    generatedAt: "",
-    today: "2026-12-02",
-    accessDeadline: null,
-    pilotCompanyIds: [],
-    exemptCompanyIds: [],
-    suspendedCompanyIds: [],
-    accessOverrides: [],
-    accessWithoutSubscription: null,
-    clients: [],
-  });
-  const cliente = (userId: string, over: Record<string, unknown> = {}) => ({
-    userId,
-    state: "PAYING",
-    chargeInProgress: false,
-    access: "OK",
-    plan: "Basic",
-    gateway: "FLOW",
-    startDate: "2026-11-25",
-    endDate: "2026-12-24",
-    autoRenewal: true,
-    mrr: 99,
-    planMrr: 99,
-    addOnsMrr: 0,
-    nextChargeDate: "2026-12-25",
-    nextAmount: 99,
-    pendingPlan: null,
-    scheduled: null,
-    addOns: [],
-    extraRucs: [],
-    firstPaymentAt: null,
-    lastPaymentAt: null,
-    lastPaymentAmount: null,
-    paymentsCount: 1,
-    totalPaid: 99,
-    lastFailedAt: null,
-    checkoutAttempts: 0,
-    subscriptionId: null,
-    flowCharging: null,
-    acquisitionChannel: null,
-    acquisitionPartnerCode: null,
-    cancelRequestedAt: null,
-    cancelReason: null,
-    canUndoCancel: false,
-    ...over,
-  });
-  const usuario = (id: string, companyId: string, lastSignInAt: string | null) => ({
-    id,
-    name: "A",
-    surname: "B",
-    email: `${id}@example.test`,
-    phoneNumber: null,
-    companyId,
-    roleName: "ADMINISTRADOR",
-    status: true,
-    createdAt: null,
-    lastSignInAt,
-  });
-  const fila = (companyId: string) => ({ companyId, created: 5, leads: 0, worked: 30, workedPrev: 30, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 });
-
-  const conClientes = (clientes: unknown[], usuarios: unknown[]) => {
-    mockHooks.overview = ok({ ...overview, overdue: { customers: 0, amount: 0 } });
-    mockHooks.companies = ok(clientes.map((c, i) => ({ id: `c${i + 1}`, name: `Empresa c${i + 1}`, userId: (c as { userId: string }).userId, stores: [] })));
-    mockHooks.clients = ok({ ...(SIN_RIESGO.data as object), clients: clientes });
-    mockHooks.users = ok(usuarios);
-    mockHooks.usage = ok({ ...usoVacio, rows: clientes.map((_, i) => fila(`c${i + 1}`)) });
-  };
-
-  afterEach(() => {
-    mockHooks.clients = SIN_RIESGO;
-    mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-    mockHooks.planes = ok([
-      { id: "p1", name: "Basic", price: 99, durationInDays: 30 },
-      { id: "p2", name: "Lite", price: 49, durationInDays: 30 },
+    const items = within(lista()).getAllByRole("listitem");
+    expect(items.map((i) => i.textContent?.replace("Ver →", ""))).toEqual([
+      "SUNAT: 2 rechazados en 24 h",
+      "2 en mora · S/ 257",
+      "1 cliente que paga está en riesgo · S/ 99 de MRR",
     ]);
-  });
-
-  it("avisoConMrr: «N clientes que pagan están en riesgo · S/ X de MRR» y lleva al filtro", () => {
-    conClientes(
-      [cliente("u1", { mrr: 99 }), cliente("u2", { mrr: 129 }), cliente("u3", { mrr: 500 })],
-      [usuario("u1", "c1", "2026-11-01T10:00:00Z"), usuario("u2", "c2", "2026-12-01T10:00:00Z"), usuario("u3", "c3", "2026-12-01T10:00:00Z")],
+    expect(within(lista()).getByRole("link", { name: "Ver: 2 en mora · S/ 257" })).toHaveAttribute("href", "/superadmin/clientes?filtro=mora");
+    expect(within(lista()).getByRole("link", { name: "Ver: 1 cliente que paga está en riesgo · S/ 99 de MRR" })).toHaveAttribute(
+      "href",
+      "/superadmin/clientes?filtro=en-riesgo",
     );
-    // u1: 31 días sin ingresos. u2: renovación apagada (abajo). u3: sin señales.
-    mockHooks.clients = ok({ ...(SIN_RIESGO.data as object), clients: [cliente("u1", { mrr: 99 }), cliente("u2", { mrr: 129, autoRenewal: false }), cliente("u3", { mrr: 500 })] });
-    pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    const texto = "2 clientes que pagan están en riesgo · S/ 228 de MRR";
-    expect(within(lista).getByText(texto)).toBeInTheDocument();
-    expect(within(lista).getByRole("link", { name: `Ver: ${texto}` })).toHaveAttribute("href", "/superadmin/clientes?filtro=en-riesgo");
   });
 
-  it("mientras una fuente de las señales carga no sale (el número crecería a cada respuesta); al llegar, sale", () => {
-    const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-    const texto = "1 cliente que paga está en riesgo · S/ 99 de MRR";
-    for (const fuente of ["sunat", "planes"] as const) {
-      conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
-      mockHooks[fuente] = pendiente;
-      const vista = pintar();
-      expect(screen.queryByText(texto)).not.toBeInTheDocument();
-      vista.unmount();
-    }
-    mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-    mockHooks.planes = ok([]);
+  it("el punto de color sigue el tono del aviso", () => {
+    conInsights({ alerts: [MORA, RIESGO, { ...MORA, id: "registrados", tone: "info", text: "3 registrados sin pagar" }] });
     pintar();
-    expect(screen.getByText(texto)).toBeInTheDocument();
+    const puntos = within(lista())
+      .getAllByRole("listitem")
+      .map((i) => i.querySelector("span[aria-hidden]")?.className ?? "");
+    expect(puntos[0]).toContain("bg-pc-bad");
+    expect(puntos[1]).toContain("bg-pc-warn");
+    expect(puntos[2]).toContain("bg-pc-info");
   });
 
-  it("mientras las señales cargan «Nada pendiente» no sale (cargando avisos); al llegar, el aviso aparece una sola vez", () => {
-    const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-    const texto = "1 cliente que paga está en riesgo · S/ 99 de MRR";
-    for (const fuente of ["sunat", "planes", "usage"] as const) {
-      conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
-      mockHooks[fuente] = pendiente;
-      const vista = pintar();
-      const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-      expect(within(lista).getByRole("status", { name: "Cargando avisos" })).toBeInTheDocument();
-      expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
-      expect(within(lista).queryByText(texto)).not.toBeInTheDocument();
-      vista.unmount();
-      mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-      mockHooks.planes = ok([]);
-    }
-    // Al llegar todo, sale el aviso y ya no hay indicador de carga.
-    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
+  it("suma primero «N servicios no responden» (de la ruta del servidor), con su enlace; «lento» no es una caída", () => {
+    conInsights({ alerts: [SUNAT, MORA] });
+    mockHooks.servicios = serviciosOk(["caido", "ok", "lento", "caido"]);
     pintar();
-    expect(screen.getAllByText(texto)).toHaveLength(1);
-    expect(screen.queryByRole("status", { name: "Cargando avisos" })).not.toBeInTheDocument();
+    const items = within(lista()).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("2 servicios no responden");
+    expect(items[1]).toHaveTextContent("SUNAT: 2 rechazados en 24 h");
+    expect(within(lista()).getByRole("link", { name: "Ver: 2 servicios no responden" })).toHaveAttribute("href", "/superadmin/integraciones#servicios");
   });
 
-  it("sin nadie en riesgo, «Nada pendiente» espera a que terminen de cargar las señales y entonces sale", () => {
-    const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
-    mockHooks.planes = pendiente;
+  it("un solo servicio caído va en singular", () => {
+    mockHooks.servicios = serviciosOk(["caido"]);
+    pintar();
+    expect(within(lista()).getByText("1 servicio no responde")).toBeInTheDocument();
+  });
+
+  it("sin nada pendiente lo dice", () => {
+    conInsights({ alerts: [] });
+    pintar();
+    expect(within(lista()).getByText("Nada pendiente")).toBeInTheDocument();
+    expect(within(lista()).queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+  });
+
+  it("mientras insights carga muestra el esqueleto, sin un «cargando» por aviso", () => {
+    mockHooks.insights = consultaCargando();
+    pintar();
+    expect(within(lista()).getByRole("status", { name: "Cargando avisos" })).toBeInTheDocument();
+    expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
+    // Las tarjetas no esperan a insights.
+    expect(screen.getByRole("region", { name: "MRR" })).toBeInTheDocument();
+  });
+
+  it("los servicios que cargan no frenan los avisos; sin avisos, «Nada pendiente» espera su respuesta", () => {
+    mockHooks.servicios = cargando();
     const vista = pintar();
-    expect(screen.queryByText("Nada pendiente")).not.toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Cargando avisos" })).toBeInTheDocument();
-    mockHooks.planes = ok([]);
-    vista.rerender(
-      <TooltipProvider>
-        <ResumenView now={new Date("2026-12-02T15:00:00Z")} />
-      </TooltipProvider>,
-    );
-    expect(screen.getByText("Nada pendiente")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Cargando avisos" })).not.toBeInTheDocument();
-  });
+    expect(within(lista()).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+    vista.unmount();
 
-  it("si ya hay otros avisos, salen aunque las señales carguen; el de riesgo llega después y no antes de tiempo", () => {
-    const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
-    mockHooks.overview = ok(overview);
-    mockHooks.planes = pendiente;
+    conInsights({ alerts: [] });
     pintar();
-    const lista = screen.getByRole("region", { name: "Qué atender hoy" });
-    expect(within(lista).getByText("2 en mora · S/ 257")).toBeInTheDocument();
-    expect(within(lista).queryByText(/en riesgo/)).not.toBeInTheDocument();
-    expect(within(lista).queryByText("Nada pendiente")).not.toBeInTheDocument();
+    expect(within(lista()).getByRole("status", { name: "Cargando avisos" })).toBeInTheDocument();
+    expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
   });
 
-  it("si el uso o SUNAT fallaron, el aviso sale con lo que sí se pudo calcular (no se queda esperando)", () => {
-    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-11-01T10:00:00Z")]);
-    mockHooks.sunat = falla(500);
+  it("si suscripciones (overview) no responde, solo cae su bloque y los avisos salen", () => {
+    mockHooks.overview = consultaCaida(404);
     pintar();
-    expect(screen.getByText("1 cliente que paga está en riesgo · S/ 99 de MRR")).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer suscripciones")).toBeInTheDocument();
+    expect(within(lista()).getByText("2 en mora · S/ 257")).toBeInTheDocument();
   });
+});
 
-  it("sin clientes en riesgo no sale el aviso", () => {
-    conClientes([cliente("u1")], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
+describe("lo que no llegó se dice, y nunca «Nada pendiente»", () => {
+  it("si falla la lectura de servicios, los avisos del backend salen y no se inventa uno de servicios", () => {
+    const caida = consultaCaida(503);
+    mockHooks.servicios = caida;
     pintar();
-    expect(screen.queryByText(/en riesgo/)).not.toBeInTheDocument();
+    expect(within(lista()).getByText("2 en mora · S/ 257")).toBeInTheDocument();
+    expect(within(lista()).queryByText(/no responde/)).not.toBeInTheDocument();
+    expect(within(lista()).getByText("No se pudo leer servicios de Powip: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
+    fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
+    expect(caida.refetch).toHaveBeenCalledTimes(1);
   });
 
-  it("sinDatoNoSeMarca: con el bloque de usuarios caído, «sin ingresos» no suma al aviso", () => {
-    conClientes([cliente("u1")], []);
-    mockHooks.users = falla(500);
+  it("serviciosCaidoNoDiceNadaPendiente: sin otros avisos dice «Sin avisos con los datos que llegaron»", () => {
+    conInsights({ alerts: [] });
+    mockHooks.servicios = consultaCaida(503);
     pintar();
-    expect(screen.queryByText(/en riesgo/)).not.toBeInTheDocument();
+    expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
+    expect(within(lista()).getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
   });
-  describe("datos parciales: se dice qué regla falta (revisión final)", () => {
-    const TEXTO = "1 cliente que paga está en riesgo · S/ 99 de MRR";
-    /** Un cliente en riesgo por la renovación apagada, que no depende de ninguna de las fuentes opcionales. */
-    const enRiesgoPorRenovacion = () => conClientes([cliente("u1", { autoRenewal: false })], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
-    const lista = () => screen.getByRole("region", { name: "Qué atender hoy" });
 
-    it.each([
-      ["planes", "precios de los planes", () => falla(500)],
-      ["sunat", "comprobantes de SUNAT", () => falla(500)],
-      ["sunat", "comprobantes de SUNAT", () => ok({ sunat: { ok: false } })],
-    ] as const)("si caen los «%s» (%#), el aviso de riesgo sale igual y se dice que cuenta sin esa regla", (fuente, nombre, caida) => {
-      enRiesgoPorRenovacion();
-      const bloque = caida();
-      mockHooks[fuente] = bloque;
-      pintar();
-      expect(within(lista()).getByText(TEXTO)).toBeInTheDocument();
-      expect(within(lista()).getByText(`No se pudo leer ${nombre}: el aviso de riesgo cuenta sin esa regla.`)).toBeInTheDocument();
-      // No es una fuente de otros avisos: no dice que «los avisos que dependen de eso no se muestran».
-      expect(within(lista()).queryByText(/los avisos que dependen de eso/)).not.toBeInTheDocument();
-      fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
-      expect((bloque as { refetch: jest.Mock }).refetch).toHaveBeenCalledTimes(1);
-    });
+  it("sin permiso para leer los servicios se dice, sin ofrecer reintentar", () => {
+    conInsights({ alerts: [] });
+    mockHooks.servicios = consultaCaida(403);
+    pintar();
+    expect(within(lista()).getByText("Tu cuenta no tiene permiso para ver servicios de Powip: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
+    expect(within(lista()).queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  });
 
-    it("sin ningún otro aviso, una de estas caídas tampoco deja «Nada pendiente»", () => {
-      conClientes([cliente("u1")], [usuario("u1", "c1", "2026-12-01T10:00:00Z")]);
-      mockHooks.planes = falla(500);
-      pintar();
-      expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
-      expect(within(lista()).getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
-    });
+  it("si insights falla, se dice y se puede reintentar; el aviso de servicios sale igual", () => {
+    const caida = consultaCaida(500);
+    mockHooks.insights = caida;
+    mockHooks.servicios = serviciosOk(["caido"]);
+    pintar();
+    expect(within(lista()).getByText("1 servicio no responde")).toBeInTheDocument();
+    expect(within(lista()).getByText("No se pudo leer clientes y suscripciones: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
+    fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
+    expect(caida.refetch).toHaveBeenCalledTimes(1);
+  });
 
-    it("si caen los usuarios, el aviso de riesgo sigue saliendo con las demás reglas y la nota dice que cuenta sin esa", () => {
-      enRiesgoPorRenovacion();
-      mockHooks.users = falla(500);
-      pintar();
-      expect(within(lista()).getByText(TEXTO)).toBeInTheDocument();
-      expect(within(lista()).getByText("No se pudo leer usuarios: los avisos que dependen de eso no se muestran.")).toBeInTheDocument();
-      expect(within(lista()).getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-    });
+  it("sin permiso para insights se dice sin reintentar", () => {
+    mockHooks.insights = consultaCaida(403);
+    pintar();
+    expect(within(lista()).getByText(/Tu cuenta no tiene permiso para ver clientes y suscripciones/)).toBeInTheDocument();
+    expect(within(lista()).queryByText("Nada pendiente")).not.toBeInTheDocument();
+  });
 
-    it("si cae el uso o las suscripciones agregadas, también se agrega la nota", () => {
-      for (const fuente of ["usage", "overview"] as const) {
-        enRiesgoPorRenovacion();
-        mockHooks[fuente] = falla(500);
-        const vista = pintar();
-        expect(within(lista()).getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-        vista.unmount();
-        mockHooks.usage = ok(usoVacio);
-        mockHooks.overview = ok(overview);
-      }
-    });
+  it.each([
+    ["users", "No se pudo leer usuarios: los avisos que dependen de eso no se muestran.", true],
+    ["usage", "No se pudo leer uso: los avisos que dependen de eso no se muestran.", true],
+    ["companies", "No se pudo leer empresas: los avisos que dependen de eso no se muestran.", false],
+    ["subscriptions", "No se pudo leer suscripciones: los avisos que dependen de eso no se muestran.", false],
+    ["sunatProblems", "No se pudo leer problemas de SUNAT: los avisos que dependen de eso no se muestran.", false],
+    ["integrations", "No se pudo leer integraciones: los avisos que dependen de eso no se muestran.", false],
+    ["sunat", "No se pudo leer comprobantes de SUNAT: el aviso de riesgo cuenta sin esa regla.", false],
+  ] as const)("una fuente «%s» en ERROR se dice con lo que se pierde", (fuente, texto, notaRiesgo) => {
+    conInsights({ alerts: [RIESGO], sources: { ...insights().sources, [fuente]: "ERROR" } });
+    pintar();
+    expect(within(lista()).getByText(RIESGO.text)).toBeInTheDocument();
+    expect(within(lista()).getByText(texto)).toBeInTheDocument();
+    if (notaRiesgo) expect(within(lista()).getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+    else expect(within(lista()).queryByText("El aviso de riesgo cuenta sin esa regla.")).not.toBeInTheDocument();
+  });
 
-    it("sin permiso para leer los precios se dice, sin ofrecer reintentar", () => {
-      enRiesgoPorRenovacion();
-      mockHooks.planes = falla(403);
-      pintar();
-      expect(within(lista()).getByText("Tu cuenta no tiene permiso para ver precios de los planes: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-      expect(within(lista()).queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
-    });
+  it("«Reintentar» de una fuente en ERROR vuelve a pedir insights", () => {
+    conInsights({ alerts: [], sources: { ...insights().sources, usage: "ERROR" } });
+    pintar();
+    expect(within(lista()).getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
+    fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
+    expect((mockHooks.insights as { refetch: jest.Mock }).refetch).toHaveBeenCalledTimes(1);
+  });
 
-    it("con todo leído no se escribe ninguna nota de reglas que faltan", () => {
-      enRiesgoPorRenovacion();
-      pintar();
-      expect(within(lista()).getByText(TEXTO)).toBeInTheDocument();
-      expect(screen.queryByText(/cuenta sin esa regla/i)).not.toBeInTheDocument();
-    });
+  it("con todo leído no se escribe ninguna nota", () => {
+    conInsights({ alerts: [RIESGO] });
+    pintar();
+    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cuenta sin esa regla/i)).not.toBeInTheDocument();
   });
 });
