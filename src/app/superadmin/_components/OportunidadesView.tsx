@@ -10,37 +10,29 @@ import {
   formatSoles,
   formatSolesDecimales,
 } from "@/features/panel-control/shared/utils/format";
-import { useContextoSenales } from "@/hooks/useContextoSenales";
-import {
-  useAdminClients,
-  useAdminOverview,
-  useOffers,
-  usePlatformUsage,
-  useSunatUsage,
-  useSuperadminCompanies,
-  useUsersSummary,
-} from "@/hooks/useSuperadminData";
-import { datosParaOfrecer, type FilaAddOn, type SunatUso, ultimaOferta } from "@/lib/superadmin/addons";
+import { useAdminInsights, useAdminOverview, useOffers } from "@/hooks/useSuperadminData";
+import { datosParaOfrecer, ultimaOferta } from "@/lib/superadmin/addons";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { haceTexto } from "@/lib/superadmin/fechas";
-import { blockProblem, buildClientRows, type ClientRow } from "@/lib/superadmin/model";
-import {
-  armarRed,
-  COLUMNAS_EXCEL,
-  type FilaDeRed,
-  filasExcel,
-  type Oportunidad,
-  type ParAddOn,
-} from "@/lib/superadmin/oportunidades";
-import { type ContextoSenales, contarReglas, evaluarSenales, type SenalesDeFila, senalesCargando } from "@/lib/superadmin/senales";
-import type { AdminClients, AdminOffer, AdminOverview, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
-import type { Company } from "@/services/companyService";
+import { blockProblem } from "@/lib/superadmin/model";
+import { COLUMNAS_EXCEL, filasExcel, type ParAddOn } from "@/lib/superadmin/oportunidades";
+import type {
+  AdminInsights,
+  AdminOffer,
+  AdminOverview,
+  FuenteInsights,
+  InsightsAddOn,
+  InsightsNetworkRow,
+  InsightsPair,
+  InsightsRow,
+} from "@/lib/superadmin/types";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
 import { Pastilla, SuperKpi } from "./ui";
 
 // FEAT-37 T4-2 — Oportunidades (tanda-4-diseno §8.6): los add-ons de la red, los dos avisos del jefe (tiene y no se
 // cobra, paga y no lo usa), a quién venderle qué y, con el plan 13, las «Alertas proactivas»: los clientes con señales de
-// riesgo o de oportunidad.
+// riesgo o de oportunidad. Desde T5-1 todo llega calculado en `network` y en las filas de `admin/insights` (D5-2: «con
+// add-ons» y el porcentaje cuentan dueños); acá se pinta, se pagina y se exporta.
 
 const SIN_DATO = "—";
 const POR_PAGINA = 10;
@@ -103,24 +95,24 @@ function Negocios({ nombres }: { nombres: string[] }) {
   );
 }
 
-const COLUMNAS_RED: ColumnaTabla<FilaDeRed>[] = [
+const COLUMNAS_RED: ColumnaTabla<InsightsNetworkRow>[] = [
   {
     id: "addon",
     header: "Add-on",
     align: "left",
     cell: (f) => (
       <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true">{f.fila.icono}</span>
-        <span className="font-medium">{f.fila.label}</span>
-        {f.proximamente && <Pastilla tono="info">Próximamente</Pastilla>}
+        <span aria-hidden="true">{f.icon}</span>
+        <span className="font-medium">{f.label}</span>
+        {f.comingSoon && <Pastilla tono="info">Próximamente</Pastilla>}
       </span>
     ),
   },
-  { id: "clientes", header: "Clientes", cell: (f) => formatNumber(f.clientes) },
-  { id: "porcentaje", header: "% de los que pagan", cell: (f) => formatPercent(f.porcentaje) },
-  { id: "loUsan", header: "Lo usan", cell: (f) => formatNumber(f.loUsan) },
-  { id: "ingreso", header: "Ingreso por mes", cell: (f) => soles(f.ingreso) },
-  { id: "negocios", header: "Negocios", align: "left", cell: (f) => <Negocios nombres={f.negocios} /> },
+  { id: "clientes", header: "Clientes", cell: (f) => (f.customers === null ? SIN_DATO : formatNumber(f.customers)) },
+  { id: "porcentaje", header: "% de los que pagan", cell: (f) => formatPercent(f.pct) },
+  { id: "loUsan", header: "Lo usan", cell: (f) => (f.usedBy === null ? SIN_DATO : formatNumber(f.usedBy)) },
+  { id: "ingreso", header: "Ingreso por mes", cell: (f) => soles(f.income) },
+  { id: "negocios", header: "Negocios", align: "left", cell: (f) => <Negocios nombres={f.businesses} /> },
 ];
 
 function ListaDeAlerta({
@@ -144,9 +136,9 @@ function ListaDeAlerta({
       {pares.length > 0 ? (
         <ul className="mt-2 max-h-64 divide-y divide-pc-border-soft overflow-auto text-[13px]">
           {pares.map((p) => (
-            <li key={`${p.row.key}|${p.item.fila.key}`} className="py-1.5">
+            <li key={`${p.row.key}|${p.item.key}`} className="py-1.5">
               <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(p.row.key)}`} className={CLASE_ENLACE}>
-                {`${p.row.name} · ${p.item.fila.label}`}
+                {`${p.row.name} · ${p.item.label}`}
               </Link>
             </li>
           ))}
@@ -160,6 +152,11 @@ function ListaDeAlerta({
 
 // --- Oportunidades ---
 
+/** Un add-on a la venta que una fila que paga todavía no tiene, con lo que sumaría al MRR. */
+interface Oportunidad extends ParAddOn {
+  mrr: number;
+}
+
 function Ofrecer({
   oportunidad,
   ofertas,
@@ -171,8 +168,8 @@ function Ofrecer({
   now: Date;
   onOfrecer: (o: Oportunidad) => void;
 }) {
-  const { row, fila } = oportunidad;
-  const anterior = ultimaOferta(ofertas, row.ownerId, fila.code);
+  const { row, item } = oportunidad;
+  const anterior = ultimaOferta(ofertas, row.ownerId, item.code);
   const texto = anterior ? "Ofrecer de nuevo" : "Ofrecer";
   return (
     <div className="flex items-center justify-end gap-2">
@@ -182,7 +179,7 @@ function Ofrecer({
       {row.ownerId && (
         <button
           type="button"
-          aria-label={`${texto} ${fila.label} a ${row.name}`}
+          aria-label={`${texto} ${item.label} a ${row.name}`}
           onClick={() => onOfrecer(oportunidad)}
           className={BOTON_OFRECER}
         >
@@ -193,17 +190,14 @@ function Ofrecer({
   );
 }
 
-const claveOportunidad = (o: Oportunidad) => `${o.row.key}|${o.fila.key}`;
+const claveOportunidad = (o: Oportunidad) => `${o.row.key}|${o.item.key}`;
 
 // --- Alertas proactivas ---
 
-/** Un cliente con alguna señal que se cumple, con lo que la dispara. */
-interface Alerta {
-  row: ClientRow;
-  senales: SenalesDeFila;
-}
+/** Un cliente con alguna señal que se cumple: su fila, con lo que la dispara en `signals`. */
+type Alerta = InsightsRow;
 
-const datos = (lista: { dato: string }[]): string => lista.map((s) => s.dato).join(" · ");
+const datos = (lista: { detail: string }[]): string => lista.map((s) => s.detail).join(" · ");
 
 const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
   {
@@ -211,8 +205,8 @@ const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
     header: "Empresa",
     align: "left",
     cell: (a) => (
-      <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(a.row.key)}`} className={CLASE_ENLACE}>
-        {a.row.name}
+      <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(a.key)}`} className={CLASE_ENLACE}>
+        {a.name}
       </Link>
     ),
   },
@@ -221,76 +215,105 @@ const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
     header: "En riesgo",
     align: "left",
     cell: (a) =>
-      a.senales.riesgo.length > 0 ? <span className="text-[12px] text-pc-bad">{datos(a.senales.riesgo)}</span> : SIN_DATO,
+      a.signals.risk.length > 0 ? <span className="text-[12px] text-pc-bad">{datos(a.signals.risk)}</span> : SIN_DATO,
   },
   {
     id: "oportunidad",
     header: "Oportunidad",
     align: "left",
     cell: (a) =>
-      a.senales.oportunidades.length > 0 ? (
-        <span className="text-[12px] text-pc-info">{datos(a.senales.oportunidades)}</span>
+      a.signals.opportunities.length > 0 ? (
+        <span className="text-[12px] text-pc-info">{datos(a.signals.opportunities)}</span>
       ) : (
         SIN_DATO
       ),
   },
 ];
 
-const claveAlerta = (a: Alerta) => a.row.key;
+const claveAlerta = (a: Alerta) => a.key;
+
+// --- Fuentes que el backend no pudo leer ---
+
+/** Qué se pierde en esta pestaña sin cada fuente (las que no la alimentan no se anuncian). */
+const FUENTES_RED: Partial<Record<FuenteInsights, { nombre: string; consecuencia: string }>> = {
+  subscriptions: { nombre: "suscripciones", consecuencia: "la red y las oportunidades pueden quedar incompletas" },
+  companies: { nombre: "empresas", consecuencia: "pueden faltar negocios" },
+  usage: { nombre: "uso", consecuencia: "el uso de Courier y Marketplace dice «—»" },
+  sunat: { nombre: "comprobantes de SUNAT", consecuencia: "el uso de Facturación Electrónica dice «—»" },
+  users: { nombre: "usuarios", consecuencia: "las alertas proactivas cuentan sin «sin ingresos»" },
+};
+
+function FuentesCaidas({ sources, onRetry }: { sources: AdminInsights["sources"]; onRetry: () => void }) {
+  const caidas = (Object.entries(sources) as [FuenteInsights, string][]).flatMap(([fuente, estado]) => {
+    const f = FUENTES_RED[fuente];
+    return estado === "ERROR" && f ? [{ fuente, ...f }] : [];
+  });
+  if (caidas.length === 0) return null;
+  return (
+    <ul className="space-y-1 rounded-xl border border-pc-border bg-pc-card p-3 text-[12px] text-pc-bad">
+      {caidas.map((c) => (
+        <li key={c.fuente} className="flex flex-wrap items-center gap-2">
+          <span>
+            No se pudo leer {c.nombre}: {c.consecuencia}.
+          </span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+          >
+            Reintentar
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 // --- La vista ---
 
 function Contenido({
   overview,
-  clients,
-  companies,
-  users,
-  usage,
-  sunat,
+  insights,
   ofertas,
-  contextoSenales,
   now,
+  onRetry,
 }: {
   overview: AdminOverview;
-  clients: AdminClients;
-  companies: Company[];
-  users: UserSummary[] | null;
-  /** null = todavía carga o falló: el uso de ese bloque es desconocido («—»), nunca un 0. */
-  usage: PlatformUsage | null;
-  sunat: SunatUso;
+  insights: AdminInsights;
   ofertas: AdminOffer[] | undefined;
-  contextoSenales: ContextoSenales;
   now: Date;
+  onRetry: () => void;
 }) {
-  const rows = useMemo(
-    () => buildClientRows({ companies, clients, users, usage, now }),
-    [companies, clients, users, usage, now],
-  );
-  // Un servidor que todavía no manda los campos nuevos deja la pestaña sin datos de add-ons, no rota.
-  const red = useMemo(
-    () => armarRed({ rows, catalogo: overview.addOnCatalog ?? [], byAddOn: overview.byAddOn ?? [], usage, sunat }),
-    [rows, overview.addOnCatalog, overview.byAddOn, usage, sunat],
-  );
-  // Las mismas reglas que Clientes y el Resumen. Una regla sin datos no cuenta: solo se avisa que pueden faltar alertas.
-  const { alertas, faltanDatos } = useMemo(() => {
-    const evaluadas = rows.map((row) => ({ row, senales: evaluarSenales(row, now, contextoSenales) }));
-    return {
-      alertas: evaluadas
-        .filter((a) => a.senales.riesgo.length > 0 || a.senales.oportunidades.length > 0)
-        .sort((a, b) => {
-          // Como la columna «Señales» de Clientes: por reglas que se cumplen, no por señales.
-          const ra = contarReglas(a.senales);
-          const rb = contarReglas(b.senales);
-          return rb.riesgo - ra.riesgo || rb.oportunidades - ra.oportunidades || a.row.name.localeCompare(b.row.name);
-        }),
-      // Solo si una fuente FALLÓ. Mientras alguna carga no hay nada que avisar (se dice «Cargando señales…»), y lo que le falta a
-      // un cliente con la fuente ya cargada (una empresa sin usuarios en la lista) no es una fuente caída: no se repite para siempre.
-      faltanDatos: evaluadas.some((a) => a.senales.reglas.some((r) => r.estado === "sin-datos" && r.alcance === "fuente")),
+  const red = insights.network;
+  const { resolver, porKey } = useMemo(() => {
+    const filas = new Map(insights.rows.map((r) => [r.key, r]));
+    /** El par del backend con su fila y su add-on; se descarta si alguno no está (no debería pasar). */
+    const resolverPar = (p: InsightsPair): ParAddOn | null => {
+      const row = filas.get(p.rowKey);
+      const item: InsightsAddOn | undefined = row?.addOns?.find((a) => a.key === p.addOnKey);
+      return row && item ? { row, item } : null;
     };
-  }, [rows, now, contextoSenales]);
-  // Mientras alguna fuente carga las alertas están a medias: ni «ningún cliente» ni «faltan datos» se pueden afirmar.
-  const cargandoSenales = senalesCargando(contextoSenales);
-  const [ofreciendo, setOfreciendo] = useState<{ rowKey: string; fila: FilaAddOn } | null>(null);
+    return {
+      porKey: filas,
+      resolver: (pares: InsightsPair[]): ParAddOn[] => pares.flatMap((p) => resolverPar(p) ?? []),
+    };
+  }, [insights.rows]);
+  const pares = useMemo(() => resolver(red.pairs), [resolver, red.pairs]);
+  const sinCobrar = useMemo(() => resolver(red.unbilled), [resolver, red.unbilled]);
+  const noLoUsa = useMemo(() => resolver(red.notUsed), [resolver, red.notUsed]);
+  const oportunidades = useMemo(
+    () =>
+      red.opportunities.flatMap((o): Oportunidad[] => {
+        const [par] = resolver([o]);
+        return par ? [{ ...par, mrr: o.mrr }] : [];
+      }),
+    [resolver, red.opportunities],
+  );
+  const alertas = useMemo(
+    () => red.proactive.rowKeys.flatMap((k) => porKey.get(k) ?? []),
+    [porKey, red.proactive.rowKeys],
+  );
+  const [ofreciendo, setOfreciendo] = useState<Oportunidad | null>(null);
 
   const columnasOportunidades: ColumnaTabla<Oportunidad>[] = [
     { id: "empresa", header: "Empresa", align: "left", cell: (o) => o.row.name },
@@ -298,7 +321,7 @@ function Contenido({
       id: "addon",
       header: "Add-on a vender",
       align: "left",
-      cell: (o) => <Pastilla tono="info">{o.fila.label}</Pastilla>,
+      cell: (o) => <Pastilla tono="info">{o.item.label}</Pastilla>,
     },
     {
       id: "mrr",
@@ -314,7 +337,7 @@ function Contenido({
           oportunidad={o}
           ofertas={ofertas}
           now={now}
-          onOfrecer={(x) => setOfreciendo({ rowKey: x.row.key, fila: x.fila })}
+          onOfrecer={setOfreciendo}
         />
       ),
     },
@@ -326,16 +349,14 @@ function Contenido({
       filtros: [["Clientes", "Los que pagan"]],
       hoja: "Add-ons por negocio",
       columnas: COLUMNAS_EXCEL,
-      filas: filasExcel(red.pares),
+      filas: filasExcel(pares),
     });
 
-  const total = red.pagan.length;
-  const porcentaje = formatPercent(total > 0 ? red.conAddOns / total : null);
-  const filaOfrecida = ofreciendo ? red.pagan.find((r) => r.key === ofreciendo.rowKey) : undefined;
-  const datosOferta = filaOfrecida ? datosParaOfrecer(filaOfrecida) : null;
+  const datosOferta = ofreciendo ? datosParaOfrecer(ofreciendo.row) : null;
 
   return (
     <div className="space-y-8">
+      <FuentesCaidas sources={insights.sources} onRetry={onRetry} />
       <Seccion
         titulo="Add-ons de la red"
         subtitulo="Qué negocios tienen cada add-on, cuánto aporta y quién todavía no lo tiene"
@@ -343,7 +364,7 @@ function Contenido({
           <button
             type="button"
             onClick={() => void exportar()}
-            disabled={red.pares.length === 0}
+            disabled={pares.length === 0}
             className={BOTON_EXPORTAR}
           >
             Exportar
@@ -353,36 +374,36 @@ function Contenido({
         <div className="grid gap-3 sm:grid-cols-3">
           <SuperKpi
             label="Clientes con add-ons"
-            value={`${red.conAddOns}/${total}`}
-            sub={`${porcentaje} de los que pagan · ${red.totalAddOns} ${red.totalAddOns === 1 ? "add-on" : "add-ons"} en total`}
+            value={`${red.withAddOns}/${red.payingOwners}`}
+            sub={`${formatPercent(red.withAddOnsPct)} de los que pagan · ${red.totalAddOns} ${red.totalAddOns === 1 ? "add-on" : "add-ons"} en total`}
           />
           <SuperKpi label="Ingreso de add-ons" value={soles(overview.mrr.addOns)} sub="por mes" />
-          <SuperKpi label="Add-ons sin cobrar" value={red.sinCobrar.length} sub="los tiene o los usa y no se cobran" />
+          <SuperKpi label="Add-ons sin cobrar" value={red.unbilled.length} sub="los tiene o los usa y no se cobran" />
         </div>
 
         <AdminTable
           caption="Add-ons de la red"
           columns={COLUMNAS_RED}
-          rows={red.filas}
-          getRowKey={(f) => f.fila.key}
+          rows={red.rows}
+          getRowKey={(f) => f.key}
           ordenable={false}
         />
 
         <div className="grid gap-3 md:grid-cols-2">
           <ListaDeAlerta
             titulo="Tiene add-on y no lo cobrás"
-            pares={red.sinCobrar}
+            pares={sinCobrar}
             vacio="Todo cobrado ✓"
-            sinDato={red.usoSinDato}
+            sinDato={red.usageUnknown}
           />
           <ListaDeAlerta
             titulo="Paga y no lo usa"
-            pares={red.noLoUsa}
+            pares={noLoUsa}
             vacio="Todos los add-ons se usan ✓"
-            sinDato={red.usoSinDatoDeLosQueLoTienen}
+            sinDato={red.usageUnknownAmongOwners}
           />
         </div>
-        {red.usoSinDato && (
+        {red.usageUnknown && (
           <p className="text-[12px] text-pc-text-muted">
             Sin datos de uso de algunos negocios: pueden faltar casos en estas dos listas.
           </p>
@@ -391,12 +412,12 @@ function Contenido({
 
       <Seccion
         titulo="Oportunidades de add-ons"
-        subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.mrrPotencial)} MRR potencial`}
+        subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.potentialMrr)} MRR potencial`}
       >
         <AdminTable
           caption="Oportunidades de add-ons"
           columns={columnasOportunidades}
-          rows={red.oportunidades}
+          rows={oportunidades}
           getRowKey={claveOportunidad}
           pageSize={POR_PAGINA}
           itemName="oportunidades"
@@ -417,17 +438,17 @@ function Contenido({
           pageSize={POR_PAGINA}
           itemName="alertas"
           ordenable={false}
-          emptyMessage={cargandoSenales ? "Cargando señales…" : "Ningún cliente con señales por ahora"}
+          emptyMessage="Ningún cliente con señales por ahora"
         />
-        {faltanDatos && !cargandoSenales && (
+        {red.proactive.missingData && (
           <p className="text-[12px] text-pc-text-muted">
             Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
           </p>
         )}
       </Seccion>
 
-      {ofreciendo && filaOfrecida && datosOferta && (
-        <OfrecerDialog {...datosOferta} fila={ofreciendo.fila} onClose={() => setOfreciendo(null)} />
+      {ofreciendo && datosOferta && (
+        <OfrecerDialog {...datosOferta} fila={ofreciendo.item} onClose={() => setOfreciendo(null)} />
       )}
     </div>
   );
@@ -436,19 +457,13 @@ function Contenido({
 export function OportunidadesView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
   const overview = useAdminOverview();
-  const clients = useAdminClients();
-  const companies = useSuperadminCompanies();
-  // Estos cuatro no tumban la pestaña: sin ellos el uso, el contacto y lo ya ofrecido quedan en «—» o vacíos.
-  const users = useUsersSummary();
-  const usage = usePlatformUsage();
-  const sunat = useSunatUsage();
+  const insights = useAdminInsights();
+  // No tumba la pestaña: sin ofertas no se dice qué ya se ofreció.
   const ofertas = useOffers();
-  const contextoSenales = useContextoSenales();
 
   const principales = [
-    { nombre: "los add-ons de la red", query: overview },
-    { nombre: "las suscripciones", query: clients },
-    { nombre: "las empresas", query: companies },
+    { nombre: "los add-ons de la red", query: insights },
+    { nombre: "las suscripciones", query: overview },
   ];
   const caidos = principales.filter((p) => p.query.isError);
   if (caidos.length > 0) {
@@ -466,21 +481,17 @@ export function OportunidadesView({ now: nowProp }: { now?: Date }) {
       />
     );
   }
-  if (!overview.data || !clients.data || !companies.data) {
+  if (!overview.data || !insights.data) {
     return <PanelSkeleton variant="kpis" label="oportunidades" />;
   }
 
   return (
     <Contenido
       overview={overview.data}
-      clients={clients.data}
-      companies={companies.data}
-      users={users.data ?? null}
-      usage={usage.data ?? null}
-      sunat={sunat.data?.sunat ?? null}
+      insights={insights.data}
       ofertas={ofertas.data}
-      contextoSenales={contextoSenales}
       now={now}
+      onRetry={() => void insights.refetch()}
     />
   );
 }
