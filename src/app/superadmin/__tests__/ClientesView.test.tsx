@@ -1,15 +1,29 @@
 /**
- * Tests: Clientes del superadmin — filtros con sus números, filtros desde la URL, búsqueda, exentas, ficha con pagos,
- * copiar contacto y uso caído. Datos inventados.
+ * Tests: Clientes del superadmin (T5-1, regla de oro) — la pantalla pinta lo que trae `admin/insights`: filas, cuentas de
+ * los chips, señales, integraciones, franjas por fuente caída y la ficha. Filtros, URL, búsqueda, orden, páginas y Excel
+ * siguen en el front. Las reglas (estados, señales, conteos) se prueban en ms-subscription. Datos inventados.
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { buildAvisos, buildClientRows } from "@/lib/superadmin/model";
-import { TEXTO_EN_RIESGO } from "@/lib/superadmin/senales";
-import type { AdminClient, AdminClients, ChannelOption, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import type { AdminClient, AdminInsights, ChannelOption, InsightsRow } from "@/lib/superadmin/types";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { ClienteFicha } from "../_components/ClienteFicha";
 import { ClientesView } from "../_components/ClientesView";
+import {
+  AYUDA_RIESGO,
+  clienteAdmin,
+  consultaCaida,
+  consultaCargando,
+  consultaOk,
+  conteos,
+  fila,
+  insights,
+  oportunidad,
+  regla,
+  riesgo,
+  senales,
+  usuario,
+} from "./fixtures/insights";
 
 let mockQuery = "";
 const mockReplace = jest.fn();
@@ -24,75 +38,11 @@ jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn().mockResol
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 
 const NOW = new Date("2026-12-02T15:00:00Z");
-const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
-
-const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
-  userId,
-  state: "PAYING",
-  chargeInProgress: false,
-  access: "OK",
-  plan: "Basic",
-  gateway: "FLOW",
-  startDate: "2026-11-25",
-  endDate: "2026-12-24",
-  autoRenewal: true,
-  mrr: 99,
-  planMrr: 99,
-  addOnsMrr: 0,
-  nextChargeDate: "2026-12-25",
-  nextAmount: 99,
-  pendingPlan: null,
-  scheduled: null,
-  addOns: [],
-  extraRucs: [],
-  firstPaymentAt: null,
-  lastPaymentAt: null,
-  lastPaymentAmount: null,
-  paymentsCount: 1,
-  totalPaid: 99,
-  lastFailedAt: null,
-  checkoutAttempts: 0,
-  subscriptionId: null,
-  flowCharging: null,
-  acquisitionChannel: null,
-  acquisitionPartnerCode: null,
-  cancelRequestedAt: null,
-  cancelReason: null,
-  canUndoCancel: false,
-  ...over,
-});
 
 const CANALES: ChannelOption[] = [
   { code: "META_ADS", label: "Meta Ads" },
   { code: "REFERRAL_PARTNER", label: "Referido / Partner" },
   { code: "OTHER", label: "Otro" },
-];
-
-const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
-  id,
-  name: `Nombre ${id}`,
-  surname: "Prueba",
-  email: `${id}@example.test`,
-  phoneNumber: "900000000",
-  companyId: null,
-  roleName: "ADMINISTRADOR",
-  status: true,
-  createdAt: null,
-  lastSignInAt: "2026-12-02T10:00:00Z",
-  ...over,
-});
-
-const uso: PlatformUsage = {
-  generatedAt: "",
-  from: "2026-11-03",
-  to: "2026-12-02",
-  rows: [{ companyId: "c4", created: 448, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }],
-};
-
-const PLANES = [
-  { id: "p1", name: "Basic", price: 99, durationInDays: 30 },
-  { id: "p2", name: "Lite", price: 49, durationInDays: 30 },
-  { id: "p3", name: "Pro", price: 199, durationInDays: 30 },
 ];
 
 const mockHooks: Record<string, unknown> = {};
@@ -101,139 +51,277 @@ const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, 
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 
 jest.mock("@/hooks/useSuperadminData", () => ({
+  useAdminInsights: () => mockHooks.insights,
   useAdminClients: () => mockHooks.clients,
-  usePlatformUsage: () => mockHooks.usage,
-  useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
-  useIntegraciones: () => mockHooks.integraciones,
-  useAdminActions: () => ok([]),
-  // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
-  useAdminOverview: () => mockHooks.overview,
-  useSunatUsage: () => mockHooks.sunat,
-  useOffers: () => ok([]),
-  // Plan 13 R1: los precios de los planes para la regla «bajada de plan».
-  usePlanes: () => mockHooks.planes,
+  useUsersSummary: () => mockHooks.users,
+  useAdminActions: () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn(), aviso: null }),
+  useOffers: () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
-    return ok(userId ? mockPagosFicha : []);
+    return { data: userId ? mockPagosFicha : [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() };
   },
 }));
+
+/**
+ * La base, tal como la mandaría el backend (ya ordenada por MRR y nombre): u9 paga sin empresa (S/ 129), c1 paga (S/ 99),
+ * c2 está en mora, c3 se fue y está exenta, c4 nunca pagó, está abandonada y recibe pedidos sin que nadie entre.
+ */
+function base(): AdminInsights {
+  const u9 = clienteAdmin("u9", { mrr: 129 });
+  return insights({
+    rows: [
+      fila("user:u9", { client: u9, state: "PAYING", paidWithoutCompany: true }),
+      fila("c1", { owner: usuario("u1", { companyId: "c1" }), client: clienteAdmin("u1") }),
+      fila("c2", { owner: usuario("u2", { companyId: "c2" }), client: clienteAdmin("u2", { state: "OVERDUE", mrr: 0 }), state: "OVERDUE" }),
+      fila("c3", { owner: usuario("u3", { companyId: "c3" }), client: clienteAdmin("u3", { state: "LOST", mrr: 0 }), state: "LOST", exempt: true }),
+      fila("c4", {
+        owner: usuario("u4", { companyId: "c4", lastSignInAt: "2026-05-01T10:00:00Z" }),
+        client: null,
+        state: "NEVER_PAID",
+        usageState: "ABANDONADA",
+        receivesNobodyEnters: true,
+        lastSignInAt: "2026-05-01T10:00:00Z",
+        usage: {
+          companyId: "c4",
+          created: 448,
+          leads: 0,
+          worked: 0,
+          workedPrev: 0,
+          delivered: 0,
+          deliveredAmount: 0,
+          lastOrderAt: null,
+          marketplaceOrders: 0,
+          shalomOlvaGuides: 0,
+        },
+      }),
+    ],
+    filterCounts: conteos({ todos: 5, pagan: 2, mora: 1, "se-fueron": 1, "sin-plan": 1, "sin-empresa": 1, "sin-canal": 4, exentas: 1 }),
+  });
+}
+
+let data: AdminInsights;
+const publicar = () => {
+  mockHooks.insights = consultaOk(data);
+};
+const cambiarFila = (key: string, cambio: Partial<InsightsRow>) => {
+  data = { ...data, rows: data.rows.map((r) => (r.key === key ? { ...r, ...cambio } : r)) };
+  publicar();
+};
+const cambiarCliente = (key: string, cambio: Partial<AdminClient>) => {
+  const actual = data.rows.find((r) => r.key === key)!;
+  cambiarFila(key, { client: { ...(actual.client ?? clienteAdmin(actual.ownerId ?? key)), ...cambio } });
+};
+const cambiarConteos = (cambio: Parameters<typeof conteos>[0]) => {
+  data = { ...data, filterCounts: { ...data.filterCounts, ...cambio } };
+  publicar();
+};
 
 beforeEach(() => {
   mockQuery = "";
   mockReplace.mockClear();
   mockPayments.mockReset();
+  (descargarTabla as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
-  mockHooks.companies = ok([
-    { id: "c1", name: "Empresa c1", userId: "u1", stores: [] },
-    { id: "c2", name: "Empresa c2", userId: "u2", stores: [] },
-    { id: "c3", name: "Empresa c3", userId: "u3", stores: [] },
-    { id: "c4", name: "Empresa c4", userId: "u4", stores: [] },
+  data = base();
+  publicar();
+  mockHooks.clients = consultaOk({ acquisitionChannels: CANALES });
+  mockHooks.companies = consultaOk([
+    { id: "c1", name: "Empresa c1", userId: "u-c1", stores: [], phone: "011111111", billingEmail: "facturas-c1@ejemplo.test" },
+    { id: "c2", name: "Empresa c2", userId: "u-c2", stores: [] },
   ]);
-  mockHooks.clients = ok({
-    generatedAt: "",
-    today: "2026-12-02",
-    accessDeadline: null,
-    pilotCompanyIds: [],
-    exemptCompanyIds: ["c3"],
-    suspendedCompanyIds: [],
-    accessOverrides: [],
-    accessWithoutSubscription: null,
-    acquisitionChannels: CANALES,
-    clients: [
-      client("u1"),
-      client("u2", { state: "OVERDUE", mrr: 0 }),
-      client("u3", { state: "LOST", mrr: 0 }),
-      client("u9", { mrr: 129 }),
-    ],
-  });
-  mockHooks.users = ok([user("u1"), user("u2"), user("u3"), user("u4", { lastSignInAt: "2026-05-01T10:00:00Z" }), user("u9")]);
-  mockHooks.usage = ok(uso);
-  // Plan 18 F2: el bloque de integraciones llega (la respuesta de la ruta del servidor) y nadie tiene nada conectado.
-  mockHooks.integraciones = ok({ ok: true, data: [] });
-  // Los comprobantes que emitió cada empresa en 30 días (ms-sunat): ninguna emitió.
-  mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-  // Plan 13 R1: el catálogo de planes con su precio y el de add-ons (vacío: ninguno se vende).
-  mockHooks.planes = ok(PLANES);
-  mockHooks.overview = ok({ addOnCatalog: [] });
+  mockHooks.users = consultaOk([usuario("u1")]);
 });
 
-const pintar = () =>
-  render(
-    <TooltipProvider>
-      <ClientesView now={NOW} />
-    </TooltipProvider>,
-  );
+const vista = () => (
+  <TooltipProvider>
+    <ClientesView now={NOW} />
+  </TooltipProvider>
+);
+const pintar = () => render(vista());
 
 const filas = () => within(screen.getByRole("table", { name: "Clientes" })).getAllByRole("row").slice(1);
+const filaDe = (nombre: string) => filas().find((f) => f.textContent?.includes(nombre))!;
+const textoFilas = () => filas().map((f) => f.textContent).join("|");
 
-it("cada filtro muestra cuántas filas tiene", () => {
-  pintar();
-  for (const nombre of ["Todos 5", "Pagan 2", "En mora 1", "Se fueron 1", "Sin plan 1", "Cortesía 0", "Sin empresa 1", "Sin canal 4"]) {
-    expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
-  }
-  expect(filas()).toHaveLength(5);
+describe("lo que llega del backend", () => {
+  it("cada chip muestra la cuenta que manda el backend, no la que daría contar las filas", () => {
+    cambiarConteos({ pagan: 7, mora: 3 });
+    pintar();
+    for (const nombre of ["Todos 5", "Pagan 7", "En mora 3", "Se fueron 1", "Sin plan 1", "Cortesía 0", "Sin empresa 1", "Sin canal 4"]) {
+      expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
+    }
+    expect(filas()).toHaveLength(5);
+  });
+
+  it("un chip en null (le falta una fuente) dice «—», nunca un cero inventado", () => {
+    cambiarConteos({ "sin-empresa": null, "sin-plan": null, "en-riesgo": null, "con-oportunidad": null });
+    pintar();
+    for (const nombre of ["Sin empresa —", "Sin plan —", "En riesgo —", "Con oportunidad —", "Pagan 2"]) {
+      expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
+    }
+  });
+
+  it("las filas van en el orden del backend (MRR y nombre), sin reordenarse en el navegador", () => {
+    pintar();
+    expect(filas().map((f) => within(f).getAllByRole("button")[0].textContent)).toEqual([
+      "Nombre u9 Prueba",
+      "Empresa c1",
+      "Empresa c2",
+      "Empresa c3",
+      "Empresa c4",
+    ]);
+  });
+
+  it("estado, pastillas, uso, último ingreso y trabajados salen de la fila", () => {
+    cambiarFila("c1", { renewalOff: true });
+    pintar();
+    expect(filaDe("Empresa c1")).toHaveTextContent("Paga");
+    expect(filaDe("Empresa c1")).toHaveTextContent("Renovación apagada");
+    expect(filaDe("Empresa c1")).toHaveTextContent("Activa");
+    expect(filaDe("Empresa c1")).toHaveTextContent("hace 5 h");
+    expect(filaDe("Nombre u9 Prueba")).toHaveTextContent("Pagó sin empresa");
+    expect(filaDe("Empresa c3")).toHaveTextContent("Exenta");
+    expect(filaDe("Empresa c4")).toHaveTextContent("Abandonada");
+    expect(filaDe("Empresa c4")).toHaveTextContent("recibe 448");
+  });
+
+  it("sin usuarios ni uso para una fila (fuente caída) dice «sin datos» y nunca «Activa»", () => {
+    cambiarFila("c1", { usage: null, usageKnown: false, usageState: null, signInKnown: false, lastSignInAt: null });
+    pintar();
+    expect(filaDe("Empresa c1")).toHaveTextContent("sin datos");
+    expect(filaDe("Empresa c1")).not.toHaveTextContent("Activa");
+  });
+
+  it("mientras carga muestra el esqueleto de la tabla, sin un estado «cargando» por columna", () => {
+    mockHooks.insights = consultaCargando();
+    pintar();
+    expect(screen.getByRole("status", { name: "Cargando clientes" })).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Clientes" })).not.toBeInTheDocument();
+  });
+
+  it("si la lectura falla lo dice y deja reintentar", () => {
+    const caida = consultaCaida(500);
+    mockHooks.insights = caida;
+    pintar();
+    expect(screen.getByText("No se pudo leer la lista de clientes")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(caida.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin permiso lo dice", () => {
+    mockHooks.insights = consultaCaida(403);
+    pintar();
+    expect(screen.getByText("Tu cuenta no tiene permiso para ver los clientes")).toBeInTheDocument();
+  });
 });
 
-it("el filtro llega desde la URL", () => {
-  mockQuery = "filtro=mora";
-  pintar();
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Empresa c2");
-});
+describe("filtros", () => {
+  it("el filtro llega desde la URL", () => {
+    mockQuery = "filtro=mora";
+    pintar();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c2");
+  });
 
-it("filtro Suspendidas: llega desde la URL (el enlace de «Qué atender hoy») y trae solo las suspendidas", () => {
-  const actual = (mockHooks.clients as { data: AdminClients }).data;
-  mockHooks.clients = ok({ ...actual, suspendedCompanyIds: ["c1", "c3"] });
-  mockQuery = "filtro=suspendidas";
-  pintar();
-  expect(screen.getByRole("button", { name: "Suspendidas 2" })).toHaveAttribute("aria-pressed", "true");
-  expect(filas()).toHaveLength(2);
-  const texto = filas().map((f) => f.textContent).join("|");
-  expect(texto).toContain("Empresa c1");
-  expect(texto).toContain("Empresa c3");
-  expect(texto).not.toContain("Empresa c2");
-});
+  it("Suspendidas: llega desde la URL (el enlace de «Qué atender hoy») y trae las filas que el backend marca", () => {
+    cambiarFila("c1", { suspended: true });
+    cambiarFila("c3", { suspended: true });
+    cambiarConteos({ suspendidas: 2 });
+    mockQuery = "filtro=suspendidas";
+    pintar();
+    expect(screen.getByRole("button", { name: "Suspendidas 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(2);
+    expect(textoFilas()).toContain("Empresa c1");
+    expect(textoFilas()).toContain("Empresa c3");
+  });
 
-it("el chip Suspendidas filtra al hacer clic", () => {
-  const actual = (mockHooks.clients as { data: AdminClients }).data;
-  mockHooks.clients = ok({ ...actual, suspendedCompanyIds: ["c2"] });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Suspendidas 1" }));
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Empresa c2");
-});
+  it("el chip filtra al hacer clic", () => {
+    cambiarFila("c2", { suspended: true });
+    cambiarConteos({ suspendidas: 1 });
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Suspendidas 1" }));
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c2");
+  });
 
-it("el enlace de exenciones por vencer abre Clientes con «Solo exentas» marcado", () => {
-  mockQuery = "exentas=1";
-  pintar();
-  expect(screen.getByRole("checkbox", { name: "Solo exentas" })).toBeChecked();
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Empresa c3");
-});
+  it("Sin canal: con suscripción, salvo «Sin plan», y sin canal cargado", () => {
+    cambiarCliente("c1", { acquisitionChannel: "META_ADS" });
+    cambiarFila("c1", { acquisitionChannel: "META_ADS" });
+    cambiarConteos({ "sin-canal": 3 });
+    mockQuery = "filtro=sin-canal";
+    pintar();
+    // c4 no tiene suscripción: sin renglón de cliente no hay canal que mostrar ni que pedir.
+    expect(textoFilas()).not.toContain("Empresa c1");
+    expect(textoFilas()).not.toContain("Empresa c4");
+    expect(textoFilas()).toContain("Nombre u9 Prueba");
+    expect(screen.getByRole("button", { name: "Sin canal 3" })).toHaveAttribute("aria-pressed", "true");
+  });
 
-const conClientes = (clients: AdminClient[]) => {
-  const actual = (mockHooks.clients as { data: AdminClients }).data;
-  mockHooks.clients = ok({ ...actual, clients });
-};
+  it("el enlace de exenciones por vencer abre Clientes con «Solo exentas» marcado", () => {
+    mockQuery = "exentas=1";
+    pintar();
+    expect(screen.getByRole("checkbox", { name: "Solo exentas" })).toBeChecked();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c3");
+  });
 
-it("filtroSinCanal", () => {
-  conClientes([client("u1", { acquisitionChannel: "META_ADS" }), client("u2"), client("u9")]);
-  mockQuery = "filtro=sin-canal";
-  pintar();
-  // u3 y u4 no tienen suscripción: sin renglón de cliente no hay canal que mostrar ni que pedir.
-  expect(filas()).toHaveLength(2);
-  expect(filas().map((f) => f.textContent).join("|")).toContain("Empresa c2");
-  expect(filas().map((f) => f.textContent).join("|")).toContain("Nombre u9 Prueba");
-  expect(screen.getByRole("button", { name: "Sin canal 2" })).toHaveAttribute("aria-pressed", "true");
-});
+  it("filtra las cuentas que reciben pedidos y nadie entra", () => {
+    mockQuery = "uso=recibe-sin-uso";
+    pintar();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("recibe 448");
+  });
 
-it("el chip Sin canal deja afuera a quien nunca pagó", () => {
-  conClientes([client("u1", { state: "NEVER_PAID", paymentsCount: 0 }), client("u2")]);
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Sin canal 1" }));
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Empresa c2");
+  it("busca por empresa, correo y RUC, y filtra solo exentas", () => {
+    cambiarFila("c2", { company: { id: "c2", name: "Empresa c2", userId: "u2", cuit: "20123456789", createdAt: null } });
+    pintar();
+    const caja = screen.getByRole("searchbox", { name: "Buscar cliente" });
+    fireEvent.change(caja, { target: { value: "c1" } });
+    expect(filas()).toHaveLength(1);
+    fireEvent.change(caja, { target: { value: "u9@correo" } });
+    expect(filas()[0]).toHaveTextContent("Nombre u9 Prueba");
+    fireEvent.change(caja, { target: { value: "2012345" } });
+    expect(filas()[0]).toHaveTextContent("Empresa c2");
+    fireEvent.change(caja, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Solo exentas" }));
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c3");
+  });
+
+  it("Baja programada (de enlace): deja las filas que el backend marca, con su cuenta y una ✕", () => {
+    cambiarFila("c1", { cancelScheduled: true });
+    cambiarFila("c2", { cancelScheduled: true });
+    // Una cortada sin haber pagado trae `cancelRequestedAt` pero el backend no la marca: no entra.
+    cambiarCliente("c4", { state: "NEVER_PAID", cancelRequestedAt: "2026-12-01T10:00:00" });
+    cambiarConteos({ "baja-programada": 2 });
+    mockQuery = "filtro=baja-programada";
+    pintar();
+    expect(filas()).toHaveLength(2);
+    expect(textoFilas()).toContain("Empresa c1");
+    expect(textoFilas()).toContain("Empresa c2");
+    expect(screen.getByRole("button", { name: "Quitar filtro Baja programada" })).toHaveTextContent("Baja programada 2");
+    fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Baja programada" }));
+    expect(filas()).toHaveLength(5);
+  });
+
+  it("Renovación apagada (de enlace): usa `renewalOff` de la fila, aunque el cliente tenga autoRenewal en false", () => {
+    cambiarFila("c1", { renewalOff: true });
+    cambiarCliente("c2", { autoRenewal: false });
+    cambiarConteos({ "renovacion-apagada": 1 });
+    mockQuery = "filtro=renovacion-apagada";
+    pintar();
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Empresa c1");
+    expect(screen.getByRole("button", { name: "Quitar filtro Renovación apagada" })).toHaveTextContent("Renovación apagada 1");
+  });
+
+  it("un valor desconocido en la URL se ve como «Todos»", () => {
+    mockQuery = "filtro=viejo&uso=otro";
+    pintar();
+    expect(screen.getByRole("button", { name: "Todos 5" })).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(5);
+  });
 });
 
 describe("menores de la tanda 1 (plan 13 M1)", () => {
@@ -247,53 +335,23 @@ describe("menores de la tanda 1 (plan 13 M1)", () => {
     expect(encabezado()).toHaveAttribute("aria-sort", "descending");
     fireEvent.click(screen.getByRole("button", { name: /^Pagan/ }));
     expect(encabezado()).toHaveAttribute("aria-sort", "descending");
-    // El orden es el elegido: S/ 129 antes que S/ 99.
     expect(filas()[0]).toHaveTextContent("S/ 129");
   });
-});
 
-describe("«cargando» y no «sin datos» (plan 13 M1, menor 3)", () => {
-  const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-  const filaDe = (nombre: string) => filas().find((f) => f.textContent?.includes(nombre)) as HTMLElement;
-
-  it("3: mientras cargan los usuarios, «Últ. ingreso» y «Uso» dicen «cargando»; si fallan, «sin datos»", () => {
-    mockHooks.users = pendiente;
-    mockQuery = "filtro=pagan";
-    const r = render(
-      <TooltipProvider>
-        <ClientesView now={NOW} />
-      </TooltipProvider>,
-    );
-    expect(filaDe("Empresa c1")).toHaveTextContent("cargando");
-    expect(filaDe("Empresa c1")).not.toHaveTextContent("sin datos");
-    r.unmount();
-    mockHooks.users = { ...pendiente, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } } };
+  it("ordenar por «Empresa» deja las filas por nombre (el primer clic, de la Z a la A)", () => {
     pintar();
-    expect(filaDe("Empresa c1")).toHaveTextContent("sin datos");
-    expect(filaDe("Empresa c1")).not.toHaveTextContent("cargando");
-  });
-
-  it("3: mientras carga el uso, «Trabajados 30 d» y «Uso» dicen «cargando»", () => {
-    mockHooks.usage = pendiente;
-    mockQuery = "filtro=pagan";
-    pintar();
-    expect(filaDe("Empresa c1")).toHaveTextContent("cargando");
-    expect(filaDe("Empresa c1")).not.toHaveTextContent("sin datos");
-  });
-
-  it("3: con los dos cargados no dice «cargando»", () => {
-    mockQuery = "filtro=pagan";
-    pintar();
-    expect(filaDe("Empresa c1")).not.toHaveTextContent("cargando");
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /Empresa/ })).getByRole("button"));
+    expect(filas().map((f) => within(f).getAllByRole("button")[0].textContent)).toEqual([
+      "Nombre u9 Prueba",
+      "Empresa c4",
+      "Empresa c3",
+      "Empresa c2",
+      "Empresa c1",
+    ]);
   });
 });
 
 describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
-  const vista = () => (
-    <TooltipProvider>
-      <ClientesView now={NOW} />
-    </TooltipProvider>
-  );
   const caja = () => screen.getByRole("searchbox", { name: "Buscar cliente" }) as HTMLInputElement;
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
@@ -327,17 +385,14 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
       mockQuery = query;
       r.rerender(vista());
     };
-    // Atrás: la URL vuelve sin filtro.
     navegar("");
     expect(filas()).toHaveLength(5);
     expect(screen.getByRole("button", { name: /^Todos/ })).toHaveAttribute("aria-pressed", "true");
-    // Adelante: vuelve con filtro y búsqueda.
     navegar("filtro=pagan&q=u9&uso=activa&exentas=1");
     expect(screen.getByRole("button", { name: /^Pagan/ })).toHaveAttribute("aria-pressed", "true");
     expect(caja().value).toBe("u9");
     expect((screen.getByRole("combobox", { name: "Uso" }) as HTMLSelectElement).value).toBe("activa");
     expect(screen.getByRole("checkbox", { name: "Solo exentas" })).toBeChecked();
-    // La pestaña de «Clientes» enlaza a /superadmin/clientes sin query.
     navegar("");
     expect(caja().value).toBe("");
     expect(screen.getByRole("checkbox", { name: "Solo exentas" })).not.toBeChecked();
@@ -350,7 +405,6 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
     fireEvent.change(caja(), { target: { value: "a" } });
     act(() => void jest.advanceTimersByTime(300));
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/clientes?q=a", { scroll: false });
-    // Se sigue tecleando antes de que Next entregue la URL nueva.
     fireEvent.change(caja(), { target: { value: "ab" } });
     mockQuery = "q=a";
     r.rerender(vista());
@@ -372,6 +426,7 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
       ["en-riesgo", /^En riesgo/],
       ["sin-empresa", /^Sin empresa/],
       ["suspendidas", /^Suspendidas/],
+      ["conectada-sin-acceso", /^Conectada y sin acceso/],
     ];
     for (const [filtro, nombre] of chips) {
       mockQuery = `filtro=${filtro}`;
@@ -388,785 +443,100 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
   });
 });
 
-it("filtra las cuentas que reciben pedidos y nadie entra", () => {
-  mockQuery = "uso=recibe-sin-uso";
-  pintar();
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("recibe 448");
-});
-
-it("busca por empresa y filtra solo exentas", () => {
-  pintar();
-  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "c1" } });
-  expect(filas()).toHaveLength(1);
-  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: "Solo exentas" }));
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Empresa c3");
-});
-
-it("la ficha se abre con los pagos del dueño y deja copiar el contacto", async () => {
-  const writeText = jest.fn().mockResolvedValue(undefined);
-  Object.assign(navigator, { clipboard: { writeText } });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
-  expect(mockPayments).toHaveBeenLastCalledWith("u1");
-  expect(within(ficha).getByText("Plan")).toBeInTheDocument();
-  fireEvent.click(within(ficha).getByRole("button", { name: "Copiar contacto" }));
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@example.test"));
-});
-
-it.each(["FLOW", "SHOPIFY"])("un cobro %s en curso se muestra como cobro automático, sin nombrar solo a Flow", (gateway) => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, gateway, chargeInProgress: true } : c)),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  const ficha = screen.getByRole("dialog");
-
-  expect(within(ficha).getByText("Cobro")).toBeInTheDocument();
-  expect(within(ficha).getByText("en curso (cobro automático)")).toBeInTheDocument();
-  expect(within(ficha).queryByText("en curso en Flow")).not.toBeInTheDocument();
-});
-
-it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
-  const vista = pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  expect(within(screen.getByRole("dialog")).getByText(/24-12-2026/)).toBeInTheDocument();
-
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, startDate: "2026-12-25", endDate: "2027-01-11" } : c)),
-  });
-  vista.rerender(
-    <TooltipProvider>
-      <ClientesView now={NOW} />
-    </TooltipProvider>,
-  );
-
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText(/11-01-2027/)).toBeInTheDocument();
-});
-
-it("la ficha ofrece las acciones según la pasarela", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  const addOns = [
-    { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false },
-    { code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true },
-  ];
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) =>
-      c.userId === "u1"
-        ? { ...c, subscriptionId: "s1", addOns }
-        : c.userId === "u2"
-          ? { ...c, gateway: "MANUAL", subscriptionId: "s2", addOns }
-          : c,
-    ),
-  });
-  const vista = pintar();
-
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  let ficha = screen.getByRole("dialog");
-  // En Flow el add-on puede ser de cortesía o pago en Flow (E3): ya no es solo «Regalar».
-  expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
-  expect(within(ficha).getByRole("button", { name: "Cambiar plan" })).toBeInTheDocument();
-  expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
-  expect(within(ficha).queryByRole("button", { name: "Extender" })).not.toBeInTheDocument();
-  // En Flow se quitan la cortesía y el pago en Flow (E3).
-  expect(within(ficha).getAllByRole("button", { name: /^Quitar/ })).toHaveLength(2);
-  expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
-  expect(within(ficha).getByRole("button", { name: "Quitar Asistente IA" })).toBeInTheDocument();
-  vista.unmount();
-
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-  ficha = screen.getByRole("dialog");
-  for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Agregar add-on", "Quitar Asistente IA", "Quitar Tienda web"]) {
-    expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
-  }
-});
-
-it("una suscripción de otra pasarela no ofrece cambiar el plan y sigue regalando add-ons", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, gateway: "MERCADOPAGO", subscriptionId: "s1" } : c)),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
-  expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
-});
-
-it("con la suscripción ya terminada (estado «Se fue») la ficha no ofrece cambiar el plan", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) => (c.userId === "u3" ? { ...c, subscriptionId: "s3" } : c)),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c3" }));
-  const ficha = screen.getByRole("dialog");
-  // Sigue pudiendo regalar add-ons: solo se esconde lo que el backend rechazaría con SUBSCRIPTION_ENDED.
-  expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
-  expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
-});
-
-it("con la baja programada la ficha no ofrece cambiar el plan", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  const baja = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: true };
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) =>
-      c.userId === "u1"
-        ? { ...c, subscriptionId: "s1", ...baja }
-        : c.userId === "u2"
-          ? { ...c, gateway: "MANUAL", subscriptionId: "s2", ...baja }
-          : c,
-    ),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
-});
-
-it("con una bajada de plan programada en Flow la ficha lo dice y deja deshacerla", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) =>
-      c.userId === "u1" ? { ...c, subscriptionId: "s1", pendingPlan: "Starter", nextChargeDate: "2026-12-25" } : c,
-    ),
-  });
-  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000002" });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText("Baja a Starter el 25-12-2026")).toBeInTheDocument();
-  fireEvent.click(within(ficha).getByRole("button", { name: "Deshacer cambio" }));
-  expect(screen.getByRole("heading", { name: "Deshacer cambio de plan" })).toBeInTheDocument();
-});
-
-it("sin fecha de cobro la bajada pendiente dice «en la próxima renovación»", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) =>
-      c.userId === "u1" ? { ...c, subscriptionId: "s1", pendingPlan: "Starter", nextChargeDate: null } : c,
-    ),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  expect(within(screen.getByRole("dialog")).getByText("Baja a Starter en la próxima renovación")).toBeInTheDocument();
-});
-
-it("una manual con plan pendiente muestra la línea pero no el botón de deshacer", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) =>
-      c.userId === "u2" ? { ...c, gateway: "MANUAL", subscriptionId: "s2", pendingPlan: "Starter", nextChargeDate: "2026-12-25" } : c,
-    ),
-  });
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText("Baja a Starter el 25-12-2026")).toBeInTheDocument();
-  expect(within(ficha).queryByRole("button", { name: "Deshacer cambio" })).not.toBeInTheDocument();
-});
-
-it("los diálogos de la ficha toman el día en que se abren, no el de cuando se abrió Clientes", () => {
-  const actual = (mockHooks.clients as { data: { clients: AdminClient[] } }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    clients: actual.clients.map((c) => (c.userId === "u2" ? { ...c, gateway: "MANUAL", subscriptionId: "s2" } : c)),
-  });
-  Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000001" });
-  // Solo se adelanta el reloj: los timers siguen siendo los reales.
-  jest.useFakeTimers({
-    doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask", "nextTick", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "hrtime"],
-  });
-  try {
-    jest.setSystemTime(new Date("2026-12-09T15:00:00Z"));
-    render(
-      <TooltipProvider>
-        <ClientesView />
-      </TooltipProvider>,
-    );
-    jest.setSystemTime(new Date("2026-12-10T15:00:00Z"));
-    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Registrar pago" }));
-    expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-it("muestraElCanalYCambiar", () => {
-  conClientes([
-    client("u1", { acquisitionChannel: "REFERRAL_PARTNER", acquisitionPartnerCode: "PARTNER-1" }),
-    client("u2", { acquisitionChannel: "META_ADS" }),
-    client("u9"),
-  ]);
-  const vista = pintar();
-
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-  let ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText("Canal de adquisición")).toBeInTheDocument();
-  expect(within(ficha).getByText("Referido / Partner · código PARTNER-1")).toBeInTheDocument();
-  fireEvent.click(within(ficha).getByRole("button", { name: "Cambiar" }));
-  const dialogo = screen.getByRole("dialog", { name: "Canal de adquisición" });
-  expect(within(dialogo).getByRole("radio", { name: "Referido / Partner" })).toBeChecked();
-  expect(within(dialogo).getByLabelText("Código de partner (opcional)")).toHaveValue("PARTNER-1");
-  fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
-  expect(screen.queryByRole("dialog", { name: "Canal de adquisición" })).not.toBeInTheDocument();
-  vista.unmount();
-
-  // Un canal sin código de partner, y quien no tiene canal («Sin canal»).
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-  ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText("Meta Ads")).toBeInTheDocument();
-  expect(within(ficha).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
-});
-
-it("quien paga sin empresa y no tiene canal dice «Sin canal» y se puede cambiar", () => {
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Nombre u9 Prueba" }));
-  const ficha = screen.getByRole("dialog");
-  expect(within(ficha).getByText("Canal de adquisición").closest("div")).toHaveTextContent("Sin canal");
-  expect(within(ficha).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
-});
-
-it("sinDuenoNoHayBoton", () => {
-  const clients = (mockHooks.clients as { data: AdminClients }).data;
-  const [row] = buildClientRows({
-    companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }],
-    clients,
-    users: [],
-    usage: null,
-    now: NOW,
-  });
-  render(<ClienteFicha row={{ ...row, ownerId: null }} clients={clients} now={NOW} onOpenChange={jest.fn()} />);
-  expect(screen.getByText("Canal de adquisición")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Cambiar" })).not.toBeInTheDocument();
-});
-
-it("la ficha se abre desde la URL", () => {
-  mockQuery = "ficha=c2";
-  pintar();
-  expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
-});
-
-it("sin el bloque de uso, el uso dice «sin datos» y nunca «Activa»", () => {
-  mockHooks.usage = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
-  mockHooks.users = ok([user("u1", { lastSignInAt: "2026-10-01T10:00:00Z" })]);
-  mockQuery = "filtro=pagan";
-  pintar();
-  const fila = filas().find((f) => f.textContent?.includes("Empresa c1"));
-  expect(fila).toHaveTextContent("sin datos");
-  expect(fila).not.toHaveTextContent("Activa");
-  expect(screen.getByText(/No se pudo leer uso/)).toBeInTheDocument();
-});
-
-const caido = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
-
-it("sin suscripciones, los chips de estado no inventan un cero", () => {
-  mockHooks.clients = caido;
-  pintar();
-  for (const nombre of ["Pagan —", "En mora —", "Se fueron —", "Sin plan —", "Cortesía —", "Sin empresa —", "Sin canal —", "Suspendidas —"]) {
-    expect(screen.getByRole("button", { name: nombre })).toBeInTheDocument();
-  }
-});
-
-it("sin empresas, «Sin empresa» y «Sin plan» no inventan un cero", () => {
-  mockHooks.companies = caido;
-  pintar();
-  expect(screen.getByRole("button", { name: "Sin empresa —" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Sin plan —" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
-});
-
-it("el Excel pone el último ingreso con el día de Lima", () => {
-  mockHooks.users = ok([user("u1", { lastSignInAt: "2026-12-02T01:30:00Z" }), user("u2"), user("u3"), user("u9")]);
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
-  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; ingreso: string }[];
-  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.ingreso).toBe("2026-12-01");
-});
-
-it("la lista se ve en páginas de 25 y la ficha muestra los pagos de a 10", () => {
-  mockHooks.companies = ok(Array.from({ length: 30 }, (_, i) => ({ id: `e${i}`, name: `Empresa e${i}`, userId: `d${i}`, stores: [] })));
-  mockPagosFicha = Array.from({ length: 12 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-05T10:00:00`, concept: "PLAN", amount: 99, status: "PAID", method: "flow" }));
-  pintar();
-  expect(filas()).toHaveLength(25);
-  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
-  expect(filas().length).toBeGreaterThan(0);
-  expect(filas().length).toBeLessThan(25);
-  fireEvent.click(screen.getByRole("button", { name: /Anterior/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Empresa e0" }));
-  const pagos = within(screen.getByRole("dialog")).getByRole("table", { name: "Pagos del cliente" });
-  expect(within(pagos).getAllByRole("row").slice(1)).toHaveLength(10);
-  expect(within(screen.getByRole("dialog")).getByText("Mostrando 1 - 10 de 12 pagos")).toBeInTheDocument();
-});
-
-// FEAT-37 E3 (P3): baja, deshacer baja y cortar ahora desde la ficha.
-describe("bajas desde la ficha", () => {
-  const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: true };
-  const botonesDe = (nombre: string) => {
-    fireEvent.click(screen.getByRole("button", { name: nombre }));
-    return screen.getByRole("dialog");
+describe("fuentes que el backend no pudo leer", () => {
+  const conFuentes = (cambio: Partial<AdminInsights["sources"]>) => {
+    data = { ...data, sources: { ...data.sources, ...cambio } };
+    publicar();
   };
 
-  it("fichaConBajaNoOfreceCobrarNiCambiar: en una manual deja deshacer y cortar, y dice hasta cuándo", () => {
-    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA }), client("u2")]);
+  it("usuarios y uso: se dice que esas columnas dicen «sin datos» y que el aviso de riesgo cuenta sin esa regla", () => {
+    conFuentes({ users: "ERROR", usage: "ERROR" });
     pintar();
-    const ficha = botonesDe("Empresa c1");
-    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Dar de baja"]) {
-      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
-    }
-    expect(within(ficha).getByText("Baja programada para el 24-12-2026 · Se va")).toBeInTheDocument();
-    expect(within(ficha).getByRole("button", { name: "Deshacer baja" })).toBeInTheDocument();
-    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer usuarios: esas columnas dicen «sin datos».")).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer uso: esas columnas dicen «sin datos».")).toBeInTheDocument();
+    expect(screen.getAllByText("El aviso de riesgo cuenta sin esa regla.")).toHaveLength(2);
   });
 
-  it("deshacerSoloEnManual: en Flow no hay botón y la ficha dice que Flow no lo permite", () => {
-    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1", ...BAJA, canUndoCancel: false }), client("u2")]);
+  it("SUNAT: solo el aviso de riesgo cuenta sin esa regla; no es una columna «sin datos»", () => {
+    conFuentes({ sunat: "ERROR" });
     pintar();
-    const ficha = botonesDe("Empresa c1");
-    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Dar de baja", "Deshacer baja"]) {
-      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
-    }
-    expect(
-      within(ficha).getByText("Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo"),
-    ).toBeInTheDocument();
-    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer comprobantes de SUNAT: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
+    expect(screen.queryByText(/esas columnas dicen/)).not.toBeInTheDocument();
   });
 
-  it("deshacerSoloEnManual: aunque el backend diga canUndoCancel, en Flow no se ofrece", () => {
-    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1", ...BAJA, canUndoCancel: true })]);
+  it("empresas: se dice; los problemas de SUNAT (solo del Resumen) no se anuncian acá", () => {
+    conFuentes({ companies: "ERROR", sunatProblems: "ERROR" });
     pintar();
-    expect(within(botonesDe("Empresa c1")).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer empresas: esas columnas dicen «sin datos».")).toBeInTheDocument();
+    expect(screen.queryByText(/problemas de SUNAT/)).not.toBeInTheDocument();
   });
 
-  it("deshacerSoloEnManual: una manual sin canUndoCancel no lo ofrece y no inventa el texto de Flow", () => {
-    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA, canUndoCancel: false })]);
+  it("Reintentar vuelve a pedir insights (el backend solo guarda las respuestas buenas)", () => {
+    conFuentes({ usage: "ERROR" });
     pintar();
-    const ficha = botonesDe("Empresa c1");
-    expect(within(ficha).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
-    expect(within(ficha).queryByText(/Flow no permite deshacer/)).not.toBeInTheDocument();
+    const aviso = screen.getByText(/No se pudo leer uso/).closest("li")!;
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect((mockHooks.insights as { refetch: jest.Mock }).refetch).toHaveBeenCalledTimes(1);
   });
 
-  it("la baja sin motivo no deja un « · » colgado", () => {
-    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1", ...BAJA, cancelReason: null })]);
+  it("con todo OK no se escribe ninguna nota", () => {
     pintar();
-    expect(within(botonesDe("Empresa c1")).getByText("Baja programada para el 24-12-2026")).toBeInTheDocument();
-  });
-
-  it("sin baja se ofrece «Dar de baja» y «Cortar ahora», en manual y en Flow", () => {
-    conClientes([client("u1", { gateway: "FLOW", subscriptionId: "s1" }), client("u2", { gateway: "MANUAL", subscriptionId: "s2" })]);
-    const vista = pintar();
-    let ficha = botonesDe("Empresa c1");
-    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
-    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
-    expect(within(ficha).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
-    expect(within(ficha).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
-    vista.unmount();
-    pintar();
-    ficha = botonesDe("Empresa c2");
-    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
-    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
-  });
-
-  it("otra pasarela, un cliente que ya se fue o sin suscripción no ofrecen dar de baja ni cortar", () => {
-    conClientes([
-      client("u1", { gateway: "MERCADOPAGO", subscriptionId: "s1" }),
-      client("u3", { state: "LOST", subscriptionId: "s3", ...BAJA }),
-    ]);
-    const vista = pintar();
-    for (const empresa of ["Empresa c1", "Empresa c3"]) {
-      const ficha = botonesDe(empresa);
-      for (const nombre of ["Dar de baja", "Cortar ahora", "Deshacer baja"]) {
-        expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
-      }
-      vista.unmount();
-      pintar();
-    }
-  });
-
-  it("bajaTerminadaNoEsProgramada: una suscripción cortada o terminada sin haber pagado no ofrece nada de la baja ni cambiar plan", () => {
-    // `cancelNowLocked` deja `cancelRequestedAt` lleno y, sin pagos, el estado es NEVER_PAID («Sin plan»), no LOST.
-    conClientes([
-      client("u1", { state: "NEVER_PAID", gateway: "MANUAL", subscriptionId: "s1", ...BAJA }),
-      client("u2", { state: "NEVER_PAID", gateway: "FLOW", subscriptionId: "s2", ...BAJA, canUndoCancel: false }),
-    ]);
-    const vista = pintar();
-    for (const empresa of ["Empresa c1", "Empresa c2"]) {
-      const ficha = botonesDe(empresa);
-      expect(within(ficha).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
-      expect(within(ficha).queryByText(/Flow no permite deshacer/)).not.toBeInTheDocument();
-      for (const nombre of ["Cortar ahora", "Dar de baja", "Cambiar plan", "Deshacer baja"]) {
-        expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
-      }
-      vista.unmount();
-      pintar();
-    }
-  });
-
-  it("quien se fue con la baja ya vigente no muestra la línea de baja programada", () => {
-    conClientes([client("u3", { state: "LOST", subscriptionId: "s3", ...BAJA })]);
-    pintar();
-    expect(within(botonesDe("Empresa c3")).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
-  });
-
-  it("con la baja programada no se ofrece agregar ni regalar add-ons, pero sí quitar los que tiene", () => {
-    const addOns = [{ code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true }];
-    conClientes([
-      client("u1", { gateway: "MANUAL", subscriptionId: "s1", addOns, ...BAJA }),
-      client("u2", { gateway: "FLOW", subscriptionId: "s2", addOns, ...BAJA, canUndoCancel: false }),
-    ]);
-    const vista = pintar();
-    for (const empresa of ["Empresa c1", "Empresa c2"]) {
-      const ficha = botonesDe(empresa);
-      expect(within(ficha).queryByRole("button", { name: "Agregar add-on" })).not.toBeInTheDocument();
-      expect(within(ficha).queryByRole("button", { name: "Regalar add-on" })).not.toBeInTheDocument();
-      expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
-      vista.unmount();
-      pintar();
-    }
-  });
-
-  it("con la baja programada no se ofrece «Deshacer cambio» de la bajada de plan pendiente", () => {
-    // El texto de la bajada pendiente se queda (es información); el botón no: con la baja programada no hay cambios de plan.
-    conClientes([
-      client("u1", { gateway: "FLOW", subscriptionId: "s1", pendingPlan: "Basic", ...BAJA, canUndoCancel: false }),
-      client("u2", { gateway: "FLOW", subscriptionId: "s2", pendingPlan: "Basic" }),
-    ]);
-    const vista = pintar();
-    let ficha = botonesDe("Empresa c1");
-    expect(within(ficha).getByText(/Baja a Basic/)).toBeInTheDocument();
-    expect(within(ficha).queryByRole("button", { name: "Deshacer cambio" })).not.toBeInTheDocument();
-    vista.unmount();
-    pintar();
-    ficha = botonesDe("Empresa c2");
-    expect(within(ficha).getByRole("button", { name: "Deshacer cambio" })).toBeInTheDocument();
-  });
-
-  it("sin baja programada «Agregar add-on» sigue ofreciéndose", () => {
-    conClientes([client("u1", { gateway: "MANUAL", subscriptionId: "s1" })]);
-    pintar();
-    expect(within(botonesDe("Empresa c1")).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
-  });
-
-  it("sin fecha de fin no se ofrece dar de baja ni cortar ahora (el backend da NO_END_DATE)", () => {
-    conClientes([
-      client("u1", { gateway: "MANUAL", subscriptionId: "s1", endDate: null }),
-      client("u2", { gateway: "FLOW", subscriptionId: "s2", endDate: null }),
-    ]);
-    const vista = pintar();
-    for (const empresa of ["Empresa c1", "Empresa c2"]) {
-      const ficha = botonesDe(empresa);
-      expect(within(ficha).queryByRole("button", { name: "Dar de baja" })).not.toBeInTheDocument();
-      expect(within(ficha).queryByRole("button", { name: "Cortar ahora" })).not.toBeInTheDocument();
-      // El resto de las acciones sigue.
-      expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
-      vista.unmount();
-      pintar();
-    }
-  });
-
-  it("sin empresa no se puede cortar ahora (el backend pide la empresa), pero sí dar de baja", () => {
-    conClientes([client("u9", { gateway: "MANUAL", subscriptionId: "s9" })]);
-    pintar();
-    const ficha = botonesDe("Nombre u9 Prueba");
-    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
-    expect(within(ficha).queryByRole("button", { name: "Cortar ahora" })).not.toBeInTheDocument();
-  });
-
-  it("los botones abren sus diálogos", () => {
-    conClientes([
-      client("u1", { gateway: "FLOW", subscriptionId: "s1" }),
-      client("u2", { gateway: "MANUAL", subscriptionId: "s2", ...BAJA }),
-    ]);
-    const vista = pintar();
-    let ficha = botonesDe("Empresa c1");
-    fireEvent.click(within(ficha).getByRole("button", { name: "Dar de baja" }));
-    expect(screen.getByRole("heading", { name: "Dar de baja" })).toBeInTheDocument();
-    expect(screen.getByText(/Sigue con acceso hasta el 24-12-2026/)).toBeInTheDocument();
-    vista.unmount();
-
-    const otra = pintar();
-    ficha = botonesDe("Empresa c2");
-    fireEvent.click(within(ficha).getByRole("button", { name: "Deshacer baja" }));
-    expect(screen.getByRole("heading", { name: "Deshacer baja" })).toBeInTheDocument();
-    otra.unmount();
-
-    pintar();
-    ficha = botonesDe("Empresa c2");
-    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
-    expect(screen.getByRole("heading", { name: "Cortar ahora" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Nombre de la empresa")).toBeInTheDocument();
-  });
-
-  it("un dueño con varias empresas elige cuál cortar, con los nombres de sus filas y su exención", () => {
-    mockHooks.companies = ok([
-      { id: "c1", name: "Empresa c1", userId: "u1", stores: [] },
-      { id: "c5", name: "Empresa c5", userId: "u1", stores: [] },
-      { id: "c2", name: "Empresa c2", userId: "u2", stores: [] },
-    ]);
-    const actual = (mockHooks.clients as { data: AdminClients }).data;
-    mockHooks.clients = ok({ ...actual, exemptCompanyIds: ["c5"], clients: [client("u1", { gateway: "FLOW", subscriptionId: "s1" }), client("u2")] });
-    pintar();
-    const ficha = botonesDe("Empresa c1");
-    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
-    const dialogo = screen.getByRole("dialog", { name: "Cortar ahora" });
-    const select = within(dialogo).getByLabelText("Empresa");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elegí la empresa", "Empresa c1", "Empresa c5"]);
-    expect(within(dialogo).queryByText(/está exenta/)).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: "c5" } });
-    expect(within(dialogo).getByText(/está exenta/)).toBeInTheDocument();
-  });
-
-  it("una empresa exenta lo avisa al cortar", () => {
-    conClientes([client("u3", { gateway: "FLOW", subscriptionId: "s3" })]);
-    pintar();
-    const ficha = botonesDe("Empresa c3");
-    fireEvent.click(within(ficha).getByRole("button", { name: "Cortar ahora" }));
-    expect(screen.getByText(/Esta empresa está exenta/)).toBeInTheDocument();
+    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cuenta sin esa regla/)).not.toBeInTheDocument();
   });
 });
 
-// FEAT-37 E3: el aviso «bajas programadas en los próximos 7 días» abre Clientes con este filtro (solo por enlace).
-describe("filtros de enlace", () => {
-  const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: false };
-
-  it("bajaProgramadaFiltra: el enlace del aviso deja solo las filas con baja programada", () => {
-    conClientes([
-      client("u1", { ...BAJA }),
-      client("u2", { gateway: "MANUAL", ...BAJA }),
-      client("u3"),
-      client("u4", { state: "NEVER_PAID", ...BAJA }), // cortada sin haber pagado: no es una baja programada
-      client("u9", { mrr: 129 }),
-    ]);
-    mockQuery = "filtro=baja-programada";
-    pintar();
-    expect(filas()).toHaveLength(2);
-    const texto = filas().map((f) => f.textContent).join("|");
-    expect(texto).toContain("Empresa c1");
-    expect(texto).toContain("Empresa c2");
-    expect(texto).not.toContain("Empresa c3");
-    expect(texto).not.toContain("Empresa c4");
-    // Como el de «Renovación apagada», no es uno de los chips fijos: aparece con su cuenta y se quita con la ✕.
-    expect(screen.getByRole("button", { name: "Quitar filtro Baja programada" })).toHaveTextContent("Baja programada 2");
-    fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Baja programada" }));
-    expect(filas()).toHaveLength(5);
+describe("integraciones (plan 18 F2)", () => {
+  const integracion = (code: string, name: string, cut: boolean, lastActivity: string | null = null, detail: string | null = null) => ({
+    code,
+    group: cut ? "CORTE" : "INFO",
+    lastActivity,
+    detail,
+    name,
+    cut,
   });
-
-  it("renovacionApagadaSinBajas: el filtro «Renovación apagada» no trae las bajas de Flow", () => {
-    conClientes([
-      client("u1", { autoRenewal: false }),
-      client("u2", { autoRenewal: false, ...BAJA }),
-      client("u3"),
-    ]);
-    mockQuery = "filtro=renovacion-apagada";
-    pintar();
-    expect(filas()).toHaveLength(1);
-    expect(filas()[0]).toHaveTextContent("Empresa c1");
-    expect(screen.getByRole("button", { name: "Quitar filtro Renovación apagada" })).toHaveTextContent("Renovación apagada 1");
-  });
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-// Integraciones por empresa (plan 18 F2)
-// ---------------------------------------------------------------------------------------------------------------
-
-// Sin `grupo` salvo que se pida: así el grupo sale de la copia de la lista del corte (el respaldo del panel).
-const integ = (companyId: string, conectadas: Array<[string, string | null, string?]>) => ({
-  companyId,
-  conectadas: conectadas.map(([codigo, ultimaActividad, grupo]) => ({ codigo, ultimaActividad, ...(grupo ? { grupo } : {}) })),
-});
-
-/**
- * c1: bloqueada con solo informativas · c2: bloqueada con Shopify · c3: exenta (por la lista de exentas) con Shopify ·
- * c4: sin plan (la regla le da BLOQUEADO) con EVA. Solo c2 y c4 están «conectadas y sin acceso».
- */
-const conIntegraciones = () => {
-  const actual = (mockHooks.clients as { data: AdminClients }).data;
-  mockHooks.clients = ok({
-    ...actual,
-    accessDeadline: "2026-12-15",
-    accessWithoutSubscription: "BLOQUEADO",
-    clients: [
-      client("u1", { access: "BLOQUEADO" }),
-      client("u2", { state: "OVERDUE", mrr: 0, access: "BLOQUEADO" }),
-      client("u3", { state: "LOST", mrr: 0, access: "BLOQUEADO" }),
-      client("u9", { mrr: 129 }),
-    ],
-  });
-  mockHooks.integraciones = ok({
-    ok: true,
-    data: [
-      integ("c1", [["olva", null], ["shalom", null]]),
-      integ("c2", [["shopify", "2026-11-30T15:00:00.000Z"], ["olva", "2026-12-02T12:00:00.000Z"], ["yavendio", null]]),
-      integ("c3", [["shopify", "2026-12-01T15:00:00.000Z"]]),
-      integ("c4", [["eva", null]]),
-    ],
-  });
-};
-
-const filaDe = (nombre: string) => filas().find((f) => f.textContent?.includes(nombre))!;
-const celdaIntegraciones = (nombre: string) => within(filaDe(nombre)).getAllByRole("cell").at(-1)!;
-
-it("filtroYColumna: la columna dice qué tiene conectado cada empresa y el filtro deja solo las conectadas sin acceso", () => {
-  conIntegraciones();
-  pintar();
-  expect(screen.getByRole("columnheader", { name: /Integraciones/ })).toBeInTheDocument();
-  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
-  expect(celdaIntegraciones("Empresa c2")).toHaveTextContent("Shopify, Olva, YaVendió");
-  expect(celdaIntegraciones("Empresa c3")).toHaveTextContent("Shopify");
-  expect(celdaIntegraciones("Empresa c4")).toHaveTextContent("EVA");
-  // Quien pagó sin empresa no tiene qué conectar: «—», no «Ninguna».
-  expect(celdaIntegraciones("Nombre u9 Prueba")).toHaveTextContent("—");
-
-  const chip = screen.getByRole("button", { name: "Conectada y sin acceso 2" });
-  expect(chip).toHaveAttribute("aria-pressed", "false");
-  fireEvent.click(chip);
-  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
-  expect(filas()).toHaveLength(2);
-  const texto = filas().map((f) => f.textContent).join("|");
-  expect(texto).toContain("Empresa c2");
-  expect(texto).toContain("Empresa c4");
-  // c1 (solo informativas), c3 (exenta) y u9 (sin empresa) quedan afuera.
-  expect(texto).not.toContain("Empresa c1");
-  expect(texto).not.toContain("Empresa c3");
-});
-
-it("el filtro llega desde la URL (el enlace de «Qué atender hoy»)", () => {
-  conIntegraciones();
-  mockQuery = "filtro=conectada-sin-acceso";
-  pintar();
-  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
-  expect(filas()).toHaveLength(2);
-});
-
-it("avisoLlevaAlFiltro: el enlace del aviso abre Clientes con el mismo número de empresas que dice el aviso", () => {
-  conIntegraciones();
-  const clients = (mockHooks.clients as { data: AdminClients }).data;
-  const companies = (mockHooks.companies as { data: { id: string; name: string; userId: string; stores: [] }[] }).data;
-  const integraciones = (mockHooks.integraciones as { data: { data: ReturnType<typeof integ>[] } }).data.data;
-  const rows = buildClientRows({ companies, clients, users: [], usage: null, now: NOW, integraciones });
-  const aviso = buildAvisos({ overview: null, clients, rows, users: [], companies, now: NOW }).find((a) => a.id === "conectadas-sin-acceso");
-  expect(aviso?.texto).toBe("2 empresas sin acceso siguen conectadas (1 sincronizó Shopify en 7 días)");
-
-  mockQuery = new URL(aviso!.href, "http://localhost").searchParams.toString();
-  pintar();
-  expect(filas()).toHaveLength(2);
-  expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
-});
-
-it("dinsidesSeVeComoDinsides: la columna y la ficha muestran el nombre, no el código, y no entra al corte", () => {
-  conIntegraciones();
-  mockHooks.integraciones = ok({ ok: true, data: [integ("c2", [["dinsides", null, "INFO"], ["shopify", null]])] });
-  pintar();
-  expect(celdaIntegraciones("Empresa c2")).toHaveTextContent("Dinsides, Shopify");
-  expect(celdaIntegraciones("Empresa c2").textContent).not.toContain("dinsides");
-  fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-  const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
-  const items = within(titulo.closest("section") as HTMLElement).getAllByRole("listitem");
-  expect(items[0]).toHaveTextContent("Dinsides");
-  expect(items[0]).toHaveTextContent("Informativa");
-  expect(items[0].textContent).not.toContain("dinsides");
-});
-
-it("una empresa sin nada conectado dice «Ninguna», que no es lo mismo que «—» (sin dato)", () => {
-  pintar(); // el bloque llegó y no lista a nadie
-  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Ninguna");
-  expect(celdaIntegraciones("Nombre u9 Prueba")).toHaveTextContent("—");
-  expect(screen.getByRole("button", { name: "Conectada y sin acceso 0" })).toBeInTheDocument();
-});
-
-describe.each([
-  ["la consulta falla", () => ({ ...caido })],
-  ["el servidor responde que no pudo leerlo", () => ok({ ok: false })],
-])("bloqueCaidoNoTapaLosDemas: %s", (_caso, bloque) => {
-  it("la columna dice «—», no hay filtro ni aviso de error engañoso, y el resto de Clientes sigue", () => {
-    conIntegraciones();
-    mockHooks.integraciones = bloque();
-    pintar();
-    for (const nombre of ["Empresa c1", "Empresa c2", "Empresa c3", "Empresa c4"]) {
-      expect(celdaIntegraciones(nombre)).toHaveTextContent("—");
-    }
-    expect(screen.queryByRole("button", { name: /Conectada y sin acceso/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
-    // Lo demás funciona: chips con sus números, filtros, ficha.
-    expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
-    expect(filas()).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-    expect(within(screen.getByRole("dialog")).getByText("sin datos de integraciones")).toBeInTheDocument();
-  });
-
-  it("un enlace al filtro con el bloque caído no deja la tabla vacía: muestra todas las empresas", () => {
-    conIntegraciones();
-    mockHooks.integraciones = bloque();
-    mockQuery = "filtro=conectada-sin-acceso";
-    pintar();
-    expect(filas()).toHaveLength(5);
-  });
-});
-
-it("mientras el bloque de integraciones llega, la columna dice «…» y no hay error", () => {
-  mockHooks.integraciones = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-  pintar();
-  expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("…");
-  expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Conectada y sin acceso/ })).not.toBeInTheDocument();
-});
-
-it("Reintentar vuelve a pedir las integraciones", () => {
-  const refetch = jest.fn();
-  mockHooks.integraciones = { ...caido, refetch };
-  pintar();
-  const aviso = screen.getByText(/No se pudo leer integraciones/).closest("li")!;
-  fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
-  expect(refetch).toHaveBeenCalledTimes(1);
-});
-
-it("el Excel dice «Ninguna» igual que la pantalla cuando el servicio respondió sin nada, y «sin datos» sin empresa", () => {
-  pintar(); // el bloque llegó y no lista a nadie
-  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
-  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; integraciones: string }[];
-  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Ninguna");
-  expect(filasExcel.find((f) => f.empresa === "Nombre u9 Prueba")?.integraciones).toBe("sin datos");
-});
-
-it("el Excel lleva las integraciones de cada empresa", () => {
-  conIntegraciones();
-  pintar();
-  fireEvent.click(screen.getByRole("button", { name: "Excel" }));
-  const filasExcel = (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as { empresa: string; integraciones: string }[];
-  expect(filasExcel.find((f) => f.empresa === "Empresa c2")?.integraciones).toBe("Shopify, Olva, YaVendió");
-  expect(filasExcel.find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Olva, Shalom");
-});
-
-describe("ficha: bloque Integraciones", () => {
+  const conIntegraciones = () => {
+    cambiarFila("c1", { integrations: [integracion("olva", "Olva", false), integracion("sunat", "SUNAT", false, null, "12 comprobantes en 30 días")] });
+    cambiarFila("c2", {
+      integrations: [
+        integracion("shopify", "Shopify", true, "2026-11-30T15:00:00.000Z"),
+        integracion("olva", "Olva", false, "2026-12-02T12:00:00.000Z"),
+        integracion("yavendio", "YaVendió", true),
+      ],
+      connectedWithoutAccess: true,
+    });
+    cambiarFila("c4", { integrations: [integracion("eva", "EVA", true)], connectedWithoutAccess: true });
+    cambiarConteos({ "conectada-sin-acceso": 2 });
+  };
+  const celdaIntegraciones = (nombre: string) => within(filaDe(nombre)).getAllByRole("cell").at(-1)!;
   const seccionIntegraciones = () => {
     const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
     return within(titulo.closest("section") as HTMLElement);
   };
 
-  it("fichaMuestraCadaIntegracionConSuActividad: cada una con su última actividad y de qué grupo es", () => {
+  it("la columna muestra el nombre que manda el backend y el filtro deja las conectadas sin acceso", () => {
     conIntegraciones();
     pintar();
+    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, SUNAT");
+    expect(celdaIntegraciones("Empresa c2")).toHaveTextContent("Shopify, Olva, YaVendió");
+    expect(celdaIntegraciones("Empresa c4")).toHaveTextContent("EVA");
+    // Quien pagó sin empresa no tiene qué conectar: «—», no «Ninguna».
+    expect(celdaIntegraciones("Nombre u9 Prueba")).toHaveTextContent("—");
+    // Una empresa sin nada conectado: «Ninguna».
+    expect(celdaIntegraciones("Empresa c3")).toHaveTextContent("Ninguna");
+
+    fireEvent.click(screen.getByRole("button", { name: "Conectada y sin acceso 2" }));
+    expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(2);
+    expect(textoFilas()).toContain("Empresa c2");
+    expect(textoFilas()).toContain("Empresa c4");
+  });
+
+  it("la ficha lista cada integración con su actividad, el grupo que dice `cut` y el detalle de SUNAT", () => {
+    conIntegraciones();
+    const r = pintar();
     fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-    const seccion = seccionIntegraciones();
-    const items = seccion.getAllByRole("listitem");
+    let items = seccionIntegraciones().getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent("Shopify");
     expect(items[0]).toHaveTextContent("hace 2 días");
@@ -1174,558 +544,482 @@ describe("ficha: bloque Integraciones", () => {
     expect(items[1]).toHaveTextContent("Olva");
     expect(items[1]).toHaveTextContent("hace 3 h");
     expect(items[1]).toHaveTextContent("Informativa");
-    // YaVendió no tiene una fecha de uso barata: se dice, no se inventa.
     expect(items[2]).toHaveTextContent("YaVendió");
     expect(items[2]).toHaveTextContent("sin dato");
-    expect(items[2]).toHaveTextContent("Entra en el corte");
-  });
-
-  it("la ficha de una conectada y sin acceso lo dice; la de una con acceso o exenta no", () => {
-    conIntegraciones();
-    const vista = pintar();
-    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
     expect(seccionIntegraciones().getByText(/Conectada y sin acceso/)).toBeInTheDocument();
-    vista.unmount();
+    r.unmount();
 
-    for (const nombre of ["Empresa c1", "Empresa c3"]) {
-      const otra = pintar();
-      fireEvent.click(screen.getByRole("button", { name: nombre }));
-      expect(seccionIntegraciones().queryByText(/Conectada y sin acceso/)).not.toBeInTheDocument();
-      otra.unmount();
-    }
-  });
-
-  it("sin nada conectado lo dice", () => {
     pintar();
     fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-    expect(seccionIntegraciones().getByText("Ninguna integración conectada")).toBeInTheDocument();
+    items = seccionIntegraciones().getAllByRole("listitem");
+    expect(items[1]).toHaveTextContent("SUNAT");
+    expect(items[1]).toHaveTextContent("12 comprobantes en 30 días");
+    expect(seccionIntegraciones().queryByText(/Conectada y sin acceso/)).not.toBeInTheDocument();
   });
 
-  it("quien pagó sin empresa no tiene el bloque", () => {
+  it("sin nada conectado lo dice, y quien pagó sin empresa no tiene el bloque", () => {
+    const r = pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    expect(seccionIntegraciones().getByText("Ninguna integración conectada")).toBeInTheDocument();
+    r.unmount();
     pintar();
     fireEvent.click(screen.getByRole("button", { name: "Nombre u9 Prueba" }));
     expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Integraciones" })).not.toBeInTheDocument();
   });
-});
 
-describe("SUNAT como integración informativa (plan 18 F2, fix 1)", () => {
-  const conSunat = (rows: { companyId: string; count: number }[]) => {
-    conIntegraciones();
-    mockHooks.sunat = ok({ sunat: { ok: true, rows } });
-  };
-  const seccionIntegraciones = () => {
-    const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
-    return within(titulo.closest("section") as HTMLElement);
-  };
+  describe("con integraciones en ERROR", () => {
+    const caidas = () => {
+      data = {
+        ...data,
+        sources: { ...data.sources, integrations: "ERROR" },
+        rows: data.rows.map((r) => ({ ...r, integrations: null })),
+        filterCounts: { ...data.filterCounts, "conectada-sin-acceso": null },
+      };
+      publicar();
+    };
 
-  it("sunatEnLaColumnaYLaFicha: quien emitió comprobantes en 30 días lo muestra, como informativa y con el detalle", () => {
-    conSunat([{ companyId: "c1", count: 12 }, { companyId: "c4", count: 0 }]);
-    pintar();
-    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom, SUNAT");
-    // Con 0 emitidos no aparece.
-    expect(celdaIntegraciones("Empresa c4")).not.toHaveTextContent("SUNAT");
-    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-    const items = seccionIntegraciones().getAllByRole("listitem");
-    expect(items).toHaveLength(3);
-    expect(items[2]).toHaveTextContent("SUNAT");
-    expect(items[2]).toHaveTextContent("Informativa");
-    expect(items[2]).toHaveTextContent("12 comprobantes en 30 días");
-  });
+    it("la columna dice «—», el chip no se ofrece, se dice y el resto de Clientes sigue", () => {
+      caidas();
+      pintar();
+      expect(within(filaDe("Empresa c1")).getAllByRole("cell").at(-1)).toHaveTextContent("—");
+      expect(screen.queryByRole("button", { name: /Conectada y sin acceso/ })).not.toBeInTheDocument();
+      expect(screen.getByText(/No se pudo leer integraciones/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+      expect(within(screen.getByRole("dialog")).getByText("sin datos de integraciones")).toBeInTheDocument();
+    });
 
-  it("SUNAT nunca cuenta como «conectada y sin acceso»: c1 (bloqueada, con SUNAT) no entra al filtro", () => {
-    conSunat([{ companyId: "c1", count: 12 }]);
-    mockQuery = "filtro=conectada-sin-acceso";
-    pintar();
-    expect(screen.getByRole("button", { name: "Conectada y sin acceso 2" })).toBeInTheDocument();
-    expect(filas().map((f) => f.textContent).join("|")).not.toContain("Empresa c1");
-  });
+    it("un enlace al filtro no deja la tabla vacía: muestra todas las empresas", () => {
+      caidas();
+      mockQuery = "filtro=conectada-sin-acceso";
+      pintar();
+      expect(filas()).toHaveLength(5);
+    });
 
-  it.each([
-    ["la consulta falla", () => ({ ...caido })],
-    ["ms-sunat no respondió (ok:false)", () => ok({ sunat: { ok: false } })],
-  ])("sin los datos de SUNAT (%s) no se muestra en la columna y se dice que «En riesgo» cuenta sin esa regla", (_caso, bloque) => {
-    conIntegraciones();
-    mockHooks.sunat = bloque();
-    pintar();
-    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
-    expect(celdaIntegraciones("Empresa c1")).not.toHaveTextContent("SUNAT");
-    expect(screen.getByText("No se pudo leer comprobantes de SUNAT: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-    // La columna de integraciones no tiene nada que decir: su error es solo el de integraciones.
-    expect(screen.queryByText(/No se pudo leer integraciones/)).not.toBeInTheDocument();
-  });
-
-  it("sin los datos de SUNAT (todavía no llega) no se muestra y no hay error", () => {
-    conIntegraciones();
-    mockHooks.sunat = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-    pintar();
-    expect(celdaIntegraciones("Empresa c1")).toHaveTextContent("Olva, Shalom");
-    expect(celdaIntegraciones("Empresa c1")).not.toHaveTextContent("SUNAT");
-    expect(screen.queryByText(/SUNAT/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    it("Reintentar vuelve a pedir insights", () => {
+      caidas();
+      pintar();
+      const aviso = screen.getByText(/No se pudo leer integraciones/).closest("li")!;
+      fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+      expect((mockHooks.insights as { refetch: jest.Mock }).refetch).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
-describe("el grupo que manda el servicio (plan 18 F2, fix 1)", () => {
-  const seccionIntegraciones = () => {
-    const titulo = within(screen.getByRole("dialog")).getByRole("heading", { name: "Integraciones" });
-    return within(titulo.closest("section") as HTMLElement);
-  };
-
-  it("fichaUsaElGrupoDelBackend: CORTE marca «Entra en el corte» aunque el panel no conozca el código; INFO marca «Informativa» aunque esté en su lista", () => {
-    conIntegraciones();
-    mockHooks.integraciones = ok({
-      ok: true,
-      data: [
-        integ("c2", [["integracion-nueva", null, "CORTE"], ["shopify", null, "INFO"], ["eva", null]]),
-        integ("c1", [["shopify", null, "INFO"]]),
-      ],
+describe("señales (plan 13 R1)", () => {
+  const conSenales = () => {
+    cambiarFila("c1", {
+      signals: senales([
+        riesgo("sin-ingresos", "Nadie de la empresa entró en 14 días", "sin ingresos hace 20 días"),
+        riesgo("renovacion-apagada", "Renovación apagada en Flow o Shopify", "renovación apagada en Flow o Shopify"),
+        regla("addon-sin-cobrar", { type: "oportunidad", rule: "Add-on sin cobrar" }),
+      ]),
     });
-    pintar();
-    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
-    const items = seccionIntegraciones().getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("integracion-nueva");
-    expect(items[0]).toHaveTextContent("Entra en el corte");
-    expect(items[1]).toHaveTextContent("Shopify");
-    expect(items[1]).toHaveTextContent("Informativa");
-    // Sin grupo, la copia de la lista del corte decide.
-    expect(items[2]).toHaveTextContent("EVA");
-    expect(items[2]).toHaveTextContent("Entra en el corte");
-  });
-
-  it("el filtro usa el mismo grupo: c2 entra por el código nuevo y c1 (Shopify marcada INFO) no", () => {
-    conIntegraciones();
-    mockHooks.integraciones = ok({
-      ok: true,
-      data: [integ("c2", [["integracion-nueva", null, "CORTE"]]), integ("c1", [["shopify", null, "INFO"]])],
+    cambiarFila("c2", { signals: senales([oportunidad("cortesia-activa", "En cortesía o exenta, con uso Activo", "en cortesía y Activa · candidata a pagar")]) });
+    cambiarFila("user:u9", {
+      signals: senales([
+        riesgo("addon-sin-uso", "Paga un add-on que no usa", "paga Courier y no lo usó en 30 días", "paga Marketplace y no lo usó en 30 días"),
+      ]),
     });
-    mockQuery = "filtro=conectada-sin-acceso";
-    pintar();
-    expect(screen.getByRole("button", { name: "Conectada y sin acceso 1" })).toBeInTheDocument();
-    expect(filas()).toHaveLength(1);
-    expect(filas()[0]).toHaveTextContent("Empresa c2");
-  });
-});
-
-// Plan 13 R1: chip «En riesgo», filtros «En riesgo» y «Con oportunidad», columna «Señales» y los bloques de la ficha.
-describe("señales de riesgo y oportunidades (plan 13 R1)", () => {
-  const pendiente = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-  /** c1 paga con la renovación apagada y nadie entra hace 20 días; c2 está en cortesía y Activa; c3 (exenta) también es Activa. */
-  const conSenales = (cambios: Partial<AdminClient> = {}) => {
-    const actual = (mockHooks.clients as { data: AdminClients }).data;
-    mockHooks.clients = ok({
-      ...actual,
-      clients: [
-        client("u1", { autoRenewal: false, ...cambios }),
-        client("u2", { state: "COURTESY", mrr: 0 }),
-        client("u3", { state: "LOST", mrr: 0 }),
-        client("u9", { mrr: 129 }),
-      ],
-    });
-    mockHooks.users = ok([
-      user("u1", { lastSignInAt: "2026-11-12T10:00:00Z" }),
-      user("u2"),
-      user("u3"),
-      user("u4", { lastSignInAt: "2026-05-01T10:00:00Z" }),
-      user("u9"),
-    ]);
+    cambiarConteos({ "en-riesgo": 2, "con-oportunidad": 1 });
   };
   const celdaSenales = (nombre: string) => within(filaDe(nombre)).getAllByRole("cell")[2];
   const textoDelTip = async (boton: HTMLElement): Promise<string> => {
     fireEvent.focus(boton);
     return (await screen.findByRole("tooltip")).textContent ?? "";
   };
+  const bloque = (titulo: string) => within(screen.getByRole("dialog")).getByRole("heading", { name: titulo }).closest("section") as HTMLElement;
 
-  it("filtrosChipYColumna: el chip «En riesgo», los dos filtros y la columna «Señales» salen con sus cuentas", () => {
+  it("chips, pastilla y columna salen de las señales y del conteo del backend", () => {
     conSenales();
     pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Con oportunidad 2" })).toBeInTheDocument();
-
-    // Chip solo en quien está en riesgo.
+    expect(screen.getByRole("button", { name: "En riesgo 2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Con oportunidad 1" })).toBeInTheDocument();
     expect(within(filaDe("Empresa c1")).getByRole("button", { name: "En riesgo" })).toBeInTheDocument();
     expect(within(filaDe("Empresa c2")).queryByRole("button", { name: "En riesgo" })).not.toBeInTheDocument();
-
-    // Columna con la cantidad de reglas; sin señales, «—».
-    expect(screen.getByRole("columnheader", { name: /Señales/ })).toBeInTheDocument();
+    // La columna cuenta reglas: dos add-ons sin uso son «1 de riesgo».
     expect(celdaSenales("Empresa c1")).toHaveTextContent("2 de riesgo");
+    expect(celdaSenales("Nombre u9 Prueba")).toHaveTextContent("1 de riesgo");
     expect(celdaSenales("Empresa c2")).toHaveTextContent("1 oportunidad");
-    expect(celdaSenales("Empresa c3")).toHaveTextContent("1 oportunidad");
     expect(celdaSenales("Empresa c4")).toHaveTextContent("—");
 
-    fireEvent.click(screen.getByRole("button", { name: "En riesgo 1" }));
-    expect(filas()).toHaveLength(1);
-    expect(filas()[0]).toHaveTextContent("Empresa c1");
-
-    fireEvent.click(screen.getByRole("button", { name: "Con oportunidad 2" }));
-    expect(filas().map((f) => f.textContent).join("|")).toContain("Empresa c2");
-    expect(filas().map((f) => f.textContent).join("|")).toContain("Empresa c3");
+    fireEvent.click(screen.getByRole("button", { name: "En riesgo 2" }));
     expect(filas()).toHaveLength(2);
-  });
-
-  it("el filtro llega desde la URL (el enlace de «Qué atender hoy»)", () => {
-    conSenales();
-    mockQuery = "filtro=en-riesgo";
-    pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(textoFilas()).toContain("Empresa c1");
+    expect(textoFilas()).toContain("Nombre u9 Prueba");
+    fireEvent.click(screen.getByRole("button", { name: "Con oportunidad 1" }));
     expect(filas()).toHaveLength(1);
-    expect(filas()[0]).toHaveTextContent("Empresa c1");
+    expect(filas()[0]).toHaveTextContent("Empresa c2");
   });
 
-  it("las razones salen en el tooltip del chip y de la columna", async () => {
+  it("ordenar por «Señales» deja primero las de más riesgo", () => {
+    conSenales();
+    pintar();
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /Señales/ })).getByRole("button"));
+    expect(filas().map((f) => within(f).getAllByRole("button")[0].textContent).slice(0, 3)).toEqual([
+      "Empresa c1",
+      "Nombre u9 Prueba",
+      "Empresa c2",
+    ]);
+  });
+
+  it("las razones salen en el tooltip de la pastilla y de la columna", async () => {
     conSenales();
     pintar();
     const chip = await textoDelTip(within(filaDe("Empresa c1")).getByRole("button", { name: "En riesgo" }));
     expect(chip).toContain("sin ingresos hace 20 días");
-    expect(chip).toContain("renovación apagada en Flow");
+    expect(chip).toContain("renovación apagada en Flow o Shopify");
   });
 
-  it("el InfoTip de «En riesgo» dice los umbrales con las mismas constantes", async () => {
+  it("el tooltip de la columna lista cada señal de la regla", async () => {
+    conSenales();
+    pintar();
+    const tip = await textoDelTip(within(celdaSenales("Nombre u9 Prueba")).getByRole("button"));
+    expect(tip).toContain("paga Courier y no lo usó en 30 días");
+    expect(tip).toContain("paga Marketplace y no lo usó en 30 días");
+  });
+
+  it("la ayuda de «En riesgo» es el texto que manda el backend", async () => {
     pintar();
     const texto = await textoDelTip(screen.getByRole("button", { name: "Qué significa En riesgo" }));
-    expect(texto).toContain(TEXTO_EN_RIESGO);
-    expect(texto).toMatch(/14 días/);
-    expect(texto).toMatch(/60 %/);
-    expect(texto).toMatch(/20 pedidos/);
-    // Dice en qué unidades cuenta el aviso del Resumen.
-    expect(texto).toContain("MRR sin repetir dueños");
+    expect(texto).toContain(AYUDA_RIESGO);
   });
 
-  it("moraNoEsRiesgo: un cliente en mora con varias reglas no sale en riesgo", () => {
+  it("la ficha dice cada regla con su dato, sin repetir el dato igual a la regla, y las oportunidades aparte", () => {
     conSenales();
-    const actual = (mockHooks.clients as { data: AdminClients }).data;
-    mockHooks.clients = ok({
-      ...actual,
-      clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, state: "OVERDUE" as const, lastFailedAt: "2026-11-30T10:00:00" } : c)),
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    const items = within(bloque("Señales")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Nadie de la empresa entró en 14 días · sin ingresos hace 20 días");
+    expect(items[1].textContent).toContain("Renovación apagada en Flow o Shopify");
+    expect(items[1].textContent).not.toContain("·");
+    // La regla de oportunidad aplica pero no se cumple.
+    expect(within(bloque("Oportunidades")).getByText("Sin oportunidades por ahora")).toBeInTheDocument();
+  });
+
+  it("una regla «sin-datos» dice «sin datos»; sin reglas de riesgo no hay bloque «Señales»", () => {
+    cambiarFila("c1", {
+      signals: senales([
+        regla("sin-ingresos", { rule: "Nadie de la empresa entró en 14 días", status: "sin-datos", source: "usuarios", scope: "fuente" }),
+        riesgo("renovacion-apagada", "Renovación apagada en Flow o Shopify", "renovación apagada en Flow o Shopify"),
+      ]),
     });
+    cambiarFila("c2", { signals: senales([oportunidad("cortesia-activa", "En cortesía o exenta, con uso Activo", "en cortesía y Activa · candidata a pagar")]) });
+    const r = pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    expect(within(bloque("Señales")).getAllByRole("listitem").map((i) => i.textContent)).toEqual([
+      "○Nadie de la empresa entró en 14 días · sin datos",
+      "●Renovación apagada en Flow o Shopify",
+    ]);
+    r.unmount();
     pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 0" })).toBeInTheDocument();
-    expect(within(filaDe("Empresa c1")).queryByRole("button", { name: "En riesgo" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
+    expect(within(bloque("Oportunidades")).getByRole("listitem")).toHaveTextContent(
+      "En cortesía o exenta, con uso Activo · en cortesía y Activa · candidata a pagar",
+    );
   });
 
-  it("sinDatoNoSeMarca: sin la lista de usuarios, «sin ingresos» no cuenta; las demás reglas siguen", () => {
-    conSenales();
-    mockHooks.users = caido;
+  it("un cliente que paga sin ninguna regla cumplida lo dice; sin reglas no hay bloques", () => {
+    cambiarFila("c1", { signals: senales([regla("sin-ingresos", { rule: "Nadie de la empresa entró en 14 días" })]) });
+    const r = pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
+    expect(within(bloque("Señales")).getByText("Sin señales de riesgo")).toBeInTheDocument();
+    r.unmount();
     pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
-    expect(celdaSenales("Empresa c1")).toHaveTextContent("1 de riesgo");
+    fireEvent.click(screen.getByRole("button", { name: "Empresa c2" }));
+    expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Oportunidades" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Excel", () => {
+  const filasExcel = () => (descargarTabla as jest.Mock).mock.calls.at(-1)[0].filas as Record<string, unknown>[];
+
+  it("exporta lo visible con el último ingreso en día de Lima e integraciones «Ninguna» / «sin datos»", () => {
+    cambiarFila("c1", { lastSignInAt: "2026-12-02T01:30:00Z" });
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+    expect(filasExcel()).toHaveLength(5);
+    expect(filasExcel().find((f) => f.empresa === "Empresa c1")?.ingreso).toBe("2026-12-01");
+    expect(filasExcel().find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Ninguna");
+    expect(filasExcel().find((f) => f.empresa === "Nombre u9 Prueba")?.integraciones).toBe("sin datos");
+    expect(filasExcel().find((f) => f.empresa === "Empresa c4")).toEqual(
+      expect.objectContaining({ estado: "Sin plan", uso: "Abandonada", creados: 448, mrr: null }),
+    );
   });
 
-  it("sin las suscripciones la cuenta de los dos filtros dice «—» y no un cero inventado", () => {
-    mockHooks.clients = caido;
+  it("solo lo filtrado, y con los filtros en la cabecera", () => {
+    mockQuery = "filtro=mora";
     pintar();
-    expect(screen.getByRole("button", { name: "En riesgo —" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Con oportunidad —" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+    const llamada = (descargarTabla as jest.Mock).mock.calls.at(-1)[0];
+    expect(llamada.filtros).toContainEqual(["Estado", "En mora"]);
+    expect(filasExcel().map((f) => f.empresa)).toEqual(["Empresa c2"]);
   });
 
-  it("mientras una fuente carga la cuenta de los dos filtros dice «…» y el filtro igual filtra", () => {
-    conSenales();
-    for (const fuente of ["planes", "users"] as const) {
-      mockHooks[fuente] = pendiente;
-      const vista = pintar();
-      expect(screen.getByRole("button", { name: "En riesgo …" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Con oportunidad …" })).toBeInTheDocument();
-      // No pone «…» en los demás filtros.
-      expect(screen.getByRole("button", { name: "Pagan 2" })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "En riesgo …" }));
-      expect(screen.getByRole("button", { name: "En riesgo …" })).toHaveAttribute("aria-pressed", "true");
-      // c1 sigue en riesgo por la renovación apagada, que no depende de la fuente que carga.
-      expect(filas()).toHaveLength(1);
-      expect(filas()[0]).toHaveTextContent("Empresa c1");
-      vista.unmount();
-      conSenales();
+  it("sin teléfono del dueño usa el de la empresa (de `GET /company`)", () => {
+    cambiarFila("c1", { owner: usuario("u1", { companyId: "c1", phoneNumber: null }) });
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+    expect(filasExcel().find((f) => f.empresa === "Empresa c1")?.telefono).toBe("011111111");
+  });
+
+  it("sin filas no se puede exportar", () => {
+    pintar();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar cliente" }), { target: { value: "no existe" } });
+    expect(screen.getByRole("button", { name: "Excel" })).toBeDisabled();
+    expect(screen.getByText("Ningún cliente con estos filtros")).toBeInTheDocument();
+  });
+});
+
+describe("ficha", () => {
+  const abrir = (nombre: string) => {
+    fireEvent.click(screen.getByRole("button", { name: nombre }));
+    return screen.getByRole("dialog");
+  };
+
+  it("se abre con los pagos del dueño, los datos de la empresa completa y deja copiar el contacto", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+    expect(mockPayments).toHaveBeenLastCalledWith("u1");
+    expect(within(ficha).getByText("Plan")).toBeInTheDocument();
+    expect(within(ficha).getByText("011111111")).toBeInTheDocument();
+    expect(within(ficha).getByText("facturas-c1@ejemplo.test")).toBeInTheDocument();
+    expect(within(ficha).getByRole("heading", { name: "Tiendas y canales" })).toBeInTheDocument();
+    fireEvent.click(within(ficha).getByRole("button", { name: "Copiar contacto" }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("u1@correo.test"));
+  });
+
+  it("sin la empresa completa no muestra tiendas ni cuestionario y el resto sigue", () => {
+    mockHooks.companies = consultaCargando();
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).queryByRole("heading", { name: "Tiendas y canales" })).not.toBeInTheDocument();
+    expect(within(ficha).queryByRole("heading", { name: "Cuestionario" })).not.toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Copiar contacto" })).toBeInTheDocument();
+  });
+
+  it("el acceso a la app es el que manda el backend", () => {
+    cambiarFila("c1", { access: "Bloqueado" });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).getByText("Acceso a la app").closest("div")).toHaveTextContent("Bloqueado");
+  });
+
+  it.each(["FLOW", "SHOPIFY"])("un cobro %s en curso se muestra como cobro automático", (gateway) => {
+    cambiarCliente("c1", { gateway, chargeInProgress: true });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).getByText("en curso (cobro automático)")).toBeInTheDocument();
+  });
+
+  it("la ficha abierta muestra el vencimiento nuevo sin cerrarse", () => {
+    const r = pintar();
+    abrir("Empresa c1");
+    expect(within(screen.getByRole("dialog")).getByText(/24-12-2026/)).toBeInTheDocument();
+    cambiarCliente("c1", { startDate: "2026-12-25", endDate: "2027-01-11" });
+    r.rerender(vista());
+    expect(within(screen.getByRole("dialog")).getByText(/11-01-2027/)).toBeInTheDocument();
+  });
+
+  it("la ficha se abre desde la URL", () => {
+    mockQuery = "ficha=c2";
+    pintar();
+    expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+  });
+
+  it("ofrece las acciones según la pasarela", () => {
+    const addOns = [
+      { code: "ia", name: "Asistente IA", amount: 30, endDate: null, manual: false },
+      { code: "web", name: "Tienda web", amount: 0, endDate: "2027-01-10", manual: true },
+    ];
+    cambiarCliente("c1", { subscriptionId: "s1", addOns });
+    cambiarCliente("c2", { gateway: "MANUAL", subscriptionId: "s2", addOns });
+    const r = pintar();
+    let ficha = abrir("Empresa c1");
+    expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cambiar plan" })).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Quitar Tienda web" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Quitar Asistente IA" })).toBeInTheDocument();
+    r.unmount();
+    pintar();
+    ficha = abrir("Empresa c2");
+    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Agregar add-on"]) {
+      expect(within(ficha).getByRole("button", { name: nombre })).toBeInTheDocument();
     }
   });
 
-  it("al llegar la fuente la cuenta vuelve a ser un número", () => {
-    conSenales();
-    mockHooks.planes = pendiente;
-    const vista = pintar();
-    expect(screen.getByRole("button", { name: "En riesgo …" })).toBeInTheDocument();
-    mockHooks.planes = ok(PLANES);
-    vista.rerender(
-      <TooltipProvider>
-        <ClientesView now={NOW} />
-      </TooltipProvider>,
-    );
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+  it("otra pasarela no ofrece cambiar el plan y sigue regalando add-ons; «Se fue» tampoco cambia el plan", () => {
+    cambiarCliente("c1", { gateway: "MERCADOPAGO", subscriptionId: "s1" });
+    cambiarCliente("c3", { subscriptionId: "s3" });
+    const r = pintar();
+    let ficha = abrir("Empresa c1");
+    expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Regalar add-on" })).toBeInTheDocument();
+    r.unmount();
+    pintar();
+    ficha = abrir("Empresa c3");
+    expect(within(ficha).getByRole("button", { name: "Agregar add-on" })).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Cambiar plan" })).not.toBeInTheDocument();
   });
 
-  it("la columna cuenta reglas, no señales: dos add-ons sin uso son «1 de riesgo» y el tooltip lista los dos", async () => {
-    // Una cuenta de más de 30 días: antes, un add-on recién contratado no se mide.
-    conSenales({ autoRenewal: true, firstPaymentAt: "2026-10-01T10:00:00" });
-    const actual = (mockHooks.clients as { data: AdminClients }).data;
-    const pagado = (code: string) => ({ code, name: code, amount: 49, endDate: null, manual: false });
-    mockHooks.clients = ok({
-      ...actual,
-      clients: actual.clients.map((c) => (c.userId === "u1" ? { ...c, addOns: [pagado("courier"), pagado("sunat")] } : c)),
+  it("con una bajada de plan programada en Flow la ficha lo dice y deja deshacerla", () => {
+    cambiarCliente("c1", { subscriptionId: "s1", pendingPlan: "Starter", nextChargeDate: "2026-12-25" });
+    Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000002" });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).getByText("Baja a Starter el 25-12-2026")).toBeInTheDocument();
+    fireEvent.click(within(ficha).getByRole("button", { name: "Deshacer cambio" }));
+    expect(screen.getByRole("heading", { name: "Deshacer cambio de plan" })).toBeInTheDocument();
+  });
+
+  it("los diálogos de la ficha toman el día en que se abren, no el de cuando se abrió Clientes", () => {
+    cambiarCliente("c2", { gateway: "MANUAL", subscriptionId: "s2" });
+    Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "00000000-0000-4000-8000-000000000001" });
+    jest.useFakeTimers({
+      doNotFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "setImmediate", "clearImmediate", "queueMicrotask", "nextTick", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "hrtime"],
     });
-    // Todos entraron hoy: la única regla de c1 es la de los add-ons.
-    mockHooks.users = ok([user("u1"), user("u2"), user("u3"), user("u4"), user("u9")]);
-    mockHooks.overview = ok({
-      addOnCatalog: [
-        { code: "courier", name: "Courier", monthlyAmount: 49, active: true },
-        { code: "sunat", name: "Facturación electrónica", monthlyAmount: 39, active: true },
+    try {
+      jest.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+      render(
+        <TooltipProvider>
+          <ClientesView />
+        </TooltipProvider>,
+      );
+      jest.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+      fireEvent.click(within(abrir("Empresa c2")).getByRole("button", { name: "Registrar pago" }));
+      expect(screen.getByLabelText("Fecha del pago")).toHaveValue("2026-12-10");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("muestra el canal (con la lista de `admin/clients`) y deja cambiarlo", () => {
+    cambiarCliente("c1", { acquisitionChannel: "REFERRAL_PARTNER", acquisitionPartnerCode: "PARTNER-1" });
+    const r = pintar();
+    let ficha = abrir("Empresa c1");
+    expect(within(ficha).getByText("Referido / Partner · código PARTNER-1")).toBeInTheDocument();
+    fireEvent.click(within(ficha).getByRole("button", { name: "Cambiar" }));
+    const dialogo = screen.getByRole("dialog", { name: "Canal de adquisición" });
+    expect(within(dialogo).getByRole("radio", { name: "Referido / Partner" })).toBeChecked();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+    r.unmount();
+    pintar();
+    ficha = abrir("Nombre u9 Prueba");
+    expect(within(ficha).getByText("Canal de adquisición").closest("div")).toHaveTextContent("Sin canal");
+    expect(within(ficha).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
+  });
+
+  it("sin dueño no hay botón para cambiar el canal", () => {
+    render(<ClienteFicha row={fila("c1", { ownerId: null, client: clienteAdmin("u1") })} clients={null} now={NOW} onOpenChange={jest.fn()} />);
+    expect(screen.getByText("Canal de adquisición")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cambiar" })).not.toBeInTheDocument();
+  });
+
+  it("la lista se ve en páginas de 25 y la ficha muestra los pagos de a 10", () => {
+    data = insights({ rows: Array.from({ length: 30 }, (_, i) => fila(`e${i}`)), filterCounts: conteos({ todos: 30 }) });
+    publicar();
+    mockPagosFicha = Array.from({ length: 12 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-05T10:00:00`, concept: "PLAN", amount: 99, status: "PAID", method: "flow" }));
+    pintar();
+    expect(filas()).toHaveLength(25);
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+    expect(filas()).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: /Anterior/ }));
+    const ficha = abrir("Empresa e0");
+    expect(within(within(ficha).getByRole("table", { name: "Pagos del cliente" })).getAllByRole("row").slice(1)).toHaveLength(10);
+    expect(within(ficha).getByText("Mostrando 1 - 10 de 12 pagos")).toBeInTheDocument();
+  });
+});
+
+describe("bajas desde la ficha (obedece `cancelScheduled` del backend)", () => {
+  const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00", cancelReason: "Se va", canUndoCancel: true };
+  const abrir = (nombre: string) => {
+    fireEvent.click(screen.getByRole("button", { name: nombre }));
+    return screen.getByRole("dialog");
+  };
+  const conBaja = (key: string, cambio: Partial<AdminClient> = {}) => {
+    cambiarCliente(key, { subscriptionId: `s-${key}`, ...BAJA, ...cambio });
+    cambiarFila(key, { cancelScheduled: true });
+  };
+
+  it("en una manual con baja deja deshacer y cortar, y dice hasta cuándo; no ofrece cobrar ni cambiar", () => {
+    conBaja("c1", { gateway: "MANUAL" });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    for (const nombre of ["Registrar pago", "Extender", "Cambiar plan", "Dar de baja", "Agregar add-on"]) {
+      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    }
+    expect(within(ficha).getByText("Baja programada para el 24-12-2026 · Se va")).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Deshacer baja" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+  });
+
+  it("en Flow no hay «Deshacer baja» aunque el backend diga canUndoCancel, y se dice que Flow no lo permite", () => {
+    conBaja("c1", { gateway: "FLOW" });
+    pintar();
+    const ficha = abrir("Empresa c1");
+    expect(within(ficha).queryByRole("button", { name: "Deshacer baja" })).not.toBeInTheDocument();
+    expect(within(ficha).getByText("Flow no permite deshacer una baja: para volver, el cliente se pasa a Flow de nuevo")).toBeInTheDocument();
+  });
+
+  it("con `cancelRequestedAt` lleno pero sin `cancelScheduled` (cortada sin pagar) no muestra nada de la baja", () => {
+    cambiarCliente("c2", { state: "NEVER_PAID", gateway: "MANUAL", subscriptionId: "s2", ...BAJA });
+    cambiarFila("c2", { state: "NEVER_PAID", cancelScheduled: false });
+    pintar();
+    const ficha = abrir("Empresa c2");
+    expect(within(ficha).queryByText(/Baja programada para el/)).not.toBeInTheDocument();
+    for (const nombre of ["Cortar ahora", "Dar de baja", "Cambiar plan", "Deshacer baja"]) {
+      expect(within(ficha).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
+    }
+  });
+
+  it("sin baja se ofrece «Dar de baja» y «Cortar ahora»; sin empresa no se puede cortar", () => {
+    cambiarCliente("c1", { subscriptionId: "s1" });
+    cambiarCliente("user:u9", { gateway: "MANUAL", subscriptionId: "s9" });
+    const r = pintar();
+    let ficha = abrir("Empresa c1");
+    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(within(ficha).getByRole("button", { name: "Cortar ahora" })).toBeInTheDocument();
+    r.unmount();
+    pintar();
+    ficha = abrir("Nombre u9 Prueba");
+    expect(within(ficha).getByRole("button", { name: "Dar de baja" })).toBeInTheDocument();
+    expect(within(ficha).queryByRole("button", { name: "Cortar ahora" })).not.toBeInTheDocument();
+  });
+
+  it("un dueño con varias empresas elige cuál cortar, con los nombres de sus filas y su exención", () => {
+    data = insights({
+      rows: [
+        fila("c1", { ownerId: "u1", owner: usuario("u1", { companyId: "c1" }), client: clienteAdmin("u1", { subscriptionId: "s1" }) }),
+        fila("c5", { ownerId: "u1", owner: usuario("u1", { companyId: "c1" }), client: clienteAdmin("u1", { subscriptionId: "s1" }), exempt: true }),
+        fila("c2"),
       ],
     });
-    mockHooks.usage = ok({
-      ...uso,
-      rows: [...uso.rows, { companyId: "c1", created: 0, leads: 0, worked: 0, workedPrev: 0, delivered: 0, deliveredAmount: 0, lastOrderAt: null, marketplaceOrders: 0, shalomOlvaGuides: 0 }],
-    });
+    publicar();
     pintar();
-    expect(celdaSenales("Empresa c1")).toHaveTextContent("1 de riesgo");
-    const tip = await textoDelTip(within(celdaSenales("Empresa c1")).getByRole("button"));
-    expect(tip).toContain("paga Courier (Shalom/Olva) y no lo usó en 30 días");
-    expect(tip).toContain("paga Facturación Electrónica y no lo usó en 30 días");
-    // El filtro cuenta la fila una sola vez.
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
+    fireEvent.click(within(abrir("Empresa c1")).getByRole("button", { name: "Cortar ahora" }));
+    const dialogo = screen.getByRole("dialog", { name: "Cortar ahora" });
+    const select = within(dialogo).getByLabelText("Empresa");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elegí la empresa", "Empresa c1", "Empresa c5"]);
+    fireEvent.change(select, { target: { value: "c5" } });
+    expect(within(dialogo).getByText(/está exenta/)).toBeInTheDocument();
   });
 
-  it("un cliente recién dado de alta que todavía no entró no está en riesgo: 13 días no, 14 sí", () => {
-    const sinEntrar = (dias: number) => {
-      conSenales({ autoRenewal: true });
-      mockHooks.users = ok([
-        user("u1", { lastSignInAt: null, createdAt: new Date(NOW.getTime() - dias * 86_400_000).toISOString() }),
-        user("u2"),
-        user("u3"),
-        user("u4"),
-        user("u9"),
-      ]);
-    };
-    sinEntrar(13);
-    let vista = pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 0" })).toBeInTheDocument();
-    vista.unmount();
-    sinEntrar(14);
-    vista = pintar();
-    expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
-  });
-
-  describe("un solo modelo de carga (revisión final)", () => {
-    it("con «En riesgo» activo y las señales cargando, la tabla vacía dice «Cargando señales…», no «Ningún cliente»", () => {
-      // El catálogo de planes todavía no llegó: nadie está en riesgo todavía, pero todavía no se puede afirmar.
-      mockHooks.planes = pendiente;
-      mockQuery = "filtro=en-riesgo";
-      const vista = pintar();
-      expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
-      expect(screen.queryByText("Ningún cliente con estos filtros")).not.toBeInTheDocument();
-      vista.unmount();
-
-      // Con «Con oportunidad» pasa lo mismo (sin cortesías ni exentas, nadie es candidato todavía).
-      const actual = (mockHooks.clients as { data: AdminClients }).data;
-      mockHooks.clients = ok({ ...actual, exemptCompanyIds: [], clients: [client("u1")] });
-      mockQuery = "filtro=con-oportunidad";
-      const otra = pintar();
-      expect(screen.getByText("Cargando señales…")).toBeInTheDocument();
-      otra.unmount();
-
-      // Cargado, la tabla vacía sí lo dice.
-      mockHooks.planes = ok(PLANES);
-      mockQuery = "filtro=en-riesgo";
-      pintar();
-      expect(screen.getByText("Ningún cliente con estos filtros")).toBeInTheDocument();
-      expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
-    });
-
-    it("un filtro que no sale de las señales conserva su mensaje aunque las señales carguen", () => {
-      mockHooks.planes = pendiente;
-      mockQuery = "filtro=cortesia";
-      pintar();
-      expect(screen.getByText("Ningún cliente con estos filtros")).toBeInTheDocument();
-      expect(screen.queryByText("Cargando señales…")).not.toBeInTheDocument();
-    });
-
-    it("la celda «Señales» dice «…» si la fila no tiene ninguna regla cumplida y alguna todavía carga; cargado, «—»", () => {
-      // Sin el catálogo de add-ons, la regla «Add-on sin cobrar» de quien paga está cargando.
-      mockHooks.overview = pendiente;
-      const vista = pintar();
-      expect(celdaSenales("Empresa c1")).toHaveTextContent("…");
-      expect(celdaSenales("Empresa c1")).not.toHaveTextContent("—");
-      // Quien no paga no tiene reglas pendientes: «—».
-      expect(celdaSenales("Empresa c4")).toHaveTextContent("—");
-      vista.unmount();
-
-      mockHooks.overview = ok({ addOnCatalog: [] });
-      pintar();
-      expect(celdaSenales("Empresa c1")).toHaveTextContent("—");
-    });
-
-    it("la celda «Señales» muestra lo que ya se cumplió aunque otra regla siga cargando", () => {
-      conSenales();
-      mockHooks.overview = pendiente;
-      pintar();
-      expect(celdaSenales("Empresa c1")).toHaveTextContent("2 de riesgo");
-      expect(celdaSenales("Empresa c1")).not.toHaveTextContent("…");
-    });
-
-    it("Excel se deshabilita mientras carga alguna de las fuentes que exporta, con su tooltip; al llegar se habilita", () => {
-      (descargarTabla as jest.Mock).mockClear();
-      for (const fuente of ["users", "usage", "integraciones", "sunat"] as const) {
-        mockHooks[fuente] = pendiente;
-        const vista = pintar();
-        const boton = screen.getByRole("button", { name: "Excel" });
-        expect(boton).toBeDisabled();
-        expect(boton).toHaveAttribute("title", "Esperá a que termine de cargar");
-        fireEvent.click(boton);
-        expect(descargarTabla).not.toHaveBeenCalled();
-        vista.unmount();
-        // Se restablece lo que se pisó.
-        if (fuente === "users") mockHooks.users = ok([user("u1")]);
-        if (fuente === "usage") mockHooks.usage = ok(uso);
-        if (fuente === "integraciones") mockHooks.integraciones = ok({ ok: true, data: [] });
-        if (fuente === "sunat") mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
-      }
-      pintar();
-      const boton = screen.getByRole("button", { name: "Excel" });
-      expect(boton).toBeEnabled();
-      expect(boton).not.toHaveAttribute("title");
-      fireEvent.click(boton);
-      expect(descargarTabla).toHaveBeenCalledTimes(1);
-    });
-
-    it("una fuente caída no deja el Excel esperando: se exporta con «sin datos»", () => {
-      mockHooks.users = caido;
-      mockHooks.usage = caido;
-      pintar();
-      expect(screen.getByRole("button", { name: "Excel" })).toBeEnabled();
-    });
-  });
-
-  describe("datos parciales: se dice qué regla falta (revisión final)", () => {
-    const lista = () => screen.getByText(/No se pudo leer/).closest("ul") as HTMLElement;
-
-    it.each([
-      ["planes", "precios de los planes"],
-      ["overview", "catálogo de add-ons"],
-    ] as const)("si cae «%s», se dice y cuenta sin esa regla; no es una columna «sin datos» y se puede reintentar", (fuente, nombre) => {
-      conSenales();
-      const bloque = { ...caido, refetch: jest.fn() };
-      mockHooks[fuente] = bloque;
-      pintar();
-      expect(screen.getByText(`No se pudo leer ${nombre}: el aviso de riesgo cuenta sin esa regla.`)).toBeInTheDocument();
-      expect(screen.queryByText(/esas columnas dicen/)).not.toBeInTheDocument();
-      // Lo que no depende de la fuente caída sigue contando.
-      expect(screen.getByRole("button", { name: "En riesgo 1" })).toBeInTheDocument();
-      fireEvent.click(within(lista()).getByRole("button", { name: "Reintentar" }));
-      expect(bloque.refetch).toHaveBeenCalledTimes(1);
-    });
-
-    it("si cae «usuarios» (que ya alimentaba columnas), se agrega que el aviso de riesgo cuenta sin esa regla", () => {
-      conSenales();
-      mockHooks.users = caido;
-      pintar();
-      expect(screen.getByText("No se pudo leer usuarios: esas columnas dicen «sin datos».")).toBeInTheDocument();
-      expect(screen.getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-    });
-
-    it("si cae el uso, lo mismo; las fuentes que ya no fallan no escriben nada", () => {
-      mockHooks.usage = caido;
-      pintar();
-      expect(screen.getByText("No se pudo leer uso: esas columnas dicen «sin datos».")).toBeInTheDocument();
-      expect(screen.getByText("El aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-    });
-
-    it("sin ninguna caída no se escribe ninguna nota", () => {
-      pintar();
-      expect(screen.queryByText(/cuenta sin esa regla/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
-    });
-
-    it("sin permiso para leer las fuentes de riesgo se dice sin ofrecer reintentar", () => {
-      mockHooks.planes = { ...caido, error: { response: { status: 403 } } };
-      pintar();
-      expect(screen.getByText("Tu cuenta no tiene permiso para ver precios de los planes: el aviso de riesgo cuenta sin esa regla.")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
-    });
-  });
-
-  describe("ficha", () => {
-    const abrir = (nombre: string) => {
-      pintar();
-      fireEvent.click(screen.getByRole("button", { name: nombre }));
-      return within(screen.getByRole("dialog"));
-    };
-    const bloque = (ficha: ReturnType<typeof within>, titulo: string) =>
-      ficha.getByRole("heading", { name: titulo }).closest("section") as HTMLElement;
-
-    it("«Señales» dice cada regla con su dato; «Oportunidades» solo si alguna regla aplica", () => {
-      conSenales();
-      const ficha = abrir("Empresa c1");
-      const items = within(bloque(ficha, "Señales")).getAllByRole("listitem");
-      expect(items[0]).toHaveTextContent("Nadie de la empresa entró en 14 días · sin ingresos hace 20 días");
-      // El dato que repite la regla no se escribe dos veces.
-      expect(items[1].textContent).toContain("Renovación apagada en Flow");
-      expect(items[1].textContent).not.toContain("·");
-      // Un cliente que paga y no tiene ningún add-on sin cobrar tiene la regla pero ninguna oportunidad.
-      expect(within(bloque(ficha, "Oportunidades")).getByText("Sin oportunidades por ahora")).toBeInTheDocument();
-    });
-
-    it("una cortesía Activa tiene «Oportunidades» con su dato y no tiene «Señales» (el riesgo es solo de quien paga)", () => {
-      conSenales();
-      const ficha = abrir("Empresa c2");
-      expect(ficha.queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
-      expect(within(bloque(ficha, "Oportunidades")).getByRole("listitem")).toHaveTextContent(
-        "En cortesía o exenta, con uso Activo · en cortesía y Activa · candidata a pagar",
-      );
-    });
-
-    it("un cliente que paga y no cumple ninguna regla lo dice", () => {
-      const ficha = abrir("Empresa c1");
-      expect(within(bloque(ficha, "Señales")).getByText("Sin señales de riesgo")).toBeInTheDocument();
-    });
-
-    it("un cliente en mora (Empresa c2 en la base) no tiene bloque «Señales» ni «Oportunidades»", () => {
-      const ficha = abrir("Empresa c2");
-      expect(ficha.queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
-      expect(ficha.queryByRole("heading", { name: "Oportunidades" })).not.toBeInTheDocument();
-    });
-
-    it("una regla sin datos dice «sin datos» y mientras carga dice «cargando»", () => {
-      // c1 tiene una bajada de plan pendiente a un plan que el catálogo no trae.
-      conSenales({ pendingPlan: "Plan que no figura" });
-      let vista = pintar();
-      fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-      expect(within(bloque(within(screen.getByRole("dialog")), "Señales")).getByText("Bajada de plan programada · sin datos")).toBeInTheDocument();
-      vista.unmount();
-
-      mockHooks.planes = pendiente;
-      vista = pintar();
-      fireEvent.click(screen.getByRole("button", { name: "Empresa c1" }));
-      expect(within(bloque(within(screen.getByRole("dialog")), "Señales")).getByText("Bajada de plan programada · cargando")).toBeInTheDocument();
-    });
-
-    it("sin la lista de usuarios, «sin ingresos» queda «sin datos» y no cuenta", () => {
-      conSenales();
-      mockHooks.users = caido;
-      const ficha = abrir("Empresa c1");
-      const senales = within(bloque(ficha, "Señales"));
-      expect(senales.getByText("Nadie de la empresa entró en 14 días · sin datos")).toBeInTheDocument();
-      expect(senales.queryByText(/sin ingresos hace/)).not.toBeInTheDocument();
-    });
-
-    it("una bajada de plan a uno más barato aparece con su dato", () => {
-      conSenales({ pendingPlan: "Lite", plan: "Basic", nextChargeDate: "2026-12-25" });
-      const ficha = abrir("Empresa c1");
-      expect(within(bloque(ficha, "Señales")).getByText(/baja a Lite el 25-12/)).toBeInTheDocument();
-    });
-
-    it("una bajada de plan a uno MÁS CARO no aparece: ni la regla en la ficha, ni una señal más en la columna", () => {
-      conSenales({ pendingPlan: "Pro", plan: "Basic", nextChargeDate: "2026-12-25" });
-      const ficha = abrir("Empresa c1");
-      expect(ficha.queryByText(/baja a Pro/)).not.toBeInTheDocument();
-      expect(ficha.queryByText(/Bajada de plan programada/)).not.toBeInTheDocument();
-      // Siguen las dos de siempre (sin ingresos y renovación apagada).
-      expect(within(bloque(ficha, "Señales")).getAllByRole("listitem")).toHaveLength(2);
-    });
-
-    it("sinUsuariosDeLaEmpresa: sin ningún usuario en la lista, solo «sin ingresos» dice «sin datos»", () => {
-      conSenales();
-      mockHooks.users = ok([]);
-      const ficha = abrir("Empresa c1");
-      const items = within(bloque(ficha, "Señales")).getAllByRole("listitem");
-      expect(items.map((i) => i.textContent)).toEqual([
-        "○Nadie de la empresa entró en 14 días · sin datos",
-        "●Renovación apagada en Flow",
-      ]);
-    });
+  it("los botones abren sus diálogos", () => {
+    cambiarCliente("c1", { subscriptionId: "s1" });
+    conBaja("c2", { gateway: "MANUAL", state: "PAYING" });
+    cambiarFila("c2", { state: "PAYING" });
+    const r = pintar();
+    fireEvent.click(within(abrir("Empresa c1")).getByRole("button", { name: "Dar de baja" }));
+    expect(screen.getByRole("heading", { name: "Dar de baja" })).toBeInTheDocument();
+    r.unmount();
+    pintar();
+    fireEvent.click(within(abrir("Empresa c2")).getByRole("button", { name: "Deshacer baja" }));
+    expect(screen.getByRole("heading", { name: "Deshacer baja" })).toBeInTheDocument();
   });
 });

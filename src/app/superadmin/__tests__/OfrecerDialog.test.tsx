@@ -4,16 +4,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
-import type { FilaAddOn } from "@/lib/superadmin/addons";
 import { ofrecerAddOn } from "@/services/superadminActions";
-import { OfrecerDialog } from "../_components/acciones/OfrecerDialog";
+import { type AddOnOfrecido, OfrecerDialog } from "../_components/acciones/OfrecerDialog";
 
 jest.mock("@/services/superadminActions", () => ({ ofrecerAddOn: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const mockOfrecer = ofrecerAddOn as jest.Mock;
 
-const FILA: FilaAddOn = { key: "courier", label: "Courier (Shalom/Olva)", icono: "🚚", code: "courier", precioMes: 49, activo: true };
+const FILA: AddOnOfrecido = { label: "Courier (Shalom/Olva)", code: "courier" };
 const EMPRESA = "Tienda Ejemplo";
 const PRELLENADO = `Hola, vimos que ${EMPRESA} podría potenciarse con ${FILA.label}. ¿Te muestro cómo funciona?`;
 

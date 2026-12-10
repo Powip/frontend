@@ -12,17 +12,19 @@ import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, textoAccion } from "@/lib/superadmin/historial";
-import { type ReglaEvaluada, type SenalesDeFila, textoSinDato } from "@/lib/superadmin/senales";
-import {
-  accessLabel,
-  type ClientRow,
-  conectadaSinAcceso,
-  esDelCorte,
-  fullName,
-  nombreIntegracion,
-  roleLabel,
-} from "@/lib/superadmin/model";
-import type { AccessOverride, AdminAction, AdminClient, AdminClientAddOn, AdminClients, AdminPayment } from "@/lib/superadmin/types";
+import { fullName, roleLabel } from "@/lib/superadmin/model";
+import type {
+  AccessOverride,
+  AdminAction,
+  AdminClient,
+  AdminClientAddOn,
+  AdminClients,
+  AdminPayment,
+  InsightsRow,
+  InsightsRule,
+  InsightsSignals,
+} from "@/lib/superadmin/types";
+import type { Company } from "@/services/companyService";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { cn } from "@/lib/utils";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "./acciones/AddOnDialog";
@@ -40,7 +42,10 @@ import { FichaAddOns } from "./FichaAddOns";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
-// pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo.
+// pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo. T5-1: el estado, el acceso,
+// las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`.
+
+type ClientRow = InsightsRow;
 
 const CONCEPTO: Record<AdminPayment["concept"], string> = { PLAN: "Plan", PRORATION: "Diferencia", RUC_EXTRA: "RUC extra" };
 const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | "warn" | "bad" }> = {
@@ -67,12 +72,12 @@ function Dato({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function textoContacto(row: ClientRow): string {
+function textoContacto(row: ClientRow, empresa: Company | null): string {
   return [
     row.name,
     row.owner ? fullName(row.owner) : null,
-    row.owner?.email ?? row.company?.billingEmail ?? null,
-    row.owner?.phoneNumber ?? row.company?.phone ?? null,
+    row.owner?.email ?? empresa?.billingEmail ?? null,
+    row.owner?.phoneNumber ?? empresa?.phone ?? null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -207,13 +212,34 @@ function Excepcion({ o }: { o: AccessOverride }) {
   );
 }
 
-function CompletarAlta({ ownerId, row, onClose }: { ownerId: string; row: ClientRow; onClose: () => void }) {
-  const { body, faltan } = datosParaCompletarAlta({ userId: ownerId, empresa: row.company ?? {}, dueño: row.owner });
+function CompletarAlta({
+  ownerId,
+  row,
+  empresa,
+  onClose,
+}: {
+  ownerId: string;
+  row: ClientRow;
+  empresa: Company | null;
+  onClose: () => void;
+}) {
+  // La dirección, el teléfono y el correo de facturación salen de la empresa completa (`GET /company`).
+  const { body, faltan } = datosParaCompletarAlta({ userId: ownerId, empresa: empresa ?? row.company ?? {}, dueño: row.owner });
   return <CompletarAltaDialog body={body} faltan={faltan} onClose={onClose} />;
 }
 
 /** Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). */
-function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDelDueño: ClientRow[]; now?: Date }) {
+function Acciones({
+  row,
+  empresa,
+  empresasDelDueño,
+  now,
+}: {
+  row: ClientRow;
+  empresa: Company | null;
+  empresasDelDueño: ClientRow[];
+  now?: Date;
+}) {
   const [abierta, setAbierta] = useState<Accion | null>(null);
   const client = row.client?.subscriptionId ? row.client : null;
   const companyId = row.companyId;
@@ -268,23 +294,23 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
           <span className="font-medium">{textoBajadaPendiente(client.pendingPlan, client.nextChargeDate)}</span>
           {/* Con la baja programada ya no hay cambios de plan: la bajada pendiente se muestra, pero no se deshace. */}
-          {enFlow && !row.bajaProgramada && boton("deshacerCambio", "Deshacer cambio")}
+          {enFlow && !row.cancelScheduled && boton("deshacerCambio", "Deshacer cambio")}
         </div>
       )}
-      {client && row.bajaProgramada && (
+      {client && row.cancelScheduled && (
         <div className="space-y-0.5 text-[13px]">
           <p className="font-medium">{`Baja programada para el ${diaCorto(client.endDate, true)}${client.cancelReason ? ` · ${client.cancelReason}` : ""}`}</p>
           {enFlow && <p className="text-pc-text-muted">{FLOW_NO_DESHACE_BAJA}</p>}
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {client && manual && !row.bajaProgramada && boton("pago", "Registrar pago")}
-        {client && manual && !row.bajaProgramada && boton("extender", "Extender")}
-        {client && (manual || enFlow) && !row.bajaProgramada && !terminada && boton("cambiarPlan", "Cambiar plan")}
+        {client && manual && !row.cancelScheduled && boton("pago", "Registrar pago")}
+        {client && manual && !row.cancelScheduled && boton("extender", "Extender")}
+        {client && (manual || enFlow) && !row.cancelScheduled && !terminada && boton("cambiarPlan", "Cambiar plan")}
         {/* Con la baja programada el backend rechaza sumar add-ons (SUBSCRIPTION_CANCELING); quitar los que tiene sigue. */}
-        {client && !row.bajaProgramada && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
-        {sePuedeDarDeBaja && !row.bajaProgramada && boton("baja", "Dar de baja")}
-        {client && row.bajaProgramada && manual && client.canUndoCancel && boton("deshacerBaja", "Deshacer baja")}
+        {client && !row.cancelScheduled && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
+        {sePuedeDarDeBaja && !row.cancelScheduled && boton("baja", "Dar de baja")}
+        {client && row.cancelScheduled && manual && client.canUndoCancel && boton("deshacerBaja", "Deshacer baja")}
         {sePuedeDarDeBaja && empresas.length > 0 && boton("cortar", "Cortar ahora")}
         {companyId && boton("eximir", exencion ? "Cambiar exención" : exentaPorConfiguracion ? "Eximir en el panel" : "Eximir")}
         {companyId && exencion && boton("quitarExencion", "Quitar exención")}
@@ -307,7 +333,7 @@ function Acciones({ row, empresasDelDueño, now }: { row: ClientRow; empresasDel
       {companyId && abierta === "quitarExencion" && <QuitarExencionDialog companyId={companyId} onClose={cerrar} />}
       {companyId && abierta === "suspension" && <SuspensionDialog companyId={companyId} suspendida={row.suspended} onClose={cerrar} />}
       {ownerId && abierta === "reenviar" && <ReenviarLinkDialog userId={ownerId} correo={row.owner?.email ?? null} onClose={cerrar} />}
-      {completar && ownerId && abierta === "completar" && <CompletarAlta ownerId={ownerId} row={row} onClose={cerrar} />}
+      {completar && ownerId && abierta === "completar" && <CompletarAlta ownerId={ownerId} row={row} empresa={empresa} onClose={cerrar} />}
     </Seccion>
   );
 }
@@ -383,8 +409,8 @@ function AddOnsYRuc({ client, now }: { client: AdminClient; now?: Date }) {
 }
 
 /**
- * Plan 13 R1 (tanda-3-diseno §5.5): las reglas de riesgo o de oportunidad que aplican a este cliente. Las que se cumplen
- * dicen su dato; la que no tiene dato dice «sin datos» (o «cargando» mientras se pide) y no cuenta; las que no se cumplen
+ * Plan 13 R1 (tanda-3-diseno §5.5): las reglas de riesgo o de oportunidad que aplican a este cliente, tal como las evaluó
+ * el backend. Las que se cumplen dicen su dato; la que no tiene dato dice «sin datos» y no cuenta; las que no se cumplen
  * no se escriben.
  */
 function BloqueSenales({
@@ -394,11 +420,11 @@ function BloqueSenales({
   tono,
 }: {
   titulo: string;
-  reglas: ReglaEvaluada[];
+  reglas: InsightsRule[];
   vacio: string;
   tono: "bad" | "info";
 }) {
-  const visibles = reglas.filter((r) => r.estado !== "no");
+  const visibles = reglas.filter((r) => r.status !== "no");
   return (
     <Seccion titulo={titulo}>
       {visibles.length === 0 ? (
@@ -406,15 +432,15 @@ function BloqueSenales({
       ) : (
         <ul className="space-y-1.5 text-[13px]">
           {visibles.map((r) =>
-            r.estado === "cumple" ? (
-              r.senales.map((s) => (
-                <li key={`${r.id}-${s.dato}`}>
+            r.status === "cumple" ? (
+              r.signals.map((s) => (
+                <li key={`${r.id}-${s.detail}`}>
                   <span aria-hidden className={cn("mr-1.5", tono === "bad" ? "text-pc-bad" : "text-pc-info")}>
                     ●
                   </span>
-                  <span className="font-medium text-pc-text">{r.regla}</span>
-                  {/* Cuando el dato repite la regla («renovación apagada en Flow») no se escribe dos veces. */}
-                  {s.dato.toLowerCase() !== r.regla.toLowerCase() && <span className="text-pc-text-muted">{` · ${s.dato}`}</span>}
+                  <span className="font-medium text-pc-text">{r.rule}</span>
+                  {/* Cuando el dato repite la regla («renovación apagada en Flow o Shopify») no se escribe dos veces. */}
+                  {s.detail.toLowerCase() !== r.rule.toLowerCase() && <span className="text-pc-text-muted">{` · ${s.detail}`}</span>}
                 </li>
               ))
             ) : (
@@ -422,7 +448,7 @@ function BloqueSenales({
                 <span aria-hidden className="mr-1.5">
                   ○
                 </span>
-                {`${r.regla} · ${textoSinDato(r)}`}
+                {`${r.rule} · sin datos`}
               </li>
             ),
           )}
@@ -433,9 +459,9 @@ function BloqueSenales({
 }
 
 /** «Señales» (riesgo) solo para quien paga; «Oportunidades» para quien tenga alguna regla que le aplique. */
-function SenalesFicha({ senales }: { senales: SenalesDeFila }) {
-  const deRiesgo = senales.reglas.filter((r) => r.tipo === "riesgo");
-  const deOportunidad = senales.reglas.filter((r) => r.tipo === "oportunidad");
+function SenalesFicha({ senales }: { senales: InsightsSignals }) {
+  const deRiesgo = senales.rules.filter((r) => r.type === "riesgo");
+  const deOportunidad = senales.rules.filter((r) => r.type === "oportunidad");
   return (
     <>
       {deRiesgo.length > 0 && <BloqueSenales titulo="Señales" reglas={deRiesgo} vacio="Sin señales de riesgo" tono="bad" />}
@@ -451,7 +477,7 @@ function SenalesFicha({ senales }: { senales: SenalesDeFila }) {
  * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide el equipo.
  */
 function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
-  const lista = row.integraciones;
+  const lista = row.integrations;
   return (
     <Seccion titulo="Integraciones">
       {lista === null ? (
@@ -461,19 +487,19 @@ function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
       ) : (
         <ul className="space-y-1 text-[13px]">
           {lista.map((i) => (
-            <li key={i.codigo} className="flex flex-wrap items-center justify-between gap-2">
+            <li key={i.code} className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5">
-                <span className="font-medium text-pc-text">{nombreIntegracion(i.codigo)}</span>
-                <Pastilla tono={esDelCorte(i) ? "warn" : "info"}>{esDelCorte(i) ? "Entra en el corte" : "Informativa"}</Pastilla>
+                <span className="font-medium text-pc-text">{i.name}</span>
+                <Pastilla tono={i.cut ? "warn" : "info"}>{i.cut ? "Entra en el corte" : "Informativa"}</Pastilla>
               </span>
               <span className="whitespace-nowrap text-pc-text-muted">
-                {i.ultimaActividad ? haceTexto(i.ultimaActividad, now) : (i.detalle ?? "sin dato")}
+                {i.lastActivity ? haceTexto(i.lastActivity, now) : (i.detail ?? "sin dato")}
               </span>
             </li>
           ))}
         </ul>
       )}
-      {conectadaSinAcceso(row) && (
+      {row.connectedWithoutAccess && (
         <p className="text-[12px] text-pc-warn">
           Conectada y sin acceso: si se prende INTEGRATIONS_ENFORCEMENT, las integraciones que entran en el corte dejan de traer datos.
         </p>
@@ -484,17 +510,21 @@ function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
 
 export function ClienteFicha({
   row,
+  empresa = null,
   clients,
-  senales = null,
   now,
   nowDialogos,
   empresasDelDueño = [],
   onOpenChange,
 }: {
   row: ClientRow | null;
+  /**
+   * La empresa completa de `GET /company` (teléfono, correo de facturación, tiendas, cuestionario): lo que el backend no
+   * agrega a la fila. Sin ella esas líneas dicen «—» y las secciones de tiendas y cuestionario no se muestran.
+   */
+  empresa?: Company | null;
+  /** Los canales de adquisición para «Cambiar» el canal. */
   clients: AdminClients | null;
-  /** Plan 13 R1: las reglas de riesgo y de oportunidad de este cliente. Sin ellas la ficha no muestra esos dos bloques. */
-  senales?: SenalesDeFila | null;
   now: Date;
   /** Las filas (empresas) del mismo dueño, la abierta incluida: «Cortar ahora» pide elegir cuál si son varias. */
   empresasDelDueño?: ClientRow[];
@@ -503,12 +533,12 @@ export function ClienteFicha({
   onOpenChange: (open: boolean) => void;
 }) {
   const c = row?.client ?? null;
-  const acceso = row ? accessLabel(row, clients) : null;
+  const acceso = row?.access ?? null;
 
   const copiar = async () => {
     if (!row) return;
     try {
-      await navigator.clipboard.writeText(textoContacto(row));
+      await navigator.clipboard.writeText(textoContacto(row, empresa));
       toast.success("Contacto copiado");
     } catch {
       toast.error("No se pudo copiar el contacto");
@@ -531,13 +561,13 @@ export function ClienteFicha({
               </SheetDescription>
             </SheetHeader>
 
-            {senales && <SenalesFicha senales={senales} />}
+            <SenalesFicha senales={row.signals} />
 
             <Seccion titulo="Datos y contacto">
               <dl className="space-y-1">
                 <Dato label="RUC">{row.company?.cuit}</Dato>
-                <Dato label="Teléfono de la empresa">{row.company?.phone}</Dato>
-                <Dato label="Correo de facturación">{row.company?.billingEmail}</Dato>
+                <Dato label="Teléfono de la empresa">{empresa?.phone}</Dato>
+                <Dato label="Correo de facturación">{empresa?.billingEmail}</Dato>
                 <Dato label="Dueño">{row.owner ? fullName(row.owner) : row.signInKnown ? "—" : "sin datos"}</Dato>
                 <Dato label="Correo del dueño">{row.owner?.email}</Dato>
                 <Dato label="Teléfono del dueño">{row.owner?.phoneNumber}</Dato>
@@ -577,7 +607,7 @@ export function ClienteFicha({
               </Seccion>
             )}
 
-            <Acciones key={`acciones-${row.key}`} row={row} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
+            <Acciones key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
 
             <Seccion titulo="Pagos">
               <Pagos userId={row.ownerId} />
@@ -611,22 +641,20 @@ export function ClienteFicha({
 
             {row.companyId && <IntegracionesFicha row={row} now={now} />}
 
-            {row.company && (
+            {empresa && (
               <Seccion titulo="Tiendas y canales">
                 <p className="text-[13px]">
-                  {row.company.stores && row.company.stores.length > 0
-                    ? row.company.stores.map((s) => s.name).join(" · ")
-                    : "Sin tiendas"}
+                  {empresa.stores && empresa.stores.length > 0 ? empresa.stores.map((s) => s.name).join(" · ") : "Sin tiendas"}
                 </p>
-                {row.company.sales_channels && row.company.sales_channels.length > 0 && (
-                  <p className="text-[12px] text-pc-text-muted">Canales: {row.company.sales_channels.join(", ")}</p>
+                {empresa.sales_channels && empresa.sales_channels.length > 0 && (
+                  <p className="text-[12px] text-pc-text-muted">Canales: {empresa.sales_channels.join(", ")}</p>
                 )}
               </Seccion>
             )}
 
-            {row.company && (
+            {empresa && (
               <Seccion titulo="Cuestionario">
-                <CompanyOnboardingSummary company={row.company} />
+                <CompanyOnboardingSummary company={empresa} />
               </Seccion>
             )}
 

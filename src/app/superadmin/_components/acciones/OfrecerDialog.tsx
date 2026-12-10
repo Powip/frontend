@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import type { FilaAddOn } from "@/lib/superadmin/addons";
 import { toWhatsAppDigits } from "@/lib/phone";
 import type { OfferChannel, OfferDiscount } from "@/lib/superadmin/types";
 import { ofrecerAddOn } from "@/services/superadminActions";
@@ -28,6 +27,12 @@ const LARGO_MENSAJE = 1000;
 
 const ESTILO_ENLACE = "rounded-lg bg-pc-primary px-3 py-1.5 text-[13px] font-semibold text-white";
 
+/** El add-on que se ofrece: su nombre y su código del catálogo (null = no está en el catálogo, no se puede ofrecer). */
+export interface AddOnOfrecido {
+  label: string;
+  code: string | null;
+}
+
 /** Lo que se registró: el enlace se arma con el canal y el mensaje de ese momento, no con lo que quede en el formulario. */
 interface Registrada {
   channel: OfferChannel;
@@ -46,7 +51,7 @@ export function OfrecerDialog({
   empresa: string;
   companyId: string | null;
   userId: string;
-  fila: FilaAddOn;
+  fila: AddOnOfrecido;
   telefono: string | null;
   email: string | null;
   onClose: () => void;

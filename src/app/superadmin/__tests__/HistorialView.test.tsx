@@ -3,9 +3,9 @@
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { buildClientRows } from "@/lib/superadmin/model";
 import type { AdminAction, AdminClients } from "@/lib/superadmin/types";
 import { ClienteFicha } from "../_components/ClienteFicha";
+import { filaDeEmpresa } from "./fixtures/insights";
 import { HistorialView } from "../_components/HistorialView";
 
 const mockPush = jest.fn();
@@ -58,10 +58,6 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
   useAdminClients: () => mockHooks.clients,
   useClientPayments: () => ok([]),
-  // Las tarjetas de add-ons de la ficha (T4-2) tienen su propia prueba: acá solo tienen que poder pintarse.
-  useAdminOverview: () => ok({ addOnCatalog: [] }),
-  usePlatformUsage: () => ok({ generatedAt: "", from: "", to: "", rows: [] }),
-  useSunatUsage: () => ok({ sunat: { ok: true, rows: [] } }),
   useOffers: () => ok([]),
 }));
 
@@ -126,7 +122,7 @@ it("filtra por tipo de acción", () => {
 
 it("historial caído no rompe la ficha", () => {
   mockHooks.actions = caido;
-  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
   render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
   const ficha = screen.getByRole("dialog");
   expect(within(ficha).getByText("No se pudo leer el historial")).toBeInTheDocument();
@@ -136,7 +132,7 @@ it("historial caído no rompe la ficha", () => {
 });
 
 it("la ficha muestra las acciones de su dueño y su empresa", () => {
-  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
   render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
   const ficha = screen.getByRole("dialog");
   expect(within(ficha).getByText(/Eximió sin fecha/)).toBeInTheDocument();
@@ -175,7 +171,7 @@ it("sin aviso no sale ninguna nota de historial incompleto", () => {
 
 it("la ficha también dice qué historial falta", () => {
   mockHooks.actions = { ...ok([accion("a1")]), aviso: "Falta el historial de suscripciones" };
-  const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+  const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
   render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
   const ficha = screen.getByRole("dialog");
   expect(within(ficha).getByText("Falta el historial de suscripciones")).toBeInTheDocument();
@@ -208,7 +204,7 @@ describe("el nombre de la cuenta en las acciones de Usuarios", () => {
   });
 
   const ficha = () => {
-    const [row] = buildClientRows({ companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }], clients: clientes, users: [], usage: null, now: NOW });
+    const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
     render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
     return within(screen.getByRole("dialog"));
   };

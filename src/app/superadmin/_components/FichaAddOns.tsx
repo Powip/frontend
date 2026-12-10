@@ -2,27 +2,20 @@
 
 import { type ReactNode, useState } from "react";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
-import { useAdminOverview, useOffers, usePlatformUsage, useSunatUsage } from "@/hooks/useSuperadminData";
-import {
-  type AddOnDeCliente,
-  addOnsDeFila,
-  CANAL_OFERTA,
-  datosParaOfrecer,
-  type FilaAddOn,
-  filasAddOns,
-  textoEstado,
-  ultimaOferta,
-} from "@/lib/superadmin/addons";
+import { useOffers } from "@/hooks/useSuperadminData";
+import { CANAL_OFERTA, datosParaOfrecer, textoEstado, ultimaOferta } from "@/lib/superadmin/addons";
 import { diaCorto } from "@/lib/superadmin/fechas";
-import { type ClientRow, gatewayLabel } from "@/lib/superadmin/model";
-import type { AdminClient, AdminOffer, AdminOverview, PlatformUsage } from "@/lib/superadmin/types";
-import type { UsoAddOns } from "@/services/superadminPlataforma";
+import { gatewayLabel } from "@/lib/superadmin/model";
+import type { AdminClient, AdminOffer, InsightsAddOn, InsightsRow } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
-import { OfrecerDialog } from "./acciones/OfrecerDialog";
-import { Bloque, EstadoCliente, Pastilla } from "./ui";
+import { type AddOnOfrecido, OfrecerDialog } from "./acciones/OfrecerDialog";
+import { EstadoCliente, Pastilla } from "./ui";
 
 // FEAT-37 T4-2 — las dos tarjetas del jefe en la ficha del cliente (tanda-4-diseno §8.4): «Suscripción» y «Add-ons del
-// negocio», lo contratado contra el uso real. Los estados y el uso salen de `lib/superadmin/addons.ts`.
+// negocio», lo contratado contra el uso real. Desde T5-1 el estado, el uso y el ingreso de cada add-on llegan
+// calculados en la fila de `admin/insights` (`row.addOns`): acá solo se pintan.
+
+type ClientRow = InsightsRow;
 
 const SIN_DATO = "—";
 
@@ -94,9 +87,9 @@ function Suscripcion({ row }: { row: ClientRow }) {
 }
 
 /** El precio del catálogo, solo en las filas a la venta: una fila «Próximamente» o apagada no lo muestra. */
-function precioDeCatalogo(a: AddOnDeCliente): string | null {
-  const precio = a.fila.precioMes ?? 0;
-  if (a.estado === "PROXIMAMENTE" || !a.fila.activo || precio <= 0) return null;
+function precioDeCatalogo(a: InsightsAddOn): string | null {
+  const precio = a.monthlyPrice ?? 0;
+  if (a.status === "PROXIMAMENTE" || !a.active || precio <= 0) return null;
   return `${formatSolesDecimales(precio)} /mes`;
 }
 
@@ -107,9 +100,9 @@ function textoOferta(o: AdminOffer): string {
 }
 
 /** Contratado deja su monto por mes; el regalado, «S/ 0»; el resto no deja nada. */
-function ingresoDelMes(a: AddOnDeCliente): string | null {
-  if (a.estado === "CONTRATADO" && a.ingresoMes !== null) return formatSolesDecimales(a.ingresoMes);
-  if (a.estado === "SIN_COBRAR" && a.tieneAddOn) return "S/ 0";
+function ingresoDelMes(a: InsightsAddOn): string | null {
+  if (a.status === "CONTRATADO" && a.monthlyIncome !== null) return formatSolesDecimales(a.monthlyIncome);
+  if (a.status === "SIN_COBRAR" && a.owned) return "S/ 0";
   return null;
 }
 
@@ -128,22 +121,15 @@ function Aviso({ tono, children }: { tono: "warn" | "bad"; children: ReactNode }
 
 function TablaAddOns({
   row,
-  catalogo,
-  usage,
-  sunat,
+  items,
   ofertas,
   onOfrecer,
 }: {
   row: ClientRow;
-  catalogo: AdminOverview["addOnCatalog"];
-  /** null = todavía carga o falló: el uso de ese bloque es desconocido («—»), nunca un 0. */
-  usage: PlatformUsage | null;
-  sunat: UsoAddOns["sunat"] | null;
+  items: InsightsAddOn[];
   ofertas: AdminOffer[] | undefined;
-  onOfrecer: (fila: FilaAddOn) => void;
+  onOfrecer: (addOn: AddOnOfrecido) => void;
 }) {
-  const items = addOnsDeFila(row, filasAddOns(catalogo), usage, sunat);
-
   return (
     <>
       <div className="overflow-x-auto">
@@ -167,29 +153,29 @@ function TablaAddOns({
           </thead>
           <tbody>
             {items.map((a) => {
-              const { texto, tono } = textoEstado(a.estado);
+              const { texto, tono } = textoEstado(a.status);
               const precio = precioDeCatalogo(a);
               const ingreso = ingresoDelMes(a);
-              const oferta = ultimaOferta(ofertas, row.ownerId, a.fila.code);
+              const oferta = ultimaOferta(ofertas, row.ownerId, a.code);
               return (
-                <tr key={a.fila.key} className="border-t border-pc-border-soft align-top">
+                <tr key={a.key} className="border-t border-pc-border-soft align-top">
                   <td className="py-2 pr-2">
-                    <span aria-hidden="true">{a.fila.icono}</span> <span className="font-medium">{a.fila.label}</span>
+                    <span aria-hidden="true">{a.icon}</span> <span className="font-medium">{a.label}</span>
                     {precio && <div className="text-[11px] tabular-nums text-pc-text-muted">{precio}</div>}
                   </td>
                   <td className="py-2 pr-2">
                     <Pastilla tono={tono}>{texto}</Pastilla>
                   </td>
                   <td className="py-2 pr-2 text-[12px]">
-                    {a.noLoUsa ? <span className="font-semibold text-pc-bad">No lo usa</span> : a.usoTexto}
+                    {a.notUsed ? <span className="font-semibold text-pc-bad">No lo usa</span> : a.usageText}
                   </td>
                   <td className="space-y-1 py-2 text-right">
                     {ingreso && <div className="font-bold tabular-nums">{ingreso}</div>}
-                    {a.ofrecible && row.ownerId && (
+                    {a.offerable && row.ownerId && (
                       <button
                         type="button"
-                        aria-label={`Ofrecer ${a.fila.label}`}
-                        onClick={() => onOfrecer(a.fila)}
+                        aria-label={`Ofrecer ${a.label}`}
+                        onClick={() => onOfrecer(a)}
                         className={BOTON_OFRECER}
                       >
                         Ofrecer
@@ -205,38 +191,29 @@ function TablaAddOns({
           </tbody>
         </table>
       </div>
-      {items.some((a) => a.estado === "SIN_COBRAR") && (
+      {items.some((a) => a.status === "SIN_COBRAR") && (
         <Aviso tono="warn">
           ⚠ Tiene add-ons que no estás cobrando: revisá si son de regalo o cargalos a la suscripción.
         </Aviso>
       )}
-      {items.some((a) => a.noLoUsa) && <Aviso tono="bad">⚠ Paga add-ons que no usa: riesgo de baja.</Aviso>}
+      {items.some((a) => a.notUsed) && <Aviso tono="bad">⚠ Paga add-ons que no usa: riesgo de baja.</Aviso>}
     </>
   );
 }
 
 function AddOnsDelNegocio({ row }: { row: ClientRow }) {
-  // Los cuatro bloques se piden juntos, no uno detrás de otro; cada uno falla solo.
-  const overview = useAdminOverview();
-  const usage = usePlatformUsage();
-  const sunat = useSunatUsage();
+  // Las ofertas son lo único que se pide aparte: si fallan, la tabla sigue sin el «Ofrecido el…».
   const ofertas = useOffers();
-  const [ofreciendo, setOfreciendo] = useState<FilaAddOn | null>(null);
+  const [ofreciendo, setOfreciendo] = useState<AddOnOfrecido | null>(null);
   const datosOferta = datosParaOfrecer(row);
   return (
     <Tarjeta titulo="Add-ons del negocio" subtitulo="contratado contra uso real">
-      <Bloque query={overview} nombre="los add-ons" variante="tabla">
-        {(data) => (
-          <TablaAddOns
-            row={row}
-            catalogo={data.addOnCatalog ?? []}
-            usage={usage.data ?? null}
-            sunat={sunat.data?.sunat ?? null}
-            ofertas={ofertas.data}
-            onOfrecer={setOfreciendo}
-          />
-        )}
-      </Bloque>
+      {row.addOns === null ? (
+        // El backend no pudo leer el catálogo o las suscripciones: no se inventa una tabla vacía.
+        <p className="text-[13px] text-pc-text-muted">sin datos de add-ons</p>
+      ) : (
+        <TablaAddOns row={row} items={row.addOns} ofertas={ofertas.data} onOfrecer={setOfreciendo} />
+      )}
       {ofreciendo && datosOferta && (
         <OfrecerDialog {...datosOferta} fila={ofreciendo} onClose={() => setOfreciendo(null)} />
       )}

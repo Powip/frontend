@@ -1,22 +1,21 @@
 /**
- * Tests: tarjetas «Suscripción» y «Add-ons del negocio» de la ficha del cliente (FEAT-37 T4-2). Datos inventados.
+ * Tests: tarjetas «Suscripción» y «Add-ons del negocio» de la ficha del cliente (FEAT-37 T4-2). Desde T5-1 el estado,
+ * el uso y el ingreso de cada add-on llegan en `row.addOns` de `admin/insights`: acá se prueba que se pintan; cómo se
+ * calculan se prueba en ms-subscription. Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { buildClientRows, type ClientRow } from "@/lib/superadmin/model";
-import type { AdminClient, AdminClients, AdminOffer, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import type { AdminClient, AdminClients, AdminOffer, InsightsRow, UserSummary } from "@/lib/superadmin/types";
 import { ofrecerAddOn } from "@/services/superadminActions";
 import { ClienteFicha } from "../_components/ClienteFicha";
 import { FichaAddOns } from "../_components/FichaAddOns";
+import { addOn, addOnsBase, clienteAdmin, fila as filaBase, usuario } from "./fixtures/insights";
 
 jest.mock("@/services/superadminActions", () => ({ ofrecerAddOn: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const mockHooks: Record<string, unknown> = {};
 jest.mock("@/hooks/useSuperadminData", () => ({
-  useAdminOverview: () => mockHooks.overview,
-  usePlatformUsage: () => mockHooks.usage,
-  useSunatUsage: () => mockHooks.sunat,
   useOffers: () => mockHooks.offers,
   // Solo para montar la ficha entera.
   useClientPayments: () => mockHooks.vacio,
@@ -28,22 +27,7 @@ const mockOfrecer = ofrecerAddOn as jest.Mock;
 
 const NOW = new Date("2026-12-10T15:00:00Z");
 
-const ok = <T,>(data: T) => ({
-  data,
-  isPending: false,
-  isError: false,
-  isFetching: false,
-  error: null,
-  refetch: jest.fn(),
-});
-const cargando = () => ({
-  data: undefined,
-  isPending: true,
-  isError: false,
-  isFetching: true,
-  error: null,
-  refetch: jest.fn(),
-});
+const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
 const fallo = () => ({
   data: undefined,
   isPending: false,
@@ -53,108 +37,18 @@ const fallo = () => ({
   refetch: jest.fn(),
 });
 
-const CATALOGO = [
-  { code: "courier", name: "Courier", monthlyAmount: 49, active: true },
-  { code: "sunat", name: "Facturación electrónica", monthlyAmount: 39, active: true },
-  { code: "marketplace", name: "Marketplace", monthlyAmount: 29, active: true },
-  // Apagado en el catálogo, con un precio provisional: la fila dice «Próximamente» y no muestra precio.
-  { code: "crm_pau", name: "CRM chat + Pau", monthlyAmount: 119, active: false },
-];
+const cliente = (over: Partial<AdminClient> = {}): AdminClient =>
+  clienteAdmin("u1", { plan: "Plan Base", planMrr: 99, addOnsMrr: 0, durationDays: 30, subscriptionId: "s1", ...over });
 
-const usoDe = (over: Partial<PlatformUsage["rows"][number]> = {}): PlatformUsage => ({
-  generatedAt: "",
-  from: "2026-11-10",
-  to: "2026-12-09",
-  rows: [
-    {
-      companyId: "c1",
-      created: 0,
-      leads: 0,
-      worked: 0,
-      workedPrev: 0,
-      delivered: 0,
-      deliveredAmount: 0,
-      lastOrderAt: null,
-      marketplaceOrders: 0,
-      shalomOlvaGuides: 0,
-      ...over,
-    },
-  ],
-});
+const dueño: UserSummary = usuario("u1", { name: "Dueño", surname: "Prueba", phoneNumber: "+51 999 888 777", companyId: "c1" });
 
-const cliente = (over: Partial<AdminClient> = {}): AdminClient => ({
-  userId: "u1",
-  state: "PAYING",
-  chargeInProgress: false,
-  access: "OK",
-  plan: "Plan Base",
-  gateway: "FLOW",
-  startDate: "2026-11-25",
-  endDate: "2026-12-24",
-  autoRenewal: true,
-  mrr: 99,
-  planMrr: 99,
-  addOnsMrr: 0,
-  nextChargeDate: "2026-12-25",
-  nextAmount: 99,
-  pendingPlan: null,
-  scheduled: null,
-  addOns: [],
-  extraRucs: [],
-  firstPaymentAt: null,
-  lastPaymentAt: null,
-  lastPaymentAmount: null,
-  paymentsCount: 1,
-  totalPaid: 99,
-  lastFailedAt: null,
-  checkoutAttempts: 0,
-  subscriptionId: "s1",
-  flowCharging: null,
-  durationDays: 30,
-  acquisitionChannel: null,
-  acquisitionPartnerCode: null,
-  cancelRequestedAt: null,
-  cancelReason: null,
-  canUndoCancel: false,
-  ...over,
-});
+/** La fila de la empresa c1 tal como la manda el backend; por defecto con las cinco filas de add-ons sin nada. */
+const fila = (client: AdminClient | null, over: Partial<InsightsRow> = {}): InsightsRow =>
+  filaBase("c1", { owner: dueño, client, state: client?.state ?? "NEVER_PAID", ...over });
 
-const dueño: UserSummary = {
-  id: "u1",
-  name: "Dueño",
-  surname: "Prueba",
-  email: "dueno@ejemplo.test",
-  phoneNumber: "+51 999 888 777",
-  companyId: "c1",
-  roleName: "ADMINISTRADOR",
-  status: true,
-  createdAt: null,
-  lastSignInAt: null,
-};
-
-const fuente = (clients: AdminClient[]): AdminClients => ({
-  generatedAt: "",
-  today: "2026-12-10",
-  accessDeadline: null,
-  pilotCompanyIds: [],
-  exemptCompanyIds: [],
-  suspendedCompanyIds: [],
-  accessOverrides: [],
-  accessWithoutSubscription: null,
-  acquisitionChannels: [],
-  clients,
-});
-
-function fila(client: AdminClient | null, over: { users?: UserSummary[]; conEmpresa?: boolean } = {}): ClientRow {
-  const [row] = buildClientRows({
-    companies: [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }],
-    clients: fuente(client ? [client] : []),
-    users: over.users ?? [dueño],
-    usage: null,
-    now: NOW,
-  });
-  return row;
-}
+/** Las cinco filas del catálogo con los cambios dados por clave. */
+const addOns = (cambios: Partial<Record<string, Partial<ReturnType<typeof addOn>>>>) =>
+  addOnsBase().map((a) => (cambios[a.key] ? { ...a, ...cambios[a.key] } : a));
 
 const oferta = (over: Partial<AdminOffer> = {}): AdminOffer => ({
   id: "o1",
@@ -181,14 +75,11 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockOfrecer.mockReset().mockResolvedValue({ id: "o1" });
-  mockHooks.overview = ok({ addOnCatalog: CATALOGO });
-  mockHooks.usage = ok(usoDe());
-  mockHooks.sunat = ok({ sunat: { ok: true, rows: [] } });
   mockHooks.offers = ok([]);
   mockHooks.vacio = ok([]);
 });
 
-const pintar = (row: ClientRow) =>
+const pintar = (row: InsightsRow) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <FichaAddOns row={row} />
@@ -274,29 +165,36 @@ describe("tarjeta «Suscripción»", () => {
     expect(tarjeta("Suscripción").queryByText("Plan actual")).not.toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Add-ons del negocio" })).toBeInTheDocument();
   });
+
+  it("sin datos de suscripciones (estado null) no dice «Sin suscripción»", () => {
+    pintar(fila(null, { state: null }));
+    expect(tarjeta("Suscripción").getByText("sin datos de suscripciones")).toBeInTheDocument();
+  });
 });
 
 describe("tarjeta «Add-ons del negocio»", () => {
-  it("tablaConEstadosYUso", () => {
-    mockHooks.usage = ok(usoDe({ shalomOlvaGuides: 12, marketplaceOrders: 0 }));
-    mockHooks.sunat = ok({ sunat: { ok: true, rows: [{ companyId: "c1", count: 7 }] } });
+  it("pinta el estado, el uso y el ingreso que trae la fila, en el orden en que llegan", () => {
     pintar(
-      fila(
-        cliente({
-          planMrr: 99,
-          addOnsMrr: 49,
-          addOns: [{ code: "courier", name: "Courier", amount: 49, endDate: null, manual: false }],
+      fila(cliente(), {
+        addOns: addOns({
+          courier: { status: "CONTRATADO", usage: 12, usageText: "12 guías / 30 d", monthlyIncome: 49, owned: true, offerable: false },
+          sunat: { status: "SIN_COBRAR", usage: 7, usageText: "7 comprobantes / 30 d" },
+          marketplace: { usage: 0, usageText: "0 pedidos / 30 d" },
         }),
-      ),
+      }),
     );
 
-    const card = tarjeta("Add-ons del negocio");
-    expect(card.getByText("contratado contra uso real")).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("table", { name: "Add-ons del negocio" }))
-        .getAllByRole("columnheader")
-        .map((c) => c.textContent),
-    ).toEqual(["Add-on", "Estado", "Uso real", "Ingreso por mes"]);
+    expect(tarjeta("Add-ons del negocio").getByText("contratado contra uso real")).toBeInTheDocument();
+    const tabla = within(screen.getByRole("table", { name: "Add-ons del negocio" }));
+    expect(tabla.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Add-on", "Estado", "Uso real", "Ingreso por mes"]);
+    const nombres = tabla.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent ?? "");
+    expect(nombres.map((n) => n.replace(/S\/.*$/, "").trim())).toEqual([
+      "🚚 Courier (Shalom/Olva)",
+      "🧾 Facturación Electrónica",
+      "🛒 Marketplace",
+      "🤖 Agentes IA",
+      "⚡ POWIP Payment",
+    ]);
 
     const courier = filaDe("Courier (Shalom/Olva)");
     expect(courier.getByText("Contratado")).toBeInTheDocument();
@@ -317,50 +215,20 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(marketplace.getByRole("button", { name: "Ofrecer Marketplace" })).toBeInTheDocument();
   });
 
-  it("marketplaceViejo: con un ms-ventas viejo el uso de Marketplace es «—», no «undefined pedidos»", () => {
-    const fila0 = { ...usoDe().rows[0] } as Partial<PlatformUsage["rows"][number]>;
-    delete fila0.marketplaceOrders;
-    mockHooks.usage = ok({ ...usoDe(), rows: [fila0 as PlatformUsage["rows"][number]] });
-    pintar(fila(cliente({ addOns: [{ code: "marketplace", name: "Marketplace", amount: 29, endDate: null, manual: false }] })));
-    const marketplace = filaDe("Marketplace");
-    expect(marketplace.getByText("Contratado")).toBeInTheDocument();
-    expect(marketplace.getByText("—")).toBeInTheDocument();
-    expect(marketplace.queryByText("No lo usa")).not.toBeInTheDocument();
-    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Paga add-ons que no usa/)).not.toBeInTheDocument();
-  });
-
-  it("las filas van en el orden del jefe y las que no se pueden vender dicen «Próximamente» sin precio", () => {
-    pintar(fila(cliente()));
-    const nombres = within(screen.getByRole("table", { name: "Add-ons del negocio" }))
-      .getAllByRole("row")
-      .slice(1)
-      .map((r) => r.querySelector("td")?.textContent ?? "");
-    expect(nombres[0]).toContain("Courier (Shalom/Olva)");
-    expect(nombres[1]).toContain("Facturación Electrónica");
-    expect(nombres[2]).toContain("Marketplace");
-    expect(nombres[3]).toContain("Agentes IA");
-    expect(nombres[4]).toContain("POWIP Payment");
-
+  it("las que no se pueden vender dicen «Próximamente» sin precio; las demás muestran el del catálogo", () => {
+    pintar(fila(cliente(), { addOns: addOns({ ia: { monthlyPrice: 119 } }) }));
     for (const nombre of ["Agentes IA", "POWIP Payment"]) {
       const f = filaDe(nombre);
       expect(f.getByText("Próximamente")).toBeInTheDocument();
-      // El catálogo tiene S/ 119 provisional para Agentes IA: no se muestra.
+      // El catálogo tiene un precio provisional para Agentes IA: no se muestra.
       expect(f.queryByText(/S\//)).not.toBeInTheDocument();
       expect(f.queryByRole("button", { name: /Ofrecer/ })).not.toBeInTheDocument();
     }
-    // Las filas a la venta muestran el precio del catálogo.
     expect(filaDe("Courier (Shalom/Olva)").getByText("S/ 49.00 /mes")).toBeInTheDocument();
   });
 
   it("un add-on regalado muestra «S/ 0» de ingreso", () => {
-    pintar(
-      fila(
-        cliente({
-          addOns: [{ code: "sunat", name: "Facturación electrónica", amount: 0, endDate: null, manual: true }],
-        }),
-      ),
-    );
+    pintar(fila(cliente(), { addOns: addOns({ sunat: { status: "SIN_COBRAR", monthlyIncome: 0, owned: true, offerable: false } }) }));
     const sunat = filaDe("Facturación Electrónica");
     expect(sunat.getByText("Sin cobrar")).toBeInTheDocument();
     expect(sunat.getByText("S/ 0")).toBeInTheDocument();
@@ -368,8 +236,7 @@ describe("tarjeta «Add-ons del negocio»", () => {
   });
 
   it("avisoSinCobrar", () => {
-    mockHooks.sunat = ok({ sunat: { ok: true, rows: [{ companyId: "c1", count: 3 }] } });
-    pintar(fila(cliente()));
+    pintar(fila(cliente(), { addOns: addOns({ sunat: { status: "SIN_COBRAR", usage: 3, usageText: "3 comprobantes / 30 d" } }) }));
     expect(
       screen.getByText("⚠ Tiene add-ons que no estás cobrando: revisá si son de regalo o cargalos a la suscripción."),
     ).toBeInTheDocument();
@@ -377,9 +244,13 @@ describe("tarjeta «Add-ons del negocio»", () => {
   });
 
   it("avisoPagaYNoUsa", () => {
-    // Paga el courier y no hizo ninguna guía.
-    mockHooks.usage = ok(usoDe({ shalomOlvaGuides: 0 }));
-    pintar(fila(cliente({ addOns: [{ code: "courier", name: "Courier", amount: 49, endDate: null, manual: false }] })));
+    pintar(
+      fila(cliente(), {
+        addOns: addOns({
+          courier: { status: "CONTRATADO", usage: 0, usageText: "0 guías / 30 d", monthlyIncome: 49, notUsed: true, owned: true, offerable: false },
+        }),
+      }),
+    );
     expect(screen.getByText("⚠ Paga add-ons que no usa: riesgo de baja.")).toBeInTheDocument();
     expect(screen.queryByText(/Tiene add-ons que no estás cobrando/)).not.toBeInTheDocument();
     const courier = filaDe("Courier (Shalom/Olva)");
@@ -392,98 +263,28 @@ describe("tarjeta «Add-ons del negocio»", () => {
     expect(screen.queryByText(/⚠/)).not.toBeInTheDocument();
   });
 
-  it("usoNoDisponibleMuestraGuion", () => {
-    mockHooks.sunat = ok({ sunat: { ok: false } });
+  it("un uso que no se pudo medir llega como «—» y no se dice que no lo usa", () => {
     pintar(
-      fila(
-        cliente({
-          addOns: [{ code: "sunat", name: "Facturación electrónica", amount: 39, endDate: null, manual: false }],
-        }),
-      ),
+      fila(cliente(), {
+        addOns: addOns({ sunat: { status: "CONTRATADO", usageText: "—", usageUnknown: true, monthlyIncome: 39, owned: true, offerable: false } }),
+      }),
     );
     const sunat = filaDe("Facturación Electrónica");
     expect(sunat.getByText("Contratado")).toBeInTheDocument();
     expect(sunat.getByText("—")).toBeInTheDocument();
-    // Sin poder medir el uso no se dice que no lo usa.
     expect(sunat.queryByText("No lo usa")).not.toBeInTheDocument();
     expect(screen.queryByText(/riesgo de baja/)).not.toBeInTheDocument();
   });
 
-  it("si el uso de la plataforma o el de SUNAT todavía carga o falla, el uso es «—» y el resto se ve", () => {
-    mockHooks.usage = fallo();
-    mockHooks.sunat = cargando();
-    pintar(fila(cliente()));
-    expect(filaDe("Courier (Shalom/Olva)").getByText("—")).toBeInTheDocument();
-    expect(filaDe("Facturación Electrónica").getByText("—")).toBeInTheDocument();
-    expect(filaDe("Marketplace").getByText("—")).toBeInTheDocument();
-    expect(filaDe("Marketplace").getByText("No tiene")).toBeInTheDocument();
-  });
-
-  it("mientras el catálogo carga la tarjeta muestra su estado de carga y la suscripción sigue", () => {
-    mockHooks.overview = cargando();
-    pintar(fila(cliente()));
-    expect(screen.getByRole("status", { name: /Cargando/ })).toBeInTheDocument();
+  it("sin datos de add-ons (el backend no pudo leer el catálogo) lo dice, sin tabla, y la suscripción sigue", () => {
+    pintar(fila(cliente(), { addOns: null }));
+    expect(tarjeta("Add-ons del negocio").getByText("sin datos de add-ons")).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Add-ons del negocio" })).not.toBeInTheDocument();
     expect(tarjeta("Suscripción").getByText("Plan actual")).toBeInTheDocument();
   });
 
-  it("un servidor sin addOnCatalog no rompe la tarjeta: todo queda «Próximamente» y sin «Ofrecer»", () => {
-    mockHooks.overview = ok({});
-    pintar(fila(cliente()));
-    expect(screen.getByRole("table", { name: "Add-ons del negocio" })).toBeInTheDocument();
-    expect(filaDe("Courier (Shalom/Olva)").getByText("Próximamente")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Ofrecer/ })).not.toBeInTheDocument();
-  });
-
-  it("clienteSinEmpresa: «—» en Uso real, sin «No lo usa» ni avisos de datos que faltan", () => {
-    const [sinEmpresa] = buildClientRows({
-      companies: [],
-      clients: fuente([
-        cliente({
-          addOns: [
-            { code: "courier", name: "Courier", amount: 49, endDate: null, manual: false },
-            { code: "sunat", name: "Facturación electrónica", amount: 0, endDate: null, manual: true },
-          ],
-        }),
-      ]),
-      users: [dueño],
-      usage: null,
-      now: NOW,
-    });
-    expect(sinEmpresa.companyId).toBeNull();
-    pintar(sinEmpresa);
-
-    const courier = filaDe("Courier (Shalom/Olva)");
-    expect(courier.getByText("Contratado")).toBeInTheDocument();
-    expect(courier.getByText("—")).toBeInTheDocument();
-    expect(courier.queryByText("No lo usa")).not.toBeInTheDocument();
-    // Regalado: sin cobrar, S/ 0.
-    const sunat = filaDe("Facturación Electrónica");
-    expect(sunat.getByText("Sin cobrar")).toBeInTheDocument();
-    expect(sunat.getByText("—")).toBeInTheDocument();
-    expect(sunat.getByText("S/ 0")).toBeInTheDocument();
-    // Sin add-on y sin uso que medir: «No tiene».
-    const marketplace = filaDe("Marketplace");
-    expect(marketplace.getByText("No tiene")).toBeInTheDocument();
-    expect(marketplace.getByText("—")).toBeInTheDocument();
-
-    expect(screen.queryByText(/Sin datos de uso/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/riesgo de baja/)).not.toBeInTheDocument();
-    // Lo único que avisa es el add-on regalado.
-    expect(screen.getByText(/Tiene add-ons que no estás cobrando/)).toBeInTheDocument();
-  });
-
-  it("si el catálogo falla lo dice dentro de la tarjeta", () => {
-    mockHooks.overview = fallo();
-    pintar(fila(cliente()));
-    expect(screen.getByText(/No se pudo leer/)).toBeInTheDocument();
-    expect(tarjeta("Suscripción").getByText("Plan actual")).toBeInTheDocument();
-  });
-
   it("sin dueño no hay botones «Ofrecer»", () => {
-    mockHooks.sunat = ok({ sunat: { ok: true, rows: [{ companyId: "c1", count: 3 }] } });
-    const row = { ...fila(cliente()), ownerId: null };
-    pintar(row);
+    pintar(fila(cliente(), { ownerId: null, addOns: addOns({ sunat: { status: "SIN_COBRAR" } }) }));
     expect(filaDe("Facturación Electrónica").getByText("Sin cobrar")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Ofrecer/ })).not.toBeInTheDocument();
   });
@@ -498,10 +299,7 @@ describe("tarjeta «Add-ons del negocio»", () => {
     // Lleva la empresa, el dueño y su contacto.
     fireEvent.click(within(dialogo).getByRole("button", { name: "Registrar oferta" }));
     await waitFor(() => expect(mockOfrecer).toHaveBeenCalledTimes(1));
-    expect(mockOfrecer).toHaveBeenCalledWith(
-      "u1",
-      expect.objectContaining({ companyId: "c1", addOnCode: "courier", channel: "WHATSAPP" }),
-    );
+    expect(mockOfrecer).toHaveBeenCalledWith("u1", expect.objectContaining({ companyId: "c1", addOnCode: "courier", channel: "WHATSAPP" }));
     expect(await within(dialogo).findByRole("link", { name: "Abrir WhatsApp" })).toHaveAttribute(
       "href",
       expect.stringContaining("https://wa.me/51999888777?text="),
@@ -512,7 +310,7 @@ describe("tarjeta «Add-ons del negocio»", () => {
   });
 
   it("si no se conoce el teléfono del dueño la oferta se registra sin enlace", async () => {
-    pintar(fila(cliente(), { users: [] }));
+    pintar(fila(cliente(), { owner: null, team: [] }));
     fireEvent.click(screen.getByRole("button", { name: "Ofrecer Courier (Shalom/Olva)" }));
     const dialogo = await screen.findByRole("dialog");
     fireEvent.click(within(dialogo).getByRole("button", { name: "Registrar oferta" }));
@@ -564,7 +362,19 @@ describe("tarjeta «Add-ons del negocio»", () => {
 });
 
 describe("en la ficha del cliente", () => {
-  const pintarFicha = (row: ClientRow, clients: AdminClients) =>
+  const fuente = (clients: AdminClient[]): AdminClients => ({
+    generatedAt: "",
+    today: "2026-12-10",
+    accessDeadline: null,
+    pilotCompanyIds: [],
+    exemptCompanyIds: [],
+    suspendedCompanyIds: [],
+    accessOverrides: [],
+    accessWithoutSubscription: null,
+    acquisitionChannels: [],
+    clients,
+  });
+  const pintarFicha = (row: InsightsRow, clients: AdminClients) =>
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ClienteFicha row={row} clients={clients} now={NOW} onOpenChange={jest.fn()} />
@@ -600,7 +410,7 @@ describe("en la ficha del cliente", () => {
 
   it("sin suscripción, «Acceso y detalle» solo dice el acceso a la app, si lo hay", () => {
     const sinSuscripcion = { ...fuente([]), accessDeadline: "2026-12-31", accessWithoutSubscription: "AVISO" as const };
-    const { unmount } = pintarFicha(fila(null), sinSuscripcion);
+    const { unmount } = pintarFicha(fila(null, { access: "Aviso" }), sinSuscripcion);
     let ficha = screen.getByRole("dialog");
     expect(within(ficha).getByText("Sin suscripción registrada.")).toBeInTheDocument();
     expect(within(ficha).getByText("Acceso a la app: Aviso.")).toBeInTheDocument();

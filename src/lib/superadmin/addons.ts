@@ -242,7 +242,9 @@ export function ultimaOferta(
  * Lo que necesita el diálogo «Ofrecer» de un cliente: la oferta es para el dueño, con su teléfono y correo (no los de la
  * empresa). Sin dueño no hay a quién ofrecerle: null.
  */
-export function datosParaOfrecer(row: ClientRow): {
+export function datosParaOfrecer(
+  row: Pick<ClientRow, "ownerId" | "name" | "companyId"> & { owner: { phoneNumber: string | null; email: string } | null },
+): {
   empresa: string;
   companyId: string | null;
   userId: string;

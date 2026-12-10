@@ -6,11 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
-import { buildClientRows } from "@/lib/superadmin/model";
 import type { AdminAction, AdminClients, UserSummary } from "@/lib/superadmin/types";
 import { invitar } from "@/services/superadminAlta";
 import { ReenviarLinkDialog } from "../_components/acciones/ReenviarLinkDialog";
 import { ClienteFicha } from "../_components/ClienteFicha";
+import { filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminAlta", () => ({ invitar: jest.fn(), crearEmpresaAlta: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -33,9 +33,6 @@ jest.mock("@/hooks/useSuperadminData", () => {
     useClientPayments: vacio,
     useAdminActions: historial,
     useUsersSummary: vacio,
-    useAdminOverview: sinDatos,
-    usePlatformUsage: sinDatos,
-    useSunatUsage: sinDatos,
     useOffers: sinDatos,
   };
 });
@@ -173,8 +170,8 @@ describe("en la ficha", () => {
     lastSignInAt: null,
   };
 
-  const ficha = (companies = [{ id: "c-1", name: "Tienda de prueba", userId: "u-1", stores: [] }], users: UserSummary[] = [dueño]) => {
-    const [row] = buildClientRows({ companies, clients: clientes, users, usage: null, now: NOW });
+  const ficha = (company = { id: "c-1", name: "Tienda de prueba", userId: "u-1" }, users: UserSummary[] = [dueño]) => {
+    const row = filaDeEmpresa(company, users.find((u) => u.id === company.userId) ?? null);
     conQuery(<ClienteFicha row={row} clients={clientes} now={NOW} nowDialogos={NOW} onOpenChange={jest.fn()} />);
     return screen.getByRole("dialog");
   };
@@ -231,7 +228,7 @@ describe("en la ficha", () => {
   });
 
   it("sin dueño no hay botón", () => {
-    const f = ficha([{ id: "c-1", name: "Tienda de prueba", userId: "", stores: [] }], []);
+    const f = ficha({ id: "c-1", name: "Tienda de prueba", userId: "" }, []);
     expect(within(f).queryByRole("button", { name: "Reenviar link" })).not.toBeInTheDocument();
   });
 });

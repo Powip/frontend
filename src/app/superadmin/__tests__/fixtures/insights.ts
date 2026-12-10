@@ -16,6 +16,7 @@ import type {
   InsightsThresholds,
   UserSummary,
 } from "@/lib/superadmin/types";
+import type { Company } from "@/services/companyService";
 
 export function clienteAdmin(userId: string, over: Partial<AdminClient> = {}): AdminClient {
   return {
@@ -60,7 +61,7 @@ export function usuario(id: string, over: Partial<UserSummary> = {}): UserSummar
     id,
     name: `Nombre ${id}`,
     surname: "Prueba",
-    email: `${id}@ejemplo.test`,
+    email: `${id}@correo.test`,
     phoneNumber: "900000000",
     companyId: null,
     roleName: "ADMINISTRADOR",
@@ -140,7 +141,7 @@ export const addOnsBase = (): InsightsAddOn[] => (["courier", "sunat", "marketpl
  */
 export function fila(key: string, over: Partial<InsightsRow> = {}): InsightsRow {
   const sinEmpresa = key.startsWith("user:");
-  const ownerId = over.ownerId !== undefined ? over.ownerId : sinEmpresa ? key.slice(5) : `u-${key}`;
+  const ownerId = over.ownerId !== undefined ? over.ownerId : over.owner ? over.owner.id : sinEmpresa ? key.slice(5) : `u-${key}`;
   const owner = over.owner !== undefined ? over.owner : ownerId ? usuario(ownerId, { companyId: sinEmpresa ? null : key }) : null;
   const client = over.client !== undefined ? over.client : ownerId ? clienteAdmin(ownerId) : null;
   return {
@@ -186,6 +187,29 @@ export function fila(key: string, over: Partial<InsightsRow> = {}): InsightsRow 
     signals: SIN_SENALES,
     ...over,
   };
+}
+
+/**
+ * Fila de una empresa armada con lo que trae `GET /company` y su dueño, sin suscripción: la usan las pruebas de la
+ * ficha, que reciben además la empresa completa.
+ */
+export function filaDeEmpresa(
+  company: Pick<Company, "id" | "name" | "userId" | "cuit" | "createdAt">,
+  owner: UserSummary | null,
+  over: Partial<InsightsRow> = {},
+): InsightsRow {
+  const ownerId = company.userId || null;
+  return fila(company.id, {
+    name: company.name,
+    company: empresa(company.id, { name: company.name, userId: ownerId, cuit: company.cuit ?? null, createdAt: company.createdAt ?? null }),
+    ownerId,
+    owner,
+    team: owner ? [owner] : [],
+    client: null,
+    state: "NEVER_PAID",
+    lastSignInAt: owner?.lastSignInAt ?? null,
+    ...over,
+  });
 }
 
 export const UMBRALES: InsightsThresholds = {

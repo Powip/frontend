@@ -6,11 +6,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
-import { buildClientRows } from "@/lib/superadmin/model";
 import type { AdminClients, UserSummary } from "@/lib/superadmin/types";
 import type { Company } from "@/services/companyService";
 import { crearEmpresaAlta } from "@/services/superadminAlta";
 import { ClienteFicha } from "../_components/ClienteFicha";
+import { filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminAlta", () => ({ invitar: jest.fn(), crearEmpresaAlta: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -21,9 +21,6 @@ jest.mock("@/hooks/useSuperadminData", () => {
     useClientPayments: vacio,
     useAdminActions: vacio,
     useUsersSummary: vacio,
-    useAdminOverview: sinDatos,
-    usePlatformUsage: sinDatos,
-    useSunatUsage: sinDatos,
     useOffers: sinDatos,
   };
 });
@@ -79,11 +76,11 @@ beforeEach(() => {
   (toast.success as jest.Mock).mockClear();
 });
 
-function ficha(company: Company | null = empresa(), users: UserSummary[] = [dueño()]) {
-  const [row] = buildClientRows({ companies: company ? [company] : [], clients: clientes, users, usage: null, now: NOW });
+function ficha(company: Company = empresa(), users: UserSummary[] = [dueño()]) {
+  const row = filaDeEmpresa(company, users.find((u) => u.id === company.userId) ?? null);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ClienteFicha row={row} clients={clientes} now={NOW} nowDialogos={NOW} onOpenChange={jest.fn()} />
+      <ClienteFicha row={row} empresa={company} clients={clientes} now={NOW} nowDialogos={NOW} onOpenChange={jest.fn()} />
     </QueryClientProvider>,
   );
   return screen.getByRole("dialog");
