@@ -1,5 +1,6 @@
 // FEAT-37 T5-3 — Activación: nombres y etiquetas de lo que calcula ms-subscription (`admin/onboarding`). Nada se deduce
 // acá: los pasos, el estado, los días y las alertas llegan armados; esto solo les pone nombre.
+import { CON_PLAN } from "./model";
 import type { EstadoActivacion, EstadoPaso, FilaActivacion, FuenteActivacion, PasoActivacion, PasoChecklist } from "./types";
 
 type Tono = "ok" | "warn" | "bad" | "info" | "neutro";
@@ -86,9 +87,6 @@ export function nombreDeFila(fila: FilaActivacion, empresaDeInsights?: string | 
     `Usuario ${fila.userId.slice(0, 8)}`
   );
 }
-
-/** Los estados con plan vivo: su alta a medias se retoma desde el paso de la empresa. */
-const CON_PLAN = ["PAYING", "OVERDUE", "COURTESY"];
 
 /**
  * El alta que se retoma desde Altas: «empresa» si tiene plan y le falta la empresa; «cuenta» si se registró y nunca tuvo

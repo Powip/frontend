@@ -1,6 +1,6 @@
 /**
- * Tests: lo que queda del modelo del superadmin en el navegador (FEAT-37, T5-1) — registrados sin pagar, altas
- * pendientes, bajas programadas y vencimientos de Ingresos, el aviso de servicios caídos, edición sin pisar campos, rol
+ * Tests: lo que queda del modelo del superadmin en el navegador (FEAT-37, T5-1) — registrados sin pagar, bajas
+ * programadas y vencimientos de Ingresos, el aviso de servicios caídos, edición sin pisar campos, rol
  * propio, bloque caído y meses con movimiento. Las filas de Clientes, las señales y los avisos se calculan en
  * ms-subscription (`admin/insights`). Datos inventados.
  */
@@ -12,7 +12,6 @@ import {
   gatewayLabel,
   isCustomRole,
   mesesConMovimiento,
-  pendientesDeAlta,
   registradosSinPagar,
   roleLabel,
   usuariosConBaja,
@@ -109,83 +108,7 @@ describe("registradosSinPagar", () => {
   });
 });
 
-describe("pendientesDeAlta (pestaña Altas)", () => {
-  const pendientes = (users: UserSummary[], companies: Company[], list: AdminClient[]) =>
-    pendientesDeAlta({ users, companies, clients: clients(list) });
-  const ids = (r: ReturnType<typeof pendientesDeAlta>) => ({
-    primera: r.conPlanSinEmpresa.map((f) => f.ownerId),
-    segunda: r.sinPlan.map((f) => f.user.id),
-  });
-
-  it("con plan y sin empresa: paga, en mora o en cortesía; una cortesía cae en la primera lista", () => {
-    const users = [
-      user("paga", { roleName: "ADMINISTRADOR" }),
-      user("mora", { roleName: "ADMINISTRADOR" }),
-      user("cortesia", { roleName: "ADMINISTRADOR" }),
-      user("seFue", { roleName: "ADMINISTRADOR" }),
-      user("conEmpresa", { roleName: "ADMINISTRADOR" }),
-    ];
-    const r = pendientes(users, [company("c1", "conEmpresa")], [
-      client("paga", { state: "PAYING" }),
-      client("mora", { state: "OVERDUE" }),
-      client("cortesia", { state: "COURTESY", gateway: "MANUAL", paymentsCount: 0 }),
-      client("seFue", { state: "LOST" }),
-      client("conEmpresa", { state: "PAYING" }),
-    ]);
-    expect(ids(r).primera.sort()).toEqual(["cortesia", "mora", "paga"]);
-    // Ninguna sale en la segunda: la cortesía tiene 0 pagos, pero ya está en la primera; el que se fue pagó.
-    expect(ids(r).segunda).toEqual([]);
-  });
-
-  it("sin plan: USUARIO o ADMINISTRADOR sin empresa y sin pagos; un alta cortada tras el paso 1 cae en la segunda", () => {
-    const users = [
-      user("solo", { roleName: "USUARIO", createdAt: "2026-12-01T03:00:00Z" }),
-      user("cortada", { roleName: "ADMINISTRADOR", createdAt: "2026-12-02T03:00:00Z" }),
-      user("intento", { roleName: "USUARIO" }),
-      user("paga", { roleName: "USUARIO" }),
-      user("equipo", { roleName: "ADMINISTRADOR", companyId: "c1" }),
-      user("dueña", { roleName: "ADMINISTRADOR" }),
-      user("vendedor", { roleName: "VENTAS" }),
-    ];
-    const r = pendientes(users, [company("c1", "dueña")], [
-      client("cortada", { state: "NEVER_PAID", plan: null, paymentsCount: 0 }),
-      client("intento", { state: "NEVER_PAID", plan: null, paymentsCount: 0, checkoutAttempts: 1 }),
-      client("paga", { state: "PAYING", paymentsCount: 1 }),
-    ]);
-    expect(ids(r).segunda.sort()).toEqual(["cortada", "intento", "solo"]);
-    expect(r.sinPlan.find((f) => f.user.id === "intento")?.intento).toBe(true);
-    expect(r.sinPlan.find((f) => f.user.id === "cortada")?.intento).toBe(false);
-    expect(r.sinPlan.find((f) => f.user.id === "solo")?.mes).toBe("2026-11");
-    // «paga» (USUARIO con pagos y sin empresa) está en la primera.
-    expect(ids(r).primera).toEqual(["paga"]);
-  });
-
-  it("nadie aparece en las dos listas", () => {
-    const users = [
-      user("a", { roleName: "ADMINISTRADOR" }),
-      user("b", { roleName: "ADMINISTRADOR" }),
-      user("c", { roleName: "USUARIO" }),
-      user("d", { roleName: "ADMINISTRADOR" }),
-    ];
-    const r = pendientes(users, [], [
-      client("a", { state: "COURTESY", paymentsCount: 0 }),
-      client("b", { state: "NEVER_PAID", paymentsCount: 0 }),
-      client("d", { state: "OVERDUE", paymentsCount: 0 }),
-    ]);
-    const { primera, segunda } = ids(r);
-    expect(primera.sort()).toEqual(["a", "d"]);
-    expect(segunda.sort()).toEqual(["b", "c"]);
-    expect(primera.filter((id) => segunda.includes(id as string))).toEqual([]);
-  });
-
-  it("la fila de la primera lista lleva la clave de su ficha, el nombre del dueño y su suscripción", () => {
-    const r = pendientes([user("paga", { roleName: "ADMINISTRADOR" })], [], [client("paga"), client("sinCuenta", { state: "OVERDUE" })]);
-    expect(r.conPlanSinEmpresa[0]).toMatchObject({ key: "user:paga", name: "Nombre paga Prueba", ownerId: "paga", state: "PAYING" });
-    expect(r.conPlanSinEmpresa[0].client.userId).toBe("paga");
-    // Sin la cuenta en la lista de usuarios, el nombre es el corto del id.
-    expect(r.conPlanSinEmpresa[1]).toMatchObject({ key: "user:sinCuenta", name: "Usuario sinCuent", owner: null });
-  });
-
+describe("registradosSinPagar con cortesía", () => {
   it("una cortesía sin empresa no es «registrado sin pagar»", () => {
     const users = [user("cortesia", { roleName: "ADMINISTRADOR" })];
     expect(registradosSinPagar(users, [], clients([client("cortesia", { state: "COURTESY", paymentsCount: 0 })]))).toEqual([]);

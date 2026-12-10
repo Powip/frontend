@@ -1,10 +1,13 @@
 /**
- * Tests: pestaña «Altas» del superadmin (FEAT-37 E2, F4). «Nueva alta» y dos listas para retomar altas a medias:
- * «Con plan y sin empresa» y «Registrados sin pagar». Todas abren el diálogo del alta. Datos inventados.
+ * Tests: pestaña «Altas» = cola de Activación (FEAT-37 T5-3). La vista pinta lo que manda `GET admin/onboarding` (pasos,
+ * días, alertas y conteos): filtros por estado, «Fuera de plazo», «Activos antes del checklist», «Ver más viejos», el
+ * nombre de la empresa desde insights si no llega, Excel, el bloque de la activación al costado y las altas a medias
+ * («Crear empresa», «Dar de alta (paga por fuera)», «Nueva alta»). Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AdminClient, AdminClients, ChannelOption, UserSummary } from "@/lib/superadmin/types";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import type { AdminClient, AdminClients, AdminInsights, AdminOnboarding, ChannelOption, EstadoActivacion } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
 import {
   asegurarDueño,
@@ -15,6 +18,8 @@ import {
   invitar,
 } from "@/services/superadminAlta";
 import { AltasView } from "../_components/AltasView";
+import { colaActivacion, detalleActivacion, filaActivacion, paso, uid } from "./fixtures/activacion";
+import { fila as filaInsights, insights } from "./fixtures/insights";
 
 jest.mock("@/services/superadminAlta", () => ({
   buscarCuentas: jest.fn(),
@@ -25,85 +30,51 @@ jest.mock("@/services/superadminAlta", () => ({
   getAuthActions: jest.fn(),
 }));
 jest.mock("@/services/onboardingService", () => ({ fetchPlans: jest.fn(), fetchAddOns: jest.fn() }));
+jest.mock("@/services/superadminActivacion", () => ({ cambiarActivacion: jest.fn(), activar: jest.fn(), descartar: jest.fn() }));
+jest.mock("@/lib/superadmin/excel", () => ({ descargarTabla: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
+let mockQuery = "";
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   usePathname: () => "/superadmin/altas",
-  useSearchParams: () => new URLSearchParams(""),
+  useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
-const CANALES: ChannelOption[] = [{ code: "OTHER", label: "Otro" }];
+const CANALES: ChannelOption[] = [
+  { code: "OTHER", label: "Otro" },
+  { code: "META_ADS", label: "Meta Ads" },
+];
 const ok = <T,>(data: T) => ({ data, isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
 const cargando = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
-const caido = (refetch = jest.fn()) => ({
-  data: undefined,
-  isPending: false,
-  isError: true,
-  isFetching: false,
-  error: new Error("Network Error"),
-  refetch,
-});
+const caido = (refetch = jest.fn()) => ({ data: undefined, isPending: false, isError: true, isFetching: false, error: new Error("Network Error"), refetch });
 
 const mockHooks: Record<string, unknown> = {};
+/** Lo que devuelve cada consulta de la Activación, por estados pedidos («cola» = la de siempre). */
+let mockConsultas: Record<string, unknown> = {};
+const mockPedidos = jest.fn();
+const mockInsightsActivo = jest.fn();
 jest.mock("@/hooks/useSuperadminData", () => ({
+  useActivacion: (estados: EstadoActivacion[] | null, activo = true) => {
+    const clave = estados ? estados.join(",") : "cola";
+    if (activo) mockPedidos(clave);
+    return mockConsultas[clave] ?? { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  useActivacionDe: (userId: string) => mockHooks.detalle ?? ok(detalleActivacion(filaActivacion({ userId }))),
+  useAdminInsights: (activo = true) => {
+    mockInsightsActivo(activo);
+    return activo ? mockHooks.insights : { ...cargando, isFetching: false };
+  },
   useAdminClients: () => mockHooks.clients,
-  useSuperadminCompanies: () => mockHooks.companies,
-  useUsersSummary: () => mockHooks.users,
+  useHabilitado: () => ({ auth: { user: { id: uid(900) } }, habilitado: true }),
+  usePlatformAdmins: () => ok([]),
 }));
 
 const NOW = new Date("2026-12-10T15:00:00Z");
 
-const usuario = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
-  id,
-  name: "Eva",
-  surname: "Prueba",
-  email: `${id}@ejemplo.test`,
-  phoneNumber: "999000111",
-  companyId: null,
-  roleName: "USUARIO",
-  status: true,
-  createdAt: "2026-12-08T15:00:00Z",
-  lastSignInAt: null,
-  ...over,
-});
-
-const cliente = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
-  userId,
-  state: "PAYING",
-  chargeInProgress: false,
-  access: null,
-  plan: "Basic",
-  gateway: "MANUAL",
-  startDate: "2026-12-09",
-  endDate: "2027-01-08",
-  autoRenewal: false,
-  mrr: 99,
-  nextChargeDate: null,
-  nextAmount: null,
-  pendingPlan: null,
-  scheduled: null,
-  addOns: [],
-  extraRucs: [],
-  firstPaymentAt: "2026-12-09T12:00:00",
-  lastPaymentAt: "2026-12-09T12:00:00",
-  lastPaymentAmount: 99,
-  paymentsCount: 1,
-  totalPaid: 99,
-  lastFailedAt: null,
-  checkoutAttempts: 0,
-  subscriptionId: `s-${userId}`,
-  flowCharging: null,
-  acquisitionChannel: "OTHER",
-  acquisitionPartnerCode: null,
-  cancelRequestedAt: null,
-  cancelReason: null,
-  canUndoCancel: false,
-  ...over,
-});
-
-const clientes = (lista: AdminClient[]): AdminClients => ({
+const clientes = (lista: AdminClient[] = []): AdminClients => ({
   generatedAt: "",
   today: "2026-12-10",
   accessDeadline: null,
@@ -117,7 +88,69 @@ const clientes = (lista: AdminClient[]): AdminClients => ({
 });
 
 const PLANES = [{ id: "p-basic", name: "Basic", price: 99, durationInDays: 30 }];
-const EMPRESA_OK = { id: "c-1", name: "Tienda de prueba", store_id: "t-1", ownerSync: "ok", warehouse: "ok" };
+const EMPRESA_OK = { id: uid(301), name: "Tienda de prueba", store_id: "t-1", ownerSync: "ok", warehouse: "ok" };
+
+/** Sin empresa: el paso Cuenta dice «sin empresa» y no hay integración que mirar. */
+const SIN_EMPRESA = {
+  account: paso("PENDING", "NO_COMPANY", "sin empresa"),
+  integration: paso("PENDING", "NO_COMPANY", "sin empresa"),
+};
+
+// La cola por defecto: una que pagó sin empresa (alta a medias), una registrada sin pagar con su alerta, una lista para
+// activar y una en capacitación (fuera de plazo) cuyo nombre de empresa no llega.
+const PAGO = filaActivacion({
+  userId: uid(1),
+  name: "Pablo Pago",
+  email: "pablo@ejemplo.test",
+  companyId: null,
+  companyName: null,
+  state: "ACCOUNT",
+  steps: { ...filaActivacion().steps, ...SIN_EMPRESA },
+  missing: ["ACCOUNT", "INTEGRATION", "TRAINING"],
+  alerts: [{ code: "NO_COMPANY", text: "pagó hace 2 días y no tiene empresa" }],
+  days: 2,
+  entryDate: "2026-12-08",
+});
+const NUEVA = filaActivacion({
+  userId: uid(2),
+  name: "Nora Nueva",
+  email: "nora@ejemplo.test",
+  phoneNumber: "988777666",
+  companyId: null,
+  companyName: null,
+  clientState: null,
+  plan: null,
+  gateway: null,
+  paidOn: null,
+  acquisitionChannel: "META_ADS",
+  state: "PAYMENT",
+  steps: {
+    payment: paso("PENDING", "CHECKOUT_TRIED", "intentó pagar con Flow"),
+    ...SIN_EMPRESA,
+    training: paso("PENDING", "PENDING", "sin capacitación"),
+  },
+  missing: ["PAYMENT", "ACCOUNT", "INTEGRATION", "TRAINING"],
+  alerts: [],
+  days: 1,
+  entryDate: "2026-12-09",
+});
+const LISTA = filaActivacion({
+  userId: uid(3),
+  name: "Lía Lista",
+  companyId: uid(103),
+  companyName: "Tienda Lista",
+  state: "READY",
+  steps: { ...filaActivacion().steps, training: paso("DONE", "DONE", "capacitación del 05-12", "2026-12-05") },
+  missing: [],
+  alerts: [],
+  responsible: { userId: uid(901), name: "Zoe Torres", since: null },
+  days: 7,
+});
+const SIN_NOMBRE = filaActivacion({ userId: uid(4), name: "Sara Sinnombre", companyId: uid(104), companyName: null, days: 9 });
+
+const publicar = (rows = [PAGO, NUEVA, LISTA, SIN_NOMBRE], over: Partial<AdminOnboarding> = {}) => {
+  mockConsultas.cola = ok(colaActivacion(rows, over));
+};
 
 let uuids = 0;
 beforeAll(() => {
@@ -128,7 +161,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  mockPush.mockReset();
+  mockQuery = "";
+  [mockPush, mockReplace, mockPedidos, mockInsightsActivo, descargarTabla as jest.Mock].forEach((m) => m.mockReset());
   [buscarCuentas, asegurarDueño, crearSuscripcionManual, crearEmpresaAlta, invitar, getAuthActions].forEach((m) =>
     (m as jest.Mock).mockReset(),
   );
@@ -137,14 +171,12 @@ beforeEach(() => {
   (buscarCuentas as jest.Mock).mockResolvedValue([]);
   (crearEmpresaAlta as jest.Mock).mockResolvedValue(EMPRESA_OK);
   (getAuthActions as jest.Mock).mockResolvedValue([]);
-  // Por defecto: una cuenta que pagó y no tiene empresa, y dos registradas que no pagaron (una intentó con Flow).
-  mockHooks.users = ok([
-    usuario("pago", { name: "Pablo", surname: "Pago", roleName: "ADMINISTRADOR" }),
-    usuario("nuevo", { name: "Nora", surname: "Nueva", createdAt: "2026-12-09T15:00:00Z" }),
-    usuario("intento", { name: "Ivo", surname: "Intento", createdAt: "2026-12-05T15:00:00Z" }),
-  ]);
-  mockHooks.companies = ok([]);
-  mockHooks.clients = ok(clientes([cliente("pago"), cliente("intento", { state: "NEVER_PAID", plan: null, paymentsCount: 0, checkoutAttempts: 2 })]));
+  mockConsultas = {};
+  publicar();
+  mockHooks.detalle = undefined;
+  mockHooks.clients = ok(clientes());
+  mockHooks.insights = ok(insights({ rows: [filaInsights(uid(104)), filaInsights(uid(103))] }) as AdminInsights);
+  // `fila(uid(104))` se llama «Empresa <uid>»: el nombre que tiene que aparecer si el backend no lo manda.
 });
 
 function pintar() {
@@ -155,303 +187,290 @@ function pintar() {
     </QueryClientProvider>
   );
   const { rerender } = render(vista());
-  /** Los hooks de datos están simulados: se cambian y se vuelve a pintar, como cuando react-query refresca. */
   return { refrescar: () => rerender(vista()) };
 }
 
 // `hidden`: con un diálogo abierto, Radix esconde el resto de la página para los lectores de pantalla.
-const lista = (nombre: string) => screen.getByRole("region", { name: nombre, hidden: true });
-const filas = (nombre: string) => within(within(lista(nombre)).getByRole("table", { name: nombre })).getAllByRole("row").slice(1);
-const pulsar = (nombre: string | RegExp, dentro: HTMLElement | typeof document.body = document.body) =>
+const tabla = () => screen.getByRole("table", { name: /^Activación · /, hidden: true });
+const filas = () => within(tabla()).getAllByRole("row", { hidden: true }).slice(1);
+const filaDe = (texto: string) => filas().find((r) => within(r).queryByText(texto))!;
+const chips = () => screen.getByRole("group", { name: "Filtrar la Activación" });
+const pulsar = (nombre: string | RegExp, dentro: HTMLElement = document.body) =>
   act(async () => {
     fireEvent.click(within(dentro).getByRole("button", { name: nombre }));
   });
 
-describe("listas", () => {
-  it("muestra Con plan y sin empresa con quien pagó y no tiene empresa, y Registrados sin pagar con el resto", () => {
+describe("la cola", () => {
+  it("pinta las filas tal como llegan, con sus columnas y los pasos con ícono y texto", () => {
     pintar();
-    expect(screen.getByRole("button", { name: "Nueva alta" })).toBeInTheDocument();
-    const pagaron = filas("Con plan y sin empresa");
-    expect(pagaron).toHaveLength(1);
-    expect(pagaron[0]).toHaveTextContent("Pablo Pago");
-    expect(pagaron[0]).toHaveTextContent("pago@ejemplo.test");
-    expect(pagaron[0]).toHaveTextContent("Basic");
-    const sinPagar = filas("Registrados sin pagar");
-    expect(sinPagar).toHaveLength(2);
-    // Lo más nuevo primero.
-    expect(sinPagar[0]).toHaveTextContent("Nora Nueva");
-    expect(sinPagar[1]).toHaveTextContent("Ivo Intento");
-  });
-
-  it("marca «Intentó pagar con Flow» solo a quien abrió un pago sin terminarlo", () => {
-    pintar();
-    const [nora, ivo] = filas("Registrados sin pagar");
-    expect(nora).not.toHaveTextContent(/intentó pagar con flow/i);
-    expect(ivo).toHaveTextContent("Intentó pagar con Flow");
-  });
-
-  it("unAltaAMediasApareceEnSuLista: una cuenta con plan y sin empresa aparece en la primera lista y no en la segunda", () => {
-    // Lo que deja un alta cortada después del paso 2: la cuenta ya es ADMINISTRADOR, con suscripción manual y pago.
-    mockHooks.users = ok([usuario("medias", { name: "Marta", surname: "Medias", roleName: "ADMINISTRADOR" })]);
-    mockHooks.clients = ok(clientes([cliente("medias", { gateway: "MANUAL", plan: "Basic anual", paymentsCount: 1 })]));
-    pintar();
-    const primera = filas("Con plan y sin empresa");
-    expect(primera).toHaveLength(1);
-    expect(primera[0]).toHaveTextContent("Marta Medias");
-    expect(primera[0]).toHaveTextContent("Basic anual");
-    expect(primera[0]).toHaveTextContent("Manual");
-    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("un alta en cortesía cortada antes de la empresa aparece en Con plan y sin empresa, no en la otra", () => {
-    // Cortesía: sin pago (0 pagos de plan), suscripción manual y la cuenta ya es ADMINISTRADOR.
-    mockHooks.users = ok([usuario("corte", { name: "Cora", surname: "Cortesía", roleName: "ADMINISTRADOR" })]);
-    mockHooks.clients = ok(clientes([cliente("corte", { state: "COURTESY", paymentsCount: 0, lastPaymentAt: null, mrr: 0 })]));
-    pintar();
-    const primera = filas("Con plan y sin empresa");
-    expect(primera).toHaveLength(1);
-    expect(primera[0]).toHaveTextContent("Cora Cortesía");
-    expect(primera[0]).toHaveTextContent("Cortesía");
-    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("un alta cortada tras el paso 1 (ADMINISTRADOR sin empresa ni plan) aparece en Registrados sin pagar", () => {
-    mockHooks.users = ok([usuario("cortada", { name: "Carla", surname: "Cortada", roleName: "ADMINISTRADOR" })]);
-    mockHooks.clients = ok(clientes([]));
-    pintar();
-    const segunda = filas("Registrados sin pagar");
-    expect(segunda).toHaveLength(1);
-    expect(segunda[0]).toHaveTextContent("Carla Cortada");
-    expect(within(segunda[0]).getByRole("button", { name: "Dar de alta (paga por fuera)" })).toBeInTheDocument();
-    expect(within(lista("Con plan y sin empresa")).queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("nadie sale en las dos listas", () => {
-    mockHooks.users = ok([
-      usuario("a", { name: "Ana", surname: "Pago", roleName: "ADMINISTRADOR" }),
-      usuario("b", { name: "Beto", surname: "Cortesía", roleName: "ADMINISTRADOR" }),
-      usuario("c", { name: "Cata", surname: "Cortada", roleName: "ADMINISTRADOR" }),
-      usuario("d", { name: "Dino", surname: "Solo" }),
+    expect(mockPedidos).toHaveBeenCalledWith("cola");
+    const encabezados = within(tabla())
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent?.trim());
+    expect(encabezados.slice(0, 10)).toEqual([
+      "Cliente",
+      "Canal",
+      "Días",
+      "Pago",
+      "Cuenta",
+      "Integración",
+      "Capacitación",
+      "Responsable",
+      "Alerta",
+      "Acción",
     ]);
-    mockHooks.clients = ok(clientes([cliente("a"), cliente("b", { state: "COURTESY", paymentsCount: 0 })]));
-    pintar();
-    const primera = filas("Con plan y sin empresa").map((f) => f.textContent ?? "");
-    const segunda = filas("Registrados sin pagar").map((f) => f.textContent ?? "");
-    expect(primera).toHaveLength(2);
-    expect(segunda).toHaveLength(2);
-    expect(primera.join()).toMatch(/Ana Pago/);
-    expect(primera.join()).toMatch(/Beto Cortesía/);
-    expect(segunda.join()).toMatch(/Cata Cortada/);
-    expect(segunda.join()).toMatch(/Dino Solo/);
-    expect(segunda.join()).not.toMatch(/Beto|Ana/);
+    expect(filas()).toHaveLength(4);
+    const nueva = filaDe("Nora Nueva");
+    expect(within(nueva).getByText("Meta Ads")).toBeInTheDocument();
+    expect(within(nueva).getByText("intentó pagar con Flow")).toBeInTheDocument();
+    expect(within(nueva).getAllByRole("img", { name: "Falta" })).toHaveLength(4);
+    expect(within(nueva).getByText("Pendiente de pago")).toBeInTheDocument();
+    const lista = filaDe("Tienda Lista");
+    expect(within(lista).getByText("Lía Lista")).toBeInTheDocument();
+    expect(within(lista).getAllByRole("img", { name: "Hecho" })).toHaveLength(4);
+    expect(within(lista).getByText("Zoe Torres")).toBeInTheDocument();
+    expect(within(lista).getByText("Lista para activar")).toBeInTheDocument();
   });
 
-  it("una empresa que ya existe no sale en Con plan y sin empresa", () => {
-    mockHooks.companies = ok([{ id: "c1", name: "Empresa de Pablo", userId: "pago", stores: [] }]);
+  it("los días llevan la fecha de entrada y las alertas se ven en rojo", () => {
     pintar();
-    expect(within(lista("Con plan y sin empresa")).queryByRole("table")).not.toBeInTheDocument();
-    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    const pago = filaDe("Pablo Pago");
+    expect(within(pago).getByTitle("Entró el 08-12-2026")).toHaveTextContent("2");
+    expect(within(pago).getByText("pagó hace 2 días y no tiene empresa")).toBeInTheDocument();
   });
 
-  it("con las listas vacías dice «Nadie en esta lista» en cada una", () => {
-    mockHooks.users = ok([]);
-    mockHooks.clients = ok(clientes([]));
+  it("si el backend no manda el nombre de la empresa sale de insights (y solo entonces se pide)", () => {
     pintar();
-    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
-    expect(within(lista("Registrados sin pagar")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    expect(mockInsightsActivo).toHaveBeenLastCalledWith(true);
+    expect(within(tabla()).getByText(`Empresa ${uid(104)}`)).toBeInTheDocument();
+    expect(within(filaDe(`Empresa ${uid(104)}`)).getByText("Sara Sinnombre")).toBeInTheDocument();
   });
 
-  it("pagina de a 10", () => {
-    mockHooks.users = ok(Array.from({ length: 12 }, (_, i) => usuario(`u${String(i).padStart(2, "0")}`, { createdAt: `2026-11-${String(10 + i)}T15:00:00Z` })));
-    mockHooks.clients = ok(clientes([]));
+  it("con todos los nombres de empresa no pide insights", () => {
+    publicar([PAGO, NUEVA, LISTA]);
     pintar();
-    expect(filas("Registrados sin pagar")).toHaveLength(10);
-    expect(within(lista("Registrados sin pagar")).getByText(/Mostrando 1 - 10 de 12/)).toBeInTheDocument();
-    fireEvent.click(within(lista("Registrados sin pagar")).getByRole("button", { name: "2" }));
-    expect(filas("Registrados sin pagar")).toHaveLength(2);
+    expect(mockInsightsActivo).toHaveBeenLastCalledWith(false);
   });
 
-  it("el buscador de Registrados sin pagar filtra por nombre o correo, sin tocar la otra lista", () => {
-    mockHooks.users = ok([
-      usuario("pago", { name: "Pablo", surname: "Pago", roleName: "ADMINISTRADOR" }),
-      usuario("u-2", { name: "Nora", surname: "Nueva" }),
-      usuario("u-3", { name: "Ivo", surname: "Intento", email: "buscado@ejemplo.test" }),
+  it("los chips cuentan lo que dice el backend (no las filas)", () => {
+    publicar([PAGO, NUEVA, LISTA, SIN_NOMBRE], {
+      counts: { PAYMENT: 5, ACCOUNT: 3, INTEGRATION: 2, TRAINING: 4, READY: 1, ACTIVE: 12, DISCARDED: 2, LEGACY: 30, OLD_UNPAID: 40 },
+      outOfTime: 6,
+    });
+    pintar();
+    const texto = within(chips())
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(texto).toEqual([
+      "En activación 15",
+      "Fuera de plazo 6",
+      "Pendiente de pago 5",
+      "Cuenta 3",
+      "Integración 2",
+      "Capacitación 4",
+      "Lista para activar 1",
+      "Activas 12",
+      "Descartadas 2",
+      "Activos antes del checklist 30",
     ]);
-    mockHooks.clients = ok(clientes([cliente("pago")]));
-    pintar();
-    const caja = within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" });
-    // Por nombre (el correo de Nora no lo contiene) y por apellido.
-    fireEvent.change(caja, { target: { value: "nora" } });
-    expect(filas("Registrados sin pagar")).toHaveLength(1);
-    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Nora Nueva");
-    fireEvent.change(caja, { target: { value: "INTENTO" } });
-    expect(filas("Registrados sin pagar")).toHaveLength(1);
-    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Ivo Intento");
-    fireEvent.change(caja, { target: { value: "BUSCADO@" } });
-    expect(filas("Registrados sin pagar")).toHaveLength(1);
-    expect(filas("Registrados sin pagar")[0]).toHaveTextContent("Ivo Intento");
-    expect(filas("Con plan y sin empresa")).toHaveLength(1);
-    fireEvent.change(caja, { target: { value: "  " } });
-    expect(filas("Registrados sin pagar")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Ver más viejos (40)" })).toBeInTheDocument();
   });
 
-  it("si la búsqueda no encuentra a nadie lo dice y deja volver", () => {
-    pintar();
-    const caja = within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" });
-    fireEvent.change(caja, { target: { value: "zzz" } });
-    expect(within(lista("Registrados sin pagar")).getByText("Nadie coincide con la búsqueda")).toBeInTheDocument();
-    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
-    fireEvent.change(caja, { target: { value: "" } });
-    expect(filas("Registrados sin pagar")).toHaveLength(2);
-  });
-
-  it("la búsqueda vuelve a la primera página", () => {
-    mockHooks.users = ok(Array.from({ length: 12 }, (_, i) => usuario(`u${String(i).padStart(2, "0")}`, { createdAt: `2026-11-${String(10 + i)}T15:00:00Z` })));
-    mockHooks.clients = ok(clientes([]));
-    pintar();
-    fireEvent.click(within(lista("Registrados sin pagar")).getByRole("button", { name: "2" }));
-    expect(filas("Registrados sin pagar")).toHaveLength(2);
-    fireEvent.change(within(lista("Registrados sin pagar")).getByRole("searchbox", { name: "Buscar registrado" }), { target: { value: "u0" } });
-    // Los 10 que coinciden caben en una página: no queda en la segunda, que ahora no existe.
-    expect(filas("Registrados sin pagar")).toHaveLength(10);
-  });
-
-  it("cada lista espera lo suyo: sin Usuarios, Con plan y sin empresa se ve y la otra avisa", () => {
-    mockHooks.users = caido();
-    pintar();
-    expect(filas("Con plan y sin empresa")).toHaveLength(1);
-    expect(within(lista("Registrados sin pagar")).getByText("No se pudo leer la lista «Registrados sin pagar»")).toBeInTheDocument();
-    expect(within(lista("Registrados sin pagar")).queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("sin suscripciones no hay listas inventadas: las dos avisan y reintentan", () => {
+  it("una fuente caída se avisa arriba de la tabla con Reintentar", () => {
     const refetch = jest.fn();
-    mockHooks.clients = caido(refetch);
+    mockConsultas.cola = {
+      ...ok(colaActivacion([PAGO], { sources: { subscriptions: "OK", companies: "OK", users: "OK", onboardingUsers: "ERROR", integrations: "OK", sunat: "OK" } })),
+      refetch,
+    };
     pintar();
-    expect(within(lista("Con plan y sin empresa")).getByText(/No se pudo leer/)).toBeInTheDocument();
-    expect(within(lista("Registrados sin pagar")).getByText(/No se pudo leer/)).toBeInTheDocument();
-    fireEvent.click(within(lista("Con plan y sin empresa")).getByRole("button", { name: "Reintentar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo leer ingresos y links de las cuentas: esos pasos dicen «sin datos».");
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(refetch).toHaveBeenCalled();
   });
 
-  it("mientras cargan muestra esqueletos y no listas vacías", () => {
-    mockHooks.companies = cargando;
+  it("mientras carga muestra el esqueleto; si cae, avisa y reintenta", () => {
+    mockConsultas.cola = cargando;
+    const { refrescar } = pintar();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const refetch = jest.fn();
+    mockConsultas.cola = caido(refetch);
+    refrescar();
+    expect(screen.getByText("No se pudo leer la cola de Activación")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Reintentar/ }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("vacía dice que no hay nadie", () => {
+    publicar([]);
     pintar();
-    expect(within(lista("Con plan y sin empresa")).getByRole("status", { name: /Cargando/ })).toBeInTheDocument();
-    expect(screen.queryByText("Nadie en esta lista")).not.toBeInTheDocument();
+    // Sin filas, la tabla deja solo su mensaje.
+    expect(screen.getByText("Nadie en la cola de Activación")).toBeInTheDocument();
   });
 });
 
-describe("abre el alta", () => {
+describe("filtros", () => {
+  it("un chip de estado filtra la cola sin pedir otra cosa y queda en la URL", async () => {
+    pintar();
+    await pulsar(/^Lista para activar/, chips());
+    expect(filas()).toHaveLength(1);
+    expect(within(tabla()).getByText("Tienda Lista")).toBeInTheDocument();
+    expect(mockPedidos).not.toHaveBeenCalledWith("READY");
+    expect(mockReplace).toHaveBeenCalledWith("/superadmin/altas?filtro=ready", { scroll: false });
+  });
+
+  it("«Fuera de plazo» (el enlace del Resumen) deja las filas con alerta", () => {
+    mockQuery = "filtro=fuera-de-plazo";
+    pintar();
+    expect(within(chips()).getByRole("button", { name: /^Fuera de plazo/ })).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(2);
+    expect(within(tabla()).getByText("Pablo Pago")).toBeInTheDocument();
+    expect(within(tabla()).getByText(`Empresa ${uid(104)}`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["activas", "ACTIVE", "Activa"],
+    ["descartadas", "DISCARDED", "Descartada"],
+    ["antes-del-checklist", "LEGACY", "Activo antes del checklist"],
+  ] as const)("«%s» pide su estado al backend", (id, estado, texto) => {
+    mockQuery = `filtro=${id}`;
+    mockConsultas[estado] = ok(colaActivacion([filaActivacion({ userId: uid(50), companyName: "Tienda Cerrada", state: estado, alerts: [] })]));
+    pintar();
+    expect(mockPedidos).toHaveBeenCalledWith(estado);
+    expect(filas()).toHaveLength(1);
+    expect(within(filaDe("Tienda Cerrada")).getByText(texto)).toBeInTheDocument();
+  });
+
+  it("«Ver más viejos» pide los registrados sin pagar fuera de la ventana y deja volver", async () => {
+    mockConsultas.OLD_UNPAID = ok(colaActivacion([filaActivacion({ userId: uid(60), name: "Vera Vieja", companyId: null, companyName: null, state: "OLD_UNPAID", alerts: [] })]));
+    const vista = pintar();
+    expect(screen.getByText("Registrados sin pagar hace más de 30 días: no entran a la cola.")).toBeInTheDocument();
+    await pulsar("Ver más viejos (0)");
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/altas?filtro=viejos", { scroll: false });
+    vista.refrescar();
+    expect(mockPedidos).toHaveBeenCalledWith("OLD_UNPAID");
+    expect(within(tabla()).getByText("Vera Vieja")).toBeInTheDocument();
+    await pulsar("Volver a la cola");
+    expect(filas()).toHaveLength(4);
+  });
+
+  it("la búsqueda filtra por empresa, dueño o correo", async () => {
+    pintar();
+    fireEvent.change(screen.getByLabelText("Buscar en la Activación"), { target: { value: "nora@" } });
+    expect(filas()).toHaveLength(1);
+    expect(screen.getByText("1 de 4 · En activación")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar en la Activación"), { target: { value: "empresa 0a0a" } });
+    expect(within(tabla()).getByText(`Empresa ${uid(104)}`)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar en la Activación"), { target: { value: "zzz" } });
+    expect(screen.getByText("Nadie coincide con la búsqueda")).toBeInTheDocument();
+  });
+
+  it("un filtro desconocido en la URL se ve como la cola", () => {
+    mockQuery = "filtro=cualquiera";
+    pintar();
+    expect(within(chips()).getByRole("button", { name: /^En activación/ })).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(4);
+  });
+});
+
+describe("Excel", () => {
+  it("baja lo que se ve, con el filtro y los pasos en texto", async () => {
+    mockQuery = "filtro=ready";
+    pintar();
+    await pulsar("Excel");
+    expect(descargarTabla).toHaveBeenCalledTimes(1);
+    const arg = (descargarTabla as jest.Mock).mock.calls[0][0];
+    expect(arg.titulo).toBe("Superadmin - Activación");
+    expect(arg.hoja).toBe("Activación");
+    expect(arg.filtros).toEqual([
+      ["Filtro", "Lista para activar"],
+      ["Búsqueda", "—"],
+    ]);
+    expect(arg.filas).toEqual([
+      expect.objectContaining({
+        cliente: "Tienda Lista",
+        dueño: "Lía Lista",
+        canal: "Otro",
+        estado: "Lista para activar",
+        dias: 7,
+        pago: "Hecho: pagó el 01-12",
+        capacitacion: "Hecho: capacitación del 05-12",
+        responsable: "Zoe Torres",
+        alertas: "",
+      }),
+    ]);
+  });
+});
+
+describe("la activación al costado", () => {
+  it("tocar el cliente abre su bloque «Activación» con el enlace a la ficha", async () => {
+    pintar();
+    await pulsar("Tienda Lista", tabla());
+    const panel = screen.getByRole("dialog");
+    expect(within(panel).getByRole("heading", { name: "Tienda Lista" })).toBeInTheDocument();
+    expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: "Abrir la ficha del cliente" })).toHaveAttribute(
+      "href",
+      `/superadmin/clientes?ficha=${uid(103)}`,
+    );
+  });
+
+  it("sin empresa ni suscripción no hay ficha a la que ir; «Ver activación» abre el mismo bloque", async () => {
+    const SOLA = filaActivacion({ userId: uid(7), name: "Sol Sola", companyId: null, companyName: null, clientState: null, steps: { ...filaActivacion().steps, account: paso("PENDING", "NEVER_SIGNED_IN", "nunca entró") }, state: "ACCOUNT" });
+    publicar([SOLA]);
+    pintar();
+    await pulsar("Ver activación", filaDe("Sol Sola"));
+    const panel = screen.getByRole("dialog");
+    expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: "Abrir la ficha del cliente" })).not.toBeInTheDocument();
+  });
+});
+
+describe("altas a medias", () => {
   it("Nueva alta abre el diálogo desde la búsqueda de cuenta", async () => {
     pintar();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await pulsar("Nueva alta");
     const dialogo = screen.getByRole("dialog");
     expect(within(dialogo).getByText("Alta de cliente")).toBeInTheDocument();
     expect(within(dialogo).getByText("Buscar cuenta")).toBeInTheDocument();
   });
 
-  it("pagoSinEmpresaAbreElAltaEnElPaso3: «Crear empresa» abre solo empresa y link, con la cuenta de quien pagó", async () => {
+  it("pagó y no tiene empresa: «Crear empresa» abre el alta en el paso de la empresa con su cuenta", async () => {
     pintar();
-    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
+    await pulsar("Crear empresa", filaDe("Pablo Pago"));
     const dialogo = screen.getByRole("dialog");
     expect(within(dialogo).getByText(/Ya tiene cuenta y plan: falta crear su empresa/)).toBeInTheDocument();
-    expect(within(dialogo).getByLabelText("Nombre de la empresa")).toBeInTheDocument();
-    expect(within(dialogo).queryByLabelText("Correo")).not.toBeInTheDocument();
-    expect(within(dialogo).queryByLabelText("Plan")).not.toBeInTheDocument();
-    // El teléfono y el correo de la cuenta ya vienen puestos en la empresa.
-    expect(within(dialogo).getByLabelText("Teléfono de la empresa")).toHaveValue("999000111");
-    expect(within(dialogo).getByLabelText("Correo de facturación")).toHaveValue("pago@ejemplo.test");
-
+    expect(within(dialogo).getByLabelText("Correo de facturación")).toHaveValue("pablo@ejemplo.test");
     fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
     fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
     await pulsar("Dar de alta", dialogo);
-    await waitFor(() => expect(crearEmpresaAlta).toHaveBeenCalledTimes(1));
-    expect(crearEmpresaAlta).toHaveBeenCalledWith(expect.objectContaining({ userId: "pago", name: "Tienda de prueba" }));
-    // No se vuelve a crear la cuenta ni el plan.
+    await waitFor(() => expect(crearEmpresaAlta).toHaveBeenCalledWith(expect.objectContaining({ userId: uid(1), name: "Tienda de prueba" })));
     expect(asegurarDueño).not.toHaveBeenCalled();
     expect(crearSuscripcionManual).not.toHaveBeenCalled();
+    await pulsar("Abrir ficha", await screen.findByRole("dialog"));
+    expect(mockPush).toHaveBeenCalledWith(`/superadmin/clientes?ficha=${uid(301)}`);
   });
 
-  it("«Crear empresa» de una cortesía abre el alta en el paso de la empresa", async () => {
-    mockHooks.users = ok([usuario("corte", { name: "Cora", surname: "Cortesía", roleName: "ADMINISTRADOR" })]);
-    mockHooks.clients = ok(clientes([cliente("corte", { state: "COURTESY", paymentsCount: 0 })]));
+  it("registrado sin pagar: «Dar de alta (paga por fuera)» usa la cuenta que ya existe", async () => {
     pintar();
-    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
+    await pulsar("Dar de alta (paga por fuera)", filaDe("Nora Nueva"));
     const dialogo = screen.getByRole("dialog");
-    expect(within(dialogo).getByText(/Ya tiene cuenta y plan: falta crear su empresa/)).toBeInTheDocument();
-    fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
-    fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
-    await pulsar("Dar de alta", dialogo);
-    await waitFor(() => expect(crearEmpresaAlta).toHaveBeenCalledWith(expect.objectContaining({ userId: "corte" })));
-  });
-
-  it("registradoSinPagarAbreElAltaConSuCuenta: «Dar de alta (paga por fuera)» usa la cuenta que ya existe", async () => {
-    pintar();
-    await pulsar("Dar de alta (paga por fuera)", filas("Registrados sin pagar")[1]);
-    const dialogo = screen.getByRole("dialog");
-    expect(within(dialogo).getByText(/Se usa la cuenta ya registrada \(intento@ejemplo\.test\)/)).toBeInTheDocument();
-    // No pide los datos de la cuenta ni busca: va directo al plan y la empresa.
-    expect(within(dialogo).queryByLabelText("Correo")).not.toBeInTheDocument();
+    expect(within(dialogo).getByText(/Se usa la cuenta ya registrada \(nora@ejemplo\.test\)/)).toBeInTheDocument();
     expect(within(dialogo).queryByText("Buscar cuenta")).not.toBeInTheDocument();
     expect(within(dialogo).getByLabelText("Plan")).toBeInTheDocument();
-    expect(within(dialogo).getByLabelText("Nombre de la empresa")).toBeInTheDocument();
   });
 
-  it("registradoSinPagar: al darlo de alta, el paso de la cuenta usa el usuario de la fila y no crea otro", async () => {
-    (asegurarDueño as jest.Mock).mockResolvedValue({ userId: "intento", created: false, role: "ADMINISTRADOR" });
-    (crearSuscripcionManual as jest.Mock).mockResolvedValue({
-      subscription: { id: "s-1", userId: "intento", gateway: "MANUAL", status: "ACTIVE", plan: "Basic", startDate: "2026-12-10", endDate: "2027-01-09", autoRenewal: false },
-      payment: { date: "2026-12-10T12:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "YAPE" },
-    });
+  it("con empresa no hay alta a medias: la acción es ver la activación", () => {
     pintar();
-    await pulsar("Dar de alta (paga por fuera)", filas("Registrados sin pagar")[1]);
-    const dialogo = screen.getByRole("dialog");
-    await waitFor(() => expect(within(dialogo).getByRole("option", { name: /Basic/ })).toBeInTheDocument());
-    fireEvent.change(within(dialogo).getByLabelText("Plan"), { target: { value: "p-basic" } });
-    fireEvent.click(within(dialogo).getByLabelText("Otro"));
-    fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
-    fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
-    await pulsar("Dar de alta", dialogo);
-    await waitFor(() => expect(crearEmpresaAlta).toHaveBeenCalledTimes(1));
-    expect(asegurarDueño).toHaveBeenCalledWith({ requestId: expect.any(String), existingUserId: "intento" });
-    expect(crearSuscripcionManual).toHaveBeenCalledWith("intento", expect.objectContaining({ planId: "p-basic" }));
-    expect(crearEmpresaAlta).toHaveBeenCalledWith(expect.objectContaining({ userId: "intento" }));
+    expect(within(filaDe("Tienda Lista")).getByRole("button", { name: "Ver activación" })).toBeInTheDocument();
+    expect(within(filaDe("Tienda Lista")).queryByRole("button", { name: "Crear empresa" })).not.toBeInTheDocument();
   });
 
-  it("cada botón abre el alta de su fila: el diálogo trae la cuenta de esa fila", async () => {
-    pintar();
-    await pulsar("Dar de alta (paga por fuera)", filas("Registrados sin pagar")[0]);
-    expect(within(screen.getByRole("dialog")).getByText(/\(nuevo@ejemplo\.test\)/)).toBeInTheDocument();
-  });
-
-  it("Cerrar saca el diálogo", async () => {
-    pintar();
-    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
-    await pulsar("Cancelar", screen.getByRole("dialog"));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("al terminar, «Abrir ficha» lleva a Clientes con la fila de la empresa nueva", async () => {
-    pintar();
-    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
-    const dialogo = screen.getByRole("dialog");
-    fireEvent.change(within(dialogo).getByLabelText("Nombre de la empresa"), { target: { value: "Tienda de prueba" } });
-    fireEvent.change(within(dialogo).getByLabelText("Dirección de facturación"), { target: { value: "Av. Ejemplo 123" } });
-    await pulsar("Dar de alta", dialogo);
-    await pulsar("Abrir ficha", await screen.findByRole("dialog"));
-    expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c-1");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("el diálogo sigue abierto aunque la fila salga de la lista al refrescar los datos", async () => {
+  it("el diálogo sigue abierto aunque la fila salga de la cola al refrescar", async () => {
     const vista = pintar();
-    await pulsar("Crear empresa", filas("Con plan y sin empresa")[0]);
-    // La empresa ya quedó creada: la lista ya no trae a esa cuenta, y el diálogo no se cierra por eso.
-    mockHooks.companies = ok([{ id: "c-1", name: "Tienda de prueba", userId: "pago", stores: [] }]);
+    await pulsar("Crear empresa", filaDe("Pablo Pago"));
+    publicar([NUEVA, LISTA, SIN_NOMBRE]);
     vista.refrescar();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(within(lista("Con plan y sin empresa")).getByText("Nadie en esta lista")).toBeInTheDocument();
+    expect(filas()).toHaveLength(3);
   });
 });

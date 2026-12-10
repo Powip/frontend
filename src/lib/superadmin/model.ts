@@ -1,7 +1,8 @@
 // FEAT-37 — lo que queda del modelo del superadmin en el navegador. Desde T5-1 (regla de oro) las filas de Clientes, el
 // estado de uso, las señales, los add-ons, la red de Oportunidades, los conteos y los avisos llegan calculados en
-// `GET /subscriptions/admin/insights` (ms-subscription). Acá quedan nombres, etiquetas y las listas de las pestañas que
-// no pasaron a insights (Altas, Usuarios, Ingresos), que solo cruzan por userId/companyId lo que ya llega calculado.
+// `GET /subscriptions/admin/insights` (ms-subscription), y desde T5-3 la cola de Altas en `admin/onboarding`. Acá quedan
+// nombres, etiquetas y las listas de las pestañas que no pasaron a insights (Usuarios, Ingresos), que solo cruzan por
+// userId/companyId lo que ya llega calculado.
 
 import type { Company } from "@/services/companyService";
 import { addDays, limaMonth } from "./fechas";
@@ -47,68 +48,8 @@ export function registradosSinPagar(
     }));
 }
 
-/** Quien tiene plan y ninguna empresa: falta crearla. La clave es la de su ficha en Clientes (`user:<userId>`). */
-export interface PlanSinEmpresa {
-  key: string;
-  name: string;
-  ownerId: string;
-  owner: UserSummary | null;
-  state: ClientState;
-  client: AdminClient;
-}
-
-export interface PendientesDeAlta {
-  /** Sin empresa y con plan: pagó, debe o está en cortesía. Falta crear la empresa. */
-  conPlanSinEmpresa: PlanSinEmpresa[];
-  /** Sin empresa, sin plan y sin pagos: se registró solo, o su alta se cortó después de crear la cuenta. */
-  sinPlan: RegistradoSinPagar[];
-}
-
 /** Los estados de un cliente con un plan vivo (paga, debe o está de cortesía). */
 export const CON_PLAN: ClientState[] = ["PAYING", "OVERDUE", "COURTESY"];
-const ROLES_SIN_ALTA = ["USUARIO", "ADMINISTRADOR"];
-
-/**
- * Las altas que se pueden retomar desde la pestaña «Altas», sin que nadie salga en las dos listas. La primera suma la
- * cortesía (a diferencia de «Pagó sin empresa» de insights) y la segunda suma al ADMINISTRADOR sin empresa (una cuenta
- * creada por un alta cortada tras el paso 1; el alta la promueve a ADMINISTRADOR).
- */
-export function pendientesDeAlta({
-  users,
-  companies,
-  clients,
-}: {
-  users: UserSummary[];
-  companies: Company[];
-  clients: AdminClients;
-}): PendientesDeAlta {
-  const dueños = new Set(companies.map((c) => c.userId));
-  const usuarioPorId = new Map(users.map((u) => [u.id, u]));
-  const conPlanSinEmpresa = clients.clients
-    .filter((c) => !dueños.has(c.userId) && CON_PLAN.includes(c.state))
-    .map((c): PlanSinEmpresa => {
-      const owner = usuarioPorId.get(c.userId) ?? null;
-      return {
-        key: `user:${c.userId}`,
-        name: owner ? fullName(owner) : `Usuario ${c.userId.slice(0, 8)}`,
-        ownerId: c.userId,
-        owner,
-        state: c.state,
-        client: c,
-      };
-    });
-  const enLaPrimera = new Set(conPlanSinEmpresa.map((r) => r.ownerId));
-  const clientePorUsuario = new Map(clients.clients.map((c) => [c.userId, c]));
-  const sinPlan = users
-    .filter((u) => u.roleName !== null && ROLES_SIN_ALTA.includes(u.roleName) && !u.companyId && !dueños.has(u.id))
-    .filter((u) => !enLaPrimera.has(u.id) && (clientePorUsuario.get(u.id)?.paymentsCount ?? 0) === 0)
-    .map((u) => ({
-      user: u,
-      mes: u.createdAt ? limaMonth(u.createdAt) : "",
-      intento: (clientePorUsuario.get(u.id)?.checkoutAttempts ?? 0) > 0,
-    }));
-  return { conPlanSinEmpresa, sinPlan };
-}
 
 const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
 
