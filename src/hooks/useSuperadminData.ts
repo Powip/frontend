@@ -14,6 +14,8 @@ import {
   getAdminOverview,
   getClientPayments,
   getCompanyProfile,
+  getPlatformCod,
+  getPlatformFraud,
   getPlatformUsage,
   getSuperadminCompanies,
   getUsersSummary,
@@ -219,6 +221,18 @@ export function useServicios() {
 export function useMonitor() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "monitor"], queryFn: getMonitor, enabled: habilitado, ...comun });
+}
+
+/** T5-6: «COD de la red» de Integraciones. ms-ventas guarda 60 s. Carga y falla sola. */
+export function usePlatformCod() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "platform-cod"], queryFn: getPlatformCod, enabled: habilitado, ...comun });
+}
+
+/** T5-6: «Señales de riesgo de la red» de Integraciones. ms-ventas guarda 10 min. Carga y falla sola. */
+export function usePlatformFraud() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "platform-fraud"], queryFn: getPlatformFraud, enabled: habilitado, ...comun });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */

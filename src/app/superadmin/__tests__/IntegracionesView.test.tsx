@@ -22,6 +22,11 @@ jest.mock("@/components/superadmin/ShopifyHealthCard", () => ({
     jest.requireActual<typeof import("react")>("react").createElement("div", { "data-testid": "shopify-card" }, `Salud de Shopify (${token})`),
 }));
 
+// «COD de la red» y «Señales de riesgo de la red» (T5-6) tienen sus pruebas en OperacionRed.test.tsx.
+jest.mock("../_components/OperacionRed", () => ({
+  OperacionRed: () => jest.requireActual<typeof import("react")>("react").createElement("div", { "data-testid": "operacion-red" }),
+}));
+
 const consulta = <T,>(data: T | undefined, over: Record<string, unknown> = {}) => ({
   data,
   isPending: data === undefined,
@@ -191,7 +196,7 @@ describe("las cuatro tablas", () => {
     expect(celdas(filaDe(apps, "EVA Courier"))).toEqual(["🛵EVA Courier", "Courier partner (same-day Lima)", "4", "Operativo"]);
   });
 
-  it("las secciones salen en el orden del dibujo: indicadores, canales, couriers, pasarelas, apps, servicios y Shopify al final", () => {
+  it("las secciones salen en el orden del dibujo: indicadores, canales, couriers, pasarelas, apps, servicios, operación de red (T5-6) y Shopify al final", () => {
     pintar();
     const orden = [
       screen.getByRole("region", { name: "Integraciones activas" }),
@@ -200,6 +205,7 @@ describe("las cuatro tablas", () => {
       tabla("Pasarelas de pago"),
       tabla("Integraciones de partners & apps"),
       screen.getByRole("region", { name: "Servicios de Powip" }),
+      screen.getByTestId("operacion-red"),
       screen.getByTestId("shopify-card"),
     ];
     for (let i = 1; i < orden.length; i += 1) {

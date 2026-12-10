@@ -9,6 +9,8 @@ import {
   getAdminOverview,
   getClientPayments,
   getCompanyProfile,
+  getPlatformCod,
+  getPlatformFraud,
   getPlatformUsage,
   getSuperadminCompanies,
   getUsersSummary,
@@ -72,6 +74,13 @@ it("el perfil de una empresa (T5-4) sale de ms-ventas con la sesión, por 30 dí
   );
   await getCompanyProfile("x/../y");
   expect(get).toHaveBeenLastCalledWith("https://ventas.test/order-header/summary/company/x%2F..%2Fy/profile", { params: { days: 30 } });
+});
+
+it("el COD y las señales de riesgo de la red (T5-6) salen de ms-ventas con la sesión", async () => {
+  await getPlatformCod();
+  expect(get).toHaveBeenLastCalledWith("https://ventas.test/order-header/summary/platform/cod");
+  await getPlatformFraud();
+  expect(get).toHaveBeenLastCalledWith("https://ventas.test/order-header/summary/platform/fraud");
 });
 
 it("empresas se leen con axiosAuth (renueva la sesión vencida) y con el mismo formato de siempre", async () => {

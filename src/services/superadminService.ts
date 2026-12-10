@@ -6,6 +6,8 @@ import type {
   AdminOverview,
   AdminPayment,
   CompanyProfile,
+  PlatformCod,
+  PlatformFraud,
   PlatformUsage,
   UserSummary,
 } from "@/lib/superadmin/types";
@@ -54,6 +56,18 @@ export async function getUsersSummary(): Promise<UserSummary[]> {
 
 export async function getPlatformUsage(): Promise<PlatformUsage> {
   const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/platform`);
+  return data;
+}
+
+/** T5-6: el COD de toda la red (totales, por empresa y por courier), ya calculado por ms-ventas. Solo superadmin. */
+export async function getPlatformCod(): Promise<PlatformCod> {
+  const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/platform/cod`);
+  return data;
+}
+
+/** T5-6: las señales de riesgo de la red (una lista por regla, con su motivo), ya calculadas por ms-ventas. Solo superadmin. */
+export async function getPlatformFraud(): Promise<PlatformFraud> {
+  const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/platform/fraud`);
   return data;
 }
 

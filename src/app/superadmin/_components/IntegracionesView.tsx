@@ -24,10 +24,12 @@ import type {
   UptimeFila,
 } from "@/lib/server/plataforma";
 import { haceTexto, horaLima } from "@/lib/superadmin/fechas";
+import { OperacionRed } from "./OperacionRed";
 import { Bloque, Definicion, Pastilla, SuperKpi } from "./ui";
 
 // FEAT-37 T4-3 — Integraciones (tanda-4-diseno §7.1). En este orden: cuatro indicadores, Canales, Couriers, Pasarelas de
-// pago, Partners y apps, «Servicios de Powip» (plan 11) y la tarjeta de salud de Shopify. Los números ya llegan
+// pago, Partners y apps, «Servicios de Powip» (plan 11), «COD de la red» y «Señales de riesgo de la red» (T5-6) y la
+// tarjeta de salud de Shopify. Los números ya llegan
 // calculados del servidor: acá solo se muestran. Un dato que no llegó es «—», nunca 0. Sin los botones Aprobar y
 // Reconectar del dibujo ni sus notas de pie: dicen cosas que ya no son ciertas.
 
@@ -645,6 +647,9 @@ export function IntegracionesView({ now: nowProp }: { now?: Date }) {
           )}
         </Bloque>
       </section>
+
+      {/* T5-6: después de «Servicios de Powip», así lo que cargan no corre la sección a la que lleva #servicios. */}
+      <OperacionRed />
 
       <ShopifyHealthCard token={auth?.accessToken} />
     </div>

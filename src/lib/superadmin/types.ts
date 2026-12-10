@@ -950,3 +950,99 @@ export interface CompanyProfile {
   topSkus: SkuDelPerfil[];
   skusSold: number;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T5-6 · Operación de red: ms-ventas `GET /order-header/summary/platform/cod` y `/fraud` (solo superadmin)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Saldos contra entrega (en soles) y cuántos pedidos los forman. `outstanding` = en tránsito + entregado sin cobrar. */
+export interface CodSaldos {
+  inTransit: number;
+  inTransitOrders: number;
+  deliveredUnpaid: number;
+  deliveredUnpaidOrders: number;
+  deliveredUnpaidOver14d: number;
+  deliveredUnpaidOver14dOrders: number;
+  outstanding: number;
+}
+
+export interface CodDeEmpresa extends CodSaldos {
+  companyId: string;
+  advances: number;
+  advanceOrders: number;
+}
+
+export interface CodDeCourier extends CodSaldos {
+  /** null = pedidos sin courier («Sin courier»). */
+  key: string | null;
+  label: string;
+}
+
+/** COD de toda la red (60 s de caché en ms-ventas): solo empresas y couriers con algo por cobrar, de mayor a menor. */
+export interface PlatformCod {
+  generatedAt: string;
+  window: VentanaDias;
+  thresholds: { windowDays: number; staleDays: number; minBalance: number };
+  totals: { inTransit: number; deliveredUnpaid: number; deliveredUnpaidOver14d: number; advances: number };
+  companies: CodDeEmpresa[];
+  couriers: CodDeCourier[];
+}
+
+export interface FraudThresholds {
+  companyWindowDays: number;
+  companyMinFinished: number;
+  companyDeliveryGapPoints: number;
+  /** Fracción (0,4 = 40 %). */
+  companyMaxReturnRate: number;
+  shopifyWindowDays: number;
+  crossCompanyWindowDays: number;
+  crossCompanyMinRejections: number;
+  crossCompanyMinCompanies: number;
+  openOrdersWindowDays: number;
+}
+
+/** F-2: empresa con rechazo fuera de lo normal. `reason` es el motivo en una línea, ya armado. */
+export interface FraudeEmpresa {
+  rule: string;
+  companyId: string;
+  finished: number;
+  delivered: number;
+  rejected: number;
+  deliveryRate: number | null;
+  returnRate: number | null;
+  gapPoints: number | null;
+  reason: string;
+}
+
+/** F-3: pedidos cancelados por Shopify como fraude, por empresa. */
+export interface FraudeShopify {
+  rule: string;
+  companyId: string;
+  orders: number;
+  amount: number;
+  lastAt: string | null;
+  reason: string;
+}
+
+/** F-1: el mismo comprador (teléfono enmascarado) que rechaza en varias empresas. Nunca trae el teléfono entero. */
+export interface FraudeComprador {
+  rule: string;
+  maskedPhone: string;
+  companies: number;
+  rejections: number;
+  deliveries: number;
+  lastRejectionAt: string | null;
+  openOrdersCount: number;
+  openOrders: { companyId: string; orderNumber: string | null; status: string; createdAt: string }[];
+  reason: string;
+}
+
+/** Señales de riesgo de la red (10 min de caché). F-1 sale apagada por variable (`crossCompany.enabled` false). */
+export interface PlatformFraud {
+  generatedAt: string;
+  thresholds: FraudThresholds;
+  network: { medianDeliveryRate: number | null; companiesMeasured: number };
+  companyRejections: { window: VentanaDias; rows: FraudeEmpresa[] };
+  shopifyFraud: { window: VentanaDias; rows: FraudeShopify[] };
+  crossCompany: { enabled: false } | { enabled: true; window: VentanaDias; rows: FraudeComprador[] };
+}
