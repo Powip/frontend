@@ -895,3 +895,58 @@ export interface AdminInsights {
   alerts: InsightsAlert[];
   filterCounts: InsightsFilterCounts;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T5-4 · Perfil 360: ms-ventas `GET /order-header/summary/company/:companyId/profile?days=30` (solo superadmin)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Una ventana de días de Lima, hoy incluido. */
+export interface VentanaDias {
+  from: LimaDay;
+  to: LimaDay;
+  days: number;
+}
+
+export interface CourierDelPerfil {
+  /** null = pedidos sin courier («Sin courier»). */
+  key: string | null;
+  label: string;
+  /** Los rechazados cuentan como pedidos del courier. */
+  orders: number;
+  delivered: number;
+  rejected: number;
+  /** Entregados ÷ terminados; null sin pedidos terminados. */
+  deliveryRate: number | null;
+}
+
+export interface SkuDelPerfil {
+  sku: string;
+  name: string | null;
+  units: number;
+  amount: number;
+}
+
+/**
+ * La operación de una empresa en la ventana, ya calculada (D5-12 a D5-14): tasas sobre terminados (entregados +
+ * rechazados) de los pedidos creados en la ventana; ticket bruto = GMV ÷ pedidos; COD siempre de `cod.days` días.
+ */
+export interface CompanyProfile {
+  companyId: string;
+  generatedAt: string;
+  window: VentanaDias;
+  gmv: number;
+  orders: number;
+  /** null sin pedidos. */
+  ticket: number | null;
+  perDay: number;
+  delivered: number;
+  rejected: number;
+  inTransit: number;
+  deliveryRate: number | null;
+  returnRate: number | null;
+  cod: { inTransit: number; deliveredUnpaid: number; advances: number; days: number };
+  couriers: CourierDelPerfil[];
+  /** Hasta 10, sin líneas de servicio. */
+  topSkus: SkuDelPerfil[];
+  skusSold: number;
+}

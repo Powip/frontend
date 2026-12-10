@@ -8,6 +8,7 @@ import {
   getAdminInsights,
   getAdminOverview,
   getClientPayments,
+  getCompanyProfile,
   getPlatformUsage,
   getSuperadminCompanies,
   getUsersSummary,
@@ -61,6 +62,16 @@ it("el listado liviano de usuarios sale de ms-auth", async () => {
 it("el uso por empresa sale de ms-ventas", async () => {
   await getPlatformUsage();
   expect(get).toHaveBeenCalledWith("https://ventas.test/order-header/summary/platform");
+});
+
+it("el perfil de una empresa (T5-4) sale de ms-ventas con la sesión, por 30 días y con el id codificado", async () => {
+  await expect(getCompanyProfile("0a0a0a0a-1111-4222-8333-444444444444")).resolves.toEqual({ ok: true });
+  expect(get).toHaveBeenCalledWith(
+    "https://ventas.test/order-header/summary/company/0a0a0a0a-1111-4222-8333-444444444444/profile",
+    { params: { days: 30 } },
+  );
+  await getCompanyProfile("x/../y");
+  expect(get).toHaveBeenLastCalledWith("https://ventas.test/order-header/summary/company/x%2F..%2Fy/profile", { params: { days: 30 } });
 });
 
 it("empresas se leen con axiosAuth (renueva la sesión vencida) y con el mismo formato de siempre", async () => {

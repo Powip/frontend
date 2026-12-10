@@ -25,6 +25,9 @@ jest.mock("@/hooks/useSuperadminData", () => {
     useAdminActions: vacio,
     useUsersSummary: vacio,
     useOffers: sinDatos,
+    // T5-4: «Operación (30 días)» tiene sus pruebas en OperacionFicha.test.tsx; acá se queda cargando.
+    useCompanyProfile: sinDatos,
+    useComprobantesEmpresa: sinDatos,
   };
 });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));

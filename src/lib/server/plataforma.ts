@@ -10,6 +10,7 @@ import { CATALOGO, type FilaIntegracion, type GrupoIntegracion, type ProveedorUp
  * - El monitor de integraciones (plan 18, tanda-4-diseno §7): volumen, uptime y estado de cada integración.
  * - Las integraciones conectadas de cada empresa (plan 18 F2, tanda-3-diseno §4.4 y §5.3). Desde T5-1 Clientes y la
  *   ficha las leen de `admin/insights`; `?parte=integraciones` y `?parte=uso-addons` quedan sin consumidor en el panel.
+ * - Los comprobantes SUNAT de una empresa (T5-4, Perfil 360), para la sección «Operación (30 días)» de la ficha.
  *
  * Todo corre en el servidor porque las rutas internas solo aceptan `x-internal-token`. Cada llamada tiene 3 s; cada
  * bloque cae solo (`ok: false`) y los demás se muestran. Las respuestas buenas se guardan 30 s; una falla no se guarda,
@@ -381,6 +382,96 @@ const leerIntegraciones = (deps: Dependencias) =>
  */
 export async function leerIntegracionesPorEmpresa(parcial: Partial<Dependencias> = {}): Promise<Bloque<IntegracionesDeEmpresa[]>> {
   return (await leerIntegraciones(conDefectos(parcial))).bloque;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Comprobantes SUNAT de una empresa (T5-4, Perfil 360)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Días de la ventana de la sección «Operación (30 días)» de la ficha. */
+export const DIAS_COMPROBANTES = 30;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** El `companyId` que se pasa a ms-sunat: solo un uuid (así no se arma ninguna otra ruta con lo que manda el navegador). */
+export const esUuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
+
+/** Una fila por tipo (01 factura, 03 boleta, 07 nota de crédito, 08 nota de débito, 09 guía), siempre las 5. */
+export interface ComprobantesPorTipo {
+  tipo: string;
+  nombre: string;
+  emitidos: number;
+  aceptados: number;
+  pendientes: number;
+  rechazados: number;
+  anulados: number;
+  /** Suma aceptada en soles y en dólares, por separado (nunca se mezclan). null en las guías, que no tienen monto. */
+  montoAceptado: number | null;
+  montoAceptadoUsd: number | null;
+}
+
+/** Uno de los 10 más nuevos (comprobantes y guías juntos). Sin datos del comprador. */
+export interface ComprobanteReciente {
+  serieNumero: string;
+  tipo: string;
+  monto: number | null;
+  moneda: string | null;
+  /** aceptado, pendiente, rechazado o anulado. */
+  estado: string;
+  /** Fecha de emisión, día `YYYY-MM-DD`. */
+  fecha: string | null;
+}
+
+/** ms-sunat `GET /api/v1/internal/platform/companies/:companyId/documents?days=30`. */
+export interface ComprobantesEmpresa {
+  companyId: string;
+  from: string;
+  to: string;
+  days: number;
+  porTipo: ComprobantesPorTipo[];
+  totales: {
+    emitidos: number;
+    aceptados: number;
+    pendientes: number;
+    rechazados: number;
+    anulados: number;
+    /** Facturas + boletas + notas de débito − notas de crédito, aceptadas. */
+    montoAceptadoNeto: number;
+    montoAceptadoNetoUsd: number;
+  };
+  ultimos: ComprobanteReciente[];
+}
+
+const esNumeroOnulo = (x: unknown): boolean => x === null || esNumero(x);
+
+function esComprobantesEmpresa(x: unknown): x is ComprobantesEmpresa {
+  if (!esObjeto(x) || !Array.isArray(x.porTipo) || !esObjeto(x.totales) || !Array.isArray(x.ultimos)) return false;
+  const t = x.totales;
+  return (
+    x.porTipo.every(
+      (f) =>
+        esObjeto(f) &&
+        typeof f.tipo === "string" &&
+        typeof f.nombre === "string" &&
+        [f.emitidos, f.aceptados, f.pendientes, f.rechazados, f.anulados].every(esNumero) &&
+        esNumeroOnulo(f.montoAceptado) &&
+        esNumeroOnulo(f.montoAceptadoUsd),
+    ) &&
+    [t.emitidos, t.aceptados, t.pendientes, t.rechazados, t.anulados, t.montoAceptadoNeto, t.montoAceptadoNetoUsd].every(esNumero) &&
+    x.ultimos.every((u) => esObjeto(u) && typeof u.serieNumero === "string" && typeof u.estado === "string" && esNumeroOnulo(u.monto))
+  );
+}
+
+/**
+ * `?parte=comprobantes&companyId=`: los comprobantes SUNAT de una empresa en 30 días (por tipo y estado, la suma aceptada
+ * en soles y en dólares, los últimos 10). Un solo servicio (ms-sunat), 3 s y 30 s de caché por empresa; sin respuesta o con
+ * otra forma sale `{ ok: false }`. Quien llama valida antes que `companyId` sea un uuid; si no lo es, acá tampoco se llama.
+ */
+export async function leerComprobantesEmpresa(companyId: string, parcial: Partial<Dependencias> = {}): Promise<Bloque<ComprobantesEmpresa>> {
+  if (!esUuid(companyId)) return { ok: false };
+  const ruta = `/api/v1/internal/platform/companies/${companyId}/documents?days=${DIAS_COMPROBANTES}`;
+  const leido = await leerBloque(conDefectos(parcial), `comprobantes:${companyId.toLowerCase()}`, "NEXT_PUBLIC_API_SUNAT", ruta, esComprobantesEmpresa);
+  return leido.bloque;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

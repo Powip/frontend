@@ -7,6 +7,7 @@
 
 import type { ReactNode } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { blockProblem } from "@/lib/superadmin/model";
@@ -142,6 +143,48 @@ export function Bloque<T>({
   }
   if (query.data === undefined) return <PanelSkeleton variant={variante} label={nombre} />;
   return <>{children(query.data)}</>;
+}
+
+/**
+ * T5 — la franja de una fuente que no llegó, dentro de una tarjeta que muestra otras: «No se pudo leer …» con Reintentar
+ * o, sin permiso, solo el aviso. El resto de la tarjeta sigue.
+ */
+export function FranjaFuente({
+  nombre,
+  error,
+  detalle,
+  onReintentar,
+  reintentando = false,
+}: {
+  nombre: string;
+  error?: unknown;
+  /** Lo que dijo el servidor, si dijo algo. */
+  detalle?: string;
+  onReintentar: () => void;
+  reintentando?: boolean;
+}) {
+  const sinPermiso = error !== undefined && blockProblem(error) === "permiso";
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-pc-bad/30 bg-pc-bad-soft px-3 py-2 text-[12.5px] text-pc-bad"
+    >
+      <span className="mr-auto">
+        {sinPermiso ? `Tu cuenta no tiene permiso para ver ${nombre}.` : `No se pudo leer ${nombre}${detalle ? `: ${detalle}` : ""}.`}
+      </span>
+      {!sinPermiso && (
+        <Button type="button" variant="outline" size="sm" disabled={reintentando} onClick={onReintentar}>
+          {reintentando ? "Reintentando…" : "Reintentar"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** El texto que mandó una ruta del servidor (por ejemplo, que ms-auth no responde), si mandó uno. */
+export function textoDelServidor(error: unknown): string | undefined {
+  const texto = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
+  return typeof texto === "string" ? texto : undefined;
 }
 
 type Tono = "ok" | "warn" | "bad" | "info" | "neutro";

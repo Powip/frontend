@@ -22,3 +22,16 @@ export function porcentaje(fraccion: number | null | undefined): string {
   const texto = (decimas / 10).toFixed(1);
   return `${texto === "-0.0" ? "0.0" : texto} %`;
 }
+
+/** Dólares con 2 decimales, con el mismo separador que los soles («US$ 1,250.00»). Nunca se suman con soles. */
+export function dolares(valor: number | null | undefined): string {
+  if (!esNumero(valor)) return SIN_DATO;
+  const abs = Math.abs(valor).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return valor < 0 ? `−US$ ${abs}` : `US$ ${abs}`;
+}
+
+/** Un número con hasta 2 decimales («0.27»): para promedios como pedidos por día. */
+export function conDecimales(valor: number | null | undefined): string {
+  if (!esNumero(valor)) return SIN_DATO;
+  return valor.toLocaleString("es-PE", { maximumFractionDigits: 2 });
+}

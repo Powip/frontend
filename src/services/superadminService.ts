@@ -5,6 +5,7 @@ import type {
   AdminInsights,
   AdminOverview,
   AdminPayment,
+  CompanyProfile,
   PlatformUsage,
   UserSummary,
 } from "@/lib/superadmin/types";
@@ -53,6 +54,17 @@ export async function getUsersSummary(): Promise<UserSummary[]> {
 
 export async function getPlatformUsage(): Promise<PlatformUsage> {
   const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/platform`);
+  return data;
+}
+
+/**
+ * T5-4: la operación de una empresa en 30 días (GMV, pedidos, tasas, COD, couriers, top SKU), ya calculada por ms-ventas.
+ * Solo superadmin, con el JWT de la sesión como `summary/platform`.
+ */
+export async function getCompanyProfile(companyId: string, days = 30): Promise<CompanyProfile> {
+  const { data } = await axiosAuth.get(`${ventas()}/order-header/summary/company/${encodeURIComponent(companyId)}/profile`, {
+    params: { days },
+  });
   return data;
 }
 

@@ -1,7 +1,8 @@
 /**
  * @jest-environment node
  *
- * Tests: GET /api/superadmin/plataforma (FEAT-37 T4-2 `uso-addons`; T4-3 `servicios`, `monitor` e `integraciones`)
+ * Tests: GET /api/superadmin/plataforma (FEAT-37 T4-2 `uso-addons`; T4-3 `servicios`, `monitor` e `integraciones`; T5-4
+ * `comprobantes`)
  * El token interno solo se usa si ms-auth confirma que el JWT es de un superadmin. Si ms-sunat falla, el bloque
  * cae solo: 200 con `sunat.ok false`.
  */
@@ -413,6 +414,105 @@ describe("GET /api/superadmin/plataforma", () => {
       resolveSession.mockResolvedValueOnce(SUPERADMIN);
       mockedAxios.get.mockResolvedValueOnce({ data: [null] });
       const res = await GET(req("Bearer real", "integraciones"));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: false });
+    });
+  });
+
+  describe("parte=comprobantes (T5-4, Perfil 360)", () => {
+    const EMPRESA = "0a0a0a0a-1111-4222-8333-444444444444";
+    const URL_SUNAT = `http://sunat/api/v1/internal/platform/companies/${EMPRESA}/documents?days=30`;
+    const fila = (tipo: string, nombre: string, guia = false) => ({
+      tipo,
+      nombre,
+      emitidos: 0,
+      aceptados: 0,
+      pendientes: 0,
+      rechazados: 0,
+      anulados: 0,
+      montoAceptado: guia ? null : 0,
+      montoAceptadoUsd: guia ? null : 0,
+    });
+    const DOCUMENTOS = {
+      companyId: EMPRESA,
+      from: "2026-11-11",
+      to: "2026-12-10",
+      days: 30,
+      porTipo: [
+        { ...fila("01", "Factura"), emitidos: 3, aceptados: 2, pendientes: 1, montoAceptado: 236, montoAceptadoUsd: 50 },
+        fila("03", "Boleta"),
+        fila("07", "Nota de crédito"),
+        fila("08", "Nota de débito"),
+        fila("09", "Guía de remisión", true),
+      ],
+      totales: { emitidos: 3, aceptados: 2, pendientes: 1, rechazados: 0, anulados: 0, montoAceptadoNeto: 236, montoAceptadoNetoUsd: 50 },
+      ultimos: [{ serieNumero: "F001-00000003", tipo: "01", monto: 118, moneda: "PEN", estado: "aceptado", fecha: "2026-12-10" }],
+    };
+    const conEmpresa = (companyId: string | null) =>
+      new Request(`http://localhost/api/superadmin/plataforma?parte=comprobantes${companyId === null ? "" : `&companyId=${encodeURIComponent(companyId)}`}`, {
+        headers: { Authorization: "Bearer real" },
+      });
+
+    it("sin Authorization → 401, sin llamar a ms-auth ni a ms-sunat", async () => {
+      const res = await GET(new Request(`http://localhost/api/superadmin/plataforma?parte=comprobantes&companyId=${EMPRESA}`));
+      expect(res.status).toBe(401);
+      expect(resolveSession).not.toHaveBeenCalled();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it.each([401, 403, 503] as const)("sesión %i → ese estado y el token interno no sale", async (status) => {
+      resolveSession.mockResolvedValueOnce({ ok: false, status });
+      const res = await GET(conEmpresa(EMPRESA));
+      expect(res.status).toBe(status);
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it.each([null, "", "c-1", "../emitted", `${EMPRESA}/../../problems`, `${EMPRESA}?days=90`, "0a0a0a0a11114222833344444444444"])(
+      "companyId «%s» no es un uuid → 400 y no llama a ms-sunat",
+      async (companyId) => {
+        resolveSession.mockResolvedValueOnce(SUPERADMIN);
+        const res = await GET(conEmpresa(companyId));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: "companyId no válido" });
+        expect(mockedAxios.get).not.toHaveBeenCalled();
+      },
+    );
+
+    it("ok: pide los 30 días de esa empresa a ms-sunat con el token interno y 3 s, y devuelve el bloque", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      mockedAxios.get.mockResolvedValueOnce({ data: DOCUMENTOS });
+      const res = await GET(conEmpresa(EMPRESA));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, data: DOCUMENTOS });
+      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+      expect(mockedAxios.get.mock.calls[0][0]).toBe(URL_SUNAT);
+      expect(mockedAxios.get.mock.calls[0][1]).toMatchObject({ headers: { "x-internal-token": "tok" }, timeout: 3000 });
+    });
+
+    it("la caché es por empresa: otra empresa vuelve a preguntar, la misma no (30 s)", async () => {
+      const OTRA = "0b0b0b0b-1111-4222-8333-444444444444";
+      resolveSession.mockResolvedValue(SUPERADMIN);
+      mockedAxios.get.mockResolvedValue({ data: DOCUMENTOS });
+      await GET(conEmpresa(EMPRESA));
+      await GET(conEmpresa(EMPRESA.toUpperCase()));
+      await GET(conEmpresa(OTRA));
+      expect(mockedAxios.get.mock.calls.map((c) => c[0])).toEqual([URL_SUNAT, `http://sunat/api/v1/internal/platform/companies/${OTRA}/documents?days=30`]);
+    });
+
+    it("ms-sunat con error → 200 con ok:false (la ficha no se cae) y la falla no se guarda", async () => {
+      resolveSession.mockResolvedValue(SUPERADMIN);
+      mockedAxios.get.mockRejectedValueOnce({ response: { status: 500 }, message: "boom" }).mockResolvedValueOnce({ data: DOCUMENTOS });
+      const falla = await GET(conEmpresa(EMPRESA));
+      expect(falla.status).toBe(200);
+      expect(await falla.json()).toEqual({ ok: false });
+      expect((await (await GET(conEmpresa(EMPRESA))).json()).ok).toBe(true);
+      expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    });
+
+    it("una respuesta con otra forma → 200 con ok:false, no 500", async () => {
+      resolveSession.mockResolvedValueOnce(SUPERADMIN);
+      mockedAxios.get.mockResolvedValueOnce({ data: { ...DOCUMENTOS, porTipo: [null] } });
+      const res = await GET(conEmpresa(EMPRESA));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: false });
     });

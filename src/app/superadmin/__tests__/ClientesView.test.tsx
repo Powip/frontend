@@ -47,6 +47,8 @@ const CANALES: ChannelOption[] = [
 
 const mockHooks: Record<string, unknown> = {};
 const mockPayments = jest.fn();
+const mockPerfil = jest.fn();
+const mockComprobantes = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 
@@ -60,6 +62,15 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useClientPayments: (userId: string | null) => {
     mockPayments(userId);
     return { data: userId ? mockPagosFicha : [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  // T5-4: el contenido de «Operación (30 días)» se prueba en OperacionFicha.test.tsx; acá, cuándo se pide.
+  useCompanyProfile: (companyId: string | null) => {
+    mockPerfil(companyId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  useComprobantesEmpresa: (companyId: string | null) => {
+    mockComprobantes(companyId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
   },
 }));
 
@@ -121,6 +132,8 @@ beforeEach(() => {
   mockQuery = "";
   mockReplace.mockClear();
   mockPayments.mockReset();
+  mockPerfil.mockReset();
+  mockComprobantes.mockReset();
   (descargarTabla as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
   data = base();
@@ -824,6 +837,26 @@ describe("ficha", () => {
     cambiarCliente("c1", { startDate: "2026-12-25", endDate: "2027-01-11" });
     r.rerender(vista());
     expect(within(screen.getByRole("dialog")).getByText(/11-01-2027/)).toBeInTheDocument();
+  });
+
+  it("T5-4: «Operación (30 días)» va después de «Uso» y se pide solo con la ficha abierta, para su empresa", () => {
+    pintar();
+    expect(mockPerfil).not.toHaveBeenCalled();
+    expect(mockComprobantes).not.toHaveBeenCalled();
+    const ficha = abrir("Empresa c1");
+    const uso = within(ficha).getByRole("region", { name: "Uso (30 días)" });
+    const operacion = within(ficha).getByRole("region", { name: "Operación (30 días)" });
+    expect(uso.compareDocumentPosition(operacion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(operacion).getByText("Cargando las ventas…")).toBeInTheDocument();
+    expect(mockPerfil).toHaveBeenLastCalledWith("c1");
+    expect(mockComprobantes).toHaveBeenLastCalledWith("c1");
+  });
+
+  it("T5-4: una fila sin empresa no muestra «Operación» ni la pide", () => {
+    pintar();
+    const ficha = abrir(data.rows[0].name);
+    expect(within(ficha).queryByRole("region", { name: "Operación (30 días)" })).not.toBeInTheDocument();
+    expect(mockPerfil).not.toHaveBeenCalled();
   });
 
   it("la ficha se abre desde la URL", () => {

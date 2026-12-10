@@ -21,6 +21,9 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useClientPayments: () => mockHooks.vacio,
   useAdminActions: () => mockHooks.vacio,
   useUsersSummary: () => mockHooks.vacio,
+  // T5-4: «Operación (30 días)» tiene sus pruebas en OperacionFicha.test.tsx; acá se queda cargando.
+  useCompanyProfile: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
+  useComprobantesEmpresa: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
 }));
 
 const mockOfrecer = ofrecerAddOn as jest.Mock;

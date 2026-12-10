@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
-import { leerIntegracionesPorEmpresa, leerMonitor, leerServicios } from "@/lib/server/plataforma";
+import { esUuid, leerComprobantesEmpresa, leerIntegracionesPorEmpresa, leerMonitor, leerServicios } from "@/lib/server/plataforma";
 import { resolveSuperadminSession, SESION_NO_VALIDADA } from "@/lib/server/superadminSession";
 
 /**
  * FEAT-37 — datos de la plataforma que el navegador no puede pedir: las rutas internas de los servicios solo aceptan
- * el token interno, que no sale del servidor. Cuatro partes (`?parte=`):
+ * el token interno, que no sale del servidor. Cinco partes (`?parte=`):
  *
  * - `uso-addons` (T4-2): comprobantes emitidos por empresa en ms-sunat.
  * - `servicios` (plan 11): la salud de cada servicio y los problemas abiertos (SUNAT, Shalom, Olva, Flow y colas de stock).
  * - `monitor` (plan 18): volumen, uptime y estado de cada integración (ms-ventas y ms-integrations).
  * - `integraciones` (plan 18 F2): lo que cada empresa tiene conectado (ms-integrations), para Clientes y su ficha.
+ * - `comprobantes` (T5-4): los comprobantes SUNAT de una empresa en 30 días (ms-sunat), para la ficha. Pide
+ *   `&companyId=<uuid>`; otro valor responde 400 sin llamar a nadie.
  *
  * Como `shopify-health`, antes de usar el token se confirma con ms-auth que el JWT es de un superadmin
  * (`resolveSuperadminSession`). Si ms-auth no responde (503), no se llama a ninguna ruta interna. Si un backend no
@@ -79,10 +81,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ error }, { status: session.status });
   }
 
-  const parte = new URL(request.url).searchParams.get("parte");
+  const params = new URL(request.url).searchParams;
+  const parte = params.get("parte");
   if (parte === "uso-addons") return NextResponse.json({ sunat: await leerEmitidos() });
   if (parte === "servicios") return NextResponse.json(await leerServicios());
   if (parte === "monitor") return NextResponse.json(await leerMonitor());
   if (parte === "integraciones") return NextResponse.json(await leerIntegracionesPorEmpresa());
+  if (parte === "comprobantes") {
+    const companyId = params.get("companyId");
+    if (!esUuid(companyId)) return NextResponse.json({ error: "companyId no válido" }, { status: 400 });
+    return NextResponse.json(await leerComprobantesEmpresa(companyId));
+  }
   return NextResponse.json({ error: "Parámetro parte no válido" }, { status: 400 });
 }

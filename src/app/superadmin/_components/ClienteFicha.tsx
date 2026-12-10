@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
 import { Pagination } from "@/components/ui/pagination";
@@ -39,11 +39,14 @@ import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { Nota } from "./acciones/ui";
 import { FichaAddOns } from "./FichaAddOns";
+import { Dato, Seccion } from "./fichaUi";
+import { OperacionFicha } from "./OperacionFicha";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
 // pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo. T5-1: el estado, el acceso,
-// las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`.
+// las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`. T5-4: «Operación (30 días)»
+// (ms-ventas y ms-sunat) se pide al abrir la ficha.
 
 type ClientRow = InsightsRow;
 
@@ -53,24 +56,6 @@ const ESTADO_PAGO: Record<AdminPayment["status"], { texto: string; tono: "ok" | 
   PENDING: { texto: "Pendiente", tono: "warn" },
   FAILED: { texto: "Rechazado", tono: "bad" },
 };
-
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2 border-t border-pc-border-soft pt-4">
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Dato({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-3 text-[13px]">
-      <dt className="text-pc-text-muted">{label}</dt>
-      <dd className="text-right font-medium text-pc-text">{children || "—"}</dd>
-    </div>
-  );
-}
 
 function textoContacto(row: ClientRow, empresa: Company | null): string {
   return [
@@ -638,6 +623,8 @@ export function ClienteFicha({
                 )}
               </Seccion>
             )}
+
+            {row.companyId && <OperacionFicha key={`operacion-${row.key}`} companyId={row.companyId} />}
 
             {row.companyId && <IntegracionesFicha row={row} now={now} />}
 

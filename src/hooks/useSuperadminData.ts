@@ -13,11 +13,12 @@ import {
   getAdminInsights,
   getAdminOverview,
   getClientPayments,
+  getCompanyProfile,
   getPlatformUsage,
   getSuperadminCompanies,
   getUsersSummary,
 } from "@/services/superadminService";
-import { getMonitor, getServicios } from "@/services/superadminPlataforma";
+import { getComprobantesEmpresa, getMonitor, getServicios } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 
 // FEAT-37 — los 5 bloques del superadmin, compartidos entre secciones. Cada uno carga y falla solo.
@@ -95,6 +96,31 @@ export function useClientPayments(userId: string | null) {
     queryKey: ["superadmin", "payments", userId],
     queryFn: () => getClientPayments(userId as string),
     enabled: habilitado && !!userId,
+    ...comun,
+  });
+}
+
+/**
+ * T5-4: «Operación (30 días)» de la ficha, ya calculada por ms-ventas. Se pide solo con la ficha abierta (la sección se
+ * monta con ella) y con una empresa. Carga y falla sola.
+ */
+export function useCompanyProfile(companyId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "company-profile", companyId],
+    queryFn: () => getCompanyProfile(companyId as string),
+    enabled: habilitado && !!companyId,
+    ...comun,
+  });
+}
+
+/** T5-4: los comprobantes SUNAT de la empresa de la ficha (por el BFF, que guarda el token interno). Carga y falla sola. */
+export function useComprobantesEmpresa(companyId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "company-documents", companyId],
+    queryFn: () => getComprobantesEmpresa(companyId as string),
+    enabled: habilitado && !!companyId,
     ...comun,
   });
 }
