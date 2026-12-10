@@ -1,12 +1,15 @@
 /**
  * Tests: Usuarios del superadmin — filtro y columna «Estado», menú por fila (editar, cambiar rol, desactivar o reactivar
- * y mandar el link, con lo imposible deshabilitado y su motivo), rol propio, registrados sin pagar por mes (y el mes que
- * se conserva al desmarcar), editar manda solo lo que cambió (y nada si no cambió), alta con dirección y distrito sin rol
- * por defecto ni roles propios, y 403. Datos inventados.
+ * y mandar el link, con lo imposible deshabilitado y su motivo), rol propio, editar manda solo lo que cambió (y nada si
+ * no cambió), alta con dirección y distrito sin rol por defecto ni roles propios, y 403. T5-7: la lista la pagina y la
+ * filtra ms-auth (acá, uno de mentira que filtra igual), los filtros van como parámetros, el Excel junta todo lo filtrado
+ * y «Registrados sin pagar» es un enlace a Altas. Datos inventados.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { UserSummary } from "@/lib/superadmin/types";
+import type { ParamsUsuarios, UserSummary } from "@/lib/superadmin/types";
+import { getTodosLosUsuarios } from "@/services/superadminListas";
 import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "@/services/superadminUsuarios";
 import { createCompanyUser, createPlatformUser } from "@/services/userService";
 import { UsuariosView } from "../_components/UsuariosView";
@@ -82,10 +85,39 @@ const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
 
 const mockHooks: Record<string, unknown> = {};
 jest.mock("@/hooks/useSuperadminData", () => ({
-  useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
-  useAdminClients: () => mockHooks.clients,
 }));
+
+/**
+ * ms-auth de mentira: filtra como `admin/users` (rol exacto o `propio`, estado, empresa o `none`, nombre o correo) y
+ * ordena lo más nuevo primero. `mockHooks.users` es la lista entera; la vista recibe solo la página pedida.
+ */
+function mockFiltrar(lista: UserSummary[], p: Omit<ParamsUsuarios, "page" | "pageSize">) {
+  const q = p.q.trim().toLowerCase();
+  return lista
+    .filter((u) => !p.rol || (p.rol === "propio" ? (u.roleName ?? "").startsWith("CUSTOM_") : u.roleName === p.rol))
+    .filter((u) => !p.estado || (p.estado === "activo") === u.status)
+    .filter((u) => !p.companyId || (p.companyId === "none" ? !u.companyId : u.companyId === p.companyId))
+    .filter((u) => !q || `${u.name ?? ""} ${u.surname ?? ""}`.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
+const mockPedidos: ParamsUsuarios[] = [];
+jest.mock("@/hooks/useSuperadminListas", () => ({
+  useUsuariosPagina: (p: ParamsUsuarios) => {
+    mockPedidos.push(p);
+    const consulta = mockHooks.users as { data?: UserSummary[] };
+    if (!consulta.data) return { ...consulta, isPlaceholderData: false };
+    const todos = mockFiltrar(consulta.data, p);
+    return {
+      ...consulta,
+      isPlaceholderData: !!mockHooks.vieja,
+      data: { data: todos.slice((p.page - 1) * p.pageSize, p.page * p.pageSize), meta: { page: p.page, page_size: p.pageSize, total: todos.length } },
+    };
+  },
+}));
+jest.mock("@/services/superadminListas", () => ({ getTodosLosUsuarios: jest.fn() }));
+/** Lo último que la vista le pidió al servidor. */
+const pedido = () => mockPedidos.at(-1) as ParamsUsuarios;
 
 let uuids = 0;
 beforeAll(() => {
@@ -99,6 +131,12 @@ beforeAll(() => {
 beforeEach(() => {
   mockQuery = "";
   mockSesionId = "admin-1";
+  mockPedidos.length = 0;
+  delete mockHooks.vieja;
+  (getTodosLosUsuarios as jest.Mock)
+    .mockReset()
+    .mockImplementation(async (p: Omit<ParamsUsuarios, "page" | "pageSize">) => mockFiltrar((mockHooks.users as { data: UserSummary[] }).data, p));
+  (toast.error as jest.Mock).mockClear();
   mockReplace.mockClear();
   mockInvalidate.mockClear();
   for (const mock of [cambiarEstado, cambiarRol, editarPerfil, mandarLinkContrasena, createCompanyUser, createPlatformUser]) {
@@ -118,28 +156,6 @@ beforeEach(() => {
     district: null,
   });
   mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u0" }]);
-  mockHooks.clients = ok({
-    generatedAt: "",
-    today: "2026-12-02",
-    accessDeadline: null,
-    pilotCompanyIds: [],
-    exemptCompanyIds: [],
-    suspendedCompanyIds: [],
-    accessOverrides: [],
-    accessWithoutSubscription: null,
-    clients: [
-      {
-        userId: "n1",
-        state: "NEVER_PAID",
-        paymentsCount: 0,
-        checkoutAttempts: 1,
-        subscriptionId: null,
-        flowCharging: null,
-        addOns: [],
-        extraRucs: [],
-      },
-    ],
-  });
   mockHooks.users = ok([
     user("u1"),
     user("u2", { roleName: "CUSTOM_tienda_x" }),
@@ -179,12 +195,27 @@ it("un rol propio se muestra como tal, se edita, pero su «Cambiar rol» está d
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("lista los registrados sin pagar del mes pedido y marca a quien lo intentó", () => {
-  mockQuery = "filtro=sin-pagar&mes=2026-11";
-  pintar();
-  expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0]).sort()).toEqual(["n1@example.test", "n2@example.test"]);
-  expect(fila("n1@example.test")).toHaveTextContent("Intentó pagar");
-  expect(fila("n2@example.test")).not.toHaveTextContent("Intentó pagar");
+describe("T5-7: «Registrados sin pagar» vive en Altas", () => {
+  it("en su lugar hay un enlace a la lista de Altas; ya no hay casilla ni mes", () => {
+    pintar();
+    expect(screen.getByRole("link", { name: "Registrados sin pagar → Altas" })).toHaveAttribute("href", "/superadmin/altas#altas-registrados-sin-pagar");
+    expect(screen.queryByRole("checkbox", { name: "Registrados sin pagar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Mes de registro" })).not.toBeInTheDocument();
+  });
+
+  it("un enlace viejo (?filtro=sin-pagar) avisa que se mudó y no esconde a nadie", () => {
+    mockQuery = "filtro=sin-pagar&mes=2026-11";
+    pintar();
+    expect(screen.getByText(/«Registrados sin pagar» ahora está en Altas/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir a Altas" })).toHaveAttribute("href", "/superadmin/altas#altas-registrados-sin-pagar");
+    expect(filas()).toHaveLength(5);
+    expect(pedido()).toEqual({ page: 1, pageSize: 25, rol: null, estado: null, companyId: null, q: "" });
+  });
+
+  it("ya no se marca a quien intentó pagar", () => {
+    pintar();
+    expect(screen.queryByText("Intentó pagar")).not.toBeInTheDocument();
+  });
 });
 
 it("editarYaNoCambiaElRolYPideDireccion: «Editar» abre el perfil sin el rol y con dirección y distrito", async () => {
@@ -238,36 +269,114 @@ it("un 403 dice que la cuenta no tiene permiso", () => {
   expect(screen.getByText("Tu cuenta no tiene permiso para ver usuarios")).toBeInTheDocument();
 });
 
-it("si llegó marcada por la URL y suscripciones no responde, la casilla se puede desmarcar", () => {
-  mockQuery = "filtro=sin-pagar&mes=2026-11";
-  mockHooks.clients = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
-  pintar();
-  const casilla = screen.getByRole("checkbox", { name: "Registrados sin pagar" });
-  expect(casilla).toBeEnabled();
-  fireEvent.click(casilla);
-  expect(filas()).toHaveLength(5);
-});
+describe("T5-7: páginas del servidor", () => {
+  const treinta = () => ok(Array.from({ length: 30 }, (_, i) => user(`p${i}`, { createdAt: `2026-10-${String(30 - i).padStart(2, "0")}T15:00:00Z` })));
 
-it("la lista se ve en páginas de 25", () => {
-  mockHooks.users = ok(Array.from({ length: 30 }, (_, i) => user(`p${i}`)));
-  pintar();
-  expect(filas()).toHaveLength(25);
-  fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
-  expect(filas()).toHaveLength(5);
-  expect(screen.getByText("Mostrando 26 - 30 de 30 usuarios")).toBeInTheDocument();
-});
-
-describe("menores de la tanda 1 (plan 13 M1)", () => {
-  it("1: escribir en la búsqueda o cambiar un filtro conserva el orden de columna elegido", () => {
+  it("pide la página de 25 y muestra el total del servidor", () => {
+    mockHooks.users = treinta();
     pintar();
-    const encabezado = () => screen.getByRole("columnheader", { name: /Correo/ });
-    fireEvent.click(within(encabezado()).getByRole("button"));
-    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar usuario" }), { target: { value: "example" } });
-    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
-    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "USUARIO" } });
-    expect(encabezado()).toHaveAttribute("aria-sort", "descending");
-    expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0])).toEqual(["n3@example.test", "n2@example.test", "n1@example.test"]);
+    expect(pedido()).toMatchObject({ page: 1, pageSize: 25 });
+    expect(filas()).toHaveLength(25);
+    expect(screen.getByText("30 usuarios")).toBeInTheDocument();
+    expect(screen.getByText("Mostrando 1 - 25 de 30 usuarios")).toBeInTheDocument();
+  });
+
+  it("«Siguiente» pone la página en la URL; con ?pagina=2 pide la segunda", () => {
+    mockHooks.users = treinta();
+    const { unmount } = pintar();
+    fireEvent.click(screen.getByRole("button", { name: /Siguiente/ }));
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?pagina=2", { scroll: false });
+    unmount();
+    mockQuery = "pagina=2";
+    pintar();
+    expect(pedido()).toMatchObject({ page: 2, pageSize: 25 });
+    expect(filas()).toHaveLength(5);
+    expect(screen.getByText("Mostrando 26 - 30 de 30 usuarios")).toBeInTheDocument();
+  });
+
+  it("cambiar un filtro vuelve a la primera página", () => {
+    mockHooks.users = treinta();
+    mockQuery = "pagina=2";
+    pintar();
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por estado" }), { target: { value: "activo" } });
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?estado=activo", { scroll: false });
+  });
+
+  it("una página más allá del final vuelve a la última que existe", () => {
+    mockQuery = "pagina=9";
+    pintar();
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios", { scroll: false });
+  });
+
+  it("mientras llega la página nueva se ve la anterior, atenuada", () => {
+    mockHooks.vieja = true;
+    pintar();
+    expect(screen.getByRole("table", { name: "Usuarios" }).closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("la tabla no se ordena por columna: el orden es el del servidor (lo más nuevo primero)", () => {
+    mockQuery = "rol=USUARIO";
+    pintar();
+    expect(screen.getByRole("columnheader", { name: /Correo/ })).not.toHaveAttribute("aria-sort");
+    expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0])).toEqual(["n2@example.test", "n1@example.test", "n3@example.test"]);
+  });
+});
+
+describe("T5-7: los filtros van al servidor", () => {
+  it("rol (exacto o «propio»), estado y empresa (una o «sin empresa») son parámetros", () => {
+    pintar();
+    const elegir = (nombre: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name: nombre }), { target: { value } });
+    elegir("Filtrar por rol", "VENTAS");
+    expect(pedido()).toMatchObject({ rol: "VENTAS" });
+    elegir("Filtrar por rol", "__rol_propio__");
+    expect(pedido()).toMatchObject({ rol: "propio" });
+    expect(filas().map((f) => f.textContent?.match(/u\d@example\.test/)?.[0])).toEqual(["u2@example.test"]);
+    elegir("Filtrar por empresa", "__sin_empresa__");
+    expect(pedido()).toMatchObject({ rol: "propio", companyId: "none" });
+    elegir("Filtrar por empresa", "c1");
+    elegir("Filtrar por estado", "inactivo");
+    expect(pedido()).toEqual({ page: 1, pageSize: 25, rol: "propio", estado: "inactivo", companyId: "c1", q: "" });
+  });
+
+  it("el rol se elige entre los del sistema (no los propios de cada empresa), y «Rol propio» los junta", () => {
+    pintar();
+    const opciones = Array.from((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(opciones).toEqual(["Todos los roles", "ADMINISTRADOR", "SUPERADMIN", "VENTAS", "Rol propio"]);
+  });
+
+  it("la búsqueda es por nombre o correo (la empresa tiene su selector) y tiene tope de 100", () => {
+    pintar();
+    const caja = screen.getByRole("searchbox", { name: "Buscar usuario" });
+    expect(caja).toHaveAttribute("placeholder", "Buscar nombre o correo…");
+    expect(caja).toHaveAttribute("maxLength", "100");
+  });
+});
+
+describe("T5-7: Excel con todo lo filtrado", () => {
+  it("pide todas las páginas con los mismos filtros y la búsqueda de la caja", async () => {
+    const { descargarTabla } = jest.requireMock("@/lib/superadmin/excel") as { descargarTabla: jest.Mock };
+    descargarTabla.mockClear();
+    mockQuery = "rol=USUARIO&q=n";
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: /Excel/i }));
+    await waitFor(() => expect(descargarTabla).toHaveBeenCalled());
+    expect(getTodosLosUsuarios).toHaveBeenCalledWith({ rol: "USUARIO", estado: null, companyId: null, q: "n" });
+    const { filas: salida, columnas } = descargarTabla.mock.calls.at(-1)[0] as { filas: { correo: string }[]; columnas: { header: string }[] };
+    expect(salida.map((f) => f.correo)).toEqual(["n2@example.test", "n1@example.test", "n3@example.test"]);
+    expect(columnas.map((c) => c.header)).not.toContain("Intentó pagar");
+  });
+
+  it("si el servidor falla, lo dice", async () => {
+    (getTodosLosUsuarios as jest.Mock).mockRejectedValue(new Error("caído"));
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: /Excel/i }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo armar el Excel de usuarios"));
+  });
+
+  it("sin usuarios no hay nada que exportar", () => {
+    mockHooks.users = ok([]);
+    pintar();
+    expect(screen.getByRole("button", { name: /Excel/i })).toBeDisabled();
   });
 });
 
@@ -281,23 +390,27 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it("2: escribir filtra al instante pero la URL se toca una sola vez, a los 300 ms de la última tecla", () => {
+  it("2: la búsqueda va al servidor y a la URL una sola vez, a los 300 ms de la última tecla", () => {
     render(vista());
     fireEvent.change(caja(), { target: { value: "n" } });
     fireEvent.change(caja(), { target: { value: "n1" } });
+    expect(caja().value).toBe("n1");
     expect(mockReplace).not.toHaveBeenCalled();
-    expect(filas()).toHaveLength(1);
+    expect(pedido().q).toBe("");
+    expect(filas()).toHaveLength(5);
     act(() => void jest.advanceTimersByTime(300));
+    expect(pedido().q).toBe("n1");
+    expect(filas()).toHaveLength(1);
     expect(mockReplace).toHaveBeenCalledTimes(1);
     expect(mockReplace).toHaveBeenCalledWith("/superadmin/usuarios?q=n1", { scroll: false });
   });
 
-  it("2: los selectores y la casilla tocan la URL en el acto, con el mes que se ve", () => {
+  it("2: los selectores tocan la URL en el acto", () => {
     render(vista());
-    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "USUARIO" } });
-    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=USUARIO", { scroll: false });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Registrados sin pagar" }));
-    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=USUARIO&filtro=sin-pagar&mes=2026-11", { scroll: false });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "VENTAS" } });
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=VENTAS", { scroll: false });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por empresa" }), { target: { value: "__sin_empresa__" } });
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=VENTAS&empresa=__sin_empresa__", { scroll: false });
   });
 
   it("2: atrás y adelante restauran los filtros y la búsqueda, y la URL limpia los quita", () => {
@@ -310,14 +423,15 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
     };
     navegar("");
     expect(filas()).toHaveLength(5);
-    navegar("filtro=sin-pagar&mes=2026-11&q=n1");
-    expect(screen.getByRole("checkbox", { name: "Registrados sin pagar" })).toBeChecked();
-    expect((screen.getByRole("combobox", { name: "Mes de registro" }) as HTMLSelectElement).value).toBe("2026-11");
+    navegar("estado=activo&q=n1");
+    expect((screen.getByRole("combobox", { name: "Filtrar por estado" }) as HTMLSelectElement).value).toBe("activo");
     expect(caja().value).toBe("n1");
+    // La búsqueda que llega por la URL también espera los 300 ms antes de ir al servidor.
+    act(() => void jest.advanceTimersByTime(300));
     expect(filas()).toHaveLength(1);
     navegar("");
-    expect(screen.getByRole("checkbox", { name: "Registrados sin pagar" })).not.toBeChecked();
     expect(caja().value).toBe("");
+    act(() => void jest.advanceTimersByTime(300));
     expect(filas()).toHaveLength(5);
     expect(mockReplace).not.toHaveBeenCalled();
   });
@@ -356,7 +470,8 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
     fireEvent.change(filtro, { target: { value: "inactivo" } });
     expect(correos()).toEqual(["a2@example.test", "a4@example.test"]);
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?estado=inactivo", { scroll: false });
-    expect(screen.getByText("2 de 4 usuarios")).toBeInTheDocument();
+    expect(pedido()).toMatchObject({ estado: "inactivo" });
+    expect(screen.getByText("2 usuarios")).toBeInTheDocument();
 
     fireEvent.change(filtro, { target: { value: "activo" } });
     expect(correos()).toEqual(["a1@example.test", "a3@example.test"]);
@@ -383,7 +498,8 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
       expect(filtro.value).toBe("");
       expect(filtro.selectedOptions[0]).toHaveTextContent("Todos los estados");
       expect(correos()).toHaveLength(4);
-      expect(screen.getByText("4 de 4 usuarios")).toBeInTheDocument();
+      expect(screen.getByText("4 usuarios")).toBeInTheDocument();
+      expect(pedido().estado).toBeNull();
       unmount();
     }
     mockQuery = "estado=pausado";
@@ -662,42 +778,5 @@ describe("alta de usuario: dirección y distrito (plan 12 FU1, menor 6)", () => 
     const pedido = (createPlatformUser as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
     expect(pedido.address).toBeUndefined();
     expect(pedido.district).toBeUndefined();
-  });
-});
-
-describe("registrados sin pagar: el mes elegido no se pierde al desmarcar (plan 12 FU1, M1)", () => {
-  const casilla = () => screen.getByRole("checkbox", { name: "Registrados sin pagar" });
-  const mesElegido = () => (screen.getByRole("combobox", { name: "Mes de registro" }) as HTMLSelectElement).value;
-
-  it("desmarcar solo quita el filtro: el mes sigue en la URL", () => {
-    mockQuery = "filtro=sin-pagar&mes=2026-10";
-    pintar();
-    expect(mesElegido()).toBe("2026-10");
-    fireEvent.click(casilla());
-    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?mes=2026-10", { scroll: false });
-    expect(screen.queryByRole("combobox", { name: "Mes de registro" })).not.toBeInTheDocument();
-    expect(filas()).toHaveLength(5);
-  });
-
-  it("volver a marcar restaura el mes que se había elegido, no el de por defecto", () => {
-    mockQuery = "filtro=sin-pagar&mes=2026-10";
-    pintar();
-    fireEvent.click(casilla());
-    fireEvent.click(casilla());
-    expect(mesElegido()).toBe("2026-10");
-    const url = new URL(String(mockReplace.mock.calls.at(-1)?.[0]), "http://localhost");
-    expect(url.searchParams.get("filtro")).toBe("sin-pagar");
-    expect(url.searchParams.get("mes")).toBe("2026-10");
-    expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0])).toEqual(["n3@example.test"]);
-  });
-
-  it("el mes que se cambia con el selector también se conserva", () => {
-    pintar();
-    fireEvent.click(casilla());
-    expect(mesElegido()).toBe("2026-11");
-    fireEvent.change(screen.getByRole("combobox", { name: "Mes de registro" }), { target: { value: "2026-10" } });
-    fireEvent.click(casilla());
-    fireEvent.click(casilla());
-    expect(mesElegido()).toBe("2026-10");
   });
 });

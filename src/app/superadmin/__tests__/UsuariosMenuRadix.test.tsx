@@ -57,10 +57,16 @@ const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
 
 const mockHooks: Record<string, unknown> = {};
 jest.mock("@/hooks/useSuperadminData", () => ({
-  useUsersSummary: () => mockHooks.users,
   useSuperadminCompanies: () => mockHooks.companies,
-  useAdminClients: () => mockHooks.clients,
 }));
+// T5-7: la lista llega como una página de ms-auth.
+jest.mock("@/hooks/useSuperadminListas", () => ({
+  useUsuariosPagina: () => {
+    const consulta = mockHooks.users as { data: unknown[] };
+    return { ...consulta, isPlaceholderData: false, data: { data: consulta.data, meta: { page: 1, page_size: 25, total: consulta.data.length } } };
+  },
+}));
+jest.mock("@/services/superadminListas", () => ({ getTodosLosUsuarios: jest.fn() }));
 
 beforeAll(() => {
   // jsdom no trae lo que el menú de Radix pide al abrirse; el navegador sí.
@@ -82,17 +88,6 @@ beforeAll(() => {
 beforeEach(() => {
   for (const mock of [cambiarEstado, getPerfilUsuario, mandarLinkContrasena]) (mock as jest.Mock).mockReset().mockResolvedValue({});
   mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u0" }]);
-  mockHooks.clients = ok({
-    generatedAt: "",
-    today: "2026-12-02",
-    accessDeadline: null,
-    pilotCompanyIds: [],
-    exemptCompanyIds: [],
-    suspendedCompanyIds: [],
-    accessOverrides: [],
-    accessWithoutSubscription: null,
-    clients: [],
-  });
   // La propia cuenta (todo deshabilitado, «Es tu propia cuenta»), una común y una protegida («Cuenta protegida»).
   mockHooks.users = ok([user(mockSesionId), user("u1"), user("s1", { roleName: "SYSTEM" })]);
 });
