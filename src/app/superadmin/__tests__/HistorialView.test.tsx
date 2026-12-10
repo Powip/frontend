@@ -1,9 +1,12 @@
 /**
- * Tests: historial de acciones del superadmin (sección y ficha). Datos inventados.
+ * Tests: historial de acciones del superadmin (sección y ficha). T5-7: la sección pide con cursor (`useHistorial`, que se
+ * prueba con dos fuentes en useSuperadminListas.test) y acá se ve qué filtros manda al servidor, «Cargar más» y que pinta
+ * en el orden que llega. Datos inventados.
  */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { AdminAction, AdminClients } from "@/lib/superadmin/types";
+import { descargarTabla } from "@/lib/superadmin/excel";
+import type { AdminAction, AdminClients, FiltroHistorial } from "@/lib/superadmin/types";
 import { ClienteFicha } from "../_components/ClienteFicha";
 import { filaDeEmpresa } from "./fixtures/insights";
 import { HistorialView } from "../_components/HistorialView";
@@ -49,6 +52,23 @@ const clientes: AdminClients = {
 
 const mockHooks: Record<string, unknown> = {};
 const mockActionsArgs = jest.fn();
+const mockHistorialArgs = jest.fn();
+const mockCargarMas = jest.fn();
+// La sección (T5-7): las mismas acciones que la ficha, ya en el orden del servidor, más lo del cursor.
+jest.mock("@/hooks/useSuperadminListas", () => ({
+  useHistorial: (filtro: unknown) => {
+    mockHistorialArgs(filtro);
+    return {
+      hayMas: false,
+      cargandoMas: false,
+      isPlaceholderData: false,
+      aviso: null,
+      cargarMas: mockCargarMas,
+      ...(mockHooks.actions as object),
+      ...(mockHooks.cursor as object),
+    };
+  },
+}));
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminActions: (filtro: unknown) => {
     mockActionsArgs(filtro);
@@ -69,9 +89,14 @@ jest.mock("@/hooks/useSuperadminData", () => ({
 beforeEach(() => {
   mockPush.mockReset();
   mockActionsArgs.mockReset();
+  mockHistorialArgs.mockReset();
+  mockCargarMas.mockReset();
+  (descargarTabla as jest.Mock).mockClear();
+  delete mockHooks.cursor;
+  // Lo más nuevo primero: así llega del servidor.
   mockHooks.actions = ok([
-    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "EXEMPTION_SET", detail: { after: { until: null } }, reason: "Socio" }),
     accion("a2", { createdAt: "2026-12-10T15:00:00Z", actorUserId: "borrado" }),
+    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "EXEMPTION_SET", detail: { after: { until: null } }, reason: "Socio" }),
   ]);
   mockHooks.users = ok([
     { id: "admin1", name: "Ana", surname: "Admin", email: "ana@example.test", phoneNumber: null, companyId: null, roleName: "ADMINISTRADOR", status: true, createdAt: null, lastSignInAt: null },
@@ -89,14 +114,22 @@ const pintar = () =>
 
 const filas = () => within(screen.getByRole("table", { name: "Historial de acciones" })).getAllByRole("row").slice(1);
 
-it("lista lo más nuevo primero, con el autor y el motivo", () => {
+const SIN_FILTRO: FiltroHistorial = { acciones: [], actorId: null, userId: null, companyId: null, q: "" };
+const filtroPedido = (): FiltroHistorial => mockHistorialArgs.mock.calls.at(-1)[0];
+
+it("pinta en el orden en que llega (lo más nuevo primero), con el autor y el motivo", () => {
   pintar();
   const [primera, segunda] = filas();
   expect(primera).toHaveTextContent("Suspendió");
   expect(segunda).toHaveTextContent("Eximió sin fecha");
   expect(segunda).toHaveTextContent("Ana Admin");
   expect(segunda).toHaveTextContent("Socio");
-  expect(mockActionsArgs).toHaveBeenLastCalledWith({ limit: 500 });
+});
+
+it("T5-7: pide el historial con cursor y sin filtros; ya no usa la lista cortada en 500", () => {
+  pintar();
+  expect(filtroPedido()).toEqual(SIN_FILTRO);
+  expect(mockActionsArgs).not.toHaveBeenCalled();
 });
 
 it("autor desconocido muestra guion", () => {
@@ -118,11 +151,92 @@ it("el cliente lleva a su ficha", () => {
   expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c1");
 });
 
-it("filtra por tipo de acción", () => {
+it("T5-7: el tipo de acción va al servidor con sus códigos", () => {
   pintar();
   fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "exenciones" } });
-  expect(filas()).toHaveLength(1);
-  expect(filas()[0]).toHaveTextContent("Eximió sin fecha");
+  expect(filtroPedido()).toEqual({ ...SIN_FILTRO, acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] });
+  fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "" } });
+  expect(filtroPedido()).toEqual(SIN_FILTRO);
+});
+
+it("T5-7: «Quién» ofrece los autores que aparecieron y filtra por su id; los demás siguen en la lista", () => {
+  pintar();
+  const quien = screen.getByRole("combobox", { name: "Quién" });
+  // «admin1» se llama Ana Admin; «borrado» no está en Usuarios.
+  expect(within(quien).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos los autores", "Ana Admin", "Usuario borrado"]);
+  fireEvent.change(quien, { target: { value: "admin1" } });
+  expect(filtroPedido()).toEqual({ ...SIN_FILTRO, actorId: "admin1" });
+  expect(within(quien).getAllByRole("option")).toHaveLength(3);
+});
+
+it("T5-7: «Cliente» manda la empresa y su dueño (el servidor junta lo de los dos, como en la ficha)", () => {
+  pintar();
+  fireEvent.change(screen.getByRole("combobox", { name: "Cliente" }), { target: { value: "c1" } });
+  expect(filtroPedido()).toEqual({ ...SIN_FILTRO, companyId: "c1", userId: "u1" });
+});
+
+describe("T5-7: búsqueda (en el motivo, por el servidor)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("va al servidor a los 300 ms de la última tecla, y se avisa que mira solo el motivo", () => {
+    pintar();
+    const caja = screen.getByRole("searchbox", { name: "Buscar en el historial" });
+    expect(caja).toHaveAccessibleDescription("La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, usá sus selectores.");
+    expect(caja).toHaveAttribute("placeholder", "Buscar en el motivo…");
+    fireEvent.change(caja, { target: { value: "so" } });
+    fireEvent.change(caja, { target: { value: " socio " } });
+    act(() => void jest.advanceTimersByTime(299));
+    expect(filtroPedido().q).toBe("");
+    act(() => void jest.advanceTimersByTime(1));
+    expect(filtroPedido()).toEqual({ ...SIN_FILTRO, q: "socio" });
+  });
+});
+
+describe("T5-7: «Cargar más»", () => {
+  it("con más en alguna fuente se ofrece y pide lo que sigue", () => {
+    mockHooks.cursor = { hayMas: true };
+    pintar();
+    expect(screen.getByText("2 acciones")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    expect(mockCargarMas).toHaveBeenCalledTimes(1);
+  });
+
+  it("mientras carga no se puede volver a pedir", () => {
+    mockHooks.cursor = { hayMas: true, cargandoMas: true };
+    pintar();
+    expect(screen.getByRole("button", { name: "Cargando…" })).toBeDisabled();
+  });
+
+  it("al final dice que no hay más y no ofrece el botón", () => {
+    pintar();
+    expect(screen.getByText("2 acciones · no hay más")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cargar más" })).not.toBeInTheDocument();
+  });
+
+  it("mientras llega otro filtro se ve lo anterior, atenuado y sin «Cargar más»", () => {
+    mockHooks.cursor = { hayMas: true, isPlaceholderData: true };
+    pintar();
+    expect(screen.getByRole("table", { name: "Historial de acciones" }).closest("[aria-busy]")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Cargar más" })).toBeDisabled();
+  });
+
+  it("el Excel lleva lo cargado y dice que hay más", () => {
+    mockHooks.cursor = { hayMas: true };
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+    const llamada = (descargarTabla as jest.Mock).mock.calls.at(-1)[0];
+    expect(llamada.filas).toHaveLength(2);
+    expect(llamada.filtros).toContainEqual(["Acciones", "2 cargadas (hay más: «Cargar más» en la pantalla)"]);
+    expect(llamada.filtros).toContainEqual(["Motivo contiene", "—"]);
+  });
+
+  it("los filtros quedan a la vista aunque el historial no responda", () => {
+    mockHooks.actions = caido;
+    pintar();
+    expect(screen.getByText("No se pudo leer el historial")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Acción" })).toBeInTheDocument();
+  });
 });
 
 it("historial caído no rompe la ficha", () => {
@@ -144,11 +258,11 @@ it("la ficha muestra las acciones de su dueño y su empresa", () => {
   expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
 });
 
-it("las acciones del alta se leen en la tabla y el filtro Altas deja solo esas", () => {
+it("las acciones del alta se leen en la tabla y el filtro Altas pide sus códigos", () => {
   mockHooks.actions = ok([
-    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "SUSPENSION_SET" }),
-    accion("a2", { createdAt: "2026-12-10T14:00:00Z", action: "OWNER_CREATED", source: "usuarios", companyId: null, targetUserId: "u1", reason: null }),
     accion("a3", { createdAt: "2026-12-10T14:30:00Z", action: "INVITE_SENT", source: "usuarios", companyId: null, targetUserId: "u1", reason: null }),
+    accion("a2", { createdAt: "2026-12-10T14:00:00Z", action: "OWNER_CREATED", source: "usuarios", companyId: null, targetUserId: "u1", reason: null }),
+    accion("a1", { createdAt: "2026-12-09T15:00:00Z", action: "SUSPENSION_SET" }),
   ]);
   pintar();
   expect(filas()).toHaveLength(3);
@@ -158,8 +272,13 @@ it("las acciones del alta se leen en la tabla y el filtro Altas deja solo esas",
   expect(within(filas()[1]).getByRole("button", { name: "Empresa c1" })).toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "altas" } });
+  expect(filtroPedido().acciones).toEqual(["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"]);
+});
+
+it("una misma id en las dos fuentes son dos filas (la clave lleva la fuente)", () => {
+  mockHooks.actions = ok([accion("x1", { source: "usuarios", action: "INVITE_SENT", companyId: null, targetUserId: "u1" }), accion("x1")]);
+  pintar();
   expect(filas()).toHaveLength(2);
-  expect(screen.queryByText("Suspendió")).not.toBeInTheDocument();
 });
 
 it("con una fuente caída muestra la otra y dice cuál falta", () => {
@@ -227,13 +346,14 @@ describe("el nombre de la cuenta en las acciones de Usuarios", () => {
     expect(filas()[0]).not.toHaveTextContent("Carla Dueña");
   });
 
-  it("el nombre entra en las cinco acciones de Usuarios y en la búsqueda", () => {
+  it("el nombre entra en las cinco acciones de Usuarios", () => {
+    // Lo más nuevo primero, como llega del servidor.
     mockHooks.actions = ok([
-      deUsuarios("a1", { createdAt: "2026-12-10T10:00:00Z", action: "USER_REACTIVATED", targetUserId: "u2" }),
-      deUsuarios("a2", { createdAt: "2026-12-10T11:00:00Z", action: "USER_ROLE_CHANGED", targetUserId: "u2", detail: { from: "VENTAS", to: "COURIER" } }),
-      deUsuarios("a3", { createdAt: "2026-12-10T12:00:00Z", action: "PASSWORD_LINK_SENT", targetUserId: "u2", detail: { sentTo: "p•••@dominio.test" } }),
-      deUsuarios("a4", { createdAt: "2026-12-10T13:00:00Z", action: "USER_PROFILE_UPDATED", targetUserId: "u2", detail: { fields: ["phoneNumber"] } }),
       accion("a5", { createdAt: "2026-12-10T14:00:00Z" }),
+      deUsuarios("a4", { createdAt: "2026-12-10T13:00:00Z", action: "USER_PROFILE_UPDATED", targetUserId: "u2", detail: { fields: ["phoneNumber"] } }),
+      deUsuarios("a3", { createdAt: "2026-12-10T12:00:00Z", action: "PASSWORD_LINK_SENT", targetUserId: "u2", detail: { sentTo: "p•••@dominio.test" } }),
+      deUsuarios("a2", { createdAt: "2026-12-10T11:00:00Z", action: "USER_ROLE_CHANGED", targetUserId: "u2", detail: { from: "VENTAS", to: "COURIER" } }),
+      deUsuarios("a1", { createdAt: "2026-12-10T10:00:00Z", action: "USER_REACTIVATED", targetUserId: "u2" }),
     ]);
     pintar();
     // De la más nueva (la suspensión, sin nombre) a la más vieja.
@@ -241,9 +361,6 @@ describe("el nombre de la cuenta en las acciones de Usuarios", () => {
     expect(filas()[3]).toHaveTextContent("Cambió el rol de Pedro Empleado: de VENTAS a COURIER");
     expect(filas()[2]).toHaveTextContent("Mandó el link para cambiar la contraseña de Pedro Empleado a p•••@dominio.test");
     expect(filas()[1]).toHaveTextContent("Editó el perfil de Pedro Empleado (teléfono)");
-    // La búsqueda mira el texto: «de Pedro Empleado» deja las cuatro acciones sobre su cuenta, no la suspensión.
-    fireEvent.change(screen.getByLabelText("Buscar en el historial"), { target: { value: "de pedro empleado" } });
-    expect(filas()).toHaveLength(4);
   });
 
   it("si no se sabe el nombre, el texto queda como siempre", () => {
@@ -262,8 +379,8 @@ describe("el nombre de la cuenta en las acciones de Usuarios", () => {
 
   it("las acciones de suscripción y las del alta no llevan nombre de cuenta", () => {
     mockHooks.actions = ok([
-      deUsuarios("a1", { createdAt: "2026-12-10T10:00:00Z", action: "INVITE_SENT", targetUserId: "u2", companyId: null, reason: null }),
       accion("a2", { createdAt: "2026-12-10T11:00:00Z", targetUserId: "u2" }),
+      deUsuarios("a1", { createdAt: "2026-12-10T10:00:00Z", action: "INVITE_SENT", targetUserId: "u2", companyId: null, reason: null }),
     ]);
     pintar();
     // La columna «Cliente» puede nombrar a la persona; lo que no puede es la columna «Acción».
