@@ -270,6 +270,12 @@ describe("cada fuente cae sola", () => {
     expect(within(seccion()).queryByText(/^del /)).not.toBeInTheDocument();
   });
 
+  it("el error de ms-ventas no se copia a la pantalla (su cuerpo dice «Internal Server Error», no un texto para el panel)", () => {
+    mockHooks.perfil = falla(500, "Internal Server Error");
+    pintar();
+    expect(within(seccion()).getByRole("alert")).toHaveTextContent(/^No se pudo leer las ventas de la empresa\.Reintentar$/);
+  });
+
   it("sin permiso (403) lo dice y no ofrece reintentar", () => {
     mockHooks.perfil = falla(403);
     pintar();

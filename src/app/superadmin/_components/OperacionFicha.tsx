@@ -231,7 +231,6 @@ export function OperacionFicha({ companyId }: { companyId: string }) {
         <FranjaFuente
           nombre="las ventas de la empresa"
           error={perfil.error}
-          detalle={textoDelServidor(perfil.error)}
           onReintentar={() => void perfil.refetch()}
           reintentando={perfil.isFetching}
         />
