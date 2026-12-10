@@ -1,6 +1,7 @@
 // FEAT-37 T5-8 — reglas puras de la verificación en dos pasos (2FA) del superadmin: qué se le dice a la persona ante
 // cada error de ms-auth y cómo se leen los códigos. Nunca se loguean secretos, códigos ni tokens.
 import { esRutaInexistente } from "./acciones";
+import { diaCorto, horaLima } from "./fechas";
 
 /** `GET /api/v1/auth/admin/2fa`. `pending`: se generó el QR y falta confirmar el primer código. */
 export interface EstadoDosPasos {
@@ -19,6 +20,12 @@ export interface AltaDosPasos {
 
 /** El código de la app (6 dígitos) o uno de respaldo: ms-auth acepta uno de los dos, nunca ambos. */
 export type CredencialDosPasos = { code: string } | { backupCode: string };
+
+/**
+ * Para qué servicio se pide el token de paso: `ms-subscription` (las acciones con dinero; el que se guarda en memoria)
+ * o `ms-auth` (solo el reset de la 2FA de otro superadmin; se usa una vez y no se guarda). El de uno no sirve en el otro.
+ */
+export type AudienciaTokenDePaso = "ms-subscription" | "ms-auth";
 
 export interface TokenDePasoEmitido {
   stepUpToken: string;
@@ -73,6 +80,25 @@ interface RespuestaDosPasos {
 const minutosDe = (segundos: unknown): number | null =>
   typeof segundos === "number" && Number.isFinite(segundos) && segundos > 0 ? Math.ceil(segundos / 60) : null;
 
+/** Un bloqueo de más de una hora es el del tope diario (20 fallos en 24 h): dura 24 horas. */
+const MINUTOS_BLOQUEO_CORTO = 60;
+
+/**
+ * «hasta las 15:45» o, si falta más de una hora (el bloqueo de 24 h), «hasta el 11-12 a las 15:45 (o hasta que otro
+ * superadmin la resetee)». Hora de Lima.
+ */
+export function textoBloqueo(hasta: Date, ahora: Date = new Date()): string {
+  const hora = horaLima(hasta);
+  if (hasta.getTime() - ahora.getTime() <= MINUTOS_BLOQUEO_CORTO * 60_000) return `hasta las ${hora}`;
+  return `hasta el ${diaCorto(hasta.toISOString())} a las ${hora} (o hasta que otro superadmin la resetee)`;
+}
+
+/** Cuántos minutos de token quedan según `expiresAt` (ISO de ms-auth); 10 si no se puede leer. */
+export function minutosDeToken(expiresAt: string | null | undefined, ahora: number = Date.now()): number {
+  const restante = typeof expiresAt === "string" ? Date.parse(expiresAt) - ahora : Number.NaN;
+  return Number.isFinite(restante) && restante >= 60_000 ? Math.round(restante / 60_000) : 10;
+}
+
 /** El código de error de ms-auth (`{code, message, details}`); null si no hay. */
 export function codigoDosPasos(error: unknown): string | null {
   const data = (error as { response?: RespuestaDosPasos } | null)?.response?.data;
@@ -99,14 +125,26 @@ export function mensajeDosPasos(error: unknown): string {
   const code = typeof data.code === "string" ? data.code : null;
   const details = typeof data.details === "object" && data.details !== null ? data.details : {};
 
+  const quedan = typeof details.attemptsLeft === "number" && details.attemptsLeft > 0 ? details.attemptsLeft : null;
+  const intentos = quedan === null ? "" : ` Te ${quedan === 1 ? "queda 1 intento" : `quedan ${quedan} intentos`}.`;
+  if (code === "INVALID_PASSWORD") {
+    // ms-auth no dice si falló la contraseña o el código (en desactivar y regenerar): se muestra su texto fijo.
+    const texto = typeof data.message === "string" && data.message.trim() ? data.message.trim() : "La contraseña o el código no son correctos.";
+    return `${texto}${intentos}`;
+  }
+  if (code === "PASSWORD_REQUIRED") return "Escribí tu contraseña actual.";
   if (code === "INVALID_CODE" || (!code && response.status === 422)) {
-    const quedan = typeof details.attemptsLeft === "number" && details.attemptsLeft > 0 ? details.attemptsLeft : null;
-    const intentos = quedan === null ? "" : ` Te ${quedan === 1 ? "queda 1 intento" : `quedan ${quedan} intentos`}.`;
     return `El código no es válido o ya se usó.${intentos} Si la app muestra otro, probá con ese, y revisá que la hora del teléfono esté en automático.`;
   }
   if (code === "TWO_FACTOR_LOCKED" || response.status === 429) {
     const minutos = minutosDe(details.retryAfterSeconds);
-    return `Demasiados códigos incorrectos seguidos: la verificación quedó bloqueada. Probá de nuevo en ${
+    if (minutos !== null && minutos > MINUTOS_BLOQUEO_CORTO) {
+      const horas = Math.ceil(minutos / 60);
+      return `Demasiados intentos fallidos en 24 horas: la verificación quedó bloqueada. Probá de nuevo en ${
+        horas === 1 ? "1 hora" : `${horas} horas`
+      } o pedile a otro superadmin que la resetee.`;
+    }
+    return `Demasiados intentos fallidos seguidos: la verificación quedó bloqueada. Probá de nuevo en ${
       minutos === null ? "15 minutos" : minutos === 1 ? "1 minuto" : `${minutos} minutos`
     }.`;
   }

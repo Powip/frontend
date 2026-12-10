@@ -16,8 +16,8 @@ export const CODIGO_TOKEN_DE_PASO_REQUERIDO = "STEP_UP_REQUIRED";
 export const MARGEN_VENCIMIENTO_MS = 15_000;
 /** Sin una fecha de vencimiento legible, alcanza para el reintento inmediato de la acción. */
 const SIN_FECHA_MS = 60_000;
-/** Nunca más de lo que permite ms-auth (`STEP_UP_TTL_MINUTES` va de 1 a 60). */
-const TOPE_MS = 60 * 60_000;
+/** Nunca más de lo que permite ms-auth (`STEP_UP_TTL_MINUTES` va de 1 a 15; ms-subscription rechaza un token más largo). */
+const TOPE_MS = 15 * 60_000;
 
 let token: string | null = null;
 let venceEn = 0;

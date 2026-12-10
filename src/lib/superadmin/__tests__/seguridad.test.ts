@@ -8,7 +8,9 @@ import {
   esCodigoDeApp,
   esSinDosPasos,
   mensajeDosPasos,
+  minutosDeToken,
   pareceCodigoDeRespaldo,
+  textoBloqueo,
   textoCodigos,
 } from "../seguridad";
 
@@ -61,12 +63,42 @@ describe("mensajeDosPasos", () => {
     expect(mensajeDosPasos(errorHttp(422, { code: "INVALID_CODE" }))).not.toContain("Te queda");
   });
 
-  it("429 TWO_FACTOR_LOCKED dice cuánto esperar", () => {
+  it("422 INVALID_PASSWORD muestra el texto de ms-auth (no dice si falló la contraseña o el código) y los intentos", () => {
+    const texto = mensajeDosPasos(
+      errorHttp(422, { code: "INVALID_PASSWORD", message: "La contraseña o el código no son correctos.", details: { attemptsLeft: 2 } }),
+    );
+    expect(texto).toBe("La contraseña o el código no son correctos. Te quedan 2 intentos.");
+    expect(mensajeDosPasos(errorHttp(422, { code: "INVALID_PASSWORD" }))).toBe("La contraseña o el código no son correctos.");
+    expect(mensajeDosPasos(errorHttp(400, { code: "PASSWORD_REQUIRED", message: "x" }))).toBe("Escribí tu contraseña actual.");
+  });
+
+  it("429 TWO_FACTOR_LOCKED dice cuánto esperar; el de 24 horas, en horas y que otro superadmin la puede resetear", () => {
     expect(mensajeDosPasos(errorHttp(429, { code: "TWO_FACTOR_LOCKED", details: { retryAfterSeconds: 610 } }))).toContain(
       "Probá de nuevo en 11 minutos",
     );
     expect(mensajeDosPasos(errorHttp(429, { code: "TWO_FACTOR_LOCKED", details: { retryAfterSeconds: 30 } }))).toContain("en 1 minuto.");
     expect(mensajeDosPasos(errorHttp(429, {}))).toContain("en 15 minutos");
+    const diario = mensajeDosPasos(errorHttp(429, { code: "TWO_FACTOR_LOCKED", details: { retryAfterSeconds: 86_400 } }));
+    expect(diario).toContain("en 24 horas");
+    expect(diario).toContain("Probá de nuevo en 24 horas o pedile a otro superadmin que la resetee.");
+    expect(mensajeDosPasos(errorHttp(429, { code: "TWO_FACTOR_LOCKED", details: { retryAfterSeconds: 3_000 } }))).toContain("en 50 minutos");
+  });
+
+  it("textoBloqueo: hasta la hora si es corto, con el día si es el de 24 horas (hora de Lima)", () => {
+    const ahora = new Date("2026-12-10T20:35:00Z");
+    expect(textoBloqueo(new Date("2026-12-10T20:45:00Z"), ahora)).toBe("hasta las 15:45");
+    expect(textoBloqueo(new Date("2026-12-11T20:35:00Z"), ahora)).toBe(
+      "hasta el 11-12 a las 15:35 (o hasta que otro superadmin la resetee)",
+    );
+  });
+
+  it("minutosDeToken: lo que falta según expiresAt, 10 si no se lee", () => {
+    const ahora = Date.parse("2026-12-10T15:00:00Z");
+    expect(minutosDeToken("2026-12-10T15:10:00Z", ahora)).toBe(10);
+    expect(minutosDeToken("2026-12-10T15:05:00Z", ahora)).toBe(5);
+    expect(minutosDeToken("no-es-fecha", ahora)).toBe(10);
+    expect(minutosDeToken(null, ahora)).toBe(10);
+    expect(minutosDeToken("2026-12-10T14:00:00Z", ahora)).toBe(10);
   });
 
   it("503 = la 2FA no está configurada en el servidor (cualquiera de los dos códigos)", () => {

@@ -14,9 +14,11 @@ import {
   esCodigoDeApp,
   type EstadoDosPasos,
   mensajeDosPasos,
+  minutosDeToken,
   normalizarCodigoDeApp,
   pareceCodigoDeRespaldo,
   POCOS_CODIGOS,
+  textoBloqueo,
   textoCodigos,
 } from "@/lib/superadmin/seguridad";
 import { tokenDePaso } from "@/lib/superadmin/tokenDePaso";
@@ -25,6 +27,7 @@ import {
   desactivarDosPasos,
   getEstadoDosPasos,
   iniciarDosPasos,
+  pedirTokenDePaso,
   regenerarCodigos,
 } from "@/services/superadminSeguridad";
 import { Campo, ErrorAccion, ESTILO_CAMPO, Nota } from "./acciones/ui";
@@ -33,8 +36,11 @@ import { Bloque, Pastilla } from "./ui";
 // FEAT-37 T5-8 — Seguridad del superadmin: la verificación en dos pasos (TOTP) que piden las acciones con dinero cuando
 // ms-subscription está en `MONEY_2FA_MODE=enforce`. Activar (QR generado acá desde el `otpauth://`, el secreto en texto y
 // el primer código), los 10 códigos de respaldo (copiar, descargar y «Los guardé» antes de cerrar), regenerarlos y
-// desactivar. El secreto y los códigos viven solo en el estado de esta pantalla: no pasan por React Query, no se
-// guardan en el navegador y no se loguean.
+// desactivar. Activar, regenerar y desactivar piden además la contraseña actual (ms-auth la verifica; acá vive solo en
+// el estado del formulario y se borra después de cada intento). «Probar mi código» pide un token de paso y lo deja en
+// memoria: con `MONEY_2FA_MODE=warn` las acciones de los minutos siguientes ya van con `X-Step-Up`. El secreto, los
+// códigos y la contraseña viven solo en el estado de esta pantalla: no pasan por React Query, no se guardan en el
+// navegador y no se loguean.
 
 export const CLAVE_ESTADO_DOS_PASOS = ["superadmin", "2fa"] as const;
 
@@ -47,8 +53,10 @@ const NOMBRE_ARCHIVO = "powip-codigos-de-respaldo.txt";
 
 type Fase =
   | { tipo: "estado" }
+  | { tipo: "contraseña" }
   | { tipo: "alta"; alta: AltaDosPasos }
-  | { tipo: "pedir"; accion: "regenerar" | "desactivar" };
+  | { tipo: "pedir"; accion: "regenerar" | "desactivar" }
+  | { tipo: "probar" };
 
 /** Los códigos recién dados, con por qué: se muestran una sola vez. */
 interface CodigosNuevos {
@@ -111,20 +119,50 @@ function CampoCodigo({
   );
 }
 
+/** La contraseña actual: `type="password"` y `autocomplete="current-password"`; vive solo en el estado del formulario. */
+function CampoContrasena({
+  id,
+  valor,
+  onChange,
+  deshabilitado,
+}: {
+  id: string;
+  valor: string;
+  onChange: (valor: string) => void;
+  deshabilitado: boolean;
+}) {
+  return (
+    <Campo id={id} label="Tu contraseña actual">
+      <input
+        id={id}
+        type="password"
+        value={valor}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete="current-password"
+        maxLength={200}
+        disabled={deshabilitado}
+        className={`${ESTILO_CAMPO} max-w-[18rem]`}
+      />
+    </Campo>
+  );
+}
+
 function Estado({
   estado,
-  ocupado,
   error,
+  probado,
   onActivar,
   onRegenerar,
   onDesactivar,
+  onProbar,
 }: {
   estado: EstadoDosPasos;
-  ocupado: boolean;
   error: string | null;
+  probado: string | null;
   onActivar: () => void;
   onRegenerar: () => void;
   onDesactivar: () => void;
+  onProbar: () => void;
 }) {
   const bloqueadaHasta = estado.lockedUntil ? new Date(estado.lockedUntil) : null;
   return (
@@ -143,8 +181,9 @@ function Estado({
         </p>
       )}
       {bloqueadaHasta && !Number.isNaN(bloqueadaHasta.getTime()) && (
-        <Nota tono="warn">{`Bloqueada por códigos incorrectos hasta las ${horaLima(bloqueadaHasta)}.`}</Nota>
+        <Nota tono="warn">{`Bloqueada por intentos fallidos ${textoBloqueo(bloqueadaHasta)}.`}</Nota>
       )}
+      {estado.enabled && probado && <Nota>{probado}</Nota>}
       {!estado.enabled && estado.pending && (
         <Nota tono="warn">Quedó una activación a medias. Tocá «Activar» para empezar de nuevo: el QR anterior deja de servir.</Nota>
       )}
@@ -152,16 +191,19 @@ function Estado({
       <div className="flex flex-wrap gap-2">
         {estado.enabled ? (
           <>
-            <button type="button" onClick={onRegenerar} disabled={ocupado} className={SECUNDARIO}>
+            <button type="button" onClick={onProbar} className={PRIMARIO}>
+              Probar mi código
+            </button>
+            <button type="button" onClick={onRegenerar} className={SECUNDARIO}>
               Regenerar códigos
             </button>
-            <button type="button" onClick={onDesactivar} disabled={ocupado} className={`${BOTON} border border-red-300 text-red-700`}>
+            <button type="button" onClick={onDesactivar} className={`${BOTON} border border-red-300 text-red-700`}>
               Desactivar
             </button>
           </>
         ) : (
-          <button type="button" onClick={onActivar} disabled={ocupado} className={PRIMARIO}>
-            {ocupado ? "Generando…" : "Activar"}
+          <button type="button" onClick={onActivar} className={PRIMARIO}>
+            Activar
           </button>
         )}
       </div>
@@ -190,6 +232,105 @@ function Qr({ uri }: { uri: string }) {
   // Data URL generado en el navegador: next/image no aporta nada acá.
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={imagen} alt="Código QR para la app de autenticación" width={192} height={192} className="rounded-lg border border-pc-border" />;
+}
+
+/** Antes del QR: la contraseña actual (ms-auth no da el secreto sin ella). */
+function ConfirmarContrasena({
+  onAlta,
+  onCancelar,
+}: {
+  onAlta: (alta: AltaDosPasos) => void;
+  onCancelar: (huboError: boolean) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enCurso = useRef(false);
+
+  const continuar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!password || enCurso.current) return;
+    enCurso.current = true;
+    setEnviando(true);
+    setError(null);
+    try {
+      onAlta(await iniciarDosPasos(password));
+    } catch (e) {
+      setError(mensajeDosPasos(e));
+    } finally {
+      // La contraseña no queda escrita, salga bien o mal.
+      setPassword("");
+      enCurso.current = false;
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <Tarjeta titulo="Activar la verificación en dos pasos" descripcion="Primero confirmá que sos vos con tu contraseña.">
+      <form onSubmit={(e) => void continuar(e)} className="space-y-3">
+        <CampoContrasena id="activar-contrasena" valor={password} onChange={setPassword} deshabilitado={enviando} />
+        <ErrorAccion error={error} />
+        <div className="flex gap-2">
+          <button type="button" onClick={() => onCancelar(error !== null)} disabled={enviando} className={SECUNDARIO}>
+            Cancelar
+          </button>
+          <button type="submit" disabled={enviando || !password} className={PRIMARIO}>
+            {enviando ? "Generando…" : "Continuar"}
+          </button>
+        </div>
+      </form>
+    </Tarjeta>
+  );
+}
+
+/**
+ * «Probar mi código»: cambia un código de la app por un token de paso y lo deja en memoria (`tokenDePaso`). Así, en
+ * `MONEY_2FA_MODE=warn`, las acciones con dinero de los minutos siguientes ya van firmadas (`stepUp: ok`).
+ */
+function ProbarCodigo({ onListo, onCancelar }: { onListo: (expiresAt: string) => void; onCancelar: () => void }) {
+  const [codigo, setCodigo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const enCurso = useRef(false);
+
+  const probar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (!esCodigoDeApp(codigo) || enCurso.current) return;
+    enCurso.current = true;
+    setEnviando(true);
+    setError(null);
+    try {
+      const { stepUpToken, expiresAt } = await pedirTokenDePaso({ code: normalizarCodigoDeApp(codigo) });
+      tokenDePaso.guardar(stepUpToken, expiresAt);
+      onListo(expiresAt);
+    } catch (e) {
+      setCodigo("");
+      setError(mensajeDosPasos(e));
+    } finally {
+      enCurso.current = false;
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <Tarjeta
+      titulo="Probar mi código"
+      descripcion="Escribí el código que muestra la app. Si es correcto, tus acciones con dinero de los próximos minutos van firmadas sin volver a pedírtelo."
+    >
+      <form onSubmit={(e) => void probar(e)} className="space-y-3">
+        <CampoCodigo id="probar-codigo" valor={codigo} onChange={setCodigo} deRespaldo={false} conRespaldo={false} deshabilitado={enviando} />
+        <ErrorAccion error={error} />
+        <div className="flex gap-2">
+          <button type="button" onClick={onCancelar} disabled={enviando} className={SECUNDARIO}>
+            Cancelar
+          </button>
+          <button type="submit" disabled={enviando || !esCodigoDeApp(codigo)} className={PRIMARIO}>
+            {enviando ? "Verificando…" : "Probar"}
+          </button>
+        </div>
+      </form>
+    </Tarjeta>
+  );
 }
 
 function Activacion({
@@ -259,7 +400,7 @@ function Activacion({
   );
 }
 
-/** Regenerar los códigos o desactivar: las dos piden un código de la app o uno de respaldo. */
+/** Regenerar los códigos o desactivar: las dos piden la contraseña actual y un código de la app o uno de respaldo. */
 function ConCodigo({
   accion,
   onHecho,
@@ -271,10 +412,11 @@ function ConCodigo({
 }) {
   const [deRespaldo, setDeRespaldo] = useState(false);
   const [codigo, setCodigo] = useState("");
+  const [password, setPassword] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const enCurso = useRef(false);
-  const valido = deRespaldo ? pareceCodigoDeRespaldo(codigo) : esCodigoDeApp(codigo);
+  const valido = (deRespaldo ? pareceCodigoDeRespaldo(codigo) : esCodigoDeApp(codigo)) && password.length > 0;
   const desactivar = accion === "desactivar";
 
   const confirmar = async (evento: FormEvent) => {
@@ -286,14 +428,16 @@ function ConCodigo({
     try {
       const credencial = credencialDe(codigo, deRespaldo);
       if (desactivar) {
-        await desactivarDosPasos(credencial);
+        await desactivarDosPasos(credencial, password);
         onHecho({});
       } else {
-        const { backupCodes } = await regenerarCodigos(credencial);
+        const { backupCodes } = await regenerarCodigos(credencial, password);
         onHecho({ codigos: backupCodes ?? [] });
       }
     } catch (e) {
+      // ms-auth no dice si falló la contraseña o el código: se borran los dos.
       setCodigo("");
+      setPassword("");
       setError(mensajeDosPasos(e));
     } finally {
       enCurso.current = false;
@@ -311,6 +455,7 @@ function ConCodigo({
       }
     >
       <form onSubmit={(e) => void confirmar(e)} className="space-y-3">
+        <CampoContrasena id="seguridad-contrasena" valor={password} onChange={setPassword} deshabilitado={enviando} />
         <CampoCodigo
           id="seguridad-codigo"
           valor={codigo}
@@ -420,25 +565,10 @@ export function SeguridadView() {
   });
   const [fase, setFase] = useState<Fase>({ tipo: "estado" });
   const [codigos, setCodigos] = useState<CodigosNuevos | null>(null);
-  const [iniciando, setIniciando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [probado, setProbado] = useState<string | null>(null);
 
   const refrescar = () => void queryClient.invalidateQueries({ queryKey: CLAVE_ESTADO_DOS_PASOS });
-
-  const activar = async () => {
-    if (iniciando) return;
-    setIniciando(true);
-    setError(null);
-    try {
-      setFase({ tipo: "alta", alta: await iniciarDosPasos() });
-    } catch (e) {
-      setError(mensajeDosPasos(e));
-      // TWO_FACTOR_ALREADY_ENABLED: otra pestaña ya la activó.
-      refrescar();
-    } finally {
-      setIniciando(false);
-    }
-  };
 
   return (
     <div className="space-y-5">
@@ -449,9 +579,17 @@ export function SeguridadView() {
             {fase.tipo === "estado" && (
               <Estado
                 estado={estado}
-                ocupado={iniciando}
                 error={error}
-                onActivar={() => void activar()}
+                probado={probado}
+                onActivar={() => {
+                  setError(null);
+                  setFase({ tipo: "contraseña" });
+                }}
+                onProbar={() => {
+                  setError(null);
+                  setProbado(null);
+                  setFase({ tipo: "probar" });
+                }}
                 onRegenerar={() => {
                   setError(null);
                   setFase({ tipo: "pedir", accion: "regenerar" });
@@ -459,6 +597,28 @@ export function SeguridadView() {
                 onDesactivar={() => {
                   setError(null);
                   setFase({ tipo: "pedir", accion: "desactivar" });
+                }}
+              />
+            )}
+            {fase.tipo === "contraseña" && (
+              <ConfirmarContrasena
+                onAlta={(alta) => setFase({ tipo: "alta", alta })}
+                onCancelar={(huboError) => {
+                  setFase({ tipo: "estado" });
+                  // Un intento fallido puede haber dejado la cuenta bloqueada (o ya activa en otra pestaña).
+                  if (huboError) refrescar();
+                }}
+              />
+            )}
+            {fase.tipo === "probar" && (
+              <ProbarCodigo
+                onCancelar={() => setFase({ tipo: "estado" })}
+                onListo={(expiresAt) => {
+                  setFase({ tipo: "estado" });
+                  const hasta = horaLima(new Date(Date.now() + minutosDeToken(expiresAt) * 60_000));
+                  setProbado(
+                    `Código correcto: tus acciones de los próximos ${minutosDeToken(expiresAt)} minutos van firmadas (hasta las ${hasta}).`,
+                  );
                 }}
               />
             )}
@@ -486,6 +646,7 @@ export function SeguridadView() {
                   if (fase.accion === "desactivar") {
                     // El token de paso que hubiera ya no corresponde a una 2FA activa.
                     tokenDePaso.limpiar();
+                    setProbado(null);
                     toast.success("Verificación en dos pasos desactivada");
                   } else {
                     setCodigos({ codigos: nuevos ?? [], titulo: "Tus códigos de respaldo nuevos" });

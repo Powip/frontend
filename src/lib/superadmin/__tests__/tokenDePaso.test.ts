@@ -77,10 +77,10 @@ describe("tokenDePaso (solo memoria)", () => {
     expect(tokenDePaso.vigente(AHORA + 61_000)).toBeNull();
   });
 
-  it("nunca dura más de una hora aunque el backend diga otra cosa", () => {
+  it("nunca dura más de 15 minutos aunque el backend diga otra cosa (ms-subscription no acepta más)", () => {
     tokenDePaso.guardar("tok-1", "2026-12-11T15:00:00Z", AHORA);
-    expect(tokenDePaso.vigente(AHORA + 59 * 60_000)).toBe("tok-1");
-    expect(tokenDePaso.vigente(AHORA + 60 * 60_000)).toBeNull();
+    expect(tokenDePaso.vigente(AHORA + 14 * 60_000)).toBe("tok-1");
+    expect(tokenDePaso.vigente(AHORA + 15 * 60_000)).toBeNull();
   });
 
   it("un token vacío no se guarda", () => {
