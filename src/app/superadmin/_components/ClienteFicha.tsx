@@ -6,8 +6,7 @@ import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboard
 import { Pagination } from "@/components/ui/pagination";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
-import { usePaginas } from "@/hooks/usePaginas";
-import { useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
+import { PAGOS_POR_PAGINA, useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
 import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
 import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta } from "@/lib/superadmin/alta";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
@@ -70,17 +69,17 @@ function textoContacto(row: ClientRow, empresa: Company | null): string {
     .join("\n");
 }
 
-const PAGOS_POR_PAGINA = 10;
-const SIN_PAGOS: AdminPayment[] = [];
-const clavePago = (p: AdminPayment) => `${p.date}|${p.concept}|${p.amount}|${p.status}`;
-
+/** T5-7: los pagos los pagina el servidor (de a 10); acá se pide la página que se ve. */
 function Pagos({ userId }: { userId: string | null }) {
-  const pagos = useClientPayments(userId);
-  const { pagina, totalPaginas, visibles, irA } = usePaginas(pagos.data ?? SIN_PAGOS, PAGOS_POR_PAGINA, clavePago);
+  const [pagina, setPagina] = useState(1);
+  const pagos = useClientPayments(userId, pagina);
   if (!userId) return <p className="text-pc-text-muted">Sin dueño registrado.</p>;
-  if (pagos.isError) return <p className="text-pc-bad">No se pudieron leer los pagos.</p>;
+  if (pagos.isError && !pagos.data) return <p className="text-pc-bad">No se pudieron leer los pagos.</p>;
   if (!pagos.data) return <p className="text-pc-text-muted">Cargando pagos…</p>;
-  if (pagos.data.length === 0) return <p className="text-pc-text-muted">Sin pagos registrados.</p>;
+  const total = pagos.meta?.total ?? pagos.data.length;
+  if (total === 0) return <p className="text-pc-text-muted">Sin pagos registrados.</p>;
+  const totalPaginas = Math.max(1, Math.ceil(total / PAGOS_POR_PAGINA));
+  const visibles = pagos.data;
   const desde = (pagina - 1) * PAGOS_POR_PAGINA;
   return (
     <>
@@ -111,11 +110,11 @@ function Pagos({ userId }: { userId: string | null }) {
       </table>
       {totalPaginas > 1 && (
         <Pagination
-          currentPage={pagina}
+          currentPage={Math.min(pagina, totalPaginas)}
           totalPages={totalPaginas}
-          totalItems={pagos.data.length}
+          totalItems={total}
           itemsPerPage={PAGOS_POR_PAGINA}
-          onPageChange={irA}
+          onPageChange={setPagina}
           itemName="pagos"
         />
       )}
@@ -601,7 +600,7 @@ export function ClienteFicha({
             <Acciones key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
 
             <Seccion titulo="Pagos">
-              <Pagos userId={row.ownerId} />
+              <Pagos key={row.key} userId={row.ownerId} />
             </Seccion>
 
             <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
