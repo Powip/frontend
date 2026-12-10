@@ -49,6 +49,7 @@ const mockHooks: Record<string, unknown> = {};
 const mockPayments = jest.fn();
 const mockPerfil = jest.fn();
 const mockComprobantes = jest.fn();
+const mockActivacion = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 
@@ -70,6 +71,11 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   },
   useComprobantesEmpresa: (companyId: string | null) => {
     mockComprobantes(companyId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  // T5-3: el contenido del bloque «Activación» se prueba en ActivacionFicha.test.tsx; acá, cuándo se pide.
+  useActivacionDe: (userId: string | null) => {
+    mockActivacion(userId);
     return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
   },
 }));
@@ -134,6 +140,7 @@ beforeEach(() => {
   mockPayments.mockReset();
   mockPerfil.mockReset();
   mockComprobantes.mockReset();
+  mockActivacion.mockReset();
   (descargarTabla as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
   data = base();
@@ -850,6 +857,23 @@ describe("ficha", () => {
     expect(within(operacion).getByText("Cargando las ventas…")).toBeInTheDocument();
     expect(mockPerfil).toHaveBeenLastCalledWith("c1");
     expect(mockComprobantes).toHaveBeenLastCalledWith("c1");
+  });
+
+  it("T5-3: «Activación» va antes de «Acciones» y se pide con la ficha abierta, para su dueño", () => {
+    pintar();
+    expect(mockActivacion).not.toHaveBeenCalled();
+    const ficha = abrir("Empresa c1");
+    const activacion = within(ficha).getByRole("region", { name: "Activación" });
+    const acciones = within(ficha).getByRole("region", { name: "Acciones" });
+    expect(activacion.compareDocumentPosition(acciones) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(activacion).getByText("Cargando…")).toBeInTheDocument();
+    expect(mockActivacion).toHaveBeenLastCalledWith("u1");
+  });
+
+  it("T5-3: una ficha sin dueño no muestra «Activación» ni la pide", () => {
+    render(<ClienteFicha row={fila("c1", { ownerId: null, client: clienteAdmin("u1") })} clients={null} now={NOW} onOpenChange={jest.fn()} />);
+    expect(screen.queryByRole("region", { name: "Activación" })).not.toBeInTheDocument();
+    expect(mockActivacion).not.toHaveBeenCalled();
   });
 
   it("T5-4: una fila sin empresa no muestra «Operación» ni la pide", () => {

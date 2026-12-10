@@ -38,6 +38,7 @@ import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { Nota } from "./acciones/ui";
+import { ActivacionFicha } from "./ActivacionFicha";
 import { FichaAddOns } from "./FichaAddOns";
 import { Dato, Seccion } from "./fichaUi";
 import { OperacionFicha } from "./OperacionFicha";
@@ -46,7 +47,8 @@ import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 // FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
 // pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo. T5-1: el estado, el acceso,
 // las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`. T5-4: «Operación (30 días)»
-// (ms-ventas y ms-sunat) se pide al abrir la ficha.
+// (ms-ventas y ms-sunat) se pide al abrir la ficha. T5-3: «Activación» (checklist, responsable y sus acciones) se pide al
+// abrir la ficha de una fila con dueño.
 
 type ClientRow = InsightsRow;
 
@@ -590,6 +592,10 @@ export function ClienteFicha({
                   <p className="text-pc-text-muted">{`Acceso a la app: ${acceso}.`}</p>
                 )}
               </Seccion>
+            )}
+
+            {row.ownerId && (
+              <ActivacionFicha key={`activacion-${row.key}`} userId={row.ownerId} nombreEmpresa={row.companyId ? row.name : null} now={nowDialogos} />
             )}
 
             <Acciones key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />

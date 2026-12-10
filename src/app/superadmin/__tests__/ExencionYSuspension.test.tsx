@@ -28,6 +28,8 @@ jest.mock("@/hooks/useSuperadminData", () => {
     // T5-4: «Operación (30 días)» tiene sus pruebas en OperacionFicha.test.tsx; acá se queda cargando.
     useCompanyProfile: sinDatos,
     useComprobantesEmpresa: sinDatos,
+    // T5-3: el bloque «Activación» tiene sus pruebas en ActivacionFicha.test.tsx; acá se queda cargando.
+    useActivacionDe: sinDatos,
   };
 });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
