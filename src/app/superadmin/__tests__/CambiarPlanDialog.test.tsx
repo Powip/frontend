@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { AdminClient, PlanPreview } from "@/lib/superadmin/types";
 import { fetchPlans } from "@/services/onboardingService";
 import { cambiarPlan, deshacerCambioDePlan, previsualizarPlan } from "@/services/superadminActions";
-import { CambiarPlanDialog, DeshacerCambioDePlanDialog } from "../_components/acciones/CambiarPlanDialog";
+import { CambiarPlanDialog, DeshacerCambioDePlanDialog, textoSugerencia } from "../_components/acciones/CambiarPlanDialog";
 
 jest.mock("@/services/superadminActions", () => ({
   previsualizarPlan: jest.fn(),
@@ -584,6 +584,53 @@ describe("en una manual", () => {
     for (const campo of ["Diferencia cobrada (S/)", "Fecha del cobro", "Medio", "N.° de operación (opcional)"]) {
       expect(screen.getByLabelText(campo)).toBeDisabled();
     }
+  });
+
+  describe("diferencia sugerida (T5-3)", () => {
+    const CON_SUGERENCIA: PlanPreview = { ...MANUAL, suggestedDifference: 40, daysLeft: 12, durationDays: 30 };
+
+    it("muestra la sugerencia del backend y «Usar la sugerencia» la pasa al monto, que sigue editable", async () => {
+      mockPreview.mockResolvedValue(CON_SUGERENCIA);
+      mockCambiar.mockResolvedValue(RESPUESTA);
+      const onClose = pintar(client({ gateway: "MANUAL" }));
+      await elegirPlan("p2");
+      expect(await screen.findByText(/^Diferencia sugerida: S\/ 40[.,]00 \(le quedan 12 de 30 días\)$/)).toBeInTheDocument();
+      // No se precarga sola: sin tocar nada, el cambio va sin diferencia.
+      expect(screen.getByLabelText("Diferencia cobrada (S/)")).toHaveValue("");
+      fireEvent.click(screen.getByRole("button", { name: "Usar la sugerencia" }));
+      expect(screen.getByLabelText("Diferencia cobrada (S/)")).toHaveValue("40");
+      fireEvent.change(screen.getByLabelText("Diferencia cobrada (S/)"), { target: { value: "35" } });
+      fireEvent.change(screen.getByLabelText("Fecha del cobro"), { target: { value: "2026-12-10" } });
+      fireEvent.change(screen.getByLabelText("Medio"), { target: { value: "YAPE" } });
+      escribirMotivo();
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(mockCambiar.mock.calls[0][1].difference).toEqual({ amount: 35, paidOn: "2026-12-10", method: "YAPE", operation: null });
+    });
+
+    it("sin sugerencia (bajada o sin días) lo dice y no ofrece el botón", async () => {
+      mockPreview.mockResolvedValue({ ...MANUAL, suggestedDifference: null, daysLeft: 0, durationDays: 30 });
+      pintar(client({ gateway: "MANUAL" }));
+      await elegirPlan("p2");
+      expect(await screen.findByText("Sin diferencia que sugerir: es una bajada o ya no le quedan días del plan actual.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Usar la sugerencia" })).not.toBeInTheDocument();
+    });
+
+    it("un backend sin el dato no muestra nada de más", async () => {
+      await pintarManual();
+      expect(screen.queryByText(/Diferencia sugerida/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Sin diferencia que sugerir/)).not.toBeInTheDocument();
+    });
+
+    it("textoSugerencia usa lo que manda el backend tal cual", () => {
+      expect(textoSugerencia({ ...MANUAL, suggestedDifference: 120, daysLeft: 200, durationDays: 365 })).toMatch(
+        /^Diferencia sugerida: S\/ 120[.,]00 \(le quedan 200 de 365 días\)$/,
+      );
+      expect(textoSugerencia({ ...MANUAL, suggestedDifference: 5, daysLeft: 1, durationDays: null })).toMatch(/\(le quedan 1 día\)$/);
+      expect(textoSugerencia({ ...MANUAL, suggestedDifference: 5 })).toMatch(/^Diferencia sugerida: S\/ 5[.,]00$/);
+      expect(textoSugerencia({ ...MANUAL, suggestedDifference: 0 })).toBeNull();
+      expect(textoSugerencia(SUBE)).toBeNull();
+    });
   });
 
   it("si el backend rechaza la fecha, muestra su texto", async () => {

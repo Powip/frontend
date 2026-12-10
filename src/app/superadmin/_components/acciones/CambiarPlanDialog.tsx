@@ -14,6 +14,9 @@ import { useAccion } from "./useAccion";
 // FEAT-37 E3 — cambiar el plan de un cliente (manual o de Flow) y deshacer una bajada ya programada en Flow.
 // Antes de confirmar se pide el preview al backend: en Flow, lo que Flow cobra hoy a la tarjeta (o desde cuándo rige
 // una bajada). Sin ese texto a la vista no se confirma: nunca se sube un plan sin mostrar el importe.
+// T5-3: en una manual el preview trae la diferencia sugerida (`suggestedDifference`) y los días que le quedan
+// (`daysLeft` de `durationDays`), calculados por el backend; se muestran y «Usar la sugerencia» la pasa al monto, que
+// sigue editable. No se precarga sola: un monto puesto obliga a anotar fecha y medio, y no siempre se cobró.
 
 const CATALOGO_MS = 5 * 60_000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,6 +57,18 @@ function sePuedeMostrar(p: PlanPreview): boolean {
   // El texto de la programada también dice el importe del primer cobro de Flow.
   if (p.kind === "SCHEDULED") return esNumero(p.nextTotal);
   return true;
+}
+
+/**
+ * «Diferencia sugerida: S/ 40,00 (le quedan 12 de 30 días)». null si el backend no sugiere nada (bajada, sin días o un
+ * backend sin el dato).
+ */
+export function textoSugerencia(p: PlanPreview): string | null {
+  if (p.kind !== "MANUAL" || !esNumero(p.suggestedDifference) || p.suggestedDifference <= 0) return null;
+  const dias = esNumero(p.daysLeft)
+    ? ` (le quedan ${p.daysLeft}${esNumero(p.durationDays) ? ` de ${p.durationDays}` : ""} ${p.daysLeft === 1 && !esNumero(p.durationDays) ? "día" : "días"})`
+    : "";
+  return `Diferencia sugerida: ${formatSolesDecimales(p.suggestedDifference)}${dias}`;
 }
 
 /** «Baja a Basic el 11-01-2027», o sin fecha «Baja a Basic en la próxima renovación». */
@@ -199,6 +214,21 @@ export function CambiarPlanDialog({ client, onClose, now }: { client: AdminClien
         )}
         {previewListo && <p className="font-semibold text-pc-text">{textoDelCaso(preview, esPlanAnual(duracion))}</p>}
 
+        {esManual && preview && textoSugerencia(preview) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-pc-text">{textoSugerencia(preview)}</span>
+            <button
+              type="button"
+              onClick={() => setMonto(String(preview.suggestedDifference))}
+              className="rounded-lg border border-pc-border px-2.5 py-1 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
+            >
+              Usar la sugerencia
+            </button>
+          </div>
+        )}
+        {esManual && preview?.suggestedDifference === null && (
+          <p className="text-[12px] text-pc-text-muted">Sin diferencia que sugerir: es una bajada o ya no le quedan días del plan actual.</p>
+        )}
         {esManual && (
           <>
             <div className="grid grid-cols-2 gap-3">
