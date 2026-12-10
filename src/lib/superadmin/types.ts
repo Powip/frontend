@@ -1,6 +1,6 @@
 /**
  * Respuestas que lee el superadmin (FEAT-37). Espejo de los DTO de ms-subscription (`AdminOverviewDto`,
- * `AdminClientsDto`, `AdminPaymentDto`), ms-auth (`UserSummary`) y ms-ventas (`platform-usage.service.ts`).
+ * `AdminClientsDto`, `AdminPaymentDto`, `AdminInsightsDto`), ms-auth (`UserSummary`) y ms-ventas (`platform-usage.service.ts`).
  * Las fechas de ms-subscription ya vienen en hora de Lima y sin zona; las de ms-auth son instantes (…Z).
  */
 
@@ -601,4 +601,245 @@ export interface PerfilUsuario {
   identityDocument: string | null;
   address: string | null;
   district: string | null;
+}
+
+// --- FEAT-37 T5-1: `GET /subscriptions/admin/insights`. Espejo de `AdminInsightsDto` e `InsightsTypes` de ms-subscription. ---
+// Todo llega calculado, «listo para pintar»: el panel no une fuentes ni evalúa reglas, estados, add-ons, avisos ni
+// conteos. Lo que depende de una fuente en ERROR llega como null («—») o como regla «sin-datos», nunca como 0.
+
+/** Las fuentes que junta el backend. `subscriptions` es la propia de ms-subscription: si cae, cae la respuesta entera. */
+export type FuenteInsights = "subscriptions" | "companies" | "users" | "usage" | "sunat" | "sunatProblems" | "integrations";
+export type EstadoFuente = "OK" | "ERROR";
+
+/** Activa: ingreso en 7 días o trabajados > 0 · Fría: 8 a 30 días sin trabajar · Abandonada: más de 30 o nunca. */
+export type UsageState = "ACTIVA" | "FRIA" | "ABANDONADA";
+/** El acceso de la empresa con sus excepciones (suspendida gana a todo); null = sin fecha límite o sin empresa. */
+export type AccessLabel = "Suspendida" | "Exenta" | "OK" | "Aviso" | "Bloqueado";
+export type EstadoAddOn = "CONTRATADO" | "SIN_COBRAR" | "NO_TIENE" | "PROXIMAMENTE";
+/** Las filas del catálogo del jefe, en su orden. */
+export type ClaveAddOn = "courier" | "sunat" | "marketplace" | "ia" | "crm" | "pay";
+/** De dónde sale el dato de una regla: lo que falta cuando queda «sin-datos». */
+export type FuenteSenal = "usuarios" | "uso" | "sunat" | "addons" | "precios";
+
+/** La empresa de la fila, solo con lo que el backend usa. Teléfono, tiendas y cuestionario siguen en `GET /company`. */
+export interface InsightsCompany {
+  id: string;
+  name: string | null;
+  userId: string | null;
+  cuit: string | null;
+  createdAt: string | null;
+}
+
+/** Una integración de la fila. `name` y `cut` («entra en el corte de INTEGRATIONS_ENFORCEMENT») los arma el backend. */
+export interface InsightsIntegration {
+  code: string;
+  group: string | null;
+  /** Instante; null = sin dato (SUNAT trae `detail` en su lugar). */
+  lastActivity: string | null;
+  /** Solo SUNAT: «12 comprobantes en 30 días». */
+  detail: string | null;
+  name: string;
+  cut: boolean;
+}
+
+/** Un add-on de un cliente: la fila del catálogo aplanada, con su estado, su uso de 30 días y lo que deja por mes. */
+export interface InsightsAddOn {
+  key: ClaveAddOn;
+  label: string;
+  icon: string;
+  /** null = no existe en el catálogo (POWIP Payment). */
+  code: string | null;
+  /** Precio mensual del catálogo; null = sin precio. */
+  monthlyPrice: number | null;
+  /** false = sin producto activo en el catálogo. */
+  active: boolean;
+  status: EstadoAddOn;
+  /** Uso real en 30 días; null = no se puede medir. */
+  usage: number | null;
+  /** «12 guías / 30 d» o «—». */
+  usageText: string;
+  /** Solo en Contratado el monto por mes; 0 en un add-on regalado; null en el resto. */
+  monthlyIncome: number | null;
+  /** Contratado con uso medido en 0: «No lo usa». */
+  notUsed: boolean;
+  /** Tiene un uso que se mide y no llegó. */
+  usageUnknown: boolean;
+  /** El cliente tiene el add-on (con cobro o regalado). */
+  owned: boolean;
+  /** Activo, con precio mayor que 0 y sin el add-on: se le puede ofrecer. */
+  offerable: boolean;
+}
+
+/** Una regla que se cumple, con el dato que la prueba («sin ingresos hace 21 días»). */
+export interface InsightsSignal {
+  rule: string;
+  detail: string;
+}
+
+/** Una regla con su resultado. `source` y `scope` solo con «sin-datos» (la fuente entera falta, o solo lo de esta fila). */
+export interface InsightsRule {
+  id: string;
+  type: "riesgo" | "oportunidad";
+  rule: string;
+  status: "cumple" | "no" | "sin-datos";
+  source: FuenteSenal | null;
+  scope: "fuente" | "fila" | null;
+  signals: InsightsSignal[];
+}
+
+/** Las señales de una fila. `count` cuenta REGLAS que se cumplen (dos add-ons sin uso son una regla y dos señales). */
+export interface InsightsSignals {
+  risk: InsightsSignal[];
+  opportunities: InsightsSignal[];
+  rules: InsightsRule[];
+  count: { risk: number; opportunities: number };
+}
+
+/** Una fila de Clientes: una por empresa, más una por quien tiene suscripción y ninguna empresa (`key` = `user:<id>`). */
+export interface InsightsRow {
+  key: string;
+  companyId: string | null;
+  name: string;
+  company: InsightsCompany | null;
+  ownerId: string | null;
+  owner: UserSummary | null;
+  team: UserSummary[];
+  /** El mismo cliente de `admin/clients`; null = sin suscripción. */
+  client: AdminClient | null;
+  acquisitionChannel: string | null;
+  /** null = no llegaron las suscripciones. */
+  state: ClientState | null;
+  exempt: boolean;
+  suspended: boolean;
+  /** Baja programada (sigue con acceso hasta su fin): la ficha no ofrece cobrar, extender ni cambiar el plan. */
+  cancelScheduled: boolean;
+  /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
+  overrides: AccessOverride[];
+  access: AccessLabel | null;
+  /** null = no se sabe (el bloque no llegó o la fila no tiene empresa); [] = no tiene nada conectado. */
+  integrations: InsightsIntegration[] | null;
+  /** Tiene conectada una integración del corte y su acceso está bloqueado (o suspendida). */
+  connectedWithoutAccess: boolean;
+  paidWithoutCompany: boolean;
+  /** Paga con Flow o Shopify, con la renovación apagada y sin baja programada. */
+  renewalOff: boolean;
+  usage: PlatformUsageRow | null;
+  usageKnown: boolean;
+  lastSignInAt: string | null;
+  signInKnown: boolean;
+  usageState: UsageState | null;
+  /** Abandonada y con pedidos o leads en 30 días: «Recibe pedidos y nadie entra». */
+  receivesNobodyEnters: boolean;
+  /** null = el catálogo de add-ons no llegó. */
+  addOns: InsightsAddOn[] | null;
+  signals: InsightsSignals;
+}
+
+/** Una fila de «Add-ons de la red». En una «Próximamente» todo es null («—»). */
+export interface InsightsNetworkRow {
+  key: ClaveAddOn;
+  label: string;
+  icon: string;
+  code: string | null;
+  comingSoon: boolean;
+  customers: number | null;
+  /** Clientes con el add-on ÷ dueños que pagan (D5-2); null si no paga nadie. */
+  pct: number | null;
+  /** null = el uso no se puede medir. */
+  usedBy: number | null;
+  income: number | null;
+  businesses: string[];
+}
+
+/** Un add-on de una fila: `addOnKey` es la clave de la fila del catálogo. */
+export interface InsightsPair {
+  rowKey: string;
+  addOnKey: ClaveAddOn;
+}
+
+export interface InsightsOpportunity extends InsightsPair {
+  /** El precio mensual del catálogo: lo que sumaría al MRR. */
+  mrr: number;
+}
+
+/** La red de add-ons de Oportunidades. «Con add-ons» y el porcentaje cuentan dueños (D5-2); las listas, filas. */
+export interface InsightsNetwork {
+  payingOwners: number;
+  /** Las filas que pagan, por nombre. */
+  payingRowKeys: string[];
+  withAddOns: number;
+  withAddOnsPct: number | null;
+  totalAddOns: number;
+  rows: InsightsNetworkRow[];
+  /** Cada add-on a la venta de cada fila que paga (lo que va al Excel). */
+  pairs: InsightsPair[];
+  unbilled: InsightsPair[];
+  notUsed: InsightsPair[];
+  /** Algún add-on con uso medible no trae su uso: las dos listas pueden quedarse cortas. */
+  usageUnknown: boolean;
+  /** Lo mismo, solo entre quienes tienen ese add-on. */
+  usageUnknownAmongOwners: boolean;
+  /** Ordenadas de más a menos MRR y por nombre. */
+  opportunities: InsightsOpportunity[];
+  potentialMrr: number;
+  /** «Alertas proactivas»: filas con riesgo u oportunidad, ordenadas por reglas que cumplen. */
+  proactive: { rowKeys: string[]; missingData: boolean };
+}
+
+/** Un aviso de «Qué atender hoy», con el texto ya armado. El de servicios caídos lo suma el front (D5-4). */
+export interface InsightsAlert {
+  id: string;
+  tone: "bad" | "warn" | "info";
+  text: string;
+  href: string;
+  count: number;
+  amount: number | null;
+}
+
+/** Los chips de Clientes (y los dos filtros de enlace). null = falta una fuente que el chip necesita: «—». */
+export type ChipClientes =
+  | "todos"
+  | "pagan"
+  | "mora"
+  | "se-fueron"
+  | "sin-plan"
+  | "cortesia"
+  | "sin-empresa"
+  | "sin-canal"
+  | "suspendidas"
+  | "conectada-sin-acceso"
+  | "en-riesgo"
+  | "con-oportunidad"
+  | "renovacion-apagada"
+  | "baja-programada";
+
+export type InsightsFilterCounts = Record<ChipClientes, number | null> & {
+  uso: Record<"activa" | "fria" | "abandonada" | "recibe-sin-uso", number>;
+  exentas: number;
+};
+
+/** Las constantes con las que calcula el backend: los textos de ayuda no tienen su propia copia. */
+export interface InsightsThresholds {
+  daysWithoutSignIn: number;
+  dropPct: number;
+  minPrevOrders: number;
+  minAccountDaysAddOn: number;
+  activeDays: number;
+  coldDays: number;
+  alertWindowDays: number;
+}
+
+export interface AdminInsights {
+  generatedAt: string;
+  today: LimaDay;
+  sources: Record<FuenteInsights, EstadoFuente>;
+  thresholds: InsightsThresholds;
+  /** La ayuda («?») de «En riesgo», con las mismas constantes. */
+  riskHelp: string;
+  /** Ordenadas como Clientes: MRR de mayor a menor y nombre. */
+  rows: InsightsRow[];
+  network: InsightsNetwork;
+  /** «Qué atender hoy» sin el aviso de servicios caídos. */
+  alerts: InsightsAlert[];
+  filterCounts: InsightsFilterCounts;
 }

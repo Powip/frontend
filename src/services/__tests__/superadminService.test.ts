@@ -4,6 +4,7 @@
 import axiosAuth from "@/lib/axiosAuth";
 import {
   getAdminClients,
+  getAdminInsights,
   getAdminOverview,
   getClientPayments,
   getPlatformUsage,
@@ -34,6 +35,11 @@ it("overview pide 12 meses a ms-subscription", async () => {
 it("clients lee el listado de ms-subscription", async () => {
   await getAdminClients();
   expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/clients");
+});
+
+it("insights lee lo ya calculado de ms-subscription", async () => {
+  await expect(getAdminInsights()).resolves.toEqual({ ok: true });
+  expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/insights");
 });
 
 it("los pagos de un cliente van con el id codificado", async () => {

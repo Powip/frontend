@@ -7,7 +7,15 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { AdminAction } from "@/lib/superadmin/types";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAuthActions } from "@/services/superadminAlta";
-import { getAdminClients, getAdminOverview, getClientPayments, getPlatformUsage, getSuperadminCompanies, getUsersSummary } from "@/services/superadminService";
+import {
+  getAdminClients,
+  getAdminInsights,
+  getAdminOverview,
+  getClientPayments,
+  getPlatformUsage,
+  getSuperadminCompanies,
+  getUsersSummary,
+} from "@/services/superadminService";
 import { getIntegracionesPorEmpresa, getMonitor, getServicios, getUsoAddOns } from "@/services/superadminPlataforma";
 import { getUnitEconomics, getUnitEconomicsInputs } from "@/services/superadminUnitEconomics";
 import { fetchPlans } from "@/services/onboardingService";
@@ -42,6 +50,16 @@ export function useAdminOverview() {
 export function useAdminClients() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "clients"], queryFn: getAdminClients, enabled: habilitado, ...comun });
+}
+
+/**
+ * T5-1 (regla de oro): lo que pintan Clientes, «Qué atender hoy», Oportunidades y la ficha, ya calculado en
+ * ms-subscription. Una sola lectura: mientras carga, cada pantalla muestra su esqueleto; una fuente caída llega en
+ * `sources` como ERROR, no como un error de la consulta.
+ */
+export function useAdminInsights() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "insights"], queryFn: getAdminInsights, enabled: habilitado, ...comun });
 }
 
 export function usePlatformUsage() {
