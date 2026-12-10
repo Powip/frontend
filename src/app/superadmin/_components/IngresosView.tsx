@@ -9,14 +9,21 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
 import { fullName, gatewayLabel, mesesConMovimiento, usuariosConBaja, vencenEn } from "@/lib/superadmin/model";
 import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
+import { porcentaje } from "@/lib/superadmin/formato";
 import { cn } from "@/lib/utils";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { CascadaMrr, Cohortes } from "./IngresosFinanzas";
 import { IngresosIntegraciones } from "./IngresosIntegraciones";
 import { Bloque, BotonExcel, SuperKpi } from "./ui";
 
 // FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
+// T5-2 (tanda-5-diseno §5): ARR y NRR junto al MRR, «Cascada del MRR» y «Cohortes»; los números llegan calculados.
 
 const MONEY = '"S/" #,##0.00';
+
+const DEF_ARR = "MRR total de hoy (planes, add-ons y RUC extra) × 12. Es el MRR llevado a un año, no lo cobrado en el año.";
+const DEF_NRR =
+  "Por mes: (MRR al inicio + subas − bajadas de plan − bajas) ÷ MRR al inicio, sin sumar nuevos ni los que volvieron. Este número es el promedio de los 3 últimos meses cerrados; el mes en curso no entra. Más de 100 %: los que ya estaban pagan más que antes.";
 
 /** Los vencimientos se ven a 30 días; el aviso «N vencen en 7 días» de Resumen lleva a la tabla a 7 (`?dias=7`). */
 type DiasVencimientos = 7 | 30;
@@ -172,8 +179,15 @@ function Contenido({
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <SuperKpi label="MRR" value={formatSoles(mrr.total)} meta={{ actual: mrr.total, objetivo: overview.goals.mrr, formato: formatSoles }} />
+        <SuperKpi label="ARR" value={formatSoles(overview.arr)} sub="MRR × 12" definicion={DEF_ARR} />
+        <SuperKpi
+          label="NRR (3 meses)"
+          value={porcentaje(overview.nrr3m)}
+          sub={overview.nrr3m === null ? "sin meses cerrados con MRR al inicio" : "promedio de los 3 últimos meses cerrados"}
+          definicion={DEF_NRR}
+        />
         <SuperKpi label="Planes" value={formatSoles(mrr.plans)} sub="precio del plan llevado a mes" />
         <SuperKpi label="Add-ons" value={formatSoles(mrr.addOns)} sub="vigentes y con cobro" />
         <SuperKpi label="RUC extra" value={formatSoles(mrr.extraRuc)} sub="con suscripción propia en Flow" />
@@ -263,6 +277,8 @@ function Contenido({
           )}
         </Tarjeta>
       </div>
+
+      <CascadaMrr overview={overview} />
 
       <Tarjeta
         titulo="Movimiento mensual"
@@ -450,7 +466,8 @@ export function IngresosView() {
           />
         )}
       </Bloque>
-      {/* Aparte del bloque de suscripciones: carga y falla solo. */}
+      {/* Aparte del bloque de suscripciones: cada una carga y falla sola. */}
+      <Cohortes />
       <IngresosIntegraciones />
     </div>
   );

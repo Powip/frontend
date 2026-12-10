@@ -9,6 +9,7 @@ import { getAdminActions, getOfertas } from "@/services/superadminActions";
 import { getAuthActions } from "@/services/superadminAlta";
 import {
   getAdminClients,
+  getAdminCohorts,
   getAdminInsights,
   getAdminOverview,
   getClientPayments,
@@ -44,6 +45,12 @@ const comun = { staleTime: FRESCURA_MS, refetchOnWindowFocus: false, retry: retr
 export function useAdminOverview() {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "overview"], queryFn: getAdminOverview, enabled: habilitado, ...comun });
+}
+
+/** T5-2: cohortes de los últimos 12 meses (tarjeta «Cohortes» de Ingresos). Carga y falla sola. */
+export function useAdminCohorts() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "cohorts"], queryFn: () => getAdminCohorts(12), enabled: habilitado, ...comun });
 }
 
 export function useAdminClients() {

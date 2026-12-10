@@ -38,6 +38,16 @@ const mes = (month: string, over: Partial<AdminOverview["months"][number]> = {})
   failedAmount: 0,
   closingMrr: 0,
   closingCustomers: 0,
+  openingMrr: 0,
+  newMrr: 0,
+  returnedMrr: 0,
+  expansionMrr: 0,
+  expansionCount: 0,
+  contractionMrr: 0,
+  contractionCount: 0,
+  churnMrr: 0,
+  nrr: null,
+  unbilledChange: null,
   ...over,
 });
 
@@ -68,9 +78,12 @@ const overview: AdminOverview = {
   goals: { mrr: 15000, customers: 100 },
   byAddOn: [],
   addOnCatalog: [],
+  arr: 35004,
+  nrr3m: 0.9313,
 };
 
 let mockClientes: unknown[] = [];
+let mockCohortes: Record<string, unknown> = ok({ generatedAt: "", today: "2026-12-02", months: 12, cohorts: [] });
 
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => ok(overview),
@@ -83,11 +96,13 @@ jest.mock("@/hooks/useSuperadminData", () => ({
       { id: "c3", name: "Empresa tres", userId: "u3" },
     ]),
   useUsersSummary: () => ok([]),
+  useAdminCohorts: () => mockCohortes,
 }));
 
 beforeEach(() => {
   mockQuery = "";
   (descargarTabla as jest.Mock).mockClear();
+  mockCohortes = ok({ generatedAt: "", today: "2026-12-02", months: 12, cohorts: [] });
 });
 
 const pintar = () =>
@@ -311,5 +326,55 @@ describe("vencimientos a 7 días (plan 13 M1, menores 4 y 5)", () => {
     } finally {
       overview.overdue = original;
     }
+  });
+});
+
+describe("T5-2: ARR, NRR, cascada y cohortes", () => {
+  it("ARR y NRR (3 meses) van junto al MRR, con lo que manda el backend y la fórmula en el «?»", async () => {
+    pintar();
+    const arr = screen.getByRole("region", { name: "ARR" });
+    expect(within(arr).getByText("S/ 35,004")).toBeInTheDocument();
+    const nrr = screen.getByRole("region", { name: "NRR (3 meses)" });
+    expect(within(nrr).getByText("93.1 %")).toBeInTheDocument();
+    expect(within(nrr).getByText("promedio de los 3 últimos meses cerrados")).toBeInTheDocument();
+    const kpis = [screen.getByRole("region", { name: "MRR" }), arr, nrr, screen.getByRole("region", { name: "Planes" })];
+    for (let i = 1; i < kpis.length; i += 1) {
+      expect(kpis[i - 1].compareDocumentPosition(kpis[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    fireEvent.focus(within(nrr).getByRole("button", { name: "Qué significa NRR (3 meses)" }));
+    expect((await screen.findByRole("tooltip")).textContent).toContain("(MRR al inicio + subas − bajadas de plan − bajas) ÷ MRR al inicio");
+  });
+
+  it("NRR null se ve «—» y dice por qué", () => {
+    const original = overview.nrr3m;
+    overview.nrr3m = null;
+    try {
+      pintar();
+      const nrr = screen.getByRole("region", { name: "NRR (3 meses)" });
+      expect(within(nrr).getByText("—")).toBeInTheDocument();
+      expect(within(nrr).getByText("sin meses cerrados con MRR al inicio")).toBeInTheDocument();
+    } finally {
+      overview.nrr3m = original;
+    }
+  });
+
+  it("la cascada va antes de «Movimiento mensual», que sigue igual", () => {
+    pintar();
+    const cascada = screen.getByRole("region", { name: "Cascada del MRR" });
+    const movimiento = screen.getByRole("region", { name: "Movimiento mensual" });
+    expect(cascada.compareDocumentPosition(movimiento) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(movimiento).getByRole("columnheader", { name: /Bajas \(por mes\)/ })).toBeInTheDocument();
+  });
+
+  it("si caen las cohortes, su tarjeta lo dice con Reintentar y el resto de Ingresos se ve", () => {
+    const refetch = jest.fn();
+    mockCohortes = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch };
+    pintar();
+    const cohortes = screen.getByRole("region", { name: "Cohortes" });
+    expect(within(cohortes).getByText("No se pudo leer las cohortes")).toBeInTheDocument();
+    fireEvent.click(within(cohortes).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Cascada del MRR" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "ARR" })).toBeInTheDocument();
   });
 });

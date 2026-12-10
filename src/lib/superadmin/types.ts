@@ -28,6 +28,23 @@ export interface AdminMonth {
   failedAmount: number;
   closingMrr: number;
   closingCustomers: number;
+  /**
+   * T5-2 — cascada del MRR: cierre del mes anterior contra cierre del mes (el mes en curso, contra hoy), cliente por
+   * cliente. Cierra: `closingMrr = openingMrr + newMrr + returnedMrr + expansionMrr − contractionMrr − churnMrr +
+   * (unbilledChange ?? 0)`, con centavos de redondeo. No son los mismos números que `lost`/`returned` (eventos).
+   */
+  openingMrr: number;
+  newMrr: number;
+  returnedMrr: number;
+  expansionMrr: number;
+  expansionCount: number;
+  contractionMrr: number;
+  contractionCount: number;
+  churnMrr: number;
+  /** (inicio + subas − bajadas de plan − bajas) ÷ inicio, fracción; null con inicio 0. En el mes en curso, a hoy. */
+  nrr: number | null;
+  /** Solo en el mes en curso: MRR de hoy según el catálogo − MRR de hoy según los pagos. null en los cerrados. */
+  unbilledChange: number | null;
 }
 
 export interface AdminExpiring {
@@ -62,6 +79,41 @@ export interface AdminOverview {
   byAddOn: { code: string | null; name: string; customers: number; courtesyCustomers: number; mrr: number }[];
   /** T4-2: el catálogo de add-ons que se pueden ofrecer, con su precio mensual. */
   addOnCatalog: { code: string; name: string; monthlyAmount: number; active: boolean }[];
+  /** T5-2: `mrr.total` × 12 (RUC extra incluido, como el KPI de MRR). */
+  arr: number;
+  /** T5-2: promedio de los `nrr` no nulos de los 3 meses cerrados anteriores al actual; null si ninguno. */
+  nrr3m: number | null;
+}
+
+/** T5-2 — `GET admin/cohorts`: una celda por mes desde la cohorte hasta el mes en curso (este, a hoy). */
+export interface AdminCohortCell {
+  /** "yyyy-MM" */
+  month: string;
+  /** Meses desde la cohorte (0 = el mes del primer pago). */
+  offset: number;
+  /** Clientes de la cohorte cubiertos al cierre de ese mes. */
+  active: number;
+  retainedMrr: number;
+  /** active ÷ size, fracción. */
+  retainedPct: number;
+  /** retainedMrr ÷ initialMrr, fracción (puede pasar de 1); null con initialMrr 0. */
+  mrrPct: number | null;
+}
+
+export interface AdminCohort {
+  /** Mes del primer pago de plan ("yyyy-MM"). */
+  month: string;
+  size: number;
+  initialMrr: number;
+  cells: AdminCohortCell[];
+}
+
+export interface AdminCohorts {
+  generatedAt: string;
+  today: LimaDay;
+  months: number;
+  /** Solo cohortes con clientes, de la más vieja a la más nueva. */
+  cohorts: AdminCohort[];
 }
 
 /** Un canal de adquisición: `code` es el valor que viaja a la API; `label` es lo que se muestra. */

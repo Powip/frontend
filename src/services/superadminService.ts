@@ -1,5 +1,13 @@
 import axiosAuth from "@/lib/axiosAuth";
-import type { AdminClients, AdminInsights, AdminOverview, AdminPayment, PlatformUsage, UserSummary } from "@/lib/superadmin/types";
+import type {
+  AdminClients,
+  AdminCohorts,
+  AdminInsights,
+  AdminOverview,
+  AdminPayment,
+  PlatformUsage,
+  UserSummary,
+} from "@/lib/superadmin/types";
 import { type Company, toCompany } from "@/services/companyService";
 
 // FEAT-37 — lecturas del superadmin. Todas con axiosAuth (Bearer de la sesión y renovación ante un 401).
@@ -10,6 +18,12 @@ const ventas = () => process.env.NEXT_PUBLIC_API_VENTAS;
 
 export async function getAdminOverview(): Promise<AdminOverview> {
   const { data } = await axiosAuth.get(`${subs()}/subscriptions/admin/overview`, { params: { months: 12 } });
+  return data;
+}
+
+/** T5-2: cohortes por mes del primer pago de plan (n/N y MRR retenido), ya calculadas en ms-subscription. */
+export async function getAdminCohorts(months = 12): Promise<AdminCohorts> {
+  const { data } = await axiosAuth.get(`${subs()}/subscriptions/admin/cohorts`, { params: { months } });
   return data;
 }
 

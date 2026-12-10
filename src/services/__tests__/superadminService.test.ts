@@ -4,6 +4,7 @@
 import axiosAuth from "@/lib/axiosAuth";
 import {
   getAdminClients,
+  getAdminCohorts,
   getAdminInsights,
   getAdminOverview,
   getClientPayments,
@@ -30,6 +31,11 @@ it("overview pide 12 meses a ms-subscription", async () => {
   expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/overview", {
     params: { months: 12 },
   });
+});
+
+it("cohortes pide 12 meses a ms-subscription (T5-2)", async () => {
+  await expect(getAdminCohorts()).resolves.toEqual({ ok: true });
+  expect(get).toHaveBeenCalledWith("https://subs.test/api/v1/subscriptions/admin/cohorts", { params: { months: 12 } });
 });
 
 it("clients lee el listado de ms-subscription", async () => {

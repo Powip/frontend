@@ -28,6 +28,16 @@ const mes = (month: string, over: Partial<AdminOverview["months"][number]> = {})
   failedAmount: 0,
   closingMrr: 0,
   closingCustomers: 0,
+  openingMrr: 0,
+  newMrr: 0,
+  returnedMrr: 0,
+  expansionMrr: 0,
+  expansionCount: 0,
+  contractionMrr: 0,
+  contractionCount: 0,
+  churnMrr: 0,
+  nrr: null,
+  unbilledChange: null,
   ...over,
 });
 
@@ -52,6 +62,8 @@ const overview: AdminOverview = {
   goals: { mrr: 15000, customers: 100 },
   byAddOn: [],
   addOnCatalog: [],
+  arr: 35004,
+  nrr3m: null,
 };
 
 const MORA: InsightsAlert = { id: "mora", tone: "bad", text: "2 en mora · S/ 257", href: "/superadmin/clientes?filtro=mora", count: 2, amount: 257 };
