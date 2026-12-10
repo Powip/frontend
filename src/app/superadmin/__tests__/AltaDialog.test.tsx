@@ -54,7 +54,7 @@ const PLANES = [
   { id: "p-anual", name: "Basic anual", price: 990, durationInDays: 365 },
 ];
 const ADDONS = [
-  { id: "a-1", code: "COURIER", name: "Courier", amount: 30, currency: "PEN", active: true },
+  { id: "a-1", code: "COURIER", name: "Courier", amount: 30, annualAmount: 300, currency: "PEN", active: true },
   { id: "a-2", code: "VIEJO", name: "Add-on apagado", amount: 10, currency: "PEN", active: false },
 ];
 
@@ -157,7 +157,7 @@ function llenarCuentaNueva() {
 }
 
 async function llenarPlan(canal: string | null = "Meta Ads") {
-  await screen.findByRole("option", { name: /Basic/ });
+  await screen.findByRole("option", { name: /^Basic · / });
   escribir("Plan", "p-basic");
   if (canal) fireEvent.click(screen.getByRole("radio", { name: canal }));
 }
@@ -243,12 +243,95 @@ describe("alta nueva", () => {
     expect(screen.getByLabelText("Monto del pago (S/)")).toHaveValue("129");
   });
 
-  it("solo ofrece los planes mensuales y los add-ons activos", async () => {
+  it("ofrece los planes mensuales y los anuales (T5-3), y solo los add-ons activos", async () => {
     pintar();
     await formularioCompleto();
     const planes = within(screen.getByLabelText("Plan")).getAllByRole("option");
-    expect(planes.map((o) => o.textContent)).toEqual(["Elegí un plan", expect.stringMatching(/^Basic · S\/ 99[.,]00$/)]);
+    expect(planes.map((o) => o.textContent)).toEqual([
+      "Elegí un plan",
+      expect.stringMatching(/^Basic · S\/ 99[.,]00$/),
+      expect.stringMatching(/^Basic anual · S\/ 990[.,]00 por año$/),
+    ]);
     expect(screen.queryByRole("checkbox", { name: "Add-on apagado" })).not.toBeInTheDocument();
+  });
+
+  describe("alta anual (T5-3)", () => {
+    const AVISO_ANUAL = "Plan anual: el plan y los add-ons se cobran por año. El monto del pago es el del año entero.";
+
+    it("con un plan anual el add-on se precarga con su monto anual y los textos dicen «por año»", async () => {
+      pintar();
+      await formularioCompleto();
+      escribir("Plan", "p-anual");
+      expect(screen.getByText(AVISO_ANUAL)).toBeInTheDocument();
+      expect(screen.getByText("Cubre del 10-12-2026 al 10-12-2027")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("300");
+      expect(screen.getByLabelText("Monto del pago del año (S/)")).toHaveValue("1290");
+      await darDeAlta();
+      await screen.findByRole("button", { name: "Abrir ficha" });
+      expect(mockPlan).toHaveBeenCalledWith(
+        "u-1",
+        expect.objectContaining({ planId: "p-anual", addOns: [{ code: "COURIER", amount: 300 }], payment: expect.objectContaining({ amount: 1290 }) }),
+      );
+    });
+
+    it("sin monto anual en el catálogo usa el de 12 meses (addOnPrice)", async () => {
+      (fetchAddOns as jest.Mock).mockResolvedValue([{ ...ADDONS[0], annualAmount: null }]);
+      pintar();
+      await formularioCompleto();
+      escribir("Plan", "p-anual");
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Courier" }));
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("360");
+    });
+
+    it("cambiar de mensual a anual pasa el add-on de lista al precio anual; uno escrito a mano no se toca", async () => {
+      pintar();
+      await formularioCompleto();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
+      expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("30");
+      escribir("Plan", "p-anual");
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("300");
+      escribir("Plan", "p-basic");
+      expect(screen.getByLabelText("Monto pactado de Courier (S/)")).toHaveValue("30");
+      escribir("Monto pactado de Courier (S/)", "25");
+      escribir("Plan", "p-anual");
+      expect(screen.getByLabelText("Monto pactado por año de Courier (S/)")).toHaveValue("25");
+      expect(screen.queryByText(AVISO_ANUAL)).toBeInTheDocument();
+    });
+
+    it("los avisos del backend se muestran sin frenar el alta", async () => {
+      mockPlan.mockResolvedValue({
+        ...PLAN_OK,
+        warnings: [
+          {
+            code: "ADDON_AMOUNT_LOOKS_MONTHLY",
+            addOnCode: "COURIER",
+            amount: 30,
+            expectedAnnual: 300,
+            message: "El monto de Courier (S/ 30) parece mensual: en un plan anual se esperaba cerca de S/ 300.",
+          },
+        ],
+      });
+      pintar();
+      await formularioCompleto();
+      escribir("Plan", "p-anual");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Courier" }));
+      escribir("Monto pactado por año de Courier (S/)", "30");
+      await darDeAlta();
+      expect(await screen.findByRole("button", { name: "Abrir ficha" })).toBeInTheDocument();
+      expect(screen.getByText("El monto de Courier (S/ 30) parece mensual: en un plan anual se esperaba cerca de S/ 300.")).toBeInTheDocument();
+      expect(mockEmpresa).toHaveBeenCalled();
+      expect(mockInvitar).toHaveBeenCalled();
+    });
+
+    it("sin avisos no se muestra nada de más", async () => {
+      pintar();
+      await formularioCompleto();
+      await darDeAlta();
+      await screen.findByRole("button", { name: "Abrir ficha" });
+      expect(screen.queryByText(/parece mensual/)).not.toBeInTheDocument();
+      expect(screen.queryByText(AVISO_ANUAL)).not.toBeInTheDocument();
+    });
   });
 
   it("manda los add-ons tildados con su monto pactado", async () => {
