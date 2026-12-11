@@ -13,6 +13,7 @@ import {
   updateWhatsAppCampaign,
 } from "@/features/whatsapp/api/campaigns.api";
 import { toast } from "sonner";
+import { StoreNotificationNumberSection } from "./StoreNotificationNumberSection";
 import {
   OrderDetailModalProvider,
   useOrderDetailModal,
@@ -415,6 +416,14 @@ function SchedulingTabContent({ canManage, businessName, search, onNavigate }: S
   };
 
   return (
+    <div className="space-y-5">
+    {storeId && (
+      <StoreNotificationNumberSection
+        storeId={storeId}
+        storeName={stores.find((store) => store.id === storeId)?.name}
+        canManage={canManage}
+      />
+    )}
     <SchedulingView
       rules={rules}
       templates={templates}
@@ -445,6 +454,7 @@ function SchedulingTabContent({ canManage, businessName, search, onNavigate }: S
       onResumeCampaign={campaignsAvailable ? (c) => void toggleCampaign(c, false) : undefined}
       onRetryCampaigns={campaignsAvailable ? () => void refreshCampaigns() : undefined}
     />
+    </div>
   );
 }
 
