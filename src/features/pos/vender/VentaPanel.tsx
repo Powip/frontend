@@ -34,6 +34,7 @@ import {
   type PosVenta,
   posApi,
 } from "@/services/posService";
+import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
 import { inputCls, PinDialog, POS_KEYS } from "../PosUi";
 import {
   COMPROBANTES,
@@ -110,6 +111,7 @@ export function VentaPanel({
   const [vale, setVale] = useState<string | null>(null);
   const [pin, setPin] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [cobroPendiente, setCobroPendiente] = useState(false);
   const baseMesa = useRef<LineaCarrito[]>([]);
 
   const companyId = auth?.company?.id;
@@ -340,11 +342,13 @@ export function VentaPanel({
     setEnviando(true);
     try {
       const venta = await posApi.crearVenta(body);
+      setCobroPendiente(false);
       carrito.vaciar();
       qc.invalidateQueries({ queryKey: ["pos"] });
       onVenta(venta);
     } catch (error) {
       if (!isAxiosError(error) || !error.response) return encolar();
+      if (esCobroPendiente(error)) setCobroPendiente(true);
       const mensaje = errorTexto(error, "No se pudo registrar la venta.");
       // El servidor no deja vender sin stock salvo con PIN de supervisor.
       if (error.response.status === 409 && mensaje.startsWith("Sin stock suficiente") && !conPin)
@@ -1020,6 +1024,7 @@ export function VentaPanel({
               {cobro.texto}
             </p>
           )}
+          {cobroPendiente && <AvisoCobroPendiente />}
           <Button
             size="lg"
             className="w-full"

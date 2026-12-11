@@ -25,6 +25,7 @@ import {
   type PosSurtidor,
   posApi,
 } from "@/services/posService";
+import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
 import { Campo, inputCls, PinDialog, POS_KEYS, rubroLabel } from "../PosUi";
 import { BILLETES, fechaHora, MONEDAS, metodoLabel, r2, soles, totalConteo } from "../posCalc";
 import type { Carrito, CarritoEstado } from "./carrito";
@@ -250,6 +251,7 @@ export function AbrirCajaDialog({
             </p>
           </div>
         </div>
+        {esCobroPendiente(abrir.error) && <AvisoCobroPendiente />}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancelar
