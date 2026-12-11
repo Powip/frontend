@@ -230,6 +230,9 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const [noteText, setNoteText] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  /** El hilo está pegado al final (no lo subió la persona a mano). */
+  const pinned = useRef(true);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   /** Deja un texto en la caja (en línea nueva si ya hay algo) sin enviarlo. */
   const insertInMessage = (t: string) => {
@@ -259,10 +262,24 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   // Scroll al final al cargar y cuando llega un mensaje nuevo (no al cargar anteriores).
   useLayoutEffect(() => {
     if (lastId && lastId !== prevLastId.current) {
+      pinned.current = true;
       bottomRef.current?.scrollIntoView?.({ block: "end" });
     }
     prevLastId.current = lastId;
   }, [lastId]);
+
+  // El hilo se encoge cuando aparece la tarjeta de sugerencia o crece la caja de abajo. Sin esto, el
+  // último mensaje (p. ej. el de Pau) queda tapado por debajo aunque el hilo estuviera al final.
+  const hasConversation = !!conversation;
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasConversation, conversationId]);
 
   const fatal = convQuery.isError ? crmError(convQuery.error) : null;
   if (fatal) {
@@ -364,7 +381,15 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsert={insertInMessage}
       />
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3" data-testid="messages">
+      <div
+        ref={messagesRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3"
+        data-testid="messages"
+      >
         {msgsQuery.isLoading && (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Cargando mensajes…
