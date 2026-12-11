@@ -1374,3 +1374,167 @@ export interface PlatformAdmin {
   id: string;
   name: string | null;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T5-5 · Facturas SaaS internas (ms-subscription, `admin/invoices`) y recordatorios de cobro (`admin/billing-reminders`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Lo que se muestra de una factura, derivado al leer: VENCIDA = guardada PENDING con el vencimiento pasado (en Lima). */
+export type EstadoFactura = "PENDING" | "OVERDUE" | "PAID" | "VOID";
+
+export interface LineaFactura {
+  /** PLAN, ADDON, PRORATION, EXTRA o RUC_EXTRA. */
+  type: string;
+  /** El código del add-on, o null. */
+  code: string | null;
+  name: string;
+  amount: number;
+}
+
+/** Una factura SaaS interna (`AdminInvoiceDto`). Los montos incluyen IGV: `total = taxableBase + igv`. */
+export interface FacturaSaas {
+  id: string;
+  /** Número interno `PW-000123`: no es el comprobante SUNAT. */
+  number: string;
+  subscriptionId: string | null;
+  userId: string | null;
+  companyId: string | null;
+  /** MANUAL o FLOW. */
+  gateway: string | null;
+  /** PLAN, PRORATION o RUC_EXTRA. */
+  kind: string;
+  periodStart: LimaDay | null;
+  periodEnd: LimaDay | null;
+  issuedOn: LimaDay | null;
+  dueOn: LimaDay | null;
+  currency: string;
+  expectedTotal: number | null;
+  total: number;
+  taxableBase: number;
+  igv: number;
+  igvRate: number | null;
+  pricesIncludeIgv: boolean | null;
+  lines: LineaFactura[];
+  /** Lo guardado: PENDING, PAID o VOID. */
+  status: string;
+  /** Lo que se muestra (derivado): PENDING, OVERDUE, PAID o VOID. */
+  state: EstadoFactura | string;
+  stateText: string | null;
+  /** Solo en OVERDUE. */
+  daysOverdue: number | null;
+  paidAt: string | null;
+  paymentId: string | null;
+  method: string | null;
+  operation: string | null;
+  voucherUrl: string | null;
+  voidReason: string | null;
+  voidedAt: string | null;
+  /** Vacío o NOT_SENT = sin emitir. T5-5b suma DRY_RUN, MISSING_DATA, SENT, ACCEPTED y REJECTED. */
+  sunatStatus: string | null;
+  sunatSeries: string | null;
+  sunatNumber: string | null;
+  createdAt: string | null;
+}
+
+/** «Por cobrar» (todas las PENDING, vencidas incluidas) y «Vencido» (las PENDING vencidas), en soles. */
+export interface TotalesFacturas {
+  currency: string;
+  receivable: number;
+  receivableCount: number;
+  overdue: number;
+  overdueCount: number;
+}
+
+/** `GET admin/invoices`: una página; los totales son de toda la red (no dependen de los filtros). */
+export interface AdminFacturas {
+  today: LimaDay;
+  /** false = `SAAS_INVOICES_ENABLED=false`: sin filas y totales en 0. */
+  enabled: boolean;
+  totals: TotalesFacturas;
+  data: FacturaSaas[];
+  meta: { page: number; page_size: number; total: number };
+}
+
+/** `GET admin/clients/{userId}/invoices`: las del cliente, sin paginar, con sus totales. */
+export interface FacturasCliente {
+  today: LimaDay;
+  enabled: boolean;
+  totals: TotalesFacturas;
+  data: FacturaSaas[];
+}
+
+export type FiltroFacturas = { status?: EstadoFactura | null; page?: number; pageSize?: number };
+
+/** El estado de un recordatorio de cobro. */
+export type EstadoAviso = "PENDING" | "SENT" | "FAILED" | "SKIPPED" | "MARKED";
+
+/** `BILLING_REMINDERS_MODE`: OFF (no sale nada), DRY_RUN (solo se anota) u ON. */
+export type ModoAvisos = "OFF" | "DRY_RUN" | "ON";
+
+/** Cómo sale el aviso: por correo, en prueba (dry-run) o solo a mano (modo apagado o fuera del piloto). */
+export type EnvioAviso = "EMAIL_AUTO" | "EMAIL_DRY_RUN" | "MANUAL_ONLY";
+
+export type CanalAviso = "WHATSAPP" | "PHONE" | "OTHER";
+
+/** Un recordatorio de cobro (`AdminBillingReminderDto`). Los textos (`kindText`, `statusText`, `endText`…) vienen hechos. */
+export interface AvisoCobro {
+  id: string;
+  subscriptionId: string | null;
+  userId: string | null;
+  companyId: string | null;
+  clientName: string | null;
+  companyName: string | null;
+  plan: string | null;
+  gateway: string | null;
+  /** D: el último día pagado. */
+  cycleEnd: LimaDay | null;
+  dueOn: LimaDay | null;
+  daysFromEnd: number;
+  /** «vence en 3 días», «vence hoy», «venció ayer»… */
+  endText: string | null;
+  amount: number | null;
+  currency: string | null;
+  kind: string;
+  kindText: string | null;
+  status: EstadoAviso | string;
+  statusText: string | null;
+  skipReason: string | null;
+  skipText: string | null;
+  attempts: number;
+  lastError: string | null;
+  sentAt: string | null;
+  /** El correo enmascarado al que salió. */
+  sentTo: string | null;
+  dryRunAt: string | null;
+  marked: { at: string; byUserId: string | null; channel: CanalAviso | string; note: string | null } | null;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  /** El teléfono de la cuenta del dueño (ms-auth); null si no tiene o ms-auth no contestó. */
+  phone: string | null;
+  whatsappDigits: string | null;
+  /** El texto fijo del aviso, sin datos de pago (la conversación es el canal). */
+  whatsappText: string | null;
+  delivery: EnvioAviso | string;
+}
+
+/** `GET admin/billing-reminders/today`. */
+export interface AvisosDeHoy {
+  today: LimaDay;
+  mode: ModoAvisos | string;
+  pilot: { all: boolean; companies: number };
+  /**
+   * Quedó fuera del contrato en el «Arreglo del contacto» (el contacto es de ms-auth). Si algún backend lo manda en false,
+   * se avisa igual que con un `lastError` BILLING_CONTACT_NOT_CONFIGURED.
+   */
+  contactConfigured?: boolean;
+  sources: { companies: EstadoFuente; users: EstadoFuente };
+  counts: Partial<Record<"total" | "pending" | "sent" | "failed" | "skipped" | "marked", number>>;
+  data: AvisoCobro[];
+}
+
+/** `GET admin/clients/{userId}/billing-reminders`: los avisos del ciclo actual de cada suscripción. */
+export interface AvisosCliente {
+  today: LimaDay;
+  mode: ModoAvisos | string;
+  data: AvisoCobro[];
+}

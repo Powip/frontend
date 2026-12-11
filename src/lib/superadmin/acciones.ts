@@ -130,6 +130,11 @@ const MENSAJES_ACTIVACION: Record<string, string> = {
   REQUEST_ID_REUSED: "Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo",
 };
 
+/** Lo que en facturas y cobranza (T5-5) se dice distinto que en el resto del panel. */
+const MENSAJES_COBRANZA: Record<string, string> = {
+  REQUEST_ID_REUSED: "Este envío ya se usó para otra acción: cerrá el diálogo y abrilo de nuevo",
+};
+
 /**
  * El 409 `CHECKLIST_INCOMPLETE` de «Activar»: los pasos que faltan, de `details.missing` (otro superadmin pudo cambiar algo
  * desde que se abrió la ficha). [] si el error no es ese o no trae la lista.
@@ -334,9 +339,11 @@ function primerMensajeDeCampo(data: object): string | null {
  * - `"baja"`: programar la baja, deshacerla y cortar ahora (E3).
  * - `"usuario"`: las acciones sobre una cuenta de Usuarios (T3-4): desactivar, rol, link de contraseña y perfil.
  * - `"activacion"`: la Activación (T5-3): responsable, capacitación, «no necesita integración», activar y descartar.
+ * - `"cobranza"`: anular una factura y «Marcar avisado» (T5-5). Los 409 propios (INVOICE_PAID, SUNAT_ISSUED,
+ *   ALREADY_MARKED…) se muestran con el texto del backend.
  * Sin contexto es el de «Registrar pago» y «Extender» (E1).
  */
-export type ContextoError = "alta" | "plan" | "baja" | "usuario" | "activacion";
+export type ContextoError = "alta" | "plan" | "baja" | "usuario" | "activacion" | "cobranza";
 
 const MENSAJE_NO_ENCONTRADO =
   "No se encontró la suscripción, el plan o el add-on: puede que ya no existan. Actualizá la pantalla y probá de nuevo.";
@@ -459,6 +466,7 @@ export function mensajeError(error: unknown, contexto?: ContextoError, modo?: "p
     }
     if (code && MENSAJES_ACTIVACION[code]) return MENSAJES_ACTIVACION[code];
   }
+  if (contexto === "cobranza" && code && MENSAJES_COBRANZA[code]) return MENSAJES_COBRANZA[code];
   if (code === "FLOW_CHARGING") {
     if (contexto === "plan") return textoFlowCobraPlan(data.details?.nextChargeDate);
     if (contexto === "baja") return textoFlowCobraBaja(data.details?.nextChargeDate);

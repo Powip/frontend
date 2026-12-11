@@ -4,9 +4,10 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useCallback, useMemo } from "react";
 import { isSuperadmin } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import type { AdminAction, EstadoActivacion } from "@/lib/superadmin/types";
+import type { AdminAction, EstadoActivacion, FiltroFacturas } from "@/lib/superadmin/types";
 import { getActivacion, getActivacionDe, getPlatformAdmins } from "@/services/superadminActivacion";
 import { getAdminActions, getOfertas } from "@/services/superadminActions";
+import { getAvisosCliente, getAvisosDeHoy, getFacturas, getFacturasCliente } from "@/services/superadminCobranza";
 import { getAuthActions } from "@/services/superadminAlta";
 import {
   getAdminClients,
@@ -274,6 +275,43 @@ export function useActivacionDe(userId: string | null) {
 export function usePlatformAdmins(activo: boolean) {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "platform-admins"], queryFn: getPlatformAdmins, enabled: habilitado && activo, ...comun });
+}
+
+/**
+ * T5-5: una página de las facturas SaaS de la red y los totales de toda la red («Por cobrar» y «Vencido (facturas)»).
+ * Ingresos pide las vencidas. Carga y falla sola.
+ */
+export function useFacturas(filtro: FiltroFacturas) {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "invoices", filtro], queryFn: () => getFacturas(filtro), enabled: habilitado, ...comun });
+}
+
+/** T5-5: las facturas del dueño de la ficha (sección «Facturación»). null = no pedir. */
+export function useFacturasCliente(userId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "client-invoices", userId],
+    queryFn: () => getFacturasCliente(userId as string),
+    enabled: habilitado && !!userId,
+    ...comun,
+  });
+}
+
+/** T5-5: «Cobranza de hoy» de Ingresos (la lista del job de recordatorios, en cualquier modo). Carga y falla sola. */
+export function useAvisosDeHoy() {
+  const { habilitado } = useHabilitado();
+  return useQuery({ queryKey: ["superadmin", "billing-reminders-today"], queryFn: getAvisosDeHoy, enabled: habilitado, ...comun });
+}
+
+/** T5-5: los avisos de cobro del ciclo actual del dueño de la ficha. null = no pedir. */
+export function useAvisosCliente(userId: string | null) {
+  const { habilitado } = useHabilitado();
+  return useQuery({
+    queryKey: ["superadmin", "client-billing-reminders", userId],
+    queryFn: () => getAvisosCliente(userId as string),
+    enabled: habilitado && !!userId,
+    ...comun,
+  });
 }
 
 /** Vuelve a pedir todos los bloques del superadmin. */
