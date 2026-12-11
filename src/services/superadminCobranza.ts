@@ -1,4 +1,5 @@
 import axiosAuth from "@/lib/axiosAuth";
+import { argsDePaso } from "@/lib/superadmin/tokenDePaso";
 import type {
   AdminFacturas,
   AvisoCobro,
@@ -12,6 +13,8 @@ import type {
 
 // FEAT-37 T5-5 — facturas SaaS internas y recordatorios de cobro (solo superadmin, ms-subscription). Todo con axiosAuth.
 // Cada escritura lleva un requestId: repetirlo devuelve lo mismo sin aplicar el cambio de nuevo.
+// T5-8: anular y emitir están en `StepUpFilter.MONEY_ROUTES`: llevan `X-Step-Up` si hay un token de paso vigente (sin
+// él, la llamada queda igual) y corren dentro de `useAccion`, que pide el código ante un 403 `STEP_UP_REQUIRED`.
 
 const base = () => `${process.env.NEXT_PUBLIC_API_SUBS || "http://localhost:8081/api/v1"}/subscriptions/admin`;
 const id = (valor: string) => encodeURIComponent(valor);
@@ -51,7 +54,7 @@ export async function getFacturasCliente(userId: string): Promise<FacturasClient
 
 /** Anula una factura PENDING (o vencida). 409 INVOICE_VOID, INVOICE_PAID, SUNAT_ISSUED, INVOICES_DISABLED o REQUEST_ID_REUSED. */
 export async function anularFactura(invoiceId: string, body: { requestId: string; reason: string }): Promise<FacturaSaas> {
-  const { data } = await axiosAuth.post(`${base()}/invoices/${id(invoiceId)}/void`, body);
+  const { data } = await axiosAuth.post(`${base()}/invoices/${id(invoiceId)}/void`, body, ...argsDePaso());
   return data;
 }
 
@@ -61,7 +64,7 @@ export async function anularFactura(invoiceId: string, body: { requestId: string
  * SUNAT_ALREADY_ACCEPTED, SUNAT_ALREADY_SENT, SUNAT_SERIES_NOT_CONFIGURED o REQUEST_ID_REUSED; 404 NOT_FOUND.
  */
 export async function emitirFactura(invoiceId: string, body: { requestId: string }): Promise<FacturaSaas> {
-  const { data } = await axiosAuth.post(`${base()}/invoices/${id(invoiceId)}/emit`, body);
+  const { data } = await axiosAuth.post(`${base()}/invoices/${id(invoiceId)}/emit`, body, ...argsDePaso());
   return data;
 }
 

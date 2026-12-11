@@ -17,31 +17,37 @@ import {
   getOfertas,
   levantarSuspension,
   ofrecerAddOn,
+  previsualizarAddOn,
+  previsualizarBaja,
+  previsualizarPago,
   previsualizarPlan,
+  previsualizarQuitarAddOn,
   programarBaja,
   quitarAddOn,
   quitarExencion,
   registrarPago,
   suspender,
 } from "../superadminActions";
-import { asegurarDueño, crearEmpresaAlta, crearSuscripcionManual, invitar } from "../superadminAlta";
+import { activar, cambiarActivacion, descartar } from "../superadminActivacion";
+import { asegurarDueño, crearEmpresaAlta, crearSuscripcionManual, invitar, previsualizarAlta } from "../superadminAlta";
+import { anularFactura, emitirFactura, marcarAvisado } from "../superadminCobranza";
 import { cancelSubscription, createSubscription, deleteSubscription } from "../subscriptionService";
 import { cambiarCanal, guardarSupuestos } from "../superadminUnitEconomics";
 
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn(), patch: jest.fn() },
 }));
 jest.mock("axios");
 
-const auth = axiosAuth as unknown as Record<"get" | "post" | "put" | "delete", jest.Mock>;
+const auth = axiosAuth as unknown as Record<"get" | "post" | "put" | "delete" | "patch", jest.Mock>;
 const plano = axios as unknown as Record<"post" | "put" | "delete", jest.Mock>;
 const PASO = { "X-Step-Up": "tok-de-prueba" };
 const cuerpo = { requestId: "r-1", reason: "motivo de prueba" };
 
 type Llamada = { nombre: string; correr: () => Promise<unknown>; metodo: "post" | "delete" };
 
-/** Las del panel que mueven dinero (AdminActionsController) y el paso del plan del alta. */
+/** Las del panel que mueven dinero (AdminActionsController), el paso del plan del alta y anular y emitir una factura. */
 const CUBIERTAS: Llamada[] = [
   { nombre: "registrarPago", metodo: "post", correr: () => registrarPago("s-1", { requestId: "r", amount: 1, paidOn: "2026-12-10", method: "YAPE", operation: null, renew: true }) },
   { nombre: "extender", metodo: "post", correr: () => extender("s-1", { requestId: "r", newEndDate: "2026-12-30", reason: "x" }) },
@@ -71,6 +77,9 @@ const CUBIERTAS: Llamada[] = [
         acquisition: { channel: "OTHER", partnerCode: null },
       }),
   },
+  // Facturas SaaS (AdminInvoicesController): anular (T5-5a) y emitir en SUNAT (T5-5b).
+  { nombre: "anularFactura", metodo: "post", correr: () => anularFactura("f-1", cuerpo) },
+  { nombre: "emitirFactura", metodo: "post", correr: () => emitirFactura("f-1", { requestId: "r" }) },
 ];
 
 /** La cabecera que viajó en la llamada (post: 3er argumento; delete: la config del 2do). */
@@ -84,7 +93,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_API_SUBS = "https://subs.test/api/v1";
   process.env.NEXT_PUBLIC_API_USERS = "https://auth.test/api/v1";
   process.env.NEXT_PUBLIC_API_COMPANY = "https://company.test";
-  for (const m of [auth.get, auth.post, auth.put, auth.delete, plano.post, plano.put, plano.delete]) {
+  for (const m of [auth.get, auth.post, auth.put, auth.delete, auth.patch, plano.post, plano.put, plano.delete]) {
     m.mockReset().mockResolvedValue({ data: {} });
   }
   tokenDePaso.limpiar();
@@ -166,6 +175,20 @@ describe("las que no mueven dinero nunca lo mandan, aunque haya token", () => {
     await asegurarDueño({ requestId: "r", existingUserId: "u-1" });
     await crearEmpresaAlta({ userId: "u-1", name: "E", ruc: null, billingAddress: "D", phone: "9", billingEmail: "f@ejemplo.test" });
     await invitar("u-1", { requestId: "r" });
+    expect(todasLasConfigs().some((c) => c.headers && "X-Step-Up" in c.headers)).toBe(false);
+  });
+
+  it("las vistas previas (D5-6), la Activación (T5-3) y «Marcar avisado» (T5-5)", async () => {
+    await previsualizarPago("s-1", { amount: null, paidOn: "2026-12-10", kind: "RENEWAL", renew: true } as Parameters<typeof previsualizarPago>[1]);
+    await previsualizarAddOn("s-1", { code: "C", courtesy: false, amount: null });
+    await previsualizarQuitarAddOn("s-1", "C");
+    await previsualizarBaja("s-1");
+    await previsualizarAlta("u-1", {} as Parameters<typeof previsualizarAlta>[1]);
+    await cambiarActivacion("u-1", {} as Parameters<typeof cambiarActivacion>[1]);
+    await activar("u-1", { requestId: "r" });
+    await descartar("u-1", { requestId: "r", reason: "x" });
+    await marcarAvisado("a-1", { requestId: "r", channel: "PHONE", note: null });
+    expect(auth.post.mock.calls.length + auth.patch.mock.calls.length).toBe(9);
     expect(todasLasConfigs().some((c) => c.headers && "X-Step-Up" in c.headers)).toBe(false);
   });
 });
