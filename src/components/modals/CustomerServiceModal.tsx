@@ -673,6 +673,8 @@ export default function CustomerServiceModal({
       await patchOrder({
         externalTrackingNumber: receipt.externalTrackingNumber,
         shippingCode: receipt.shippingCode,
+        expectedExternalTrackingNumber: originalTracking.externalTrackingNumber || null,
+        expectedShippingCode: originalTracking.shippingCode || null,
         ...(!keyMasked && (receipt.shippingKey || isDebtFree) ? { shippingKey: receipt.shippingKey } : {}),
         shippingOffice: receipt.shippingOffice,
       });
@@ -687,7 +689,8 @@ export default function CustomerServiceModal({
       onOrderUpdated?.();
     } catch (error) {
       console.error("Error saving tracking:", error);
-      toast.error("Error al actualizar tracking");
+      const conflict = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
+      toast.error(conflict?.status === 409 && conflict.data?.message ? conflict.data.message : "Error al actualizar tracking");
     } finally {
       setSavingTracking(false);
     }
