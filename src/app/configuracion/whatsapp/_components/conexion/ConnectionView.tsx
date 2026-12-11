@@ -40,6 +40,8 @@ import {
 } from "@/features/whatsapp/utils/whatsapp-permissions.util";
 import { cn } from "@/lib/utils";
 import { AppOnlyNumberDialog } from "./AppOnlyNumberDialog";
+import { QrConnectDialog } from "./QrConnectDialog";
+import { QrSessionsSection } from "./QrSessionsSection";
 import { AssistedQueueSection } from "./AssistedQueueSection";
 import { ChangeConnectionTypeDialog, changeWarnings } from "./ChangeConnectionTypeDialog";
 import { ConnectedNumberSection } from "./ConnectedNumberSection";
@@ -61,6 +63,7 @@ const ADD_MODE_BY_TYPE: Record<WhatsAppConnectionType, AddNumberMode> = {
   [WHATSAPP_CONNECTION_TYPES.API]: "api",
   [WHATSAPP_CONNECTION_TYPES.COEXISTENCE]: "coex",
   [WHATSAPP_CONNECTION_TYPES.APP_MANUAL]: "app",
+  [WHATSAPP_CONNECTION_TYPES.QR]: "qr",
 };
 
 export interface ConnectionViewProps {
@@ -87,6 +90,8 @@ export interface ConnectionViewProps {
   /** Números conectados con coexistencia (siguen en la app del celular). */
   coexistence?: WhatsAppCoexistenceState[];
   initialSignup?: { storeId: string; phase: SignupPhase } | null;
+  /** El servidor permite «Conectar con QR» (no oficial) a este usuario. */
+  qrAllowed?: boolean;
   onRetry?: () => void;
 }
 
@@ -112,6 +117,7 @@ export function ConnectionView({
   mutations,
   coexistence = [],
   initialSignup = null,
+  qrAllowed = false,
   onRetry,
 }: ConnectionViewProps) {
   const [signup, setSignup] = useState<{
@@ -311,7 +317,17 @@ export function ConnectionView({
         blockedReason={connectionPermission}
         mutations={mutations}
         onAdd={(mode) => setSignup({ storeId: store.id, mode })}
+        qrAllowed={qrAllowed}
       />
+
+      {qrAllowed && (
+        <QrSessionsSection
+          key={`qr-${store.id}`}
+          storeId={store.id}
+          storeName={store.name}
+          onScan={() => setSignup({ storeId: store.id, mode: "qr" })}
+        />
+      )}
 
       <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <ConnectedNumberSection
@@ -427,7 +443,20 @@ export function ConnectionView({
           onClose={() => setSignup(null)}
         />
       )}
-      {signup && signupStore && signup.mode !== "manual" && signup.mode !== "app" && (
+      {signup && signupStore && signup.mode === "qr" && (
+        <QrConnectDialog
+          storeId={signupStore.id}
+          storeName={signupStore.name}
+          agents={agents.kind === "ready" ? agents.data : []}
+          onConnected={onRetry}
+          onClose={() => setSignup(null)}
+        />
+      )}
+      {signup &&
+        signupStore &&
+        signup.mode !== "manual" &&
+        signup.mode !== "app" &&
+        signup.mode !== "qr" && (
         <ConnectNumberDialog
           storeId={signupStore.id}
           storeName={signupStore.name}
@@ -442,6 +471,9 @@ export function ConnectionView({
           selectSignupPhone={signupAvailable ? mutations.selectSignupPhone : undefined}
           initialPhase={signup.phase}
           agents={agents.kind === "ready" ? agents.data : []}
+          onChooseQr={
+            qrAllowed ? () => setSignup({ storeId: signupStore.id, mode: "qr" }) : undefined
+          }
           onClose={() => setSignup(null)}
         />
       )}

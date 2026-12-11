@@ -1,6 +1,6 @@
 "use client";
 
-import { History, Plus, Smartphone, Star, UserRound } from "lucide-react";
+import { History, Plus, QrCode, Smartphone, Star, UserRound } from "lucide-react";
 import { useId, useState } from "react";
 import {
   AlertDialog,
@@ -46,7 +46,7 @@ import { type ActionState, type ConnectionMutations, errorMessage } from "./conn
 /** Valor del selector para «sin vendedora»: el número es de la tienda. */
 const STORE_OWNED = "__store__";
 
-export type AddNumberMode = "api" | "coex" | "manual" | "app";
+export type AddNumberMode = "api" | "coex" | "manual" | "app" | "qr";
 
 interface StoreWhatsAppNumbersSectionProps {
   storeName: string;
@@ -57,6 +57,8 @@ interface StoreWhatsAppNumbersSectionProps {
   blockedReason: string | null;
   mutations: ConnectionMutations;
   onAdd: (mode: AddNumberMode) => void;
+  /** El servidor permite «Conectar con QR» (no oficial) a este usuario. */
+  qrAllowed?: boolean;
 }
 
 function historyLabel(state: WhatsAppCoexistenceState): string {
@@ -87,6 +89,7 @@ export function StoreWhatsAppNumbersSection({
   blockedReason,
   mutations,
   onAdd,
+  qrAllowed = false,
 }: StoreWhatsAppNumbersSectionProps) {
   const reasonId = useId();
   const [action, setAction] = useState<{ accountId: string; state: ActionState } | null>(null);
@@ -289,7 +292,8 @@ export function StoreWhatsAppNumbersSection({
                       Traer historial y contactos
                     </Button>
                   )}
-                  {!account.isCompanyDefault && (
+                  {/* Un número QR se desconecta en su propia sección: este botón borra la credencial sin cerrar la sesión. */}
+                  {!account.isCompanyDefault && account.connectionType !== "qr" && (
                     <Button
                       type="button"
                       className={waButton({ size: "sm", variant: "ghost-danger" })}
@@ -341,6 +345,17 @@ export function StoreWhatsAppNumbersSection({
           <UserRound aria-hidden="true" />
           Agregar número solo app
         </Button>
+        {qrAllowed && (
+          <Button
+            type="button"
+            className={waButton({ size: "sm" })}
+            disabled={blocked}
+            onClick={() => onAdd("qr")}
+          >
+            <QrCode aria-hidden="true" />
+            Conectar con QR (no oficial)
+          </Button>
+        )}
         <Button
           type="button"
           className={waButton({ size: "sm", variant: "ghost" })}
