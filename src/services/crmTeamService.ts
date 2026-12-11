@@ -13,6 +13,7 @@ import type {
   SelectEmbeddedSignupPhoneInput,
   MetaChannel,
   MetaLoginConfig,
+  MetaLoginPageOption,
   EmbeddedSignupConfig,
   MetaAccount,
   TikTokAccount,
@@ -217,16 +218,33 @@ export async function getMetaLoginConfig(): Promise<MetaLoginConfig> {
 }
 
 /**
- * Canjea el `code` de «Conectar con Facebook». ms-integrations guarda la página (Messenger) y su
- * Instagram vinculado y suscribe la página al webhook. 503 sin claves, 422 si Meta lo rechaza.
+ * Paso 1 de «Conectar con Facebook»: con el token que devolvió FB.login, lista las páginas (y su Instagram)
+ * a las que da acceso. No conecta nada. 503 sin claves, 422 si Meta rechaza el token o no hay páginas.
+ */
+export async function listMetaLoginPages(input: { accessToken: string }): Promise<MetaLoginPageOption[]> {
+  return (
+    await axiosAuth.post<{ status: string; data: { pages: MetaLoginPageOption[] } }>(
+      `${META_ACCOUNTS()}/login/pages`,
+      { accessToken: input.accessToken },
+    )
+  ).data.data.pages;
+}
+
+/**
+ * Paso 2: ms-integrations suscribe al webhook y guarda (Messenger + su Instagram vinculado) solo las páginas
+ * de `pageIds`. Sin `pageIds` conecta todas las del token. 503 sin claves, 422 si Meta lo rechaza.
  */
 export async function completeMetaLogin(input: {
-  code: string;
+  accessToken?: string;
+  code?: string;
+  pageIds?: string[];
   channels?: MetaChannel[];
 }): Promise<CompleteMetaLoginResult> {
   return (
     await axiosAuth.post<{ status: string; data: CompleteMetaLoginResult }>(`${META_ACCOUNTS()}/login`, {
-      code: input.code,
+      ...(input.accessToken ? { accessToken: input.accessToken } : {}),
+      ...(input.code ? { code: input.code } : {}),
+      ...(input.pageIds?.length ? { pageIds: input.pageIds } : {}),
       ...(input.channels?.length ? { channels: input.channels } : {}),
     })
   ).data.data;

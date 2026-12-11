@@ -1,7 +1,9 @@
 import {
   EmbeddedSignupCancelledError,
   SIMULATED_EMBEDDED_SIGNUP_CODE,
+  SIMULATED_FACEBOOK_LOGIN_TOKEN,
   launchEmbeddedSignup,
+  launchFacebookLogin,
   parseEmbeddedSignupMessage,
   resetFacebookSdkForTests,
 } from "@/lib/metaEmbeddedSignup";
@@ -89,5 +91,40 @@ describe("launchEmbeddedSignup", () => {
   it("si la persona cierra la ventana lanza EmbeddedSignupCancelledError", async () => {
     window.FB = { init: jest.fn(), login: (cb: (r: unknown) => void) => cb({ authResponse: null }) } as never;
     await expect(launchEmbeddedSignup(base)).rejects.toBeInstanceOf(EmbeddedSignupCancelledError);
+  });
+});
+
+describe("launchFacebookLogin (Instagram y Messenger)", () => {
+  it("en modo simulador no carga Meta y devuelve un token de usuario simulado", async () => {
+    await expect(launchFacebookLogin({ ...base, simulated: true })).resolves.toBe(SIMULATED_FACEBOOK_LOGIN_TOKEN);
+    expect(SIMULATED_FACEBOOK_LOGIN_TOKEN.startsWith("sim-user-short")).toBe(true);
+    expect(document.getElementById("facebook-jssdk")).toBeNull();
+  });
+
+  it("usa el flujo implícito de la config de token de usuario: sin response_type y devuelve el accessToken", async () => {
+    const login = jest.fn((cb: (r: unknown) => void) => cb({ authResponse: { accessToken: "EAAB-user-token" } }));
+    window.FB = { init: jest.fn(), login } as never;
+    await expect(launchFacebookLogin(base)).resolves.toBe("EAAB-user-token");
+    const options = login.mock.calls[0][1] as Record<string, unknown>;
+    expect(options).toEqual({ config_id: "cfg" });
+    expect(options).not.toHaveProperty("response_type");
+    expect(options).not.toHaveProperty("override_default_response_type");
+  });
+
+  it("si Meta solo devuelve un code (sin accessToken) lo trata como ventana cerrada", async () => {
+    window.FB = {
+      init: jest.fn(),
+      login: (cb: (r: unknown) => void) => cb({ authResponse: { code: "CODE-1" } }),
+    } as never;
+    await expect(launchFacebookLogin(base)).rejects.toBeInstanceOf(EmbeddedSignupCancelledError);
+  });
+
+  it("si la persona cierra la ventana lanza EmbeddedSignupCancelledError", async () => {
+    window.FB = { init: jest.fn(), login: (cb: (r: unknown) => void) => cb({ authResponse: null }) } as never;
+    await expect(launchFacebookLogin(base)).rejects.toBeInstanceOf(EmbeddedSignupCancelledError);
+  });
+
+  it("sin appId o configId falla con mensaje claro", async () => {
+    await expect(launchFacebookLogin({ ...base, appId: null })).rejects.toThrow(/Falta configurar la app de Meta/);
   });
 });
