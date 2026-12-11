@@ -57,6 +57,12 @@ import { StoreNumbersSection } from "./StoreNumbersSection";
 import { type AddNumberMode, StoreWhatsAppNumbersSection } from "./StoreWhatsAppNumbersSection";
 import { TestMessageSection } from "./TestMessageSection";
 
+const ADD_MODE_BY_TYPE: Record<WhatsAppConnectionType, AddNumberMode> = {
+  [WHATSAPP_CONNECTION_TYPES.API]: "api",
+  [WHATSAPP_CONNECTION_TYPES.COEXISTENCE]: "coex",
+  [WHATSAPP_CONNECTION_TYPES.APP_MANUAL]: "app",
+};
+
 export interface ConnectionViewProps {
   stores: { id: string; name: string }[];
   storeId: string | null;
@@ -113,7 +119,7 @@ export function ConnectionView({
     phase?: SignupPhase;
     mode?: AddNumberMode;
   } | null>(initialSignup);
-  // Cambio de modo pedido desde las tarjetas «Tipo de conexión».
+  // Cambio de modo (con número ya conectado) pedido desde las tarjetas «Tipo de conexión».
   const [change, setChange] = useState<{ storeId: string; target: WhatsAppConnectionType } | null>(
     null,
   );
@@ -217,11 +223,10 @@ export function ConnectionView({
   };
   const requestChange = (target: WhatsAppConnectionType) => {
     setChange(null);
+    // Sin números la tarjeta es la que conecta: mismo paso que su botón de «Números de <tienda>».
     if (numbers.length === 0) {
-      setTypeNotice({
-        storeId: store.id,
-        text: `Todavía no hay un número conectado en ${store.name}. Elige cómo conectarlo abajo, en «Números de ${store.name}».`,
-      });
+      setTypeNotice(null);
+      setSignup({ storeId: store.id, mode: ADD_MODE_BY_TYPE[target] });
       return;
     }
     if (numbers.every((item) => item.connectionType === target)) {

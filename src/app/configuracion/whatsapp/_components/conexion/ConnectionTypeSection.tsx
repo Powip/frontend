@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 interface ConnectionTypeSectionProps {
   storeName: string;
   status: ResourceState<WhatsAppConnectionStatus>;
-  /** Tocar una tarjeta pide cambiar el modo; la marca solo sigue al modo guardado. */
+  /** Tocar una tarjeta conecta (sin números) o pide cambiar el modo; la marca sigue al modo guardado. */
   onSelect?: (type: WhatsAppConnectionType) => void;
   /** Por qué no se puede cambiar (permiso o integración pendiente). */
   blockedReason?: string | null;
