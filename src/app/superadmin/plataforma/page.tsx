@@ -1,10 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { ShopifyHealthCard } from "@/components/superadmin/ShopifyHealthCard";
-import { useAuth } from "@/contexts/AuthContext";
-
-// FEAT-37 — Plataforma: por ahora solo la salud de Shopify, que es real. Se completa en la tanda 3.
+// FEAT-37 T4-3 — «Plataforma» pasó a llamarse «Integraciones»: el enlace viejo sigue sirviendo.
 export default function SuperadminPlataformaPage() {
-  const { auth } = useAuth();
-  return <ShopifyHealthCard token={auth?.accessToken} />;
+  redirect("/superadmin/integraciones");
 }

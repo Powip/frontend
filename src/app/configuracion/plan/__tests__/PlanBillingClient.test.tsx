@@ -207,6 +207,21 @@ describe("Plan y facturación", () => {
     expect(screen.queryByRole("button", { name: "Darse de baja" })).not.toBeInTheDocument();
   });
 
+  it("9: dos cobros del mismo día, monto y estado (el plan y un RUC extra) no repiten la key del historial", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const pago = { date: "2026-11-21T10:00:00", amount: 15, status: "PAID" as const };
+      jest.mocked(service.fetchPlanBilling).mockResolvedValue({ ...base, payments: [pago, { ...pago }] });
+      render(<PlanBillingClient />);
+      expect(await screen.findByText("Historial de pagos")).toBeInTheDocument();
+      expect(screen.getAllByText("Pagado")).toHaveLength(2);
+      const repetidas = error.mock.calls.filter((llamada) => String(llamada[0]).includes("same key"));
+      expect(repetidas).toHaveLength(0);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("si una operación falla muestra el mensaje por código y vuelve a leer el estado", async () => {
     const { toast } = jest.requireMock("sonner");
     jest.mocked(service.removeAddOn).mockRejectedValue({ isAxiosError: true, response: { data: { code: "FLOW_UNAVAILABLE" } } });

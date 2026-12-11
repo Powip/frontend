@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Clock, Rocket } from "lucide-react";
+import { AlertCircle, Rocket } from "lucide-react";
 import { differenceInHours, differenceInDays, parseISO } from 'date-fns';
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { LeadActivationFlow } from './LeadActivationFlow';
+import { LeadAltaDialog } from './LeadAltaDialog';
 
 interface LeadCardProps {
   lead: any;
@@ -212,12 +211,7 @@ export const LeadCard: React.FC<LeadCardProps> = ({ lead, token }) => {
         </CardContent>
       </Card>
 
-      <LeadActivationFlow
-        lead={lead}
-        open={isActivationOpen}
-        onClose={() => setIsActivationOpen(false)}
-        token={token}
-      />
+      {isActivationOpen && <LeadAltaDialog lead={lead} token={token} onClose={() => setIsActivationOpen(false)} />}
     </>
   );
 };
