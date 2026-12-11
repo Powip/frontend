@@ -22,6 +22,7 @@ import {
 import type { ChannelAccount } from "@/services/crmPlanService";
 import ConfirmDialog from "./ConfirmDialog";
 import { NATIVE_SELECT_CLASS } from "./format";
+import { PauNumberMode } from "./PauNumberMode";
 
 const soles = (value: number) => `S/ ${Number.isInteger(value) ? value : value.toFixed(2)}`;
 
@@ -244,6 +245,12 @@ function AccountRow({ account, canDelete }: { account: ChannelAccount; canDelete
           </Button>
         </div>
       </div>
+      <PauNumberMode
+        accountId={account.accountId}
+        label={label}
+        storeId={account.storeId}
+        storeName={stores.find((s) => s.id === account.storeId)?.name ?? null}
+      />
       <ConfirmDialog
         open={confirmDelete}
         title={`¿Eliminar ${label}?`}

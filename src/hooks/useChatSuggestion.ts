@@ -35,9 +35,9 @@ export function useChatSuggestion(conversation: Conversation | undefined, window
   const { lowStock } = useChatCart(id);
   // Pau apagado (o modo aún sin leer): sin sugerencias ni detección de objeciones.
   // Copiloto y «Pau responde solo» sí sugieren.
-  // Manda el modo de la tienda del chat; sin modo propio, el general.
+  // Manda el modo del número del chat; sin modo propio, el de su tienda y luego el general.
   const pau = usePauSettings().data;
-  const mode = pau ? storeMode(pau, conversation?.storeId) : undefined;
+  const mode = pau ? storeMode(pau, conversation?.storeId, conversation?.channelAccountId) : undefined;
   const pauOn = !!mode && mode !== "off";
   // Ya se contestó el último mensaje del cliente (Pau sola o una persona): ni tarjeta ni consulta a la IA.
   const answered = isAnswered(conversation);
