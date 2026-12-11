@@ -78,6 +78,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   "/configuracion": [],
   // Módulo Equipo: lo abre ms-ventas (GET /equipo/acceso, lista TEAM_MODULE_ACCESS_EMAILS), no un permiso.
   "/equipo": [],
+  // Punto de Venta: lo abre ms-ventas (GET /pos/acceso), no un permiso.
+  "/punto-de-venta": [],
   // Administración financiera (gastos, utilidad, capital, flujo…): mismo permiso que Finanzas. Antes solo
   // se ocultaba en el sidebar y el layout ya pedía VIEW_FINANCES.
   "/administracion": ["VIEW_FINANCES"],
@@ -261,6 +263,9 @@ export const canSeeDeliveryModule = (
  */
 export const TEAM_MODULE_ROUTE = "/equipo";
 
+/** Punto de Venta (mostrador): igual que Equipo, quién lo ve lo dice ms-ventas en GET /pos/acceso. */
+export const POS_MODULE_ROUTE = "/punto-de-venta";
+
 /**
  * Entrega validada: «Entregas por validar» y el modo de revisión. Abierta en la web a todas las empresas (8-dic);
  * quién puede usarla lo decide ms-ventas (DELIVERY_REVIEW_ACCESS_EMAILS) y la pantalla muestra su 403. El enlace
@@ -314,6 +319,7 @@ const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
   WHATSAPP_TAB_ROUTE,
   ...DELIVERY_MODULE_ROUTES,
   TEAM_MODULE_ROUTE,
+  POS_MODULE_ROUTE,
   DELIVERY_REVIEW_ROUTE,
   TRACKING_BRAND_ROUTE,
 ];

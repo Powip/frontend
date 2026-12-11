@@ -66,6 +66,9 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     "/almacen",
     // Página a la que llega quien viene de la app de Powip en Shopify.
     "/shopify/vincular",
+    // Punto de Venta: segunda pantalla del cliente y escáner del celular, sin menú.
+    "/punto-de-venta/pantalla-cliente",
+    "/punto-de-venta/scanner",
   ];
 
   const hideSidebar =
