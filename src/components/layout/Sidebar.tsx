@@ -93,10 +93,15 @@ import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-requ
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
+import { usePosAcceso } from "@/features/pos/PosUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
 const CODIGOS_ENTREGA_HREF = "/operaciones/codigos-entrega";
+// Punto de Venta: pantallas que solo ve el dueño; vender, cajas, ventas y cuentas por cobrar las ve el cajero.
+const POS_SOLO_ADMIN = ["dashboard", "puntos-venta", "caja-chica", "auditoria", "mi-plan"].map(
+  (p) => `/punto-de-venta/${p}`,
+);
 
 interface SidebarProps {
   className?: string;
@@ -383,6 +388,26 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             href: "/facturacion",
             icon: FileText,
           },
+          {
+            name: "Cuentas por cobrar",
+            href: "/punto-de-venta/cuentas-por-cobrar",
+            icon: Landmark,
+          },
+        ],
+      },
+      {
+        // Punto de Venta (mostrador): solo si ms-ventas lo abre (GET /pos/acceso).
+        name: "Punto de Venta",
+        icon: Barcode,
+        children: [
+          { name: "Vender (mostrador)", href: "/punto-de-venta/vender", icon: ShoppingCart },
+          { name: "Cajas y arqueo", href: "/punto-de-venta/cajas", icon: Wallet },
+          { name: "Reportes POS", href: "/punto-de-venta/reportes", icon: FileSpreadsheet },
+          { name: "Dashboard POS", href: "/punto-de-venta/dashboard", icon: LayoutDashboard },
+          { name: "Puntos de Venta", href: "/punto-de-venta/puntos-venta", icon: MapPin },
+          { name: "Caja Chica", href: "/punto-de-venta/caja-chica", icon: BadgeDollarSign },
+          { name: "Auditoría", href: "/punto-de-venta/auditoria", icon: History },
+          { name: "Mi Plan", href: "/punto-de-venta/mi-plan", icon: Zap },
         ],
       },
       {
@@ -531,6 +556,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
+  // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
+  const posAcceso = usePosAcceso(!courierOnly);
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
@@ -545,6 +572,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       }
 
       if (item.name === "Equipo") return !!equipoAcceso.data;
+      if (item.name === "Punto de Venta") return !!posAcceso.data;
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
@@ -572,6 +600,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
               return isTeamAdmin;
+            if (child.href?.startsWith("/punto-de-venta/"))
+              return (
+                !!posAcceso.data &&
+                (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
+              );
             if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
