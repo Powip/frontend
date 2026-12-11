@@ -15,6 +15,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { formatMoney } from "@/lib/money";
 import {
   DELIVERY_CODE_MAX_ATTEMPTS,
   type DeliveryCodeRow,
@@ -27,7 +36,10 @@ import {
   rejectDeliveryCodeRelease,
   revealDeliveryCode,
 } from "@/services/deliveryCodesService";
+import type { OrderStatus } from "@/interfaces/IOrder";
 import { deliveryLinkError, whatsappUrl } from "@/services/deliveryLinksService";
+import { getStatusLabel } from "@/utils/domain/orders-status-flow";
+import { channelLabel } from "@/utils/saleLabels";
 import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
 import { LiberarCodigoDialog } from "./LiberarCodigoDialog";
 
@@ -47,8 +59,21 @@ const time = (value: string | null) =>
       })
     : "–";
 
-export const deliveryCodesQueryKey = (companyId: string, tab: DeliveryCodesTab) =>
-  ["delivery-codes", companyId, tab] as const;
+const money = (value: number, currency: string | null) =>
+  !currency || currency === "PEN" ? formatMoney(value) : `${currency} ${value.toFixed(2)}`;
+
+/** «2026-12-07» → «07/12/2026», sin pasar por Date para no correr el día por la zona horaria. */
+const day = (value: string) => value.split("-").reverse().join("/");
+
+const ALL_COURIERS = "__all__";
+
+export const deliveryCodesQueryKey = (
+  companyId: string,
+  tab: DeliveryCodesTab,
+  courier = "",
+  from = "",
+  to = "",
+) => ["delivery-codes", companyId, tab, courier, from, to] as const;
 
 interface DeliveryCodesViewProps {
   companyId: string;
@@ -64,16 +89,25 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
   const [shown, setShown] = useState<Shown | null>(null);
   const [regenerating, setRegenerating] = useState<DeliveryCodeRow | null>(null);
   const [releasing, setReleasing] = useState<DeliveryCodeRow | null>(null);
+  const [courier, setCourier] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const filtered = Boolean(courier || from || to);
 
   const query = useQuery({
-    queryKey: deliveryCodesQueryKey(companyId, tab),
-    queryFn: () => listDeliveryCodes(tab),
+    queryKey: deliveryCodesQueryKey(companyId, tab, courier, from, to),
+    queryFn: () => listDeliveryCodes(tab, { courier, from, to }),
+    // Al cambiar un filtro se mantiene la tabla anterior; al cambiar de pestaña, no.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === tab ? previous : undefined,
     retry: false,
     ...DELIVERY_POLL_OPTIONS,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["delivery-codes", companyId] });
   const kpis = query.data?.kpis;
   const items = query.data?.items ?? [];
+  const couriers = query.data?.couriers ?? [];
+  const courierOptions = courier && !couriers.includes(courier) ? [courier, ...couriers] : couriers;
 
   const run = async <T,>(
     row: DeliveryCodeRow,
@@ -148,7 +182,8 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
         <p>
           Cada pedido en ruta tiene un código de 4 dígitos. El cliente lo ve en su link privado de
           rastreo y se lo dicta al repartidor al recibir. Con {DELIVERY_CODE_MAX_ATTEMPTS} errores
-          el código se bloquea: solo tú lo liberas o lo regeneras.
+          el código se bloquea: solo tú lo liberas o lo regeneras (en pedidos Shalom no se
+          regenera).
         </p>
       </div>
 
@@ -188,6 +223,67 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
         ))}
       </div>
 
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">Courier</p>
+          <Select
+            value={courier || ALL_COURIERS}
+            onValueChange={(value) => setCourier(value === ALL_COURIERS ? "" : value)}
+          >
+            <SelectTrigger className="w-56 bg-card" aria-label="Filtrar por courier">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_COURIERS}>Todos los couriers</SelectItem>
+              {courierOptions.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="delivery-codes-from" className="block text-xs font-medium text-muted-foreground">
+            Venta desde
+          </label>
+          <Input
+            id="delivery-codes-from"
+            type="date"
+            className="w-44 bg-card"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => setFrom(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="delivery-codes-to" className="block text-xs font-medium text-muted-foreground">
+            Venta hasta
+          </label>
+          <Input
+            id="delivery-codes-to"
+            type="date"
+            className="w-44 bg-card"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => setTo(event.target.value)}
+          />
+        </div>
+        {filtered && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setCourier("");
+              setFrom("");
+              setTo("");
+            }}
+          >
+            <X /> Limpiar filtros
+          </Button>
+        )}
+      </div>
+
       <div className="overflow-x-auto rounded-xl border bg-card">
         {query.isPending ? (
           <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
@@ -202,7 +298,9 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
           </div>
         ) : items.length === 0 ? (
           <p className="p-10 text-center text-sm text-muted-foreground">
-            {tab === "active"
+            {filtered
+              ? "Ningún pedido coincide con los filtros."
+              : tab === "active"
               ? "No hay pedidos en ruta con código."
               : tab === "validated"
                 ? "Hoy todavía no se validó ningún código."
@@ -214,8 +312,16 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3 font-medium">Pedido</th>
                 <th className="px-4 py-3 font-medium">Cliente</th>
+                <th className="px-4 py-3 font-medium">Courier</th>
+                <th className="px-4 py-3 font-medium">Departamento</th>
+                <th className="px-4 py-3 font-medium">Ciudad</th>
+                <th className="px-4 py-3 font-medium">Distrito</th>
+                <th className="px-4 py-3 text-right font-medium">Venta</th>
+                <th className="px-4 py-3 text-right font-medium">Saldo por pagar</th>
+                <th className="px-4 py-3 font-medium">Canal de venta</th>
+                <th className="px-4 py-3 font-medium">Estado del pedido</th>
                 <th className="px-4 py-3 font-medium">Repartidor</th>
-                <th className="px-4 py-3 font-medium">Estado</th>
+                <th className="px-4 py-3 font-medium">Estado del código</th>
                 <th className="px-4 py-3 font-medium">Intentos</th>
                 <th className="px-4 py-3 font-medium">
                   {tab === "requests" ? "Pedido el" : "Validado"}
@@ -234,12 +340,13 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                     className="border-b last:border-0"
                     data-testid="delivery-code-row"
                   >
-                    <td className="px-4 py-3 font-semibold">
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold">
                       <div className="flex items-center gap-2">
                         <span>{row.orderNumber}</span>
                         {/* Entrega validada (7-dic): el detalle del pedido en todas las pestañas. */}
                         <OrderDetailButton orderId={row.orderId} orderNumber={row.orderNumber} />
                       </div>
+                      <p className="text-xs font-normal text-muted-foreground">{day(row.saleDate)}</p>
                     </td>
                     <td className="px-4 py-3">
                       <p>{row.customerName ?? "–"}</p>
@@ -248,6 +355,22 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                           Link enviado {time(row.sentAt)}
                         </p>
                       )}
+                    </td>
+                    <td className="px-4 py-3">{row.courier ?? "–"}</td>
+                    <td className="px-4 py-3">{row.department || "–"}</td>
+                    <td className="px-4 py-3">{row.province || "–"}</td>
+                    <td className="px-4 py-3">{row.district || "–"}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      {money(row.total, row.currency)}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-4 py-3 text-right ${row.balance > 0 ? "font-semibold text-amber-700" : "text-muted-foreground"}`}
+                    >
+                      {money(row.balance, row.currency)}
+                    </td>
+                    <td className="px-4 py-3">{channelLabel(row.salesChannel)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      {getStatusLabel(row.orderStatus as OrderStatus)}
                     </td>
                     <td className="px-4 py-3">
                       <p>{row.driverName ?? "Sin link"}</p>
@@ -283,7 +406,7 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                     </td>
                     <td className="px-4 py-3">
                       {open ? (
-                        <div className="flex flex-wrap justify-end gap-2">
+                        <div className="flex min-w-72 flex-wrap justify-end gap-2">
                           {row.releaseStatus === "REQUESTED" && (
                             <>
                               <Button size="sm" onClick={() => setReleasing(row)} disabled={busy}>
@@ -318,14 +441,16 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                               >
                                 <MessageCircle /> Enviar al cliente
                               </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setRegenerating(row)}
-                                disabled={busy}
-                              >
-                                <RefreshCw /> Regenerar
-                              </Button>
+                              {!row.isShalom && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setRegenerating(row)}
+                                  disabled={busy}
+                                >
+                                  <RefreshCw /> Regenerar
+                                </Button>
+                              )}
                               {row.releaseStatus !== "REQUESTED" && (
                                 <Button
                                   variant="ghost"
