@@ -23,6 +23,7 @@ import {
   createWhatsAppQrSession,
   disconnectWhatsAppQrSession,
   getWhatsAppQrSession,
+  listWhatsAppQrSessions,
   type WhatsAppQrSession,
 } from "@/features/whatsapp/api/qr.api";
 import type { WhatsAppAgentOption } from "@/features/whatsapp/models/conversation.model";
@@ -61,6 +62,8 @@ export function QrConnectDialog({
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const notified = useRef(false);
+  const startingRef = useRef(false);
+  const openedAt = useRef(Date.now());
   const status = session?.status ?? null;
 
   useEffect(() => {
@@ -80,6 +83,25 @@ export function QrConnectDialog({
     };
   }, [session?.id, status]);
 
+  // Si esta sesión se cerró pero otra de la misma tienda se conectó mientras el diálogo estaba
+  // abierto (p. ej. el QR se pidió dos veces y el servidor dejó solo la última), es un éxito.
+  useEffect(() => {
+    if (status !== "disconnected" && status !== "failed") return;
+    let cancelled = false;
+    listWhatsAppQrSessions(storeId)
+      .then((all) => {
+        const done = all.find(
+          (item) =>
+            item.status === "connected" && new Date(item.updatedAt).getTime() >= openedAt.current - 5000,
+        );
+        if (done && !cancelled) setSession(done);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [status, storeId]);
+
   useEffect(() => {
     if (status === "connected" && !notified.current) {
       notified.current = true;
@@ -88,7 +110,8 @@ export function QrConnectDialog({
   }, [status, onConnected]);
 
   const start = async () => {
-    if (starting || !isRoleComplete(role, sellerId)) return;
+    if (startingRef.current || !isRoleComplete(role, sellerId)) return;
+    startingRef.current = true;
     setStarting(true);
     setError(null);
     const seller = role === "seller" ? agents.find((agent) => agent.id === sellerId) : null;
@@ -103,6 +126,7 @@ export function QrConnectDialog({
     } catch (caught) {
       setError(errorMessage(caught, "No se pudo generar el QR."));
     } finally {
+      startingRef.current = false;
       setStarting(false);
     }
   };

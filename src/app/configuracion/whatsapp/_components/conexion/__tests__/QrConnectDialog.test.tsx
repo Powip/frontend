@@ -3,12 +3,14 @@ import userEvent from "@testing-library/user-event";
 import {
   createWhatsAppQrSession,
   disconnectWhatsAppQrSession,
+  listWhatsAppQrSessions,
 } from "@/features/whatsapp/api/qr.api";
 import { QrConnectDialog } from "../QrConnectDialog";
 
 jest.mock("@/features/whatsapp/api/qr.api", () => ({
   createWhatsAppQrSession: jest.fn(),
   getWhatsAppQrSession: jest.fn(),
+  listWhatsAppQrSessions: jest.fn().mockResolvedValue([]),
   disconnectWhatsAppQrSession: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -79,5 +81,26 @@ describe("QrConnectDialog", () => {
 
     expect(await screen.findByText(/Vuelve a escanear/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Generar otro QR/ })).toBeInTheDocument();
+  });
+
+  it("si esta sesión se cerró pero otra de la tienda se conectó, muestra éxito y avisa", async () => {
+    (createWhatsAppQrSession as jest.Mock).mockResolvedValue({ ...session, status: "disconnected" });
+    (listWhatsAppQrSessions as jest.Mock).mockResolvedValue([
+      {
+        ...session,
+        id: "qr-2",
+        phoneNumber: "51913871507",
+        status: "connected",
+        updatedAt: new Date(Date.now() + 1000).toISOString(),
+      },
+    ]);
+    const onConnected = jest.fn();
+    render(
+      <QrConnectDialog storeId="store-1" storeName="Livii" onConnected={onConnected} onClose={jest.fn()} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /mostrar el QR/ }));
+
+    expect(await screen.findByText(/\+51913871507/)).toBeInTheDocument();
+    expect(onConnected).toHaveBeenCalledTimes(1);
   });
 });
