@@ -43,6 +43,8 @@ export interface ChannelAccount {
   storeId: string | null;
   isActive: boolean;
   createdAt: string;
+  /** Mensajes entrantes que el CRM no pudo guardar y nadie marcó como «Entendido». */
+  inboundFailures?: { count: number; lastAt: string; lastReason: string } | null;
 }
 
 export interface UpdateChannelAccountInput {
@@ -81,6 +83,10 @@ export async function updateChannelAccount(
 
 export async function disconnectChannelAccount(id: string): Promise<ChannelAccount> {
   return (await axiosAuth.post<ChannelAccount>(`${CHANNELS}/${id}/disconnect`)).data;
+}
+
+export async function dismissInboundFailures(id: string): Promise<{ dismissed: number }> {
+  return (await axiosAuth.post<{ dismissed: number }>(`${CHANNELS}/${id}/inbound-failures/dismiss`)).data;
 }
 
 export async function reconnectChannelAccount(id: string): Promise<ChannelAccount> {

@@ -15,6 +15,7 @@ import {
   useCrmPlan,
   useDeleteChannelAccount,
   useDisconnectChannelAccount,
+  useDismissInboundFailures,
   useReconnectChannelAccount,
   useUpdateChannelAccount,
 } from "@/hooks/useCrmPlan";
@@ -129,6 +130,7 @@ function AccountRow({ account, canDelete }: { account: ChannelAccount; canDelete
   const disconnect = useDisconnectChannelAccount();
   const reconnect = useReconnectChannelAccount();
   const remove = useDeleteChannelAccount();
+  const dismissFailures = useDismissInboundFailures();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState(account.name ?? "");
   const [storeId, setStoreId] = useState(account.storeId ?? "");
@@ -150,6 +152,34 @@ function AccountRow({ account, canDelete }: { account: ChannelAccount; canDelete
           {account.isActive ? "Conectada" : "Desconectada"}
         </span>
       </div>
+      {account.inboundFailures && (
+        <div
+          role="alert"
+          data-testid={`inbound-failures-${account.id}`}
+          className="flex flex-wrap items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {account.inboundFailures.count === 1
+                ? "1 mensaje no se pudo recibir"
+                : `${account.inboundFailures.count} mensajes no se pudieron recibir`}
+            </p>
+            <p>
+              {account.inboundFailures.lastReason} Último: {new Date(account.inboundFailures.lastAt).toLocaleString("es-PE")}
+              {" · "}Si sigue pasando, avisa a soporte de Powip.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={dismissFailures.isPending}
+            onClick={() => dismissFailures.mutate(account)}
+          >
+            Entendido
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Nombre
