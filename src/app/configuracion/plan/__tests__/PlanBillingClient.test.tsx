@@ -258,6 +258,11 @@ describe("Plan y facturación", () => {
       for (const name of ["Couriers", "Facturación SUNAT", "CRM chat", "POWIP Live", "POWIP Revendedores", "Punto de Venta"]) {
         expect(screen.getByRole("heading", { name })).toBeInTheDocument();
       }
+      // El POS se cobra por punto de venta, como el mockup; el resto, por mes.
+      const pos = screen.getByRole("heading", { name: "Punto de Venta" }).closest("div.rounded-xl");
+      expect(pos).toHaveTextContent("S/ 49");
+      expect(pos).toHaveTextContent("por punto de venta / mes");
+      expect(pos).not.toHaveTextContent(/ilimitados/i);
       const whatsapp = screen.getByRole("heading", { name: "WhatsApp" }).closest("[aria-disabled]");
       const meta = screen.getByRole("heading", { name: "Meta Ads" }).closest("[aria-disabled]");
       expect(whatsapp).toHaveAttribute("aria-disabled", "true");

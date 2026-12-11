@@ -43,6 +43,8 @@ export interface AddOnCard {
   where: string;
   /** Precio comercial mensual; si el catálogo trae el código, manda el del catálogo. */
   price: number | null;
+  /** A qué se cobra el precio. Sin valor: "/ mes". */
+  per?: string;
   note?: string;
   tag: string;
   bullets: string[];
@@ -167,14 +169,15 @@ export const ADDON_CARDS: AddOnCard[] = [
     icon: Store,
     where: "Menú › Punto de Venta",
     price: 49,
-    tag: "Vende en tu tienda física con el mismo stock de tus ventas online. Locales ilimitados.",
+    per: "por punto de venta / mes",
+    tag: "Vende en tu tienda física con el mismo stock de tus ventas online. Cada tienda es un punto de venta.",
     bullets: [
       "Venta de mostrador con lector de código de barras; tus cotizaciones se cobran en caja",
       "Caja con apertura, arqueo y cierre",
-      "Locales ilimitados con el mismo inventario",
+      "Cada tienda es un punto de venta con su propia caja, ligado al mismo inventario",
       "Boleta, factura o nota de venta (con Facturación SUNAT)",
     ],
-    roi: "S/ 49 por todos tus locales, no por caja.",
+    roi: "S/ 49 por punto de venta / mes. Se factura por cada punto de venta activo, además de tu plan Powip base.",
   },
 ];
 

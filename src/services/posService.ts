@@ -41,7 +41,11 @@ export interface PosAcceso {
 
 export interface PosPlanUso {
   activo: boolean;
+  /** Precio mensual por cada punto de venta activo. */
   precioAddon: number;
+  puntosVentaActivos: number;
+  /** precioAddon × puntosVentaActivos. */
+  cobroAddon: number;
   planes: Record<PosPlanId, PosPlan>;
   uso: PosPlan & { plan: PosPlanId; usados: number; excedente: number; costoExcedente: number };
 }

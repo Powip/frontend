@@ -432,7 +432,7 @@ export default function PlanBillingClient() {
                   </div>
                   <p className="text-right font-semibold">
                     {price == null ? "—" : money(price).replace(".00", "")}
-                    <span className="block text-xs font-normal text-muted-foreground">/ mes</span>
+                    <span className="block text-xs font-normal text-muted-foreground">{card.per ?? "/ mes"}</span>
                   </p>
                 </div>
                 <p className="flex-1 text-sm text-foreground/80">

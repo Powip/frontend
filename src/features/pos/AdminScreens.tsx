@@ -442,9 +442,12 @@ function MiPlan() {
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p data-testid="pos-plan-addon" className="mt-3 text-xs text-muted-foreground">
           Add-on Punto de Venta: {soles(p.precioAddon)} por punto de venta / mes (precio
-          referencial).
+          referencial). Se factura por cada punto de venta activo, además de tu plan Powip base.
+          Tienes {p.puntosVentaActivos}{" "}
+          {p.puntosVentaActivos === 1 ? "punto de venta activo" : "puntos de venta activos"}:{" "}
+          {soles(p.cobroAddon)} al mes.
           {costoUnitario !== null &&
             ` Excedente fuera de tope: ${soles(costoUnitario)} por comprobante extra.`}
         </p>
