@@ -1,18 +1,19 @@
 /**
  * Tests: «Facturación» y «Avisos de cobro» de la ficha (FEAT-37 T5-5). La tabla pinta lo que manda ms-subscription (estado
  * derivado con su color, montos con IGV, SUNAT «sin emitir»), Anular pide motivo y lleva requestId (un 409 se ve con su
- * texto), Registrar pago abre el diálogo de siempre, apagadas = una línea gris, y cada sección cae sola. Datos inventados.
+ * texto), Registrar pago abre el diálogo de siempre, apagadas = una línea gris, y cada sección cae sola. T5-5b: «Emitir en
+ * SUNAT» según el modo que trae la lectura y el estado SUNAT, con sus textos y motivos. Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { AdminClient } from "@/lib/superadmin/types";
-import { anularFactura, marcarAvisado } from "@/services/superadminCobranza";
+import { anularFactura, emitirFactura, marcarAvisado } from "@/services/superadminCobranza";
 import { AvisosFicha, FacturacionFicha } from "../_components/FacturacionFicha";
 import { aviso, factura, facturasCliente, totales, uid } from "./fixtures/cobranza";
 
-jest.mock("@/services/superadminCobranza", () => ({ anularFactura: jest.fn(), marcarAvisado: jest.fn() }));
+jest.mock("@/services/superadminCobranza", () => ({ anularFactura: jest.fn(), emitirFactura: jest.fn(), marcarAvisado: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 // El diálogo de pago tiene sus pruebas (RegistrarPagoDialog.test.tsx): acá, que se abre con la suscripción de la ficha.
 jest.mock("../_components/acciones/RegistrarPagoDialog", () => ({
@@ -31,6 +32,7 @@ jest.mock("@/hooks/useSuperadminData", () => ({
 
 const mockAnular = anularFactura as jest.Mock;
 const mockMarcar = marcarAvisado as jest.Mock;
+const mockEmitir = emitirFactura as jest.Mock;
 
 function errorHttp(status: number, data: unknown) {
   return Object.assign(new Error("Request failed"), { isAxiosError: true, response: { status, data } });
@@ -76,7 +78,7 @@ const DE_FLOW = factura({ id: uid(5), number: "PW-000105", gateway: "FLOW", stat
 const CLIENTE = { subscriptionId: uid(50), gateway: "MANUAL", userId: uid(60) } as unknown as AdminClient;
 
 beforeEach(() => {
-  [mockAnular, mockMarcar, toast.success as jest.Mock].forEach((m) => m.mockReset());
+  [mockAnular, mockMarcar, mockEmitir, toast.success as jest.Mock].forEach((m) => m.mockReset());
   mockHooks.facturas = ok(facturasCliente([PENDIENTE, VENCIDA, PAGADA, ANULADA, DE_FLOW]));
   mockHooks.avisos = ok({ today: "2026-12-10", mode: "OFF", data: [] });
 });
@@ -257,6 +259,185 @@ describe("Facturación", () => {
     mockHooks.facturas = cargando();
     const seccion = pintar();
     expect(within(seccion).getByText("Cargando facturas…")).toBeInTheDocument();
+  });
+});
+
+describe("T5-5b: Emitir en SUNAT", () => {
+  const PAGADA_SIN_EMITIR = factura({ id: uid(401), number: "PW-000401", status: "PAID", state: "PAID", stateText: "Pagada", sunatStatus: "NOT_SENT" });
+  const PAGADA_RECHAZADA = factura({
+    id: uid(402),
+    number: "PW-000402",
+    status: "PAID",
+    state: "PAID",
+    stateText: "Pagada",
+    sunatStatus: "REJECTED",
+    sunatRetryable: true,
+    sunatError: "SUNAT_UNAVAILABLE: ms-sunat no respondió.",
+  });
+  const PAGADA_ENVIADA = factura({
+    id: uid(403),
+    number: "PW-000403",
+    status: "PAID",
+    state: "PAID",
+    stateText: "Pagada",
+    sunatStatus: "SENT",
+    sunatSeries: "F002",
+    sunatNumber: "00000017",
+    sunatDocumentId: uid(803),
+  });
+  const PAGADA_SIN_DATOS = factura({
+    id: uid(404),
+    number: "PW-000404",
+    status: "PAID",
+    state: "PAID",
+    stateText: "Pagada",
+    sunatStatus: "MISSING_DATA",
+    sunatError: "FALTA_DIRECCION: La empresa tiene RUC pero no dirección fiscal (billing_address).",
+  });
+  const PAGADA_ACEPTADA = factura({
+    id: uid(405),
+    number: "PW-000405",
+    status: "PAID",
+    state: "PAID",
+    stateText: "Pagada",
+    sunatStatus: "ACCEPTED",
+    sunatSeries: "B002",
+    sunatNumber: "00000003",
+  });
+  const TODAS = [PENDIENTE, PAGADA_SIN_EMITIR, PAGADA_RECHAZADA, PAGADA_ENVIADA, PAGADA_SIN_DATOS, PAGADA_ACEPTADA];
+  const conModo = (sunatMode?: string) => {
+    mockHooks.facturas = ok(facturasCliente(TODAS, sunatMode === undefined ? {} : { sunatMode }));
+  };
+  const botonEmitir = (seccion: HTMLElement, numero: string) =>
+    within(filaDe(seccion, numero)).queryByRole("button", { name: `Emitir ${numero} en SUNAT` });
+
+  it("los estados SUNAT nuevos con su texto y su motivo", () => {
+    conModo("on");
+    const seccion = pintar();
+    expect(filaDe(seccion, "PW-000402")).toHaveTextContent("rechazada");
+    expect(filaDe(seccion, "PW-000402")).toHaveTextContent("ms-sunat no respondió · se reintenta sola");
+    expect(filaDe(seccion, "PW-000403")).toHaveTextContent("enviada, espera a SUNAT · F002-00000017");
+    expect(filaDe(seccion, "PW-000404")).toHaveTextContent("faltan datos");
+    expect(filaDe(seccion, "PW-000404")).toHaveTextContent("falta la dirección fiscal");
+    expect(filaDe(seccion, "PW-000405")).toHaveTextContent("aceptada · B002-00000003");
+  });
+
+  it("sin el modo en la lectura (backend sin T5-5b) o en off: no se ofrece y no se dice nada del modo", () => {
+    for (const modo of [undefined, "off"]) {
+      conModo(modo);
+      const { unmount } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <TooltipProvider>
+            <FacturacionFicha userId={uid(60)} pagable={CLIENTE} />
+          </TooltipProvider>
+        </QueryClientProvider>,
+      );
+      const seccion = screen.getByRole("region", { name: "Facturación" });
+      expect(within(seccion).queryByRole("button", { name: /en SUNAT/ })).not.toBeInTheDocument();
+      expect(within(seccion).queryByText(/Emisión SUNAT/)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("en on: en las pagadas no aceptadas (también la rechazada y la enviada); nunca en pendientes ni aceptadas", () => {
+    conModo("on");
+    const seccion = pintar();
+    expect(within(seccion).getByText("Emisión SUNAT prendida.")).toBeInTheDocument();
+    for (const numero of ["PW-000401", "PW-000402", "PW-000403", "PW-000404"]) {
+      expect(botonEmitir(seccion, numero)).toHaveTextContent("Emitir en SUNAT");
+    }
+    expect(botonEmitir(seccion, "PW-000101")).not.toBeInTheDocument();
+    expect(botonEmitir(seccion, "PW-000405")).not.toBeInTheDocument();
+  });
+
+  it("en dry-run: lo dice, el botón avisa que es prueba y lo que ya fue a ms-sunat no se toca", () => {
+    conModo("dry-run");
+    const seccion = pintar();
+    expect(within(seccion).getByText(/Emisión SUNAT en prueba \(dry-run\)/)).toBeInTheDocument();
+    expect(botonEmitir(seccion, "PW-000401")).toHaveTextContent("Emitir en SUNAT (prueba)");
+    expect(botonEmitir(seccion, "PW-000404")).toBeInTheDocument();
+    expect(botonEmitir(seccion, "PW-000402")).not.toBeInTheDocument();
+    expect(botonEmitir(seccion, "PW-000403")).not.toBeInTheDocument();
+  });
+
+  it("emite con requestId, avisa cómo quedó y cierra", async () => {
+    conModo("on");
+    mockEmitir.mockResolvedValue({ ...PAGADA_SIN_EMITIR, sunatStatus: "ACCEPTED", sunatSeries: "F002", sunatNumber: "00000020" });
+    const seccion = pintar();
+    fireEvent.click(botonEmitir(seccion, "PW-000401") as HTMLElement);
+    const dialogo = screen.getByRole("dialog");
+    expect(dialogo).toHaveTextContent("Emitir PW-000401 en SUNAT");
+    expect(dialogo).toHaveTextContent("Se emite el comprobante electrónico en SUNAT con la fecha de hoy");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Emitir en SUNAT" }));
+    await waitFor(() => expect(mockEmitir).toHaveBeenCalledTimes(1));
+    expect(mockEmitir).toHaveBeenCalledWith(uid(401), { requestId: expect.stringMatching(/^00000000-0000-4000-9000-/) });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toast.success).toHaveBeenCalledWith("Factura PW-000401: aceptada · F002-00000020");
+  });
+
+  it("una rechazada: el diálogo dice que sale con el número siguiente; una enviada, que se vuelve a consultar", () => {
+    conModo("on");
+    const seccion = pintar();
+    fireEvent.click(botonEmitir(seccion, "PW-000402") as HTMLElement);
+    expect(screen.getByRole("dialog")).toHaveTextContent("se emite un comprobante nuevo, con el número siguiente");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
+    fireEvent.click(botonEmitir(seccion, "PW-000403") as HTMLElement);
+    expect(screen.getByRole("dialog")).toHaveTextContent("se vuelve a consultar en SUNAT");
+  });
+
+  it("en dry-run el diálogo dice que no se manda nada y confirma «Armar la prueba»", async () => {
+    conModo("dry-run");
+    mockEmitir.mockResolvedValue({ ...PAGADA_SIN_EMITIR, sunatStatus: "DRY_RUN" });
+    const seccion = pintar();
+    fireEvent.click(botonEmitir(seccion, "PW-000401") as HTMLElement);
+    const dialogo = screen.getByRole("dialog");
+    expect(dialogo).toHaveTextContent("No se manda nada a SUNAT");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Armar la prueba" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Factura PW-000401: comprobante de prueba armado (no se mandó a SUNAT)"));
+  });
+
+  it("un 409 se ve con el texto del backend y se reintenta con el mismo requestId", async () => {
+    conModo("on");
+    mockEmitir.mockRejectedValueOnce(errorHttp(409, { code: "INVOICE_BUSY", message: "La factura se está emitiendo en este momento. Probá en unos segundos." }));
+    mockEmitir.mockRejectedValueOnce(errorHttp(409, { code: "SUNAT_MODE_OFF", message: "La emisión SUNAT está apagada (SAAS_INVOICE_SUNAT_MODE=off)." }));
+    const seccion = pintar();
+    fireEvent.click(botonEmitir(seccion, "PW-000401") as HTMLElement);
+    const dialogo = screen.getByRole("dialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Emitir en SUNAT" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent("La factura se está emitiendo en este momento. Probá en unos segundos.");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Emitir en SUNAT" }));
+    expect(await within(dialogo).findByText("La emisión SUNAT está apagada (SAAS_INVOICE_SUNAT_MODE=off).")).toBeInTheDocument();
+    expect(mockEmitir.mock.calls[0][1].requestId).toBe(mockEmitir.mock.calls[1][1].requestId);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("un 200 que no emitió (faltan datos): se ve como error con el motivo y queda solo «Cerrar»", async () => {
+    conModo("on");
+    mockEmitir.mockResolvedValue({ ...PAGADA_SIN_EMITIR, sunatStatus: "MISSING_DATA", sunatError: "SIN_EMPRESA: El dueño no tiene una empresa a la que emitir." });
+    const seccion = pintar();
+    fireEvent.click(botonEmitir(seccion, "PW-000401") as HTMLElement);
+    const dialogo = screen.getByRole("dialog");
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Emitir en SUNAT" }));
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent(
+      "No se emitió: faltan datos (el dueño no tiene empresa). Corregí los datos del cliente y volvé a emitirla.",
+    );
+    expect(within(dialogo).queryByRole("button", { name: "Emitir en SUNAT" })).not.toBeInTheDocument();
+    expect(within(dialogo).getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("Anular: una pendiente en prueba o con faltan datos se anula; una rechazada (pudo llegar a SUNAT), no", () => {
+    mockHooks.facturas = ok(
+      facturasCliente([
+        factura({ id: uid(501), number: "PW-000501", sunatStatus: "DRY_RUN" }),
+        factura({ id: uid(502), number: "PW-000502", sunatStatus: "MISSING_DATA" }),
+        factura({ id: uid(503), number: "PW-000503", sunatStatus: "REJECTED" }),
+      ]),
+    );
+    const seccion = pintar();
+    expect(within(filaDe(seccion, "PW-000501")).getByRole("button", { name: "Anular PW-000501" })).toBeInTheDocument();
+    expect(within(filaDe(seccion, "PW-000502")).getByRole("button", { name: "Anular PW-000502" })).toBeInTheDocument();
+    expect(within(filaDe(seccion, "PW-000503")).queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
   });
 });
 

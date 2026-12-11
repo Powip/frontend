@@ -1,7 +1,7 @@
 import { toWhatsAppDigits } from "@/lib/phone";
 import { MEDIOS } from "./acciones";
 import { gatewayLabel } from "./model";
-import type { AvisoCobro, AvisosDeHoy, CanalAviso, EnvioAviso, EstadoAviso, EstadoFactura, FacturaSaas } from "./types";
+import type { AvisoCobro, AvisosDeHoy, CanalAviso, EnvioAviso, EstadoAviso, EstadoFactura, FacturaSaas, ModoSunat } from "./types";
 
 // FEAT-37 T5-5 — facturas SaaS y recordatorios de cobro: textos y tonos de lo que llega calculado de ms-subscription. El
 // navegador no calcula estados, montos ni fechas: el estado de la factura (VENCIDA incluida) y los textos de cada aviso
@@ -44,28 +44,135 @@ export function medioFactura(f: Pick<FacturaSaas, "method" | "gateway">): string
 /** Sin emitir: el backend deja `sunat_status` vacío o NOT_SENT mientras no haya emisión (T5-5b sale apagada). */
 const SIN_EMITIR = new Set(["", "NOT_SENT"]);
 
-const ESTADO_SUNAT: Record<string, string> = {
-  DRY_RUN: "sin emitir (prueba)",
-  MISSING_DATA: "sin emitir: faltan datos",
-  SENT: "enviada",
-  ACCEPTED: "aceptada",
-  REJECTED: "rechazada",
+const estadoSunatDe = (f: Pick<FacturaSaas, "sunatStatus">) => (f.sunatStatus ?? "").trim();
+
+const ESTADO_SUNAT: Record<string, { texto: string; tono: Tono }> = {
+  DRY_RUN: { texto: "sin emitir (prueba)", tono: "neutro" },
+  MISSING_DATA: { texto: "faltan datos", tono: "warn" },
+  SENT: { texto: "enviada, espera a SUNAT", tono: "info" },
+  ACCEPTED: { texto: "aceptada", tono: "ok" },
+  REJECTED: { texto: "rechazada", tono: "bad" },
 };
 
-/** El estado SUNAT de la factura: «sin emitir» mientras `sunatStatus` sea NOT_SENT o venga vacío. */
-export function textoSunat(f: Pick<FacturaSaas, "sunatStatus" | "sunatSeries" | "sunatNumber">): string {
-  const estado = (f.sunatStatus ?? "").trim();
-  if (SIN_EMITIR.has(estado)) return "sin emitir";
-  const texto = ESTADO_SUNAT[estado] ?? estado;
-  return f.sunatSeries && f.sunatNumber ? `${texto} · ${f.sunatSeries}-${f.sunatNumber}` : texto;
+/** Los motivos que deja el emisor en `sunatError` (`CÓDIGO: texto`), en corto. Otro código: el texto del backend. */
+const MOTIVO_SUNAT: Record<string, string> = {
+  SIN_EMPRESA: "el dueño no tiene empresa",
+  FALTA_NOMBRE: "la empresa no tiene nombre",
+  FALTA_DIRECCION: "falta la dirección fiscal",
+  DOCUMENTO_INVALIDO: "el RUC o DNI no es válido",
+  BOLETA_700_SIN_DOCUMENTO: "una boleta de S/ 700 o más necesita DNI o RUC",
+  MONEDA_NO_SOPORTADA: "solo se emite en soles",
+  SIN_MONTO: "la factura no tiene monto",
+  EMPRESA_NO_DISPONIBLE: "ms-company no respondió",
+  SERIE_NO_CONFIGURADA: "falta la serie SUNAT",
+  SIN_INTENTOS: "se agotaron los intentos",
+  SUNAT_REJECTED: "SUNAT rechazó el comprobante",
+  SUNAT_RETRY_EXCEEDED: "ms-sunat no pudo enviarlo a SUNAT",
+};
+
+/**
+ * El motivo de `sunatError` para mostrar: el de un código conocido o el texto del backend (sin el código ni el punto
+ * final, porque va dentro de una frase).
+ */
+export function motivoSunat(error: string | null | undefined): string | null {
+  const texto = error?.trim();
+  if (!texto) return null;
+  const separador = texto.indexOf(":");
+  const codigo = separador > 0 ? texto.slice(0, separador).trim() : texto;
+  if (MOTIVO_SUNAT[codigo]) return MOTIVO_SUNAT[codigo];
+  const motivo = separador > 0 && /^[A-Z0-9_]+$/.test(codigo) ? texto.slice(separador + 1).trim() || codigo : texto;
+  return motivo.replace(/\.+$/, "");
 }
 
-/** Ya salió a SUNAT (o está saliendo): no se anula desde el panel (el backend da 409 SUNAT_ISSUED). */
-const EMITIDA = new Set(["SENT", "ACCEPTED"]);
+type FacturaSunat = Pick<FacturaSaas, "sunatStatus" | "sunatSeries" | "sunatNumber" | "sunatError" | "sunatRetryable">;
 
-/** «Anular» se ofrece en una pendiente o vencida que no salió a SUNAT. El backend tiene la última palabra (409). */
-export function sePuedeAnular(f: Pick<FacturaSaas, "status" | "sunatStatus">): boolean {
-  return f.status === "PENDING" && !EMITIDA.has((f.sunatStatus ?? "").trim());
+/**
+ * El estado SUNAT de la factura (T5-5b), con su color y, si hay, el detalle: el motivo en MISSING_DATA y REJECTED, y si
+ * un rechazo se reintenta solo. «sin emitir» mientras `sunatStatus` sea NOT_SENT o venga vacío.
+ */
+export function estadoSunat(f: FacturaSunat): { texto: string; tono: Tono; detalle: string | null } {
+  const estado = estadoSunatDe(f);
+  if (SIN_EMITIR.has(estado)) return { texto: "sin emitir", tono: "neutro", detalle: null };
+  const conocido = ESTADO_SUNAT[estado];
+  const serie = f.sunatSeries && f.sunatNumber ? ` · ${f.sunatSeries}-${f.sunatNumber}` : "";
+  const texto = `${conocido?.texto ?? estado}${serie}`;
+  const motivo = motivoSunat(f.sunatError);
+  if (estado === "MISSING_DATA") return { texto, tono: "warn", detalle: motivo };
+  if (estado === "REJECTED") {
+    const reintento = f.sunatRetryable ? "se reintenta sola" : null;
+    return { texto, tono: "bad", detalle: [motivo, reintento].filter(Boolean).join(" · ") || null };
+  }
+  return { texto, tono: conocido?.tono ?? "neutro", detalle: null };
+}
+
+/** El estado SUNAT en una línea (texto y detalle). */
+export function textoSunat(f: FacturaSunat): string {
+  const { texto, detalle } = estadoSunat(f);
+  return detalle ? `${texto}: ${detalle}` : texto;
+}
+
+/**
+ * Lo que no llegó a ms-sunat (vacío, NOT_SENT, DRY_RUN o MISSING_DATA, sin comprobante) se anula. SENT, ACCEPTED,
+ * REJECTED (un rechazo pasajero puede tener un comprobante creado) o un estado desconocido, no: es la misma regla del
+ * backend (409 SUNAT_ISSUED), que tiene la última palabra.
+ */
+const ANULABLE = new Set(["", "NOT_SENT", "DRY_RUN", "MISSING_DATA"]);
+
+/** «Anular» se ofrece en una pendiente o vencida que no fue a SUNAT. El backend tiene la última palabra (409). */
+export function sePuedeAnular(f: Pick<FacturaSaas, "status" | "sunatStatus" | "sunatDocumentId">): boolean {
+  return f.status === "PENDING" && !f.sunatDocumentId?.trim() && ANULABLE.has(estadoSunatDe(f));
+}
+
+/** El modo SUNAT de las lecturas. Sin el campo (backend sin T5-5b) u otro valor = off, como el backend. */
+export function modoSunat(modo: string | null | undefined): ModoSunat {
+  const m = (modo ?? "").trim().toLowerCase().replace("_", "-");
+  return m === "on" || m === "dry-run" ? m : "off";
+}
+
+/** El modo SUNAT en pocas palabras, para la ficha. null = apagado (no se dice nada). */
+export function textoModoSunat(modo: ModoSunat): string | null {
+  if (modo === "on") return "Emisión SUNAT prendida.";
+  if (modo === "dry-run") return "Emisión SUNAT en prueba (dry-run): se arma el comprobante y no se manda.";
+  return null;
+}
+
+/** Los estados que se pueden (re)emitir a mano en cada modo (`POST admin/invoices/{id}/emit`). */
+const EMITIBLE: Record<ModoSunat, ReadonlySet<string>> = {
+  off: new Set(),
+  // En prueba, lo que ya fue a ms-sunat no se toca (409 SUNAT_ALREADY_SENT).
+  "dry-run": new Set(["", "NOT_SENT", "DRY_RUN", "MISSING_DATA"]),
+  // SENT se vuelve a consultar; REJECTED se emite de nuevo con el número siguiente.
+  on: new Set(["", "NOT_SENT", "DRY_RUN", "MISSING_DATA", "SENT", "REJECTED"]),
+};
+
+/**
+ * «Emitir en SUNAT» se ofrece con el modo prendido (on o dry-run) en una factura pagada que no está aceptada. El backend
+ * tiene la última palabra (409 SUNAT_MODE_OFF, INVOICE_NOT_PAID, SUNAT_ALREADY_ACCEPTED, SUNAT_ALREADY_SENT…).
+ */
+export function sePuedeEmitir(f: Pick<FacturaSaas, "status" | "sunatStatus">, modo: ModoSunat): boolean {
+  return f.status === "PAID" && EMITIBLE[modo].has(estadoSunatDe(f));
+}
+
+/**
+ * Cómo quedó la factura después de «Emitir en SUNAT» (respuesta 200). `ok: false` = no se emitió (faltan datos, rechazo o
+ * un servicio que no respondió): el diálogo lo muestra como error. Con el mismo requestId el backend no vuelve a llamar.
+ */
+export function resultadoEmision(f: FacturaSaas): { ok: boolean; texto: string } {
+  const estado = estadoSunatDe(f);
+  const { texto } = estadoSunat(f);
+  const motivo = motivoSunat(f.sunatError);
+  if (estado === "ACCEPTED") return { ok: true, texto: `Factura ${f.number}: ${texto}` };
+  if (estado === "SENT") return { ok: true, texto: `Factura ${f.number} enviada: falta la respuesta de SUNAT` };
+  if (estado === "DRY_RUN") return { ok: true, texto: `Factura ${f.number}: comprobante de prueba armado (no se mandó a SUNAT)` };
+  if (estado === "MISSING_DATA") {
+    return { ok: false, texto: `No se emitió: faltan datos${motivo ? ` (${motivo})` : ""}. Corregí los datos del cliente y volvé a emitirla.` };
+  }
+  if (estado === "REJECTED") {
+    return f.sunatRetryable
+      ? { ok: false, texto: `No se emitió${motivo ? `: ${motivo}` : ""}. Se reintenta sola; también podés volver a emitirla.` }
+      : { ok: false, texto: `Quedó rechazada${motivo ? `: ${motivo}` : ""}. Revisá el motivo antes de volver a emitirla.` };
+  }
+  return { ok: false, texto: `No se emitió${motivo ? `: ${motivo}` : ""}. Probá de nuevo en unos minutos.` };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

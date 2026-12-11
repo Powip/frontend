@@ -1434,7 +1434,23 @@ export interface FacturaSaas {
   sunatSeries: string | null;
   sunatNumber: string | null;
   createdAt: string | null;
+  // T5-5b (emisión SUNAT). Opcionales: un backend sin T5-5b no los manda.
+  /** "01" factura o "03" boleta. */
+  sunatDocumentType?: string | null;
+  /** El comprobante en ms-sunat: con uno, la factura ya fue a SUNAT. */
+  sunatDocumentId?: string | null;
+  /** El último motivo, `CÓDIGO: texto` (en MISSING_DATA, qué falta; en REJECTED, por qué). */
+  sunatError?: string | null;
+  /** Solo en REJECTED: true = el job la vuelve a intentar solo. */
+  sunatRetryable?: boolean | null;
+  sunatAttempts?: number | null;
+  sunatUpdatedAt?: string | null;
+  /** El JSON que se mandó (o se armó en dry-run), para revisarlo. */
+  sunatPayload?: unknown;
 }
+
+/** `SAAS_INVOICE_SUNAT_MODE` (T5-5b): off (no se emite), dry-run (se arma el JSON y no se manda) u on. */
+export type ModoSunat = "off" | "dry-run" | "on";
 
 /** «Por cobrar» (todas las PENDING, vencidas incluidas) y «Vencido» (las PENDING vencidas), en soles. */
 export interface TotalesFacturas {
@@ -1453,6 +1469,8 @@ export interface AdminFacturas {
   totals: TotalesFacturas;
   data: FacturaSaas[];
   meta: { page: number; page_size: number; total: number };
+  /** T5-5b. Sin el campo (backend sin T5-5b) = off. */
+  sunatMode?: ModoSunat | string | null;
 }
 
 /** `GET admin/clients/{userId}/invoices`: las del cliente, sin paginar, con sus totales. */
@@ -1461,6 +1479,8 @@ export interface FacturasCliente {
   enabled: boolean;
   totals: TotalesFacturas;
   data: FacturaSaas[];
+  /** T5-5b. Sin el campo (backend sin T5-5b) = off. */
+  sunatMode?: ModoSunat | string | null;
 }
 
 export type FiltroFacturas = { status?: EstadoFactura | null; page?: number; pageSize?: number };

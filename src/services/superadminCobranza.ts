@@ -55,6 +55,16 @@ export async function anularFactura(invoiceId: string, body: { requestId: string
   return data;
 }
 
+/**
+ * T5-5b: emite (o reintenta) a mano el comprobante SUNAT de una factura pagada. Responde la factura como quedó: un 200 puede
+ * traerla en MISSING_DATA o REJECTED. 409 SUNAT_MODE_OFF, INVOICES_DISABLED, INVOICE_NOT_PAID, INVOICE_BUSY,
+ * SUNAT_ALREADY_ACCEPTED, SUNAT_ALREADY_SENT, SUNAT_SERIES_NOT_CONFIGURED o REQUEST_ID_REUSED; 404 NOT_FOUND.
+ */
+export async function emitirFactura(invoiceId: string, body: { requestId: string }): Promise<FacturaSaas> {
+  const { data } = await axiosAuth.post(`${base()}/invoices/${id(invoiceId)}/emit`, body);
+  return data;
+}
+
 /** «Cobranza de hoy»: los avisos cuya ventana incluye hoy, en cualquier estado, los abiertos primero. */
 export async function getAvisosDeHoy(): Promise<AvisosDeHoy> {
   const { data } = await axiosAuth.get(`${base()}/billing-reminders/today`);

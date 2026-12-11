@@ -5,6 +5,7 @@
 import axiosAuth from "@/lib/axiosAuth";
 import {
   anularFactura,
+  emitirFactura,
   getAvisosCliente,
   getAvisosDeHoy,
   getFacturas,
@@ -49,6 +50,12 @@ it("cobranza de hoy", async () => {
 it("anular manda requestId y motivo", async () => {
   await anularFactura("f-1", { requestId: "r-1", reason: "Duplicada" });
   expect(post).toHaveBeenCalledWith(`${BASE}/invoices/f-1/void`, { requestId: "r-1", reason: "Duplicada" });
+});
+
+it("T5-5b: emitir en SUNAT manda solo el requestId, con el id escapado, y devuelve la factura como quedó", async () => {
+  post.mockResolvedValueOnce({ data: { id: "f/2", sunatStatus: "DRY_RUN" } });
+  await expect(emitirFactura("f/2", { requestId: "r-3" })).resolves.toEqual({ id: "f/2", sunatStatus: "DRY_RUN" });
+  expect(post).toHaveBeenCalledWith(`${BASE}/invoices/f%2F2/emit`, { requestId: "r-3" });
 });
 
 it("marcar avisado manda requestId, canal y nota", async () => {

@@ -10,24 +10,28 @@ import {
   ACLARACION_NUMERO,
   conceptoFactura,
   estadoFactura,
+  estadoSunat,
   medioFactura,
   modoCorto,
+  modoSunat,
   sePuedeAnular,
+  sePuedeEmitir,
   TEXTO_APAGADAS,
   textoEnvio,
-  textoSunat,
+  textoModoSunat,
 } from "@/lib/superadmin/cobranza";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import type { AdminClient, AvisoCobro, FacturaSaas } from "@/lib/superadmin/types";
-import { AnularFacturaDialog } from "./acciones/CobranzaDialogs";
+import { AnularFacturaDialog, EmitirFacturaDialog } from "./acciones/CobranzaDialogs";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { AccionesAviso, EstadoDelAviso } from "./avisosUi";
 import { Seccion } from "./fichaUi";
 import { Definicion, FranjaFuente, Pastilla } from "./ui";
 
-// FEAT-37 T5-5 — en la ficha del cliente: «Facturación» (las facturas SaaS internas del dueño, con Anular y Registrar
-// pago) y «Avisos de cobro» (los recordatorios del ciclo actual). Todo llega calculado de ms-subscription: el estado
-// (VENCIDA incluida), los montos con IGV y los textos de cada aviso. Cada sección carga y falla sola.
+// FEAT-37 T5-5 — en la ficha del cliente: «Facturación» (las facturas SaaS internas del dueño, con Anular, Registrar
+// pago y, desde T5-5b, «Emitir en SUNAT») y «Avisos de cobro» (los recordatorios del ciclo actual). Todo llega calculado
+// de ms-subscription: el estado (VENCIDA incluida), los montos con IGV, el estado SUNAT con su motivo, el modo SUNAT y
+// los textos de cada aviso. Cada sección carga y falla sola.
 
 const FACTURAS_POR_PAGINA = 10;
 const SIN_FACTURAS: FacturaSaas[] = [];
@@ -47,9 +51,13 @@ export function FacturacionFicha({ userId, pagable }: { userId: string; pagable:
   const facturas = consulta.data?.data ?? SIN_FACTURAS;
   const { pagina, totalPaginas, visibles, irA } = usePaginas(facturas, FACTURAS_POR_PAGINA, claveFactura);
   const [anulando, setAnulando] = useState<FacturaSaas | null>(null);
+  const [emitiendo, setEmitiendo] = useState<FacturaSaas | null>(null);
   const [pagando, setPagando] = useState(false);
 
   const data = consulta.data;
+  // T5-5b: el modo lo trae la lectura; sin el campo (backend sin T5-5b) es off y no se ofrece emitir.
+  const modo = modoSunat(data?.sunatMode);
+  const avisoModo = textoModoSunat(modo);
   const totales = data?.enabled && (data.totals.receivableCount > 0 || data.totals.overdueCount > 0) ? data.totals : null;
   const sePuedePagar = (f: FacturaSaas) =>
     !!pagable?.subscriptionId &&
@@ -99,6 +107,7 @@ export function FacturacionFicha({ userId, pagable }: { userId: string; pagable:
               <tbody>
                 {visibles.map((f) => {
                   const estado = estadoFactura(f);
+                  const sunat = estadoSunat(f);
                   return (
                     <tr key={f.id} className="border-t border-pc-border-soft align-top">
                       <td className="whitespace-nowrap py-1.5 pr-2 tabular-nums">
@@ -119,7 +128,14 @@ export function FacturacionFicha({ userId, pagable }: { userId: string; pagable:
                         {f.state === "VOID" && f.voidReason && <span className="block text-[11px] text-pc-text-muted">{f.voidReason}</span>}
                       </td>
                       <td className="whitespace-nowrap py-1.5 pr-2">{medioFactura(f)}</td>
-                      <td className="whitespace-nowrap py-1.5 pr-2">{textoSunat(f)}</td>
+                      <td className="py-1.5 pr-2">
+                        <span className={sunat.tono === "neutro" ? "whitespace-nowrap" : "whitespace-nowrap font-medium"}>
+                          {sunat.texto}
+                        </span>
+                        {sunat.detalle && (
+                          <span className={`block text-[11px] ${sunat.tono === "bad" ? "text-pc-bad" : "text-pc-text-muted"}`}>{sunat.detalle}</span>
+                        )}
+                      </td>
                       <td className="py-1.5 text-right">
                         <span className="inline-flex gap-1.5">
                           {sePuedePagar(f) && (
@@ -130,6 +146,11 @@ export function FacturacionFicha({ userId, pagable }: { userId: string; pagable:
                           {sePuedeAnular(f) && (
                             <button type="button" onClick={() => setAnulando(f)} aria-label={`Anular ${f.number}`} className={BOTON}>
                               Anular
+                            </button>
+                          )}
+                          {sePuedeEmitir(f, modo) && (
+                            <button type="button" onClick={() => setEmitiendo(f)} aria-label={`Emitir ${f.number} en SUNAT`} className={BOTON}>
+                              {modo === "dry-run" ? "Emitir en SUNAT (prueba)" : "Emitir en SUNAT"}
                             </button>
                           )}
                         </span>
@@ -151,9 +172,11 @@ export function FacturacionFicha({ userId, pagable }: { userId: string; pagable:
             />
           )}
           <p className="text-[11.5px] text-pc-text-muted">{`N.° PW-…: ${ACLARACION_EN_FRASE}. Montos con IGV incluido.`}</p>
+          {avisoModo && <p className="text-[11.5px] text-pc-text-muted">{avisoModo}</p>}
         </>
       )}
       {anulando && <AnularFacturaDialog factura={anulando} onClose={() => setAnulando(null)} />}
+      {emitiendo && <EmitirFacturaDialog factura={emitiendo} modo={modo} onClose={() => setEmitiendo(null)} />}
       {pagando && pagable && <RegistrarPagoDialog client={pagable} onClose={() => setPagando(false)} />}
     </Seccion>
   );
