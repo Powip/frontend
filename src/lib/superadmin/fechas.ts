@@ -67,6 +67,15 @@ export function addDays(dia: string, n: number): string {
   return new Date(Date.UTC(a, m - 1, d) + n * DIA_MS).toISOString().slice(0, 10);
 }
 
+/** Días enteros de `desde` a `hasta` (dos "yyyy-MM-dd" de Lima); negativo si `hasta` es anterior. */
+export function diasEntre(desde: string, hasta: string): number {
+  const utc = (dia: string) => {
+    const [a, m, d] = dia.split("-").map(Number);
+    return Date.UTC(a, m - 1, d);
+  };
+  return Math.round((utc(hasta) - utc(desde)) / DIA_MS);
+}
+
 /** "dd-MM" o "dd-MM-yyyy" para tablas. */
 export function diaCorto(dia: string | null | undefined, conAño = false): string {
   if (!dia) return "—";
@@ -79,6 +88,14 @@ export function diasDesde(iso: string, ahora: Date): number {
   return (ahora.getTime() - new Date(iso).getTime()) / DIA_MS;
 }
 
+/**
+ * Días enteros desde un instante: hacia abajo y sin pasar de 0, los mismos que dice `haceTexto` («hace 7 días»).
+ * Lo que se mide en días enteros (Activa, Fría) usa esta cuenta para no contradecir lo que se lee al lado.
+ */
+export function diasEnteros(iso: string, ahora: Date): number {
+  return Math.max(0, Math.floor(diasDesde(iso, ahora)));
+}
+
 /** "hace 2 h", "hace 5 meses", "nunca". */
 export function haceTexto(iso: string | null | undefined, ahora: Date = new Date()): string {
   if (!iso) return "nunca";
@@ -86,7 +103,7 @@ export function haceTexto(iso: string | null | undefined, ahora: Date = new Date
   if (minutos < 60) return `hace ${minutos} min`;
   const horas = Math.floor(minutos / 60);
   if (horas < 24) return `hace ${horas} h`;
-  const dias = Math.floor(horas / 24);
+  const dias = diasEnteros(iso, ahora);
   if (dias < 30) return dias === 1 ? "hace 1 día" : `hace ${dias} días`;
   if (dias < 365) {
     const meses = Math.floor(dias / 30);

@@ -7,10 +7,11 @@
 
 import type { ReactNode } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { blockProblem, type UsageState } from "@/lib/superadmin/model";
-import type { ClientState } from "@/lib/superadmin/types";
+import { blockProblem } from "@/lib/superadmin/model";
+import type { ClientState, UsageState } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 
 /** El «?» con la definición de un número, igual que el `InfoTip` del Panel pero con texto propio. */
@@ -115,11 +116,14 @@ export function Bloque<T>({
   query,
   nombre,
   variante = "tabla",
+  detalle,
   children,
 }: {
   query: QueryBloque<T>;
   nombre: string;
   variante?: SkeletonVariant;
+  /** Lo que el servidor dijo del error, si dijo algo: reemplaza el texto de siempre. */
+  detalle?: (error: unknown) => string | undefined;
   children: (data: T) => ReactNode;
 }) {
   if (query.isError) {
@@ -131,7 +135,7 @@ export function Bloque<T>({
     return (
       <PanelNoDisponible
         titulo={`No se pudo leer ${nombre}`}
-        mensaje="El resto del panel sigue funcionando."
+        mensaje={detalle?.(query.error) ?? "El resto del panel sigue funcionando."}
         onRetry={() => void query.refetch()}
         reintentando={!!query.isFetching}
       />
@@ -139,6 +143,48 @@ export function Bloque<T>({
   }
   if (query.data === undefined) return <PanelSkeleton variant={variante} label={nombre} />;
   return <>{children(query.data)}</>;
+}
+
+/**
+ * T5 — la franja de una fuente que no llegó, dentro de una tarjeta que muestra otras: «No se pudo leer …» con Reintentar
+ * o, sin permiso, solo el aviso. El resto de la tarjeta sigue.
+ */
+export function FranjaFuente({
+  nombre,
+  error,
+  detalle,
+  onReintentar,
+  reintentando = false,
+}: {
+  nombre: string;
+  error?: unknown;
+  /** Lo que dijo el servidor, si dijo algo. */
+  detalle?: string;
+  onReintentar: () => void;
+  reintentando?: boolean;
+}) {
+  const sinPermiso = error !== undefined && blockProblem(error) === "permiso";
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-pc-bad/30 bg-pc-bad-soft px-3 py-2 text-[12.5px] text-pc-bad"
+    >
+      <span className="mr-auto">
+        {sinPermiso ? `Tu cuenta no tiene permiso para ver ${nombre}.` : `No se pudo leer ${nombre}${detalle ? `: ${detalle}` : ""}.`}
+      </span>
+      {!sinPermiso && (
+        <Button type="button" variant="outline" size="sm" disabled={reintentando} onClick={onReintentar}>
+          {reintentando ? "Reintentando…" : "Reintentar"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** El texto que mandó una ruta del servidor (por ejemplo, que ms-auth no responde), si mandó uno. */
+export function textoDelServidor(error: unknown): string | undefined {
+  const texto = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data?.error;
+  return typeof texto === "string" ? texto : undefined;
 }
 
 type Tono = "ok" | "warn" | "bad" | "info" | "neutro";
@@ -162,6 +208,33 @@ export function Pastilla({ tono = "neutro", children, className }: { tono?: Tono
     >
       {children}
     </span>
+  );
+}
+
+/**
+ * Una pastilla que dice por qué: las razones salen en un tooltip al pasar el mouse o al enfocarla con el teclado. No abre
+ * la fila donde está.
+ */
+export function PastillaConRazones({ tono, razones, children }: { tono: Tono; razones: string[]; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={(event) => event.stopPropagation()}
+          className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+        >
+          <Pastilla tono={tono}>{children}</Pastilla>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs text-xs">
+        <ul className="space-y-0.5">
+          {razones.map((razon, i) => (
+            <li key={`${i}-${razon}`}>{razon}</li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -192,12 +265,13 @@ export function EstadoUso({ estado }: { estado: UsageState | null }) {
 }
 
 /** Botón «Excel» de una tabla. */
-export function BotonExcel({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+export function BotonExcel({ onClick, disabled, title }: { onClick: () => void; disabled?: boolean; title?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      title={title}
       className="rounded-lg border border-pc-border bg-pc-card px-3 py-1.5 text-[12px] font-semibold text-pc-text outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
     >
       Excel

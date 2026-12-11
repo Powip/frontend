@@ -1,57 +1,11 @@
-// FEAT-37 — modelo del superadmin: une empresas (ms-company), suscripciones (ms-subscription), usuarios (ms-auth)
-// y uso (ms-ventas). Los números ya llegan calculados; acá solo se cruzan por userId/companyId (tanda-1-diseno §4).
+// FEAT-37 — lo que queda del modelo del superadmin en el navegador. Desde T5-1 (regla de oro) las filas de Clientes, el
+// estado de uso, las señales, los add-ons, la red de Oportunidades, los conteos y los avisos llegan calculados en
+// `GET /subscriptions/admin/insights` (ms-subscription), y desde T5-3 la cola de Altas en `admin/onboarding`. Acá quedan
+// nombres, etiquetas y las listas de las pestañas que no pasaron a insights (Usuarios, Ingresos), que solo cruzan por
+// userId/companyId lo que ya llega calculado.
 
-import { formatSoles } from "@/features/panel-control/shared/utils/format";
-import type { Company } from "@/services/companyService";
-import { addDays, diasDesde, limaDay, limaMonth, monthName, previousMonth } from "./fechas";
-import type {
-  AccessOverride,
-  AdminClient,
-  AdminClients,
-  AdminMonth,
-  AdminOverview,
-  ClientState,
-  PlatformUsage,
-  PlatformUsageRow,
-  UserSummary,
-} from "./types";
-
-export type UsageState = "ACTIVA" | "FRIA" | "ABANDONADA";
-
-export interface Fuentes {
-  companies: Company[] | null;
-  clients: AdminClients | null;
-  users: UserSummary[] | null;
-  usage: PlatformUsage | null;
-  now: Date;
-}
-
-export interface ClientRow {
-  /** companyId, o `user:<userId>` para quien tiene suscripción y ninguna empresa. */
-  key: string;
-  companyId: string | null;
-  name: string;
-  company: Company | null;
-  ownerId: string | null;
-  owner: UserSummary | null;
-  team: UserSummary[];
-  client: AdminClient | null;
-  /** null = no llegaron las suscripciones. */
-  state: ClientState | null;
-  exempt: boolean;
-  /** Suspendida desde el panel (tanda 2): nadie de la empresa entra. */
-  suspended: boolean;
-  /** Exenciones y suspensiones del panel que rigen hoy para su empresa. */
-  overrides: AccessOverride[];
-  paidWithoutCompany: boolean;
-  renewalOff: boolean;
-  usage: PlatformUsageRow | null;
-  usageKnown: boolean;
-  lastSignInAt: string | null;
-  signInKnown: boolean;
-  usageState: UsageState | null;
-  receivesNobodyEnters: boolean;
-}
+import { addDays } from "./fechas";
+import type { AdminClient, AdminExpiring, AdminMonth, ClientState, InsightsAlert, UserSummary } from "./types";
 
 const CUSTOM_PREFIX = "CUSTOM_";
 
@@ -68,232 +22,49 @@ export function fullName(user: UserSummary | null | undefined): string {
   return nombre || user.email;
 }
 
-const usoEnCero = (companyId: string): PlatformUsageRow => ({
-  companyId,
-  created: 0,
-  leads: 0,
-  worked: 0,
-  workedPrev: 0,
-  delivered: 0,
-  deliveredAmount: 0,
-  lastOrderAt: null,
-});
-
-/** Activa: ingreso en 7 días o trabajados > 0 · Fría: 8 a 30 días sin trabajar · Abandonada: más de 30 o nunca. */
-export function usageState(
-  lastSignInAt: string | null,
-  signInKnown: boolean,
-  worked: number | null,
-  now: Date,
-): UsageState | null {
-  if (worked !== null && worked > 0) return "ACTIVA";
-  const dias = lastSignInAt ? diasDesde(lastSignInAt, now) : Number.POSITIVE_INFINITY;
-  if (signInKnown && dias <= 7) return "ACTIVA";
-  if (worked === null || !signInKnown) return null;
-  return dias <= 30 ? "FRIA" : "ABANDONADA";
-}
-
-function ultimoIngreso(team: UserSummary[]): string | null {
-  let mayor: string | null = null;
-  for (const u of team) {
-    if (u.lastSignInAt && (!mayor || new Date(u.lastSignInAt) > new Date(mayor))) mayor = u.lastSignInAt;
-  }
-  return mayor;
-}
-
-export function buildClientRows({ companies, clients, users, usage, now }: Fuentes): ClientRow[] {
-  const clientePorDueño = new Map((clients?.clients ?? []).map((c) => [c.userId, c]));
-  const usuarioPorId = new Map((users ?? []).map((u) => [u.id, u]));
-  const usoPorEmpresa = new Map((usage?.rows ?? []).map((r) => [r.companyId, r]));
-  const exentas = new Set(clients?.exemptCompanyIds ?? []);
-  const suspendidas = new Set(clients?.suspendedCompanyIds ?? []);
-  const overridesPorEmpresa = new Map<string, AccessOverride[]>();
-  for (const o of clients?.accessOverrides ?? []) {
-    overridesPorEmpresa.set(o.companyId, [...(overridesPorEmpresa.get(o.companyId) ?? []), o]);
-  }
-  const dueños = new Set((companies ?? []).map((c) => c.userId));
-  const signInKnown = users !== null;
-
-  const fila = (company: Company | null, ownerId: string | null): ClientRow => {
-    const client = ownerId ? (clientePorDueño.get(ownerId) ?? null) : null;
-    const state: ClientState | null = clients ? (client?.state ?? "NEVER_PAID") : null;
-    const owner = ownerId ? (usuarioPorId.get(ownerId) ?? null) : null;
-    const team = company ? (users ?? []).filter((u) => u.companyId === company.id) : [];
-    if (owner && !team.some((u) => u.id === owner.id)) team.push(owner);
-    const lastSignInAt = ultimoIngreso(team);
-    const usageRow = company && usage ? (usoPorEmpresa.get(company.id) ?? usoEnCero(company.id)) : null;
-    const estadoUso = company ? usageState(lastSignInAt, signInKnown, usageRow ? usageRow.worked : null, now) : null;
-    return {
-      key: company ? company.id : `user:${ownerId}`,
-      companyId: company?.id ?? null,
-      name: company?.name ?? (owner ? fullName(owner) : `Usuario ${ownerId?.slice(0, 8) ?? ""}`),
-      company,
-      ownerId,
-      owner,
-      team,
-      client,
-      state,
-      exempt: !!company && exentas.has(company.id),
-      suspended: !!company && suspendidas.has(company.id),
-      overrides: company ? (overridesPorEmpresa.get(company.id) ?? []) : [],
-      paidWithoutCompany: !company && companies !== null && (state === "PAYING" || state === "OVERDUE"),
-      renewalOff: state === "PAYING" && cobraSola(client?.gateway) && client?.autoRenewal === false,
-      usage: usageRow,
-      usageKnown: !!usageRow,
-      lastSignInAt,
-      signInKnown,
-      usageState: estadoUso,
-      receivesNobodyEnters: estadoUso === "ABANDONADA" && !!usageRow && usageRow.created + usageRow.leads > 0,
-    };
-  };
-
-  const filas = (companies ?? []).map((c) => fila(c, c.userId));
-  for (const c of clients?.clients ?? []) {
-    if (c.state !== "NEVER_PAID" && !dueños.has(c.userId)) filas.push(fila(null, c.userId));
-  }
-  return filas;
-}
-
-export type AccessLabel = "Suspendida" | "Exenta" | "OK" | "Aviso" | "Bloqueado";
-
-const ACCESO: Record<string, AccessLabel> = { OK: "OK", AVISO: "Aviso", BLOQUEADO: "Bloqueado" };
-
-/**
- * Acceso de la empresa con las mismas excepciones de hoy: suspendida (gana a todo, aunque la regla esté apagada);
- * sin fecha límite no se muestra; exenta; fuera del piloto.
- */
-export function accessLabel(row: ClientRow, clients: AdminClients | null): AccessLabel | null {
-  if (row.suspended) return "Suspendida";
-  if (!clients?.accessDeadline || !row.companyId) return null;
-  if (row.exempt) return "Exenta";
-  if (clients.pilotCompanyIds.length > 0 && !clients.pilotCompanyIds.includes(row.companyId)) return "OK";
-  const estado = row.client?.access ?? clients.accessWithoutSubscription;
-  return estado ? ACCESO[estado] : null;
-}
-
-export interface RegistradoSinPagar {
-  user: UserSummary;
-  /** "yyyy-MM" de Lima en que se registró. */
-  mes: string;
-  intento: boolean;
-}
-
-/** Usuario sin empresa, con rol USUARIO y sin pagos de plan. «Intentó» si abrió un pago de Flow sin terminarlo. */
-export function registradosSinPagar(
-  users: UserSummary[],
-  companies: Company[] | null,
-  clients: AdminClients | null,
-): RegistradoSinPagar[] {
-  const dueños = new Set((companies ?? []).map((c) => c.userId));
-  const clientePorUsuario = new Map((clients?.clients ?? []).map((c) => [c.userId, c]));
-  return users
-    .filter((u) => u.roleName === "USUARIO" && !u.companyId && !dueños.has(u.id))
-    .filter((u) => (clientePorUsuario.get(u.id)?.paymentsCount ?? 0) === 0)
-    .map((u) => ({
-      user: u,
-      mes: u.createdAt ? limaMonth(u.createdAt) : "",
-      intento: (clientePorUsuario.get(u.id)?.checkoutAttempts ?? 0) > 0,
-    }));
-}
-
-export interface Aviso {
-  id: "sin-empresa" | "mora" | "vencen" | "renovacion" | "registrados" | "sin-uso";
-  texto: string;
-  href: string;
-  tono: "warn" | "bad" | "info";
-}
+/** Los estados de un cliente con un plan vivo (paga, debe o está de cortesía). */
+export const CON_PLAN: ClientState[] = ["PAYING", "OVERDUE", "COURTESY"];
 
 const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
 
-/** «Qué atender hoy». Un aviso sale solo si su número es mayor que 0 y sus fuentes llegaron. */
-export function buildAvisos(f: {
-  overview: AdminOverview | null;
-  clients: AdminClients | null;
-  rows: ClientRow[];
-  users: UserSummary[] | null;
-  companies: Company[] | null;
-  now: Date;
-}): Aviso[] {
-  const avisos: Aviso[] = [];
+const HREF_SERVICIOS = "/superadmin/integraciones#servicios";
 
-  if (f.clients && f.companies) {
-    const n = f.rows.filter((r) => r.paidWithoutCompany).length;
-    if (n > 0)
-      avisos.push({
-        id: "sin-empresa",
-        tono: "bad",
-        texto: `${n} ${plural(n, "cliente pagó y no tiene empresa", "clientes pagaron y no tienen empresa")}`,
-        href: "/superadmin/clientes?filtro=sin-empresa",
-      });
-  }
+/**
+ * Los dueños con la baja programada: se van al vencer, no hay a quién cobrarle ni a quién renovar. Solo PAYING o
+ * COURTESY, como `cancelScheduled` de insights: una baja ya vigente o cortada también trae `cancelRequestedAt`.
+ */
+export function usuariosConBaja(clients: AdminClient[]): Set<string> {
+  return new Set(
+    clients.filter((c) => c.cancelRequestedAt != null && (c.state === "PAYING" || c.state === "COURTESY")).map((c) => c.userId),
+  );
+}
 
-  if (f.overview && f.overview.overdue.customers > 0) {
-    const { customers, amount } = f.overview.overdue;
-    const rechazados = (f.clients?.clients ?? []).filter(
-      (c) => c.state === "OVERDUE" && c.lastFailedAt && c.endDate && limaDay(c.lastFailedAt) >= c.endDate,
-    ).length;
-    avisos.push({
-      id: "mora",
-      tono: "bad",
-      texto:
-        `${customers} en mora · ${formatSoles(amount)}` +
-        (rechazados > 0 ? ` · ${rechazados} ${plural(rechazados, "cobro rechazado", "cobros rechazados")}` : ""),
-      href: "/superadmin/clientes?filtro=mora",
-    });
-  }
+/**
+ * Lo que vence desde hoy hasta dentro de `dias` días, sin quien tiene la baja programada. Es la cuenta de «N vencen en 7
+ * días» y las filas de la tabla de Vencimientos a 7 días: las dos salen de acá para que el número del aviso y el de la
+ * tabla a la que lleva sean el mismo.
+ */
+export function vencenEn(expiring: AdminExpiring[], hoy: string, dias: number, conBaja: ReadonlySet<string>): AdminExpiring[] {
+  const limite = addDays(hoy, dias);
+  return expiring.filter((e) => e.endDate <= limite && !conBaja.has(e.userId));
+}
 
-  if (f.overview) {
-    const limite = addDays(f.overview.today, 7);
-    const vencen = f.overview.expiring.filter((e) => e.endDate <= limite);
-    const aMano = vencen.filter((e) => e.gateway === "MANUAL" && !e.scheduled).length;
-    if (vencen.length > 0)
-      avisos.push({
-        id: "vencen",
-        tono: "warn",
-        texto:
-          `${vencen.length} ${plural(vencen.length, "vence", "vencen")} en 7 días` +
-          (aMano > 0 ? ` · ${aMano} ${plural(aMano, "se cobra", "se cobran")} a mano` : ""),
-        href: "/superadmin/ingresos#vencimientos",
-      });
-  }
-
-  if (f.clients) {
-    const n = f.clients.clients.filter((c) => c.state === "PAYING" && cobraSola(c.gateway) && c.autoRenewal === false).length;
-    if (n > 0)
-      avisos.push({
-        id: "renovacion",
-        tono: "warn",
-        texto: `${n} ${plural(n, "paga y tiene", "pagan y tienen")} la renovación apagada`,
-        href: "/superadmin/clientes?filtro=renovacion-apagada",
-      });
-  }
-
-  if (f.users && f.clients) {
-    const mes = previousMonth(limaMonth(f.now.toISOString()));
-    const delMes = registradosSinPagar(f.users, f.companies, f.clients).filter((r) => r.mes === mes);
-    const intentaron = delMes.filter((r) => r.intento).length;
-    if (delMes.length > 0)
-      avisos.push({
-        id: "registrados",
-        tono: "info",
-        texto:
-          `${delMes.length} ${plural(delMes.length, "se registró", "se registraron")} en ${monthName(mes)} y ` +
-          `${plural(delMes.length, "no pagó", "no pagaron")}` +
-          (intentaron > 0 ? ` · ${intentaron} ${plural(intentaron, "lo intentó", "lo intentaron")}` : ""),
-        href: `/superadmin/usuarios?filtro=sin-pagar&mes=${mes}`,
-      });
-  }
-
-  const sinUso = f.rows.filter((r) => r.receivesNobodyEnters).length;
-  if (sinUso > 0)
-    avisos.push({
-      id: "sin-uso",
-      tono: "warn",
-      texto: `${sinUso} ${plural(sinUso, "cuenta recibe", "cuentas reciben")} pedidos y nadie entra`,
-      href: "/superadmin/clientes?uso=recibe-sin-uso",
-    });
-
-  return avisos;
+/**
+ * El único aviso de «Qué atender hoy» que arma el navegador (T5-1, D5-4): los servicios de Powip que no responden, de
+ * `/api/superadmin/plataforma?parte=servicios`. El resto llega calculado en `alerts` de `admin/insights`. «Lento» y «sin
+ * configurar» no son una caída.
+ */
+export function avisoServicios(servicios: ReadonlyArray<{ estado: string }> | null | undefined): InsightsAlert | null {
+  const caidos = (servicios ?? []).filter((s) => s.estado === "caido").length;
+  if (caidos === 0) return null;
+  return {
+    id: "servicios",
+    tone: "bad",
+    text: `${caidos} ${plural(caidos, "servicio no responde", "servicios no responden")}`,
+    href: HREF_SERVICIOS,
+    count: caidos,
+    amount: null,
+  };
 }
 
 /** Lo que cambió en el formulario de edición. null/undefined y "" son lo mismo: no se manda. */
@@ -317,11 +88,6 @@ export function blockProblem(error: unknown): "permiso" | "no-disponible" {
 }
 
 const PASARELA: Record<string, string> = { FLOW: "Flow", MANUAL: "Manual", MERCADOPAGO: "Mercado Pago", SHOPIFY: "Shopify" };
-
-/** Flow y Shopify cobran solas: la renovación la hace la pasarela, no Powip a mano. */
-function cobraSola(gateway: string | null | undefined): boolean {
-  return gateway === "FLOW" || gateway === "SHOPIFY";
-}
 
 /** "FLOW" → "Flow". */
 export function gatewayLabel(gateway: string | null | undefined): string {

@@ -3,18 +3,33 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
+import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { useAdminClients, useAdminOverview, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, monthLabel, monthName } from "@/lib/superadmin/fechas";
-import { buildClientRows, fullName, gatewayLabel, mesesConMovimiento } from "@/lib/superadmin/model";
+import { fullName, gatewayLabel, mesesConMovimiento, usuariosConBaja, vencenEn } from "@/lib/superadmin/model";
 import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/lib/superadmin/types";
+import { porcentaje } from "@/lib/superadmin/formato";
+import { cn } from "@/lib/utils";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { type ClienteDe, CobranzaDeHoy, FacturasRed } from "./IngresosCobranza";
+import { CascadaMrr, Cohortes } from "./IngresosFinanzas";
 import { IngresosIntegraciones } from "./IngresosIntegraciones";
 import { Bloque, BotonExcel, SuperKpi } from "./ui";
 
 // FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
+// T5-2 (tanda-5-diseno §5): ARR y NRR junto al MRR, «Cascada del MRR» y «Cohortes»; los números llegan calculados.
+// T5-5 (§9): «Por cobrar» y «Vencido (facturas)» junto al «En mora» de siempre, las facturas vencidas de la red y
+// «Cobranza de hoy». Van fuera del bloque de suscripciones: cada tarjeta carga y falla sola.
 
 const MONEY = '"S/" #,##0.00';
+
+const DEF_ARR = "MRR total de hoy (planes, add-ons y RUC extra) × 12. Es el MRR llevado a un año, no lo cobrado en el año.";
+const DEF_NRR =
+  "Por mes: (MRR al inicio + subas − bajadas de plan − bajas) ÷ MRR al inicio, sin sumar nuevos ni los que volvieron. Este número es el promedio de los 3 últimos meses cerrados; el mes en curso no entra. Más de 100 %: los que ya estaban pagan más que antes.";
+
+/** Los vencimientos se ven a 30 días; el aviso «N vencen en 7 días» de Resumen lleva a la tabla a 7 (`?dias=7`). */
+type DiasVencimientos = 7 | 30;
 
 function Tarjeta({ titulo, subtitulo, acciones, id, children }: { titulo: string; subtitulo?: string; acciones?: ReactNode; id?: string; children: ReactNode }) {
   return (
@@ -61,11 +76,18 @@ function Contenido({
   nombrePorUsuario,
   enMora,
   clientePorUsuario,
+  conBaja,
+  diasVencimientos,
+  onDiasVencimientos,
 }: {
   overview: AdminOverview;
   nombrePorUsuario: Map<string, string>;
   enMora: AdminClient[] | null;
   clientePorUsuario: Map<string, AdminClient>;
+  /** Los dueños con la baja programada: no cuentan en los vencimientos a 7 días (igual que en «Qué atender hoy»). */
+  conBaja: ReadonlySet<string>;
+  diasVencimientos: DiasVencimientos;
+  onDiasVencimientos: (dias: DiasVencimientos) => void;
 }) {
   const [pagar, setPagar] = useState<AdminClient | null>(null);
   const mesActual = overview.today.slice(0, 7);
@@ -132,11 +154,43 @@ function Contenido({
 
   const { mrr, projection } = overview;
   const conShopify = overview.payingByGateway.some((g) => g.gateway === "SHOPIFY");
+  const vencimientos = (diasVencimientos === 7 ? vencenEn(overview.expiring, overview.today, 7, conBaja) : [...overview.expiring]).sort(
+    (a, b) => a.endDate.localeCompare(b.endDate),
+  );
+  const exportarVencimientos = () =>
+    descargarTabla({
+      titulo: "Superadmin - Vencimientos",
+      filtros: [["Desde", overview.today], ["Días", String(diasVencimientos)]],
+      hoja: "Vencimientos",
+      columnas: [
+        { header: "Empresa", key: "empresa", width: 32 },
+        { header: "Plan", key: "plan", width: 14 },
+        { header: "Pago", key: "pago", width: 10 },
+        { header: "Vence", key: "vence", width: 12 },
+        { header: "Monto", key: "monto", width: 12, numFmt: MONEY },
+        { header: "Cobro", key: "cobro", width: 18 },
+      ],
+      filas: vencimientos.map((e) => ({
+        empresa: nombre(e.userId),
+        plan: e.plan ?? "",
+        pago: gatewayLabel(e.gateway),
+        vence: e.endDate,
+        monto: e.amount,
+        cobro: comoSeCobra(e),
+      })),
+    });
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <SuperKpi label="MRR" value={formatSoles(mrr.total)} meta={{ actual: mrr.total, objetivo: overview.goals.mrr, formato: formatSoles }} />
+        <SuperKpi label="ARR" value={formatSoles(overview.arr)} sub="MRR × 12" definicion={DEF_ARR} />
+        <SuperKpi
+          label="NRR (3 meses)"
+          value={porcentaje(overview.nrr3m)}
+          sub={overview.nrr3m === null ? "sin meses cerrados con MRR al inicio" : "promedio de los 3 últimos meses cerrados"}
+          definicion={DEF_NRR}
+        />
         <SuperKpi label="Planes" value={formatSoles(mrr.plans)} sub="precio del plan llevado a mes" />
         <SuperKpi label="Add-ons" value={formatSoles(mrr.addOns)} sub="vigentes y con cobro" />
         <SuperKpi label="RUC extra" value={formatSoles(mrr.extraRuc)} sub="con suscripción propia en Flow" />
@@ -227,6 +281,8 @@ function Contenido({
         </Tarjeta>
       </div>
 
+      <CascadaMrr overview={overview} />
+
       <Tarjeta
         titulo="Movimiento mensual"
         subtitulo="Cobrado y movimiento de clientes. Nuevos, renovaron y volvieron: monto cobrado. Bajas: lo que se deja de cobrar por mes."
@@ -290,49 +346,45 @@ function Contenido({
       <Tarjeta
         id="vencimientos"
         titulo="Vencimientos"
-        subtitulo="Próximos 30 días"
+        subtitulo={diasVencimientos === 7 ? "Próximos 7 días, sin las bajas programadas" : "Próximos 30 días"}
         acciones={
-          <BotonExcel
-            onClick={() =>
-              void descargarTabla({
-                titulo: "Superadmin - Vencimientos",
-                filtros: [["Desde", overview.today], ["Días", "30"]],
-                hoja: "Vencimientos",
-                columnas: [
-                  { header: "Empresa", key: "empresa", width: 32 },
-                  { header: "Plan", key: "plan", width: 14 },
-                  { header: "Pago", key: "pago", width: 10 },
-                  { header: "Vence", key: "vence", width: 12 },
-                  { header: "Monto", key: "monto", width: 12, numFmt: MONEY },
-                  { header: "Cobro", key: "cobro", width: 18 },
-                ],
-                filas: overview.expiring.map((e) => ({
-                  empresa: nombre(e.userId),
-                  plan: e.plan ?? "",
-                  pago: gatewayLabel(e.gateway),
-                  vence: e.endDate,
-                  monto: e.amount,
-                  cobro: comoSeCobra(e),
-                })),
-              })
-            }
-          />
+          <div className="flex items-center gap-2">
+            <div role="group" aria-label="Días a mirar" className="flex gap-1">
+              {([7, 30] as const).map((dias) => (
+                <button
+                  key={dias}
+                  type="button"
+                  aria-pressed={diasVencimientos === dias}
+                  onClick={() => onDiasVencimientos(dias)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-pc-primary",
+                    diasVencimientos === dias
+                      ? "border-pc-primary bg-pc-primary text-white"
+                      : "border-pc-border bg-pc-card text-pc-text hover:border-pc-primary",
+                  )}
+                >
+                  {`${dias} días`}
+                </button>
+              ))}
+            </div>
+            <BotonExcel onClick={() => void exportarVencimientos()} />
+          </div>
         }
       >
         <AdminTable
-          caption="Vencimientos de los próximos 30 días"
+          caption={`Vencimientos de los próximos ${diasVencimientos} días`}
           pageSize={10}
           itemName="vencimientos"
-          rows={[...overview.expiring].sort((a, b) => a.endDate.localeCompare(b.endDate))}
+          rows={vencimientos}
           getRowKey={(e) => e.subscriptionId}
           columns={columnasVencen}
-          emptyMessage="Nada vence en los próximos 30 días"
+          emptyMessage={`Nada vence en los próximos ${diasVencimientos} días`}
         />
       </Tarjeta>
 
       <Tarjeta
         titulo="En mora"
-        subtitulo={`${formatNumber(overview.overdue.customers)} clientes · ${formatSoles(overview.overdue.amount)}`}
+        subtitulo={`${formatNumber(overview.overdue.customers)} ${overview.overdue.customers === 1 ? "cliente" : "clientes"} · ${formatSoles(overview.overdue.amount)}`}
         acciones={
           enMora && (
             <BotonExcel
@@ -383,24 +435,36 @@ function Contenido({
 }
 
 export function IngresosView() {
+  const { valores, cambiar } = useFiltrosUrl(["dias"] as const, { ruta: "/superadmin/ingresos" });
+  const diasVencimientos: DiasVencimientos = valores.dias === "7" ? 7 : 30;
   const overview = useAdminOverview();
   const clients = useAdminClients();
   const companies = useSuperadminCompanies();
   const users = useUsersSummary();
 
+  // El nombre de cada dueño: el de su (primera) empresa o, sin empresa, el suyo.
   const nombrePorUsuario = useMemo(() => {
-    const filas = buildClientRows({
-      companies: companies.data ?? null,
-      clients: clients.data ?? null,
-      users: users.data ?? null,
-      usage: null,
-      now: new Date(),
-    });
     const mapa = new Map<string, string>();
-    for (const fila of filas) if (fila.ownerId && !mapa.has(fila.ownerId)) mapa.set(fila.ownerId, fila.name);
+    for (const c of companies.data ?? []) if (c.userId && !mapa.has(c.userId)) mapa.set(c.userId, c.name);
     for (const u of users.data ?? []) if (!mapa.has(u.id)) mapa.set(u.id, fullName(u));
     return mapa;
-  }, [companies.data, clients.data, users.data]);
+  }, [companies.data, users.data]);
+  const conBaja = useMemo(() => usuariosConBaja(clients.data?.clients ?? []), [clients.data]);
+
+  // La ficha de cada dueño: la de su (primera) empresa o, sin empresa, la suya (`user:<id>`), como en Clientes.
+  const empresaPorUsuario = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const c of companies.data ?? []) if (c.userId && !mapa.has(c.userId)) mapa.set(c.userId, c.id);
+    return mapa;
+  }, [companies.data]);
+  const clienteDe: ClienteDe = (userId, companyId) => {
+    const empresa = companyId ?? (userId ? empresaPorUsuario.get(userId) : undefined) ?? null;
+    const nombreEmpresa = companyId ? companies.data?.find((c) => c.id === companyId)?.name : undefined;
+    return {
+      nombre: nombreEmpresa ?? (userId ? (nombrePorUsuario.get(userId) ?? `Usuario ${userId.slice(0, 8)}`) : "—"),
+      ficha: empresa ?? (userId ? `user:${userId}` : null),
+    };
+  };
 
   const enMora = clients.data ? clients.data.clients.filter((c) => c.state === "OVERDUE") : null;
   const clientePorUsuario = useMemo(() => new Map((clients.data?.clients ?? []).map((c) => [c.userId, c])), [clients.data]);
@@ -408,9 +472,22 @@ export function IngresosView() {
   return (
     <div className="space-y-5">
       <Bloque query={overview} nombre="suscripciones" variante="kpis">
-        {(data) => <Contenido overview={data} nombrePorUsuario={nombrePorUsuario} enMora={enMora} clientePorUsuario={clientePorUsuario} />}
+        {(data) => (
+          <Contenido
+            overview={data}
+            nombrePorUsuario={nombrePorUsuario}
+            enMora={enMora}
+            clientePorUsuario={clientePorUsuario}
+            conBaja={conBaja}
+            diasVencimientos={diasVencimientos}
+            onDiasVencimientos={(dias) => cambiar({ dias: dias === 7 ? "7" : null })}
+          />
+        )}
       </Bloque>
-      {/* Aparte del bloque de suscripciones: carga y falla solo. */}
+      {/* Aparte del bloque de suscripciones: cada una carga y falla sola. */}
+      <FacturasRed enMora={overview.data?.overdue} clienteDe={clienteDe} />
+      <CobranzaDeHoy clienteDe={clienteDe} />
+      <Cohortes />
       <IngresosIntegraciones />
     </div>
   );

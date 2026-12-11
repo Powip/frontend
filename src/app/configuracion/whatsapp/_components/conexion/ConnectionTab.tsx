@@ -51,6 +51,7 @@ import {
 } from "@/services/whatsappService";
 import { useViewedStore } from "../viewed-store-context";
 import { getWhatsAppQrAccess } from "@/features/whatsapp/api/qr.api";
+import { StoreNotificationNumberSection } from "../programacion/StoreNotificationNumberSection";
 import { ConnectionView } from "./ConnectionView";
 import type { ConnectionMutations } from "./connection-types";
 import { useSignupMutations } from "./use-signup-mutations";
@@ -97,6 +98,7 @@ function toConnectionStatus(raw: any, storeId: string): WhatsAppConnectionStatus
       : null,
     state: KNOWN_STATES.has(raw.state) ? (raw.state as WhatsAppConnectionState) : null,
     contingencyActive: typeof raw.contingencyActive === "boolean" ? raw.contingencyActive : null,
+    needsNumberChoice: raw.needsNumberChoice === true,
   };
 }
 
@@ -413,6 +415,15 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
 
   return (
     <ConnectionView
+      renderNotificationNumber={(store) => (
+        <StoreNotificationNumberSection
+          key={`notice-number-${store.id}`}
+          storeId={store.id}
+          storeName={store.name}
+          canManage={canManage}
+          onSaved={() => void loadConnectionData()}
+        />
+      )}
       stores={stores}
       storeId={activeStoreId}
       onStoreChange={setStoreId}

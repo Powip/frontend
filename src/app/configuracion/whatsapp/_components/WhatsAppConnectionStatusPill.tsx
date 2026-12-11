@@ -31,7 +31,9 @@ export function WhatsAppConnectionStatusPill() {
     enabled: !!storeId && !!token,
   });
 
-  const raw = statusQuery.data as { state?: string; displayLabel?: string } | undefined;
+  const raw = statusQuery.data as
+    | { state?: string; displayLabel?: string; needsNumberChoice?: boolean }
+    | undefined;
 
   if (raw?.state === WHATSAPP_CONNECTION_STATES.CONNECTED) {
     return (
@@ -46,7 +48,9 @@ export function WhatsAppConnectionStatusPill() {
     ? "Sin tienda seleccionada"
     : statusQuery.isLoading
       ? "Revisando conexión…"
-      : typeof raw?.state === "string"
+      : raw?.needsNumberChoice
+        ? "Elige el número de esta tienda"
+        : typeof raw?.state === "string"
         ? "Sin conectar"
         : "Estado no disponible";
 

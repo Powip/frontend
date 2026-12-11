@@ -4,13 +4,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { buildClientRows } from "@/lib/superadmin/model";
-import type { AccessOverride, AdminClients } from "@/lib/superadmin/types";
-import type { Company } from "@/services/companyService";
+import type { AccessOverride, AdminClients, InsightsRow } from "@/lib/superadmin/types";
 import { eximir, levantarSuspension, quitarExencion, suspender } from "@/services/superadminActions";
 import { ExencionDialog } from "../_components/acciones/ExencionDialog";
 import { SuspensionDialog } from "../_components/acciones/SuspensionDialog";
 import { ClienteFicha } from "../_components/ClienteFicha";
+import { clienteAdmin, fila, filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminActions", () => ({
   eximir: jest.fn(),
@@ -20,7 +19,21 @@ jest.mock("@/services/superadminActions", () => ({
 }));
 jest.mock("@/hooks/useSuperadminData", () => {
   const vacio = () => ({ data: [], isPending: false, isError: false, isFetching: false, error: null, refetch: jest.fn() });
-  return { useClientPayments: vacio, useAdminActions: vacio, useUsersSummary: vacio };
+  const sinDatos = () => ({ data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() });
+  return {
+    useClientPayments: vacio,
+    useAdminActions: vacio,
+    useUsersSummary: vacio,
+    useOffers: sinDatos,
+    // T5-4: «Operación (30 días)» tiene sus pruebas en OperacionFicha.test.tsx; acá se queda cargando.
+    useCompanyProfile: sinDatos,
+    useComprobantesEmpresa: sinDatos,
+    // T5-3: el bloque «Activación» tiene sus pruebas en ActivacionFicha.test.tsx; acá se queda cargando.
+    useActivacionDe: sinDatos,
+    // T5-5: «Facturación» y «Avisos de cobro» se prueban en FacturacionFicha.test.tsx; acá se quedan cargando.
+    useFacturasCliente: sinDatos,
+    useAvisosCliente: sinDatos,
+  };
 });
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -59,12 +72,13 @@ const fuente = (over: Partial<AdminClients> = {}): AdminClients => ({
   accessOverrides: [],
   accessWithoutSubscription: null,
   clients: [],
+  acquisitionChannels: [],
   ...over,
 });
 
-const ficha = (clients: AdminClients, companies: Company[] = [{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }]) => {
-  const rows = buildClientRows({ companies, clients, users: [], usage: null, now: NOW });
-  conQuery(<ClienteFicha row={rows[0]} clients={clients} now={NOW} onOpenChange={jest.fn()} />);
+/** La exención, la suspensión y sus registros llegan ya resueltos en la fila de `admin/insights`. */
+const ficha = (cambio: Partial<InsightsRow> = {}, row: InsightsRow = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null, cambio)) => {
+  conQuery(<ClienteFicha row={row} clients={fuente()} now={NOW} onOpenChange={jest.fn()} />);
   return screen.getByRole("dialog");
 };
 
@@ -107,7 +121,7 @@ it("eximir con fecha avisa el control de RUC", async () => {
 
 it("con exención vigente ofrece quitar y cambiar, y muestra motivo y fechas", async () => {
   const exencion = override("EXEMPT", { until: "2027-01-31" });
-  const dialogo = ficha(fuente({ exemptCompanyIds: ["c1"], accessOverrides: [exencion] }));
+  const dialogo = ficha({ exempt: true, overrides: [exencion] });
   expect(within(dialogo).getByText(/Exenta desde el 01-12-2026 hasta el 31-01-2027/)).toBeInTheDocument();
   expect(within(dialogo).getByText(/Acuerdo comercial/)).toBeInTheDocument();
   expect(within(dialogo).queryByRole("button", { name: "Eximir" })).not.toBeInTheDocument();
@@ -117,14 +131,14 @@ it("con exención vigente ofrece quitar y cambiar, y muestra motivo y fechas", a
 });
 
 it("suspendida ofrece levantar la suspensión", () => {
-  const dialogo = ficha(fuente({ suspendedCompanyIds: ["c1"], accessOverrides: [override("SUSPEND")] }));
+  const dialogo = ficha({ suspended: true, overrides: [override("SUSPEND")] });
   expect(within(dialogo).getByText(/Suspendida desde el 01-12-2026/)).toBeInTheDocument();
   expect(within(dialogo).getByRole("button", { name: "Levantar suspensión" })).toBeInTheDocument();
   expect(within(dialogo).queryByRole("button", { name: "Suspender" })).not.toBeInTheDocument();
 });
 
 it("exenta por configuración no ofrece quitarla, pero sí eximirla en el panel para pasarla antes de sacarla de ahí", async () => {
-  const dialogo = ficha(fuente({ exemptCompanyIds: ["c1"] }));
+  const dialogo = ficha({ exempt: true });
   expect(within(dialogo).getByText(/Exenta por la configuración del servicio/)).toBeInTheDocument();
   expect(within(dialogo).queryByRole("button", { name: "Quitar exención" })).not.toBeInTheDocument();
   expect(within(dialogo).getByRole("button", { name: "Suspender" })).toBeInTheDocument();
@@ -136,18 +150,7 @@ it("exenta por configuración no ofrece quitarla, pero sí eximirla en el panel 
 });
 
 it("sin empresa no hay botones de empresa", () => {
-  const clients = fuente({
-    clients: [
-      {
-        userId: "u9", state: "PAYING", chargeInProgress: false, access: "OK", plan: "Basic", gateway: "FLOW",
-        startDate: "2026-11-25", endDate: "2026-12-24", autoRenewal: true, mrr: 99, nextChargeDate: "2026-12-25",
-        nextAmount: 99, pendingPlan: null, scheduled: null, addOns: [], extraRucs: [], firstPaymentAt: null,
-        lastPaymentAt: null, lastPaymentAmount: null, paymentsCount: 1, totalPaid: 99, lastFailedAt: null,
-        checkoutAttempts: 0, subscriptionId: null, flowCharging: null,
-      },
-    ],
-  });
-  const dialogo = ficha(clients, []);
+  const dialogo = ficha({}, fila("user:u9", { owner: null, client: clienteAdmin("u9", { subscriptionId: null }) }));
   for (const nombre of ["Eximir", "Suspender", "Quitar exención", "Levantar suspensión"]) {
     expect(within(dialogo).queryByRole("button", { name: nombre })).not.toBeInTheDocument();
   }

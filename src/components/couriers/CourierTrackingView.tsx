@@ -264,15 +264,21 @@ function TrackingInputCells({
         if (values[key] !== original[key]) payload[key] = values[key] || null;
       });
       if (Object.keys(payload).length === 0) return;
-      await axios.patch(`${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${order.id}`, payload);
+      // Lo que esta pantalla creía tener: si otra persona ya lo cambió, el servidor responde 409 y no escribe.
+      const expected = {
+        ...("externalTrackingNumber" in payload ? { expectedExternalTrackingNumber: original.externalTrackingNumber || null } : {}),
+        ...("shippingCode" in payload ? { expectedShippingCode: original.shippingCode || null } : {}),
+      };
+      await axios.patch(`${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${order.id}`, { ...payload, ...expected });
       toast.success("Tracking guardado");
       // Actualiza el estado local en vez de refetchear todo — un refetch acá
       // ponía la tabla entera en loading (skeleton) cada vez que se
       // autoguardaba un campo, perdiendo el foco/valores de otras filas que
       // se estuvieran editando al mismo tiempo.
       onSaved(order.id, payload);
-    } catch {
-      toast.error("No se pudo guardar el tracking");
+    } catch (error) {
+      const conflict = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
+      toast.error(conflict?.status === 409 && conflict.data?.message ? conflict.data.message : "No se pudo guardar el tracking");
     } finally {
       setSaving(false);
     }

@@ -1,26 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { LineChart } from "@/components/panel-control/charts/LineChart";
 import { PanelCard } from "@/components/panel-control/PanelCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/chart";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
-import {
-  useAdminClients,
-  useAdminOverview,
-  usePlatformUsage,
-  useSuperadminCompanies,
-  useUsersSummary,
-} from "@/hooks/useSuperadminData";
+import { useActivacion, useAdminInsights, useAdminOverview, useServicios } from "@/hooks/useSuperadminData";
+import { avisoActivacion } from "@/lib/superadmin/activacion";
 import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
-import { blockProblem, buildAvisos, buildClientRows, mesesConMovimiento } from "@/lib/superadmin/model";
-import type { AdminOverview } from "@/lib/superadmin/types";
+import { avisoServicios, blockProblem, mesesConMovimiento } from "@/lib/superadmin/model";
+import type { AdminOverview, FuenteInsights, InsightsAlert } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
-import { Bloque, type QueryBloque, SuperKpi } from "./ui";
+import { Bloque, SuperKpi } from "./ui";
 
-// FEAT-37 — Resumen (tanda-1-diseno §6.1): cinco tarjetas, «Qué atender hoy» y dos gráficos.
+// FEAT-37 — Resumen (tanda-1-diseno §6.1): cinco tarjetas, «Qué atender hoy» y dos gráficos. Desde T5-1 los avisos
+// llegan armados en `alerts` de `admin/insights` (texto, tono, enlace y número); el navegador solo suma el de servicios
+// de Powip caídos (D5-4), que sale de la ruta del servidor, y desde T5-3 «N altas fuera de plazo» (`outOfTime` de la cola
+// de Activación, con enlace a Altas filtrada).
 // Texto a revisar (Octa): `cobrado` y `pagan` nombran a Flow y a Shopify, que cobran solas.
 
 const DEF = {
@@ -90,44 +88,99 @@ function Tarjetas({ overview }: { overview: AdminOverview }) {
   );
 }
 
-const NOMBRE: Record<string, string> = {
-  overview: "suscripciones",
-  clients: "clientes",
-  usage: "uso",
-  users: "usuarios",
-  companies: "empresas",
+/** Cómo se nombra cada fuente que el backend no pudo leer, y qué se pierde sin ella. */
+const FUENTES: Record<FuenteInsights, { nombre: string; soloRiesgo?: boolean; riesgo?: boolean }> = {
+  subscriptions: { nombre: "suscripciones" },
+  companies: { nombre: "empresas" },
+  users: { nombre: "usuarios", riesgo: true },
+  usage: { nombre: "uso", riesgo: true },
+  sunat: { nombre: "comprobantes de SUNAT", soloRiesgo: true },
+  sunatProblems: { nombre: "problemas de SUNAT" },
+  integrations: { nombre: "integraciones" },
 };
+const NOTA_RIESGO = "el aviso de riesgo cuenta sin esa regla";
+const SE_PIERDEN = "los avisos que dependen de eso no se muestran";
 
-export function ResumenView({ now: nowProp }: { now?: Date }) {
-  const [now] = useState(() => nowProp ?? new Date());
+/** Una fuente que no llegó: una consulta caída (con su permiso) o una fuente que el backend marcó en ERROR. */
+interface Caida {
+  clave: string;
+  nombre: string;
+  consecuencia: string;
+  /** Además de sus avisos, el de riesgo cuenta sin la regla que la usa. */
+  riesgo: boolean;
+  permiso: boolean;
+  refetch: () => unknown;
+}
+
+export function ResumenView() {
   const overview = useAdminOverview();
-  const clients = useAdminClients();
-  const usage = usePlatformUsage();
-  const users = useUsersSummary();
-  const companies = useSuperadminCompanies();
-
-  const fuentes = { overview, clients, usage, users, companies } as Record<string, QueryBloque<unknown>>;
-  const cargando = [overview, clients, usage, users, companies].some((q) => q.data === undefined && !q.isError);
+  const insights = useAdminInsights();
+  // No es una fuente crítica del Resumen: si no llega, el aviso de servicios caídos no sale (y se dice).
+  const servicios = useServicios();
+  // T5-3: «N altas fuera de plazo» sale de la cola de Activación (`outOfTime`). Tampoco es crítica.
+  const activacion = useActivacion();
 
   const avisos = useMemo(() => {
-    const rows = buildClientRows({
-      companies: companies.data ?? null,
-      clients: clients.data ?? null,
-      users: users.data ?? null,
-      usage: usage.data ?? null,
-      now,
-    });
-    return buildAvisos({
-      overview: overview.data ?? null,
-      clients: clients.data ?? null,
-      rows,
-      users: users.data ?? null,
-      companies: companies.data ?? null,
-      now,
-    });
-  }, [overview.data, clients.data, usage.data, users.data, companies.data, now]);
+    const deServicios = avisoServicios(servicios.data?.servicios);
+    const deInsights = insights.data?.alerts ?? [];
+    // El de Activación (un «warn») va después de los rojos del backend, sin tocar el orden de los demás.
+    const deActivacion = avisoActivacion(activacion.data);
+    const corte = deInsights.reduce((ultimo, a, i) => (a.tone === "bad" ? i + 1 : ultimo), 0);
+    return [
+      ...(deServicios ? [deServicios] : []),
+      ...deInsights.slice(0, corte),
+      ...(deActivacion ? [deActivacion] : []),
+      ...deInsights.slice(corte),
+    ];
+  }, [servicios.data, insights.data, activacion.data]);
 
-  const caidos = Object.entries(fuentes).filter(([, q]) => q.isError);
+  const caidos: Caida[] = [];
+  if (insights.isError)
+    caidos.push({
+      clave: "insights",
+      nombre: "clientes y suscripciones",
+      consecuencia: SE_PIERDEN,
+      riesgo: false,
+      permiso: blockProblem(insights.error) === "permiso",
+      refetch: insights.refetch,
+    });
+  for (const [fuente, estado] of Object.entries(insights.data?.sources ?? {}) as [FuenteInsights, string][]) {
+    const f = FUENTES[fuente];
+    if (estado !== "ERROR" || !f) continue;
+    caidos.push({
+      clave: fuente,
+      nombre: f.nombre,
+      consecuencia: f.soloRiesgo ? NOTA_RIESGO : SE_PIERDEN,
+      riesgo: !!f.riesgo,
+      permiso: false,
+      refetch: insights.refetch,
+    });
+  }
+  if (servicios.isError)
+    caidos.push({
+      clave: "servicios",
+      nombre: "servicios de Powip",
+      consecuencia: SE_PIERDEN,
+      riesgo: false,
+      permiso: blockProblem(servicios.error) === "permiso",
+      refetch: servicios.refetch,
+    });
+  if (activacion.isError)
+    caidos.push({
+      clave: "activacion",
+      nombre: "la cola de Activación",
+      consecuencia: "el aviso de altas fuera de plazo no se muestra",
+      riesgo: false,
+      permiso: blockProblem(activacion.error) === "permiso",
+      refetch: activacion.refetch,
+    });
+
+  // Sin un estado «cargando» por regla: mientras insights no llega, esqueleto. Tampoco se afirma «Nada pendiente»
+  // mientras los servicios todavía no respondieron.
+  const cargandoAvisos =
+    (insights.data === undefined && !insights.isError) ||
+    (avisos.length === 0 && servicios.data === undefined && !servicios.isError) ||
+    (avisos.length === 0 && activacion.data === undefined && !activacion.isError);
 
   return (
     <div className="space-y-5">
@@ -137,7 +190,7 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
 
       <section aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h2>
-        {cargando ? (
+        {cargandoAvisos ? (
           <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
             <Skeleton className="h-5 w-80" />
             <Skeleton className="h-5 w-64" />
@@ -145,46 +198,31 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
         ) : avisos.length === 0 ? (
           <p className="mt-3 text-pc-text-muted">{caidos.length > 0 ? "Sin avisos con los datos que llegaron" : "Nada pendiente"}</p>
         ) : (
-          <ul className="mt-2 divide-y divide-pc-border-soft">
-            {avisos.map((aviso) => (
-              <li key={aviso.id} className="flex items-center gap-3 py-2">
-                <span
-                  aria-hidden
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    aviso.tono === "bad" ? "bg-pc-bad" : aviso.tono === "warn" ? "bg-pc-warn" : "bg-pc-info",
-                  )}
-                />
-                <span className="mr-auto">{aviso.texto}</span>
-                <Link
-                  href={aviso.href}
-                  aria-label={`Ver: ${aviso.texto}`}
-                  className="whitespace-nowrap font-semibold text-pc-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
-                >
-                  Ver →
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <ListaAvisos avisos={avisos} />
         )}
         {caidos.length > 0 && (
           <ul className="mt-3 space-y-1 border-t border-pc-border-soft pt-3 text-[12px] text-pc-bad">
-            {caidos.map(([clave, q]) => (
-              <li key={clave} className="flex items-center gap-2">
-                {blockProblem(q.error) === "permiso" ? (
-                  <span>Tu cuenta no tiene permiso para ver {NOMBRE[clave]}: los avisos que dependen de eso no se muestran.</span>
+            {caidos.map((c) => (
+              <li key={c.clave} className="flex items-center gap-2">
+                {c.permiso ? (
+                  <span>
+                    Tu cuenta no tiene permiso para ver {c.nombre}: {c.consecuencia}.
+                  </span>
                 ) : (
                   <>
-                    <span>No se pudo leer {NOMBRE[clave]}: los avisos que dependen de eso no se muestran.</span>
+                    <span>
+                      No se pudo leer {c.nombre}: {c.consecuencia}.
+                    </span>
                     <button
                       type="button"
-                      onClick={() => void q.refetch()}
+                      onClick={() => void c.refetch()}
                       className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
                     >
                       Reintentar
                     </button>
                   </>
                 )}
+                {c.riesgo && <span>El aviso de riesgo cuenta sin esa regla.</span>}
               </li>
             ))}
           </ul>
@@ -193,6 +231,32 @@ export function ResumenView({ now: nowProp }: { now?: Date }) {
 
       {overview.data && <Graficos overview={overview.data} />}
     </div>
+  );
+}
+
+function ListaAvisos({ avisos }: { avisos: InsightsAlert[] }) {
+  return (
+    <ul className="mt-2 divide-y divide-pc-border-soft">
+      {avisos.map((aviso) => (
+        <li key={aviso.id} className="flex items-center gap-3 py-2">
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              aviso.tone === "bad" ? "bg-pc-bad" : aviso.tone === "warn" ? "bg-pc-warn" : "bg-pc-info",
+            )}
+          />
+          <span className="mr-auto">{aviso.text}</span>
+          <Link
+            href={aviso.href}
+            aria-label={`Ver: ${aviso.text}`}
+            className="whitespace-nowrap font-semibold text-pc-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
+          >
+            Ver →
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 

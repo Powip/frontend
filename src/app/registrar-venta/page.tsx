@@ -1996,7 +1996,7 @@ function RegistrarVentaContent() {
             response?: { status?: number; data?: { message?: string | string[] } };
           })?.response;
           const apiMessage = response?.data?.message;
-          const detail = Array.isArray(apiMessage) ? apiMessage.join(", ") : apiMessage;
+          const detail = (Array.isArray(apiMessage) ? apiMessage.join(", ") : apiMessage)?.trim().replace(/[.\s]+$/, "");
           toast.error(
             response?.status === 401
               ? "Tu sesión venció y no se pudo renovar. Tus cambios siguen en el formulario. Inicia sesión en otra pestaña y vuelve a intentar guardar."
