@@ -1,5 +1,6 @@
 import { API } from "@/lib/api";
 import axiosAuth from "@/lib/axiosAuth";
+import { assertWhatsAppContractAvailable } from "../constants/whatsapp-contracts";
 
 export interface WhatsAppNotificationNumberOption {
   id: string;
@@ -22,6 +23,7 @@ const URL = `${API.integrations}/wa/notification-number`;
 export async function getWhatsAppNotificationNumber(
   storeId: string,
 ): Promise<WhatsAppNotificationNumberDto> {
+  assertWhatsAppContractAvailable("rules");
   const { data } = await axiosAuth.get<WhatsAppNotificationNumberDto>(URL, { params: { storeId } });
   return data;
 }
@@ -30,6 +32,7 @@ export async function saveWhatsAppNotificationNumber(
   storeId: string,
   credentialId: string | null,
 ): Promise<WhatsAppNotificationNumberDto> {
+  assertWhatsAppContractAvailable("rules");
   const { data } = await axiosAuth.put<WhatsAppNotificationNumberDto>(
     URL,
     { credentialId },
