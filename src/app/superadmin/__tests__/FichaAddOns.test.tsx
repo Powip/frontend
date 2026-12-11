@@ -26,6 +26,9 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useComprobantesEmpresa: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
   // T5-3: el bloque «Activación» tiene sus pruebas en ActivacionFicha.test.tsx; acá se queda cargando.
   useActivacionDe: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
+  // T5-5: «Facturación» y «Avisos de cobro» se prueban en FacturacionFicha.test.tsx; acá se quedan cargando.
+  useFacturasCliente: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
+  useAvisosCliente: () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() }),
 }));
 
 const mockOfrecer = ofrecerAddOn as jest.Mock;

@@ -61,6 +61,8 @@ const mockPayments = jest.fn();
 const mockPerfil = jest.fn();
 const mockComprobantes = jest.fn();
 const mockActivacion = jest.fn();
+const mockFacturasCliente = jest.fn();
+const mockAvisosCliente = jest.fn();
 const PAGO_UNICO = [{ date: "2026-11-25T10:00:00", concept: "PLAN", amount: 99, status: "PAID", method: "flow" }];
 let mockPagosFicha: unknown[] = PAGO_UNICO;
 const mockPedidos = jest.fn();
@@ -99,6 +101,15 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   // T5-3: el contenido del bloque «Activación» se prueba en ActivacionFicha.test.tsx; acá, cuándo se pide.
   useActivacionDe: (userId: string | null) => {
     mockActivacion(userId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  // T5-5: «Facturación» y «Avisos de cobro» se prueban en FacturacionFicha.test.tsx; acá, cuándo se piden.
+  useFacturasCliente: (userId: string | null) => {
+    mockFacturasCliente(userId);
+    return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
+  },
+  useAvisosCliente: (userId: string | null) => {
+    mockAvisosCliente(userId);
     return { data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() };
   },
 }));
@@ -186,6 +197,8 @@ beforeEach(() => {
   mockPedidos.mockReset();
   mockFicha.mockReset();
   mockActivacion.mockReset();
+  mockFacturasCliente.mockReset();
+  mockAvisosCliente.mockReset();
   (descargarTabla as jest.Mock).mockClear();
   (toast.error as jest.Mock).mockClear();
   mockPagosFicha = PAGO_UNICO;
@@ -1030,6 +1043,30 @@ describe("ficha", () => {
     render(<ClienteFicha row={fila("c1", { ownerId: null, client: clienteAdmin("u1") })} clients={null} now={NOW} onOpenChange={jest.fn()} />);
     expect(screen.queryByRole("region", { name: "Activación" })).not.toBeInTheDocument();
     expect(mockActivacion).not.toHaveBeenCalled();
+  });
+
+  it("T5-5: «Facturación» y «Avisos de cobro» van después de «Pagos» y se piden con la ficha abierta, para su dueño", () => {
+    pintar();
+    expect(mockFacturasCliente).not.toHaveBeenCalled();
+    expect(mockAvisosCliente).not.toHaveBeenCalled();
+    const ficha = abrir("Empresa c1");
+    const pagos = within(ficha).getByRole("region", { name: "Pagos" });
+    const facturacion = within(ficha).getByRole("region", { name: "Facturación" });
+    const avisos = within(ficha).getByRole("region", { name: "Avisos de cobro" });
+    expect(pagos.compareDocumentPosition(facturacion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(facturacion.compareDocumentPosition(avisos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(facturacion).getByText("Cargando facturas…")).toBeInTheDocument();
+    expect(within(avisos).getByText("Cargando avisos…")).toBeInTheDocument();
+    expect(mockFacturasCliente).toHaveBeenLastCalledWith("u1");
+    expect(mockAvisosCliente).toHaveBeenLastCalledWith("u1");
+  });
+
+  it("T5-5: una ficha sin dueño no muestra «Facturación» ni «Avisos de cobro» ni los pide", () => {
+    render(<ClienteFicha row={fila("c1", { ownerId: null, client: clienteAdmin("u1") })} clients={null} now={NOW} onOpenChange={jest.fn()} />);
+    expect(screen.queryByRole("region", { name: "Facturación" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Avisos de cobro" })).not.toBeInTheDocument();
+    expect(mockFacturasCliente).not.toHaveBeenCalled();
+    expect(mockAvisosCliente).not.toHaveBeenCalled();
   });
 
   it("T5-4: una fila sin empresa no muestra «Operación» ni la pide", () => {

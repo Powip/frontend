@@ -38,6 +38,7 @@ import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { Nota } from "./acciones/ui";
 import { ActivacionFicha } from "./ActivacionFicha";
+import { AvisosFicha, FacturacionFicha } from "./FacturacionFicha";
 import { FichaAddOns } from "./FichaAddOns";
 import { Dato, Seccion } from "./fichaUi";
 import { OperacionFicha } from "./OperacionFicha";
@@ -47,7 +48,8 @@ import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 // pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo. T5-1: el estado, el acceso,
 // las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`. T5-4: «Operación (30 días)»
 // (ms-ventas y ms-sunat) se pide al abrir la ficha. T5-3: «Activación» (checklist, responsable y sus acciones) se pide al
-// abrir la ficha de una fila con dueño.
+// abrir la ficha de una fila con dueño. T5-5: «Facturación» (facturas SaaS internas, con Anular y Registrar pago) y «Avisos
+// de cobro» del ciclo, también con dueño.
 
 type ClientRow = InsightsRow;
 
@@ -602,6 +604,17 @@ export function ClienteFicha({
             <Seccion titulo="Pagos">
               <Pagos key={row.key} userId={row.ownerId} />
             </Seccion>
+
+            {row.ownerId && (
+              <FacturacionFicha
+                key={`facturas-${row.key}`}
+                userId={row.ownerId}
+                // «Registrar pago» desde una factura: lo mismo que en «Acciones» (manual y sin baja programada).
+                pagable={c?.subscriptionId && c.gateway === "MANUAL" && !row.cancelScheduled ? c : null}
+              />
+            )}
+
+            {row.ownerId && <AvisosFicha key={`avisos-${row.key}`} userId={row.ownerId} nombre={row.name} />}
 
             <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
 
