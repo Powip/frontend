@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
+  ChevronDown,
   Clock,
   Loader2,
   Lock,
@@ -233,6 +234,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const messagesRef = useRef<HTMLDivElement>(null);
   /** El hilo está pegado al final (no lo subió la persona a mano). */
   const pinned = useRef(true);
+  /** Llegó un mensaje mientras la persona leía más arriba: no se le mueve la pantalla, se le avisa. */
+  const [newBelow, setNewBelow] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   /** Deja un texto en la caja (en línea nueva si ya hay algo) sin enviarlo. */
   const insertInMessage = (t: string) => {
@@ -259,14 +262,28 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     if (unread > 0) markReadMutate(conversationId);
   }, [unread, conversationId, markReadMutate]);
 
-  // Scroll al final al cargar y cuando llega un mensaje nuevo (no al cargar anteriores).
+  // Al abrir la conversación va al final. Con un mensaje nuevo solo baja si ya estaba al final;
+  // si la persona subió a leer, no se mueve nada y aparece el botón «Mensajes nuevos».
   useLayoutEffect(() => {
     if (lastId && lastId !== prevLastId.current) {
-      pinned.current = true;
-      bottomRef.current?.scrollIntoView?.({ block: "end" });
+      if (prevLastId.current === undefined || pinned.current) {
+        pinned.current = true;
+        setNewBelow(false);
+        bottomRef.current?.scrollIntoView?.({ block: "end" });
+      } else {
+        setNewBelow(true);
+      }
     }
     prevLastId.current = lastId;
   }, [lastId]);
+
+  const goToBottom = () => {
+    const el = messagesRef.current;
+    pinned.current = true;
+    setNewBelow(false);
+    if (el) el.scrollTo?.({ top: el.scrollHeight, behavior: "smooth" });
+    else bottomRef.current?.scrollIntoView?.({ block: "end" });
+  };
 
   // El hilo se encoge cuando aparece la tarjeta de sugerencia o crece la caja de abajo. Sin esto, el
   // último mensaje (p. ej. el de Pau) queda tapado por debajo aunque el hilo estuviera al final.
@@ -315,6 +332,8 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const submit = () => {
     const body = text.trim();
     if (!body || !canType || send.isPending) return;
+    // Lo que uno mismo envía siempre se ve: baja al final.
+    pinned.current = true;
     setText("");
     send.mutate({ body, tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
   };
@@ -336,7 +355,6 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     <div
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-1 flex-col",
-        !focused && "md:h-[680px] min-[87.5rem]:h-full",
       )}
       data-testid="chat-column"
     >
@@ -381,11 +399,14 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         onInsert={insertInMessage}
       />
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={messagesRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          pinned.current = atEnd;
+          if (atEnd) setNewBelow(false);
         }}
         className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-crm-chat-bg p-3"
         data-testid="messages"
@@ -428,6 +449,17 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           <p className="text-center text-sm text-muted-foreground">Aún no hay mensajes.</p>
         )}
         <div ref={bottomRef} />
+      </div>
+      {newBelow && (
+        <button
+          type="button"
+          onClick={goToBottom}
+          data-testid="new-messages"
+          className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-md hover:bg-primary/90"
+        >
+          Mensajes nuevos <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      )}
       </div>
 
       <div className={cn("border-t p-3", isNote && "bg-amber-50/60 dark:bg-amber-950/20")}>
@@ -578,11 +610,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     <aside
       aria-label="Cliente y pedido"
       className={cn(
-        "hidden shrink-0",
+        // El panel scrollea por dentro (la página no): bajo 1400 px en vista completa va debajo con tope de alto.
+        "hidden min-h-0 shrink-0 overflow-y-auto",
         focused
           ? cn("border-l xl:block", collapsedRail ? "w-16" : "w-[22rem]")
           : // Vista completa: bajo 1400 px el panel va debajo, a todo el ancho (mockup 152).
-            "md:col-span-2 md:block md:border-t min-[87.5rem]:col-span-1 min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l min-[87.5rem]:border-t-0",
+            "md:col-span-2 md:block md:max-h-[38vh] md:border-t min-[87.5rem]:col-span-1 min-[87.5rem]:max-h-none min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l min-[87.5rem]:border-t-0",
       )}
       data-testid="chat-side-panel"
     >
