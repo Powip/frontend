@@ -146,14 +146,24 @@ describe("Cambiar el modo desde las tarjetas", () => {
     expect(switchToApp).toHaveBeenCalledWith("cred-2");
   });
 
-  it("sin número no cambia nada y manda abajo", async () => {
+  it.each([
+    [/API oficial de WhatsApp/, "Agregar número con Facebook"],
+    [COEX, "Agregar número que ya usa en el celular"],
+    [APP, "Agregar número solo app"],
+  ])("sin número, la tarjeta %s abre lo mismo que «%s»", async (name, button) => {
     const user = userEvent.setup();
     render(view({ accounts: { kind: "ready", data: [] } }));
+    // El diálogo se compara sin los ids que React genera en cada apertura.
+    const dialogText = () => screen.getByRole("dialog").textContent;
 
-    await user.click(card(APP));
+    await user.click(screen.getByRole("button", { name: button }));
+    const fromButton = dialogText();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(types().getByRole("status")).toHaveTextContent("Elige cómo conectarlo abajo");
+    await user.click(card(name));
+
+    expect(dialogText()).toBe(fromButton);
   });
 
   it("sin permiso las tarjetas no se pueden tocar", () => {
