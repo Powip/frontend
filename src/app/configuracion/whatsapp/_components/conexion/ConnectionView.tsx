@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -88,9 +88,12 @@ export interface ConnectionViewProps {
   coexistence?: WhatsAppCoexistenceState[];
   initialSignup?: { storeId: string; phase: SignupPhase } | null;
   onRetry?: () => void;
+  /** Selector «Número para los avisos» de una tienda sin número propio (lo pone la pestaña). */
+  renderNotificationNumber?: (store: { id: string; name: string }) => ReactNode;
 }
 
 export function ConnectionView({
+  renderNotificationNumber,
   stores,
   storeId,
   onStoreChange,
@@ -171,7 +174,8 @@ export function ConnectionView({
       ? "neutral"
       : status.data.state === WHATSAPP_CONNECTION_STATES.CONNECTED
         ? "connected"
-        : status.data.state === WHATSAPP_CONNECTION_STATES.NAME_IN_REVIEW
+        : status.data.state === WHATSAPP_CONNECTION_STATES.NAME_IN_REVIEW ||
+            status.data.needsNumberChoice
           ? "warn"
           : "err";
 
@@ -312,6 +316,8 @@ export function ConnectionView({
         mutations={mutations}
         onAdd={(mode) => setSignup({ storeId: store.id, mode })}
       />
+
+      {renderNotificationNumber?.(store)}
 
       <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <ConnectedNumberSection

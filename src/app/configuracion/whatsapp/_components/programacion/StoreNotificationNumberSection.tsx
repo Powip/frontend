@@ -14,13 +14,15 @@ interface Props {
   storeId: string;
   storeName?: string;
   canManage: boolean;
+  /** Se llama tras guardar, para que la pantalla vuelva a pedir estado y números. */
+  onSaved?: () => void;
 }
 
 /**
  * Número de los avisos de una tienda sin número propio. El negocio lo elige: si no elige,
  * la tienda no manda avisos. Sin número propio no se usa solo el de la empresa.
  */
-export function StoreNotificationNumberSection({ storeId, storeName, canManage }: Props) {
+export function StoreNotificationNumberSection({ storeId, storeName, canManage, onSaved }: Props) {
   const queryClient = useQueryClient();
   const key = ["whatsapp", "notification-number", storeId] as const;
   const query = useQuery({ queryKey: key, queryFn: () => getWhatsAppNotificationNumber(storeId) });
@@ -45,6 +47,7 @@ export function StoreNotificationNumberSection({ storeId, storeName, canManage }
         queryClient.invalidateQueries({ queryKey: ["whatsapp", "rules", storeId] }),
         queryClient.invalidateQueries({ queryKey: ["whatsapp", "accounts"] }),
       ]);
+      onSaved?.();
       toast.success("Número de los avisos guardado");
     } catch {
       toast.error("No se pudo guardar el número. Intenta de nuevo.");
