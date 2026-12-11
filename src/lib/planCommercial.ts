@@ -166,7 +166,7 @@ export const ADDON_CARDS: AddOnCard[] = [
     name: "Punto de Venta",
     icon: Store,
     where: "Menú › Punto de Venta",
-    price: 19,
+    price: 49,
     tag: "Vende en tu tienda física con el mismo stock de tus ventas online. Locales ilimitados.",
     bullets: [
       "Venta de mostrador con lector de código de barras; tus cotizaciones se cobran en caja",
@@ -174,7 +174,7 @@ export const ADDON_CARDS: AddOnCard[] = [
       "Locales ilimitados con el mismo inventario",
       "Boleta, factura o nota de venta (con Facturación SUNAT)",
     ],
-    roi: "S/ 19 por todos tus locales, no por caja.",
+    roi: "S/ 49 por todos tus locales, no por caja.",
   },
 ];
 
