@@ -84,6 +84,9 @@ const overview: AdminOverview = {
 
 let mockClientes: unknown[] = [];
 let mockCohortes: Record<string, unknown> = ok({ generatedAt: "", today: "2026-12-02", months: 12, cohorts: [] });
+const cargandoT5 = () => ({ data: undefined, isPending: true, isError: false, isFetching: false, error: null, refetch: jest.fn() });
+let mockFacturas: Record<string, unknown> = cargandoT5();
+let mockAvisos: Record<string, unknown> = cargandoT5();
 
 jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => ok(overview),
@@ -97,12 +100,17 @@ jest.mock("@/hooks/useSuperadminData", () => ({
     ]),
   useUsersSummary: () => ok([]),
   useAdminCohorts: () => mockCohortes,
+  // T5-5: el contenido de facturas y cobranza se prueba en IngresosCobranza.test.tsx; acá, dónde van y a qué ficha llevan.
+  useFacturas: () => mockFacturas,
+  useAvisosDeHoy: () => mockAvisos,
 }));
 
 beforeEach(() => {
   mockQuery = "";
   (descargarTabla as jest.Mock).mockClear();
   mockCohortes = ok({ generatedAt: "", today: "2026-12-02", months: 12, cohorts: [] });
+  mockFacturas = cargandoT5();
+  mockAvisos = cargandoT5();
 });
 
 const pintar = () =>
@@ -376,5 +384,67 @@ describe("T5-2: ARR, NRR, cascada y cohortes", () => {
     expect(refetch).toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "Cascada del MRR" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "ARR" })).toBeInTheDocument();
+  });
+});
+
+describe("T5-5: facturas y cobranza", () => {
+  const factura = (id: string, userId: string, companyId: string | null) => ({
+    id,
+    number: `PW-${id}`,
+    userId,
+    companyId,
+    gateway: "MANUAL",
+    kind: "PLAN",
+    dueOn: "2026-11-30",
+    total: 99,
+    taxableBase: 83.9,
+    igv: 15.1,
+    status: "PENDING",
+    state: "OVERDUE",
+    stateText: "Vencida",
+    daysOverdue: 2,
+  });
+
+  it("van después de «En mora», que no cambia, y llevan a la ficha de la empresa del dueño", () => {
+    mockFacturas = ok({
+      today: "2026-12-02",
+      enabled: true,
+      totals: { currency: "PEN", receivable: 198, receivableCount: 2, overdue: 99, overdueCount: 1 },
+      data: [factura("000001", "u2", null), factura("000002", "u9", null)],
+      meta: { page: 1, page_size: 10, total: 2 },
+    });
+    mockAvisos = ok({
+      today: "2026-12-02",
+      mode: "OFF",
+      pilot: { all: false, companies: 0 },
+      sources: { companies: "OK", users: "OK" },
+      counts: { total: 0 },
+      data: [],
+    });
+    pintar();
+    const mora = screen.getByRole("region", { name: "En mora" });
+    expect(within(mora).getByText("1 cliente · S/ 129")).toBeInTheDocument();
+    const enMoraHoy = screen.getByRole("region", { name: "En mora (hoy)" });
+    expect(enMoraHoy).toHaveTextContent("S/ 129.00");
+    const vencidas = screen.getByRole("region", { name: "Facturas vencidas de la red" });
+    const cobranza = screen.getByRole("region", { name: "Cobranza de hoy" });
+    const cohortes = screen.getByRole("region", { name: "Cohortes" });
+    expect(mora.compareDocumentPosition(enMoraHoy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(vencidas.compareDocumentPosition(cobranza) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cobranza.compareDocumentPosition(cohortes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // u2 tiene empresa (c2): su ficha es la de la empresa. u9 no tiene ninguna: la suya, `user:u9`.
+    expect(within(vencidas).getByRole("link", { name: "Empresa dos" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
+    expect(within(vencidas).getByRole("link", { name: "Usuario u9" })).toHaveAttribute("href", `/superadmin/clientes?ficha=${encodeURIComponent("user:u9")}`);
+  });
+
+  it("si caen las facturas y la cobranza, el resto de Ingresos se ve", () => {
+    const caida = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+    mockFacturas = caida;
+    mockAvisos = caida;
+    pintar();
+    expect(screen.getByText("No se pudo leer las facturas SaaS.")).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer la cobranza de hoy.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "En mora" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Cascada del MRR" })).toBeInTheDocument();
   });
 });

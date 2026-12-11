@@ -12,12 +12,15 @@ import type { AdminClient, AdminExpiring, AdminMonth, AdminOverview } from "@/li
 import { porcentaje } from "@/lib/superadmin/formato";
 import { cn } from "@/lib/utils";
 import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
+import { type ClienteDe, CobranzaDeHoy, FacturasRed } from "./IngresosCobranza";
 import { CascadaMrr, Cohortes } from "./IngresosFinanzas";
 import { IngresosIntegraciones } from "./IngresosIntegraciones";
 import { Bloque, BotonExcel, SuperKpi } from "./ui";
 
 // FEAT-37 — Ingresos (tanda-1-diseno §6.3): MRR en sus partes, proyección, movimiento por mes, vencimientos y mora.
 // T5-2 (tanda-5-diseno §5): ARR y NRR junto al MRR, «Cascada del MRR» y «Cohortes»; los números llegan calculados.
+// T5-5 (§9): «Por cobrar» y «Vencido (facturas)» junto al «En mora» de siempre, las facturas vencidas de la red y
+// «Cobranza de hoy». Van fuera del bloque de suscripciones: cada tarjeta carga y falla sola.
 
 const MONEY = '"S/" #,##0.00';
 
@@ -448,6 +451,21 @@ export function IngresosView() {
   }, [companies.data, users.data]);
   const conBaja = useMemo(() => usuariosConBaja(clients.data?.clients ?? []), [clients.data]);
 
+  // La ficha de cada dueño: la de su (primera) empresa o, sin empresa, la suya (`user:<id>`), como en Clientes.
+  const empresaPorUsuario = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const c of companies.data ?? []) if (c.userId && !mapa.has(c.userId)) mapa.set(c.userId, c.id);
+    return mapa;
+  }, [companies.data]);
+  const clienteDe: ClienteDe = (userId, companyId) => {
+    const empresa = companyId ?? (userId ? empresaPorUsuario.get(userId) : undefined) ?? null;
+    const nombreEmpresa = companyId ? companies.data?.find((c) => c.id === companyId)?.name : undefined;
+    return {
+      nombre: nombreEmpresa ?? (userId ? (nombrePorUsuario.get(userId) ?? `Usuario ${userId.slice(0, 8)}`) : "—"),
+      ficha: empresa ?? (userId ? `user:${userId}` : null),
+    };
+  };
+
   const enMora = clients.data ? clients.data.clients.filter((c) => c.state === "OVERDUE") : null;
   const clientePorUsuario = useMemo(() => new Map((clients.data?.clients ?? []).map((c) => [c.userId, c])), [clients.data]);
 
@@ -467,6 +485,8 @@ export function IngresosView() {
         )}
       </Bloque>
       {/* Aparte del bloque de suscripciones: cada una carga y falla sola. */}
+      <FacturasRed enMora={overview.data?.overdue} clienteDe={clienteDe} />
+      <CobranzaDeHoy clienteDe={clienteDe} />
       <Cohortes />
       <IngresosIntegraciones />
     </div>
