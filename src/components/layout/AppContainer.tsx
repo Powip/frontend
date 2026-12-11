@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { Fragment, useState } from "react";
 import AuthGuard from "@/components/auth/AuthGuard";
+import { CourierAddonReminder } from "@/components/couriers/CourierAddonNotice";
 import { BusinessScopeBar } from "@/components/header/BusinessScopeBar";
 import GreCredentialsNotice from "@/components/gre/GreCredentialsNotice";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -83,6 +84,7 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-gray-light">
           {!hideSidebar && <FlowMigrationBanner />}
           {!hideSidebar && <GreCredentialsNotice />}
+          {!hideSidebar && <CourierAddonReminder />}
           {!hideSidebar && isBusinessScopeRoute(pathname) && <BusinessScopeBar />}
           {/* Único scroll del contenido: la barra de empresa queda fija arriba. Las páginas que piden
               h-screen ocupan solo el alto que queda, para no sumar otro scroll. «relative» evita que los

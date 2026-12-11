@@ -2,6 +2,12 @@ import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import AppContainer from "../AppContainer";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 let mockPathname = "/dashboard";
 
 jest.mock("@/components/gre/GreCredentialsNotice", () => ({ __esModule: true, default: () => null }));
