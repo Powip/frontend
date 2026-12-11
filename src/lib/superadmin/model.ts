@@ -4,9 +4,8 @@
 // nombres, etiquetas y las listas de las pestañas que no pasaron a insights (Usuarios, Ingresos), que solo cruzan por
 // userId/companyId lo que ya llega calculado.
 
-import type { Company } from "@/services/companyService";
-import { addDays, limaMonth } from "./fechas";
-import type { AdminClient, AdminClients, AdminExpiring, AdminMonth, ClientState, InsightsAlert, UserSummary } from "./types";
+import { addDays } from "./fechas";
+import type { AdminClient, AdminExpiring, AdminMonth, ClientState, InsightsAlert, UserSummary } from "./types";
 
 const CUSTOM_PREFIX = "CUSTOM_";
 
@@ -21,31 +20,6 @@ export function fullName(user: UserSummary | null | undefined): string {
   if (!user) return "";
   const nombre = [user.name, user.surname].filter((p) => p?.trim()).join(" ").trim();
   return nombre || user.email;
-}
-
-export interface RegistradoSinPagar {
-  user: UserSummary;
-  /** "yyyy-MM" de Lima en que se registró. */
-  mes: string;
-  intento: boolean;
-}
-
-/** Usuario sin empresa, con rol USUARIO y sin pagos de plan. «Intentó» si abrió un pago de Flow sin terminarlo. */
-export function registradosSinPagar(
-  users: UserSummary[],
-  companies: Company[] | null,
-  clients: AdminClients | null,
-): RegistradoSinPagar[] {
-  const dueños = new Set((companies ?? []).map((c) => c.userId));
-  const clientePorUsuario = new Map((clients?.clients ?? []).map((c) => [c.userId, c]));
-  return users
-    .filter((u) => u.roleName === "USUARIO" && !u.companyId && !dueños.has(u.id))
-    .filter((u) => (clientePorUsuario.get(u.id)?.paymentsCount ?? 0) === 0)
-    .map((u) => ({
-      user: u,
-      mes: u.createdAt ? limaMonth(u.createdAt) : "",
-      intento: (clientePorUsuario.get(u.id)?.checkoutAttempts ?? 0) > 0,
-    }));
 }
 
 /** Los estados de un cliente con un plan vivo (paga, debe o está de cortesía). */

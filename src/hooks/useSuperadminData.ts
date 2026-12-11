@@ -270,7 +270,7 @@ export function useActivacionDe(userId: string | null) {
   });
 }
 
-/** T5-3: los superadmins para «Reasignar». Se pide solo con el diálogo abierto. */
+/** T5-3: los superadmins para «Reasignar» (se pide con el diálogo abierto) y para «Quién» del Historial (T5-7). */
 export function usePlatformAdmins(activo: boolean) {
   const { habilitado } = useHabilitado();
   return useQuery({ queryKey: ["superadmin", "platform-admins"], queryFn: getPlatformAdmins, enabled: habilitado && activo, ...comun });

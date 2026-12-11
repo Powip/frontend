@@ -1,10 +1,9 @@
 /**
- * Tests: lo que queda del modelo del superadmin en el navegador (FEAT-37, T5-1) — registrados sin pagar, bajas
- * programadas y vencimientos de Ingresos, el aviso de servicios caídos, edición sin pisar campos, rol
- * propio, bloque caído y meses con movimiento. Las filas de Clientes, las señales y los avisos se calculan en
- * ms-subscription (`admin/insights`). Datos inventados.
+ * Tests: lo que queda del modelo del superadmin en el navegador (FEAT-37, T5-1) — bajas programadas y vencimientos
+ * de Ingresos, el aviso de servicios caídos, edición sin pisar campos, rol propio, bloque caído y meses con movimiento.
+ * Las filas de Clientes, las señales y los avisos se calculan en ms-subscription (`admin/insights`); «Registrados sin
+ * pagar» pasó a Altas (T5-3). Datos inventados.
  */
-import type { Company } from "@/services/companyService";
 import {
   avisoServicios,
   blockProblem,
@@ -12,16 +11,11 @@ import {
   gatewayLabel,
   isCustomRole,
   mesesConMovimiento,
-  registradosSinPagar,
   roleLabel,
   usuariosConBaja,
   vencenEn,
 } from "../model";
-import type { AdminClient, AdminClients, UserSummary } from "../types";
-
-const NOW = new Date("2026-12-02T15:00:00Z");
-
-const company = (id: string, userId: string, name = `Empresa ${id}`): Company => ({ id, name, userId });
+import type { AdminClient } from "../types";
 
 const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
   userId,
@@ -57,62 +51,6 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   cancelReason: null,
   canUndoCancel: false,
   ...over,
-});
-
-const clients = (list: AdminClient[], over: Partial<AdminClients> = {}): AdminClients => ({
-  generatedAt: NOW.toISOString(),
-  today: "2026-12-02",
-  accessDeadline: null,
-  pilotCompanyIds: [],
-  exemptCompanyIds: [],
-  suspendedCompanyIds: [],
-  accessOverrides: [],
-  accessWithoutSubscription: "AVISO",
-  clients: list,
-  acquisitionChannels: [],
-  ...over,
-});
-
-const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
-  id,
-  name: `Nombre ${id}`,
-  surname: "Prueba",
-  email: `${id}@example.test`,
-  phoneNumber: null,
-  companyId: null,
-  roleName: "ADMINISTRADOR",
-  status: true,
-  createdAt: "2026-10-01T15:00:00Z",
-  lastSignInAt: null,
-  ...over,
-});
-
-describe("registradosSinPagar", () => {
-  it("solo usuarios sin empresa, sin pagos de plan, con rol USUARIO", () => {
-    const users = [
-      user("a", { roleName: "USUARIO", createdAt: "2026-12-01T03:00:00Z" }),
-      user("b", { roleName: "ADMINISTRADOR" }),
-      user("c", { roleName: "USUARIO", companyId: "c1" }),
-      user("d", { roleName: "USUARIO" }),
-      user("e", { roleName: "USUARIO" }),
-      user("f", { roleName: "USUARIO" }),
-    ];
-    const result = registradosSinPagar(users, [company("c9", "d")], clients([
-      client("e", { paymentsCount: 1 }),
-      client("f", { state: "NEVER_PAID", paymentsCount: 0, checkoutAttempts: 2 }),
-    ]));
-    expect(result.map((r) => [r.user.id, r.mes, r.intento])).toEqual([
-      ["a", "2026-11", false],
-      ["f", "2026-10", true],
-    ]);
-  });
-});
-
-describe("registradosSinPagar con cortesía", () => {
-  it("una cortesía sin empresa no es «registrado sin pagar»", () => {
-    const users = [user("cortesia", { roleName: "ADMINISTRADOR" })];
-    expect(registradosSinPagar(users, [], clients([client("cortesia", { state: "COURTESY", paymentsCount: 0 })]))).toEqual([]);
-  });
 });
 
 describe("bajas programadas y vencimientos (Ingresos)", () => {

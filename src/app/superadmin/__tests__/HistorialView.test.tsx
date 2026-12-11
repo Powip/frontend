@@ -54,6 +54,7 @@ const mockHooks: Record<string, unknown> = {};
 const mockActionsArgs = jest.fn();
 const mockHistorialArgs = jest.fn();
 const mockCargarMas = jest.fn();
+const mockAdminsArgs = jest.fn();
 // La sección (T5-7): las mismas acciones que la ficha, ya en el orden del servidor, más lo del cursor.
 jest.mock("@/hooks/useSuperadminListas", () => ({
   useHistorial: (filtro: unknown) => {
@@ -75,6 +76,10 @@ jest.mock("@/hooks/useSuperadminData", () => ({
     return mockHooks.actions;
   },
   useUsersSummary: () => mockHooks.users,
+  usePlatformAdmins: (activo: boolean) => {
+    mockAdminsArgs(activo);
+    return mockHooks.admins;
+  },
   useSuperadminCompanies: () => mockHooks.companies,
   useAdminClients: () => mockHooks.clients,
   useClientPayments: () => ok([]),
@@ -91,6 +96,7 @@ beforeEach(() => {
   mockActionsArgs.mockReset();
   mockHistorialArgs.mockReset();
   mockCargarMas.mockReset();
+  mockAdminsArgs.mockReset();
   (descargarTabla as jest.Mock).mockClear();
   delete mockHooks.cursor;
   // Lo más nuevo primero: así llega del servidor.
@@ -103,6 +109,8 @@ beforeEach(() => {
   ]);
   mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u1", stores: [] }]);
   mockHooks.clients = ok(clientes);
+  // Sin superadmins en ms-auth: «Quién» ofrece solo los autores vistos (lo de antes de T5-3).
+  mockHooks.admins = ok([]);
 });
 
 const pintar = () =>
@@ -167,6 +175,35 @@ it("T5-7: «Quién» ofrece los autores que aparecieron y filtra por su id; los 
   fireEvent.change(quien, { target: { value: "admin1" } });
   expect(filtroPedido()).toEqual({ ...SIN_FILTRO, actorId: "admin1" });
   expect(within(quien).getAllByRole("option")).toHaveLength(3);
+});
+
+it("T5-7: «Quién» también ofrece a los superadmins de ms-auth que todavía no aparecieron, con su nombre", () => {
+  mockHooks.admins = ok([
+    { id: "admin1", name: "Ana Admin" },
+    { id: "admin2", name: "Beto Soporte" },
+    { id: "admin3", name: null },
+  ]);
+  pintar();
+  expect(mockAdminsArgs).toHaveBeenCalledWith(true);
+  const quien = screen.getByRole("combobox", { name: "Quién" });
+  // «admin1» sale una sola vez (es superadmin y aparece en lo cargado); «admin2» no está en Usuarios: va con el nombre
+  // de ms-auth; «admin3» no tiene nombre en ninguna de las dos; «borrado» es un autor visto que ya no es superadmin.
+  expect(within(quien).getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "Todos los autores",
+    "Ana Admin",
+    "Beto Soporte",
+    "Usuario admin3",
+    "Usuario borrado",
+  ]);
+  fireEvent.change(quien, { target: { value: "admin2" } });
+  expect(filtroPedido()).toEqual({ ...SIN_FILTRO, actorId: "admin2" });
+});
+
+it("T5-7: si la lista de superadmins no responde, «Quién» sigue con los autores vistos", () => {
+  mockHooks.admins = caido;
+  pintar();
+  const quien = screen.getByRole("combobox", { name: "Quién" });
+  expect(within(quien).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos los autores", "Ana Admin", "Usuario borrado"]);
 });
 
 it("T5-7: «Cliente» manda la empresa y su dueño (el servidor junta lo de los dos, como en la ficha)", () => {

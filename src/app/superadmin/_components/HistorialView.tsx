@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { useConEspera } from "@/hooks/useConEspera";
 import { ESPERA_FILTRO_URL_MS } from "@/hooks/useFiltrosUrl";
-import { useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
+import { useAdminClients, usePlatformAdmins, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
 import { useHistorial } from "@/hooks/useSuperadminListas";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
@@ -36,6 +36,8 @@ export function HistorialView() {
   const users = useUsersSummary();
   const companies = useSuperadminCompanies();
   const clients = useAdminClients();
+  // Todos los superadmins de ms-auth (T5-3), para poder filtrar por uno que todavía no apareció en lo cargado.
+  const admins = usePlatformAdmins(true);
   const [tipo, setTipo] = useState("");
   const [actorId, setActorId] = useState("");
   const [empresaId, setEmpresaId] = useState("");
@@ -58,8 +60,8 @@ export function HistorialView() {
   );
   const acciones = useHistorial(filtro);
 
-  // Los autores que se ofrecen: los que aparecieron en lo cargado en esta visita (users/summary no marca quién es
-  // superadmin). Se acumulan: filtrar por uno no hace desaparecer a los demás.
+  // Los autores que se ofrecen: los superadmins de ms-auth más los que aparecieron en lo cargado en esta visita (una
+  // cuenta que dejó de ser superadmin sigue en el historial). Se acumulan: filtrar por uno no hace desaparecer a los demás.
   const [autores, setAutores] = useState<string[]>([]);
   useEffect(() => {
     const nuevos = (acciones.data ?? []).map((a) => a.actorUserId).filter((id): id is string => !!id);
@@ -102,9 +104,11 @@ export function HistorialView() {
 
   const nombreUsuario = (id: string) => {
     const u = users.data?.find((x) => x.id === id);
-    return u ? fullName(u) : `Usuario ${id.slice(0, 8)}`;
+    if (u) return fullName(u);
+    return admins.data?.find((a) => a.id === id)?.name?.trim() || `Usuario ${id.slice(0, 8)}`;
   };
-  const opcionesAutor = [...new Set([...autores, ...(actorId ? [actorId] : [])])]
+  const superadmins = (admins.data ?? []).map((a) => a.id);
+  const opcionesAutor = [...new Set([...superadmins, ...autores, ...(actorId ? [actorId] : [])])]
     .map((id) => ({ id, nombre: nombreUsuario(id) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre));
   const empresas = [...(companies.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
