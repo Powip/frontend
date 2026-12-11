@@ -9,6 +9,12 @@ import {
   getMerchantMercadoPagoConnection,
 } from "@/services/merchantMercadoPagoService";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 const STORE_A = "22222222-2222-4222-8222-222222222222";
 const STORE_B = "33333333-3333-4333-8333-333333333333";
 

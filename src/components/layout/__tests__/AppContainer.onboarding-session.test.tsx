@@ -14,6 +14,12 @@ import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import * as onboardingService from "@/services/onboardingService";
 import AppContainer from "../AppContainer";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 let mockPathname = "/onboarding";
 const mockUseAuth = jest.fn();
 const mockPageMount = jest.fn();

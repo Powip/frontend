@@ -8,6 +8,12 @@
 import { render, screen } from "@testing-library/react";
 import AppContainer from "../AppContainer";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 let mockPathname = "/";
 let mockAuth: { user: { id: string } } | null = null;
 
