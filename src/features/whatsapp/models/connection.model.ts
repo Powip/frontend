@@ -13,6 +13,8 @@ export interface WhatsAppConnectionStatus {
   connectionType: WhatsAppConnectionType | null;
   state: WhatsAppConnectionState | null;
   contingencyActive: boolean | null;
+  /** La tienda no tiene número, pero la empresa sí: falta elegir cuál usa para los avisos. */
+  needsNumberChoice?: boolean;
 }
 
 export interface WhatsAppAccountWebhook {
