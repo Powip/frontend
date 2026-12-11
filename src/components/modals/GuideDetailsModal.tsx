@@ -497,6 +497,13 @@ export default function GuideDetailsModal({
         `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${orderId}`,
         {
           externalTrackingNumber: trackingData.externalTrackingNumber || null,
+          // Lo que esta pantalla creía tener: si otra persona ya lo cambió, el servidor responde 409 y no escribe.
+          ...(currentOrder
+            ? {
+                expectedExternalTrackingNumber: currentOrder.externalTrackingNumber || null,
+                expectedShippingCode: currentOrder.shippingCode || null,
+              }
+            : {}),
           // Con el candado puesto el campo va vacío porque la API oculta la clave: no se manda, o la borraría.
           ...(keyGate.isPadlocked(currentOrder) && !trackingData.shippingKey
             ? {}
@@ -508,13 +515,31 @@ export default function GuideDetailsModal({
           shippingCode: trackingData.shippingCode || null,
         },
       );
+      // El pedido en pantalla queda con lo guardado: el basurero aparece o desaparece sin cerrar y abrir la guía,
+      // y el siguiente guardado ya parte del valor nuevo.
+      setOrdersDetails((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                externalTrackingNumber: trackingData.externalTrackingNumber || null,
+                shippingCode: trackingData.shippingCode || null,
+                shippingOffice: trackingData.shippingOffice || null,
+                trackingUrl: trackingData.trackingUrl || null,
+              }
+            : o,
+        ),
+      );
       toast.success("Datos de tracking guardados");
       void invalidateBusinessData();
       onGuideUpdated?.();
     } catch (error: any) {
+      const detail = error?.response?.data?.message;
       toast.error(
-        error?.response?.data?.message || "Error al guardar tracking",
+        (Array.isArray(detail) ? detail.join(", ") : detail) || "Error al guardar tracking",
       );
+      // 409: otra persona cambió el pedido; se recarga para mostrar lo que hay de verdad.
+      if (error?.response?.status === 409) void fetchGuide();
     } finally {
       setSavingOrderId(null);
     }
@@ -670,7 +695,11 @@ export default function GuideDetailsModal({
   const handleRemoveOrder = async (orderId: string) => {
     if (!guide) return;
 
-    if (confirm("¿Estás seguro de desvincular este pedido de la guía?")) {
+    if (
+      confirm(
+        "¿Estás seguro de desvincular este pedido de la guía? Se borran el courier y los datos de envío del pedido, y si ya imprimiste su ticket deja de servir.",
+      )
+    ) {
       try {
         await axios.patch(
           `${process.env.NEXT_PUBLIC_API_COURIER}/shipping-guides/${guide.id}/orders/remove`,
@@ -1843,7 +1872,8 @@ export default function GuideDetailsModal({
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
-                                !order.externalTrackingNumber && (
+                                !order.externalTrackingNumber &&
+                                !order.shippingCode && (
                                   <Button
                                     size="icon"
                                     variant="outline"
