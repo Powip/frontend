@@ -67,10 +67,29 @@ export const CONNECTION_TYPE_DEFINITIONS: ConnectionTypeDefinition[] = [
   },
 ];
 
+/**
+ * QR (no oficial). Fuera de CONNECTION_TYPE_DEFINITIONS: no es una tarjeta de «Tipo de conexión»
+ * ni un destino de cambio de modo; solo lo ve quien el servidor deja (GET /wa/qr/access).
+ */
+export const QR_CONNECTION_TYPE_DEFINITION: ConnectionTypeDefinition = {
+  value: WHATSAPP_CONNECTION_TYPES.QR,
+  title: "Conectar con QR",
+  badge: "No oficial",
+  summary: "Como WhatsApp Web: escaneas un QR desde Dispositivos vinculados del celular.",
+  advantages: ["Sin Meta ni costo por mensaje.", "Recibe y responde en la Bandeja."],
+  limitations: [
+    "No es oficial: WhatsApp puede bloquear números que envían mensajes masivos.",
+    "Sin plantillas ni envíos masivos: solo respuestas y mensajes uno a uno.",
+  ],
+  statusLabel: "Conectado · QR (no oficial)",
+};
+
 export function getConnectionTypeDefinition(
   type: WhatsAppConnectionType,
 ): ConnectionTypeDefinition {
-  const definition = CONNECTION_TYPE_DEFINITIONS.find((item) => item.value === type);
+  const definition = [...CONNECTION_TYPE_DEFINITIONS, QR_CONNECTION_TYPE_DEFINITION].find(
+    (item) => item.value === type,
+  );
   if (!definition) throw new Error(`Tipo de conexión desconocido: ${type}`);
   return definition;
 }

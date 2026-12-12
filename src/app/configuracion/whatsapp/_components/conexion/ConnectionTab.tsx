@@ -50,6 +50,7 @@ import {
   refreshWhatsAppAccount,
 } from "@/services/whatsappService";
 import { useViewedStore } from "../viewed-store-context";
+import { getWhatsAppQrAccess } from "@/features/whatsapp/api/qr.api";
 import { StoreNotificationNumberSection } from "../programacion/StoreNotificationNumberSection";
 import { ConnectionView } from "./ConnectionView";
 import type { ConnectionMutations } from "./connection-types";
@@ -155,6 +156,13 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     if (granted) return resolveEffectivePermissions(granted);
     return resolveEffectivePermissions(canManage ? [WHATSAPP_PERMISSION_CODES.CONNECTION] : []);
   }, [canManage, myPermissionsQuery.data]);
+
+  // «Conectar con QR» (no oficial): el servidor decide quién la ve (WHATSAPP_QR_ACCESS_EMAILS).
+  const qrAccessQuery = useQuery({
+    queryKey: ["whatsapp", "qr", "access"],
+    queryFn: getWhatsAppQrAccess,
+    staleTime: 5 * 60_000,
+  });
 
   // C-08/C-09 · uso del mes y tarifas de Meta
   const usageQuery = useQuery({
@@ -436,6 +444,7 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
       signupUnavailableReason={signupUnavailableReason}
       mutations={mutations}
       coexistence={coexistenceQuery.data ?? []}
+      qrAllowed={qrAccessQuery.data === true}
       onRetry={retryAll}
     />
   );
