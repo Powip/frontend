@@ -359,6 +359,8 @@ export const WHATSAPP_CONNECTION_TYPES = {
   API: "api",
   COEXISTENCE: "coex",
   APP_MANUAL: "app_manual",
+  /** No oficial: sesión de WhatsApp Web por QR (mientras Meta aprueba la API). */
+  QR: "qr",
 } as const;
 
 export type WhatsAppConnectionType =
