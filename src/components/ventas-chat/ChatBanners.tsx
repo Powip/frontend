@@ -31,10 +31,10 @@ function Banner({ tone, icon: Icon, testId, action, children }: BannerProps) {
     <div
       role="status"
       data-testid={testId}
-      className={cn("flex flex-wrap items-center gap-2.5 border-b px-4 py-1.5 text-[12.5px]", TONE[tone])}
+      className={cn("flex items-center gap-2 border-b px-3 py-0.5 text-[11.5px] leading-snug", TONE[tone])}
     >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1">{children}</span>
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{children}</span>
       {action}
     </div>
   );

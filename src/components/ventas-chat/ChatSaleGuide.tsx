@@ -50,10 +50,10 @@ export function SaleStepsBar({ conversation, text, onFill, windowOpen }: FillPro
       role="region"
       aria-label="Venta en 1 minuto"
       data-testid="sale-steps"
-      className="flex flex-wrap items-center gap-2 border-b bg-background px-3 py-1.5"
+      className="flex items-center gap-2 overflow-x-auto whitespace-nowrap border-b bg-background px-3 py-1 [scrollbar-width:thin]"
     >
       <span className="text-xs font-semibold">Venta en 1 minuto</span>
-      <ol className="flex flex-wrap items-center gap-1">
+      <ol className="flex flex-none items-center gap-1">
         {steps.map((s, i) => {
           const done = i < cur;
           const isCur = i === cur;
@@ -136,9 +136,9 @@ export function QuickChips({
   const steps = script.data?.steps ?? [];
   const cur = steps.length ? currentStep(conversation, steps) : 0;
   const chip =
-    "rounded-full border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
+    "whitespace-nowrap rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50";
   return (
-    <span className="ml-auto flex flex-wrap items-center gap-1.5" data-testid="quick-chips">
+    <span className="ml-auto flex flex-none items-center gap-1" data-testid="quick-chips">
       {steps.length > 0 && (
         <button
           type="button"
