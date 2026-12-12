@@ -351,7 +351,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const canCall = canTemplate && !!callPermission.data?.canCall;
 
   return (
-    <div className={cn("flex h-full min-h-0", !focused && "md:contents min-[87.5rem]:flex")}>
+    <div className="flex h-full min-h-0">
     <div
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-1 flex-col",
@@ -362,7 +362,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         conversation={conversation}
         onBack={onBack}
         onOpenPanel={() => setPanelOpen(true)}
-        panelButtonClassName={focused ? "xl:hidden" : "md:hidden"}
+        panelButtonClassName={focused ? "xl:hidden" : "min-[87.5rem]:hidden"}
       />
 
       {conversation.resumeAt && (
@@ -617,7 +617,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         focused
           ? cn("border-l xl:block", collapsedRail ? "w-16" : "w-[22rem]")
           : // Vista completa: bajo 1400 px el panel va debajo, a todo el ancho (mockup 152).
-            "md:col-span-2 md:block md:max-h-[38vh] md:border-t min-[87.5rem]:col-span-1 min-[87.5rem]:max-h-none min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l min-[87.5rem]:border-t-0",
+            "min-[87.5rem]:block min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l",
       )}
       data-testid="chat-side-panel"
     >
@@ -631,7 +631,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     </aside>
     {templateOpen && <TemplateDialog conversation={conversation} onClose={() => setTemplateOpen(false)} />}
     <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
-      <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "md:hidden")}>
+      <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "min-[87.5rem]:hidden")}>
         <SheetHeader className="border-b p-3">
           <SheetTitle className="text-base">Cliente y pedido</SheetTitle>
           <SheetDescription className="sr-only">
