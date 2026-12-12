@@ -34,16 +34,16 @@ export default function CodNote({ storeIds }: { storeIds: string[] }) {
   return (
     <div
       data-testid="cod-note"
-      className="flex items-center gap-2 rounded-[10px] border border-teal-600/25 bg-teal-600/[0.09] px-2.5 py-2 text-[12.5px]"
+      className="mt-2 flex items-center gap-1.5 rounded-lg border border-teal-600/25 bg-teal-600/[0.09] px-2 py-1 text-[11.5px] leading-tight"
     >
-      <Phone className="h-4 w-4 flex-none text-teal-600" aria-hidden />
-      <span className="min-w-0 flex-1">
+      <Phone className="h-3.5 w-3.5 flex-none text-teal-600" aria-hidden />
+      <span className="min-w-0 flex-1 truncate" title={`${n} ${n === 1 ? "pedido COD va" : "pedidos COD van"} a Gestión CC${team ? ` con ${team}` : ""}`}>
         <b>
           {n} {n === 1 ? "pedido COD va" : "pedidos COD van"}
         </b>{" "}
         a Gestión CC{team ? ` con ${team}` : ""}
       </span>
-      <Link href="/atencion-cliente" className="flex-none text-[12.5px] font-semibold text-primary hover:underline">
+      <Link href="/atencion-cliente" className="flex-none text-[11.5px] font-semibold text-primary hover:underline">
         Ver
       </Link>
     </div>

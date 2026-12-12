@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { HelpCircle, Loader2, Sparkles } from "lucide-react";
+import { GraduationCap, HandHelping, HelpCircle, Loader2, Sparkles, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useSuggestPauReply, usePauSettings } from "@/hooks/useCrmPau";
 import { storeMode } from "./pau";
@@ -19,12 +19,14 @@ interface Props {
   onFill: (text: string) => void;
   /** La ventana de 24 h está cerrada: la caja está bloqueada. */
   windowOpen: boolean;
+  /** En una sola fila con botones de ícono (para meterla en la barra de escribir). */
+  compact?: boolean;
 }
 
 type Confirm = { kind: "before" } | { kind: "held"; text: string } | null;
 
 /** Barra de Pau sobre la caja de mensaje. No se pinta con Pau apagado o sin leer su modo. */
-export default function PauChatBar({ conversation, text, onFill, windowOpen }: Props) {
+export default function PauChatBar({ conversation, text, onFill, windowOpen, compact = false }: Props) {
   const settings = usePauSettings();
   const update = useUpdateConversation(conversation.id);
   const suggest = useSuggestPauReply(conversation.id);
@@ -63,23 +65,76 @@ export default function PauChatBar({ conversation, text, onFill, windowOpen }: P
   };
 
   return (
-    <div role="region" aria-label="Pau" className="mb-2 space-y-2" data-testid="pau-bar">
+    <div
+      role="region"
+      aria-label="Pau"
+      className={compact ? "flex min-w-0 flex-1 flex-wrap items-center gap-1.5" : "mb-2 space-y-2"}
+      data-testid="pau-bar"
+    >
       {conversation.pauHelpReason && (
         <p
           role="alert"
-          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+          className={`flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200 ${compact ? "w-full" : ""}`}
         >
           <HelpCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>Pau pidió ayuda: {conversation.pauHelpReason}</span>
         </p>
       )}
-      <PauProviderAlerts conversationId={conversation.id} limit={1} />
+      <div className={compact ? "w-full empty:hidden" : "contents"}>
+        <PauProviderAlerts conversationId={conversation.id} limit={1} />
+      </div>
       {!showBar && (
         <Button size="sm" variant="outline" onClick={() => setTeaching(true)}>
           Enseñarle la respuesta
         </Button>
       )}
-      {showBar && (
+      {showBar && compact && (
+        <div className="flex min-w-0 flex-1 items-center gap-1" data-testid="pau-compact">
+          <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+          <span className="min-w-0 max-w-[13rem] truncate text-[11px] font-medium" data-testid="pau-status">
+            {suggest.isPending
+              ? "Pau está escribiendo…"
+              : !auto
+                ? "Pau en modo copiloto · sugiere, tú envías"
+                : active
+                  ? "Pau responde este chat"
+                  : "Pau en pausa · atiendes tú"}
+          </span>
+          {suggest.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          {auto && (
+            <Button
+              size="icon-sm"
+              variant="outline"
+              aria-label={active ? "Tomar" : "Devolver a Pau"}
+              title={active ? "Tomar" : "Devolver a Pau"}
+              disabled={update.isPending}
+              onClick={() => update.mutate({ pauEnabled: !active })}
+            >
+              {active ? <HandHelping /> : <Undo2 />}
+            </Button>
+          )}
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label="Sugerir respuesta"
+            disabled={suggest.isPending || !windowOpen}
+            title={windowOpen ? "Sugerir respuesta" : "La ventana de respuesta está cerrada: no se puede responder"}
+            onClick={ask}
+          >
+            <Sparkles />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="outline"
+            aria-label="Enseñarle la respuesta"
+            title="Enseñarle la respuesta"
+            onClick={() => setTeaching(true)}
+          >
+            <GraduationCap />
+          </Button>
+        </div>
+      )}
+      {showBar && !compact && (
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
         <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
         {/* Ancho mínimo: con poco espacio bajan los botones, no se aplasta el texto. */}
