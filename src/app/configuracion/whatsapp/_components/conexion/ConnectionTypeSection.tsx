@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, type LucideIcon, Smartphone, UserRound, X, Zap } from "lucide-react";
+import { Check, type LucideIcon, QrCode, Smartphone, UserRound, X, Zap } from "lucide-react";
 import { useId } from "react";
 import { WaCard, WaCardHeader } from "@/components/whatsapp/ui/WaCard";
 import { WaPill, type WaTone } from "@/components/whatsapp/ui/WaPill";
@@ -32,6 +32,8 @@ const TYPE_PRESENTATION: Record<WhatsAppConnectionType, { icon: LucideIcon; tone
   [WHATSAPP_CONNECTION_TYPES.API]: { icon: Zap, tone: "ok" },
   [WHATSAPP_CONNECTION_TYPES.COEXISTENCE]: { icon: Smartphone, tone: "info" },
   [WHATSAPP_CONNECTION_TYPES.APP_MANUAL]: { icon: UserRound, tone: "warn" },
+  // Sin tarjeta propia: se conecta desde «Números conectados con QR».
+  [WHATSAPP_CONNECTION_TYPES.QR]: { icon: QrCode, tone: "warn" },
 };
 
 function TypeCard({

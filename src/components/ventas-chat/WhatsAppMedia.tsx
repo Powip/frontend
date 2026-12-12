@@ -10,7 +10,8 @@ import type { Message } from "@/types/crm";
 export const USE_AS_RECEIPT_EVENT = "crm:use-as-receipt";
 
 export function isWhatsAppMedia(m: Pick<Message, "mediaMime" | "mediaUrl" | "type">) {
-  return !!m.mediaMime && !!m.mediaUrl && m.type !== "sticker";
+  // Un sticker de WhatsApp es una imagen webp; los de Messenger/Instagram no traen mediaMime.
+  return !!m.mediaMime && !!m.mediaUrl;
 }
 
 /** Solo imagen o PDF sirven como comprobante (mismo límite que "Subir comprobante"). */
@@ -45,6 +46,7 @@ function useBlobUrl(mediaUrl: string | null | undefined) {
 export function WhatsAppMedia({ message, readOnly = false }: { message: Message; readOnly?: boolean }) {
   const mime = (message.mediaMime ?? "").toLowerCase();
   const isImage = mime.startsWith("image/");
+  const isSticker = message.type === "sticker";
   const isAudio = mime.startsWith("audio/");
   const isVideo = mime.startsWith("video/");
   const { url, failed } = useBlobUrl(message.mediaUrl);
@@ -63,7 +65,7 @@ export function WhatsAppMedia({ message, readOnly = false }: { message: Message;
         <>
           <button type="button" onClick={() => setOpen(true)} aria-label="Ampliar imagen" className="block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt={name} className="max-h-60 rounded-md" data-testid="wa-image" />
+            <img src={url} alt={isSticker ? "Sticker" : name} className={isSticker ? "max-h-36 w-auto" : "max-h-60 rounded-md"} data-testid={isSticker ? "wa-sticker" : "wa-image"} />
           </button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogContent className="max-w-3xl">
@@ -89,7 +91,7 @@ export function WhatsAppMedia({ message, readOnly = false }: { message: Message;
           <FileText className="h-4 w-4" aria-hidden /> {name}
         </a>
       )}
-      {!readOnly && canBeReceipt(message) && (
+      {!readOnly && !isSticker && canBeReceipt(message) && (
         <Button
           type="button"
           size="sm"

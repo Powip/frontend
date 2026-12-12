@@ -27,6 +27,7 @@ import {
 import {
   COEX_SIGNUP_REQUIREMENTS,
   CONNECTION_TYPE_DEFINITIONS,
+  QR_CONNECTION_TYPE_DEFINITION,
   SIGNUP_REQUIREMENTS,
 } from "@/features/whatsapp/constants/whatsapp-connection-catalog";
 import { WHATSAPP_CONNECTION_TYPES } from "@/features/whatsapp/enums/whatsapp.enums";
@@ -67,6 +68,8 @@ interface ConnectNumberDialogProps {
   agents?: WhatsAppAgentOption[];
   /** Cambio de modo: se vuelve a conectar este número, sin tocar su vendedora ni principal. */
   reconnect?: { phone: string; isCompanyDefault: boolean };
+  /** Si se da, «choose» ofrece una tercera opción: conectar con QR (no oficial). */
+  onChooseQr?: () => void;
   onClose: () => void;
 }
 
@@ -98,6 +101,7 @@ export function ConnectNumberDialog({
   initialPhase = { kind: "intro" },
   agents = [],
   reconnect,
+  onChooseQr,
   onClose,
 }: ConnectNumberDialogProps) {
   const reasonId = useId();
@@ -303,6 +307,27 @@ export function ConnectNumberDialog({
                   </span>
                 </label>
               ))}
+              {onChooseQr && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-wa-border p-3 text-[13px]">
+                  <input
+                    type="radio"
+                    name={`${modeLabelId}-mode`}
+                    className="mt-0.5"
+                    value="qr"
+                    checked={false}
+                    disabled={phase.kind === "waiting"}
+                    onChange={onChooseQr}
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <b className="font-semibold">
+                      {QR_CONNECTION_TYPE_DEFINITION.title} ({QR_CONNECTION_TYPE_DEFINITION.badge})
+                    </b>
+                    <span className="text-xs text-wa-muted">
+                      {QR_CONNECTION_TYPE_DEFINITION.summary}
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
 
