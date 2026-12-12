@@ -110,7 +110,7 @@ describe("Ficha con el Core (filas 48 y 49)", () => {
     const option = await screen.findByRole("button", { name: /Polo básico/ });
     expect(option).toHaveTextContent("2 var. · desde S/ 35.00");
     fireEvent.click(option);
-    expect(onChange).toHaveBeenCalledWith("p1");
+    expect(onChange).toHaveBeenCalledWith("p1", expect.objectContaining({ productId: "p1", variants: 2, from: 35 }));
   });
 });
 

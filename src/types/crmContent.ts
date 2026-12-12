@@ -140,6 +140,8 @@ export interface Material {
   storedMedia?: boolean;
   /** Mensaje del chat del que salió el testimonio. */
   sourceMessageId?: string | null;
+  /** Quién lo agregó o propuso (id de usuario): la vendedora solo cambia o quita lo suyo. */
+  addedById?: string | null;
 }
 
 export interface MaterialInput {
@@ -173,7 +175,26 @@ export interface Sheet {
   storeId?: string | null;
   active: boolean;
   materials: Material[];
+  /** Fotos del catálogo de Powip del producto vinculado (las mismas que usa POWIP Live). */
+  catalogPhotos?: CatalogPhoto[];
   updatedAt: string;
+}
+
+/** Foto del catálogo de Powip: se envía tal cual desde el chat, no se copia al CRM. */
+export interface CatalogPhoto {
+  id: string | null;
+  url: string;
+}
+
+/** Tipo de archivo subido desde la PC; `sizes` = tabla de tallas (foto o PDF). */
+export type UploadMaterialKind = "photo" | "video" | "audio" | "pdf" | "sizes";
+
+export interface UploadMaterialInput {
+  file: File;
+  sheetId?: string;
+  payment?: boolean;
+  kind?: UploadMaterialKind;
+  title?: string;
 }
 
 export interface SheetInput {
