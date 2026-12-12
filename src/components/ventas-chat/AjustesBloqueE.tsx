@@ -502,7 +502,7 @@ export function MemberStoresCard({ settings }: { settings: CrmSettings }) {
     <AjustesCard
       id="member-stores"
       title="Qué tiendas atiende cada persona"
-      description="El reparto solo le pasa chats de sus tiendas. Si marcas todas, atiende cualquier tienda."
+      description="Cada persona ve solo los chats, números y material de sus tiendas, y el reparto solo le pasa chats de ellas. Si marcas todas, ve y atiende cualquier tienda. Tú, como administrador, ves todo."
       canSave={dirty && !empty}
       saving={m.isPending}
       onSave={() => m.mutate({ memberStores: draft.memberStores })}

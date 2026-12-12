@@ -104,8 +104,8 @@ export default function ConversationList({
   const [channel, setChannel] = useState<ChannelFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  // Varios números por tienda: la vendedora ve por defecto sus chats; el jefe ve todo y filtra.
-  const [agentScope, setAgentScope] = useState<"mine" | "all">("mine");
+  // Entra viendo todos los chats que su alcance le permite (número y tienda); «Mis chats» es una opción.
+  const [agentScope, setAgentScope] = useState<"mine" | "all">("all");
   const [numberId, setNumberId] = useState("");
   const [sellerId, setSellerId] = useState("");
   const filters = useInboxFilters(storeId).data;
@@ -218,8 +218,8 @@ export default function ConversationList({
                 onChange={(e) => setAgentScope(e.target.value as "mine" | "all")}
                 className={cn(NATIVE_SELECT_CLASS, "min-w-0 flex-1 py-1.5 text-[13px]")}
               >
-                <option value="mine">Mis chats</option>
                 <option value="all">Todos los chats</option>
+                <option value="mine">Mis chats</option>
               </select>
             )}
             {manyNumbers && (

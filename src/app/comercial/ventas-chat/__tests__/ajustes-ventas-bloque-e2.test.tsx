@@ -71,6 +71,7 @@ const settings = (over: Record<string, unknown> = {}) =>
     assignUsers: [{ userId: "u1", userName: "Ana" }],
     stickySeller: true,
     showPresence: true,
+    sellersSeeCompanyNumber: true,
     attributionDays: 7,
     attributionPau: "persona",
     attributionCod: "confirma",
@@ -111,6 +112,18 @@ describe("Ajustes · bloque E (J3–J8, J10)", () => {
         assignUsers: [{ userId: "u1", userName: "Ana" }],
         stickySeller: false,
       }),
+    );
+  });
+
+  it("interruptor: las vendedoras con número propio ven los leads de la empresa (encendido por defecto)", async () => {
+    wrap(<AssignCard settings={settings()} />);
+    const sw = screen.getByRole("switch", { name: /Vendedoras con número propio ven los leads del número de la empresa/ });
+    expect(sw).toBeChecked();
+    fireEvent.click(sw);
+    expect(sw).not.toBeChecked();
+    fireEvent.click(save("assign"));
+    await waitFor(() =>
+      expect(team.updateCrmSettings).toHaveBeenCalledWith(expect.objectContaining({ sellersSeeCompanyNumber: false })),
     );
   });
 
