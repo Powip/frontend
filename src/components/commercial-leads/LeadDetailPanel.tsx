@@ -35,7 +35,6 @@ import type {
   LeadType,
 } from "@/types/leads";
 import LeadContactForm from "./LeadContactForm";
-import LeadPurchaseSummary from "./LeadPurchaseSummary";
 import { prepareCommercialOrder } from "@/services/commercialOrderPreparationService";
 import LeadPaymentsPanel from "./LeadPaymentsPanel";
 import { notifyCommercialChange } from "@/utils/commercialOrders";
@@ -73,6 +72,11 @@ export default function LeadDetailPanel({
   const canEditClient = hasPermission?.("MANAGE_CLIENTS") ?? auth?.user.permissions?.includes("MANAGE_CLIENTS") === true;
   // Mismos permisos que muestran la pestaña Correcciones en /atencion-cliente.
   const canReadLegacyOrders = ["VIEW_SALES", "VIEW_FINANCES", "MANAGE_OPERATIONS"].some((permission) => hasPermission?.(permission));
+  const currentActorName =
+    [auth?.user?.name, auth?.user?.surname].filter(Boolean).join(" ").trim() ||
+    auth?.user?.email ||
+    auth?.user?.id ||
+    "Cuenta actual";
   const actorLabel = (actorId: string | null) =>
     !actorId
       ? "Actor no registrado"
@@ -522,7 +526,12 @@ export default function LeadDetailPanel({
               {review && order ? (
                 <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
                   <h4 className="font-medium">Confirmación del vendedor</h4>
-                  <LeadPurchaseSummary total={order.grandTotal} currency={orderCurrency} />
+                  <p className="text-sm">Confirmará: {currentActorName} (tú)</p>
+                  <p className="text-sm">
+                    Confirma que el cliente aceptó los productos y el total de{" "}
+                    {leadMoney(order.grandTotal, orderCurrency)}. Los pagos
+                    registrados se conservan.
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       disabled={busy}

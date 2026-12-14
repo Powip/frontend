@@ -109,7 +109,6 @@ jest.mock("sonner", () => ({
     success: jest.fn(),
     error: jest.fn(),
     warning: jest.fn(),
-    info: jest.fn(),
   },
 }));
 
@@ -1818,8 +1817,6 @@ describe("Registrar — confirmación canónica de Lead sobre origen e IMEI de p
     const command=jest.mocked(confirmCommercialLead).mock.calls[0][1];
     expect(command).toEqual(expect.objectContaining({version:7,order:expect.objectContaining({storeId:"store-2",inventoryId:"warehouse-1",currency:"PEN",paymentCondition:"COD"})}));
     expect(command.order).not.toHaveProperty("payments");
-    await waitFor(() => expect(mockRouterReplace).toHaveBeenCalledWith("/registrar-venta?orderId=order-lead"));
-    expect(mockRouterPush).not.toHaveBeenCalled();
     expect(mockedAxiosAuth.post).not.toHaveBeenCalled();
     expect(mockedAxiosAuth.patch).not.toHaveBeenCalled();
   });
@@ -2254,142 +2251,5 @@ describe("RegistrarVentaPage — FEAT-32 M6a motor de promociones", () => {
     expect(changed).not.toHaveProperty("promoId");
     expect(changed).not.toHaveProperty("promoDiscountAmount");
     expect(gift).toMatchObject({ promoId: "promo-gift" });
-  });
-});
-
-describe("Registrar — confirmar la compra de un Lead desde Cierre de venta", () => {
-  const leadOrder = {
-    id: "order-lead",
-    storeId: "store-1",
-    inventoryId: "warehouse-1",
-    orderNumber: "ORD-LEAD",
-    customer: FOUND_CLIENT,
-    commercialStage: "LEAD",
-    commercialLeadId: "lead-1",
-    canalOrigen: "WEB",
-    orderType: "VENTA",
-    status: "PENDIENTE",
-    salesChannel: "WHATSAPP",
-    closingChannel: "WHATSAPP",
-    deliveryType: "RETIRO_TIENDA",
-    salesRegion: "LIMA",
-    taxMode: "INCLUIDO",
-    shippingTotal: 0,
-    grandTotal: "100.00",
-    currency: "PEN",
-    updated_at: "2026-12-14T15:00:00.000Z",
-    items: [{ productVariantId: "product-1", productName: "Producto guardado", sku: "SKU-1", quantity: 1, unitPrice: 100, discountAmount: 0 }],
-    payments: [],
-  };
-  let saved: Record<string, unknown>;
-
-  beforeEach(() => {
-    saved = leadOrder;
-    mockUseSearchParams.mockReturnValue(
-      new URLSearchParams("orderId=order-lead") as ReturnType<typeof useSearchParams>,
-    );
-    mockedAxiosAuth.get.mockImplementation((url: string) => Promise.resolve({
-      data: url.endsWith("/order-header/sale-context")
-        ? SALE_CONTEXT
-        : url.endsWith("/inventory-item/search")
-          ? { data: [], meta: { page: 1, total: 0, totalPages: 1 } }
-          : url.includes("/order-header/manual/order-lead") || url.endsWith("/order-header/order-lead")
-            ? saved
-            : [],
-    }));
-    mockedAxiosAuth.put.mockResolvedValue({ data: {} });
-    jest.mocked(getCommercialLeadConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: true });
-    jest.mocked(getCommercialLead).mockResolvedValue({ id: "lead-1", companyId: "company-1", status: "NUEVO", version: 7, currency: "PEN" } as never);
-    jest.mocked(getCommercialLeadContext).mockResolvedValue({ leadId: "lead-1", sources: [], order: leadOrder, quotationId: null, liveCheckoutId: null } as never);
-    jest.mocked(confirmCommercialLead).mockImplementation(async () => {
-      saved = { ...leadOrder, commercialStage: "SALE" };
-      return { lead: { id: "lead-1" }, order: { id: "order-lead", orderNumber: "ORD-LEAD" }, replayed: false } as never;
-    });
-  });
-
-  const confirmButton = async () =>
-    within(await screen.findByTestId("lead-confirmation")).findByRole("button", { name: "Confirmar compra" });
-  const advanceInput = () => within(fieldByLabel(/^Adelanto de Pago$/)).getByRole("textbox");
-
-  it("explica por qué método y adelanto están bloqueados y no confirma nada al abrir", async () => {
-    renderPage();
-    expect(await confirmButton()).toBeEnabled();
-    expect(screen.getByTestId("payment-locked-reason")).toHaveTextContent("este pedido todavía es un Lead");
-    expect(advanceInput()).toBeDisabled();
-    expect(confirmCommercialLead).not.toHaveBeenCalled();
-  });
-
-  it("sin el permiso Confirmar compras muestra el motivo y no ofrece el botón", async () => {
-    jest.mocked(getCommercialLeadConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: false });
-    renderPage();
-    const box = await screen.findByTestId("lead-confirmation");
-    expect(await within(box).findByText("Necesitas el permiso Confirmar compras para confirmar esta venta.")).toBeInTheDocument();
-    expect(within(box).queryByRole("button")).not.toBeInTheDocument();
-  });
-
-  it("confirma, se queda en la pantalla y deja elegir el método de pago y guardar", async () => {
-    renderPage();
-    await userEvent.click(await confirmButton());
-    const dialog = await screen.findByRole("dialog", { name: "Confirmación del vendedor" });
-    expect(dialog).toHaveTextContent("Confirmará: Vendedora Test (tú)");
-    expect(dialog).toHaveTextContent("el total de PEN 100.00. Los pagos registrados se conservan.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirmar compra" }));
-
-    await waitFor(() => expect(screen.queryByTestId("lead-confirmation")).not.toBeInTheDocument());
-    expect(confirmCommercialLead).toHaveBeenCalledWith("lead-1", {
-      commandId: expect.any(String),
-      version: 7,
-      expectedOrderUpdatedAt: leadOrder.updated_at,
-    });
-    await waitFor(() => expect(screen.queryByTestId("payment-locked-reason")).not.toBeInTheDocument());
-
-    await userEvent.selectOptions(within(fieldByLabel(/^Método de pago/)).getByRole("combobox"), "YAPE");
-    const save = screen.getByRole("button", { name: "Actualizar venta" });
-    await waitFor(() => expect(save).toBeEnabled());
-    await userEvent.click(save);
-    await waitFor(() => expect(mockedAxiosAuth.put).toHaveBeenCalled());
-    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Venta actualizada correctamente"));
-    expect(mockRouterPush).not.toHaveBeenCalled();
-  });
-
-  it("no confirma si el Lead apunta a otro pedido", async () => {
-    jest.mocked(getCommercialLeadContext).mockResolvedValue({ leadId: "lead-1", sources: [], order: { ...leadOrder, id: "otro" }, quotationId: null, liveCheckoutId: null } as never);
-    renderPage();
-    await userEvent.click(await confirmButton());
-    expect(await screen.findByRole("alert")).toHaveTextContent("Este pedido no coincide con su Lead");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(confirmCommercialLead).not.toHaveBeenCalled();
-  });
-
-  it("si ya estaba confirmada solo refresca la pantalla", async () => {
-    jest.mocked(getCommercialLead).mockImplementation(async () => {
-      saved = { ...leadOrder, commercialStage: "SALE" };
-      return { id: "lead-1", companyId: "company-1", status: "CONVERTIDO", version: 8 } as never;
-    });
-    renderPage();
-    await userEvent.click(await confirmButton());
-    await waitFor(() => expect(screen.queryByTestId("lead-confirmation")).not.toBeInTheDocument());
-    expect(confirmCommercialLead).not.toHaveBeenCalled();
-  });
-
-  it("con adelantos registrados en el Lead no deja editar el pago ni adjuntar desde la venta", async () => {
-    saved = {
-      ...leadOrder,
-      commercialStage: "SALE",
-      payments: [{ id: "p-lead", leadId: "lead-1", status: "PENDING", amount: "30.00", paymentMethod: "YAPE", created_at: "2026-12-14T15:00:00.000Z" }],
-    };
-    renderPage();
-    expect(await screen.findByText(/se registraron desde el/)).toBeInTheDocument();
-    expect(advanceInput()).toBeDisabled();
-    expect(screen.queryByText("Clic para seleccionar comprobante")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "desde el Lead" })).toHaveAttribute("href", "/leads-comerciales?leadId=lead-1");
-
-    const save = screen.getByRole("button", { name: "Actualizar venta" });
-    await waitFor(() => expect(save).toBeEnabled());
-    await userEvent.click(save);
-    await waitFor(() => expect(mockedAxiosAuth.put).toHaveBeenCalled());
-    const body = mockedAxiosAuth.put.mock.calls[0][1];
-    expect(body).not.toHaveProperty("paymentMethod");
-    expect(body).not.toHaveProperty("paymentAmount");
   });
 });

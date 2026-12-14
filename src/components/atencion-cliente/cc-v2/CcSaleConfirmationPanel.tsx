@@ -32,6 +32,8 @@ interface Props {
    */
   deliveryDataComplete?: boolean;
   embedded?: boolean;
+  /** Oculta el enlace que lleva a otra pantalla (ventana «Editar Lead»). */
+  hideLeadLink?: boolean;
   /** Si se informa, la tarjeta ofrece elegir (opcional) la agencia Shalom de la ciudad del pedido. */
   shalomAgency?: CcShalomAgencyOptions;
   onUpdated: () => void;
@@ -45,6 +47,7 @@ export function CcSaleConfirmationPanel({
   datosCompletos,
   deliveryDataComplete,
   embedded = false,
+  hideLeadLink = false,
   shalomAgency,
   onUpdated,
 }: Props) {
@@ -245,7 +248,7 @@ export function CcSaleConfirmationPanel({
         </Button>
       ) : null}
 
-      {!isShopifyCod ? (
+      {!isShopifyCod && !hideLeadLink ? (
         <div>
           <Button asChild variant="outline" size="sm">
             <Link

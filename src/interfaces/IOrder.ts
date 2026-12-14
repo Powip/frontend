@@ -241,8 +241,6 @@ export interface OrderPayment {
   notes: string | null;
   /** Origen del pago: "DRIVER_LINK" si lo registró el repartidor desde su link. */
   sourceProvider?: string | null;
-  /** Lead desde el que se registró el pago; ms-ventas no deja editarlo desde la venta. */
-  leadId?: string | null;
   paymentDate: string;
   created_at: string;
   updated_at: string;
