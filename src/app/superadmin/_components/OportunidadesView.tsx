@@ -315,8 +315,11 @@ const COLUMNAS_RADAR: SheetColumn[] = [
 
 const DEF_GMV =
   "Suma del total de los pedidos de toda la red en los últimos 30 días cerrados más hoy (días de Lima): no anulados y sin leads.";
-const DEF_COD =
-  "Saldo contra entrega que el comprador todavía tiene que pagar en los pedidos de toda la red que están en tránsito (despachados y sin entregar). Los adelantos pendientes se dicen aparte.";
+/** La ventana (`window.days`) la manda «COD de la red»: no se escribe un número a mano. Sin respuesta, no se la nombra. */
+const defCod = (dias: number | undefined): string =>
+  `Saldo contra entrega que el comprador todavía tiene que pagar en los pedidos ${
+    typeof dias === "number" ? `de los últimos ${dias} días ` : ""
+  }de toda la red que están en tránsito (despachados y sin entregar). Los adelantos pendientes se dicen aparte.`;
 
 const upsells = (n: number): string => `${n} ${n === 1 ? "upsell" : "upsells"}`;
 
@@ -330,6 +333,10 @@ function KpisDeLaRed({ red, enRiesgo, ayudaRiesgo }: { red: InsightsNetwork; enR
   const cod = usePlatformCod();
   const gmv = monitor.isError ? undefined : monitor.data?.monitor.kpis.gmv;
   const totales = cod.isError ? undefined : cod.data?.totals;
+  // El monitor responde 200 aunque ms-ventas no conteste (el GMV llega en null y la sección dice qué servicio faltó): sin este
+  // aviso el «—» se leería como «no hay ventas».
+  const gmvSinLeer = !monitor.isError && monitor.data !== undefined && gmv === null;
+  const faltanDelGmv = monitor.data?.monitor.canales.faltan ?? [];
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
@@ -357,7 +364,7 @@ function KpisDeLaRed({ red, enRiesgo, ayudaRiesgo }: { red: InsightsNetwork; enR
           loading={!cod.isError && !cod.data}
           value={soles(totales?.inTransit)}
           sub={totales ? `adelantos ${soles(totales.advances)}` : undefined}
-          definicion={DEF_COD}
+          definicion={defCod(cod.isError ? undefined : cod.data?.window.days)}
         />
         <SuperKpi
           label="Empresas en riesgo"
@@ -368,10 +375,11 @@ function KpisDeLaRed({ red, enRiesgo, ayudaRiesgo }: { red: InsightsNetwork; enR
           definicion={ayudaRiesgo}
         />
       </div>
-      {monitor.isError && (
+      {(monitor.isError || gmvSinLeer) && (
         <FranjaFuente
           nombre="el GMV de la red"
-          error={monitor.error}
+          error={monitor.isError ? monitor.error : undefined}
+          detalle={!monitor.isError && faltanDelGmv.length > 0 ? `no respondió ${faltanDelGmv.join(" y ")}` : undefined}
           onReintentar={() => void monitor.refetch()}
           reintentando={!!monitor.isFetching}
         />
@@ -714,13 +722,19 @@ function Contenido({
         <CanalesDeLaRed />
       </Seccion>
 
-      <div className="mt-[26px] grid gap-4 lg:grid-cols-2">
-        <CouriersDeLaRed />
-        <div className="min-w-0 space-y-4">
-          <SegmentacionPorRubro />
-          <SegmentacionPorPlan byPlan={overview.byPlan} />
+      <Seccion
+        numero={<Package aria-hidden="true" />}
+        titulo="Couriers y segmentación"
+        subtitulo="Cómo entregan los couriers y cómo se reparte la red"
+      >
+        <div className="grid gap-4 lg:grid-cols-2">
+          <CouriersDeLaRed />
+          <div className="min-w-0 space-y-4">
+            <SegmentacionPorRubro />
+            <SegmentacionPorPlan byPlan={overview.byPlan} />
+          </div>
         </div>
-      </div>
+      </Seccion>
 
       {ofreciendo && datosOferta && (
         <OfrecerDialog {...datosOferta} fila={ofreciendo.item} onClose={() => setOfreciendo(null)} />

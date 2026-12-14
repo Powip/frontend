@@ -94,11 +94,12 @@ const COURIERS_BASE: SeccionMonitor<FilaCourier> = {
 };
 const sinFilas = { filas: [], error: false, faltan: [] };
 /** El monitor de integraciones con solo lo que usa Oportunidades: el GMV y los couriers. */
-const monitorDe = (over: { gmv?: number | null; couriers?: SeccionMonitor<FilaCourier> } = {}): RespuestaMonitor => ({
+const monitorDe = (over: { gmv?: number | null; couriers?: SeccionMonitor<FilaCourier>; faltan?: string[] } = {}): RespuestaMonitor => ({
   generadoEn: "2026-12-08T14:00:00.000Z",
   monitor: {
     kpis: { integracionesActivas: 3, pedidos: 100, gmv: over.gmv === undefined ? 12500 : over.gmv, ticket: 125, transacciones: 3, comision: 3 },
-    canales: sinFilas,
+    // Con ms-ventas caído el monitor responde 200: el GMV llega en null y `canales` nombra el servicio que faltó.
+    canales: { filas: [], error: (over.faltan ?? []).length > 0, faltan: over.faltan ?? [] },
     couriers: over.couriers ?? COURIERS_BASE,
     pagos: sinFilas,
     apps: sinFilas,
@@ -746,11 +747,44 @@ describe("KPI de la red (T6-2b)", () => {
     expect(kpi("GMV total de la red").getByText("S/ 12,500")).toBeInTheDocument();
   });
 
-  it("un GMV que el monitor no pudo armar es «—», no S/ 0", () => {
-    mockHooks.monitor = consultaOk(monitorDe({ gmv: null }));
+  it("un GMV que el monitor no pudo armar es «—», no S/ 0, y el aviso está junto a los KPI", () => {
+    // ms-ventas caído: el monitor responde 200 con el GMV en null y `canales.faltan` dice quién no contestó.
+    const monitor = consultaOk(monitorDe({ gmv: null, faltan: ["ms-ventas"] }));
+    mockHooks.monitor = monitor;
     pintar();
     expect(kpi("GMV total de la red").getByText("—")).toBeInTheDocument();
     expect(kpi("GMV total de la red").queryByText(/S\/ /)).not.toBeInTheDocument();
+    const aviso = screen.getByText("No se pudo leer el GMV de la red: no respondió ms-ventas.");
+    // Está al lado de los KPI (no solo más abajo, en Couriers): sale antes de «Alertas proactivas».
+    const alertas = screen.getByRole("region", { name: "Alertas proactivas" });
+    expect(aviso.compareDocumentPosition(alertas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(aviso.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Reintentar" }));
+    expect(monitor.refetch).toHaveBeenCalledTimes(1);
+    // Los otros tres KPI siguen con su número y no dicen nada de más.
+    expect(kpi("MRR en oportunidades").getByText("S/ 214")).toBeInTheDocument();
+    expect(kpi("COD en tránsito").getByText("S/ 3,400")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer el COD en tránsito.")).not.toBeInTheDocument();
+  });
+
+  it("si el GMV llega en null y el monitor no nombra ningún servicio, el aviso sigue sin inventar uno", () => {
+    mockHooks.monitor = consultaOk(monitorDe({ gmv: null }));
+    pintar();
+    expect(screen.getByText("No se pudo leer el GMV de la red.")).toBeInTheDocument();
+    expect(kpi("GMV total de la red").getByText("—")).toBeInTheDocument();
+  });
+
+  it("con GMV, ni el monitor completo ni el aviso del GMV aparecen", () => {
+    pintar();
+    expect(screen.queryByText(/No se pudo leer el GMV/)).not.toBeInTheDocument();
+  });
+
+  it("la definición del COD dice la ventana que mandó «COD de la red», no un número escrito", async () => {
+    mockHooks.cod = consultaOk({ ...codDe(), window: { from: "2026-11-24", to: "2026-12-08", days: 14 } });
+    pintar();
+    fireEvent.focus(within(screen.getByRole("region", { name: "COD en tránsito" })).getByRole("button", { name: "Qué significa COD en tránsito" }));
+    const texto = (await screen.findByRole("tooltip")).textContent ?? "";
+    expect(texto).toContain("en los pedidos de los últimos 14 días de toda la red");
+    expect(texto).not.toContain("30 días");
   });
 
   it("mientras llega una fuente solo su KPI carga", () => {
@@ -964,7 +998,7 @@ describe("Canales de venta y orden de los bloques (T6-2b)", () => {
     expect(screen.getByRole("table", { name: "Add-ons de la red" })).toBeInTheDocument();
   });
 
-  it("los bloques van en el orden del mockup", () => {
+  it("los bloques siguen el orden del plan: KPI, alertas, radar, add-ons, canales, y couriers con segmentación", () => {
     pintar();
     const orden = [
       "MRR en oportunidades",
@@ -975,11 +1009,22 @@ describe("Canales de venta y orden de los bloques (T6-2b)", () => {
       "Radar de Upsell — toda la red",
       "Add-ons de la red",
       "Canales de venta de la red",
+      "Couriers y segmentación",
       "Couriers de la red",
       "Segmentación de la red por rubro",
       "Segmentación de la red por plan",
     ];
     const nombres = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label") ?? "");
     expect(nombres.filter((n) => orden.includes(n))).toEqual(orden);
+  });
+
+  it("Couriers y segmentación tienen su propio encabezado: no cuelgan de «Canales de venta de la red»", () => {
+    pintar();
+    expect(screen.getByRole("heading", { level: 2, name: "Couriers y segmentación" })).toBeInTheDocument();
+    const propio = region("Couriers y segmentación");
+    for (const nombre of ["Couriers de la red", "Segmentación de la red por rubro", "Segmentación de la red por plan"]) {
+      expect(propio.getByRole("region", { name: nombre })).toBeInTheDocument();
+      expect(region("Canales de venta de la red").queryByRole("region", { name: nombre })).not.toBeInTheDocument();
+    }
   });
 });
