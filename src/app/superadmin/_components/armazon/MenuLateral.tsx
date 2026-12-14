@@ -84,13 +84,14 @@ export function MenuLateral({
   onCerrar: () => void;
 }) {
   const { auth, logout } = useAuth();
-  const { avisos, cargando, incompleto } = useAvisosPanel();
+  const { avisos, esperando, incompleto } = useAvisosPanel();
   const activa = seccionDe(pathname).seccion.clave;
   const visibles = SECCIONES_SA.filter((s) => puedeVer(rol, s.clave));
   const nombre = nombreDeUsuario(auth?.user);
   const pendientes = avisos.length;
-  // Sin todos los datos, una lista vacía no es «0 tareas»: va «—» y el aviso de que faltó leer algo.
-  const textoPendientes = cargando
+  // Mientras alguna consulta carga va «…» (cargar no es fallar). Ya asentado, sin todos los datos una lista vacía no es
+  // «0 tareas»: va «—» y el aviso de que faltó leer algo.
+  const textoPendientes = esperando
     ? "…"
     : incompleto && pendientes === 0
       ? "—"
@@ -178,7 +179,7 @@ export function MenuLateral({
               <b className="text-[13px] text-white">{textoPendientes}</b>
               <span className="rounded-full bg-[var(--sa-primary)] px-[9px] py-[3px] text-[11px] font-bold text-white">Ver</span>
             </span>
-            {incompleto && !cargando && (
+            {incompleto && !esperando && (
               <span className="mt-1.5 block text-[11px] leading-snug text-[#F8A5AE]">No se pudieron leer todos los datos</span>
             )}
           </Link>

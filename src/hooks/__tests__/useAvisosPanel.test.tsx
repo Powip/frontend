@@ -23,7 +23,7 @@ const aviso = (id: string, tone: InsightsAlert["tone"]): InsightsAlert => ({
   amount: null,
 });
 
-const consulta = <T,>(data: T | undefined, over: Record<string, unknown> = {}) => ({ data, isPending: data === undefined, ...over });
+const consulta = <T,>(data: T | undefined, over: Record<string, unknown> = {}) => ({ data, isPending: data === undefined, isError: false, ...over });
 
 beforeEach(() => {
   mockHooks.insights = consulta({ alerts: [aviso("a", "bad"), aviso("b", "warn")] });
@@ -104,13 +104,17 @@ describe("incompleto: la lista puede estar faltándole algo", () => {
     expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
   });
 
-  it("servicios o Activación que todavía no respondieron son incompleta (no se puede afirmar que no hay avisos)", () => {
+  it("servicios o Activación que todavía no respondieron NO son incompleta: solo falta esperar (esperando)", () => {
     mockHooks.servicios = consulta(undefined);
-    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+    const conServicios = renderHook(() => useAvisosPanel()).result.current;
+    expect(conServicios.incompleto).toBe(false);
+    expect(conServicios.esperando).toBe(true);
 
     mockHooks.servicios = consulta({ servicios: [] });
     mockHooks.activacion = consulta(undefined);
-    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+    const conActivacion = renderHook(() => useAvisosPanel()).result.current;
+    expect(conActivacion.incompleto).toBe(false);
+    expect(conActivacion.esperando).toBe(true);
   });
 
   it("no cambia avisos ni cargando", () => {
@@ -118,5 +122,51 @@ describe("incompleto: la lista puede estar faltándole algo", () => {
     const { result } = renderHook(() => useAvisosPanel());
     expect(result.current.avisos.map((a) => a.id)).toEqual(["a", "altas-fuera-de-plazo", "b"]);
     expect(result.current.cargando).toBe(false);
+  });
+});
+
+// T6-1 (revisión final): una consulta que todavía carga no es una consulta que falló.
+describe("esperando: alguna de las tres consultas todavía no respondió", () => {
+  const fallo = { isError: true, isPending: false };
+
+  it("insights respondió y servicios sigue pendiente: incompleto false y esperando true", () => {
+    mockHooks.servicios = consulta(undefined);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(false);
+    expect(result.current.esperando).toBe(true);
+    expect(result.current.cargando).toBe(false);
+  });
+
+  it("con servicios caído: incompleto true y ya no está esperando", () => {
+    mockHooks.servicios = consulta(undefined, fallo);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(true);
+    expect(result.current.esperando).toBe(false);
+  });
+
+  it("con Activación caída: incompleto true", () => {
+    mockHooks.activacion = consulta(undefined, fallo);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(true);
+    expect(result.current.esperando).toBe(false);
+  });
+
+  it("con todo respondido bien, ni incompleto ni esperando", () => {
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(false);
+    expect(result.current.esperando).toBe(false);
+  });
+
+  it("insights todavía pendiente: esperando true (y cargando true, como hasta ahora)", () => {
+    mockHooks.insights = consulta(undefined);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.esperando).toBe(true);
+    expect(result.current.cargando).toBe(true);
+    expect(result.current.incompleto).toBe(false);
+  });
+
+  it("Activación todavía pendiente: esperando true", () => {
+    mockHooks.activacion = consulta(undefined);
+    expect(renderHook(() => useAvisosPanel()).result.current.esperando).toBe(true);
   });
 });

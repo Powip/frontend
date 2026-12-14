@@ -5,7 +5,12 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { InsightsAlert } from "@/lib/superadmin/types";
 import { Campana } from "../_components/armazon/Campana";
 
-const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } = { avisos: [], cargando: false, incompleto: false };
+const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean; esperando: boolean } = {
+  avisos: [],
+  cargando: false,
+  incompleto: false,
+  esperando: false,
+};
 jest.mock("@/hooks/useAvisosPanel", () => ({ useAvisosPanel: () => mockAvisos }));
 
 const aviso = (id: string, tone: InsightsAlert["tone"], text: string): InsightsAlert => ({
@@ -25,6 +30,7 @@ beforeEach(() => {
   ];
   mockAvisos.cargando = false;
   mockAvisos.incompleto = false;
+  mockAvisos.esperando = false;
 });
 
 it("con 3 avisos el botón dice «Avisos (3)» y muestra el número", () => {
@@ -141,15 +147,56 @@ describe("cuando no se pudo leer todo", () => {
     expect(screen.queryByText("No se pudieron leer todos los datos.")).not.toBeInTheDocument();
   });
 
-  it("mientras carga y no hay avisos dice que carga, no que no hay nada", () => {
+  it("mientras carga y no hay avisos dice que carga, no que no hay nada ni que no se pudo leer", () => {
     mockAvisos.avisos = [];
     mockAvisos.cargando = true;
-    mockAvisos.incompleto = true;
+    mockAvisos.esperando = true;
     render(<Campana />);
 
     fireEvent.click(screen.getByRole("button", { name: "Avisos (0)" }));
 
     expect(screen.getByText("Cargando avisos…")).toBeInTheDocument();
     expect(screen.queryByText("No hay nada para atender hoy")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No se pudieron leer/)).not.toBeInTheDocument();
+  });
+
+  it("esperando alguna consulta y sin avisos dice «Cargando avisos…» aunque insights ya haya respondido", () => {
+    mockAvisos.avisos = [];
+    mockAvisos.esperando = true;
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (0)" }));
+
+    expect(screen.getByText("Cargando avisos…")).toBeInTheDocument();
+    expect(screen.queryByText(/No se pudieron leer/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Sin avisos con los datos que llegaron")).not.toBeInTheDocument();
+  });
+
+  it("esperando alguna consulta y con avisos muestra la lista y una línea tenue, sin el rojo de «no se pudo leer»", () => {
+    mockAvisos.esperando = true;
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (3)" }));
+
+    expect(within(screen.getByRole("dialog")).getAllByRole("link")).toHaveLength(3);
+    const linea = screen.getByText("Todavía cargando algunos datos");
+    expect(linea).toBeInTheDocument();
+    expect(linea).not.toHaveClass("text-pc-bad");
+    expect(screen.queryByText(/No se pudieron leer/)).not.toBeInTheDocument();
+  });
+
+  it("ya sin esperar no queda la línea de «Todavía cargando»", () => {
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (3)" }));
+
+    expect(screen.queryByText("Todavía cargando algunos datos")).not.toBeInTheDocument();
+  });
+
+  it("el contador del ícono sigue mostrando los avisos mientras espera", () => {
+    mockAvisos.esperando = true;
+    render(<Campana />);
+
+    expect(screen.getByRole("button", { name: "Avisos (3)" })).toHaveTextContent("3");
   });
 });

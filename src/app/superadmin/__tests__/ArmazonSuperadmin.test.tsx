@@ -43,10 +43,11 @@ jest.mock("@/hooks/useSuperadminData", () => {
 });
 jest.mock("@/hooks/useLeads", () => ({ useLeads: () => ({ data: undefined }) }));
 
-const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } = {
+const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean; esperando: boolean } = {
   avisos: [],
   cargando: false,
   incompleto: false,
+  esperando: false,
 };
 jest.mock("@/hooks/useAvisosPanel", () => ({ useAvisosPanel: () => mockAvisos }));
 
@@ -80,6 +81,7 @@ beforeEach(() => {
   mockAvisos.avisos = [];
   mockAvisos.cargando = false;
   mockAvisos.incompleto = false;
+  mockAvisos.esperando = false;
   window.localStorage.clear();
 });
 
@@ -209,13 +211,34 @@ it("Centro de Acción con datos incompletos cuenta lo que llegó y lo avisa", ()
 
 it("la tarjeta Centro de Acción espera mientras cargan los avisos", () => {
   mockAvisos.cargando = true;
-  mockAvisos.incompleto = true;
+  mockAvisos.esperando = true;
   montar();
 
   const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
   expect(tarjeta).toHaveTextContent("…");
   expect(tarjeta).not.toHaveTextContent(/tareas pendientes/);
-  expect(tarjeta).not.toHaveTextContent("No se pudieron leer todos los datos");
+  expect(tarjeta).not.toHaveTextContent("No se pudieron leer");
+});
+
+it("Centro de Acción esperando otra consulta (insights ya llegó) muestra «…», sin número ni línea roja", () => {
+  mockAvisos.esperando = true;
+  montar();
+
+  const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
+  expect(tarjeta).toHaveTextContent("…");
+  expect(tarjeta).not.toHaveTextContent(/\d/);
+  expect(tarjeta).not.toHaveTextContent("No se pudieron leer");
+});
+
+it("Centro de Acción esperando con avisos que ya llegaron igual muestra «…» (no un número a medias)", () => {
+  mockAvisos.avisos = [aviso("a")];
+  mockAvisos.esperando = true;
+  montar();
+
+  const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
+  expect(tarjeta).toHaveTextContent("…");
+  expect(tarjeta).not.toHaveTextContent(/tarea/);
+  expect(tarjeta).not.toHaveTextContent("No se pudieron leer");
 });
 
 const abrirMenuDeUsuario = () =>

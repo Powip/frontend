@@ -14,11 +14,13 @@ import type { InsightsAlert } from "@/lib/superadmin/types";
  *
  * Orden: servicios caídos, los rojos («bad») del backend, el de Activación (un «warn») y el resto del backend.
  * `cargando` es el de insights: mientras no llega, la lista todavía no está completa.
- * `incompleto` dice que la lista puede estar faltándole algo: insights caído, alguna de sus fuentes en ERROR, o servicios o
- * Activación caídos o sin responder todavía. Quien muestre «no hay nada para atender» tiene que mirarlo: una lista vacía e
- * incompleta no es un «todo bien».
+ * `esperando` es que alguna de las tres consultas (insights, servicios, Activación) todavía no respondió: la lista puede
+ * crecer. Cargar no es fallar: quien muestre algo mientras tanto dice «cargando», nunca «no se pudo leer».
+ * `incompleto` dice que la lista está faltándole algo por una falla real: insights caído, alguna de sus fuentes en ERROR, o
+ * servicios o Activación caídos. Quien muestre «no hay nada para atender» tiene que mirar los dos: una lista vacía mientras
+ * se espera o incompleta no es un «todo bien».
  */
-export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } {
+export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean; esperando: boolean } {
   const insights = useAdminInsights();
   const servicios = useServicios();
   const activacion = useActivacion();
@@ -41,9 +43,8 @@ export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean; 
     insights.isError ||
     Object.values(insights.data?.sources ?? {}).some((estado) => estado === "ERROR") ||
     servicios.isError ||
-    servicios.data === undefined ||
-    activacion.isError ||
-    activacion.data === undefined;
+    activacion.isError;
+  const esperando = insights.isPending || servicios.isPending || activacion.isPending;
 
-  return { avisos, cargando: insights.isPending, incompleto };
+  return { avisos, cargando: insights.isPending, incompleto, esperando };
 }
