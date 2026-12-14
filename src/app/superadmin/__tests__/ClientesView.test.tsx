@@ -258,7 +258,7 @@ describe("lo que llega del backend", () => {
   it("estado, pastillas, uso, último ingreso y trabajados salen de la fila", () => {
     cambiarFila("c1", { renewalOff: true });
     pintar();
-    expect(filaDe("Empresa c1")).toHaveTextContent("Paga");
+    expect(filaDe("Empresa c1")).toHaveTextContent("Activo");
     expect(filaDe("Empresa c1")).toHaveTextContent("Renovación apagada");
     expect(filaDe("Empresa c1")).toHaveTextContent("Activa");
     expect(filaDe("Empresa c1")).toHaveTextContent("hace 5 h");
@@ -920,7 +920,7 @@ describe("Excel (pide todo lo filtrado: page_size=all)", () => {
     expect(filasExcel().find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Ninguna");
     expect(filasExcel().find((f) => f.empresa === "Nombre u9 Prueba")?.integraciones).toBe("sin datos");
     expect(filasExcel().find((f) => f.empresa === "Empresa c4")).toEqual(
-      expect.objectContaining({ estado: "Sin plan", uso: "Abandonada", creados: 448, mrr: null }),
+      expect.objectContaining({ estado: "Sin pago", uso: "Abandonada", creados: 448, mrr: null }),
     );
   });
 
@@ -1081,6 +1081,49 @@ describe("ficha", () => {
     pintar();
     expect(mockFicha).toHaveBeenLastCalledWith("c2");
     expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+  });
+
+  // T6-1: el buscador global de la barra superior lleva a una empresa con `/superadmin/clientes?ficha=<key>`; si ya se está
+  // en Clientes la ruta no se vuelve a montar, así que la ficha tiene que seguir a la URL.
+  describe("T6-1: la ficha sigue a ?ficha= estando ya en Clientes", () => {
+    it("un ?ficha= nuevo abre esa ficha, y otro posterior cambia a la nueva", () => {
+      const r = render(vista());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      mockQuery = "ficha=c2";
+      r.rerender(vista());
+      expect(mockFicha).toHaveBeenLastCalledWith("c2");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+
+      mockQuery = "ficha=c1";
+      r.rerender(vista());
+      expect(mockFicha).toHaveBeenLastCalledWith("c1");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+    });
+
+    it("cerrar la ficha que llegó por la URL la quita de la URL, así el mismo enlace se puede volver a abrir", () => {
+      mockQuery = "ficha=c2&filtro=mora";
+      const r = render(vista());
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      // Los demás filtros de la URL se quedan.
+      expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/clientes?filtro=mora", { scroll: false });
+
+      mockQuery = "filtro=mora";
+      r.rerender(vista());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      mockQuery = "filtro=mora&ficha=c2";
+      r.rerender(vista());
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+    });
+
+    it("cerrar una ficha abierta con un clic en la lista (sin ?ficha=) no toca la URL", () => {
+      pintar();
+      const ficha = abrir(data.rows[0].name);
+      fireEvent.keyDown(ficha, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
   });
 
   describe("T5-7: la ficha se lee por su clave (admin/insights/{key})", () => {

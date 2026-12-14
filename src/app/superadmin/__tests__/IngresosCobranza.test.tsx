@@ -255,7 +255,7 @@ describe("Cobranza de hoy", () => {
     expect(filaDe(tarjeta, "Tienda Enviada")).toHaveTextContent("Correo automático");
     expect(estado("Tienda Fallida", "Falló el correo")).toHaveClass("bg-pc-bad-soft");
     expect(filaDe(tarjeta, "Tienda Fallida")).toHaveTextContent("3 intentos · no salió el correo");
-    expect(estado("Tienda Salteada", "No corresponde")).toHaveClass("bg-pc-border-soft");
+    expect(estado("Tienda Salteada", "No corresponde")).toHaveClass("bg-[var(--sa-gray-soft,var(--pc-border-soft))]");
     expect(filaDe(tarjeta, "Tienda Salteada")).toHaveTextContent("Ya pagó o se corrió el fin");
     expect(estado("Tienda Marcada", "Avisado a mano")).toHaveClass("bg-pc-info-soft");
     expect(filaDe(tarjeta, "Tienda Marcada")).toHaveTextContent("Llamada · el 10-12 · Paga mañana");

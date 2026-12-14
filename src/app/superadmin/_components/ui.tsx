@@ -1,13 +1,23 @@
 "use client";
 
 /**
- * Piezas visuales del superadmin (FEAT-37), con los tokens `pc-*` del Panel de control. Cada bloque de datos carga y
- * falla solo (`Bloque`); los estados llevan texto, no solo color.
+ * Piezas visuales del superadmin (FEAT-37), con los tokens `pc-*` del Panel de control (que bajo `body.sa-tema` toman la
+ * paleta del mockup, ver `src/styles/superadmin.css`). Cada bloque de datos carga y falla solo (`Bloque`); los estados
+ * llevan texto, no solo color.
  */
 
-import type { ReactNode } from "react";
+import { EllipsisVertical, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { Fragment, type ReactNode } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { blockProblem } from "@/lib/superadmin/model";
@@ -42,6 +52,21 @@ export interface MetaKpi {
   formato: (n: number) => string;
 }
 
+/** Los cinco colores de acento del mockup (`.ic.violet|green|amber|red|blue`); «teal» es el primario. */
+export type TonoSa = "teal" | "green" | "amber" | "red" | "blue";
+
+/** Fondo y color del cuadrito de ícono de un KPI, por tono. */
+const ICONO_KPI: Record<TonoSa, string> = {
+  teal: "bg-pc-primary-soft text-pc-primary",
+  green: "bg-[var(--sa-green-soft)] text-[color:var(--sa-green)]",
+  amber: "bg-[var(--sa-amber-soft)] text-[color:var(--sa-amber)]",
+  red: "bg-[var(--sa-red-soft)] text-[color:var(--sa-red)]",
+  blue: "bg-[var(--sa-blue-soft)] text-[color:var(--sa-blue)]",
+};
+
+/** Sombra de las tarjetas del mockup (`--shadow`). Va literal: una `var()` ambigua la tomaría por color. */
+const SOMBRA_SA = "shadow-[0_1px_2px_rgba(16,20,40,0.04),0_4px_16px_rgba(16,20,40,0.04)]";
+
 export function SuperKpi({
   label,
   value,
@@ -49,6 +74,9 @@ export function SuperKpi({
   definicion,
   meta,
   loading = false,
+  icono: Icono,
+  tono = "teal",
+  variacion,
 }: {
   label: string;
   value: ReactNode;
@@ -56,17 +84,45 @@ export function SuperKpi({
   definicion?: ReactNode;
   meta?: MetaKpi;
   loading?: boolean;
+  /** Con ícono el KPI toma el aspecto del mockup: cuadrito de color, etiqueta chica y valor grande. */
+  icono?: LucideIcon;
+  tono?: TonoSa;
+  /** La flecha y el texto que ya dijo el servidor («14%»): acá no se calcula nada. */
+  variacion?: { texto: string; sube: boolean };
 }) {
   const avance = meta && meta.objetivo > 0 ? Math.round((meta.actual / meta.objetivo) * 100) : null;
+  const conIcono = !!Icono;
+  const etiqueta = (
+    <h3
+      className={cn(
+        "flex items-center gap-1.5 text-[11px] uppercase text-pc-text-muted",
+        conIcono ? "font-semibold tracking-[0.3px]" : "font-bold tracking-[0.08em]",
+      )}
+    >
+      <span className="break-words">{label}</span>
+      {definicion && <Definicion termino={label}>{definicion}</Definicion>}
+    </h3>
+  );
   return (
     <section
       aria-label={label}
-      className="flex min-w-0 flex-col rounded-2xl border border-pc-border bg-pc-card p-4 shadow-[0_1px_2px_rgba(16,32,42,0.04)]"
+      className={cn(
+        "flex min-w-0 flex-col border border-pc-border bg-pc-card",
+        conIcono
+          ? cn("rounded-[14px] px-4 py-[15px]", SOMBRA_SA)
+          : "rounded-2xl p-4 shadow-[0_1px_2px_rgba(16,32,42,0.04)]",
+      )}
     >
-      <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">
-        <span className="break-words">{label}</span>
-        {definicion && <Definicion termino={label}>{definicion}</Definicion>}
-      </h3>
+      {Icono ? (
+        <div className="mb-[11px] flex items-center gap-[9px]">
+          <span aria-hidden="true" className={cn("grid size-8 shrink-0 place-items-center rounded-[9px]", ICONO_KPI[tono])}>
+            <Icono className="size-4" />
+          </span>
+          {etiqueta}
+        </div>
+      ) : (
+        etiqueta
+      )}
       {loading ? (
         <div className="mt-2 space-y-2" role="status" aria-busy="true" aria-label={`Cargando ${label}`}>
           <Skeleton className="h-7 w-28" />
@@ -74,10 +130,26 @@ export function SuperKpi({
         </div>
       ) : (
         <>
-          <p className="mt-1.5 break-words text-xl font-bold leading-tight tabular-nums tracking-tight text-pc-text sm:text-2xl">
+          <p
+            className={cn(
+              "break-words leading-tight tabular-nums text-pc-text",
+              conIcono
+                ? "text-[23px] font-extrabold tracking-[-0.6px]"
+                : "mt-1.5 text-xl font-bold tracking-tight sm:text-2xl",
+            )}
+          >
             {value}
           </p>
-          {sub && <div className="mt-1 text-[12px] text-pc-text-muted">{sub}</div>}
+          {(sub || variacion) && (
+            <div className={cn("mt-1 text-pc-text-muted", conIcono ? "text-[11px]" : "text-[12px]")}>
+              {variacion && (
+                <span className={cn("mr-1 text-[11px] font-bold", variacion.sube ? "text-pc-ok" : "text-pc-bad")}>
+                  {variacion.sube ? "▲" : "▼"} {variacion.texto}
+                </span>
+              )}
+              {sub}
+            </div>
+          )}
           {meta && avance !== null && (
             <div className="mt-2">
               <div className="flex justify-between text-[11px] text-pc-text-muted">
@@ -187,21 +259,23 @@ export function textoDelServidor(error: unknown): string | undefined {
   return typeof texto === "string" ? texto : undefined;
 }
 
-type Tono = "ok" | "warn" | "bad" | "info" | "neutro";
+type Tono = "ok" | "warn" | "bad" | "info" | "neutro" | "teal";
 
+/** Las insignias del mockup (`.b-green|amber|red|blue|gray|violet`): con `sa-tema`, `pc-*` ya trae sus colores. */
 const TONO: Record<Tono, string> = {
   ok: "bg-pc-ok-soft text-pc-ok",
   warn: "bg-pc-warn-soft text-pc-warn",
   bad: "bg-pc-bad-soft text-pc-bad",
   info: "bg-pc-info-soft text-pc-info",
-  neutro: "bg-pc-border-soft text-pc-text-muted",
+  neutro: "bg-[var(--sa-gray-soft,var(--pc-border-soft))] text-[color:var(--sa-gray-ink,var(--pc-text-muted))]",
+  teal: "bg-pc-primary-soft text-pc-primary",
 };
 
 export function Pastilla({ tono = "neutro", children, className }: { tono?: Tono; children: ReactNode; className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
+        "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold",
         TONO[tono],
         className,
       )}
@@ -239,11 +313,11 @@ export function PastillaConRazones({ tono, razones, children }: { tono: Tono; ra
 }
 
 export const ESTADO_CLIENTE: Record<ClientState, { texto: string; tono: Tono }> = {
-  PAYING: { texto: "Paga", tono: "ok" },
+  PAYING: { texto: "Activo", tono: "ok" },
   OVERDUE: { texto: "En mora", tono: "bad" },
   COURTESY: { texto: "Cortesía", tono: "info" },
   LOST: { texto: "Se fue", tono: "warn" },
-  NEVER_PAID: { texto: "Sin plan", tono: "neutro" },
+  NEVER_PAID: { texto: "Sin pago", tono: "neutro" },
 };
 
 export function EstadoCliente({ state }: { state: ClientState | null }) {
@@ -276,5 +350,172 @@ export function BotonExcel({ onClick, disabled, title }: { onClick: () => void; 
     >
       Excel
     </button>
+  );
+}
+
+/** Una acción de encabezado: enlace si trae `href`, botón si trae `onClick`; sin ninguno, solo el texto. */
+interface AccionEncabezado {
+  texto: string;
+  href?: string;
+  onClick?: () => void;
+}
+
+function EnlaceAccion({ accion, className }: { accion: AccionEncabezado; className: string }) {
+  const clase = cn("font-semibold text-pc-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary", className);
+  const texto = `${accion.texto} →`;
+  if (accion.href) {
+    return (
+      <Link href={accion.href} className={clase}>
+        {texto}
+      </Link>
+    );
+  }
+  if (accion.onClick) {
+    return (
+      <button type="button" onClick={accion.onClick} className={clase}>
+        {texto}
+      </button>
+    );
+  }
+  return <span className={cn("font-semibold text-pc-primary", className)}>{texto}</span>;
+}
+
+/** `.card` del mockup: encabezado con título, subtítulo, insignia y «texto →» a la derecha; cuerpo con su margen. */
+export function Tarjeta({
+  titulo,
+  subtitulo,
+  accion,
+  insignia,
+  children,
+  className,
+}: {
+  titulo: string;
+  subtitulo?: string;
+  accion?: AccionEncabezado;
+  insignia?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section aria-label={titulo} className={cn("min-w-0 rounded-[14px] border border-pc-border bg-pc-card", SOMBRA_SA, className)}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-pc-border px-[17px] py-3.5">
+        <h3 className="text-[13px] font-bold text-pc-text">{titulo}</h3>
+        {subtitulo && <span className="text-[11px] font-medium text-pc-text-muted">{subtitulo}</span>}
+        {insignia}
+        {accion && <EnlaceAccion accion={accion} className="ml-auto text-[11px]" />}
+      </div>
+      <div className="px-[17px] py-[15px]">{children}</div>
+    </section>
+  );
+}
+
+/** `.sec-head` del mockup: cuadrito numerado, título, subtítulo y, a la derecha, «texto →» o una barra de herramientas. */
+export function SecHead({
+  numero,
+  titulo,
+  subtitulo,
+  accion,
+  primero = false,
+  children,
+}: {
+  numero: number | string;
+  titulo: string;
+  subtitulo?: string;
+  accion?: AccionEncabezado;
+  /** El primero de la página va casi pegado al borde de arriba. */
+  primero?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={cn("mb-[13px] flex flex-wrap items-center gap-2.5", primero ? "mt-1" : "mt-[26px]")}>
+      <span
+        aria-hidden="true"
+        className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-pc-primary-soft text-[12px] font-extrabold text-pc-primary"
+      >
+        {numero}
+      </span>
+      <h2 className="text-[14px] font-extrabold tracking-[-0.2px] text-pc-text">{titulo}</h2>
+      {subtitulo && <span className="text-[11px] font-medium text-pc-text-muted">{subtitulo}</span>}
+      {(accion || children) && (
+        <div className="ml-auto flex items-center gap-3">
+          {children}
+          {accion && <EnlaceAccion accion={accion} className="text-[11.5px]" />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Los ocho colores fijos de las empresas del mockup (`AV`): el mismo `id` siempre cae en el mismo. */
+const COLORES_AVATAR = ["#0891B2", "#7C3AED", "#027778", "#F5A623", "#94A3B8", "#12B886", "#EC4899", "#3B82F6"];
+
+function colorDeAvatar(id: string): string {
+  let suma = 0;
+  for (let i = 0; i < id.length; i++) suma = (suma * 31 + id.charCodeAt(i)) >>> 0;
+  return COLORES_AVATAR[suma % COLORES_AVATAR.length];
+}
+
+/** `.co .av` del mockup: cuadrito 26×26 con la inicial de la empresa en blanco y un color fijo por `id`. */
+export function AvatarInicial({ nombre, id }: { nombre: string; id: string }) {
+  const inicial = Array.from(nombre.trim())[0]?.toUpperCase() ?? "?";
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-[26px] shrink-0 place-items-center rounded-[7px] text-[11px] font-extrabold text-white"
+      style={{ backgroundColor: colorDeAvatar(id) }}
+    >
+      {inicial}
+    </span>
+  );
+}
+
+export interface AccionMenuFila {
+  texto: string;
+  icono?: LucideIcon;
+  onSelect: () => void;
+  /** La acción destructiva va en rojo. */
+  peligro?: boolean;
+  /** Una línea fina antes de esta opción, para separar la zona de riesgo. */
+  separadorAntes?: boolean;
+}
+
+/** `.kebab` + `.menu` del mockup: el botón de tres puntos de una fila y su menú de acciones (DropdownMenu de shadcn). */
+export function MenuFila({ etiqueta, acciones }: { etiqueta: string; acciones: AccionMenuFila[] }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Acciones de ${etiqueta}`}
+          onClick={(event) => event.stopPropagation()}
+          className="grid size-7 place-items-center rounded-lg border border-transparent text-pc-text-muted outline-none hover:bg-[var(--sa-gray-soft,var(--pc-border-soft))] focus-visible:ring-2 focus-visible:ring-pc-primary data-[state=open]:bg-[var(--sa-gray-soft,var(--pc-border-soft))]"
+        >
+          <EllipsisVertical aria-hidden="true" className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      {/* El `DropdownMenuContent` de la app no usa Portal: sus opciones son hijas de la fila y los eventos de React suben por
+          el árbol igual. Sin esto, elegir «Suspender» también abriría la ficha de una fila con `onClick` o `onKeyDown`. */}
+      <DropdownMenuContent
+        className="min-w-[190px] p-1.5"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {acciones.map(({ texto, icono: Icono, onSelect, peligro, separadorAntes }) => (
+          <Fragment key={texto}>
+            {separadorAntes && <DropdownMenuSeparator className="mx-0.5 my-[5px] bg-pc-border" />}
+            <DropdownMenuItem
+              onSelect={() => onSelect()}
+              className={cn(
+                "items-center gap-[9px] rounded-lg px-2.5 py-2 text-[12.5px] font-medium",
+                peligro ? "text-pc-bad hover:text-pc-bad focus:text-pc-bad" : "text-pc-text",
+              )}
+            >
+              {Icono && <Icono aria-hidden="true" className={cn("size-[15px] shrink-0", peligro ? "text-pc-bad" : "text-pc-text-muted")} />}
+              {texto}
+            </DropdownMenuItem>
+          </Fragment>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

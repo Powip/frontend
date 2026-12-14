@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { LineChart } from "@/components/panel-control/charts/LineChart";
 import { PanelCard } from "@/components/panel-control/PanelCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/chart";
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
+import { useAvisosPanel } from "@/hooks/useAvisosPanel";
 import { useActivacion, useAdminInsights, useAdminOverview, useServicios } from "@/hooks/useSuperadminData";
-import { avisoActivacion } from "@/lib/superadmin/activacion";
 import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
-import { avisoServicios, blockProblem, mesesConMovimiento } from "@/lib/superadmin/model";
+import { blockProblem, mesesConMovimiento } from "@/lib/superadmin/model";
 import type { AdminOverview, FuenteInsights, InsightsAlert } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { Bloque, SuperKpi } from "./ui";
@@ -120,19 +119,9 @@ export function ResumenView() {
   // T5-3: «N altas fuera de plazo» sale de la cola de Activación (`outOfTime`). Tampoco es crítica.
   const activacion = useActivacion();
 
-  const avisos = useMemo(() => {
-    const deServicios = avisoServicios(servicios.data?.servicios);
-    const deInsights = insights.data?.alerts ?? [];
-    // El de Activación (un «warn») va después de los rojos del backend, sin tocar el orden de los demás.
-    const deActivacion = avisoActivacion(activacion.data);
-    const corte = deInsights.reduce((ultimo, a, i) => (a.tone === "bad" ? i + 1 : ultimo), 0);
-    return [
-      ...(deServicios ? [deServicios] : []),
-      ...deInsights.slice(0, corte),
-      ...(deActivacion ? [deActivacion] : []),
-      ...deInsights.slice(corte),
-    ];
-  }, [servicios.data, insights.data, activacion.data]);
+  // La lista vive en `useAvisosPanel` (la comparten el menú lateral y la campana); acá se siguen leyendo las tres consultas
+  // para las franjas de error y el estado «cargando» de abajo (react-query las comparte: no se piden dos veces).
+  const { avisos } = useAvisosPanel();
 
   const caidos: Caida[] = [];
   if (insights.isError)
@@ -188,7 +177,7 @@ export function ResumenView() {
         {(data) => <Tarjetas overview={data} />}
       </Bloque>
 
-      <section aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
+      <section id="centro-de-accion" aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h2>
         {cargandoAvisos ? (
           <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
