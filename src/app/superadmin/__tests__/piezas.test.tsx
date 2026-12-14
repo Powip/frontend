@@ -4,11 +4,14 @@
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DollarSign, PauseCircle } from "lucide-react";
+import { DollarSign, PauseCircle, Users } from "lucide-react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   AvatarInicial,
+  avanceMeta,
   ESTADO_CLIENTE,
   EstadoCliente,
+  MasFiltros,
   MenuFila,
   Pastilla,
   SecHead,
@@ -144,6 +147,57 @@ describe("Tarjeta", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  it("Tarjeta con herramientas, id y definición", () => {
+    render(
+      <TooltipProvider>
+        <Tarjeta
+          titulo="Vencimientos"
+          id="vencimientos"
+          herramientas={<button type="button">Excel</button>}
+          definicion="Qué es"
+          accion={{ texto: "Ver todos", href: "/superadmin/ingresos" }}
+        >
+          <p>Contenido</p>
+        </Tarjeta>
+      </TooltipProvider>,
+    );
+    const tarjeta = screen.getByRole("region", { name: "Vencimientos" });
+    expect(tarjeta).toHaveAttribute("id", "vencimientos");
+    expect(within(tarjeta).getByRole("button", { name: "Excel" })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("button", { name: "Qué significa Vencimientos" })).toBeInTheDocument();
+    // Lo de siempre sigue donde estaba: la acción del encabezado y el cuerpo.
+    expect(within(tarjeta).getByRole("link", { name: "Ver todos →" })).toHaveAttribute("href", "/superadmin/ingresos");
+    expect(tarjeta).toHaveTextContent("Contenido");
+  });
+
+  it("las herramientas van antes de la acción, las dos a la derecha del encabezado", () => {
+    render(
+      <Tarjeta titulo="Vencimientos" herramientas={<button type="button">Excel</button>} accion={{ texto: "Ver todos", href: "/x" }}>
+        x
+      </Tarjeta>,
+    );
+    const excel = screen.getByRole("button", { name: "Excel" });
+    const enlace = screen.getByRole("link", { name: "Ver todos →" });
+    expect(excel.compareDocumentPosition(enlace) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(excel.parentElement).toHaveClass("ml-auto");
+  });
+
+  it("sin herramientas, id ni definición queda como hoy", () => {
+    render(<Tarjeta titulo="Simple">x</Tarjeta>);
+    const tarjeta = screen.getByRole("region", { name: "Simple" });
+    expect(tarjeta).not.toHaveAttribute("id");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("el subtítulo puede ser un nodo", () => {
+    render(
+      <Tarjeta titulo="Con nodo" subtitulo={<b>en negrita</b>}>
+        x
+      </Tarjeta>,
+    );
+    expect(screen.getByText("en negrita").tagName).toBe("B");
+  });
 });
 
 describe("SecHead", () => {
@@ -159,6 +213,11 @@ describe("SecHead", () => {
     expect(screen.getByRole("link", { name: "Ver todo →" })).toHaveAttribute("href", "/superadmin/ingresos");
   });
 
+  it("SecHead acepta un ícono como número", () => {
+    render(<SecHead numero={<Users aria-hidden />} titulo="Composición de clientes" />);
+    expect(screen.getByRole("heading", { level: 2, name: "Composición de clientes" })).toBeInTheDocument();
+  });
+
   it("los hijos van a la derecha como toolbar", () => {
     render(
       <SecHead numero={3} titulo="Filtros">
@@ -166,6 +225,78 @@ describe("SecHead", () => {
       </SecHead>,
     );
     expect(screen.getByRole("button", { name: "Exportar" })).toBeInTheDocument();
+  });
+});
+
+describe("MasFiltros", () => {
+  it("MasFiltros cerrado oculta, abre con clic y con activos arranca abierto", async () => {
+    const { unmount } = render(
+      <MasFiltros activos={0}>
+        <label>
+          Uso
+          <select>
+            <option>Todas</option>
+          </select>
+        </label>
+      </MasFiltros>,
+    );
+    expect(screen.queryByRole("group", { name: "Más filtros" })).not.toBeInTheDocument();
+    const boton = screen.getByRole("button", { name: "Más filtros" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(boton);
+    expect(boton).toHaveAttribute("aria-expanded", "true");
+    expect(within(screen.getByRole("group", { name: "Más filtros" })).getByRole("combobox", { name: "Uso" })).toBeInTheDocument();
+
+    await userEvent.click(boton);
+    expect(screen.queryByRole("group", { name: "Más filtros" })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <MasFiltros activos={2}>
+        <button type="button">Solo exentas</button>
+      </MasFiltros>,
+    );
+    const conActivos = screen.getByRole("button", { name: "Más filtros (2)" });
+    expect(conActivos).toHaveAttribute("aria-expanded", "true");
+    expect(within(screen.getByRole("group", { name: "Más filtros" })).getByRole("button", { name: "Solo exentas" })).toBeInTheDocument();
+  });
+
+  it("si un filtro se pone con el grupo cerrado (activos pasa de 0 a 1), se abre; nunca se cierra solo", () => {
+    const { rerender } = render(<MasFiltros activos={0}>x</MasFiltros>);
+    const boton = screen.getByRole("button", { name: "Más filtros" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    rerender(<MasFiltros activos={1}>x</MasFiltros>);
+    expect(screen.getByRole("button", { name: "Más filtros (1)" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: "Más filtros" })).toBeInTheDocument();
+    rerender(<MasFiltros activos={0}>x</MasFiltros>);
+    expect(screen.getByRole("button", { name: "Más filtros" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("el contador va en una pastilla «teal»", () => {
+    render(<MasFiltros activos={3}>x</MasFiltros>);
+    expect(screen.getByText("(3)")).toHaveClass("bg-pc-primary-soft", "text-pc-primary");
+  });
+
+  it("el botón apunta a la región que abre", () => {
+    render(<MasFiltros activos={0}>x</MasFiltros>);
+    const boton = screen.getByRole("button", { name: "Más filtros" });
+    const id = boton.getAttribute("aria-controls");
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id as string)).toHaveAttribute("aria-label", "Más filtros");
+  });
+});
+
+describe("avanceMeta", () => {
+  it("avanceMeta", () => {
+    expect(avanceMeta(2917, 15000)).toBe(19);
+    expect(avanceMeta(5, 0)).toBeNull();
+  });
+
+  it("redondea como el KPI y no topa en 100", () => {
+    expect(avanceMeta(500, 1000)).toBe(50);
+    expect(avanceMeta(1500, 1000)).toBe(150);
+    expect(avanceMeta(0, 1000)).toBe(0);
   });
 });
 

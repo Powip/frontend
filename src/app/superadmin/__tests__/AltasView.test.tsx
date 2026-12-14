@@ -410,7 +410,7 @@ describe("la activación al costado", () => {
     expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Abrir la ficha del cliente" })).toHaveAttribute(
       "href",
-      `/superadmin/clientes?ficha=${uid(103)}`,
+      `/superadmin/clientes/${uid(103)}`,
     );
   });
 
@@ -447,7 +447,7 @@ describe("altas a medias", () => {
     expect(asegurarDueño).not.toHaveBeenCalled();
     expect(crearSuscripcionManual).not.toHaveBeenCalled();
     await pulsar("Abrir ficha", await screen.findByRole("dialog"));
-    expect(mockPush).toHaveBeenCalledWith(`/superadmin/clientes?ficha=${uid(301)}`);
+    expect(mockPush).toHaveBeenCalledWith(`/superadmin/clientes/${uid(301)}`);
   });
 
   it("registrado sin pagar: «Dar de alta (paga por fuera)» usa la cuenta que ya existe", async () => {

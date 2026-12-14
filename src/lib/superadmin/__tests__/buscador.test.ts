@@ -34,7 +34,7 @@ describe("buscarEnPanel", () => {
 
     expect(total).toBe(1);
     expect(resultados).toEqual([
-      { id: "empresa:c1", tipo: "Empresa", titulo: "Kunca", detalle: "20601234567", href: "/superadmin/clientes?ficha=c1" },
+      { id: "empresa:c1", tipo: "Empresa", titulo: "Kunca", detalle: "20601234567", href: "/superadmin/clientes/c1" },
     ]);
   });
 
@@ -59,7 +59,7 @@ describe("buscarEnPanel", () => {
   it("el enlace de una empresa escapa su clave (las filas sin empresa son «user:<id>»)", () => {
     const { resultados } = buscarEnPanel("dueño", { filas: [fila("user:9/x", "Dueño solo")] });
 
-    expect(resultados[0].href).toBe("/superadmin/clientes?ficha=user%3A9%2Fx");
+    expect(resultados[0].href).toBe("/superadmin/clientes/user%3A9%2Fx");
   });
 
   it("encuentra un usuario por nombre o por correo y lo lleva a Usuarios con el correo", () => {

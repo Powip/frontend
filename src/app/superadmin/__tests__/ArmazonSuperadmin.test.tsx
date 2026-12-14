@@ -3,10 +3,12 @@
  * Centro de Acción, usuario, tema, cajón en pantalla chica, guarda y «Actualizado». Datos inventados.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 import type { InsightsAlert } from "@/lib/superadmin/types";
-import { SECCIONES_SA } from "@/lib/superadmin/navegacion";
+import { SECCIONES_SA, seccionDe } from "@/lib/superadmin/navegacion";
 import { ArmazonSuperadmin } from "../_components/armazon/ArmazonSuperadmin";
+import { useTituloPagina } from "../_components/armazon/tituloPagina";
 
 let mockPathname = "/superadmin/clientes";
 const mockReplace = jest.fn();
@@ -355,4 +357,104 @@ it("la barra trae el buscador y la campana", () => {
 
   expect(screen.getByRole("combobox", { name: "Buscar en el panel" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Avisos (2)" })).toBeInTheDocument();
+});
+
+describe("título propio de la página", () => {
+  const RUTA_PERFIL = "/superadmin/clientes/c1";
+  const SUBTITULO = "Perfil 360 del negocio · RUC 20600000001";
+
+  /** Una página que pone su título en la barra, como hará el Perfil 360. */
+  function Pagina({ titulo, subtitulo = SUBTITULO }: { titulo: string | null; subtitulo?: string }) {
+    useTituloPagina(titulo, subtitulo);
+    return <p>página</p>;
+  }
+
+  const armazon = (hijo: ReactNode) => <ArmazonSuperadmin claseFuente="fuente-sa">{hijo}</ArmazonSuperadmin>;
+
+  it("una página pone su título en la barra y al salir vuelve el de la sección", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina titulo="Kunca" />));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+    const subtitulo = screen.getByText(SUBTITULO);
+    expect(subtitulo).toHaveAttribute("title", SUBTITULO);
+
+    rerender(armazon(<p>contenido</p>));
+
+    const seccion = seccionDe(RUTA_PERFIL);
+    expect(screen.getByRole("heading", { level: 1, name: seccion.titulo })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Kunca" })).not.toBeInTheDocument();
+    expect(screen.getByText(seccion.subtitulo)).toBeInTheDocument();
+    expect(screen.queryByText(SUBTITULO)).not.toBeInTheDocument();
+  });
+
+  it("al navegar a otra sección sin la página, se ve el título de la sección nueva", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina titulo="Kunca" />));
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+
+    mockPathname = "/superadmin/ingresos";
+    rerender(armazon(<p>contenido</p>));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Finanzas POWIP" })).toBeInTheDocument();
+    expect(screen.getByText("Cómo vamos este mes y con cuánto cerramos")).toBeInTheDocument();
+  });
+
+  it("al navegar a otra página con título propio se ve el suyo, no el de la sección ni el anterior", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina key="c1" titulo="Kunca" />));
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+
+    mockPathname = "/superadmin/clientes/c2";
+    rerender(armazon(<Pagina key="c2" titulo="Livii" subtitulo="Perfil 360 del negocio · RUC 20600000002" />));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Livii" })).toBeInTheDocument();
+    expect(screen.getByText("Perfil 360 del negocio · RUC 20600000002")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Kunca" })).not.toBeInTheDocument();
+  });
+
+  it("una página que se monta en la ruta nueva no pierde su título al cambiar la ruta", () => {
+    mockPathname = "/superadmin/clientes";
+    const { rerender } = render(armazon(<p>lista</p>));
+    expect(screen.getByRole("heading", { level: 1, name: seccionDe("/superadmin/clientes").titulo })).toBeInTheDocument();
+
+    mockPathname = RUTA_PERFIL;
+    rerender(armazon(<Pagina titulo="Kunca" />));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+    expect(screen.getByText(SUBTITULO)).toBeInTheDocument();
+  });
+
+  it("una página que sigue montada al cambiar la ruta vuelve a poner su título en la ruta nueva", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina titulo="Kunca" />));
+
+    mockPathname = "/superadmin/clientes/c2";
+    rerender(armazon(<Pagina titulo="Kunca" />));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+  });
+
+  it("si cambia el título de la misma página, la barra lo sigue", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina titulo="Kunca" />));
+
+    rerender(armazon(<Pagina titulo="Kunca SAC" />));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca SAC" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Kunca" })).not.toBeInTheDocument();
+  });
+
+  it("con título null (todavía cargando) la barra muestra el de la sección", () => {
+    mockPathname = RUTA_PERFIL;
+    const { rerender } = render(armazon(<Pagina titulo={null} />));
+    const seccion = seccionDe(RUTA_PERFIL);
+    expect(screen.getByRole("heading", { level: 1, name: seccion.titulo })).toBeInTheDocument();
+
+    rerender(armazon(<Pagina titulo="Kunca" />));
+    expect(screen.getByRole("heading", { level: 1, name: "Kunca" })).toBeInTheDocument();
+
+    rerender(armazon(<Pagina titulo={null} />));
+    expect(screen.getByRole("heading", { level: 1, name: seccion.titulo })).toBeInTheDocument();
+  });
 });

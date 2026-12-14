@@ -4,10 +4,11 @@
  * en el orden que llega. Datos inventados.
  */
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { descargarTabla } from "@/lib/superadmin/excel";
-import type { AdminAction, AdminClients, FiltroHistorial } from "@/lib/superadmin/types";
-import { ClienteFicha } from "../_components/ClienteFicha";
+import type { AdminAction, AdminClients, FiltroHistorial, InsightsRow } from "@/lib/superadmin/types";
+import { PerfilEmpresa } from "../_components/PerfilEmpresa";
 import { filaDeEmpresa } from "./fixtures/insights";
 import { HistorialView } from "../_components/HistorialView";
 
@@ -159,7 +160,7 @@ it("sin Usuarios el autor también es guion y la tabla se ve", () => {
 it("el cliente lleva a su ficha", () => {
   pintar();
   fireEvent.click(within(filas()[0]).getByRole("button", { name: "Empresa c1" }));
-  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c1");
+  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes/c1");
 });
 
 it("T5-7: el tipo de acción va al servidor con sus códigos", () => {
@@ -279,21 +280,28 @@ describe("T5-7: «Cargar más»", () => {
   });
 });
 
-it("historial caído no rompe la ficha", () => {
+/** El Perfil 360 de la fila, en la pestaña «Actividad», donde vive el historial de la ficha. */
+const pintarPerfil = (row: InsightsRow) =>
+  render(<PerfilEmpresa row={row} clients={clientes} now={NOW} empresasDelDueño={[]} pestañaInicial="actividad" />);
+const perfil = () => screen.getByRole("region", { name: "Perfil 360" });
+
+it("historial caído no rompe la ficha", async () => {
   mockHooks.actions = caido;
   const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
-  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
-  const ficha = screen.getByRole("dialog");
+  pintarPerfil(row);
+  const ficha = perfil();
   expect(within(ficha).getByText("No se pudo leer el historial")).toBeInTheDocument();
   expect(within(ficha).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+  // «Copiar contacto» vive en la pestaña Salud: la cabecera y el resto del perfil siguen en pie.
+  await userEvent.click(within(ficha).getByRole("tab", { name: "Salud" }));
   expect(within(ficha).getByRole("button", { name: "Copiar contacto" })).toBeInTheDocument();
   expect(mockActionsArgs).toHaveBeenLastCalledWith({ userId: "u1", companyId: "c1", limit: 10 });
 });
 
 it("la ficha muestra las acciones de su dueño y su empresa", () => {
   const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
-  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
-  const ficha = screen.getByRole("dialog");
+  pintarPerfil(row);
+  const ficha = perfil();
   expect(within(ficha).getByText(/Eximió sin fecha/)).toBeInTheDocument();
   expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
 });
@@ -336,8 +344,8 @@ it("sin aviso no sale ninguna nota de historial incompleto", () => {
 it("la ficha también dice qué historial falta", () => {
   mockHooks.actions = { ...ok([accion("a1")]), aviso: "Falta el historial de suscripciones" };
   const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
-  render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
-  const ficha = screen.getByRole("dialog");
+  pintarPerfil(row);
+  const ficha = perfil();
   expect(within(ficha).getByText("Falta el historial de suscripciones")).toBeInTheDocument();
   expect(within(ficha).getByText(/Suspendió/)).toBeInTheDocument();
 });
@@ -369,8 +377,8 @@ describe("el nombre de la cuenta en las acciones de Usuarios", () => {
 
   const ficha = () => {
     const row = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null);
-    render(<ClienteFicha row={row} clients={clientes} now={NOW} onOpenChange={jest.fn()} />);
-    return within(screen.getByRole("dialog"));
+    pintarPerfil(row);
+    return within(perfil());
   };
 
   it("en la tabla, una acción sobre un empleado dice su nombre", () => {

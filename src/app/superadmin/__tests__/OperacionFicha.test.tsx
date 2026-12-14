@@ -1,14 +1,23 @@
 /**
- * Tests: «Operación (30 días)» de la ficha del superadmin (FEAT-37 T5-4, tanda-5-diseno §6) — pinta lo que manda ms-ventas
- * (GMV, pedidos, ticket, tasas, COD, couriers, top SKU) y ms-sunat por el BFF (por tipo y estado, aceptado en soles y en
- * dólares por separado, últimos 10). Tasa null = «—» con su «?»; cada fuente que falla muestra su franja con Reintentar y
- * no tapa a la otra. Datos inventados: empresas, SKU y comprobantes no existen.
+ * Tests: la operación de 30 días de la empresa en el Perfil 360 (FEAT-37 T5-4, tanda-5-diseno §6; T6-2a: cada bloque es su
+ * propia pieza, en su pestaña) — pinta lo que manda ms-ventas (GMV, pedidos, ticket, tasas, COD, couriers, top SKU) y
+ * ms-sunat por el BFF (por tipo y estado, aceptado en soles y en dólares por separado, últimos 10). Tasa null = «—» con su
+ * «?»; cada fuente que falla muestra su franja con Reintentar y no tapa a la otra. Cada prueba pinta las piezas que mira.
+ * Datos inventados: empresas, SKU y comprobantes no existen.
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentType } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ComprobantesEmpresa } from "@/lib/server/plataforma";
 import type { CompanyProfile } from "@/lib/superadmin/types";
-import { OperacionFicha } from "../_components/OperacionFicha";
+import {
+  ComprobantesSunat,
+  PerfilCod,
+  PerfilCouriers,
+  PerfilPedidos,
+  PerfilSkus,
+  PerfilVentas,
+} from "../_components/OperacionFicha";
 
 const consulta = <T,>(data: T | undefined, over: Record<string, unknown> = {}) => ({
   data,
@@ -98,14 +107,21 @@ const COMPROBANTES: ComprobantesEmpresa = {
   ],
 };
 
-const pintar = () =>
-  render(
+type Pieza = ComponentType<{ companyId: string }>;
+let contenedor: HTMLElement;
+/** Pinta las piezas que mira cada prueba, una debajo de la otra. */
+const pintar = (...piezas: Pieza[]) => {
+  contenedor = render(
     <TooltipProvider>
-      <OperacionFicha companyId={EMPRESA} />
+      {piezas.map((Pieza, i) => (
+        <Pieza key={i} companyId={EMPRESA} />
+      ))}
     </TooltipProvider>,
-  );
+  ).container;
+};
 
-const seccion = () => screen.getByRole("region", { name: "Operación (30 días)" });
+/** Lo que se pintó (las piezas de la prueba). */
+const seccion = () => contenedor;
 const dato = (label: string) => (within(seccion()).getByText(label).closest("div") as HTMLElement).querySelector("dd") as HTMLElement;
 
 async function textoDelTip(boton: HTMLElement): Promise<string> {
@@ -121,14 +137,14 @@ beforeEach(() => {
 
 describe("ventas (ms-ventas)", () => {
   it("pide las dos fuentes para la empresa de la ficha y dice la ventana", () => {
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     expect(mockLlamadas).toHaveBeenCalledWith("perfil", EMPRESA);
     expect(mockLlamadas).toHaveBeenCalledWith("comprobantes", EMPRESA);
     expect(within(seccion()).getByText("del 11-11-2026 al 10-12-2026")).toBeInTheDocument();
   });
 
   it("GMV, pedidos por día, ticket, terminados y tasas, tal como llegan", () => {
-    pintar();
+    pintar(PerfilVentas, PerfilPedidos);
     expect(dato("GMV")).toHaveTextContent("S/ 4,600");
     expect(dato("Pedidos")).toHaveTextContent("80 · 2.67 por día");
     expect(dato("Ticket")).toHaveTextContent("S/ 57.50");
@@ -138,7 +154,7 @@ describe("ventas (ms-ventas)", () => {
   });
 
   it("el «?» del ticket aclara que es bruto y no el neto del panel del cliente", async () => {
-    pintar();
+    pintar(PerfilVentas);
     const texto = await textoDelTip(within(seccion()).getByRole("button", { name: "Qué significa Ticket" }));
     expect(texto).toContain("GMV ÷ pedidos");
     expect(texto).toContain("No coincide con el ticket neto del panel del cliente");
@@ -146,7 +162,7 @@ describe("ventas (ms-ventas)", () => {
 
   it("tasa null = «—» con el «?» «sin pedidos terminados», nunca 0 %", async () => {
     mockHooks.perfil = consulta({ ...PERFIL, delivered: 0, rejected: 0, deliveryRate: null, returnRate: null, ticket: null, orders: 0 });
-    pintar();
+    pintar(PerfilVentas, PerfilPedidos);
     expect(dato("Tasa de entrega")).toHaveTextContent(/^—\?$/);
     expect(dato("Tasa de devolución")).toHaveTextContent(/^—\?$/);
     expect(dato("Ticket")).toHaveTextContent("—");
@@ -156,7 +172,7 @@ describe("ventas (ms-ventas)", () => {
   });
 
   it("COD: en tránsito en grande y entregado sin cobrar y adelantos como líneas chicas, con su ventana de 60 días", () => {
-    pintar();
+    pintar(PerfilCod);
     const cod = within(seccion()).getByRole("group", { name: "Contra entrega" });
     expect(within(cod).getByText("COD en tránsito (60 días)")).toBeInTheDocument();
     expect(within(cod).getByText("S/ 1,500.00")).toHaveClass("text-xl");
@@ -165,7 +181,7 @@ describe("ventas (ms-ventas)", () => {
   });
 
   it("couriers con su tasa; el que no tiene terminados dice «—» con su «?»", () => {
-    pintar();
+    pintar(PerfilCouriers);
     const lista = within(seccion()).getByRole("list", { name: "Couriers de la empresa" });
     const items = within(lista).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("Olva Courier30 pedidos · entrega 66.7 %");
@@ -174,7 +190,7 @@ describe("ventas (ms-ventas)", () => {
   });
 
   it("top SKU con unidades y monto, y cuántos SKU se vendieron; sin nombre, «—»", () => {
-    pintar();
+    pintar(PerfilSkus);
     expect(within(seccion()).getByText("Top SKU · 13 SKU vendidos")).toBeInTheDocument();
     const tabla = within(seccion()).getByRole("table", { name: "Productos más vendidos" });
     const filas = within(tabla).getAllByRole("row").slice(1);
@@ -186,7 +202,7 @@ describe("ventas (ms-ventas)", () => {
 
   it("sin envíos ni ventas lo dice en vez de una tabla vacía", () => {
     mockHooks.perfil = consulta({ ...PERFIL, couriers: [], topSkus: [], skusSold: 0 });
-    pintar();
+    pintar(PerfilCouriers, PerfilSkus);
     expect(within(seccion()).getByText("Sin envíos en la ventana.")).toBeInTheDocument();
     expect(within(seccion()).getByText("Sin productos vendidos en la ventana.")).toBeInTheDocument();
     expect(within(seccion()).queryByRole("table", { name: "Productos más vendidos" })).not.toBeInTheDocument();
@@ -195,7 +211,7 @@ describe("ventas (ms-ventas)", () => {
 
 describe("comprobantes SUNAT (BFF)", () => {
   it("una fila por tipo con movimiento, con cada estado; la guía sin monto dice «—»", () => {
-    pintar();
+    pintar(ComprobantesSunat);
     const tabla = within(seccion()).getByRole("table", { name: "Comprobantes por tipo y estado" });
     const filas = within(tabla).getAllByRole("row").slice(1);
     expect(filas.map((f) => f.textContent)).toEqual([
@@ -206,7 +222,7 @@ describe("comprobantes SUNAT (BFF)", () => {
   });
 
   it("el aceptado neto va en soles y en dólares por separado, sin mezclarlos", () => {
-    pintar();
+    pintar(ComprobantesSunat);
     const neto = dato("Aceptado neto");
     expect(neto).toHaveTextContent("S/ 484.50US$ 50.00");
     expect(within(neto).getByText("S/ 484.50")).toBeInTheDocument();
@@ -214,7 +230,7 @@ describe("comprobantes SUNAT (BFF)", () => {
   });
 
   it("los últimos comprobantes con su tipo, fecha, monto en su moneda y estado", () => {
-    pintar();
+    pintar(ComprobantesSunat);
     const lista = within(seccion()).getByRole("list", { name: "Últimos comprobantes" });
     expect(within(lista).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "F001-00000012 · Factura · 10-12-2026S/ 118.00aceptado",
@@ -233,7 +249,7 @@ describe("comprobantes SUNAT (BFF)", () => {
         ultimos: [],
       },
     });
-    pintar();
+    pintar(ComprobantesSunat);
     expect(within(seccion()).getByText("Sin comprobantes en los últimos 30 días.")).toBeInTheDocument();
   });
 });
@@ -242,7 +258,7 @@ describe("cada fuente cae sola", () => {
   it("ms-sunat no respondió (ok:false): franja con Reintentar y las ventas se ven", () => {
     const refetch = jest.fn();
     mockHooks.comprobantes = consulta({ ok: false }, { refetch });
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     const franja = within(seccion()).getByRole("alert");
     expect(franja).toHaveTextContent("No se pudo leer los comprobantes de SUNAT.");
     fireEvent.click(within(franja).getByRole("button", { name: "Reintentar" }));
@@ -252,7 +268,7 @@ describe("cada fuente cae sola", () => {
 
   it("la ruta del BFF con 503 dice lo que contestó el servidor, con Reintentar", () => {
     mockHooks.comprobantes = falla(503, "No se pudo validar la sesión: ms-auth no responde");
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     expect(within(seccion()).getByRole("alert")).toHaveTextContent(
       "No se pudo leer los comprobantes de SUNAT: No se pudo validar la sesión: ms-auth no responde.",
     );
@@ -261,7 +277,7 @@ describe("cada fuente cae sola", () => {
   it("ms-ventas caído: franja con Reintentar y los comprobantes se ven", () => {
     const refetch = jest.fn();
     mockHooks.perfil = { ...falla(500), refetch };
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     const franja = within(seccion()).getByRole("alert");
     expect(franja).toHaveTextContent("No se pudo leer las ventas de la empresa.");
     fireEvent.click(within(franja).getByRole("button", { name: "Reintentar" }));
@@ -272,13 +288,13 @@ describe("cada fuente cae sola", () => {
 
   it("el error de ms-ventas no se copia a la pantalla (su cuerpo dice «Internal Server Error», no un texto para el panel)", () => {
     mockHooks.perfil = falla(500, "Internal Server Error");
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     expect(within(seccion()).getByRole("alert")).toHaveTextContent(/^No se pudo leer las ventas de la empresa\.Reintentar$/);
   });
 
   it("sin permiso (403) lo dice y no ofrece reintentar", () => {
     mockHooks.perfil = falla(403);
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     expect(within(seccion()).getByRole("alert")).toHaveTextContent("Tu cuenta no tiene permiso para ver las ventas de la empresa.");
     expect(within(seccion()).queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
   });
@@ -286,7 +302,7 @@ describe("cada fuente cae sola", () => {
   it("mientras cargan, cada una lo dice por su lado", () => {
     mockHooks.perfil = consulta(undefined);
     mockHooks.comprobantes = consulta(undefined);
-    pintar();
+    pintar(PerfilVentas, ComprobantesSunat);
     expect(within(seccion()).getByText("Cargando las ventas…")).toBeInTheDocument();
     expect(within(seccion()).getByText("Cargando los comprobantes…")).toBeInTheDocument();
   });

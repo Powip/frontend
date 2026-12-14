@@ -303,10 +303,10 @@ describe("add-ons de la red", () => {
       "Beta · Facturación Electrónica",
       "Gamma · Facturación Electrónica",
     ]);
-    expect(sinCobrar.getByRole("link", { name: "Beta · Facturación Electrónica" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
+    expect(sinCobrar.getByRole("link", { name: "Beta · Facturación Electrónica" })).toHaveAttribute("href", "/superadmin/clientes/c2");
     const noUsa = lista("Paga y no lo usa");
     expect(noUsa.getAllByRole("link").map((l) => l.textContent)).toEqual(["Beta · Courier (Shalom/Olva)"]);
-    expect(noUsa.getByRole("link")).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
+    expect(noUsa.getByRole("link")).toHaveAttribute("href", "/superadmin/clientes/c2");
   });
 
   it("el enlace a la ficha lleva la clave codificada (un cliente sin empresa es «user:…»)", () => {
@@ -318,7 +318,7 @@ describe("add-ons de la red", () => {
     pintar();
     expect(lista("Tiene add-on y no lo cobrás").getByRole("link", { name: "Sin Empresa · Facturación Electrónica" })).toHaveAttribute(
       "href",
-      "/superadmin/clientes?ficha=user%3Au99",
+      "/superadmin/clientes/user%3Au99",
     );
   });
 
@@ -597,7 +597,7 @@ describe("alertas proactivas (plan 13 R1)", () => {
       ["Gamma", "—", "usa Facturación Electrónica sin pagarlo"],
       ["Alfa", "nadie entró en 68 días", "—"],
     ]);
-    expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c3");
+    expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes/c3");
   });
 
   it("sin ningún cliente con señales lo dice, sin «Cargando señales…»", () => {

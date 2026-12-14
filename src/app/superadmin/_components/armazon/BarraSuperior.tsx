@@ -18,10 +18,12 @@ import { AvatarInicial } from "../ui";
 import { BuscadorGlobal } from "./BuscadorGlobal";
 import { Campana } from "./Campana";
 import { nombreDeUsuario } from "./MenuLateral";
+import type { TituloPropio } from "./tituloPagina";
 
 /**
  * FEAT-37 T6-1 — La barra superior del mockup (`.topbar`): título y subtítulo de la sección, «Actualizado» con refrescar,
  * el buscador global, «Ver como», la campana, ayuda, modo oscuro y el usuario. En pantalla chica suma ☰ para el menú.
+ * Si la página puso su propio título (`tituloPropio`, ver `useTituloPagina`), va en lugar del de la sección.
  */
 
 const BOTON_ICONO =
@@ -47,18 +49,23 @@ function Actualizado() {
 
 export function BarraSuperior({
   pathname,
+  tituloPropio,
   rol,
   onRol,
   onAbrirMenu,
 }: {
   pathname: string;
+  /** El título y el subtítulo que puso la página; sin ellos, los de la sección. */
+  tituloPropio?: TituloPropio | null;
   rol: RolVerComo;
   onRol: (rol: RolVerComo) => void;
   onAbrirMenu: () => void;
 }) {
   const { auth } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
-  const { seccion, titulo, subtitulo } = seccionDe(pathname);
+  const { seccion, titulo: tituloSeccion, subtitulo: subtituloSeccion } = seccionDe(pathname);
+  const titulo = tituloPropio?.titulo ?? tituloSeccion;
+  const subtitulo = tituloPropio?.subtitulo ?? subtituloSeccion;
   const oscuro = resolvedTheme === "dark";
   const nombre = nombreDeUsuario(auth?.user);
 
@@ -71,7 +78,7 @@ export function BarraSuperior({
       <div className="min-w-0 max-w-full lg:max-w-[300px] 2xl:max-w-none">
         <h1 className="flex items-center gap-[7px] text-[17px] font-extrabold leading-tight tracking-[-0.3px] text-pc-text">
           <span className="truncate">{titulo}</span>
-          {seccion.clave === "dashboard" && <Crown aria-hidden="true" className="size-4 shrink-0 text-[var(--sa-amber)]" />}
+          {seccion.clave === "dashboard" && !tituloPropio && <Crown aria-hidden="true" className="size-4 shrink-0 text-[var(--sa-amber)]" />}
         </h1>
         <p title={subtitulo} className="mt-px truncate text-[11px] font-medium text-pc-text-muted">
           {subtitulo}
