@@ -129,7 +129,11 @@ test("una etiqueta por pedido marcado, con courier de la guía y «-» en lo que
     expect(html[html.length - 1]).toContain("size: 100mm 150mm");
   expect(out.match(/class="label-page"/g)).toHaveLength(2);
   expect(out.match(/page-break-after: always/g)).toHaveLength(1);
-  for (const text of ["AMA SAC", "RUC 20600000000", "ORD-1", "ORD-2", "COURIER MIKE", "Central", "Entrega: <b>-</b>", "<b>Ref:</b> -"]) {
+  // FEAT-40 F0: el encabezado es la marca de la tienda del pedido, sin razón social ni RUC.
+  expect(out.match(/<div class="company-name">Central<\/div>/g)).toHaveLength(2);
+  expect(out).not.toContain("AMA SAC");
+  expect(out).not.toContain("RUC ");
+  for (const text of ["ORD-1", "ORD-2", "COURIER MIKE", "Almacén<br/><b>Central</b>", "Entrega: <b>-</b>", "<b>Ref:</b> -"]) {
     expect(out).toContain(text);
   }
   expect(win.print).toHaveBeenCalledTimes(1);

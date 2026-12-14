@@ -442,7 +442,7 @@ async function buildOrderLabelHtml(
         </div>
         <div>
           <div class="company-name">${escapePrintHtml(brand.name || "-")}</div>
-          ${brand.ruc || showMissing ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc || "-")}</div>` : ""}
+          ${brand.ruc || (showMissing && !brand.fromStore) ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc || "-")}</div>` : ""}
         </div>
       </div>
 
