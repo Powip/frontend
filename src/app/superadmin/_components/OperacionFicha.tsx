@@ -7,7 +7,7 @@ import type { ComprobanteReciente, ComprobantesEmpresa, ComprobantesPorTipo } fr
 import { diaCorto } from "@/lib/superadmin/fechas";
 import { conDecimales, dolares, porcentaje } from "@/lib/superadmin/formato";
 import type { CompanyProfile } from "@/lib/superadmin/types";
-import { Dato, Seccion } from "./fichaUi";
+import { Dato } from "./fichaUi";
 import { Definicion, FranjaFuente, Pastilla, Tarjeta, textoDelServidor } from "./ui";
 
 // FEAT-37 T5-4 — Perfil 360 (tanda-5-diseno §6, D5-12 a D5-14): la operación de 30 días de la empresa. Los números llegan
@@ -323,29 +323,5 @@ export function ComprobantesSunat({ companyId }: { companyId: string }) {
         <p className="text-[13px] text-pc-text-muted">Cargando los comprobantes…</p>
       )}
     </Tarjeta>
-  );
-}
-
-/**
- * «Operación (30 días)» del cajón de hoy, armada con las piezas del Perfil 360 (se borra en T6-2a A3). Mientras no llegan
- * las ventas se dice una sola vez; con ellas, cada pieza.
- */
-export function OperacionFicha({ companyId }: { companyId: string }) {
-  const perfil = useCompanyProfile(companyId);
-  return (
-    <Seccion titulo="Operación (30 días)" extra={perfil.isError ? undefined : ventanaDe(perfil.data)}>
-      {perfil.data && !perfil.isError ? (
-        <>
-          <PerfilVentas companyId={companyId} />
-          <PerfilPedidos companyId={companyId} />
-          <PerfilCod companyId={companyId} />
-          <PerfilCouriers companyId={companyId} />
-          <PerfilSkus companyId={companyId} />
-        </>
-      ) : (
-        <SinPerfil perfil={perfil} />
-      )}
-      <ComprobantesSunat companyId={companyId} />
-    </Seccion>
   );
 }

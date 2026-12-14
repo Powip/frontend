@@ -63,11 +63,11 @@ it("escribir «kun» muestra «Kunca · Empresa» y elegirlo navega a su ficha y
   expect(within(lista).getByText("Resultados (1)")).toBeInTheDocument();
   const opcion = within(lista).getByRole("option", { name: /Kunca · Empresa/ });
   expect(opcion).toHaveTextContent("20601234567");
-  expect(opcion).toHaveAttribute("href", "/superadmin/clientes?ficha=c1");
+  expect(opcion).toHaveAttribute("href", "/superadmin/clientes/c1");
 
   fireEvent.click(opcion);
 
-  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c1");
+  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes/c1");
   expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   expect(caja().value).toBe("");
 });
@@ -165,7 +165,7 @@ it("Enter sin elegir abre el primer resultado", () => {
 
   fireEvent.keyDown(caja(), { key: "Enter" });
 
-  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes?ficha=c1");
+  expect(mockPush).toHaveBeenCalledWith("/superadmin/clientes/c1");
 });
 
 it("sin coincidencias dice «Sin resultados para» con lo escrito", () => {

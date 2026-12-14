@@ -11,6 +11,7 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
 import { fullName } from "@/lib/superadmin/model";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type { AdminAction, FiltroHistorial } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { Nota } from "./acciones/ui";
@@ -127,7 +128,7 @@ export function HistorialView() {
         f.cliente ? (
           <button
             type="button"
-            onClick={() => router.push(`/superadmin/clientes?ficha=${encodeURIComponent(f.cliente!.key)}`)}
+            onClick={() => router.push(hrefPerfil(f.cliente!.key))}
             className="max-w-[16rem] truncate text-left font-semibold text-pc-text outline-none hover:text-pc-primary hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
           >
             {f.cliente.nombre}

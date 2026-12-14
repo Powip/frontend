@@ -1,3 +1,4 @@
+import { hrefPerfil } from "./perfil";
 import type { InsightsRow, UserSummary } from "./types";
 
 /**
@@ -57,7 +58,7 @@ export function buscarEnPanel(q: string, fuentes: FuentesBusqueda): { total: num
       tipo: "Empresa",
       titulo: fila.name,
       detalle: cuit ?? "Sin RUC",
-      href: `/superadmin/clientes?ficha=${encodeURIComponent(fila.key)}`,
+      href: hrefPerfil(fila.key),
     });
   }
 

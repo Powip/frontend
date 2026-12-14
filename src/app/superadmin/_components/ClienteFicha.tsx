@@ -4,7 +4,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CompanyOnboardingSummary } from "@/components/superadmin/CompanyOnboardingSummary";
 import { Pagination } from "@/components/ui/pagination";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { PAGOS_POR_PAGINA, useAdminActions, useClientPayments, useUsersSummary } from "@/hooks/useSuperadminData";
 import { FLOW_NO_DESHACE_BAJA } from "@/lib/superadmin/acciones";
@@ -38,19 +37,13 @@ import { RegistrarPagoDialog } from "./acciones/RegistrarPagoDialog";
 import { ReenviarLinkDialog } from "./acciones/ReenviarLinkDialog";
 import { SuspensionDialog } from "./acciones/SuspensionDialog";
 import { Nota } from "./acciones/ui";
-import { ActivacionFicha } from "./ActivacionFicha";
-import { AvisosFicha, FacturacionFicha } from "./FacturacionFicha";
-import { FichaAddOns } from "./FichaAddOns";
 import { Dato, Seccion } from "./fichaUi";
-import { OperacionFicha } from "./OperacionFicha";
 import { EstadoCliente, EstadoUso, Pastilla } from "./ui";
 
-// FEAT-37 — ficha de un cliente (cajón lateral). Las acciones de la tanda 2 van en su propia sección: cada una
-// pide confirmación, la hace solo un superadmin y queda en el historial con quién la hizo. T5-1: el estado, el acceso,
-// las integraciones, el uso y las señales de la fila llegan calculados en `admin/insights`. T5-4: «Operación (30 días)»
-// (ms-ventas y ms-sunat) se pide al abrir la ficha. T5-3: «Activación» (checklist, responsable y sus acciones) se pide al
-// abrir la ficha de una fila con dueño. T5-5: «Facturación» (facturas SaaS internas, con Anular y Registrar pago) y «Avisos
-// de cobro» del ciclo, también con dueño.
+// FEAT-37 — las secciones de la ficha de un cliente, que el Perfil 360 (`PerfilEmpresa`) reparte en sus pestañas. Las
+// acciones de la tanda 2 van en su propia sección: cada una pide confirmación, la hace solo un superadmin y queda en el
+// historial con quién la hizo. T5-1: el estado, el acceso, las integraciones, el uso y las señales de la fila llegan
+// calculados en `admin/insights`. T6-2a: el cajón lateral de Clientes se fue; estas secciones se arman en la página.
 
 type ClientRow = InsightsRow;
 
@@ -654,93 +647,5 @@ export function EquipoFicha({ row, now }: { row: ClientRow; now: Date }) {
         <p className="text-pc-text-muted">sin datos de usuarios</p>
       )}
     </Seccion>
-  );
-}
-
-/** El cajón de hoy, armado con las mismas secciones del Perfil 360. Se borra en T6-2a A3. */
-export function ClienteFicha({
-  row,
-  empresa = null,
-  clients,
-  now,
-  nowDialogos,
-  empresasDelDueño = [],
-  onOpenChange,
-}: {
-  row: ClientRow | null;
-  /**
-   * La empresa completa de `GET /company` (teléfono, correo de facturación, tiendas, cuestionario): lo que el backend no
-   * agrega a la fila. Sin ella esas líneas dicen «—» y las secciones de tiendas y cuestionario no se muestran.
-   */
-  empresa?: Company | null;
-  /** Los canales de adquisición para «Cambiar» el canal. */
-  clients: AdminClients | null;
-  now: Date;
-  /** Las filas (empresas) del mismo dueño, la abierta incluida: «Cortar ahora» pide elegir cuál si son varias. */
-  empresasDelDueño?: ClientRow[];
-  /** Solo pruebas. En la app cada diálogo toma la hora al abrirse: la vista puede llevar días abierta. */
-  nowDialogos?: Date;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const c = row?.client ?? null;
-
-  return (
-    <Sheet open={!!row} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto bg-pc-card text-pc-text sm:max-w-xl">
-        {row && (
-          <div className="space-y-4">
-            <SheetHeader>
-              <SheetTitle className="text-lg font-bold text-pc-text">{row.name}</SheetTitle>
-              <SheetDescription className="flex flex-wrap items-center gap-1">
-                <PastillasDeEstado row={row} />
-              </SheetDescription>
-            </SheetHeader>
-
-            <SenalesFicha senales={row.signals} />
-
-            <DatosYContacto row={row} empresa={empresa} />
-
-            <FichaAddOns key={`suscripcion-${row.key}`} row={row} />
-
-            <AccesoYDetalle row={row} clients={clients} />
-
-            {row.ownerId && (
-              <ActivacionFicha key={`activacion-${row.key}`} userId={row.ownerId} nombreEmpresa={row.companyId ? row.name : null} now={nowDialogos} />
-            )}
-
-            <AccionesFicha key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
-
-            <PagosFicha row={row} />
-
-            {row.ownerId && (
-              <FacturacionFicha
-                key={`facturas-${row.key}`}
-                userId={row.ownerId}
-                // «Registrar pago» desde una factura: lo mismo que en «Acciones» (manual y sin baja programada).
-                pagable={c?.subscriptionId && c.gateway === "MANUAL" && !row.cancelScheduled ? c : null}
-              />
-            )}
-
-            {row.ownerId && <AvisosFicha key={`avisos-${row.key}`} userId={row.ownerId} nombre={row.name} />}
-
-            <HistorialFicha ownerId={row.ownerId} companyId={row.companyId} />
-
-            {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} />}
-
-            <UsoFicha row={row} now={now} />
-
-            {row.companyId && <OperacionFicha key={`operacion-${row.key}`} companyId={row.companyId} />}
-
-            {row.companyId && <IntegracionesFicha row={row} now={now} />}
-
-            <TiendasYCanales empresa={empresa} />
-
-            <CuestionarioFicha empresa={empresa} />
-
-            <EquipoFicha row={row} now={now} />
-          </div>
-        )}
-      </SheetContent>
-    </Sheet>
   );
 }

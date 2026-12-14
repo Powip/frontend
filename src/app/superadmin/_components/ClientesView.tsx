@@ -1,22 +1,20 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PanelNoDisponible, PanelSkeleton } from "@/components/panel-control/PanelStates";
 import { Pagination } from "@/components/ui/pagination";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatSoles } from "@/features/panel-control/shared/utils/format";
 import { useConEspera } from "@/hooks/useConEspera";
-import { useAdminClients, useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
-import { useClienteFicha, useClientesPagina } from "@/hooks/useSuperadminListas";
+import { useSuperadminCompanies, useUsersSummary } from "@/hooks/useSuperadminData";
+import { useClientesPagina } from "@/hooks/useSuperadminListas";
 import { ESPERA_FILTRO_URL_MS, useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
 import { blockProblem, fullName, gatewayLabel } from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
-import { empresasDelDueñoDe, fichaDesdeFilas } from "@/lib/superadmin/perfil";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type {
-  AdminInsightsFicha,
   ChipClientes,
   FuenteInsights,
   InsightsFilterCounts,
@@ -28,7 +26,6 @@ import type {
 import { AdminTable, type ColumnaTabla, type OrdenTabla } from "@/app/administracion/_components/ui";
 import { cn } from "@/lib/utils";
 import { getClientesPagina } from "@/services/superadminListas";
-import { ClienteFicha } from "./ClienteFicha";
 import { NuevaEmpresaModal } from "./NuevaEmpresaModal";
 import {
   BotonExcel,
@@ -43,8 +40,9 @@ import {
 
 // FEAT-37 — Clientes (tanda-1-diseno §6.2): una fila por empresa más las de quienes pagaron sin empresa. T5-1 (regla de
 // oro): las filas, sus estados, sus señales y la cuenta de cada chip llegan calculados en `admin/insights`. T5-7: el
-// servidor filtra, busca, ordena y pagina (de a 25); acá se piden la página y la ficha, y se pintan. Los filtros, la
-// búsqueda, el orden y la página viven en la URL.
+// servidor filtra, busca, ordena y pagina (de a 25); acá se pide la página y se pinta. Los filtros, la búsqueda, el orden y
+// la página viven en la URL. T6-2a: la ficha ya no es un cajón de esta lista sino la página del Perfil 360
+// (`/superadmin/clientes/[id]`); un `?ficha=<key>` viejo (un marcador, un aviso) redirige a ella.
 
 type ClientRow = InsightsRow;
 type Uso = "todas" | UsoClientes;
@@ -142,73 +140,15 @@ const cuenta = (conteos: InsightsFilterCounts, id: ChipClientes): number | strin
   return typeof n === "number" ? n : "—";
 };
 
-/** Lo que de la lista vive en la URL. Un filtro nuevo es una clave más acá. `ficha` no es un filtro: es la empresa con la que
- * llega un enlace de otra pantalla (el buscador global de la barra superior: `?ficha=<key>`). Abrirla desde la lista no
- * escribe la URL; cerrar una que llegó por enlace sí la quita, para que el mismo enlace se pueda volver a abrir. */
-const CLAVES_URL = ["filtro", "uso", "exentas", "q", "pagina", "orden", "dir", "ficha"] as const;
-
-const estadoHttp = (error: unknown): number | undefined => (error as { response?: { status?: number } } | null)?.response?.status;
-
-/**
- * La ficha cuando todavía no hay fila que mostrar: cargando, el cliente no existe (404), falta la fuente de empresas (503)
- * u otra falla. Con la fila, la pinta `ClienteFicha`.
- */
-function FichaSinFila({
-  consulta,
-  onClose,
-}: {
-  consulta: { isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown };
-  onClose: () => void;
-}) {
-  const estado = consulta.isError ? estadoHttp(consulta.error) : undefined;
-  const titulo = !consulta.isError
-    ? "Cargando la ficha…"
-    : estado === 404
-      ? "No existe ese cliente"
-      : estado === 401 || estado === 403
-        ? "Tu cuenta no tiene permiso para ver este cliente"
-        : "No se pudo leer la ficha";
-  const reintentar = consulta.isError && estado !== 404 && estado !== 401 && estado !== 403;
-  return (
-    <Sheet open onOpenChange={(abrir) => !abrir && onClose()}>
-      <SheetContent className="w-full overflow-y-auto bg-pc-card text-pc-text sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle className="text-lg font-bold text-pc-text">{titulo}</SheetTitle>
-          <SheetDescription className="text-[13px] text-pc-text-muted">
-            {estado === 404
-              ? "El enlace puede ser viejo o el cliente ya no está en el panel."
-              : consulta.isError
-                ? "El resto del panel sigue funcionando."
-                : "Un momento."}
-          </SheetDescription>
-        </SheetHeader>
-        {estado === 503 && (
-          <p className="mt-3 rounded-xl border border-pc-bad/30 bg-pc-bad-soft p-3 text-[12px] text-pc-bad">
-            No se pudo leer empresas: la ficha de esta empresa no se puede armar ahora.
-          </p>
-        )}
-        {reintentar && (
-          <button
-            type="button"
-            onClick={() => void consulta.refetch()}
-            disabled={consulta.isFetching}
-            className="mt-3 rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
-          >
-            Reintentar
-          </button>
-        )}
-      </SheetContent>
-    </Sheet>
-  );
-}
+/** Lo que de la lista vive en la URL. Un filtro nuevo es una clave más acá. */
+const CLAVES_URL = ["filtro", "uso", "exentas", "q", "pagina", "orden", "dir"] as const;
 
 export function ClientesView({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
+  const router = useRouter();
   const params = useSearchParams();
 
-  // La ficha muestra el canal (y su lista), el teléfono, las tiendas y el cuestionario de la empresa: datos que el backend no
-  // agrega. No frenan la lista; sin ellos esas líneas dicen «—».
-  const clients = useAdminClients();
+  // El teléfono de la empresa (para el Excel) viene de `GET /company`: el backend no lo agrega. No frena la lista; sin él, «—».
   const companies = useSuperadminCompanies();
   const users = useUsersSummary();
 
@@ -226,17 +166,11 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const orden: OrdenTabla | null = esOrden(valores.orden)
     ? { id: valores.orden, dir: valores.dir === "asc" ? "asc" : "desc" }
     : null;
-  // Se guarda la clave y no una copia: después de una acción la ficha se vuelve a pedir y muestra la fila nueva.
-  const [abiertaKey, setAbiertaKey] = useState<string | null>(params?.get("ficha") ?? null);
-  // Estando ya en Clientes, otro `?ficha=` (una nueva búsqueda global) no vuelve a montar la vista: la ficha sigue a la URL.
-  const fichaDeEnlace = valores.ficha;
+  // Un enlace viejo a la ficha (`?ficha=<key>`: un marcador, un aviso, el buscador de antes) abre el Perfil 360 de esa fila.
+  const fichaDeEnlace = params?.get("ficha") ?? "";
   useEffect(() => {
-    if (fichaDeEnlace) setAbiertaKey(fichaDeEnlace);
-  }, [fichaDeEnlace]);
-  const cerrarFicha = () => {
-    setAbiertaKey(null);
-    if (fichaDeEnlace) cambiar({ ficha: null });
-  };
+    if (fichaDeEnlace) router.replace(hrefPerfil(fichaDeEnlace));
+  }, [fichaDeEnlace, router]);
   const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
   const [exportando, setExportando] = useState(false);
 
@@ -254,20 +188,6 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
   const data = insights.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const empresaPorId = useMemo(() => new Map((companies.data ?? []).map((c) => [c.id, c])), [companies.data]);
-
-  // La ficha se pide por su clave. Si la fila está en la página que se ve, se muestra en el acto con esos datos (con las
-  // empresas del dueño que están en la página) mientras llega la del servidor.
-  const fichaConocida = useMemo<AdminInsightsFicha | undefined>(
-    () => (abiertaKey ? fichaDesdeFilas(data, abiertaKey) : undefined),
-    [data, abiertaKey],
-  );
-  const ficha = useClienteFicha(abiertaKey, fichaConocida);
-  const abierta = abiertaKey ? (ficha.data?.row ?? null) : null;
-  // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
-  const empresasDelDueño = useMemo<ClientRow[]>(
-    () => empresasDelDueñoDe(abierta, ficha.data?.ownerCompanies, rows),
-    [abierta, ficha.data?.ownerCompanies, rows],
-  );
 
   // Una página que quedó más allá del final (otro filtro, menos clientes) vuelve a la última que existe.
   const total = data?.meta?.total;
@@ -315,7 +235,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setAbiertaKey(r.key);
+              router.push(hrefPerfil(r.key));
             }}
             className="max-w-[16rem] truncate text-left font-semibold text-pc-text outline-none hover:text-pc-primary hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
           >
@@ -585,7 +505,7 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
           rows={rows}
           getRowKey={(r) => r.key}
           itemName="clientes"
-          onRowClick={(r) => setAbiertaKey(r.key)}
+          onRowClick={(r) => router.push(hrefPerfil(r.key))}
           emptyMessage="Ningún cliente con estos filtros"
           orden={orden}
           onOrdenChange={(o) => filtrar({ orden: o?.id ?? null, dir: o?.dir === "asc" ? "asc" : null })}
@@ -601,19 +521,6 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
           />
         )}
       </div>
-
-      <ClienteFicha
-        row={abierta}
-        empresa={abierta?.companyId ? (empresaPorId.get(abierta.companyId) ?? null) : null}
-        clients={clients.data ?? null}
-        now={now}
-        nowDialogos={nowProp}
-        empresasDelDueño={empresasDelDueño}
-        onOpenChange={(abrir) => {
-          if (!abrir) cerrarFicha();
-        }}
-      />
-      {abiertaKey && !abierta && <FichaSinFila consulta={ficha} onClose={cerrarFicha} />}
 
       {nuevaEmpresa && users.data && (
         <NuevaEmpresaModal open={nuevaEmpresa} onOpenChange={setNuevaEmpresa} users={users.data} />

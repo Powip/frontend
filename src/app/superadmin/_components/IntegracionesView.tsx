@@ -24,6 +24,7 @@ import type {
   UptimeFila,
 } from "@/lib/server/plataforma";
 import { haceTexto, horaLima } from "@/lib/superadmin/fechas";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import { OperacionRed } from "./OperacionRed";
 import { Bloque, Definicion, Pastilla, SuperKpi } from "./ui";
 
@@ -398,7 +399,7 @@ function Problema({
           {empresas.map((e, i) => (
             <li key={`${e.companyId}-${i}`} className="flex flex-wrap gap-x-2">
               <Link
-                href={`/superadmin/clientes?ficha=${encodeURIComponent(e.companyId)}`}
+                href={hrefPerfil(e.companyId)}
                 className="font-semibold text-pc-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
               >
                 {nombreDe(e.companyId)}

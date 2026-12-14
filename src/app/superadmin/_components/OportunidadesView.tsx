@@ -16,6 +16,7 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import { haceTexto } from "@/lib/superadmin/fechas";
 import { blockProblem } from "@/lib/superadmin/model";
 import { COLUMNAS_EXCEL, filasExcel, type ParAddOn } from "@/lib/superadmin/oportunidades";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type {
   AdminInsights,
   AdminOffer,
@@ -137,7 +138,7 @@ function ListaDeAlerta({
         <ul className="mt-2 max-h-64 divide-y divide-pc-border-soft overflow-auto text-[13px]">
           {pares.map((p) => (
             <li key={`${p.row.key}|${p.item.key}`} className="py-1.5">
-              <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(p.row.key)}`} className={CLASE_ENLACE}>
+              <Link href={hrefPerfil(p.row.key)} className={CLASE_ENLACE}>
                 {`${p.row.name} · ${p.item.label}`}
               </Link>
             </li>
@@ -205,7 +206,7 @@ const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
     header: "Empresa",
     align: "left",
     cell: (a) => (
-      <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(a.key)}`} className={CLASE_ENLACE}>
+      <Link href={hrefPerfil(a.key)} className={CLASE_ENLACE}>
         {a.name}
       </Link>
     ),

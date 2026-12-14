@@ -268,7 +268,7 @@ describe("después del alta", () => {
     expect(toast.success).toHaveBeenCalledWith("Cliente dado de alta");
     // El diálogo sigue abierto para abrir la ficha.
     fireEvent.click(boton("Abrir ficha"));
-    expect(mockRouter.push).toHaveBeenCalledWith("/superadmin/clientes?ficha=c-1");
+    expect(mockRouter.push).toHaveBeenCalledWith("/superadmin/clientes/c-1");
     expect(screen.queryByText("Alta de cliente")).not.toBeInTheDocument();
   });
 

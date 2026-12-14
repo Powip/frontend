@@ -20,6 +20,7 @@ import {
 import type { OrigenAlta } from "@/lib/superadmin/alta";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto } from "@/lib/superadmin/fechas";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type { AdminOnboarding, EstadoActivacion, FilaActivacion, PasoChecklist } from "@/lib/superadmin/types";
 import { etiquetaCanal } from "@/lib/superadmin/unitEconomics";
 import { cn } from "@/lib/utils";
@@ -164,7 +165,7 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
 
   const abrirFicha = ({ userId, companyId }: DestinoFicha) => {
     setDialogo(null);
-    router.push(`/superadmin/clientes?ficha=${encodeURIComponent(companyId ?? `user:${userId}`)}`);
+    router.push(hrefPerfil(companyId ?? `user:${userId}`));
   };
 
   const columnas: ColumnaTabla<FilaActivacion>[] = [
@@ -417,7 +418,7 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
               </SheetHeader>
               {(abierta.companyId || abierta.clientState) && (
                 <Link
-                  href={`/superadmin/clientes?ficha=${encodeURIComponent(abierta.companyId ?? `user:${abierta.userId}`)}`}
+                  href={hrefPerfil(abierta.companyId ?? `user:${abierta.userId}`)}
                   className="inline-block text-[12px] font-semibold text-pc-primary underline-offset-2 hover:underline"
                 >
                   Abrir la ficha del cliente

@@ -3,8 +3,9 @@
  * clave de la ruta (decodificada), la pinta en el acto con lo que ya está en la caché de la lista mientras llega la del
  * servidor, y la reparte en la cabecera (con las acciones de hoy, siempre a la vista), los KPIs y las 12 pestañas del
  * mockup, con la pestaña en la URL. Lo que Powip no tiene va con «Datos de ejemplo» y desaparece con
- * `NEXT_PUBLIC_SUPERADMIN_EJEMPLOS=off`. Las pruebas de «ficha» y de «bajas» son las del cajón de Clientes con el mismo
- * nombre y las mismas aserciones; cambia solo cómo se abre y en qué pestaña se busca. Datos inventados.
+ * `NEXT_PUBLIC_SUPERADMIN_EJEMPLOS=off`. Las pruebas de «ficha», de «bajas», de «integraciones» y de «señales» son las del
+ * cajón de Clientes (que ya no existe) con el mismo nombre y las mismas aserciones; cambia solo cómo se abre y en qué
+ * pestaña se busca. La pestaña sigue a `?pestana=` aunque la página ya esté abierta. Datos inventados.
  */
 import { fireEvent, render, screen, within, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,6 +25,10 @@ import {
   conteos,
   fila,
   insights,
+  oportunidad,
+  regla,
+  riesgo,
+  senales,
   usuario,
 } from "./fixtures/insights";
 
@@ -293,6 +298,34 @@ describe("la página", () => {
     await irA("Pedidos");
     expect(mockReplace).toHaveBeenCalledWith("/superadmin/clientes/c1?pestana=pedidos", { scroll: false });
     expect(screen.getByRole("tab", { name: "Pedidos" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("con la página abierta, la pestaña sigue a ?pestana= cuando la URL cambia (la campana y el buscador reabren el mismo perfil)", async () => {
+    pintarPerfil("c1");
+    expect(screen.getByRole("tab", { name: "Salud" })).toHaveAttribute("aria-selected", "true");
+
+    mockQuery = "pestana=suscripcion";
+    vista.rerender(pagina());
+    expect(screen.getByRole("tab", { name: "Suscripción" })).toHaveAttribute("aria-selected", "true");
+    expect(within(perfil()).getByRole("region", { name: "Suscripción" })).toBeInTheDocument();
+
+    // Una pestaña desconocida o ninguna es «Salud».
+    mockQuery = "pestana=otra";
+    vista.rerender(pagina());
+    expect(screen.getByRole("tab", { name: "Salud" })).toHaveAttribute("aria-selected", "true");
+    mockQuery = "pestana=pedidos";
+    vista.rerender(pagina());
+    expect(screen.getByRole("tab", { name: "Pedidos" })).toHaveAttribute("aria-selected", "true");
+    mockQuery = "";
+    vista.rerender(pagina());
+    expect(screen.getByRole("tab", { name: "Salud" })).toHaveAttribute("aria-selected", "true");
+
+    // Un clic en una pestaña se queda aunque la URL todavía no haya llegado, y el eco de la URL no la cambia.
+    await irA("Usuarios");
+    expect(screen.getByRole("tab", { name: "Usuarios" })).toHaveAttribute("aria-selected", "true");
+    mockQuery = "pestana=usuarios";
+    vista.rerender(pagina());
+    expect(screen.getByRole("tab", { name: "Usuarios" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("KPIs reales y LTV de ejemplo", () => {
@@ -739,5 +772,141 @@ describe("bajas desde la ficha (obedece `cancelScheduled` del backend)", () => {
     vista.unmount();
     fireEvent.click(within(pintarPerfil("c2")).getByRole("button", { name: "Deshacer baja" }));
     expect(screen.getByRole("heading", { name: "Deshacer baja" })).toBeInTheDocument();
+  });
+});
+
+// Las pruebas de «integraciones» y «señales» de Clientes (plan 18 F2 y plan 13 R1) que miraban la ficha, con el mismo nombre y
+// las mismas aserciones: la ficha es ahora el Perfil 360, en la pestaña «Integraciones & Upsell» y en «Salud».
+describe("integraciones (plan 18 F2)", () => {
+  // La página toma la hora de ahora: «hace 2 días» se cuenta desde el día de las pruebas.
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const integracion = (code: string, name: string, cut: boolean, lastActivity: string | null = null, detail: string | null = null) => ({
+    code,
+    group: cut ? "CORTE" : "INFO",
+    lastActivity,
+    detail,
+    name,
+    cut,
+  });
+  const conIntegraciones = () => {
+    cambiarFila("c1", { integrations: [integracion("olva", "Olva", false), integracion("sunat", "SUNAT", false, null, "12 comprobantes en 30 días")] });
+    cambiarFila("c2", {
+      integrations: [
+        integracion("shopify", "Shopify", true, "2026-11-30T15:00:00.000Z"),
+        integracion("olva", "Olva", false, "2026-12-02T12:00:00.000Z"),
+        integracion("yavendio", "YaVendió", true),
+      ],
+      connectedWithoutAccess: true,
+    });
+  };
+  const seccionIntegraciones = () => {
+    const titulo = within(perfil()).getByRole("heading", { name: "Integraciones" });
+    return within(titulo.closest("section") as HTMLElement);
+  };
+
+  it("la ficha lista cada integración con su actividad, el grupo que dice `cut` y el detalle de SUNAT", () => {
+    conIntegraciones();
+    pintarPerfil("c2", "integraciones");
+    let items = seccionIntegraciones().getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Shopify");
+    expect(items[0]).toHaveTextContent("hace 2 días");
+    expect(items[0]).toHaveTextContent("Entra en el corte");
+    expect(items[1]).toHaveTextContent("Olva");
+    expect(items[1]).toHaveTextContent("hace 3 h");
+    expect(items[1]).toHaveTextContent("Informativa");
+    expect(items[2]).toHaveTextContent("YaVendió");
+    expect(items[2]).toHaveTextContent("sin dato");
+    expect(seccionIntegraciones().getByText(/Conectada y sin acceso/)).toBeInTheDocument();
+    vista.unmount();
+
+    pintarPerfil("c1", "integraciones");
+    items = seccionIntegraciones().getAllByRole("listitem");
+    expect(items[1]).toHaveTextContent("SUNAT");
+    expect(items[1]).toHaveTextContent("12 comprobantes en 30 días");
+    expect(seccionIntegraciones().queryByText(/Conectada y sin acceso/)).not.toBeInTheDocument();
+  });
+
+  it("sin nada conectado lo dice, y quien pagó sin empresa no tiene el bloque", () => {
+    pintarPerfil("c1", "integraciones");
+    expect(seccionIntegraciones().getByText("Ninguna integración conectada")).toBeInTheDocument();
+    vista.unmount();
+    pintarPerfil("user:u9", "integraciones");
+    expect(within(perfil()).queryByRole("heading", { name: "Integraciones" })).not.toBeInTheDocument();
+  });
+
+  describe("con integraciones en ERROR", () => {
+    it("la ficha dice «sin datos de integraciones»", () => {
+      data = {
+        ...data,
+        sources: { ...data.sources, integrations: "ERROR" },
+        rows: data.rows.map((r) => ({ ...r, integrations: null })),
+        filterCounts: { ...data.filterCounts, "conectada-sin-acceso": null },
+      };
+      publicar();
+      pintarPerfil("c2", "integraciones");
+      expect(within(perfil()).getByText("sin datos de integraciones")).toBeInTheDocument();
+    });
+  });
+});
+
+describe("señales (plan 13 R1)", () => {
+  const conSenales = () => {
+    cambiarFila("c1", {
+      signals: senales([
+        riesgo("sin-ingresos", "Nadie de la empresa entró en 14 días", "sin ingresos hace 20 días"),
+        riesgo("renovacion-apagada", "Renovación apagada en Flow o Shopify", "renovación apagada en Flow o Shopify"),
+        regla("addon-sin-cobrar", { type: "oportunidad", rule: "Add-on sin cobrar" }),
+      ]),
+    });
+  };
+  const bloque = (titulo: string) => within(perfil()).getByRole("heading", { name: titulo }).closest("section") as HTMLElement;
+
+  it("la ficha dice cada regla con su dato, sin repetir el dato igual a la regla, y las oportunidades aparte", () => {
+    conSenales();
+    pintarPerfil("c1");
+    const items = within(bloque("Señales")).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Nadie de la empresa entró en 14 días · sin ingresos hace 20 días");
+    expect(items[1].textContent).toContain("Renovación apagada en Flow o Shopify");
+    expect(items[1].textContent).not.toContain("·");
+    // La regla de oportunidad aplica pero no se cumple.
+    expect(within(bloque("Oportunidades")).getByText("Sin oportunidades por ahora")).toBeInTheDocument();
+  });
+
+  it("una regla «sin-datos» dice «sin datos»; sin reglas de riesgo no hay bloque «Señales»", () => {
+    cambiarFila("c1", {
+      signals: senales([
+        regla("sin-ingresos", { rule: "Nadie de la empresa entró en 14 días", status: "sin-datos", source: "usuarios", scope: "fuente" }),
+        riesgo("renovacion-apagada", "Renovación apagada en Flow o Shopify", "renovación apagada en Flow o Shopify"),
+      ]),
+    });
+    cambiarFila("c2", { signals: senales([oportunidad("cortesia-activa", "En cortesía o exenta, con uso Activo", "en cortesía y Activa · candidata a pagar")]) });
+    pintarPerfil("c1");
+    expect(within(bloque("Señales")).getAllByRole("listitem").map((i) => i.textContent)).toEqual([
+      "○Nadie de la empresa entró en 14 días · sin datos",
+      "●Renovación apagada en Flow o Shopify",
+    ]);
+    vista.unmount();
+    pintarPerfil("c2");
+    expect(within(perfil()).queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
+    expect(within(bloque("Oportunidades")).getByRole("listitem")).toHaveTextContent(
+      "En cortesía o exenta, con uso Activo · en cortesía y Activa · candidata a pagar",
+    );
+  });
+
+  it("un cliente que paga sin ninguna regla cumplida lo dice; sin reglas no hay bloques", () => {
+    cambiarFila("c1", { signals: senales([regla("sin-ingresos", { rule: "Nadie de la empresa entró en 14 días" })]) });
+    pintarPerfil("c1");
+    expect(within(bloque("Señales")).getByText("Sin señales de riesgo")).toBeInTheDocument();
+    vista.unmount();
+    pintarPerfil("c2");
+    expect(within(perfil()).queryByRole("heading", { name: "Señales" })).not.toBeInTheDocument();
+    expect(within(perfil()).queryByRole("heading", { name: "Oportunidades" })).not.toBeInTheDocument();
   });
 });

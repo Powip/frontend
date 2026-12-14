@@ -383,12 +383,22 @@ export function PerfilEmpresa({
   nowDialogos?: Date;
   /** Las filas (empresas) del mismo dueño, la abierta incluida: «Cortar ahora» pide elegir cuál si son varias. */
   empresasDelDueño: ClientRow[];
+  /**
+   * La pestaña que pide la URL (`?pestana=`; la que no existe o falta es «Salud»). Vale al abrir y cada vez que cambia con la
+   * página abierta: la campana, el buscador y un enlace de otra pantalla pueden volver a este mismo perfil en otra pestaña.
+   */
   pestañaInicial?: ClavePestaña;
   /** Al cambiar de pestaña (la página la deja en la URL). */
   onPestaña?: (pestaña: ClavePestaña) => void;
 }) {
-  // La pestaña la lleva este estado; la de la URL vale al abrir (la página monta un perfil por empresa).
+  // La pestaña la lleva este estado, que sigue a la que pide la URL cuando ella cambia (ajustar el estado al render, sin
+  // efecto). Un clic en una pestaña se queda aunque la URL todavía no haya llegado, y su eco no la cambia.
   const [pestaña, setPestaña] = useState<ClavePestaña>(pestañaInicial);
+  const [pedida, setPedida] = useState<ClavePestaña>(pestañaInicial);
+  if (pedida !== pestañaInicial) {
+    setPedida(pestañaInicial);
+    setPestaña(pestañaInicial);
+  }
 
   const cuit = row.company?.cuit ?? null;
   useTituloPagina(row.name, cuit ? `Perfil 360 del negocio · RUC ${cuit}` : "Perfil 360 del negocio");

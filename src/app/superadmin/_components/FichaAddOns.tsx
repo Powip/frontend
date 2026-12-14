@@ -222,13 +222,3 @@ export function AddOnsDelNegocio({ row }: { row: ClientRow }) {
     </Tarjeta>
   );
 }
-
-/** Las tarjetas «Suscripción» y «Add-ons del negocio» de un cliente, como las arma el cajón (se borra en T6-2a A3). */
-export function FichaAddOns({ row }: { row: ClientRow }) {
-  return (
-    <>
-      <SuscripcionFicha row={row} />
-      <AddOnsDelNegocio row={row} />
-    </>
-  );
-}

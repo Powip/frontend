@@ -163,7 +163,7 @@ describe("COD de la red", () => {
     const filas = within(tabla).getAllByRole("row").slice(1);
     expect(celdas(filas[0])).toEqual(["Empresa Uno", "S/ 0.00", "S/ 999.001 pedido", "S/ 0.00", "S/ 0.00", "S/ 999.00"]);
     expect(celdas(filas[1])).toEqual(["Empresa 0c0c0c0c", "S/ 150.002 pedidos", "S/ 80.001 pedido", "S/ 80.001 pedido", "S/ 50.001 pedido", "S/ 230.00"]);
-    expect(within(filas[0]).getByRole("link", { name: "Empresa Uno" })).toHaveAttribute("href", `/superadmin/clientes?ficha=${UNO}`);
+    expect(within(filas[0]).getByRole("link", { name: "Empresa Uno" })).toHaveAttribute("href", `/superadmin/clientes/${UNO}`);
     expect(within(tabla).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
       "Empresa",
       "En tránsito",
@@ -202,7 +202,7 @@ describe("Señales de riesgo de la red", () => {
     const riesgo = tarjeta("Señales de riesgo de la red");
     const f2 = within(riesgo).getByRole("list", { name: "Empresas con rechazo fuera de lo normal" });
     expect(within(f2).getByRole("listitem")).toHaveTextContent(`Empresa Uno · ${MOTIVO_F2}`);
-    expect(within(f2).getByRole("link", { name: "Empresa Uno" })).toHaveAttribute("href", `/superadmin/clientes?ficha=${UNO}`);
+    expect(within(f2).getByRole("link", { name: "Empresa Uno" })).toHaveAttribute("href", `/superadmin/clientes/${UNO}`);
     const f3 = within(riesgo).getByRole("list", { name: "Cancelados por fraude en Shopify" });
     expect(within(f3).getByRole("listitem")).toHaveTextContent(`Empresa Dos · ${MOTIVO_F3}`);
   });
