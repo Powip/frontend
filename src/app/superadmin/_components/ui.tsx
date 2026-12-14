@@ -6,9 +6,9 @@
  * llevan texto, no solo color.
  */
 
-import { EllipsisVertical, type LucideIcon } from "lucide-react";
+import { ChevronDown, EllipsisVertical, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,6 +52,14 @@ export interface MetaKpi {
   formato: (n: number) => string;
 }
 
+/**
+ * El avance de una meta, en porcentaje entero (`Math.round(actual / objetivo * 100)`), o `null` si no hay meta (`objetivo`
+ * en 0 o menos). Es la cuenta de siempre del KPI de meta, sin cambios: el único cálculo de avance que hace el front.
+ */
+export function avanceMeta(actual: number, objetivo: number): number | null {
+  return objetivo > 0 ? Math.round((actual / objetivo) * 100) : null;
+}
+
 /** Los cinco colores de acento del mockup (`.ic.violet|green|amber|red|blue`); «teal» es el primario. */
 export type TonoSa = "teal" | "green" | "amber" | "red" | "blue";
 
@@ -90,7 +98,7 @@ export function SuperKpi({
   /** La flecha y el texto que ya dijo el servidor («14%»): acá no se calcula nada. */
   variacion?: { texto: string; sube: boolean };
 }) {
-  const avance = meta && meta.objetivo > 0 ? Math.round((meta.actual / meta.objetivo) * 100) : null;
+  const avance = meta ? avanceMeta(meta.actual, meta.objetivo) : null;
   const conIcono = !!Icono;
   const etiqueta = (
     <h3
@@ -380,29 +388,50 @@ function EnlaceAccion({ accion, className }: { accion: AccionEncabezado; classNa
   return <span className={cn("font-semibold text-pc-primary", className)}>{texto}</span>;
 }
 
-/** `.card` del mockup: encabezado con título, subtítulo, insignia y «texto →» a la derecha; cuerpo con su margen. */
+/**
+ * `.card` del mockup: encabezado con título, subtítulo, insignia y «texto →» a la derecha; cuerpo con su margen. Con
+ * `herramientas` (un «Excel», un selector…) esas van a la derecha, antes de la `accion`; con `definicion` el título trae su
+ * «?»; con `id` la tarjeta se puede apuntar con `#id`.
+ */
 export function Tarjeta({
   titulo,
   subtitulo,
   accion,
   insignia,
+  herramientas,
+  id,
+  definicion,
   children,
   className,
 }: {
   titulo: string;
-  subtitulo?: string;
+  subtitulo?: ReactNode;
   accion?: AccionEncabezado;
   insignia?: ReactNode;
+  herramientas?: ReactNode;
+  id?: string;
+  /** La definición del título: se dice en el «?» que va junto a él. */
+  definicion?: string;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section aria-label={titulo} className={cn("min-w-0 rounded-[14px] border border-pc-border bg-pc-card", SOMBRA_SA, className)}>
+    <section
+      id={id}
+      aria-label={titulo}
+      className={cn("min-w-0 rounded-[14px] border border-pc-border bg-pc-card", SOMBRA_SA, className)}
+    >
       <div className="flex flex-wrap items-center gap-2 border-b border-pc-border px-[17px] py-3.5">
         <h3 className="text-[13px] font-bold text-pc-text">{titulo}</h3>
+        {definicion && <Definicion termino={titulo}>{definicion}</Definicion>}
         {subtitulo && <span className="text-[11px] font-medium text-pc-text-muted">{subtitulo}</span>}
         {insignia}
-        {accion && <EnlaceAccion accion={accion} className="ml-auto text-[11px]" />}
+        {(herramientas || accion) && (
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {herramientas}
+            {accion && <EnlaceAccion accion={accion} className="text-[11px]" />}
+          </div>
+        )}
       </div>
       <div className="px-[17px] py-[15px]">{children}</div>
     </section>
@@ -418,7 +447,8 @@ export function SecHead({
   primero = false,
   children,
 }: {
-  numero: number | string;
+  /** El número de la sección o, como en el mockup, un ícono. */
+  numero: ReactNode;
   titulo: string;
   subtitulo?: string;
   accion?: AccionEncabezado;
@@ -430,7 +460,7 @@ export function SecHead({
     <div className={cn("mb-[13px] flex flex-wrap items-center gap-2.5", primero ? "mt-1" : "mt-[26px]")}>
       <span
         aria-hidden="true"
-        className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-pc-primary-soft text-[12px] font-extrabold text-pc-primary"
+        className="grid size-6 shrink-0 place-items-center rounded-[7px] bg-pc-primary-soft text-[12px] font-extrabold text-pc-primary [&>svg]:size-[13px]"
       >
         {numero}
       </span>
@@ -517,5 +547,32 @@ export function MenuFila({ etiqueta, acciones }: { etiqueta: string; acciones: A
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * «Más filtros»: los filtros que el mockup no tiene y que no se quitan (§11.3) van acá, plegados. Arranca abierto si hay
+ * alguno puesto (`activos > 0`) y el botón dice cuántos hay, así un filtro activo nunca queda escondido.
+ */
+export function MasFiltros({ activos, children }: { activos: number; children: ReactNode }) {
+  const [abierto, setAbierto] = useState(activos > 0);
+  const idRegion = useId();
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={abierto}
+        aria-controls={idRegion}
+        onClick={() => setAbierto((a) => !a)}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-pc-border bg-pc-card px-3 py-1.5 text-[12px] font-semibold text-pc-text outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
+      >
+        Más filtros{" "}
+        {activos > 0 && <Pastilla tono="teal">({activos})</Pastilla>}
+        <ChevronDown aria-hidden="true" className={cn("size-3.5 transition-transform", abierto && "rotate-180")} />
+      </button>
+      <div id={idRegion} role="group" aria-label="Más filtros" hidden={!abierto} className="mt-2">
+        {children}
+      </div>
+    </div>
   );
 }

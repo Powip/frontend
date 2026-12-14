@@ -10,6 +10,7 @@ import { esRolVerComo, puedeVer, ROLES_VER_COMO, type RolVerComo, seccionDe } fr
 import { StepUpProvider } from "../acciones/StepUpDialog";
 import { BarraSuperior } from "./BarraSuperior";
 import { MenuLateral } from "./MenuLateral";
+import { TituloPaginaContext, type TituloPropio } from "./tituloPagina";
 import { useTemaEnBody } from "./useTemaEnBody";
 
 /**
@@ -19,6 +20,10 @@ import { useTemaEnBody } from "./useTemaEnBody";
  *
  * «Ver como» es solo un filtro visual del menú (no un permiso): se recuerda en `localStorage` y, si el rol elegido no
  * ve la sección en la que se está, se va al Dashboard, como el mockup.
+ *
+ * Una página puede poner su propio título en la barra (`useTituloPagina`). Se guarda junto con la ruta en la que se puso y
+ * la barra solo lo usa mientras esa sea la ruta actual: así, al navegar, nunca se ve un título de la página anterior, y
+ * el de una página recién montada no se pierde (sus efectos corren antes que los de este armazón).
  */
 
 const CLAVE_VER_COMO = "superadmin.verComo";
@@ -41,6 +46,11 @@ function guardarRol(rol: RolVerComo) {
   }
 }
 
+/** Un título propio y la ruta en la que se puso. */
+interface TituloPuesto extends TituloPropio {
+  pathname: string;
+}
+
 export function ArmazonSuperadmin({ claseFuente, children }: { claseFuente: string; children: ReactNode }) {
   const pathname = usePathname() ?? "/superadmin";
   const router = useRouter();
@@ -49,6 +59,18 @@ export function ArmazonSuperadmin({ claseFuente, children }: { claseFuente: stri
   const [rol, setRol] = useState<RolVerComo>(leerRolGuardado);
   const [menuAbierto, setMenuAbierto] = useState(false);
   const cerrarMenu = useCallback(() => setMenuAbierto(false), []);
+  const [tituloPuesto, setTituloPuesto] = useState<TituloPuesto | null>(null);
+  // Cambia solo con la ruta: una página montada en la ruta nueva recibe la función nueva y pone su título con la ruta nueva.
+  const ponerTitulo = useCallback(
+    (t: TituloPropio | null) =>
+      setTituloPuesto((actual) => {
+        if (!t) return actual === null ? actual : null;
+        if (actual && actual.pathname === pathname && actual.titulo === t.titulo && actual.subtitulo === t.subtitulo) return actual;
+        return { pathname, titulo: t.titulo, subtitulo: t.subtitulo };
+      }),
+    [pathname],
+  );
+  const tituloPropio = tituloPuesto && tituloPuesto.pathname === pathname ? tituloPuesto : null;
 
   useTemaEnBody(claseFuente);
 
@@ -70,7 +92,13 @@ export function ArmazonSuperadmin({ claseFuente, children }: { claseFuente: stri
         <MenuLateral rol={rol} pathname={pathname} abierto={menuAbierto} onCerrar={cerrarMenu} />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <BarraSuperior pathname={pathname} rol={rol} onRol={cambiarRol} onAbrirMenu={() => setMenuAbierto(true)} />
+          <BarraSuperior
+            pathname={pathname}
+            tituloPropio={tituloPropio}
+            rol={rol}
+            onRol={cambiarRol}
+            onAbrirMenu={() => setMenuAbierto(true)}
+          />
 
           {/* FEAT-37 T5-8: un solo diálogo del código de la 2FA para todas las acciones con dinero del panel. */}
           <StepUpProvider>
@@ -87,7 +115,7 @@ export function ArmazonSuperadmin({ claseFuente, children }: { claseFuente: stri
                   </span>
                 </div>
               )}
-              {children}
+              <TituloPaginaContext.Provider value={ponerTitulo}>{children}</TituloPaginaContext.Provider>
             </main>
           </StepUpProvider>
         </div>
