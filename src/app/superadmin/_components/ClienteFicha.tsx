@@ -12,6 +12,7 @@ import { datosParaCompletarAlta, linkPendienteSegunHistorial, puedeCompletarAlta
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, textoAccion } from "@/lib/superadmin/historial";
 import { fullName, roleLabel } from "@/lib/superadmin/model";
+import { puedeCambiarPlan } from "@/lib/superadmin/perfil";
 import type {
   AccessOverride,
   AdminAction,
@@ -133,7 +134,7 @@ function filtroHistorial(ownerId: string | null, companyId: string | null) {
 }
 
 /** Las 10 acciones más nuevas sobre el dueño o la empresa. Si el historial no responde, el resto de la ficha sigue. */
-function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; companyId: string | null }) {
+export function HistorialFicha({ ownerId, companyId }: { ownerId: string | null; companyId: string | null }) {
   const filtro = filtroHistorial(ownerId, companyId);
   const acciones = useAdminActions(filtro);
   const users = useUsersSummary();
@@ -216,8 +217,11 @@ function CompletarAlta({
   return <CompletarAltaDialog body={body} faltan={faltan} onClose={onClose} />;
 }
 
-/** Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). */
-function Acciones({
+/**
+ * Acciones de la suscripción que se muestra (si hay), de la empresa (si hay) y del dueño (si hay). T6-2a: en el Perfil 360
+ * van siempre a la vista, fuera de las pestañas.
+ */
+export function AccionesFicha({
   row,
   empresa,
   empresasDelDueño,
@@ -294,7 +298,7 @@ function Acciones({
       <div className="flex flex-wrap gap-2">
         {client && manual && !row.cancelScheduled && boton("pago", "Registrar pago")}
         {client && manual && !row.cancelScheduled && boton("extender", "Extender")}
-        {client && (manual || enFlow) && !row.cancelScheduled && !terminada && boton("cambiarPlan", "Cambiar plan")}
+        {puedeCambiarPlan(row) && boton("cambiarPlan", "Cambiar plan")}
         {/* Con la baja programada el backend rechaza sumar add-ons (SUBSCRIPTION_CANCELING); quitar los que tiene sigue. */}
         {client && !row.cancelScheduled && boton("addon", manual || enFlow ? "Agregar add-on" : "Regalar add-on")}
         {sePuedeDarDeBaja && !row.cancelScheduled && boton("baja", "Dar de baja")}
@@ -354,7 +358,7 @@ function CanalAdquisicion({ row, client, clients }: { row: ClientRow; client: Ad
   );
 }
 
-function AddOnsYRuc({ client }: { client: AdminClient }) {
+export function AddOnsYRuc({ client }: { client: AdminClient }) {
   const [quitando, setQuitando] = useState<AdminClientAddOn | null>(null);
   return (
     <Seccion titulo="Add-ons y RUC extra">
@@ -447,7 +451,7 @@ function BloqueSenales({
 }
 
 /** «Señales» (riesgo) solo para quien paga; «Oportunidades» para quien tenga alguna regla que le aplique. */
-function SenalesFicha({ senales }: { senales: InsightsSignals }) {
+export function SenalesFicha({ senales }: { senales: InsightsSignals }) {
   const deRiesgo = senales.rules.filter((r) => r.type === "riesgo");
   const deOportunidad = senales.rules.filter((r) => r.type === "oportunidad");
   return (
@@ -464,7 +468,7 @@ function SenalesFicha({ senales }: { senales: InsightsSignals }) {
  * Plan 18 F2 (tanda-3-diseno §4.4 y §5.3): lo que la empresa tiene conectado hoy y su última actividad. Solo se muestra,
  * no hay acción: el corte general es `INTEGRATIONS_ENFORCEMENT` y lo decide el equipo.
  */
-function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
+export function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
   const lista = row.integrations;
   return (
     <Seccion titulo="Integraciones">
@@ -496,6 +500,164 @@ function IntegracionesFicha({ row, now }: { row: ClientRow; now: Date }) {
   );
 }
 
+/** El estado de la fila y sus marcas (suspendida, exenta, pagó sin empresa, renovación apagada), tal como llegan. */
+export function PastillasDeEstado({ row }: { row: ClientRow }) {
+  return (
+    <>
+      <EstadoCliente state={row.state} />
+      {row.suspended && <Pastilla tono="bad">Suspendida</Pastilla>}
+      {row.exempt && <Pastilla tono="info">Exenta</Pastilla>}
+      {row.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
+      {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
+    </>
+  );
+}
+
+/** RUC, teléfonos y correos de la empresa y del dueño, con «Copiar contacto». */
+export function DatosYContacto({ row, empresa }: { row: ClientRow; empresa: Company | null }) {
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(textoContacto(row, empresa));
+      toast.success("Contacto copiado");
+    } catch {
+      toast.error("No se pudo copiar el contacto");
+    }
+  };
+  return (
+    <Seccion titulo="Datos y contacto">
+      <dl className="space-y-1">
+        <Dato label="RUC">{row.company?.cuit}</Dato>
+        <Dato label="Teléfono de la empresa">{empresa?.phone}</Dato>
+        <Dato label="Correo de facturación">{empresa?.billingEmail}</Dato>
+        <Dato label="Dueño">{row.owner ? fullName(row.owner) : row.signInKnown ? "—" : "sin datos"}</Dato>
+        <Dato label="Correo del dueño">{row.owner?.email}</Dato>
+        <Dato label="Teléfono del dueño">{row.owner?.phoneNumber}</Dato>
+      </dl>
+      <button
+        type="button"
+        onClick={() => void copiar()}
+        className="rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
+      >
+        Copiar contacto
+      </button>
+    </Seccion>
+  );
+}
+
+/** Período, cobro en curso, acceso a la app, pagos de plan y el canal (con «Cambiar»). Sin suscripción ni acceso, nada. */
+export function AccesoYDetalle({ row, clients }: { row: ClientRow; clients: AdminClients | null }) {
+  const c = row.client;
+  const acceso = row.access;
+  if (!c && !acceso) return null;
+  return (
+    <Seccion titulo="Acceso y detalle">
+      {c ? (
+        <dl className="space-y-1">
+          <Dato label="Período">{c.startDate ? `${diaCorto(c.startDate, true)} al ${diaCorto(c.endDate, true)}` : "—"}</Dato>
+          {/* Texto a revisar (Octa): el cobro en curso puede ser de Flow o de Shopify. */}
+          {c.chargeInProgress && <Dato label="Cobro">en curso (cobro automático)</Dato>}
+          {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
+          {c.scheduled && (
+            <Dato label="Flow programada">
+              {`${c.scheduled.plan ?? "—"} desde ${diaCorto(c.scheduled.startDate, true)} · ${formatSolesDecimales(c.scheduled.amount)}`}
+            </Dato>
+          )}
+          {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
+          <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
+          {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
+          <CanalAdquisicion key={`canal-${row.key}`} row={row} client={c} clients={clients} />
+        </dl>
+      ) : (
+        <p className="text-pc-text-muted">{`Acceso a la app: ${acceso}.`}</p>
+      )}
+    </Seccion>
+  );
+}
+
+/** Los pagos del dueño, de a 10. */
+export function PagosFicha({ row }: { row: ClientRow }) {
+  return (
+    <Seccion titulo="Pagos">
+      <Pagos key={row.key} userId={row.ownerId} />
+    </Seccion>
+  );
+}
+
+/** El uso de los últimos 30 días de la empresa, tal como llega. Sin empresa, nada. */
+export function UsoFicha({ row, now }: { row: ClientRow; now: Date }) {
+  if (!row.companyId) return null;
+  return (
+    <Seccion titulo="Uso (30 días)">
+      {row.usage ? (
+        <dl className="space-y-1">
+          <Dato label="Estado">
+            <EstadoUso estado={row.usageState} />
+          </Dato>
+          <Dato label="Último ingreso">{row.signInKnown ? haceTexto(row.lastSignInAt, now) : "sin datos"}</Dato>
+          <Dato label="Pedidos creados">{formatNumber(row.usage.created)}</Dato>
+          <Dato label="Leads">{formatNumber(row.usage.leads)}</Dato>
+          <Dato label="Trabajados">{`${formatNumber(row.usage.worked)} (antes ${formatNumber(row.usage.workedPrev)})`}</Dato>
+          <Dato label="Entregados">{`${formatNumber(row.usage.delivered)} · ${formatSoles(row.usage.deliveredAmount)}`}</Dato>
+          <Dato label="Último pedido">{row.usage.lastOrderAt ? diaCorto(row.usage.lastOrderAt, true) : "nunca"}</Dato>
+        </dl>
+      ) : (
+        <p className="text-pc-text-muted">sin datos de uso</p>
+      )}
+    </Seccion>
+  );
+}
+
+/** Las tiendas y los canales de la empresa completa (`GET /company`). Sin ella, nada. */
+export function TiendasYCanales({ empresa }: { empresa: Company | null }) {
+  if (!empresa) return null;
+  return (
+    <Seccion titulo="Tiendas y canales">
+      <p className="text-[13px]">
+        {empresa.stores && empresa.stores.length > 0 ? empresa.stores.map((s) => s.name).join(" · ") : "Sin tiendas"}
+      </p>
+      {empresa.sales_channels && empresa.sales_channels.length > 0 && (
+        <p className="text-[12px] text-pc-text-muted">Canales: {empresa.sales_channels.join(", ")}</p>
+      )}
+    </Seccion>
+  );
+}
+
+/** El cuestionario del alta de la empresa completa (`GET /company`). Sin ella, nada. */
+export function CuestionarioFicha({ empresa }: { empresa: Company | null }) {
+  if (!empresa) return null;
+  return (
+    <Seccion titulo="Cuestionario">
+      <CompanyOnboardingSummary company={empresa} />
+    </Seccion>
+  );
+}
+
+/** Los usuarios de la empresa, con su rol y su último ingreso. */
+export function EquipoFicha({ row, now }: { row: ClientRow; now: Date }) {
+  return (
+    <Seccion titulo={`Equipo (${row.team.length})`}>
+      {row.signInKnown ? (
+        <ul className="space-y-1 text-[13px]">
+          {row.team.map((u) => (
+            <li key={u.id} className="flex justify-between gap-2">
+              <span className="truncate">
+                {fullName(u)}
+                {u.id === row.ownerId && <span className="text-pc-text-muted"> · dueño</span>}
+              </span>
+              <span className="whitespace-nowrap text-pc-text-muted">
+                {roleLabel(u.roleName)} · {haceTexto(u.lastSignInAt, now)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-pc-text-muted">sin datos de usuarios</p>
+      )}
+    </Seccion>
+  );
+}
+
+/** El cajón de hoy, armado con las mismas secciones del Perfil 360. Se borra en T6-2a A3. */
 export function ClienteFicha({
   row,
   empresa = null,
@@ -521,17 +683,6 @@ export function ClienteFicha({
   onOpenChange: (open: boolean) => void;
 }) {
   const c = row?.client ?? null;
-  const acceso = row?.access ?? null;
-
-  const copiar = async () => {
-    if (!row) return;
-    try {
-      await navigator.clipboard.writeText(textoContacto(row, empresa));
-      toast.success("Contacto copiado");
-    } catch {
-      toast.error("No se pudo copiar el contacto");
-    }
-  };
 
   return (
     <Sheet open={!!row} onOpenChange={onOpenChange}>
@@ -541,69 +692,25 @@ export function ClienteFicha({
             <SheetHeader>
               <SheetTitle className="text-lg font-bold text-pc-text">{row.name}</SheetTitle>
               <SheetDescription className="flex flex-wrap items-center gap-1">
-                <EstadoCliente state={row.state} />
-                {row.suspended && <Pastilla tono="bad">Suspendida</Pastilla>}
-                {row.exempt && <Pastilla tono="info">Exenta</Pastilla>}
-                {row.paidWithoutCompany && <Pastilla tono="bad">Pagó sin empresa</Pastilla>}
-                {row.renewalOff && <Pastilla tono="warn">Renovación apagada</Pastilla>}
+                <PastillasDeEstado row={row} />
               </SheetDescription>
             </SheetHeader>
 
             <SenalesFicha senales={row.signals} />
 
-            <Seccion titulo="Datos y contacto">
-              <dl className="space-y-1">
-                <Dato label="RUC">{row.company?.cuit}</Dato>
-                <Dato label="Teléfono de la empresa">{empresa?.phone}</Dato>
-                <Dato label="Correo de facturación">{empresa?.billingEmail}</Dato>
-                <Dato label="Dueño">{row.owner ? fullName(row.owner) : row.signInKnown ? "—" : "sin datos"}</Dato>
-                <Dato label="Correo del dueño">{row.owner?.email}</Dato>
-                <Dato label="Teléfono del dueño">{row.owner?.phoneNumber}</Dato>
-              </dl>
-              <button
-                type="button"
-                onClick={() => void copiar()}
-                className="rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
-              >
-                Copiar contacto
-              </button>
-            </Seccion>
+            <DatosYContacto row={row} empresa={empresa} />
 
             <FichaAddOns key={`suscripcion-${row.key}`} row={row} />
 
-            {(c || acceso) && (
-              <Seccion titulo="Acceso y detalle">
-                {c ? (
-                  <dl className="space-y-1">
-                    <Dato label="Período">{c.startDate ? `${diaCorto(c.startDate, true)} al ${diaCorto(c.endDate, true)}` : "—"}</Dato>
-                    {/* Texto a revisar (Octa): el cobro en curso puede ser de Flow o de Shopify. */}
-                    {c.chargeInProgress && <Dato label="Cobro">en curso (cobro automático)</Dato>}
-                    {c.pendingPlan && <Dato label="Plan pendiente">{c.pendingPlan}</Dato>}
-                    {c.scheduled && (
-                      <Dato label="Flow programada">
-                        {`${c.scheduled.plan ?? "—"} desde ${diaCorto(c.scheduled.startDate, true)} · ${formatSolesDecimales(c.scheduled.amount)}`}
-                      </Dato>
-                    )}
-                    {acceso && <Dato label="Acceso a la app">{acceso}</Dato>}
-                    <Dato label="Pagos de plan">{`${c.paymentsCount} · total pagado ${formatSolesDecimales(c.totalPaid)}`}</Dato>
-                    {c.lastFailedAt && <Dato label="Último rechazo">{diaCorto(c.lastFailedAt, true)}</Dato>}
-                    <CanalAdquisicion key={`canal-${row.key}`} row={row} client={c} clients={clients} />
-                  </dl>
-                ) : (
-                  <p className="text-pc-text-muted">{`Acceso a la app: ${acceso}.`}</p>
-                )}
-              </Seccion>
-            )}
+            <AccesoYDetalle row={row} clients={clients} />
 
             {row.ownerId && (
               <ActivacionFicha key={`activacion-${row.key}`} userId={row.ownerId} nombreEmpresa={row.companyId ? row.name : null} now={nowDialogos} />
             )}
 
-            <Acciones key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
+            <AccionesFicha key={`acciones-${row.key}`} row={row} empresa={empresa} empresasDelDueño={empresasDelDueño} now={nowDialogos} />
 
-            <Seccion titulo="Pagos">
-              <Pagos key={row.key} userId={row.ownerId} />
-            </Seccion>
+            <PagosFicha row={row} />
 
             {row.ownerId && (
               <FacturacionFicha
@@ -620,68 +727,17 @@ export function ClienteFicha({
 
             {c && (c.addOns.length > 0 || c.extraRucs.length > 0) && <AddOnsYRuc key={`addons-${row.key}`} client={c} />}
 
-            {row.companyId && (
-              <Seccion titulo="Uso (30 días)">
-                {row.usage ? (
-                  <dl className="space-y-1">
-                    <Dato label="Estado">
-                      <EstadoUso estado={row.usageState} />
-                    </Dato>
-                    <Dato label="Último ingreso">{row.signInKnown ? haceTexto(row.lastSignInAt, now) : "sin datos"}</Dato>
-                    <Dato label="Pedidos creados">{formatNumber(row.usage.created)}</Dato>
-                    <Dato label="Leads">{formatNumber(row.usage.leads)}</Dato>
-                    <Dato label="Trabajados">{`${formatNumber(row.usage.worked)} (antes ${formatNumber(row.usage.workedPrev)})`}</Dato>
-                    <Dato label="Entregados">
-                      {`${formatNumber(row.usage.delivered)} · ${formatSoles(row.usage.deliveredAmount)}`}
-                    </Dato>
-                    <Dato label="Último pedido">{row.usage.lastOrderAt ? diaCorto(row.usage.lastOrderAt, true) : "nunca"}</Dato>
-                  </dl>
-                ) : (
-                  <p className="text-pc-text-muted">sin datos de uso</p>
-                )}
-              </Seccion>
-            )}
+            <UsoFicha row={row} now={now} />
 
             {row.companyId && <OperacionFicha key={`operacion-${row.key}`} companyId={row.companyId} />}
 
             {row.companyId && <IntegracionesFicha row={row} now={now} />}
 
-            {empresa && (
-              <Seccion titulo="Tiendas y canales">
-                <p className="text-[13px]">
-                  {empresa.stores && empresa.stores.length > 0 ? empresa.stores.map((s) => s.name).join(" · ") : "Sin tiendas"}
-                </p>
-                {empresa.sales_channels && empresa.sales_channels.length > 0 && (
-                  <p className="text-[12px] text-pc-text-muted">Canales: {empresa.sales_channels.join(", ")}</p>
-                )}
-              </Seccion>
-            )}
+            <TiendasYCanales empresa={empresa} />
 
-            {empresa && (
-              <Seccion titulo="Cuestionario">
-                <CompanyOnboardingSummary company={empresa} />
-              </Seccion>
-            )}
+            <CuestionarioFicha empresa={empresa} />
 
-            <Seccion titulo={`Equipo (${row.team.length})`}>
-              {row.signInKnown ? (
-                <ul className="space-y-1 text-[13px]">
-                  {row.team.map((u) => (
-                    <li key={u.id} className="flex justify-between gap-2">
-                      <span className="truncate">
-                        {fullName(u)}
-                        {u.id === row.ownerId && <span className="text-pc-text-muted"> · dueño</span>}
-                      </span>
-                      <span className="whitespace-nowrap text-pc-text-muted">
-                        {roleLabel(u.roleName)} · {haceTexto(u.lastSignInAt, now)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-pc-text-muted">sin datos de usuarios</p>
-              )}
-            </Seccion>
+            <EquipoFicha row={row} now={now} />
           </div>
         )}
       </SheetContent>

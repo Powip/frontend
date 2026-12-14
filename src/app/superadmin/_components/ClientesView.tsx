@@ -14,6 +14,7 @@ import { ESPERA_FILTRO_URL_MS, useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { diaCorto, haceTexto, limaDay } from "@/lib/superadmin/fechas";
 import { blockProblem, fullName, gatewayLabel } from "@/lib/superadmin/model";
 import { descargarTabla } from "@/lib/superadmin/excel";
+import { empresasDelDueñoDe, fichaDesdeFilas } from "@/lib/superadmin/perfil";
 import type {
   AdminInsightsFicha,
   ChipClientes,
@@ -256,39 +257,17 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
 
   // La ficha se pide por su clave. Si la fila está en la página que se ve, se muestra en el acto con esos datos (con las
   // empresas del dueño que están en la página) mientras llega la del servidor.
-  const filaDeLaPagina = abiertaKey ? rows.find((r) => r.key === abiertaKey) : undefined;
-  const fichaConocida = useMemo<AdminInsightsFicha | undefined>(() => {
-    if (!data || !filaDeLaPagina) return undefined;
-    const delDueño = filaDeLaPagina.ownerId ? rows.filter((r) => r.ownerId === filaDeLaPagina.ownerId && r.companyId) : [];
-    return {
-      generatedAt: data.generatedAt,
-      today: data.today,
-      sources: data.sources,
-      thresholds: data.thresholds,
-      riskHelp: data.riskHelp,
-      row: filaDeLaPagina,
-      ownerCompanies: delDueño.map((r) => ({ key: r.key, companyId: r.companyId as string, name: r.name })),
-    };
-  }, [data, rows, filaDeLaPagina]);
+  const fichaConocida = useMemo<AdminInsightsFicha | undefined>(
+    () => (abiertaKey ? fichaDesdeFilas(data, abiertaKey) : undefined),
+    [data, abiertaKey],
+  );
   const ficha = useClienteFicha(abiertaKey, fichaConocida);
   const abierta = abiertaKey ? (ficha.data?.row ?? null) : null;
-  // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una. `ClienteFicha` solo lee
-  // de cada una `companyId`, `name`, `exempt` y `suspended`; el backend no manda la exención ni la suspensión de las otras:
-  // salen de la página si están en ella (si no, no se avisa que sigue entrando).
-  const empresasDelDueño = useMemo<ClientRow[]>(() => {
-    if (!abierta) return [];
-    return (ficha.data?.ownerCompanies ?? []).map((e) => {
-      const conocida = e.key === abierta.key ? abierta : rows.find((r) => r.key === e.key);
-      return {
-        ...abierta,
-        key: e.key,
-        companyId: e.companyId,
-        name: e.name,
-        exempt: conocida?.exempt ?? false,
-        suspended: conocida?.suspended ?? false,
-      };
-    });
-  }, [abierta, ficha.data?.ownerCompanies, rows]);
+  // Las empresas del dueño de la ficha abierta: «Cortar ahora» pide elegir cuál si tiene más de una.
+  const empresasDelDueño = useMemo<ClientRow[]>(
+    () => empresasDelDueñoDe(abierta, ficha.data?.ownerCompanies, rows),
+    [abierta, ficha.data?.ownerCompanies, rows],
+  );
 
   // Una página que quedó más allá del final (otro filtro, menos clientes) vuelve a la última que existe.
   const total = data?.meta?.total;

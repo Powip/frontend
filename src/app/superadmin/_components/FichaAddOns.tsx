@@ -58,7 +58,8 @@ function totalMensual(c: AdminClient): number | null {
   return typeof c.mrr === "number" ? c.mrr : null;
 }
 
-function Suscripcion({ row }: { row: ClientRow }) {
+/** La tarjeta «Suscripción»: plan, add-ons, total mensual, ciclo, próximo pago, pasarela y estado, tal como llegan. */
+export function SuscripcionFicha({ row }: { row: ClientRow }) {
   const c = row.client;
   return (
     <Tarjeta titulo="Suscripción">
@@ -201,7 +202,8 @@ function TablaAddOns({
   );
 }
 
-function AddOnsDelNegocio({ row }: { row: ClientRow }) {
+/** La tarjeta «Add-ons del negocio»: lo contratado contra el uso real, con «Ofrecer». */
+export function AddOnsDelNegocio({ row }: { row: ClientRow }) {
   // Las ofertas son lo único que se pide aparte: si fallan, la tabla sigue sin el «Ofrecido el…».
   const ofertas = useOffers();
   const [ofreciendo, setOfreciendo] = useState<AddOnOfrecido | null>(null);
@@ -221,11 +223,11 @@ function AddOnsDelNegocio({ row }: { row: ClientRow }) {
   );
 }
 
-/** Las tarjetas «Suscripción» y «Add-ons del negocio» de un cliente. */
+/** Las tarjetas «Suscripción» y «Add-ons del negocio» de un cliente, como las arma el cajón (se borra en T6-2a A3). */
 export function FichaAddOns({ row }: { row: ClientRow }) {
   return (
     <>
-      <Suscripcion row={row} />
+      <SuscripcionFicha row={row} />
       <AddOnsDelNegocio row={row} />
     </>
   );
