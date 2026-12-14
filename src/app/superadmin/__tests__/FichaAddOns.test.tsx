@@ -125,7 +125,7 @@ describe("tarjeta «Suscripción»", () => {
     expect(s.getByText("Ciclo").nextElementSibling).toHaveTextContent("Mensual");
     expect(s.getByText("Próximo pago").nextElementSibling).toHaveTextContent("S/ 148.00 el 25-12-2026");
     expect(s.getByText("Método de pago").nextElementSibling).toHaveTextContent("Flow");
-    expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Paga");
+    expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Activo");
   });
 
   it("el total mensual es el del backend (monthlyTotal), no la suma en el navegador", () => {

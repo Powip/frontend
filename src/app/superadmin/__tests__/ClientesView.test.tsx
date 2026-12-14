@@ -258,7 +258,7 @@ describe("lo que llega del backend", () => {
   it("estado, pastillas, uso, último ingreso y trabajados salen de la fila", () => {
     cambiarFila("c1", { renewalOff: true });
     pintar();
-    expect(filaDe("Empresa c1")).toHaveTextContent("Paga");
+    expect(filaDe("Empresa c1")).toHaveTextContent("Activo");
     expect(filaDe("Empresa c1")).toHaveTextContent("Renovación apagada");
     expect(filaDe("Empresa c1")).toHaveTextContent("Activa");
     expect(filaDe("Empresa c1")).toHaveTextContent("hace 5 h");
@@ -920,7 +920,7 @@ describe("Excel (pide todo lo filtrado: page_size=all)", () => {
     expect(filasExcel().find((f) => f.empresa === "Empresa c1")?.integraciones).toBe("Ninguna");
     expect(filasExcel().find((f) => f.empresa === "Nombre u9 Prueba")?.integraciones).toBe("sin datos");
     expect(filasExcel().find((f) => f.empresa === "Empresa c4")).toEqual(
-      expect.objectContaining({ estado: "Sin plan", uso: "Abandonada", creados: 448, mrr: null }),
+      expect.objectContaining({ estado: "Sin pago", uso: "Abandonada", creados: 448, mrr: null }),
     );
   });
 

@@ -29,6 +29,9 @@ body.sa-tema {
   --sa-red-soft: #fde8ea;
   --sa-blue: #3b82f6;
   --sa-blue-soft: #e7f0fe;
+  /* Pastilla gris (`.b-gray` del mockup): tinta y fondo. */
+  --sa-gray-ink: #6b7280;
+  --sa-gray-soft: #f0f1f5;
   --sa-radius: 14px;
   --sa-shadow: 0 1px 2px rgba(16, 20, 40, 0.04), 0 4px 16px rgba(16, 20, 40, 0.04);
 
@@ -92,6 +95,8 @@ body.sa-tema {
   --sa-muted: #9aa1b4;
   --sa-muted-2: #69708a;
   --sa-primary-soft: #123536;
+  --sa-gray-ink: #9aa1b4;
+  --sa-gray-soft: #1c2338;
   --pc-border-soft: #20273b;
   --pc-surface-muted: #0f1424;
   --accent: #1c2338;
