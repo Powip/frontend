@@ -5,7 +5,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { InsightsAlert } from "@/lib/superadmin/types";
 import { Campana } from "../_components/armazon/Campana";
 
-const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean } = { avisos: [], cargando: false };
+const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } = { avisos: [], cargando: false, incompleto: false };
 jest.mock("@/hooks/useAvisosPanel", () => ({ useAvisosPanel: () => mockAvisos }));
 
 const aviso = (id: string, tone: InsightsAlert["tone"], text: string): InsightsAlert => ({
@@ -24,6 +24,7 @@ beforeEach(() => {
     aviso("crm", "info", "Nuevo lead por WhatsApp"),
   ];
   mockAvisos.cargando = false;
+  mockAvisos.incompleto = false;
 });
 
 it("con 3 avisos el botón dice «Avisos (3)» y muestra el número", () => {
@@ -106,4 +107,49 @@ it("el número se corta en 99+", () => {
   render(<Campana />);
 
   expect(screen.getByRole("button", { name: "Avisos (120)" })).toHaveTextContent("99+");
+});
+
+// T6-1 (fix 1): una lista vacía que no pudo leer todo no es un «todo bien».
+describe("cuando no se pudo leer todo", () => {
+  it("sin avisos y con datos que no llegaron NO dice «No hay nada para atender hoy»", () => {
+    mockAvisos.avisos = [];
+    mockAvisos.incompleto = true;
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (0)" }));
+
+    expect(screen.getByText("Sin avisos con los datos que llegaron")).toBeInTheDocument();
+    expect(screen.getByText("No se pudieron leer todos los datos.")).toBeInTheDocument();
+    expect(screen.queryByText("No hay nada para atender hoy")).not.toBeInTheDocument();
+  });
+
+  it("con avisos y datos que no llegaron muestra la lista y la advertencia", () => {
+    mockAvisos.incompleto = true;
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (3)" }));
+
+    expect(within(screen.getByRole("dialog")).getAllByRole("link")).toHaveLength(3);
+    expect(screen.getByText("No se pudieron leer todos los datos.")).toBeInTheDocument();
+  });
+
+  it("con todo leído no hay advertencia", () => {
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (3)" }));
+
+    expect(screen.queryByText("No se pudieron leer todos los datos.")).not.toBeInTheDocument();
+  });
+
+  it("mientras carga y no hay avisos dice que carga, no que no hay nada", () => {
+    mockAvisos.avisos = [];
+    mockAvisos.cargando = true;
+    mockAvisos.incompleto = true;
+    render(<Campana />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Avisos (0)" }));
+
+    expect(screen.getByText("Cargando avisos…")).toBeInTheDocument();
+    expect(screen.queryByText("No hay nada para atender hoy")).not.toBeInTheDocument();
+  });
 });

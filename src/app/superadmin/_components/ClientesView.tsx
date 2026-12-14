@@ -141,8 +141,10 @@ const cuenta = (conteos: InsightsFilterCounts, id: ChipClientes): number | strin
   return typeof n === "number" ? n : "—";
 };
 
-/** Lo que de la lista vive en la URL: todo menos la ficha abierta. Un filtro nuevo es una clave más acá. */
-const CLAVES_URL = ["filtro", "uso", "exentas", "q", "pagina", "orden", "dir"] as const;
+/** Lo que de la lista vive en la URL. Un filtro nuevo es una clave más acá. `ficha` no es un filtro: es la empresa con la que
+ * llega un enlace de otra pantalla (el buscador global de la barra superior: `?ficha=<key>`). Abrirla desde la lista no
+ * escribe la URL; cerrar una que llegó por enlace sí la quita, para que el mismo enlace se pueda volver a abrir. */
+const CLAVES_URL = ["filtro", "uso", "exentas", "q", "pagina", "orden", "dir", "ficha"] as const;
 
 const estadoHttp = (error: unknown): number | undefined => (error as { response?: { status?: number } } | null)?.response?.status;
 
@@ -225,6 +227,15 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
     : null;
   // Se guarda la clave y no una copia: después de una acción la ficha se vuelve a pedir y muestra la fila nueva.
   const [abiertaKey, setAbiertaKey] = useState<string | null>(params?.get("ficha") ?? null);
+  // Estando ya en Clientes, otro `?ficha=` (una nueva búsqueda global) no vuelve a montar la vista: la ficha sigue a la URL.
+  const fichaDeEnlace = valores.ficha;
+  useEffect(() => {
+    if (fichaDeEnlace) setAbiertaKey(fichaDeEnlace);
+  }, [fichaDeEnlace]);
+  const cerrarFicha = () => {
+    setAbiertaKey(null);
+    if (fichaDeEnlace) cambiar({ ficha: null });
+  };
   const [nuevaEmpresa, setNuevaEmpresa] = useState(false);
   const [exportando, setExportando] = useState(false);
 
@@ -620,10 +631,10 @@ export function ClientesView({ now: nowProp }: { now?: Date }) {
         nowDialogos={nowProp}
         empresasDelDueño={empresasDelDueño}
         onOpenChange={(abrir) => {
-          if (!abrir) setAbiertaKey(null);
+          if (!abrir) cerrarFicha();
         }}
       />
-      {abiertaKey && !abierta && <FichaSinFila consulta={ficha} onClose={() => setAbiertaKey(null)} />}
+      {abiertaKey && !abierta && <FichaSinFila consulta={ficha} onClose={cerrarFicha} />}
 
       {nuevaEmpresa && users.data && (
         <NuevaEmpresaModal open={nuevaEmpresa} onOpenChange={setNuevaEmpresa} users={users.data} />

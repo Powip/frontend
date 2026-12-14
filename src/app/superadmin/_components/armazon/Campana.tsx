@@ -20,7 +20,7 @@ const PUNTO: Record<InsightsAlert["tone"], string> = {
 };
 
 export function Campana() {
-  const { avisos, cargando } = useAvisosPanel();
+  const { avisos, cargando, incompleto } = useAvisosPanel();
   const [abierta, setAbierta] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
   const boton = useRef<HTMLButtonElement>(null);
@@ -80,8 +80,9 @@ export function Campana() {
         >
           <div className="border-b border-pc-border px-3.5 py-3 text-[13px] font-bold">{etiqueta}</div>
           {cantidad === 0 ? (
+            // Una lista vacía solo es un «todo bien» si se pudo leer todo: cargando o incompleta no lo es.
             <p className="px-3.5 py-4 text-[12px] text-pc-text-muted">
-              {cargando ? "Cargando avisos…" : "No hay nada para atender hoy"}
+              {cargando ? "Cargando avisos…" : incompleto ? "Sin avisos con los datos que llegaron" : "No hay nada para atender hoy"}
             </p>
           ) : (
             <ul>
@@ -98,6 +99,9 @@ export function Campana() {
                 </li>
               ))}
             </ul>
+          )}
+          {incompleto && (cantidad > 0 || !cargando) && (
+            <p className="border-t border-pc-border-soft px-3.5 py-2.5 text-[12px] text-pc-bad">No se pudieron leer todos los datos.</p>
           )}
         </div>
       )}

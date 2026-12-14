@@ -34,7 +34,7 @@ describe("buscarEnPanel", () => {
 
     expect(total).toBe(1);
     expect(resultados).toEqual([
-      { tipo: "Empresa", titulo: "Kunca", detalle: "20601234567", href: "/superadmin/clientes?ficha=c1" },
+      { id: "empresa:c1", tipo: "Empresa", titulo: "Kunca", detalle: "20601234567", href: "/superadmin/clientes?ficha=c1" },
     ]);
   });
 
@@ -64,10 +64,17 @@ describe("buscarEnPanel", () => {
 
   it("encuentra un usuario por nombre o por correo y lo lleva a Usuarios con el correo", () => {
     expect(buscarEnPanel("ana p", { usuarios }).resultados).toEqual([
-      { tipo: "Usuario", titulo: "Ana Pérez", detalle: "ana@ejemplo.pe", href: "/superadmin/usuarios?buscar=ana%40ejemplo.pe" },
+      {
+        id: "usuario:u1",
+        tipo: "Usuario",
+        titulo: "Ana Pérez",
+        detalle: "ana@ejemplo.pe",
+        href: "/superadmin/usuarios?buscar=ana%40ejemplo.pe",
+      },
     ]);
     expect(buscarEnPanel("sin.nombre", { usuarios }).resultados).toEqual([
       {
+        id: "usuario:u2",
         tipo: "Usuario",
         titulo: "sin.nombre@ejemplo.pe",
         detalle: "sin.nombre@ejemplo.pe",
@@ -78,13 +85,40 @@ describe("buscarEnPanel", () => {
 
   it("encuentra un lead por nombre, empresa o correo y lo lleva al CRM con su nombre", () => {
     expect(buscarEnPanel("marta", { leads }).resultados).toEqual([
-      { tipo: "Lead", titulo: "Marta Quispe", detalle: "Quispe SAC", href: "/superadmin/crm?buscar=Marta%20Quispe" },
+      { id: "lead:l1", tipo: "Lead", titulo: "Marta Quispe", detalle: "Quispe SAC", href: "/superadmin/crm?buscar=Marta%20Quispe" },
     ]);
     expect(buscarEnPanel("quispe sac", { leads }).resultados.map((r) => r.titulo)).toEqual(["Marta Quispe"]);
     // Sin empresa, el detalle es el correo.
     expect(buscarEnPanel("soto.pe", { leads }).resultados).toEqual([
-      { tipo: "Lead", titulo: "Pedro Soto", detalle: "pedro@soto.pe", href: "/superadmin/crm?buscar=Pedro%20Soto" },
+      { id: "lead:l2", tipo: "Lead", titulo: "Pedro Soto", detalle: "pedro@soto.pe", href: "/superadmin/crm?buscar=Pedro%20Soto" },
     ]);
+  });
+
+  // T6-1 (fix 5): la tabla comercial del CRM no muestra los leads en `pago_recibido` (pasan a Activación).
+  it("un lead en pago_recibido lleva a Altas (Activación) y sigue siendo un «Lead»", () => {
+    const { resultados } = buscarEnPanel("marta", { leads: [{ ...leads[0], etapa: "pago_recibido" }] });
+
+    expect(resultados).toEqual([
+      { id: "lead:l1", tipo: "Lead", titulo: "Marta Quispe", detalle: "Quispe SAC", href: "/superadmin/altas" },
+    ]);
+  });
+
+  it("un lead en cualquier otra etapa (o sin etapa) sigue yendo al CRM", () => {
+    const { resultados } = buscarEnPanel("quispe", { leads: [{ ...leads[0], etapa: "demo_realizada" }, { ...leads[0], id: "l3" }] });
+
+    expect(resultados.map((r) => r.href)).toEqual(["/superadmin/crm?buscar=Marta%20Quispe", "/superadmin/crm?buscar=Marta%20Quispe"]);
+  });
+
+  it("cada resultado trae un id propio: dos leads con el mismo nombre no chocan", () => {
+    const { resultados } = buscarEnPanel("marta", {
+      leads: [leads[0], { ...leads[0], id: "l9" }],
+      filas: [fila("c5", "Marta SAC")],
+      usuarios: [usuario("l1", "Marta", null, "marta@ejemplo.pe")],
+    });
+
+    const ids = resultados.map((r) => r.id);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
   });
 
   it("junta empresas, usuarios y leads en ese orden", () => {

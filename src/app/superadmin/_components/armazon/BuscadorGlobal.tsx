@@ -14,10 +14,19 @@ import { AvatarInicial } from "../ui";
  * nombre o RUC), usuarios y leads en un solo desplegable de hasta 8 resultados. `⌘K` / `Ctrl+K` enfoca la caja desde
  * cualquier lado, `Escape` la limpia y cierra, y las flechas con Enter recorren y abren un resultado.
  *
- * Busca en lo que haya llegado: si Clientes o Usuarios están caídos (o todavía cargando) simplemente no aportan. Los leads
+ * Busca en lo que haya llegado: si Clientes o Usuarios están caídos (o todavía cargando) simplemente no aportan, y un
+ * «Sin resultados» lo dice (qué fuentes no se pudieron leer y cuáles todavía cargan) para que no parezca que no existe. Los leads
  * se piden recién cuando la caja tuvo foco por primera vez (`useLeads(undefined)` no consulta nada), para no cargar el CRM
  * en cada pantalla del panel.
  */
+
+type EstadoFuente = "ok" | "caida" | "cargando";
+
+/** Una fuente sin dato: caída si su consulta falló o no se puede pedir, cargando si todavía no respondió. */
+function estadoDeFuente(consulta: { data?: unknown; isError?: boolean } | undefined, pedible = true): EstadoFuente {
+  if (consulta?.isError || !pedible) return "caida";
+  return consulta?.data === undefined ? "cargando" : "ok";
+}
 
 const DESPLEGABLE =
   "absolute inset-x-0 top-[42px] z-[70] overflow-hidden rounded-xl border border-pc-border bg-pc-card text-pc-text shadow-[0_12px_40px_rgba(16,20,40,0.18)]";
@@ -45,6 +54,7 @@ export function BuscadorGlobal() {
         nombre: l.contact_name?.trim() || l.business_name?.trim() || l.email || "Sin nombre",
         empresa: l.business_name,
         email: l.email,
+        etapa: l.pipeline_stage,
       })),
     [leads.data],
   );
@@ -54,6 +64,15 @@ export function BuscadorGlobal() {
     [consulta, insights.data, usuarios.data, leadsBuscables],
   );
   const visible = abierto && consulta !== "";
+
+  // Qué fuentes no aportan nada, para el «Sin resultados».
+  const fuentes: [string, EstadoFuente][] = [
+    ["Empresas", estadoDeFuente(insights)],
+    ["Usuarios", estadoDeFuente(usuarios)],
+    ["Leads", estadoDeFuente(leads, !!auth?.accessToken)],
+  ];
+  const sinLeer = fuentes.filter(([, estado]) => estado === "caida").map(([nombre]) => nombre);
+  const cargando = fuentes.filter(([, estado]) => estado === "cargando").map(([nombre]) => nombre);
 
   const limpiar = () => {
     setTexto("");
@@ -72,7 +91,8 @@ export function BuscadorGlobal() {
   // ⌘K / Ctrl+K desde cualquier lado del panel.
   useEffect(() => {
     const atajo = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey)) return;
+      // El autocompletado del navegador puede mandar un keydown sin `key`.
+      if (e.key?.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey)) return;
       e.preventDefault();
       caja.current?.focus();
       caja.current?.select();
@@ -159,9 +179,11 @@ export function BuscadorGlobal() {
         // Un clic acá no le saca el foco a la caja (así `onBlur` no cierra antes de que llegue el clic a la opción).
         <div className={DESPLEGABLE} onMouseDown={(e) => e.preventDefault()}>
           {total === 0 ? (
-            <p role="status" className="px-3.5 py-[11px] text-[12px] text-pc-text-muted">
-              Sin resultados para &quot;{consulta}&quot;
-            </p>
+            <div role="status" className="space-y-1 px-3.5 py-[11px] text-[12px] text-pc-text-muted">
+              <p>Sin resultados para &quot;{consulta}&quot;</p>
+              {sinLeer.length > 0 && <p className="text-pc-bad">No se pudieron leer: {sinLeer.join(", ")}</p>}
+              {cargando.length > 0 && <p>Todavía cargando: {cargando.join(", ")}</p>}
+            </div>
           ) : (
             <div id={`${idBase}-lista`} role="listbox" aria-label={`Resultados (${total})`}>
               <div role="presentation" className="border-b border-pc-border px-3.5 py-3 text-[13px] font-bold">
@@ -169,7 +191,7 @@ export function BuscadorGlobal() {
               </div>
               {resultados.map((r, i) => (
                 <a
-                  key={`${r.tipo}:${r.href}`}
+                  key={r.id}
                   id={idOpcion(i)}
                   role="option"
                   aria-selected={i === activo}

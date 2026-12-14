@@ -7,6 +7,8 @@ import type { InsightsRow, UserSummary } from "./types";
  */
 
 export interface ResultadoBusqueda {
+  /** Único entre todos los resultados (`empresa:<key>`, `usuario:<id>`, `lead:<id>`): sirve de clave de la fila. */
+  id: string;
   tipo: "Empresa" | "Usuario" | "Lead";
   titulo: string;
   detalle: string;
@@ -19,7 +21,12 @@ export interface LeadBuscable {
   nombre: string;
   empresa?: string | null;
   email?: string | null;
+  /** Etapa del pipeline (`pipeline_stage`). Los de `pago_recibido` ya no están en el CRM comercial: pasaron a Activación. */
+  etapa?: string | null;
 }
+
+/** La cola de Activación, donde viven los leads que ya pagaron. */
+const ALTAS = "/superadmin/altas";
 
 export interface FuentesBusqueda {
   filas?: InsightsRow[];
@@ -46,6 +53,7 @@ export function buscarEnPanel(q: string, fuentes: FuentesBusqueda): { total: num
     const cuit = fila.company?.cuit?.trim() || null;
     if (!coincide(fila.name, cuit)) continue;
     todos.push({
+      id: `empresa:${fila.key}`,
       tipo: "Empresa",
       titulo: fila.name,
       detalle: cuit ?? "Sin RUC",
@@ -57,6 +65,7 @@ export function buscarEnPanel(q: string, fuentes: FuentesBusqueda): { total: num
     const nombre = [u.name, u.surname].filter((p) => p?.trim()).join(" ").trim();
     if (!coincide(nombre, u.email)) continue;
     todos.push({
+      id: `usuario:${u.id}`,
       tipo: "Usuario",
       titulo: nombre || u.email,
       detalle: u.email,
@@ -67,10 +76,11 @@ export function buscarEnPanel(q: string, fuentes: FuentesBusqueda): { total: num
   for (const lead of fuentes.leads ?? []) {
     if (!coincide(lead.nombre, lead.empresa, lead.email)) continue;
     todos.push({
+      id: `lead:${lead.id}`,
       tipo: "Lead",
       titulo: lead.nombre,
       detalle: lead.empresa?.trim() || lead.email || "",
-      href: `/superadmin/crm?buscar=${encodeURIComponent(lead.nombre)}`,
+      href: lead.etapa === "pago_recibido" ? ALTAS : `/superadmin/crm?buscar=${encodeURIComponent(lead.nombre)}`,
     });
   }
 

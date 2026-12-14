@@ -1083,6 +1083,49 @@ describe("ficha", () => {
     expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
   });
 
+  // T6-1: el buscador global de la barra superior lleva a una empresa con `/superadmin/clientes?ficha=<key>`; si ya se está
+  // en Clientes la ruta no se vuelve a montar, así que la ficha tiene que seguir a la URL.
+  describe("T6-1: la ficha sigue a ?ficha= estando ya en Clientes", () => {
+    it("un ?ficha= nuevo abre esa ficha, y otro posterior cambia a la nueva", () => {
+      const r = render(vista());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      mockQuery = "ficha=c2";
+      r.rerender(vista());
+      expect(mockFicha).toHaveBeenLastCalledWith("c2");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+
+      mockQuery = "ficha=c1";
+      r.rerender(vista());
+      expect(mockFicha).toHaveBeenLastCalledWith("c1");
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c1" })).toBeInTheDocument();
+    });
+
+    it("cerrar la ficha que llegó por la URL la quita de la URL, así el mismo enlace se puede volver a abrir", () => {
+      mockQuery = "ficha=c2&filtro=mora";
+      const r = render(vista());
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      // Los demás filtros de la URL se quedan.
+      expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/clientes?filtro=mora", { scroll: false });
+
+      mockQuery = "filtro=mora";
+      r.rerender(vista());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      mockQuery = "filtro=mora&ficha=c2";
+      r.rerender(vista());
+      expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Empresa c2" })).toBeInTheDocument();
+    });
+
+    it("cerrar una ficha abierta con un clic en la lista (sin ?ficha=) no toca la URL", () => {
+      pintar();
+      const ficha = abrir(data.rows[0].name);
+      fireEvent.keyDown(ficha, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+  });
+
   describe("T5-7: la ficha se lee por su clave (admin/insights/{key})", () => {
     it("un cliente que no está en la página se pide por su clave y se pinta lo que manda el servidor", () => {
       mockHooks.ficha = consultaOk({ ...conMeta(), row: fila("c9", { owner: usuario("u9b", { companyId: "c9" }) }), ownerCompanies: [] });

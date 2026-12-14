@@ -70,3 +70,53 @@ it("si servicios o Activación no llegaron, los avisos de insights igual salen",
   expect(result.current.avisos.map((a) => a.id)).toEqual(["a", "b"]);
   expect(result.current.cargando).toBe(false);
 });
+
+// T6-1 (fix 1): la campana no puede decir «nada para atender» si no pudo leer algo.
+describe("incompleto: la lista puede estar faltándole algo", () => {
+  const fallo = { isError: true, isPending: false };
+
+  it("con todo leído no es incompleta", () => {
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(false);
+  });
+
+  it("insights caído (aunque no haya nada cargado) es incompleta, y cargando deja de ser true", () => {
+    mockHooks.insights = consulta(undefined, fallo);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.incompleto).toBe(true);
+    expect(result.current.cargando).toBe(false);
+  });
+
+  it("una fuente de insights en ERROR es incompleta; si todas están en OK no", () => {
+    mockHooks.insights = consulta({ alerts: [], sources: { subscriptions: "OK", usage: "ERROR" } });
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+
+    mockHooks.insights = consulta({ alerts: [], sources: { subscriptions: "OK", usage: "OK" } });
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(false);
+  });
+
+  it("servicios o Activación caídos son incompleta", () => {
+    mockHooks.servicios = consulta(undefined, fallo);
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+
+    mockHooks.servicios = consulta({ servicios: [] });
+    mockHooks.activacion = consulta(undefined, fallo);
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+  });
+
+  it("servicios o Activación que todavía no respondieron son incompleta (no se puede afirmar que no hay avisos)", () => {
+    mockHooks.servicios = consulta(undefined);
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+
+    mockHooks.servicios = consulta({ servicios: [] });
+    mockHooks.activacion = consulta(undefined);
+    expect(renderHook(() => useAvisosPanel()).result.current.incompleto).toBe(true);
+  });
+
+  it("no cambia avisos ni cargando", () => {
+    mockHooks.servicios = consulta(undefined, fallo);
+    const { result } = renderHook(() => useAvisosPanel());
+    expect(result.current.avisos.map((a) => a.id)).toEqual(["a", "altas-fuera-de-plazo", "b"]);
+    expect(result.current.cargando).toBe(false);
+  });
+});

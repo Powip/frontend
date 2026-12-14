@@ -20,7 +20,7 @@ const mockTokensDeLeads: (string | undefined)[] = [];
 jest.mock("@/hooks/useLeads", () => ({
   useLeads: (token?: string) => {
     mockTokensDeLeads.push(token);
-    return { data: token ? mockHooks.leads : undefined };
+    return { data: token ? mockHooks.leads : undefined, isError: !!token && !!mockHooks.leadsError };
   },
 }));
 
@@ -45,6 +45,7 @@ beforeEach(() => {
   mockHooks.insights = { data: { rows: [fila("c1", "Kunca", "20601234567"), fila("c2", "Livii", null)] }, isError: false };
   mockHooks.usuarios = { data: [usuario("u1", "Ana", "Pérez", "ana@ejemplo.pe")] };
   mockHooks.leads = [{ id: "l1", contact_name: "Marta Quispe", business_name: "Quispe SAC", email: "marta@quispe.pe" }];
+  delete mockHooks.leadsError;
 });
 
 const caja = () => screen.getByLabelText("Buscar en el panel") as HTMLInputElement;
@@ -187,6 +188,44 @@ it("con insights caído y usuarios sin llegar no rompe: «Sin resultados»", () 
   expect(screen.getByText('Sin resultados para "x"')).toBeInTheDocument();
 });
 
+// T6-1 (fix 3): «Sin resultados» no puede esconder que una fuente no se pudo leer.
+describe("«Sin resultados» dice qué fuentes no se leyeron", () => {
+  it("lista las que fallaron y las que todavía cargan, sin cambiar el texto de «Sin resultados»", () => {
+    mockHooks.insights = { data: undefined, isError: true };
+    mockHooks.usuarios = { data: undefined, isError: false };
+    mockHooks.leads = undefined;
+    render(<BuscadorGlobal />);
+
+    escribir("x");
+
+    expect(screen.getByText('Sin resultados para "x"')).toBeInTheDocument();
+    expect(screen.getByText("No se pudieron leer: Empresas")).toBeInTheDocument();
+    expect(screen.getByText("Todavía cargando: Usuarios, Leads")).toBeInTheDocument();
+  });
+
+  it("junta varias caídas en el orden Empresas, Usuarios, Leads", () => {
+    mockHooks.insights = { data: undefined, isError: true };
+    mockHooks.usuarios = { data: undefined, isError: true };
+    mockHooks.leadsError = true;
+    render(<BuscadorGlobal />);
+
+    escribir("x");
+
+    expect(screen.getByText("No se pudieron leer: Empresas, Usuarios, Leads")).toBeInTheDocument();
+    expect(screen.queryByText(/Todavía cargando/)).not.toBeInTheDocument();
+  });
+
+  it("con todo leído y sin coincidencias no agrega nada", () => {
+    render(<BuscadorGlobal />);
+
+    escribir("zzz");
+
+    expect(screen.getByText('Sin resultados para "zzz"')).toBeInTheDocument();
+    expect(screen.queryByText(/No se pudieron leer/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Todavía cargando/)).not.toBeInTheDocument();
+  });
+});
+
 it("busca en lo que haya cuando una fuente no llegó", () => {
   mockHooks.usuarios = { data: undefined };
   render(<BuscadorGlobal />);
@@ -203,4 +242,47 @@ it("una caja vacía o con espacios no abre nada", () => {
 
   expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   expect(screen.queryByText(/Sin resultados/)).not.toBeInTheDocument();
+});
+
+// T6-1 (fix 4): el autocompletado del navegador puede mandar un keydown sin `key`.
+it("un keydown sin `key` no rompe el atajo", () => {
+  const errores = jest.fn();
+  window.addEventListener("error", errores);
+  render(<BuscadorGlobal />);
+
+  window.dispatchEvent(new Event("keydown"));
+
+  window.removeEventListener("error", errores);
+  expect(errores).not.toHaveBeenCalled();
+  expect(caja()).not.toHaveFocus();
+});
+
+// T6-1 (fix 5): los leads en pago_recibido ya no están en el CRM comercial; y dos leads con el mismo nombre no chocan.
+describe("leads", () => {
+  it("un lead en pago_recibido lleva a Altas y sigue marcado como Lead", () => {
+    mockHooks.leads = [{ id: "l7", contact_name: "Rosa Pagó", business_name: "Pagó SAC", email: "rosa@pago.pe", pipeline_stage: "pago_recibido" }];
+    render(<BuscadorGlobal />);
+
+    escribir("rosa");
+    const opcion = screen.getByRole("option", { name: /Rosa Pagó · Lead/ });
+    expect(opcion).toHaveAttribute("href", "/superadmin/altas");
+    fireEvent.click(opcion);
+
+    expect(mockPush).toHaveBeenCalledWith("/superadmin/altas");
+  });
+
+  it("dos leads con el mismo nombre se ven como dos opciones, sin avisos de claves repetidas", () => {
+    const errores = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockHooks.leads = [
+      { id: "l1", contact_name: "Marta Quispe", business_name: "Quispe SAC", email: "marta@quispe.pe", pipeline_stage: "nuevo" },
+      { id: "l2", contact_name: "Marta Quispe", business_name: "Quispe SAC", email: "marta2@quispe.pe", pipeline_stage: "nuevo" },
+    ];
+    render(<BuscadorGlobal />);
+
+    escribir("marta");
+
+    expect(screen.getAllByRole("option", { name: /Marta Quispe · Lead/ })).toHaveLength(2);
+    expect(errores).not.toHaveBeenCalled();
+    errores.mockRestore();
+  });
 });

@@ -14,8 +14,11 @@ import type { InsightsAlert } from "@/lib/superadmin/types";
  *
  * Orden: servicios caídos, los rojos («bad») del backend, el de Activación (un «warn») y el resto del backend.
  * `cargando` es el de insights: mientras no llega, la lista todavía no está completa.
+ * `incompleto` dice que la lista puede estar faltándole algo: insights caído, alguna de sus fuentes en ERROR, o servicios o
+ * Activación caídos o sin responder todavía. Quien muestre «no hay nada para atender» tiene que mirarlo: una lista vacía e
+ * incompleta no es un «todo bien».
  */
-export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean } {
+export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } {
   const insights = useAdminInsights();
   const servicios = useServicios();
   const activacion = useActivacion();
@@ -34,5 +37,13 @@ export function useAvisosPanel(): { avisos: InsightsAlert[]; cargando: boolean }
     ];
   }, [servicios.data, insights.data, activacion.data]);
 
-  return { avisos, cargando: insights.isPending };
+  const incompleto =
+    insights.isError ||
+    Object.values(insights.data?.sources ?? {}).some((estado) => estado === "ERROR") ||
+    servicios.isError ||
+    servicios.data === undefined ||
+    activacion.isError ||
+    activacion.data === undefined;
+
+  return { avisos, cargando: insights.isPending, incompleto };
 }
