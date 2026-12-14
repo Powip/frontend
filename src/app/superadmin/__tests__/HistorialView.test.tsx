@@ -125,6 +125,11 @@ const pintar = () =>
   );
 
 const filas = () => within(screen.getByRole("table", { name: "Historial de acciones" })).getAllByRole("row").slice(1);
+/** «Más filtros» (Acción, Quién y Cliente): lo abre si está cerrado. */
+const abrirMasFiltros = () => {
+  const boton = screen.getByRole("button", { name: /^Más filtros/ });
+  if (boton.getAttribute("aria-expanded") !== "true") fireEvent.click(boton);
+};
 
 const SIN_FILTRO: FiltroHistorial = { acciones: [], actorId: null, userId: null, companyId: null, q: "" };
 const filtroPedido = (): FiltroHistorial => mockHistorialArgs.mock.calls.at(-1)[0];
@@ -136,6 +141,59 @@ it("pinta en el orden en que llega (lo más nuevo primero), con el autor y el mo
   expect(segunda).toHaveTextContent("Eximió sin fecha");
   expect(segunda).toHaveTextContent("Ana Admin");
   expect(segunda).toHaveTextContent("Socio");
+});
+
+describe("T6-2b B5: Auditoría con la tarjeta, las columnas y los filtros del mockup", () => {
+  it("columnas del mockup sin Antes/Después/IP", () => {
+    pintar();
+    const tabla = screen.getByRole("table", { name: "Historial de acciones" });
+    expect(within(tabla).getAllByRole("columnheader").map((c) => c.textContent?.trim())).toEqual(["Fecha", "Usuario", "Acción", "Entidad", "Motivo"]);
+  });
+
+  it("la tabla vive en la tarjeta «Registro de auditoría», con el Excel en su encabezado", () => {
+    pintar();
+    const tarjeta = screen.getByRole("region", { name: "Registro de auditoría" });
+    expect(within(tarjeta).getByRole("heading", { name: "Registro de auditoría" })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("button", { name: "Excel" })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("table", { name: "Historial de acciones" })).toBeInTheDocument();
+  });
+
+  it("Más filtros contiene Acción, Quién y Cliente", () => {
+    pintar();
+    abrirMasFiltros();
+    const grupo = screen.getByRole("group", { name: "Más filtros" });
+    expect(within(grupo).getByRole("combobox", { name: "Acción" })).toBeInTheDocument();
+    expect(within(grupo).getByRole("combobox", { name: "Quién" })).toBeInTheDocument();
+    expect(within(grupo).getByRole("combobox", { name: "Cliente" })).toBeInTheDocument();
+  });
+
+  it("el buscador de hoy queda a la vista, fuera de Más filtros, y los filtros arrancan plegados", () => {
+    pintar();
+    const boton = screen.getByRole("button", { name: /^Más filtros/ });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Quién" })).not.toBeInTheDocument();
+    const caja = screen.getByRole("searchbox", { name: "Buscar en el historial" });
+    expect(caja).toBeVisible();
+    // El grupo que abre el botón (plegado: sus selectores no están a la vista) no contiene el buscador.
+    const grupo = document.getElementById(boton.getAttribute("aria-controls") as string) as HTMLElement;
+    expect(grupo).toHaveAttribute("hidden");
+    expect(grupo).not.toContainElement(caja);
+  });
+
+  it("un filtro puesto abre Más filtros y su botón dice cuántos hay", () => {
+    pintar();
+    abrirMasFiltros();
+    fireEvent.change(screen.getByRole("combobox", { name: "Quién" }), { target: { value: "admin1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cliente" }), { target: { value: "c1" } });
+    expect(screen.getByRole("button", { name: /^Más filtros/ })).toHaveTextContent("(2)");
+  });
+
+  it("el Excel conserva los encabezados de hoy aunque la tabla los renombre", () => {
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+    const llamada = (descargarTabla as jest.Mock).mock.calls.at(-1)[0];
+    expect(llamada.columnas.map((c: { header: string }) => c.header)).toEqual(["Fecha", "Quién", "Acción", "Cliente", "Motivo"]);
+  });
 });
 
 it("T5-7: pide el historial con cursor y sin filtros; ya no usa la lista cortada en 500", () => {
@@ -165,6 +223,7 @@ it("el cliente lleva a su ficha", () => {
 
 it("T5-7: el tipo de acción va al servidor con sus códigos", () => {
   pintar();
+  abrirMasFiltros();
   fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "exenciones" } });
   expect(filtroPedido()).toEqual({ ...SIN_FILTRO, acciones: ["EXEMPTION_SET", "EXEMPTION_LIFTED"] });
   fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "" } });
@@ -173,6 +232,7 @@ it("T5-7: el tipo de acción va al servidor con sus códigos", () => {
 
 it("T5-7: «Quién» ofrece los autores que aparecieron y filtra por su id; los demás siguen en la lista", () => {
   pintar();
+  abrirMasFiltros();
   const quien = screen.getByRole("combobox", { name: "Quién" });
   // «admin1» se llama Ana Admin; «borrado» no está en Usuarios.
   expect(within(quien).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos los autores", "Ana Admin", "Usuario borrado"]);
@@ -188,6 +248,7 @@ it("T5-7: «Quién» también ofrece a los superadmins de ms-auth que todavía n
     { id: "admin3", name: null },
   ]);
   pintar();
+  abrirMasFiltros();
   expect(mockAdminsArgs).toHaveBeenCalledWith(true);
   const quien = screen.getByRole("combobox", { name: "Quién" });
   // «admin1» sale una sola vez (es superadmin y aparece en lo cargado); «admin2» no está en Usuarios: va con el nombre
@@ -206,12 +267,14 @@ it("T5-7: «Quién» también ofrece a los superadmins de ms-auth que todavía n
 it("T5-7: si la lista de superadmins no responde, «Quién» sigue con los autores vistos", () => {
   mockHooks.admins = caido;
   pintar();
+  abrirMasFiltros();
   const quien = screen.getByRole("combobox", { name: "Quién" });
   expect(within(quien).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos los autores", "Ana Admin", "Usuario borrado"]);
 });
 
 it("T5-7: «Cliente» manda la empresa y su dueño (el servidor junta lo de los dos, como en la ficha)", () => {
   pintar();
+  abrirMasFiltros();
   fireEvent.change(screen.getByRole("combobox", { name: "Cliente" }), { target: { value: "c1" } });
   expect(filtroPedido()).toEqual({ ...SIN_FILTRO, companyId: "c1", userId: "u1" });
 });
@@ -223,7 +286,7 @@ describe("T5-7: búsqueda (en el motivo, por el servidor)", () => {
   it("va al servidor a los 300 ms de la última tecla, y se avisa que mira solo el motivo", () => {
     pintar();
     const caja = screen.getByRole("searchbox", { name: "Buscar en el historial" });
-    expect(caja).toHaveAccessibleDescription("La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, usá sus selectores.");
+    expect(caja).toHaveAccessibleDescription("La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, abrí «Más filtros».");
     expect(caja).toHaveAttribute("placeholder", "Buscar en el motivo…");
     fireEvent.change(caja, { target: { value: "so" } });
     fireEvent.change(caja, { target: { value: " socio " } });
@@ -276,7 +339,9 @@ describe("T5-7: «Cargar más»", () => {
     mockHooks.actions = caido;
     pintar();
     expect(screen.getByText("No se pudo leer el historial")).toBeInTheDocument();
+    abrirMasFiltros();
     expect(screen.getByRole("combobox", { name: "Acción" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Buscar en el historial" })).toBeInTheDocument();
   });
 });
 
@@ -319,6 +384,7 @@ it("las acciones del alta se leen en la tabla y el filtro Altas pide sus código
   // El dueño de una empresa lleva a la ficha de su empresa.
   expect(within(filas()[1]).getByRole("button", { name: "Empresa c1" })).toBeInTheDocument();
 
+  abrirMasFiltros();
   fireEvent.change(screen.getByLabelText("Acción"), { target: { value: "altas" } });
   expect(filtroPedido().acciones).toEqual(["OWNER_CREATED", "OWNER_PROMOTED", "INVITE_SENT", "MANUAL_SUBSCRIPTION_CREATED"]);
 });
