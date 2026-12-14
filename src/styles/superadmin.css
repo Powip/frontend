@@ -1,0 +1,151 @@
+/*
+ * FEAT-37 T6 · Superadmin con el estilo del mockup (powip_superadmin_mockup.html).
+ *
+ * Todo cuelga de `body.sa-tema`: la clase la pone y la saca `useTemaEnBody` mientras el armazón del superadmin
+ * está montado. Va en `body` (no en un div) para que los portales de Radix (diálogos, cajones, tooltips, menús),
+ * que se dibujan fuera del armazón, también hereden la paleta. Fuera de /superadmin no cambia nada.
+ *
+ * `@theme inline` mapea `--color-pc-*` y los de shadcn a `var(--pc-*)` / `var(--primary)`…, así que reasignar
+ * esas variables acá recolorea todas las utilidades `pc-*` y los componentes de shadcn de adentro.
+ */
+body.sa-tema {
+  /* Tokens del mockup, claro. */
+  --sa-primary: #027778;
+  --sa-primary-dark: #015e5f;
+  --sa-primary-soft: #e1f0f0;
+  --sa-sidebar: #0e1220;
+  --sa-sidebar-2: #161b2e;
+  --sa-bg: #f5f6fa;
+  --sa-card: #ffffff;
+  --sa-border: #edeff4;
+  --sa-ink: #171a26;
+  --sa-muted: #8a90a2;
+  --sa-muted-2: #b4b9c7;
+  --sa-green: #12b886;
+  --sa-green-soft: #e4f8f1;
+  --sa-amber: #f5a623;
+  --sa-amber-soft: #fef3e0;
+  --sa-red: #ef4655;
+  --sa-red-soft: #fde8ea;
+  --sa-blue: #3b82f6;
+  --sa-blue-soft: #e7f0fe;
+  /* Texto de las insignias (mockup `.b-*`), más oscuro que el color base para que se lea. */
+  --sa-green-ink: #0e8f68;
+  --sa-amber-ink: #b87708;
+  --sa-red-ink: #c42b3a;
+  --sa-blue-ink: #2563c9;
+  --sa-gray-ink: #6b7280;
+  --sa-gray-soft: #f0f1f5;
+  --sa-radius: 14px;
+  --sa-shadow: 0 1px 2px rgba(16, 20, 40, 0.04), 0 4px 16px rgba(16, 20, 40, 0.04);
+
+  /* Tokens `pc-*` del Panel de control reasignados a la paleta del mockup. */
+  --pc-primary: var(--sa-primary);
+  --pc-primary-strong: var(--sa-primary-dark);
+  --pc-primary-soft: var(--sa-primary-soft);
+  --pc-primary-line: color-mix(in srgb, var(--sa-primary) 30%, #fff);
+  --pc-bg: var(--sa-bg);
+  --pc-card: var(--sa-card);
+  --pc-border: var(--sa-border);
+  --pc-border-soft: #f3f4f8;
+  --pc-surface-muted: #f7f8fb;
+  --pc-text: var(--sa-ink);
+  --pc-text-muted: var(--sa-muted);
+  --pc-text-soft: var(--sa-muted-2);
+  --pc-ok: var(--sa-green);
+  --pc-ok-soft: var(--sa-green-soft);
+  --pc-warn: var(--sa-amber);
+  --pc-warn-soft: var(--sa-amber-soft);
+  --pc-bad: var(--sa-red);
+  --pc-bad-soft: var(--sa-red-soft);
+  --pc-info: var(--sa-blue);
+  --pc-info-soft: var(--sa-blue-soft);
+  --pc-series-1: #027778;
+  --pc-series-2: #12b886;
+  --pc-series-3: #f5a623;
+  --pc-series-4: #3b82f6;
+  --pc-series-5: #ef4655;
+  --pc-series-6: #94a3b8;
+  /* El primario del mockup es oscuro también en el tema oscuro: el texto sobre un relleno va siempre blanco. */
+  --pc-on-fill: #ffffff;
+
+  /* shadcn (botones, inputs, diálogos, menús). */
+  --primary: var(--sa-primary);
+  --ring: var(--sa-primary);
+  --background: var(--sa-bg);
+  --card: var(--sa-card);
+  --popover: var(--sa-card);
+  --foreground: var(--sa-ink);
+  --card-foreground: var(--sa-ink);
+  --popover-foreground: var(--sa-ink);
+  --border: var(--sa-border);
+  --input: var(--sa-border);
+  --muted-foreground: var(--sa-muted);
+  --accent: #f5f6fa;
+
+  font-family: var(--font-sa), Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Oscuro: next-themes pone `dark` en <html>. Los `--pc-*` y shadcn de arriba apuntan a `--sa-*`, así que se
+   resuelven solos con estos valores. */
+.dark body.sa-tema {
+  --sa-bg: #0b0e1a;
+  --sa-card: #141a2b;
+  --sa-border: #242c42;
+  --sa-ink: #e7eaf3;
+  --sa-muted: #9aa1b4;
+  --sa-muted-2: #69708a;
+  --sa-primary-soft: #123536;
+  --pc-border-soft: #20273b;
+  --pc-surface-muted: #0f1424;
+  --accent: #1c2338;
+}
+
+/* Los títulos de la app usan Montserrat por una regla de `@layer base` sobre h1–h6: en el superadmin van en Inter. */
+body.sa-tema :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+}
+
+.sa-armazon {
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Portales (viven en `body`, fuera del armazón) ---- */
+
+/* Diálogos */
+body.sa-tema [data-slot="dialog-content"] {
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(16, 20, 40, 0.24);
+}
+
+body.sa-tema [data-slot="dialog-header"] {
+  border-bottom: 1px solid var(--sa-border);
+  padding-bottom: 14px;
+}
+
+/* Fondo detrás de diálogos y cajones */
+body.sa-tema [data-slot="dialog-overlay"],
+body.sa-tema [data-slot="sheet-overlay"] {
+  background: rgba(16, 20, 40, 0.42);
+}
+
+/* Cajón lateral */
+body.sa-tema [data-slot="sheet-content"] {
+  box-shadow: -8px 0 40px rgba(16, 20, 40, 0.16);
+}
+
+/* Menús desplegables */
+body.sa-tema [data-slot="dropdown-menu-content"] {
+  border-radius: 11px;
+  box-shadow: 0 8px 30px rgba(16, 20, 40, 0.14);
+}
+
+/* Avisos (sonner). Los de error conservan el estilo propio de la app (auth-toast.module.css). */
+body.sa-tema [data-sonner-toast]:not([data-type="error"]) {
+  background: #171a26;
+  border-color: #171a26;
+  color: #fff;
+  border-radius: 11px;
+}
