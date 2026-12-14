@@ -493,7 +493,13 @@ export function MenuFila({ etiqueta, acciones }: { etiqueta: string; acciones: A
           <EllipsisVertical aria-hidden="true" className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="min-w-[190px] p-1.5">
+      {/* El `DropdownMenuContent` de la app no usa Portal: sus opciones son hijas de la fila y los eventos de React suben por
+          el árbol igual. Sin esto, elegir «Suspender» también abriría la ficha de una fila con `onClick` o `onKeyDown`. */}
+      <DropdownMenuContent
+        className="min-w-[190px] p-1.5"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
         {acciones.map(({ texto, icono: Icono, onSelect, peligro, separadorAntes }) => (
           <Fragment key={texto}>
             {separadorAntes && <DropdownMenuSeparator className="mx-0.5 my-[5px] bg-pc-border" />}

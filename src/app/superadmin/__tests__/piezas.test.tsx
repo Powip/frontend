@@ -2,7 +2,7 @@
  * Tests: piezas compartidas del superadmin con el estilo del mockup (FEAT-37 T6-1, Task 4) — KPI con ícono y variación,
  * pastillas, tarjeta, encabezado de sección, avatar con inicial, menú de fila y estados del cliente. Datos inventados.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DollarSign, PauseCircle } from "lucide-react";
 import {
@@ -238,5 +238,44 @@ describe("MenuFila", () => {
     expect(baja.className).toContain("text-pc-bad");
     expect(screen.getByRole("menuitem", { name: "Suspender" }).className).not.toContain("text-pc-bad");
     expect(screen.getByRole("separator")).toBeInTheDocument();
+  });
+
+  describe("dentro de una fila que se abre al hacer clic", () => {
+    const pintar = (onSelect: () => void, alClicFila: () => void, alTeclaFila: () => void) =>
+      render(
+        <div data-testid="fila" onClick={alClicFila} onKeyDown={alTeclaFila}>
+          <MenuFila etiqueta="Kunca" acciones={[{ texto: "Suspender", onSelect }]} />
+        </div>,
+      );
+
+    it("elegir una opción con el mouse la ejecuta y no abre la fila", async () => {
+      const onSelect = jest.fn();
+      const alClicFila = jest.fn();
+      pintar(onSelect, alClicFila, jest.fn());
+      await userEvent.click(screen.getByRole("button", { name: "Acciones de Kunca" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Suspender" }));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(alClicFila).not.toHaveBeenCalled();
+    });
+
+    it("elegir una opción con el teclado la ejecuta y no abre la fila", async () => {
+      const onSelect = jest.fn();
+      const alClicFila = jest.fn();
+      const alTeclaFila = jest.fn();
+      pintar(onSelect, alClicFila, alTeclaFila);
+      await userEvent.click(screen.getByRole("button", { name: "Acciones de Kunca" }));
+      fireEvent.keyDown(await screen.findByRole("menuitem", { name: "Suspender" }), { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(alClicFila).not.toHaveBeenCalled();
+      expect(alTeclaFila).not.toHaveBeenCalled();
+    });
+
+    it("abrir el menú tampoco abre la fila", async () => {
+      const alClicFila = jest.fn();
+      pintar(jest.fn(), alClicFila, jest.fn());
+      await userEvent.click(screen.getByRole("button", { name: "Acciones de Kunca" }));
+      expect(await screen.findByRole("menuitem", { name: "Suspender" })).toBeInTheDocument();
+      expect(alClicFila).not.toHaveBeenCalled();
+    });
   });
 });
