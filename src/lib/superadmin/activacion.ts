@@ -17,6 +17,14 @@ type Tono = "ok" | "warn" | "bad" | "info" | "neutro";
 /** Los estados de la cola, en el orden del checklist. */
 export const ESTADOS_COLA: EstadoActivacion[] = ["PAYMENT", "ACCOUNT", "INTEGRATION", "TRAINING", "READY"];
 
+/**
+ * Cuántos hay en la cola de Activación (los estados de `ESTADOS_COLA`), con los conteos que manda el servidor. Es el
+ * «En activación» de Altas y del embudo del Dashboard; un estado que no vino cuenta 0.
+ */
+export function enActivacion(counts: AdminOnboarding["counts"]): number {
+  return ESTADOS_COLA.reduce((suma, e) => suma + (counts[e] ?? 0), 0);
+}
+
 export const ESTADO_ACTIVACION: Record<EstadoActivacion, { texto: string; tono: Tono }> = {
   PAYMENT: { texto: "Pendiente de pago", tono: "warn" },
   ACCOUNT: { texto: "Cuenta", tono: "warn" },

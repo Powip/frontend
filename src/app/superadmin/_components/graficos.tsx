@@ -63,10 +63,13 @@ export function Dona({
   segmentos,
   centro,
   etiqueta,
+  pieCentro = "Total",
 }: {
   segmentos: { valor: number; color: string; etiqueta: string }[];
   centro: string;
   etiqueta: string;
+  /** Lo que dice debajo del número del centro; «Total» salvo que el centro no sea la suma de los segmentos. */
+  pieCentro?: string;
 }) {
   const tramos = segmentos.map((s) => ({ ...s, valor: Math.max(0, finito(s.valor)) }));
   const total = tramos.reduce((suma, s) => suma + s.valor, 0);
@@ -102,7 +105,7 @@ export function Dona({
         {centro}
       </text>
       <text x="60" y="73" textAnchor="middle" fontSize="11" fill="var(--sa-muted)">
-        Total
+        {pieCentro}
       </text>
     </svg>
   );

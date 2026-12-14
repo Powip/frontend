@@ -9,8 +9,8 @@ import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { useActivacion, useAdminClients, useAdminInsights } from "@/hooks/useSuperadminData";
 import {
   altaPendiente,
+  enActivacion,
   ESTADO_ACTIVACION,
-  ESTADOS_COLA,
   FUENTES_ACTIVACION,
   ICONO_PASO,
   NOMBRE_PASO,
@@ -63,7 +63,7 @@ const FILTROS: Filtro[] = [
     id: "",
     label: "En activación",
     estados: null,
-    cuenta: (c) => ESTADOS_COLA.reduce((suma, e) => suma + (c.counts[e] ?? 0), 0),
+    cuenta: (c) => enActivacion(c.counts),
     vacio: "Nadie en la cola de Activación",
   },
   {
