@@ -29,13 +29,6 @@ body.sa-tema {
   --sa-red-soft: #fde8ea;
   --sa-blue: #3b82f6;
   --sa-blue-soft: #e7f0fe;
-  /* Texto de las insignias (mockup `.b-*`), más oscuro que el color base para que se lea. */
-  --sa-green-ink: #0e8f68;
-  --sa-amber-ink: #b87708;
-  --sa-red-ink: #c42b3a;
-  --sa-blue-ink: #2563c9;
-  --sa-gray-ink: #6b7280;
-  --sa-gray-soft: #f0f1f5;
   --sa-radius: 14px;
   --sa-shadow: 0 1px 2px rgba(16, 20, 40, 0.04), 0 4px 16px rgba(16, 20, 40, 0.04);
 
@@ -52,13 +45,16 @@ body.sa-tema {
   --pc-text: var(--sa-ink);
   --pc-text-muted: var(--sa-muted);
   --pc-text-soft: var(--sa-muted-2);
-  --pc-ok: var(--sa-green);
+  /* Las insignias del panel se escriben `bg-pc-X-soft text-pc-X`: el texto va con la tinta oscura de las
+     insignias del mockup (`.b-*`) para que se lea sobre el fondo suave. Los tonos medios (`--sa-green`…)
+     quedan para íconos y rellenos. */
+  --pc-ok: #0e8f68;
   --pc-ok-soft: var(--sa-green-soft);
-  --pc-warn: var(--sa-amber);
+  --pc-warn: #b87708;
   --pc-warn-soft: var(--sa-amber-soft);
-  --pc-bad: var(--sa-red);
+  --pc-bad: #c42b3a;
   --pc-bad-soft: var(--sa-red-soft);
-  --pc-info: var(--sa-blue);
+  --pc-info: #2563c9;
   --pc-info-soft: var(--sa-blue-soft);
   --pc-series-1: #027778;
   --pc-series-2: #12b886;
@@ -83,7 +79,7 @@ body.sa-tema {
   --muted-foreground: var(--sa-muted);
   --accent: #f5f6fa;
 
-  font-family: var(--font-sa), Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sa, Inter), Inter, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 /* Oscuro: next-themes pone `dark` en <html>. Los `--pc-*` y shadcn de arriba apuntan a `--sa-*`, así que se
@@ -99,11 +95,24 @@ body.sa-tema {
   --pc-border-soft: #20273b;
   --pc-surface-muted: #0f1424;
   --accent: #1c2338;
+  /* Insignias en oscuro: texto claro sobre fondo oscuro del mismo tono. */
+  --pc-ok: #34d399;
+  --pc-ok-soft: #0f2e26;
+  --pc-warn: #fbbf24;
+  --pc-warn-soft: #33280f;
+  --pc-bad: #f87171;
+  --pc-bad-soft: #3a1a1e;
+  --pc-info: #60a5fa;
+  --pc-info-soft: #14243d;
 }
 
-/* Los títulos de la app usan Montserrat por una regla de `@layer base` sobre h1–h6: en el superadmin van en Inter. */
-body.sa-tema :is(h1, h2, h3, h4, h5, h6) {
-  font-family: inherit;
+/* Los títulos de la app usan Montserrat por una regla de `@layer base` sobre h1–h6: en el superadmin van en Inter.
+   Va en la misma capa para no pisar las clases `font-*` de `@layer utilities`; le gana a la regla de la app por
+   especificidad. */
+@layer base {
+  body.sa-tema :is(h1, h2, h3, h4, h5, h6) {
+    font-family: inherit;
+  }
 }
 
 .sa-armazon {
