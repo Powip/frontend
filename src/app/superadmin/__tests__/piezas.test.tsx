@@ -15,6 +15,7 @@ import {
   MenuFila,
   Pastilla,
   SecHead,
+  Stepper,
   SuperKpi,
   Tarjeta,
 } from "../_components/ui";
@@ -408,5 +409,33 @@ describe("MenuFila", () => {
       expect(await screen.findByRole("menuitem", { name: "Suspender" })).toBeInTheDocument();
       expect(alClicFila).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("Stepper", () => {
+  const PASOS = [
+    { etiqueta: "Pago", estado: "hecho" },
+    { etiqueta: "Cuenta", estado: "actual" },
+    { etiqueta: "Integración", estado: "pendiente" },
+    { etiqueta: "Capacitación", estado: "pendiente" },
+    { etiqueta: "Activo", estado: "pendiente" },
+  ] as const;
+
+  it("es una lista con nombre y marca el paso actual con aria-current=\"step\"", () => {
+    render(<Stepper etiqueta="Pasos de la activación" pasos={[...PASOS]} />);
+    const lista = screen.getByRole("list", { name: "Pasos de la activación" });
+    const items = within(lista).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    ["Pago", "Cuenta", "Integración", "Capacitación", "Activo"].forEach((nombre, i) => expect(items[i]).toHaveTextContent(nombre));
+    expect(items[1]).toHaveAttribute("aria-current", "step");
+    items.filter((_, i) => i !== 1).forEach((li) => expect(li).not.toHaveAttribute("aria-current"));
+  });
+
+  it("un paso hecho lo dice con texto (no solo con el color) y el pendiente no dice nada", () => {
+    render(<Stepper etiqueta="Pasos" pasos={[...PASOS]} />);
+    const items = within(screen.getByRole("list", { name: "Pasos" })).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Pago (hecho)");
+    expect(items[1]).not.toHaveTextContent("hecho");
+    expect(items[2]).not.toHaveTextContent("hecho");
   });
 });

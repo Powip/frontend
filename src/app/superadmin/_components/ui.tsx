@@ -6,7 +6,7 @@
  * llevan texto, no solo color.
  */
 
-import { ChevronDown, EllipsisVertical, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, EllipsisVertical, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
@@ -578,5 +578,51 @@ export function MasFiltros({ activos, children }: { activos: number; children: R
         {children}
       </div>
     </div>
+  );
+}
+
+export interface PasoStepper {
+  etiqueta: string;
+  estado: "hecho" | "actual" | "pendiente";
+}
+
+/**
+ * `.stepper` del mockup (cajón de Activación): una lista de pasos con su círculo (✓ el hecho, el número el resto) y la
+ * línea que los une. El actual lleva `aria-current="step"` y el hecho lo dice con texto: ninguno se distingue solo por el
+ * color. Acá no se decide qué paso es cuál: quien lo arma lo trae del servidor.
+ */
+export function Stepper({ pasos, etiqueta }: { pasos: PasoStepper[]; etiqueta: string }) {
+  return (
+    <ol aria-label={etiqueta} className="my-1 flex items-center">
+      {pasos.map(({ etiqueta: nombre, estado }, i) => (
+        <li
+          key={nombre}
+          aria-current={estado === "actual" ? "step" : undefined}
+          className="flex min-w-0 flex-1 items-center gap-2"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "grid size-[26px] shrink-0 place-items-center rounded-full text-[12px] font-extrabold",
+              estado === "hecho" && "bg-[var(--sa-green)] text-white",
+              estado === "actual" && "bg-pc-primary text-white",
+              estado === "pendiente" && "bg-pc-border-soft text-pc-text-muted",
+            )}
+          >
+            {estado === "hecho" ? <Check className="size-[13px]" /> : i + 1}
+          </span>
+          <span className={cn("min-w-0 truncate text-[11px] font-semibold", estado === "pendiente" ? "text-pc-text-muted" : "text-pc-text")}>
+            {nombre}
+            {estado === "hecho" && <span className="sr-only"> (hecho)</span>}
+          </span>
+          {i < pasos.length - 1 && (
+            <span
+              aria-hidden="true"
+              className={cn("mx-1.5 h-0.5 min-w-2 flex-1", estado === "hecho" ? "bg-[var(--sa-green)]" : "bg-pc-border-soft")}
+            />
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
