@@ -588,22 +588,31 @@ export interface PasoStepper {
 
 /**
  * `.stepper` del mockup (cajón de Activación): una lista de pasos con su círculo (✓ el hecho, el número el resto) y la
- * línea que los une. El actual lleva `aria-current="step"` y el hecho lo dice con texto: ninguno se distingue solo por el
- * color. Acá no se decide qué paso es cuál: quien lo arma lo trae del servidor.
+ * línea que los une. La etiqueta va debajo del círculo, centrada y entera (si no cabe, baja de renglón: nunca se corta).
+ * El actual lleva `aria-current="step"` y el hecho lo dice con texto: ninguno se distingue solo por el color. Acá no se
+ * decide qué paso es cuál: quien lo arma lo trae del servidor.
  */
 export function Stepper({ pasos, etiqueta }: { pasos: PasoStepper[]; etiqueta: string }) {
   return (
-    <ol aria-label={etiqueta} className="my-1 flex items-center">
+    <ol aria-label={etiqueta} className="my-1 flex items-start">
       {pasos.map(({ etiqueta: nombre, estado }, i) => (
         <li
           key={nombre}
+          title={nombre}
           aria-current={estado === "actual" ? "step" : undefined}
-          className="flex min-w-0 flex-1 items-center gap-2"
+          className="relative flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center"
         >
+          {/* La línea va del centro de este círculo al del siguiente, por detrás de los dos. */}
+          {i < pasos.length - 1 && (
+            <span
+              aria-hidden="true"
+              className={cn("absolute left-1/2 top-[12px] h-0.5 w-full", estado === "hecho" ? "bg-[var(--sa-green)]" : "bg-pc-border-soft")}
+            />
+          )}
           <span
             aria-hidden="true"
             className={cn(
-              "grid size-[26px] shrink-0 place-items-center rounded-full text-[12px] font-extrabold",
+              "relative z-10 grid size-[26px] shrink-0 place-items-center rounded-full text-[12px] font-extrabold",
               estado === "hecho" && "bg-[var(--sa-green)] text-white",
               estado === "actual" && "bg-pc-primary text-white",
               estado === "pendiente" && "bg-pc-border-soft text-pc-text-muted",
@@ -611,16 +620,15 @@ export function Stepper({ pasos, etiqueta }: { pasos: PasoStepper[]; etiqueta: s
           >
             {estado === "hecho" ? <Check className="size-[13px]" /> : i + 1}
           </span>
-          <span className={cn("min-w-0 truncate text-[11px] font-semibold", estado === "pendiente" ? "text-pc-text-muted" : "text-pc-text")}>
+          <span
+            className={cn(
+              "max-w-full break-words px-0.5 text-[11px] font-semibold leading-tight",
+              estado === "pendiente" ? "text-pc-text-muted" : "text-pc-text",
+            )}
+          >
             {nombre}
             {estado === "hecho" && <span className="sr-only"> (hecho)</span>}
           </span>
-          {i < pasos.length - 1 && (
-            <span
-              aria-hidden="true"
-              className={cn("mx-1.5 h-0.5 min-w-2 flex-1", estado === "hecho" ? "bg-[var(--sa-green)]" : "bg-pc-border-soft")}
-            />
-          )}
         </li>
       ))}
     </ol>

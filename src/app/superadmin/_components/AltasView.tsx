@@ -3,9 +3,10 @@
 import { Activity, Check, CircleDollarSign, Flame, Link2, Plug, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AdminTable, type ColumnaTabla, claseBotonPrimario, claseBotonSecundario } from "@/app/administracion/_components/ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useFiltrosUrl } from "@/hooks/useFiltrosUrl";
 import { useActivacion, useAdminClients, useAdminInsights } from "@/hooks/useSuperadminData";
@@ -138,20 +139,49 @@ const CLASE_CHIP: Record<EstadoPaso, string> = {
   NO_DATA: "bg-[var(--sa-gray-soft,var(--pc-border-soft))] text-pc-text-muted",
 };
 
-/** Un paso del checklist: ✓ si está hecho, «?» si la fuente no respondió, nada si falta. Lleva su estado como texto y, en el título, lo que dijo el servidor. */
+/**
+ * Lo que dijo el servidor de un paso («nunca entró», «intentó pagar con Flow») se alcanza sin mouse: la pastilla o el chip
+ * es un botón (entra en la tabulación y se abre con Enter, Espacio o un toque) y el motivo ya va en su nombre para los
+ * lectores de pantalla. Un paso sin texto del servidor queda como una imagen con su estado.
+ */
+function ConRazon({ nombre, estado, razon, children }: { nombre: string; estado: string; razon: string; children: ReactNode }) {
+  if (!razon.trim()) {
+    return (
+      <span role="img" aria-label={`${nombre}: ${estado}`}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${nombre}: ${estado}. ${razon}`}
+          className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+        >
+          {children}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto max-w-xs px-3 py-2 text-xs">
+        <span className="font-semibold">{nombre}: </span>
+        {razon}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Un paso del checklist: ✓ si está hecho, «?» si la fuente no respondió, nada si falta; el motivo del servidor, en su botón. */
 function ChipPaso({ abreviatura, nombre, paso }: { abreviatura: string; nombre: string; paso: PasoActivacion }) {
   const estado = paso.status in CLASE_CHIP ? paso.status : "NO_DATA";
   return (
-    <span
-      role="img"
-      aria-label={`${nombre}: ${ICONO_PASO[estado].texto}`}
-      title={paso.text}
-      className={cn("inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold", CLASE_CHIP[estado])}
-    >
-      {estado === "DONE" && <Check aria-hidden="true" className="size-3" />}
-      {estado === "NO_DATA" && <span aria-hidden="true">?</span>}
-      {abreviatura}
-    </span>
+    <ConRazon nombre={nombre} estado={ICONO_PASO[estado].texto} razon={paso.text}>
+      <span className={cn("inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-bold", CLASE_CHIP[estado])}>
+        {estado === "DONE" && <Check aria-hidden="true" className="size-3" />}
+        {estado === "NO_DATA" && <span aria-hidden="true">?</span>}
+        {abreviatura}
+      </span>
+    </ConRazon>
   );
 }
 
@@ -320,9 +350,9 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       cell: (f) => {
         const { texto, tono } = PAGO[f.steps.payment.status] ?? PAGO.NO_DATA;
         return (
-          <span title={f.steps.payment.text}>
+          <ConRazon nombre={NOMBRE_PASO.PAYMENT} estado={texto} razon={f.steps.payment.text}>
             <Pastilla tono={tono}>{texto}</Pastilla>
-          </span>
+          </ConRazon>
         );
       },
       sortValue: (f) => f.steps.payment.status,
@@ -466,18 +496,32 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
       })),
     });
 
-  const caidas = fuentesCaidas(consulta.data?.sources);
+  // Las fuentes caídas de la cola avisan arriba de los KPIs (de ahí salen las cuentas). Con otro filtro, la tabla trae las
+  // suyas y se avisan aparte, arriba de la tabla.
+  const caidasCola = fuentesCaidas(cola.data?.sources);
+  const caidas = filtro.estados ? fuentesCaidas(consulta.data?.sources) : [];
   // El cajón sigue a la cola: si el servidor la refresca (una acción del bloque «Activación»), el stepper cambia con ella.
-  // Si la fila salió de la cola (se activó, se descartó), queda la que se abrió.
-  const filaAbierta = abierta ? (consulta.data?.rows.find((f) => f.userId === abierta.userId) ?? abierta) : null;
+  // Si la fila ya no está (se activó o se descartó) el stepper se quita, porque no hay de dónde sacar su paso: el bloque
+  // «Activación» de abajo dice lo que pasó, y el título y el encabezado quedan con la fila que se abrió.
+  const filaRefrescada = abierta ? consulta.data?.rows.find((f) => f.userId === abierta.userId) : undefined;
+  const filaAbierta = abierta ? (filaRefrescada ?? abierta) : null;
   const nombreAbierta = filaAbierta ? nombre(filaAbierta) : "";
-  const pasosAbierta = filaAbierta ? pasosDeActivacion(filaAbierta) : [];
+  const pasosAbierta = filaRefrescada ? pasosDeActivacion(filaRefrescada) : [];
 
   // Las cuentas de arriba salen de la cola (no del filtro que se mire). Sin ella (cargando o caída) dicen «—», nunca 0.
   const cuentaDe = (cuenta: (cola: AdminOnboarding) => number) => (cola.data ? cuenta(cola.data) : "—");
 
   return (
     <div className="space-y-4">
+      {caidasCola.length > 0 && (
+        <FranjaFuente
+          nombre={caidasCola.map((f) => FUENTES_ACTIVACION[f] ?? f).join(", ")}
+          detalle="esos pasos dicen «sin datos» y las cuentas de abajo pueden estar incompletas"
+          onReintentar={() => void cola.refetch()}
+          reintentando={cola.isFetching}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
         <SuperKpi label="En activación" value={cuentaDe((c) => enActivacion(c.counts))} sub="en proceso" icono={Activity} tono="teal" />
         <SuperKpi label="Sin pago confirmado" value={cuentaDe((c) => c.counts.PAYMENT ?? 0)} sub="gate pendiente" icono={CircleDollarSign} tono="amber" />

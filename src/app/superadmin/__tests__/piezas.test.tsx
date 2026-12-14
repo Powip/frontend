@@ -438,4 +438,14 @@ describe("Stepper", () => {
     expect(items[1]).not.toHaveTextContent("hecho");
     expect(items[2]).not.toHaveTextContent("hecho");
   });
+
+  it("la etiqueta va debajo del círculo, entera (sin truncar) y con su título", () => {
+    render(<Stepper etiqueta="Pasos" pasos={[...PASOS]} />);
+    const items = within(screen.getByRole("list", { name: "Pasos" })).getAllByRole("listitem");
+    items.forEach((li, i) => {
+      expect(li).toHaveAttribute("title", PASOS[i].etiqueta);
+      expect(li).toHaveClass("flex-col");
+      expect(within(li).getByText(PASOS[i].etiqueta)).not.toHaveClass("truncate");
+    });
+  });
 });
