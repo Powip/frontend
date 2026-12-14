@@ -24,7 +24,8 @@ interface CrmPipelineViewProps {
   plans?: any[];
   /**
    * T6-2b: con `false` no se pinta el «CRM Leads» ni su subtítulo (Adquisición ya tiene su propio encabezado de sección);
-   * los botones Importar, Exportar y Nuevo Lead, los KPIs y las tres pestañas siguen.
+   * los botones Importar, Exportar y Nuevo Lead, los KPIs y las tres pestañas siguen. Metido así, tampoco repite el aviso
+   * «No se pudo leer el resumen del CRM» (Adquisición ya lo dice arriba): sin resumen, sus KPIs no pintan nada.
    */
   cabecera?: boolean;
 }
@@ -235,7 +236,7 @@ export const CrmPipelineView: React.FC<CrmPipelineViewProps> = ({
       </div>
 
       {/* KPI Cards */}
-      <CrmPipelineKpis leads={leads} token={token} />
+      <CrmPipelineKpis leads={leads} token={token} avisoDeError={cabecera} />
 
       {/* Main Tabs — 3 stages */}
       <div className="border-b border-gray-200 dark:border-gray-800">

@@ -2,7 +2,8 @@
 
 import { Activity, Banknote, CalendarDays, Eye, Flame, MessageCircle, Target, TrendingUp, Users } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
 import { PanelSkeleton } from "@/components/panel-control/PanelStates";
 import { CrmPipelineView } from "@/components/superadmin/CrmPipelineView";
@@ -61,6 +62,8 @@ export interface AdquisicionViewProps {
 const SIN_DATO = "—";
 const MAX_BANDEJA = 6;
 const DEMOS_POR_PAGINA = 10;
+/** La sección del pipeline: el buscador global (`?buscar=`) lleva a la tabla que está adentro. */
+const ID_PIPELINE = "pipeline-de-leads";
 
 const SOMBRA_SA = "shadow-[0_1px_2px_rgba(16,20,40,0.04),0_4px_16px_rgba(16,20,40,0.04)]";
 
@@ -79,18 +82,21 @@ const claseBotonPrimario =
 
 /** Una sección: su encabezado del mockup y su contenido, como una región con el mismo nombre. */
 function Seccion({
+  id,
   numero,
   titulo,
   subtitulo,
   children,
 }: {
+  /** Para apuntar la sección con `#id` o llevarla a la vista. */
+  id?: string;
   numero: ReactNode;
   titulo: string;
   subtitulo?: string;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={titulo} className="min-w-0">
+    <section id={id} aria-label={titulo} className="min-w-0">
       <SecHead numero={numero} titulo={titulo} subtitulo={subtitulo} />
       {children}
     </section>
@@ -611,6 +617,21 @@ export function AdquisicionView({
   // Sin sesión todavía (sin token) los leads no se pidieron: esperan, no «no hay ninguno».
   const cargandoLeads = (isLoading || !token) && !leadsError;
 
+  // El buscador de la barra superior lleva a `/superadmin/crm?buscar=<nombre>` y la tabla que lo aplica es la del pipeline,
+  // más abajo: una sola vez, cuando los leads ya no están cargando (antes, la bandeja de arriba crecería y la sacaría de la
+  // vista), se baja hasta esa sección.
+  const hayBusqueda = !!useSearchParams()?.get("buscar");
+  const yaBajo = useRef(false);
+  useEffect(() => {
+    if (!hayBusqueda || cargandoLeads || yaBajo.current) return;
+    const seccion = document.getElementById(ID_PIPELINE);
+    // jsdom no trae `scrollIntoView`.
+    if (seccion && typeof seccion.scrollIntoView === "function") {
+      seccion.scrollIntoView({ behavior: "smooth", block: "start" });
+      yaBajo.current = true;
+    }
+  }, [hayBusqueda, cargandoLeads]);
+
   return (
     <div className="min-w-0">
       <div
@@ -663,7 +684,7 @@ export function AdquisicionView({
         </Caja>
       </Seccion>
 
-      <Seccion numero={<Target aria-hidden="true" />} titulo="Pipeline de Leads Web">
+      <Seccion id={ID_PIPELINE} numero={<Target aria-hidden="true" />} titulo="Pipeline de Leads Web">
         <CrmPipelineView leads={leads} token={token} isLoading={isLoading} auth={auth} plans={plans} cabecera={false} />
       </Seccion>
 

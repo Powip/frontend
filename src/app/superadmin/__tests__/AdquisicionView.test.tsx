@@ -13,6 +13,9 @@ import { AdquisicionView } from "../_components/AdquisicionView";
 
 jest.mock("sonner", () => ({ toast: jest.fn() }));
 
+let mockQuery = "";
+jest.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(mockQuery) }));
+
 const mockHooks: { pipeline: unknown; economics: unknown } = { pipeline: null, economics: null };
 jest.mock("@/hooks/usePipelineSummary", () => ({ usePipelineSummary: () => mockHooks.pipeline }));
 jest.mock("@/hooks/useSuperadminData", () => ({ useUnitEconomics: () => mockHooks.economics }));
@@ -88,20 +91,20 @@ interface Props {
   leadsError?: boolean;
   onReintentarLeads?: () => void;
 }
-const pintar = ({ leads = [], isLoading = false, leadsError, onReintentarLeads, token = "tok" }: Props = {}) =>
-  render(
-    <TooltipProvider>
-      <AdquisicionView
-        leads={leads}
-        plans={[]}
-        token={token}
-        auth={{ accessToken: "tok" }}
-        isLoading={isLoading}
-        leadsError={leadsError}
-        onReintentarLeads={onReintentarLeads}
-      />
-    </TooltipProvider>,
-  );
+const vista = ({ leads = [], isLoading = false, leadsError, onReintentarLeads, token = "tok" }: Props = {}) => (
+  <TooltipProvider>
+    <AdquisicionView
+      leads={leads}
+      plans={[]}
+      token={token}
+      auth={{ accessToken: "tok" }}
+      isLoading={isLoading}
+      leadsError={leadsError}
+      onReintentarLeads={onReintentarLeads}
+    />
+  </TooltipProvider>
+);
+const pintar = (props: Props = {}) => render(vista(props));
 
 const region = (nombre: string) => screen.getByRole("region", { name: nombre });
 
@@ -109,6 +112,7 @@ const original = process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS;
 
 beforeEach(() => {
   secuencia = 0;
+  mockQuery = "";
   jest.mocked(toast).mockClear();
   mockHooks.pipeline = ok(resumen());
   mockHooks.economics = ok(unitEconomics());
@@ -187,6 +191,22 @@ describe("Adquisición — KPIs", () => {
     // `resumen()` ya no trae demo_count, avg_cycle_time_days, uncontacted_24h, at_risk_7d, mrr_generated ni targets.
     const { container } = pintar({ leads: [lead()] });
     expect(container.textContent).not.toMatch(/undefined|NaN/);
+  });
+
+  it("un lead con una fecha de demo que no se entiende se salta, sin romper nada", () => {
+    pintar({
+      leads: [
+        lead({ business_name: "Kunca", pipeline_stage: "demo_agendada", next_demo_date: "no-es-fecha" }),
+        lead({ business_name: "Livii", pipeline_stage: "demo_agendada", next_demo_date: alas15(hoy()) }),
+      ],
+    });
+    // «Demos hoy» solo cuenta la que tiene fecha.
+    expect(within(region("Demos hoy")).getByText("1")).toBeInTheDocument();
+    // «Demos agendadas» tampoco la lista (y no se rompe).
+    const demos = within(region("Demos agendadas"));
+    expect(demos.getByText("Livii")).toBeInTheDocument();
+    expect(demos.queryByText("Kunca")).not.toBeInTheDocument();
+    expect(demos.getAllByRole("row")).toHaveLength(2);
   });
 
   it("un resumen incompleto no inventa números", () => {
@@ -496,6 +516,52 @@ describe("Adquisición — estados de los leads", () => {
     expect(screen.queryByText("Sin demos en esta etapa.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(reintentar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Adquisición — el buscador global lleva al pipeline", () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  afterEach(() => {
+    if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+    else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  });
+  const espiar = () => {
+    const bajar = jest.fn();
+    HTMLElement.prototype.scrollIntoView = bajar;
+    return bajar;
+  };
+
+  it("con ?buscar= baja una sola vez a la sección «Pipeline de Leads Web»", () => {
+    mockQuery = "buscar=ana";
+    const bajar = espiar();
+    const { rerender } = pintar();
+    expect(bajar).toHaveBeenCalledTimes(1);
+    expect(bajar.mock.contexts[0]).toBe(region("Pipeline de Leads Web"));
+    expect(region("Pipeline de Leads Web")).toHaveAttribute("id", "pipeline-de-leads");
+    // Otro render (por ejemplo, llegan los leads) no vuelve a bajar.
+    rerender(vista({ leads: [lead()] }));
+    expect(bajar).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin ?buscar= no baja", () => {
+    const bajar = espiar();
+    pintar();
+    expect(bajar).not.toHaveBeenCalled();
+  });
+
+  it("con ?buscar= espera a que los leads dejen de cargar (si no, la bandeja de arriba la sacaría de la vista)", () => {
+    mockQuery = "buscar=ana";
+    const bajar = espiar();
+    const { rerender } = pintar({ isLoading: true });
+    expect(bajar).not.toHaveBeenCalled();
+    rerender(vista({ isLoading: false }));
+    expect(bajar).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el navegador no tiene scrollIntoView, no se rompe", () => {
+    mockQuery = "buscar=ana";
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    expect(() => pintar()).not.toThrow();
   });
 });
 

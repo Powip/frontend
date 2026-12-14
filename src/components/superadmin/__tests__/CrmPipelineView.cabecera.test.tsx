@@ -12,7 +12,9 @@ jest.mock("@/hooks/useLeads", () => ({
   useLeadPostventa: () => ({ data: [], refetch: jest.fn() }),
   useCreateActivation: () => ({ mutateAsync: jest.fn() }),
 }));
-jest.mock("../CrmPipelineKpis", () => ({ CrmPipelineKpis: () => <div data-testid="kpis" /> }));
+jest.mock("../CrmPipelineKpis", () => ({
+  CrmPipelineKpis: ({ avisoDeError }: { avisoDeError?: boolean }) => <div data-testid="kpis" data-aviso-de-error={String(avisoDeError)} />,
+}));
 jest.mock("../CrmComercialTable", () => ({ CrmComercialTable: () => <div data-testid="tabla-comercial" /> }));
 jest.mock("../ActivacionTable", () => ({ ActivacionTable: () => <div data-testid="tabla-activacion" /> }));
 jest.mock("../PostventaTable", () => ({ PostventaTable: () => <div data-testid="tabla-postventa" /> }));
@@ -29,6 +31,8 @@ describe("CrmPipelineView — cabecera", () => {
     pintar();
     expect(screen.getByRole("heading", { level: 2, name: "CRM Leads" })).toBeInTheDocument();
     expect(screen.getByText(SUBTITULO)).toBeInTheDocument();
+    // Suelto, los KPIs avisan solos si el resumen del CRM no llega.
+    expect(screen.getByTestId("kpis")).toHaveAttribute("data-aviso-de-error", "true");
   });
 
   it("con cabecera={false} no hay título ni subtítulo, pero siguen los botones, los KPIs y las tres pestañas", () => {
@@ -41,7 +45,8 @@ describe("CrmPipelineView — cabecera", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nuevo Lead" }));
     expect(screen.getByRole("dialog", { name: "Nuevo lead" })).toBeInTheDocument();
 
-    expect(screen.getByTestId("kpis")).toBeInTheDocument();
+    // Metido en Adquisición (que ya avisa arriba), los KPIs no repiten el aviso.
+    expect(screen.getByTestId("kpis")).toHaveAttribute("data-aviso-de-error", "false");
     expect(screen.getByRole("button", { name: /CRM Comercial/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Activación \/ Alta/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Postventa \/ Seguimiento/ })).toBeInTheDocument();
