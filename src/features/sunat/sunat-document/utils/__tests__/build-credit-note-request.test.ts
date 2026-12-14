@@ -117,6 +117,18 @@ describe("buildCreditNoteRequest", () => {
     expect(request.items[0]).toMatchObject({ quantity: 1, taxType: "10", unitCode: "ZZ" });
     expect(request.totals).toMatchObject({ subtotal: 50, taxTotal: 9, grandTotal: 59 });
   });
+
+  it("04 envía el detalle escrito por la empresa sin cambiar el código del catálogo", () => {
+    const request = buildCreditNoteRequest({
+      original: doc(),
+      series: "FC01",
+      reason: { code: "04", description: "Descuento comercial" },
+      amount: 59,
+    });
+
+    expect(request.reason).toEqual({ code: "04", description: "Descuento comercial" });
+    expect(request.items[0].productName).toBe("Descuento comercial");
+  });
 });
 
 describe("getCreditableBalance", () => {
