@@ -29,6 +29,7 @@ import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/cha
 import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
 import type { PipelineSummary } from "@/hooks/usePipelineSummary";
 import type { EstadoFila, FilaBase, RespuestaMonitor, Servicios, UptimeFila } from "@/lib/server/plataforma";
+import { enLista } from "@/lib/superadmin/activacion";
 import {
   ACTIVIDAD_EJEMPLO,
   CICLO_EJEMPLO,
@@ -41,7 +42,7 @@ import {
 } from "@/lib/superadmin/ejemplo/dashboard";
 import { ejemplosVisibles } from "@/lib/superadmin/ejemplo/flag";
 import { haceTexto, monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
-import { porcentaje } from "@/lib/superadmin/formato";
+import { formatearUptime, porcentaje } from "@/lib/superadmin/formato";
 import { mesesConMovimiento } from "@/lib/superadmin/model";
 import { clientesEnRiesgo, pasosEmbudo } from "@/lib/superadmin/panel";
 import { hrefPerfil } from "@/lib/superadmin/perfil";
@@ -267,8 +268,10 @@ export function Tendencias({ overview }: { overview: AdminOverview }) {
  */
 export function AlertasImportantes({ avisos, esperando, incompleto }: { avisos: InsightsAlert[]; esperando: boolean; incompleto: boolean }) {
   const primeros = avisos.slice(0, 5);
+  // Mientras se espera y no llegó ningún aviso, un «(0)» sería un cero inventado: va sin cuenta.
+  const verTodas = esperando && avisos.length === 0 ? "Ver todas" : `Ver todas (${avisos.length})`;
   return (
-    <Tarjeta titulo="Alertas importantes" accion={{ texto: `Ver todas (${avisos.length})`, href: "#centro-de-accion" }}>
+    <Tarjeta titulo="Alertas importantes" accion={{ texto: verTodas, href: "#centro-de-accion" }}>
       {primeros.length === 0 ? (
         esperando ? (
           <p role="status" className="text-[12px] text-pc-text-muted">
@@ -419,14 +422,22 @@ interface FilaSalud {
   uptime: UptimeFila | null;
 }
 
-/** «{n} de {total} servicios de Powip responden»: lento responde; uno sin configurar no cuenta. */
+/**
+ * «{n} de {total} servicios de Powip responden»: lento responde; uno sin configurar no entra en el total y se dice aparte
+ * («· N sin configurar»).
+ */
 function textoServicios(servicios: Servicios): string {
   const medidos = servicios.servicios.filter((s) => s.estado !== "sin-configurar");
+  const sinConfigurar = servicios.servicios.length - medidos.length;
   const responden = medidos.filter((s) => s.estado === "ok" || s.estado === "lento").length;
-  return `${responden} de ${medidos.length} servicios de Powip responden`;
+  const texto = `${responden} de ${medidos.length} servicios de Powip responden`;
+  return sinConfigurar > 0 ? `${texto} · ${sinConfigurar} sin configurar` : texto;
 }
 
-/** La lista del monitor de integraciones (canales, couriers, pagos y apps) con su estado y su uptime de 30 días. */
+/**
+ * La lista del monitor de integraciones (canales, couriers, pagos y apps) con su estado y su uptime de 30 días, con el
+ * mismo formato que Integraciones (piso a un decimal: con una falla nunca se ve 100).
+ */
 export function SaludPlataforma({ monitor, servicios }: { monitor: RespuestaMonitor["monitor"]; servicios: QueryBloque<Servicios> }) {
   // Couriers y apps no traen uptime: «—».
   const fila = (f: FilaBase, uptime: UptimeFila | null): FilaSalud => ({
@@ -474,7 +485,7 @@ export function SaludPlataforma({ monitor, servicios }: { monitor: RespuestaMoni
               ) : (
                 <span className="text-pc-text-muted">—</span>
               )}
-              <span className="w-14 shrink-0 text-right text-[11.5px] tabular-nums text-pc-text-muted">{porcentaje(f.uptime?.fraccion)}</span>
+              <span className="w-14 shrink-0 text-right text-[11.5px] tabular-nums text-pc-text-muted">{formatearUptime(f.uptime?.fraccion)}</span>
             </li>
           ))}
         </ul>
@@ -541,10 +552,29 @@ function pedidosTexto(r: InsightsRow): string {
   return r.usage ? formatNumber(r.usage.created) : "sin datos";
 }
 
-/** La tabla corta del mockup: Empresa · Plan · MRR · Pedidos 30d · Último acceso · Estado, de las filas que llegan. */
-export function TablaEmpresas({ rows, now }: { rows: InsightsRow[]; now: Date }) {
+/**
+ * La tabla corta del mockup: Empresa · Plan · MRR · Pedidos 30d · Último acceso · Estado, de las filas que llegan. Sin
+ * filas, «Todavía no hay empresas» solo si se leyeron las fuentes que las arman (`faltan` vacío); si no, se dice qué no
+ * se pudo leer.
+ */
+export function TablaEmpresas({
+  rows,
+  now,
+  faltan = [],
+  onReintentar,
+  reintentando = false,
+}: {
+  rows: InsightsRow[];
+  now: Date;
+  /** Las fuentes de las filas (suscripciones, empresas) que el servidor marcó en ERROR, por su nombre. */
+  faltan?: string[];
+  onReintentar: () => void;
+  reintentando?: boolean;
+}) {
   if (rows.length === 0) {
-    return (
+    return faltan.length > 0 ? (
+      <FranjaFuente nombre={enLista(faltan)} onReintentar={onReintentar} reintentando={reintentando} />
+    ) : (
       <Caja>
         <p className="text-[12px] text-pc-text-muted">Todavía no hay empresas.</p>
       </Caja>

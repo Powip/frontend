@@ -62,6 +62,8 @@ const FUENTES: Record<FuenteInsights, { nombre: string; soloRiesgo?: boolean; ri
   sunatProblems: { nombre: "problemas de SUNAT" },
   integrations: { nombre: "integraciones" },
 };
+/** Las fuentes con las que el servidor arma las filas de Clientes: sin ellas, una lista vacía no dice «no hay empresas». */
+const FUENTES_DE_FILAS: FuenteInsights[] = ["subscriptions", "companies"];
 const NOTA_RIESGO = "el aviso de riesgo cuenta sin esa regla";
 const SE_PIERDEN = "los avisos que dependen de eso no se muestran";
 
@@ -206,7 +208,15 @@ export function ResumenView({ now }: { now?: Date } = {}) {
         </SeccionEjemplo>
         <SeccionDashboard numero={4} titulo="Clientes (Empresas)" accion={{ texto: "Ver todos", href: "/superadmin/clientes" }}>
           <Bloque query={insights} nombre="clientes y suscripciones">
-            {(data) => <TablaEmpresas rows={data.rows.slice(0, 6)} now={ahora} />}
+            {(data) => (
+              <TablaEmpresas
+                rows={data.rows.slice(0, 6)}
+                now={ahora}
+                faltan={FUENTES_DE_FILAS.filter((f) => data.sources[f] === "ERROR").map((f) => FUENTES[f].nombre)}
+                onReintentar={() => void insights.refetch()}
+                reintentando={insights.isFetching}
+              />
+            )}
           </Bloque>
         </SeccionDashboard>
       </div>

@@ -128,18 +128,38 @@ const monitorDe = (over: Partial<RespuestaMonitor["monitor"]> = {}): RespuestaMo
   },
 });
 
-/** Lo que manda `/api/superadmin/pipeline/summary` (sin los campos que la ruta no manda). */
+/** Las 12 etapas que arma la ruta, en 0 salvo las que se pasen. */
+const etapasCrm = (over: Record<string, number> = {}) => ({
+  nuevo: 0,
+  contactado: 0,
+  respondio: 0,
+  demo_pendiente: 0,
+  demo_agendada: 0,
+  demo_realizada: 0,
+  pendiente_decision: 0,
+  pendiente_pago: 0,
+  pago_recibido: 0,
+  cerrado: 0,
+  perdido: 0,
+  cancelado: 0,
+  ...over,
+});
+
+/**
+ * Lo que manda `/api/superadmin/pipeline/summary` cuando pudo leer el CRM (sin los campos que la ruta no manda). Si no
+ * pudo, responde 502: nunca este objeto con ceros.
+ */
 const resumenCrm = (over: Record<string, unknown> = {}) => ({
-  leads_this_month: 0,
-  leads_previous_month: 0,
-  closed_this_month: 0,
+  leads_this_month: 6,
+  leads_previous_month: 4,
+  closed_this_month: 1,
   closed_previous_month: 0,
   effectiveness: 12.5,
-  states_count: {},
+  states_count: etapasCrm({ nuevo: 2, contactado: 3, demo_agendada: 1, cerrado: 1 }),
   salesperson_breakdown: [],
-  contact_count: 0,
+  contact_count: 8,
   close_rate: 12.5,
-  closed_count: 0,
+  closed_count: 1,
   ...over,
 });
 
@@ -332,7 +352,9 @@ describe("tendencias y alertas importantes", () => {
     const alertas = region("Alertas importantes");
     expect(within(alertas).getByText("Cargando…")).toBeInTheDocument();
     expect(within(alertas).queryByText("No hay nada para atender hoy")).not.toBeInTheDocument();
-    expect(within(alertas).getByRole("link", { name: "Ver todas (0) →" })).toBeInTheDocument();
+    // Mientras se espera y no hay avisos, sin «(0)»: sería un cero inventado.
+    expect(within(alertas).getByRole("link", { name: "Ver todas →" })).toHaveAttribute("href", "#centro-de-accion");
+    expect(within(alertas).queryByText(/\(0\)/)).not.toBeInTheDocument();
   });
 
   it("Alertas importantes con datos que faltan lo dice y no afirma que no hay nada", () => {
@@ -414,7 +436,21 @@ describe("salud de la plataforma", () => {
     expect(shalom).toHaveTextContent("—");
     expect(within(salud).getByText("Mercado Pago").closest("li")).toHaveTextContent("Nuevo");
     expect(within(salud).getByText("Agentes IA").closest("li")).toHaveTextContent("Próximamente");
-    expect(within(salud).getByText("2 de 3 servicios de Powip responden")).toBeInTheDocument();
+    expect(within(salud).getByText("2 de 3 servicios de Powip responden · 1 sin configurar")).toBeInTheDocument();
+  });
+
+  it("sin servicios por configurar no se agrega nada a la línea", () => {
+    mockHooks.servicios = serviciosOk(["ok", "lento"]);
+    pintar();
+    expect(within(region("Salud de la Plataforma")).getByText("2 de 2 servicios de Powip responden")).toBeInTheDocument();
+  });
+
+  it("el uptime se lee igual que en Integraciones: con una falla no se ve 100", () => {
+    mockHooks.monitor = ok(monitorDe({ canales: seccion([canal({ uptime: { fraccion: 0.9996, medidoDesde: null } })]) }));
+    pintar();
+    const shopify = within(region("Salud de la Plataforma")).getByText("Shopify").closest("li") as HTMLElement;
+    expect(shopify).toHaveTextContent("99.9 %");
+    expect(shopify).not.toHaveTextContent("100.0 %");
   });
 });
 
@@ -429,6 +465,36 @@ describe("empresas y riesgo", () => {
     expect(within(empresas).getByRole("link", { name: "Empresa c1" })).toHaveAttribute("href", "/superadmin/clientes/c1");
     expect(within(empresas).queryByText("Empresa c7")).not.toBeInTheDocument();
     expect(within(empresas).getByRole("link", { name: "Ver todos →" })).toHaveAttribute("href", "/superadmin/clientes");
+  });
+
+  it("sin filas y con empresas o suscripciones caídas, dice qué no se pudo leer y no «Todavía no hay empresas»", () => {
+    conInsights({ alerts: [], rows: [], sources: { ...insights().sources, companies: "ERROR" } });
+    pintar();
+    const empresas = region("Clientes (Empresas)");
+    expect(within(empresas).getByText("No se pudo leer empresas.")).toBeInTheDocument();
+    expect(within(empresas).queryByText("Todavía no hay empresas.")).not.toBeInTheDocument();
+    fireEvent.click(within(empresas).getByRole("button", { name: "Reintentar" }));
+    expect((mockHooks.insights as { refetch: jest.Mock }).refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin filas y con las dos fuentes de las filas caídas, las nombra", () => {
+    conInsights({ alerts: [], rows: [], sources: { ...insights().sources, subscriptions: "ERROR", companies: "ERROR" } });
+    pintar();
+    expect(within(region("Clientes (Empresas)")).getByText("No se pudo leer suscripciones y empresas.")).toBeInTheDocument();
+  });
+
+  it("si la lectura de clientes falla, la tabla lo dice", () => {
+    mockHooks.insights = consultaCaida(500);
+    pintar();
+    const empresas = region("Clientes (Empresas)");
+    expect(within(empresas).getByText("No se pudo leer clientes y suscripciones")).toBeInTheDocument();
+    expect(within(empresas).queryByText("Todavía no hay empresas.")).not.toBeInTheDocument();
+  });
+
+  it("sin filas y con las fuentes de las filas leídas, recién ahí «Todavía no hay empresas» (otra fuente caída no la cambia)", () => {
+    conInsights({ alerts: [], rows: [], sources: { ...insights().sources, usage: "ERROR" } });
+    pintar();
+    expect(within(region("Clientes (Empresas)")).getByText("Todavía no hay empresas.")).toBeInTheDocument();
   });
 
   it("Clientes en riesgo enlaza a cada perfil", () => {
@@ -455,7 +521,7 @@ describe("empresas y riesgo", () => {
 
 describe("embudo comercial", () => {
   it("embudo con las etapas del CRM y la cola; sin campos que la ruta no manda", () => {
-    mockHooks.pipeline = ok(resumenCrm({ states_count: { nuevo: 4, contactado: 3 } }));
+    mockHooks.pipeline = ok(resumenCrm({ states_count: etapasCrm({ nuevo: 4, contactado: 3 }) }));
     mockHooks.activacion = ok(colaActivacion([], { counts: { ACTIVE: 2 }, outOfTime: 0 }));
     pintar();
     const embudo = region("Embudo Comercial");
@@ -467,12 +533,18 @@ describe("embudo comercial", () => {
     expect(document.body.textContent).not.toMatch(/undefined|NaN/);
   });
 
-  it("si el resumen del CRM no llega lo dice y no dibuja ceros", () => {
-    mockHooks.pipeline = consultaCaida(500);
+  it.each([502, 500])("si el resumen del CRM responde %i lo dice y no dibuja ceros", (status) => {
+    const caida = consultaCaida(status);
+    mockHooks.pipeline = caida;
     pintar();
     const embudo = region("Embudo Comercial");
     expect(within(embudo).getByText(/No se pudo leer el resumen del CRM/)).toBeInTheDocument();
     expect(within(embudo).queryByText("Sin abordar")).not.toBeInTheDocument();
+    expect(within(embudo).queryAllByRole("listitem")).toHaveLength(0);
+    expect(within(embudo).queryByText(/Efectividad/)).not.toBeInTheDocument();
+    expect(within(embudo).queryByText(/^0%$/)).not.toBeInTheDocument();
+    fireEvent.click(within(embudo).getByRole("button", { name: "Reintentar" }));
+    expect(caida.refetch).toHaveBeenCalledTimes(1);
   });
 });
 

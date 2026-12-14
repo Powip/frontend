@@ -1,6 +1,14 @@
 import { createAdminClient as createClient } from '@/utils/supabase/admin';
 import { NextResponse } from "next/server";
 
+/**
+ * FEAT-37 T6-2a — si no se pudo leer el CRM se dice con un 502, nunca con un resumen en cero: el Dashboard y el CRM
+ * mostrarían esos ceros como reales.
+ */
+function sinCrm() {
+  return NextResponse.json({ error: "No se pudo leer el CRM" }, { status: 502 });
+}
+
 export async function GET(request: Request) {
   try {
     const supabase = await createClient();
@@ -17,12 +25,7 @@ export async function GET(request: Request) {
 
     if (error) {
       console.error("[Pipeline Summary] DB Error:", error);
-      return NextResponse.json({
-        leads_this_month: 0, leads_previous_month: 0,
-        closed_this_month: 0, closed_previous_month: 0,
-        effectiveness: 0, states_count: {}, salesperson_breakdown: [],
-        contact_count: 0, close_rate: 0, closed_count: 0,
-      });
+      return sinCrm();
     }
 
     const leads = allLeads || [];
@@ -88,11 +91,6 @@ export async function GET(request: Request) {
     });
   } catch (error: any) {
     console.error("Error calculating pipeline summary:", error);
-    return NextResponse.json({
-      leads_this_month: 0, leads_previous_month: 0,
-      closed_this_month: 0, closed_previous_month: 0,
-      effectiveness: 0, states_count: {}, salesperson_breakdown: [],
-      contact_count: 0, close_rate: 0, closed_count: 0,
-    });
+    return sinCrm();
   }
 }
