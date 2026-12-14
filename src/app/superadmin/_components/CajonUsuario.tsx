@@ -93,7 +93,7 @@ function ListaDeRutas({
         {rutas.map((ruta) => (
           <li key={ruta} className="rounded-md bg-pc-surface-muted px-2 py-0.5 font-mono text-[11.5px] text-pc-text">
             {ruta}
-            {detalle && <small className="ml-1.5 font-sans text-[10.5px] text-pc-text-muted">{detalle(ruta)}</small>}
+            {detalle && <small className="ml-1.5 font-sans text-[11px] text-pc-text-muted">{detalle(ruta)}</small>}
           </li>
         ))}
       </ul>

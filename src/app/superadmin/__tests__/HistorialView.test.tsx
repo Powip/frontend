@@ -286,7 +286,7 @@ describe("T5-7: búsqueda (en el motivo, por el servidor)", () => {
   it("va al servidor a los 300 ms de la última tecla, y se avisa que mira solo el motivo", () => {
     pintar();
     const caja = screen.getByRole("searchbox", { name: "Buscar en el historial" });
-    expect(caja).toHaveAccessibleDescription("La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, usá sus selectores.");
+    expect(caja).toHaveAccessibleDescription("La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, abrí «Más filtros».");
     expect(caja).toHaveAttribute("placeholder", "Buscar en el motivo…");
     fireEvent.change(caja, { target: { value: "so" } });
     fireEvent.change(caja, { target: { value: " socio " } });

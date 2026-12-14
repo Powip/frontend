@@ -498,8 +498,12 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
 
   // Las fuentes caídas de la cola avisan arriba de los KPIs (de ahí salen las cuentas). Con otro filtro, la tabla trae las
   // suyas y se avisan aparte, arriba de la tabla.
-  const caidasCola = fuentesCaidas(cola.data?.sources);
-  const caidas = filtro.estados ? fuentesCaidas(consulta.data?.sources) : [];
+  // Si la cola entera no llegó (o falló un refresco y todavía guarda lo de antes) no se usa lo de antes: ni las cuentas, ni las
+  // de los chips, ni las fuentes caídas. La franja de arriba lo dice con cualquier filtro puesto.
+  const colaCaida = cola.isError;
+  const datosCola = colaCaida ? undefined : cola.data;
+  const caidasCola = fuentesCaidas(datosCola?.sources);
+  const caidas = filtro.estados && !consulta.isError ? fuentesCaidas(consulta.data?.sources) : [];
   // El cajón sigue a la cola: si el servidor la refresca (una acción del bloque «Activación»), el stepper cambia con ella.
   // Si la fila ya no está (se activó o se descartó) el stepper se quita, porque no hay de dónde sacar su paso: el bloque
   // «Activación» de abajo dice lo que pasó, y el título y el encabezado quedan con la fila que se abrió.
@@ -509,10 +513,18 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
   const pasosAbierta = filaRefrescada ? pasosDeActivacion(filaRefrescada) : [];
 
   // Las cuentas de arriba salen de la cola (no del filtro que se mire). Sin ella (cargando o caída) dicen «—», nunca 0.
-  const cuentaDe = (cuenta: (cola: AdminOnboarding) => number) => (cola.data ? cuenta(cola.data) : "—");
+  const cuentaDe = (cuenta: (cola: AdminOnboarding) => number) => (datosCola ? cuenta(datosCola) : "—");
 
   return (
     <div className="space-y-4">
+      {colaCaida && (
+        <FranjaFuente
+          nombre="la cola de Activación"
+          error={cola.error}
+          onReintentar={() => void cola.refetch()}
+          reintentando={cola.isFetching}
+        />
+      )}
       {caidasCola.length > 0 && (
         <FranjaFuente
           nombre={caidasCola.map((f) => FUENTES_ACTIVACION[f] ?? f).join(", ")}
@@ -559,7 +571,7 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
                 onClick={() => cambiar({ filtro: f.id || null })}
                 className={chip(filtro.id === f.id)}
               >
-                {f.label} {cola.data && <span className="tabular-nums opacity-80">{f.cuenta(cola.data)}</span>}
+                {f.label} {datosCola && <span className="tabular-nums opacity-80">{f.cuenta(datosCola)}</span>}
               </button>
             ))}
           </div>
@@ -582,36 +594,39 @@ export function AltasView({ now: nowProp }: { now?: Date }) {
             />
           )}
 
-          <Bloque query={consulta} nombre="la cola de Activación">
-            {() => (
-              <>
-                <p className="mb-2 text-[12px] text-pc-text-muted">
-                  {texto ? `${visibles.length} de ${filas.length} · ${filtro.label}` : `${filas.length} · ${filtro.label}`}
-                </p>
-                {/* Sin `key` por filtro: la tabla conserva el orden de columna; al cambiar las filas vuelve sola a la primera página. */}
-                <AdminTable
-                  caption={`Activación · ${filtro.label}`}
-                  columns={columnas}
-                  rows={visibles}
-                  getRowKey={(f) => f.userId}
-                  pageSize={POR_PAGINA}
-                  itemName="altas"
-                  emptyMessage={texto ? "Nadie coincide con la búsqueda" : filtro.vacio}
-                />
-              </>
-            )}
-          </Bloque>
+          {/* Con la cola como filtro, su fallo ya lo dice la franja de arriba de los KPIs: la tabla no lo repite. */}
+          {consulta === cola && colaCaida ? null : (
+            <Bloque query={consulta} nombre="la cola de Activación">
+              {() => (
+                <>
+                  <p className="mb-2 text-[12px] text-pc-text-muted">
+                    {texto ? `${visibles.length} de ${filas.length} · ${filtro.label}` : `${filas.length} · ${filtro.label}`}
+                  </p>
+                  {/* Sin `key` por filtro: la tabla conserva el orden de columna; al cambiar las filas vuelve sola a la primera página. */}
+                  <AdminTable
+                    caption={`Activación · ${filtro.label}`}
+                    columns={columnas}
+                    rows={visibles}
+                    getRowKey={(f) => f.userId}
+                    pageSize={POR_PAGINA}
+                    itemName="altas"
+                    emptyMessage={texto ? "Nadie coincide con la búsqueda" : filtro.vacio}
+                  />
+                </>
+              )}
+            </Bloque>
+          )}
 
-          {cola.data && (
+          {datosCola && (
             <div className="flex flex-wrap items-center gap-2 text-[12px] text-pc-text-muted">
-              <span>{`Registrados sin pagar hace más de ${cola.data.windowDays} días: no entran a la cola.`}</span>
+              <span>{`Registrados sin pagar hace más de ${datosCola.windowDays} días: no entran a la cola.`}</span>
               <button
                 type="button"
                 aria-pressed={filtro.id === VIEJOS.id}
                 onClick={() => cambiar({ filtro: filtro.id === VIEJOS.id ? null : VIEJOS.id })}
                 className={chip(filtro.id === VIEJOS.id)}
               >
-                {filtro.id === VIEJOS.id ? "Volver a la cola" : `Ver más viejos (${VIEJOS.cuenta(cola.data)})`}
+                {filtro.id === VIEJOS.id ? "Volver a la cola" : `Ver más viejos (${VIEJOS.cuenta(datosCola)})`}
               </button>
             </div>
           )}

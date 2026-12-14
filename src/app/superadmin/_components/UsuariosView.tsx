@@ -26,14 +26,14 @@ import { Nota } from "./acciones/ui";
 import { EstadoDialog, LinkContrasenaDialog, PerfilDialog, RolDialog } from "./acciones/UsuarioDialogs";
 import { type AccionUsuario, CajonUsuario, PastillaEstadoUsuario, PastillaRol } from "./CajonUsuario";
 import { NuevoUsuarioModal } from "./UsuarioModal";
-import { AvatarInicial, Bloque, BotonExcel, MasFiltros, SuperKpi, Tarjeta } from "./ui";
+import { AvatarInicial, Bloque, BotonExcel, FranjaFuente, MasFiltros, SuperKpi, Tarjeta } from "./ui";
 
 // FEAT-37 — Usuarios (tanda-1-diseno §6.4): rol, empresa, estado, alta y último ingreso; crear y, por fila, editar,
 // cambiar el rol, desactivar o reactivar y mandar el link para cambiar la contraseña (T3-4, tanda-3-diseno §5.4).
 // Lo que no se puede hacer se ve deshabilitado con su motivo; «Eliminar» sigue fuera.
 // T5-7: la lista la pagina y la filtra ms-auth (`admin/users`, de a 25, lo más nuevo primero); «Registrados sin pagar»
 // se fue a Altas.
-// T6-2b: como el mockup: KPIs, «Directorio de Usuarios» con el buscador a la vista y rol, empresa y estado en «Más
+// T6-2b: como el mockup: KPIs, «Directorio de Usuarios» con el buscador y el rol a la vista, empresa y estado en «Más
 // filtros», la fila abre el cajón (Perfil, Permisos y Actividad) y el kebab es de tres puntos. «Nuevo usuario» se queda
 // con el modal de hoy, que no ofrece SUPERADMIN.
 
@@ -175,10 +175,12 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
   const filas = (usuarios.data?.data ?? []).map(aFila);
 
   // Los KPIs salen de `users/summary` (todas las cuentas, no la página) y de los superadmins. Una fuente que carga o falló
-  // se ve «—»: nunca un 0 que parezca real.
+  // se ve «—» (también si falló un refresco y todavía guarda lo de antes) y la que falló lo dice arriba, con Reintentar:
+  // nunca un 0 ni un número viejo que parezca real.
   const resumen = useUsersSummary();
   const superadmins = usePlatformAdmins(true);
-  const kpis = resumen.data ? kpisUsuarios(resumen.data, now) : null;
+  const kpis = resumen.data && !resumen.isError ? kpisUsuarios(resumen.data, now) : null;
+  const totalSuperadmins = superadmins.isError ? undefined : superadmins.data?.length;
 
   // La cuenta del cajón se lee de lo más al día: la página; si el filtro la sacó de ahí (la reactivaste con «Inactivos» puesto,
   // le cambiaste el rol con ese rol filtrado), `users/summary`, que `useAccion` refresca junto con la página. Si ninguna la
@@ -186,7 +188,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
   const dePagina = abierto ? filas.find((f) => f.user.id === abierto.id)?.user : undefined;
   const deResumen = abierto && !dePagina ? resumen.data?.find((u) => u.id === abierto.id) : undefined;
   const delCajon = abierto ? (dePagina ?? deResumen ?? abierto) : null;
-  const cajonDesactualizado = !!abierto && !dePagina && (!deResumen || resumen.isFetching);
+  const cajonDesactualizado = !!abierto && !dePagina && (!deResumen || resumen.isFetching || resumen.isError);
 
   // Los roles globales del sistema (no los propios de cada empresa), y el de la URL aunque no esté entre ellos.
   const opcionesRol = useMemo(() => {
@@ -278,15 +280,36 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
     }
   };
 
-  // Los filtros que están puestos (con el estado ya normalizado): «Más filtros» arranca abierto si hay alguno y dice cuántos.
-  const filtrosPuestos = [rol, empresa, estado].filter(Boolean).length;
+  // Los filtros que están puestos dentro de «Más filtros» (con el estado ya normalizado): arranca abierto si hay alguno y
+  // dice cuántos. El rol va junto a la búsqueda, siempre a la vista, y no cuenta acá.
+  const filtrosPuestos = [empresa, estado].filter(Boolean).length;
   const cuenta = (n: number | undefined) => (n === undefined ? "—" : n);
 
   return (
     <div className="space-y-4">
+      {(resumen.isError || superadmins.isError) && (
+        <div className="space-y-2">
+          {resumen.isError && (
+            <FranjaFuente
+              nombre="el resumen de usuarios"
+              error={resumen.error}
+              onReintentar={() => void resumen.refetch()}
+              reintentando={!!resumen.isFetching}
+            />
+          )}
+          {superadmins.isError && (
+            <FranjaFuente
+              nombre="la lista de Super Admins"
+              error={superadmins.error}
+              onReintentar={() => void superadmins.refetch()}
+              reintentando={!!superadmins.isFetching}
+            />
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         <SuperKpi label="Usuarios totales" value={cuenta(kpis?.total)} sub="en la plataforma" icono={Users} tono="teal" />
-        <SuperKpi label="Super Admins" value={cuenta(superadmins.data?.length)} sub="control total" icono={ShieldCheck} tono="red" />
+        <SuperKpi label="Super Admins" value={cuenta(totalSuperadmins)} sub="control total" icono={ShieldCheck} tono="red" />
         <SuperKpi label="Admins vinculados" value={cuenta(kpis?.adminsVinculados)} sub="a empresas" icono={Building2} tono="green" />
         <SuperKpi label="Nuevos (7d)" value={cuenta(kpis?.nuevos7d)} sub="crecimiento" icono={UserPlus} tono="blue" />
       </div>
@@ -318,6 +341,16 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
               onChange={(e) => filtrar({ q: e.target.value, buscar: null })}
               className="h-8 min-w-[14rem] flex-1 rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
             />
+            {/* Como en el mockup, el rol va junto a la búsqueda; empresa y estado, en «Más filtros». */}
+            <select aria-label="Filtrar por rol" value={rol} onChange={(e) => filtrar({ rol: e.target.value })} className={claseControl}>
+              <option value="">Todos los roles</option>
+              {opcionesRol.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+              <option value={ROL_PROPIO}>Rol propio</option>
+            </select>
             <Link
               href={ALTAS_SIN_PAGAR}
               className="text-[12px] font-semibold text-pc-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
@@ -327,15 +360,6 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
           </div>
           <MasFiltros activos={filtrosPuestos}>
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Filtrar por rol" value={rol} onChange={(e) => filtrar({ rol: e.target.value })} className={claseControl}>
-                <option value="">Todos los roles</option>
-                {opcionesRol.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-                <option value={ROL_PROPIO}>Rol propio</option>
-              </select>
               <select
                 aria-label="Filtrar por empresa"
                 value={empresa}

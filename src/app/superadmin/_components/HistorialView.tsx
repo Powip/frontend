@@ -186,7 +186,7 @@ export function HistorialView() {
           className={`${claseControl} min-w-[14rem]`}
         />
         <p id="historial-busqueda-ayuda" className="text-[12px] text-pc-text-muted">
-          La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, usá sus selectores.
+          La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, abrí «Más filtros».
         </p>
         <MasFiltros activos={filtrosPuestos}>
           <div className="flex flex-wrap items-center gap-2">

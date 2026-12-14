@@ -50,9 +50,10 @@ import { Bloque, FranjaFuente, Pastilla, SecHead, SuperKpi, Tarjeta } from "./ui
 // riesgo o de oportunidad. Desde T5-1 todo llega calculado en `network` y en las filas de `admin/insights` (D5-2: «con
 // add-ons» y el porcentaje cuentan dueños); acá se pinta, se pagina y se exporta.
 //
-// FEAT-37 T6-2b — la pestaña toma el orden del mockup (`buildOportunidades`): cuatro KPI de la red, «Alertas proactivas»,
-// «Radar de Upsell — toda la red» (con su Excel), «Add-ons de la red», «Canales de venta de la red», «Couriers de la red» y
-// «Segmentación de la red». Cada KPI sale de su fuente y falla solo: un número que no llegó es «—» con su aviso, nunca 0.
+// FEAT-37 T6-2b — la pestaña toma el orden del mockup (`buildOportunidades`): cuatro KPI de la red, «Add-ons de la red»,
+// «Alertas proactivas», «Radar de Upsell — toda la red» (con su Excel), «Canales de venta de la red» y, al final,
+// «Couriers y segmentación» (los couriers de la red y la segmentación por rubro y por plan). Cada KPI sale de su fuente y
+// falla solo: un número que no llegó es «—» con su aviso, nunca 0.
 // Lo único de ejemplo es la segmentación por rubro (el cuestionario no trae el rubro); por plan es real. Regla de oro: no
 // se calcula plata ni porcentajes, solo se muestra lo que manda el servidor.
 
@@ -619,44 +620,6 @@ function Contenido({
       <div className="space-y-4">
         <FuentesCaidas sources={insights.sources} onRetry={onRetry} />
         <KpisDeLaRed red={red} enRiesgo={insights.filterCounts["en-riesgo"]} ayudaRiesgo={insights.riskHelp} />
-
-        <Tarjeta
-          titulo="Alertas proactivas"
-          subtitulo="Clientes con señales de riesgo o de oportunidad, con lo que las dispara"
-        >
-          <AdminTable
-            caption="Alertas proactivas"
-            columns={COLUMNAS_ALERTAS}
-            rows={alertas}
-            getRowKey={claveAlerta}
-            pageSize={POR_PAGINA}
-            itemName="alertas"
-            ordenable={false}
-            emptyMessage="Ningún cliente con señales por ahora"
-          />
-          {red.proactive.missingData && (
-            <p className="mt-2 text-[12px] text-pc-text-muted">
-              Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
-            </p>
-          )}
-        </Tarjeta>
-
-        <Tarjeta
-          titulo="Radar de Upsell — toda la red"
-          subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.potentialMrr)} MRR potencial`}
-          herramientas={<BotonExportar onClick={() => void exportarRadar()} disabled={oportunidades.length === 0} />}
-        >
-          <AdminTable
-            caption="Oportunidades de add-ons"
-            columns={columnasOportunidades}
-            rows={oportunidades}
-            getRowKey={claveOportunidad}
-            pageSize={POR_PAGINA}
-            itemName="oportunidades"
-            ordenable={false}
-            emptyMessage="Todos los clientes que pagan ya tienen los add-ons a la venta"
-          />
-        </Tarjeta>
       </div>
 
       <Seccion
@@ -713,6 +676,46 @@ function Contenido({
           </p>
         )}
       </Seccion>
+
+      <div className="mt-[26px] space-y-4">
+        <Tarjeta
+          titulo="Alertas proactivas"
+          subtitulo="Clientes con señales de riesgo o de oportunidad, con lo que las dispara"
+        >
+          <AdminTable
+            caption="Alertas proactivas"
+            columns={COLUMNAS_ALERTAS}
+            rows={alertas}
+            getRowKey={claveAlerta}
+            pageSize={POR_PAGINA}
+            itemName="alertas"
+            ordenable={false}
+            emptyMessage="Ningún cliente con señales por ahora"
+          />
+          {red.proactive.missingData && (
+            <p className="mt-2 text-[12px] text-pc-text-muted">
+              Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
+            </p>
+          )}
+        </Tarjeta>
+
+        <Tarjeta
+          titulo="Radar de Upsell — toda la red"
+          subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.potentialMrr)} MRR potencial`}
+          herramientas={<BotonExportar onClick={() => void exportarRadar()} disabled={oportunidades.length === 0} />}
+        >
+          <AdminTable
+            caption="Oportunidades de add-ons"
+            columns={columnasOportunidades}
+            rows={oportunidades}
+            getRowKey={claveOportunidad}
+            pageSize={POR_PAGINA}
+            itemName="oportunidades"
+            ordenable={false}
+            emptyMessage="Todos los clientes que pagan ya tienen los add-ons a la venta"
+          />
+        </Tarjeta>
+      </div>
 
       <Seccion
         numero={<Store aria-hidden="true" />}

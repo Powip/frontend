@@ -192,7 +192,7 @@ const pintar = () =>
   );
 
 const filas = () => within(screen.getByRole("table", { name: "Usuarios" })).getAllByRole("row").slice(1);
-/** «Más filtros» (rol, empresa y estado): lo abre si está cerrado. */
+/** «Más filtros» (empresa y estado; el rol va junto a la búsqueda): lo abre si está cerrado. */
 const abrirMasFiltros = () => {
   const boton = screen.getByRole("button", { name: /^Más filtros/ });
   if (boton.getAttribute("aria-expanded") !== "true") fireEvent.click(boton);
@@ -350,13 +350,14 @@ describe("T5-7: páginas del servidor", () => {
 describe("T5-7: los filtros van al servidor", () => {
   it("rol (exacto o «propio»), estado y empresa (una o «sin empresa») son parámetros", () => {
     pintar();
-    abrirMasFiltros();
     const elegir = (nombre: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name: nombre }), { target: { value } });
+    // El rol está junto a la búsqueda, sin abrir nada.
     elegir("Filtrar por rol", "VENTAS");
     expect(pedido()).toMatchObject({ rol: "VENTAS" });
     elegir("Filtrar por rol", "__rol_propio__");
     expect(pedido()).toMatchObject({ rol: "propio" });
     expect(filas().map((f) => f.textContent?.match(/u\d@example\.test/)?.[0])).toEqual(["u2@example.test"]);
+    abrirMasFiltros();
     elegir("Filtrar por empresa", "__sin_empresa__");
     expect(pedido()).toMatchObject({ rol: "propio", companyId: "none" });
     elegir("Filtrar por empresa", "c1");
@@ -366,7 +367,6 @@ describe("T5-7: los filtros van al servidor", () => {
 
   it("el rol se elige entre los del sistema (no los propios de cada empresa), y «Rol propio» los junta", () => {
     pintar();
-    abrirMasFiltros();
     const opciones = Array.from((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).options).map((o) => o.textContent);
     expect(opciones).toEqual(["Todos los roles", "ADMINISTRADOR", "SUPERADMIN", "VENTAS", "Rol propio"]);
   });
@@ -434,9 +434,9 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
 
   it("2: los selectores tocan la URL en el acto", () => {
     render(vista());
-    abrirMasFiltros();
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "VENTAS" } });
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=VENTAS", { scroll: false });
+    abrirMasFiltros();
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por empresa" }), { target: { value: "__sin_empresa__" } });
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=VENTAS&empresa=__sin_empresa__", { scroll: false });
   });
@@ -897,6 +897,57 @@ describe("T6-2b: KPIs", () => {
     }
   });
 
+  it("si `users/summary` falla, lo dice con su aviso y Reintentar vuelve a pedirlo; cargando no hay aviso", () => {
+    const refetch = jest.fn();
+    mockHooks.summary = { ...caida, refetch };
+    const { unmount } = pintar();
+    expect(screen.getByText("No se pudo leer el resumen de usuarios.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    unmount();
+
+    mockHooks.summary = cargando;
+    pintar();
+    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+  });
+
+  it("si los superadmins fallan, lo dicen con su aviso y Reintentar los vuelve a pedir", () => {
+    const refetch = jest.fn();
+    mockHooks.admins = { ...caida, refetch };
+    pintar();
+    expect(screen.getByText("No se pudo leer la lista de Super Admins.")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer el resumen de usuarios.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("si fallan las dos fuentes hay un aviso por cada una", () => {
+    mockHooks.summary = caida;
+    mockHooks.admins = caida;
+    pintar();
+    expect(screen.getByText("No se pudo leer el resumen de usuarios.")).toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer la lista de Super Admins.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(2);
+  });
+
+  it("con permiso denegado el aviso lo dice y no ofrece Reintentar", () => {
+    mockHooks.summary = { ...caida, error: { response: { status: 403 } } };
+    pintar();
+    expect(screen.getByText("Tu cuenta no tiene permiso para ver el resumen de usuarios.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+  });
+
+  it("un refresco fallido no deja los números viejos: con datos de antes y error, los KPIs dicen «—»", () => {
+    mockHooks.summary = { ...caida, data: [user("v1"), user("v2")] };
+    mockHooks.admins = { ...caida, data: [{ id: "sa1", name: "Super Uno" }] };
+    pintar();
+    for (const nombre of ["Usuarios totales", "Super Admins", "Admins vinculados", "Nuevos (7d)"]) {
+      expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+      expect(within(kpi(nombre)).queryByText(/^\d+$/)).not.toBeInTheDocument();
+    }
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+  });
+
   it("si los superadmins cargan o fallan, ese KPI dice «—» y las cuentas de usuarios siguen", () => {
     for (const fuente of [cargando, caida]) {
       mockHooks.admins = fuente;
@@ -939,27 +990,44 @@ describe("T6-2b: tarjeta, filtros y columnas", () => {
     expect(celdas[5]).toHaveTextContent("Activo");
   });
 
-  it("Más filtros arranca cerrado sin filtros: rol, empresa y estado no se ven hasta abrirlo", () => {
+  it("el rol va junto a la búsqueda, a la vista; empresa y estado quedan en «Más filtros», cerrado hasta abrirlo", () => {
     pintar();
     const boton = screen.getByRole("button", { name: /^Más filtros/ });
     expect(boton).toHaveAttribute("aria-expanded", "false");
-    for (const nombre of ["Filtrar por rol", "Filtrar por empresa", "Filtrar por estado"]) {
+    // Rol y búsqueda a la vista, uno junto al otro, y el rol no está dentro del grupo plegable.
+    const caja = screen.getByRole("searchbox", { name: "Buscar usuario" });
+    const rol = screen.getByRole("combobox", { name: "Filtrar por rol" });
+    expect(caja).toBeVisible();
+    expect(rol).toBeVisible();
+    expect(caja.parentElement).toBe(rol.parentElement);
+    expect(rol.closest('[role="group"][aria-label="Más filtros"]')).toBeNull();
+    for (const nombre of ["Filtrar por empresa", "Filtrar por estado"]) {
       expect(screen.queryByRole("combobox", { name: nombre })).not.toBeInTheDocument();
     }
     abrirMasFiltros();
-    for (const nombre of ["Filtrar por rol", "Filtrar por empresa", "Filtrar por estado"]) {
-      expect(screen.getByRole("combobox", { name: nombre })).toBeInTheDocument();
+    const grupo = screen.getByRole("group", { name: "Más filtros" });
+    for (const nombre of ["Filtrar por empresa", "Filtrar por estado"]) {
+      expect(within(grupo).getByRole("combobox", { name: nombre })).toBeInTheDocument();
     }
-    // La búsqueda no está escondida: va a la vista.
-    expect(screen.getByRole("searchbox", { name: "Buscar usuario" })).toBeVisible();
+    expect(within(grupo).queryByRole("combobox", { name: "Filtrar por rol" })).not.toBeInTheDocument();
   });
 
-  it("Más filtros con un rol en la URL arranca abierto y dice cuántos hay puestos", () => {
-    mockQuery = "rol=VENTAS&empresa=c1";
+  it("un rol en la URL se ve junto a la búsqueda y no abre ni cuenta en «Más filtros»", () => {
+    mockQuery = "rol=VENTAS";
+    pintar();
+    const boton = screen.getByRole("button", { name: /^Más filtros/ });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    expect(boton).not.toHaveTextContent("(");
+    expect((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).value).toBe("VENTAS");
+  });
+
+  it("Más filtros con una empresa y un estado en la URL arranca abierto y cuenta solo los que tiene adentro", () => {
+    mockQuery = "rol=VENTAS&empresa=c1&estado=activo";
     pintar();
     const boton = screen.getByRole("button", { name: /^Más filtros/ });
     expect(boton).toHaveAttribute("aria-expanded", "true");
     expect(boton).toHaveTextContent("(2)");
+    expect((screen.getByRole("combobox", { name: "Filtrar por empresa" }) as HTMLSelectElement).value).toBe("c1");
     expect((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).value).toBe("VENTAS");
   });
 
@@ -1207,6 +1275,25 @@ describe("T6-2b: cajón del usuario", () => {
       expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("VENTAS");
     });
 
+    it("si el refresco de users/summary falló, la cuenta que ya no está en la página avisa aunque el resumen viejo la traiga", () => {
+      mockQuery = "estado=inactivo";
+      mockHooks.users = ok([user("u1", { status: false })]);
+      mockHooks.summary = ok([user("u1", { status: false })]);
+      const r = render(vista());
+      abrir();
+      mockHooks.users = ok([user("otro", { status: false })]);
+      mockHooks.summary = {
+        data: [user("u1", { status: false })],
+        isPending: false,
+        isError: true,
+        isFetching: false,
+        error: { response: { status: 500 } },
+        refetch: jest.fn(),
+      };
+      r.rerender(vista());
+      expect(within(cajon()).getByText(AVISO)).toBeInTheDocument();
+    });
+
     it("sin users/summary (cargando o caído) también conserva lo abierto y avisa", () => {
       const r = render(vista());
       abrir();
@@ -1229,6 +1316,17 @@ describe("T6-2b: cajón del usuario", () => {
       expect(within(within(panel).getByRole("region", { name: "Con permiso" })).getByText("/finanzas")).toBeInTheDocument();
       expect(within(within(panel).getByRole("region", { name: "No entra" })).getByText("/compras")).toBeInTheDocument();
       expect(within(within(panel).getByRole("region", { name: "Entra" })).queryByText("/compras")).not.toBeInTheDocument();
+    });
+
+    it("ningún texto del cajón baja de 11 px (el permiso que pide cada pantalla incluido)", async () => {
+      pintar();
+      abrir();
+      await abrirPestaña("Permisos");
+      const panel = cajon();
+      const chicos = Array.from(panel.querySelectorAll<HTMLElement>("[class]")).filter((el) => /text-\[(\d|10)(\.\d+)?px\]/.test(el.className));
+      expect(chicos.map((el) => el.className)).toEqual([]);
+      const conPermiso = within(within(panel).getByRole("region", { name: "Con permiso" }));
+      expect(conPermiso.getByText("VIEW_FINANCES o APPROVE_PAYMENTS")).toHaveClass("text-[11px]");
     });
 
     it("los textos no prometen de más: «Entra» dice que algunas pantallas piden más adentro y «Con permiso» dice cuál permiso", async () => {

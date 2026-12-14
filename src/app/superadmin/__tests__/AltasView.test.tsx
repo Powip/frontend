@@ -385,7 +385,9 @@ describe("la cola", () => {
     const refetch = jest.fn();
     mockConsultas.cola = caido(refetch);
     refrescar();
-    expect(screen.getByText("No se pudo leer la cola de Activación")).toBeInTheDocument();
+    // T6-2b: el aviso de la cola va arriba de los KPIs (una sola vez: la tabla no lo repite).
+    expect(screen.getByText("No se pudo leer la cola de Activación.")).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Reintentar/ }));
     expect(refetch).toHaveBeenCalled();
   });
@@ -602,6 +604,48 @@ describe("KPIs de la cola", () => {
       expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
       expect(within(kpi(nombre)).queryByText("0")).not.toBeInTheDocument();
     });
+  });
+
+  it("si falló un refresco de la cola no quedan los números viejos: KPIs «—», chips sin cuenta y aviso arriba de los KPIs", () => {
+    const refetch = jest.fn();
+    mockConsultas.cola = { ...ok(colaActivacion([PAGO, NUEVA], COLA)), isError: true, error: new Error("Network Error"), refetch };
+    pintar();
+    NOMBRES.forEach((nombre) => {
+      expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+      expect(within(kpi(nombre)).queryByText(/^\d+$/)).not.toBeInTheDocument();
+    });
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("No se pudo leer la cola de Activación");
+    expect(aviso.compareDocumentPosition(kpi("En activación")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Los chips y «Ver más viejos» tampoco traen cuentas de la cola vieja.
+    const chip = screen.getByRole("group", { name: "Filtrar la Activación" });
+    expect(within(chip).queryByText(/^\d+$/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ver más viejos/ })).not.toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("con otro filtro, si la cola cae también avisa arriba de los KPIs y la tabla del filtro sigue", () => {
+    mockQuery = "filtro=activas";
+    const refetch = jest.fn();
+    mockConsultas.cola = caido(refetch);
+    mockConsultas.ACTIVE = ok(colaActivacion([filaActivacion({ userId: uid(50), companyName: "Tienda Cerrada", state: "ACTIVE", alerts: [] })]));
+    pintar();
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("No se pudo leer la cola de Activación");
+    expect(aviso.compareDocumentPosition(kpi("En activación")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(kpi("En activación")).getByText("—")).toBeInTheDocument();
+    expect(within(tabla()).getByText("Tienda Cerrada")).toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin permiso para la cola el aviso lo dice, sin Reintentar, y los KPIs dicen «—»", () => {
+    mockConsultas.cola = { ...caido(), error: { response: { status: 403 } } };
+    pintar();
+    expect(screen.getByRole("alert")).toHaveTextContent("Tu cuenta no tiene permiso para ver la cola de Activación");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    NOMBRES.forEach((nombre) => expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument());
   });
 
   it("siguen las cuentas de la cola aunque se mire otro filtro", () => {

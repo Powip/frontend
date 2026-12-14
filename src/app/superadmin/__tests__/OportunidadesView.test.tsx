@@ -998,16 +998,16 @@ describe("Canales de venta y orden de los bloques (T6-2b)", () => {
     expect(screen.getByRole("table", { name: "Add-ons de la red" })).toBeInTheDocument();
   });
 
-  it("los bloques siguen el orden del plan: KPI, alertas, radar, add-ons, canales, y couriers con segmentación", () => {
+  it("los bloques siguen el orden del mockup: KPI, add-ons, alertas, radar, canales, y couriers con segmentación", () => {
     pintar();
     const orden = [
       "MRR en oportunidades",
       "GMV total de la red",
       "COD en tránsito",
       "Empresas en riesgo",
+      "Add-ons de la red",
       "Alertas proactivas",
       "Radar de Upsell — toda la red",
-      "Add-ons de la red",
       "Canales de venta de la red",
       "Couriers y segmentación",
       "Couriers de la red",
