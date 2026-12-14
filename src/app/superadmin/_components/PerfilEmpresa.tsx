@@ -2,7 +2,7 @@
 
 import { Activity, ArrowLeft, Check, DollarSign, LogIn, Package, Plus, ShoppingCart, TrendingUp } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatNumber, formatSoles, formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { useCompanyProfile } from "@/hooks/useSuperadminData";
@@ -19,7 +19,7 @@ import {
   VENTAS_POR_CANAL_EJEMPLO,
 } from "@/lib/superadmin/ejemplo/perfil";
 import { ejemplosVisibles } from "@/lib/superadmin/ejemplo/flag";
-import { type ClavePestaña, esPestaña, PESTAÑAS_PERFIL } from "@/lib/superadmin/perfil";
+import { type ClavePestaña, esPestaña, leerUltimaLista, PESTAÑAS_PERFIL, RUTA_EMPRESAS } from "@/lib/superadmin/perfil";
 import type { AdminClients, InsightsRow } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import type { Company } from "@/services/companyService";
@@ -54,15 +54,23 @@ import { AvatarInicial, Pastilla, SuperKpi, Tarjeta } from "./ui";
 
 type ClientRow = InsightsRow;
 
-const RUTA_EMPRESAS = "/superadmin/clientes";
 const SIN_DATO = "—";
 const SIN_EMPRESA = "Esta cuenta todavía no tiene empresa: no hay operación que mostrar.";
 const SOMBRA = "shadow-[0_1px_2px_rgba(16,20,40,0.04),0_4px_16px_rgba(16,20,40,0.04)]";
 
+/**
+ * Vuelve a la lista de Empresas que se estaba viendo (con su filtro, orden y página; la deja guardada `DirectorioEmpresas`).
+ * Se lee después de montar: en el servidor y en la primera pintura el enlace es el de la lista sin filtros, así que el HTML
+ * coincide.
+ */
 function VolverAEmpresas() {
+  const [href, setHref] = useState(RUTA_EMPRESAS);
+  useEffect(() => {
+    setHref(leerUltimaLista());
+  }, []);
   return (
     <Link
-      href={RUTA_EMPRESAS}
+      href={href}
       className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-pc-text-muted outline-none hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary"
     >
       <ArrowLeft aria-hidden="true" className="size-3.5" />
@@ -135,7 +143,7 @@ function KpisDeOperacion({ companyId }: { companyId: string }) {
 function KpisPerfil({ row }: { row: ClientRow }) {
   return (
     <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-      <SuperKpi label="MRR" value={row.client ? formatSoles(row.client.mrr) : SIN_DATO} icono={DollarSign} tono="teal" />
+      <SuperKpi label="MRR" value={row.client && row.client.mrr > 0 ? formatSoles(row.client.mrr) : SIN_DATO} icono={DollarSign} tono="teal" />
       {row.companyId ? (
         <KpisDeOperacion companyId={row.companyId} />
       ) : (

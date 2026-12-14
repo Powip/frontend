@@ -150,6 +150,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockQuery = "";
+  window.sessionStorage.clear();
   mockReplace.mockClear();
   mockPush.mockClear();
   mockPedidos.mockReset();
@@ -189,6 +190,46 @@ const abrirMasFiltros = () => {
   const boton = screen.getByRole("button", { name: /^Más filtros/ });
   if (boton.getAttribute("aria-expanded") !== "true") fireEvent.click(boton);
 };
+
+describe("la lista que el Perfil 360 recuerda para «Volver a Empresas»", () => {
+  const CLAVE = "sa:ultimaListaEmpresas";
+
+  it("guarda la lista tal como está en la URL (filtro, orden, página)", () => {
+    mockQuery = "filtro=mora&orden=mrr&dir=desc&pagina=3";
+    pintar();
+    expect(window.sessionStorage.getItem(CLAVE)).toBe("/superadmin/clientes?filtro=mora&orden=mrr&dir=desc&pagina=3");
+  });
+
+  it("sin filtros guarda la ruta sola, y la pisa si la URL cambia", () => {
+    const r = render(vista());
+    expect(window.sessionStorage.getItem(CLAVE)).toBe("/superadmin/clientes");
+    mockQuery = "filtro=pagan&pagina=2";
+    r.rerender(vista());
+    expect(window.sessionStorage.getItem(CLAVE)).toBe("/superadmin/clientes?filtro=pagan&pagina=2");
+    mockQuery = "";
+    r.rerender(vista());
+    expect(window.sessionStorage.getItem(CLAVE)).toBe("/superadmin/clientes");
+  });
+
+  it("un enlace viejo con ?ficha= redirige y no se guarda", () => {
+    window.sessionStorage.setItem(CLAVE, "/superadmin/clientes?filtro=mora");
+    mockQuery = "ficha=c1&filtro=pagan";
+    pintar();
+    expect(window.sessionStorage.getItem(CLAVE)).toBe("/superadmin/clientes?filtro=mora");
+  });
+
+  it("si el navegador no deja escribir el almacenamiento, la lista se pinta igual", () => {
+    const escribir = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("lleno");
+    });
+    try {
+      pintar();
+      expect(filas()).toHaveLength(5);
+    } finally {
+      escribir.mockRestore();
+    }
+  });
+});
 
 describe("lo que llega del backend", () => {
   it("cada chip muestra la cuenta que manda el backend, no la que daría contar las filas", () => {

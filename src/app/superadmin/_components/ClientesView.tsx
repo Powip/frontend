@@ -23,7 +23,7 @@ import {
 } from "@/lib/superadmin/exportarEmpresas";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { blockProblem, fullName, gatewayLabel } from "@/lib/superadmin/model";
-import { hrefPerfil, puedeCambiarPlan } from "@/lib/superadmin/perfil";
+import { guardarUltimaLista, hrefPerfil, puedeCambiarPlan } from "@/lib/superadmin/perfil";
 import type {
   AdminClient,
   ChipClientes,
@@ -143,6 +143,11 @@ export function ClientesView({ now }: { now?: Date }) {
 function DirectorioEmpresas({ now: nowProp }: { now?: Date }) {
   const [now] = useState(() => nowProp ?? new Date());
   const router = useRouter();
+  // «Volver a Empresas» del Perfil 360 vuelve a esta misma lista (su filtro, orden y página): se recuerda cada vez que la URL cambia.
+  const consultaUrl = useSearchParams()?.toString() ?? "";
+  useEffect(() => {
+    guardarUltimaLista(consultaUrl);
+  }, [consultaUrl]);
 
   // El teléfono de la empresa (para el Excel) viene de `GET /company`: el backend no lo agrega. No frena la lista.
   const companies = useSuperadminCompanies();

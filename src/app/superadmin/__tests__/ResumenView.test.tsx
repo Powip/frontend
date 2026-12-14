@@ -406,7 +406,7 @@ describe("composición de clientes", () => {
     expect(leyenda).toEqual(expect.arrayContaining(["Recurrentes12", "Nuevos este mes3", "Reactivados1"]));
     expect(within(composicion).getByText("En riesgo: 4")).toBeInTheDocument();
     expect(within(composicion).getByText(/En trial: 6/)).toBeInTheDocument();
-    expect(within(composicion).getByText("Churn de noviembre: 5 clientes · Reactivados: 1")).toBeInTheDocument();
+    expect(within(composicion).getByText("Churn de noviembre: 5 clientes · Reactivados en diciembre: 1")).toBeInTheDocument();
   });
 
   it("ingreso nuevo vs recurrente: montos y NRR del servidor", () => {

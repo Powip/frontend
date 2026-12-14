@@ -8,7 +8,7 @@
 
 import { ChevronDown, EllipsisVertical, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import { PanelNoDisponible, PanelSkeleton, type SkeletonVariant } from "@/components/panel-control/PanelStates";
 import { Button } from "@/components/ui/button";
 import {
@@ -556,6 +556,10 @@ export function MenuFila({ etiqueta, acciones }: { etiqueta: string; acciones: A
  */
 export function MasFiltros({ activos, children }: { activos: number; children: ReactNode }) {
   const [abierto, setAbierto] = useState(activos > 0);
+  // Un filtro que se pone con el grupo cerrado lo abre (nunca se cierra solo): uno activo no se queda escondido.
+  useEffect(() => {
+    if (activos > 0) setAbierto(true);
+  }, [activos]);
   const idRegion = useId();
   return (
     <div className="min-w-0">

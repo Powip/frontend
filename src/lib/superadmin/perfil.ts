@@ -46,6 +46,45 @@ export function hrefPerfil(key: string, pestaña?: ClavePestaña): string {
   return `/superadmin/clientes/${encodeURIComponent(key)}${pestaña ? `?pestana=${pestaña}` : ""}`;
 }
 
+/** La lista de Empresas (el directorio). */
+export const RUTA_EMPRESAS = "/superadmin/clientes";
+
+/** Dónde se acuerda la lista de Empresas que se estaba viendo (con su filtro, orden y página) para volver a ella desde un perfil. */
+export const CLAVE_ULTIMA_LISTA = "sa:ultimaListaEmpresas";
+
+/** ¿Es la lista de Empresas (con o sin query) y no un enlace viejo a una ficha? Lo demás no se usa como destino. */
+function esListaDeEmpresas(valor: unknown): valor is string {
+  if (typeof valor !== "string") return false;
+  if (valor === RUTA_EMPRESAS) return true;
+  if (!valor.startsWith(`${RUTA_EMPRESAS}?`)) return false;
+  return !new URLSearchParams(valor.slice(RUTA_EMPRESAS.length + 1)).has("ficha");
+}
+
+/**
+ * Recuerda la lista de Empresas tal como está en la URL (`query` sin el «?»), para que «Volver a Empresas» del Perfil 360 no
+ * pierda el filtro, el orden ni la página. Una URL con `ficha=` (un enlace viejo que redirige) no se guarda. El navegador
+ * puede negar el almacenamiento (modo privado, cuota): entonces no se recuerda nada.
+ */
+export function guardarUltimaLista(query: string): void {
+  const ruta = query ? `${RUTA_EMPRESAS}?${query}` : RUTA_EMPRESAS;
+  if (!esListaDeEmpresas(ruta)) return;
+  try {
+    window.sessionStorage.setItem(CLAVE_ULTIMA_LISTA, ruta);
+  } catch {
+    // Sin almacenamiento no se recuerda la lista: «Volver a Empresas» lleva a la lista sin filtros.
+  }
+}
+
+/** La lista de Empresas que se estaba viendo, o la lista sin filtros si no hay una guardada válida. */
+export function leerUltimaLista(): string {
+  try {
+    const guardada = window.sessionStorage.getItem(CLAVE_ULTIMA_LISTA);
+    return esListaDeEmpresas(guardada) ? guardada : RUTA_EMPRESAS;
+  } catch {
+    return RUTA_EMPRESAS;
+  }
+}
+
 /** La clave de la fila tal como llega en la ruta: escapada o no. Una mal escapada se usa tal cual (el servidor dirá 404). */
 export function claveDeRuta(id: string): string {
   try {

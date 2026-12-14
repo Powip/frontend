@@ -195,6 +195,7 @@ const EJEMPLOS_ORIGINAL = process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS;
 beforeEach(() => {
   mockQuery = "";
   mockId = "c1";
+  window.sessionStorage.clear();
   mockReplace.mockClear();
   mockPayments.mockReset();
   mockPerfil.mockReset();
@@ -265,6 +266,54 @@ describe("la página", () => {
     expect(within(ficha).getByRole("link", { name: "Volver a Empresas" })).toHaveAttribute("href", "/superadmin/clientes");
   });
 
+  describe("«Volver a Empresas» vuelve a la lista de la que se vino", () => {
+    const CLAVE = "sa:ultimaListaEmpresas";
+
+    it("con la lista filtrada que Empresas dejó guardada, el enlace apunta a ella", () => {
+      window.sessionStorage.setItem(CLAVE, "/superadmin/clientes?filtro=mora&pagina=3");
+      const ficha = pintarPerfil("c1");
+      expect(within(ficha).getByRole("link", { name: "Volver a Empresas" })).toHaveAttribute(
+        "href",
+        "/superadmin/clientes?filtro=mora&pagina=3",
+      );
+    });
+
+    it.each([
+      ["otro sitio", "https://otro.example/superadmin/clientes?filtro=mora"],
+      ["otra ruta del superadmin", "/superadmin/ingresos"],
+      ["un perfil", "/superadmin/clientes/c2?pestana=pagos"],
+      ["una ruta que solo empieza igual", "/superadmin/clientesXYZ?filtro=mora"],
+      ["un enlace viejo a la ficha", "/superadmin/clientes?ficha=c2"],
+      ["texto cualquiera", "basura"],
+    ])("si lo guardado es basura (%s), vuelve a la lista sin filtros", (_nombre, guardado) => {
+      window.sessionStorage.setItem(CLAVE, guardado);
+      const ficha = pintarPerfil("c1");
+      expect(within(ficha).getByRole("link", { name: "Volver a Empresas" })).toHaveAttribute("href", "/superadmin/clientes");
+    });
+
+    it("si el navegador no deja leer el almacenamiento, vuelve a la lista sin filtros", () => {
+      const leer = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("bloqueado");
+      });
+      try {
+        const ficha = pintarPerfil("c1");
+        expect(within(ficha).getByRole("link", { name: "Volver a Empresas" })).toHaveAttribute("href", "/superadmin/clientes");
+      } finally {
+        leer.mockRestore();
+      }
+    });
+
+    it("también desde la ficha que no se pudo leer (404)", () => {
+      window.sessionStorage.setItem(CLAVE, "/superadmin/clientes?q=ropa&orden=mrr&dir=desc");
+      mockHooks.ficha = consultaCaida(404);
+      const ficha = pintarPerfil("no-existe");
+      expect(within(ficha).getByRole("link", { name: "Volver a Empresas" })).toHaveAttribute(
+        "href",
+        "/superadmin/clientes?q=ropa&orden=mrr&dir=desc",
+      );
+    });
+  });
+
   it("las 12 pestañas del mockup, Salud primero", () => {
     pintarPerfil("c1");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
@@ -326,6 +375,15 @@ describe("la página", () => {
     mockQuery = "pestana=usuarios";
     vista.rerender(pagina());
     expect(screen.getByRole("tab", { name: "Usuarios" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("MRR: sin cobro (S/ 0) o sin plan dice «—», como la lista de Empresas", () => {
+    const enMora = pintarPerfil("c2");
+    expect(within(enMora).getByRole("region", { name: "MRR" })).toHaveTextContent("—");
+    expect(within(enMora).getByRole("region", { name: "MRR" })).not.toHaveTextContent("S/ 0");
+    vista.unmount();
+    const sinPlan = pintarPerfil("c4");
+    expect(within(sinPlan).getByRole("region", { name: "MRR" })).toHaveTextContent("—");
   });
 
   it("KPIs reales y LTV de ejemplo", () => {

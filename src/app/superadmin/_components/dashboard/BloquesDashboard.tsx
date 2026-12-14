@@ -354,7 +354,7 @@ export function ComposicionClientes({ overview, enRiesgo }: { overview: AdminOve
         </ul>
       </div>
       <p className="mt-2.5 border-t border-pc-border-soft pt-2.5 text-[11.5px] text-pc-text-muted">
-        {`Churn de ${monthName(mesAnterior)}: ${churn} · Reactivados: ${numeroO(actual?.returned)}`}
+        {`Churn de ${monthName(mesAnterior)}: ${churn} · Reactivados en ${monthName(mesActual)}: ${numeroO(actual?.returned)}`}
       </p>
     </Tarjeta>
   );

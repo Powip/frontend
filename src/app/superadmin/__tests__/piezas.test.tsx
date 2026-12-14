@@ -262,6 +262,17 @@ describe("MasFiltros", () => {
     expect(within(screen.getByRole("group", { name: "Más filtros" })).getByRole("button", { name: "Solo exentas" })).toBeInTheDocument();
   });
 
+  it("si un filtro se pone con el grupo cerrado (activos pasa de 0 a 1), se abre; nunca se cierra solo", () => {
+    const { rerender } = render(<MasFiltros activos={0}>x</MasFiltros>);
+    const boton = screen.getByRole("button", { name: "Más filtros" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    rerender(<MasFiltros activos={1}>x</MasFiltros>);
+    expect(screen.getByRole("button", { name: "Más filtros (1)" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: "Más filtros" })).toBeInTheDocument();
+    rerender(<MasFiltros activos={0}>x</MasFiltros>);
+    expect(screen.getByRole("button", { name: "Más filtros" })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("el contador va en una pastilla «teal»", () => {
     render(<MasFiltros activos={3}>x</MasFiltros>);
     expect(screen.getByText("(3)")).toHaveClass("bg-pc-primary-soft", "text-pc-primary");

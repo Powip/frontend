@@ -38,5 +38,8 @@ export const usePipelineSummary = (token?: string) => {
       return response.data;
     },
     enabled: !!token,
+    // El Dashboard del superadmin lo monta y el servidor lee todos los leads para armarlo: no se vuelve a pedir en cada foco.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 };
