@@ -43,7 +43,11 @@ jest.mock("@/hooks/useSuperadminData", () => {
 });
 jest.mock("@/hooks/useLeads", () => ({ useLeads: () => ({ data: undefined }) }));
 
-const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean } = { avisos: [], cargando: false };
+const mockAvisos: { avisos: InsightsAlert[]; cargando: boolean; incompleto: boolean } = {
+  avisos: [],
+  cargando: false,
+  incompleto: false,
+};
 jest.mock("@/hooks/useAvisosPanel", () => ({ useAvisosPanel: () => mockAvisos }));
 
 const mockSetTheme = jest.fn();
@@ -75,6 +79,7 @@ beforeEach(() => {
   mockResolvedTheme = "light";
   mockAvisos.avisos = [];
   mockAvisos.cargando = false;
+  mockAvisos.incompleto = false;
   window.localStorage.clear();
 });
 
@@ -179,15 +184,38 @@ it("la tarjeta Centro de Acción cuenta los avisos reales", () => {
   const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
   expect(tarjeta).toHaveTextContent("4 tareas pendientes");
   expect(tarjeta).toHaveAttribute("href", "/superadmin#centro-de-accion");
+  expect(tarjeta).not.toHaveTextContent("No se pudieron leer todos los datos");
+});
+
+it("Centro de Acción sin datos completos y sin avisos no inventa un cero", () => {
+  mockAvisos.incompleto = true;
+  montar();
+
+  const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
+  expect(tarjeta).toHaveTextContent("—");
+  expect(tarjeta).not.toHaveTextContent(/\d/);
+  expect(tarjeta).toHaveTextContent("No se pudieron leer todos los datos");
+});
+
+it("Centro de Acción con datos incompletos cuenta lo que llegó y lo avisa", () => {
+  mockAvisos.avisos = [aviso("a"), aviso("b")];
+  mockAvisos.incompleto = true;
+  montar();
+
+  const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
+  expect(tarjeta).toHaveTextContent("2 tareas pendientes");
+  expect(tarjeta).toHaveTextContent("No se pudieron leer todos los datos");
 });
 
 it("la tarjeta Centro de Acción espera mientras cargan los avisos", () => {
   mockAvisos.cargando = true;
+  mockAvisos.incompleto = true;
   montar();
 
   const tarjeta = screen.getByRole("link", { name: /Centro de Acción/ });
   expect(tarjeta).toHaveTextContent("…");
   expect(tarjeta).not.toHaveTextContent(/tareas pendientes/);
+  expect(tarjeta).not.toHaveTextContent("No se pudieron leer todos los datos");
 });
 
 const abrirMenuDeUsuario = () =>
@@ -207,7 +235,11 @@ it("Volver a Powip lleva a /", () => {
 
   abrirMenuDeUsuario();
 
-  expect(screen.getByRole("menuitem", { name: "Volver a Powip" })).toHaveAttribute("href", "/");
+  const volver = screen.getByRole("menuitem", { name: "Volver a Powip" });
+  expect(volver).toHaveAttribute("href", "/");
+  // El menú no usa Portal: sin color propio heredaría el gris claro del menú lateral sobre fondo blanco.
+  expect(volver).toHaveClass("text-pc-text");
+  expect(screen.getByRole("menu")).toHaveClass("text-pc-text");
 });
 
 it("la luna cambia el tema", () => {
@@ -282,6 +314,16 @@ it("conserva Actualizado", () => {
 
   expect(screen.getByText(/Actualizado 14:32/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Actualizar datos" })).toBeInTheDocument();
+});
+
+it("la barra muestra el subtítulo entero al pasar el mouse", () => {
+  mockPathname = "/superadmin/crm";
+  montar();
+
+  expect(screen.getByText("Leads y pagos que llegan por la web — para abordar al momento")).toHaveAttribute(
+    "title",
+    "Leads y pagos que llegan por la web — para abordar al momento",
+  );
 });
 
 it("la barra trae el buscador y la campana", () => {

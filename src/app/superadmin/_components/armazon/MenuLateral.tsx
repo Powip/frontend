@@ -84,11 +84,17 @@ export function MenuLateral({
   onCerrar: () => void;
 }) {
   const { auth, logout } = useAuth();
-  const { avisos, cargando } = useAvisosPanel();
+  const { avisos, cargando, incompleto } = useAvisosPanel();
   const activa = seccionDe(pathname).seccion.clave;
   const visibles = SECCIONES_SA.filter((s) => puedeVer(rol, s.clave));
   const nombre = nombreDeUsuario(auth?.user);
   const pendientes = avisos.length;
+  // Sin todos los datos, una lista vacía no es «0 tareas»: va «—» y el aviso de que faltó leer algo.
+  const textoPendientes = cargando
+    ? "…"
+    : incompleto && pendientes === 0
+      ? "—"
+      : `${pendientes} ${pendientes === 1 ? "tarea pendiente" : "tareas pendientes"}`;
 
   // Escape cierra el cajón (en pantalla chica).
   useEffect(() => {
@@ -169,11 +175,12 @@ export function MenuLateral({
           >
             <span className="mb-2 block text-[11px] text-[#9198AC]">Centro de Acción</span>
             <span className="flex items-center justify-between gap-2">
-              <b className="text-[13px] text-white">
-                {cargando ? "…" : `${pendientes} ${pendientes === 1 ? "tarea pendiente" : "tareas pendientes"}`}
-              </b>
+              <b className="text-[13px] text-white">{textoPendientes}</b>
               <span className="rounded-full bg-[var(--sa-primary)] px-[9px] py-[3px] text-[11px] font-bold text-white">Ver</span>
             </span>
+            {incompleto && !cargando && (
+              <span className="mt-1.5 block text-[11px] leading-snug text-[#F8A5AE]">No se pudieron leer todos los datos</span>
+            )}
           </Link>
 
           <DropdownMenu>
@@ -189,8 +196,12 @@ export function MenuLateral({
                 </span>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="min-w-[200px] p-1.5">
-              <DropdownMenuItem asChild className="rounded-lg px-2.5 py-2 text-[12.5px] font-medium">
+            {/* Sin Portal: el menú es hijo del `aside` y heredaría su gris claro. Lleva la tinta del panel. */}
+            <DropdownMenuContent side="top" align="start" className="min-w-[200px] p-1.5 text-pc-text">
+              <DropdownMenuItem
+                asChild
+                className="rounded-lg px-2.5 py-2 text-[12.5px] font-medium text-pc-text hover:text-pc-text focus:text-pc-text"
+              >
                 <Link href="/" onClick={onCerrar}>
                   Volver a Powip
                 </Link>

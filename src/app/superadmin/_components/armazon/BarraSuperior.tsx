@@ -73,7 +73,9 @@ export function BarraSuperior({
           <span className="truncate">{titulo}</span>
           {seccion.clave === "dashboard" && <Crown aria-hidden="true" className="size-4 shrink-0 text-[var(--sa-amber)]" />}
         </h1>
-        <p className="mt-px truncate text-[11px] font-medium text-pc-text-muted">{subtitulo}</p>
+        <p title={subtitulo} className="mt-px truncate text-[11px] font-medium text-pc-text-muted">
+          {subtitulo}
+        </p>
       </div>
 
       <Actualizado />
@@ -124,9 +126,10 @@ export function BarraSuperior({
           {oscuro ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
         </button>
 
-        <div className="hidden items-center gap-[9px] pl-1.5 2xl:flex">
+        {/* El avatar desde `lg`; el nombre y el rol recién desde `2xl`, donde entran sin apretar el buscador. */}
+        <div title={nombre} className="hidden items-center gap-[9px] pl-1.5 lg:flex">
           <AvatarInicial nombre={nombre} id={auth?.user?.id ?? nombre} />
-          <div className="min-w-0">
+          <div className="hidden min-w-0 2xl:block">
             <div className="max-w-[160px] truncate text-[12.5px] font-bold leading-tight text-pc-text">{nombre}</div>
             <div className="text-[11px] text-pc-text-muted">Super Admin</div>
           </div>

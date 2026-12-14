@@ -177,7 +177,7 @@ export function ResumenView() {
         {(data) => <Tarjetas overview={data} />}
       </Bloque>
 
-      <section aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
+      <section id="centro-de-accion" aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h2>
         {cargandoAvisos ? (
           <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
