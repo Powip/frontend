@@ -1,5 +1,8 @@
 // FEAT-37 T3-4 — reglas puras de las acciones del superadmin sobre usuarios. Lo imposible se muestra deshabilitado y con
 // el motivo; lo que el front no puede saber (quién es superadmin: `users/summary` no lo marca) lo contesta ms-auth.
+// T6-2b: también las cuentas de los KPIs de Usuarios y los permisos de un rol, leídos de la configuración real.
+import { canEditInventory, hasAdminAccess, isCourierRole, ROUTE_PERMISSIONS } from "@/config/permissions.config";
+import { isCustomRole } from "./model";
 import type { UserSummary } from "./types";
 
 /** Los roles que el panel puede poner: los globales de ms-auth, en este orden. Nunca `SYSTEM`, `SUPERADMIN` ni `CUSTOM_…`. */
@@ -64,4 +67,78 @@ export function motivosDeFila(user: UserSummary, sesionId: string | null | undef
     estado: user.status && esDueno(user) ? MOTIVO_DUENO : null,
     link: user.status ? null : MOTIVO_INACTIVA,
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T6-2b — KPIs de Usuarios
+// ---------------------------------------------------------------------------------------------------------------------
+
+const SIETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface KpisUsuarios {
+  total: number;
+  adminsVinculados: number;
+  nuevos7d: number;
+}
+
+/**
+ * Las tres cuentas de `users/summary` que pinta Usuarios (son conteos de filas, no dinero ni estados). «Admin vinculado»:
+ * un rol de administración (`hasAdminAccess`) con empresa. «Nuevo»: creado en los últimos 7 × 24 h; una fecha posterior a
+ * `now` (la cuenta se creó con la pantalla abierta) también es nueva, y una ausente o rota no cuenta.
+ */
+export function kpisUsuarios(usuarios: UserSummary[], now: Date): KpisUsuarios {
+  const desde = now.getTime() - SIETE_DIAS_MS;
+  let adminsVinculados = 0;
+  let nuevos7d = 0;
+  for (const u of usuarios) {
+    if (hasAdminAccess(u.roleName ?? undefined) && !!u.companyId) adminsVinculados += 1;
+    const creada = u.createdAt ? new Date(u.createdAt).getTime() : Number.NaN;
+    if (creada >= desde) nuevos7d += 1;
+  }
+  return { total: usuarios.length, adminsVinculados, nuevos7d };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T6-2b — Permisos de un rol
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface PermisosDelRol {
+  /** Pantallas a las que el rol entra sin pedir nada más. */
+  entra: string[];
+  /** Pantallas que piden un permiso concreto: entra solo si la empresa se lo dio a la cuenta. */
+  conPermiso: string[];
+  /** Pantallas que el rol no abre. */
+  noEntra: string[];
+  nota: string | null;
+}
+
+export const NOTA_COURIER = "El courier solo ve el almacén.";
+export const NOTA_ROL_PROPIO = "Rol propio de la empresa: sus permisos los define la empresa.";
+export const NOTA_SIN_ROL = "La cuenta no tiene rol asignado.";
+
+/**
+ * A qué pantallas entra un rol, leído de `ROUTE_PERMISSIONS` con las mismas funciones que usa `hasRouteAccess`: `[]` entra
+ * cualquiera con sesión; `__ADMIN_ROLE__` y `__INVENTORY_ROLE__` se deciden por el rol; cualquier otro valor es un permiso
+ * del token y va «con permiso». Las pantallas de plataforma (`__SUPERADMIN__`) no las da un rol sino la marca de superadmin
+ * de la cuenta, así que no salen en ninguna lista. `rutas` solo existe para probar el caso `__ADMIN_ROLE__`, que hoy no
+ * está en la configuración real.
+ */
+export function permisosDelRol(rol: string | null, rutas: Record<string, string[]> = ROUTE_PERMISSIONS): PermisosDelRol {
+  if (isCourierRole(rol)) return { entra: ["/almacen"], conPermiso: [], noEntra: [], nota: NOTA_COURIER };
+  const rolDeLaCuenta = rol ?? undefined;
+  const resultado: PermisosDelRol = {
+    entra: [],
+    conPermiso: [],
+    noEntra: [],
+    nota: isCustomRole(rol) ? NOTA_ROL_PROPIO : rol ? null : NOTA_SIN_ROL,
+  };
+  for (const [ruta, pide] of Object.entries(rutas)) {
+    if (pide.includes("__SUPERADMIN__")) continue;
+    if (pide.length === 0) resultado.entra.push(ruta);
+    else if (pide.includes("__ADMIN_ROLE__")) (hasAdminAccess(rolDeLaCuenta) ? resultado.entra : resultado.noEntra).push(ruta);
+    else if (pide.includes("__INVENTORY_ROLE__")) {
+      (canEditInventory({ role: rolDeLaCuenta }) ? resultado.entra : resultado.noEntra).push(ruta);
+    } else resultado.conPermiso.push(ruta);
+  }
+  return resultado;
 }

@@ -1,18 +1,21 @@
 /**
  * Tests: reglas puras de las acciones sobre usuarios del superadmin (FEAT-37 T3-4, FU1). Qué se ofrece deshabilitado y
- * con qué motivo, y cuándo un cambio de rol cambia quién administra la empresa. Datos inventados.
+ * con qué motivo, y cuándo un cambio de rol cambia quién administra la empresa. T6-2b: las cuentas de los KPIs de
+ * Usuarios y los permisos de un rol leídos de la configuración real (`ROUTE_PERMISSIONS`). Datos inventados.
  */
 import type { UserSummary } from "../types";
 import {
   cambiaAdministrador,
   esDueno,
   esRolProtegido,
+  kpisUsuarios,
   MOTIVO_DUENO,
   MOTIVO_INACTIVA,
   MOTIVO_PROPIA,
   MOTIVO_PROTEGIDA,
   MOTIVO_ROL_PROPIO,
   motivosDeFila,
+  permisosDelRol,
   ROLES_GLOBALES,
 } from "../usuarios";
 
@@ -171,5 +174,126 @@ describe("motivosDeFila", () => {
     const yo = user({ id: "yo", roleName: "CUSTOM_tienda_x" });
     expect(motivosDeFila(yo, "yo").rol).toBe(MOTIVO_PROPIA);
     expect(motivosDeFila(user({ id: "yo", roleName: "ADMINISTRADOR" }), "yo").estado).toBe(MOTIVO_PROPIA);
+  });
+});
+
+describe("kpisUsuarios (T6-2b)", () => {
+  const AHORA = new Date("2026-12-02T15:00:00Z");
+  const haceDias = (dias: number) => new Date(AHORA.getTime() - dias * 86_400_000).toISOString();
+
+  it("cuenta el total, los admins con empresa y los creados en los últimos 7 días", () => {
+    const lista = [
+      user({ id: "a1", roleName: "ADMINISTRADOR", createdAt: haceDias(40) }),
+      user({ id: "a2", roleName: "ADMINISTRADOR", createdAt: haceDias(30) }),
+      user({ id: "a3", roleName: "ADMINISTRADOR", companyId: null, createdAt: haceDias(20) }),
+      user({ id: "v1", roleName: "VENTAS", createdAt: haceDias(3) }),
+      user({ id: "v2", roleName: "VENTAS", createdAt: haceDias(3) }),
+    ];
+    expect(kpisUsuarios(lista, AHORA)).toEqual({ total: 5, adminsVinculados: 2, nuevos7d: 2 });
+  });
+
+  it("sin usuarios, todo en cero", () => {
+    expect(kpisUsuarios([], AHORA)).toEqual({ total: 0, adminsVinculados: 0, nuevos7d: 0 });
+  });
+
+  it("«admin vinculado» es un rol de administración con empresa: sin rol o sin empresa no cuenta", () => {
+    const lista = [
+      user({ id: "a1", roleName: "ADMINISTRADOR" }),
+      user({ id: "a2", roleName: "SUPERADMIN" }),
+      user({ id: "a3", roleName: null }),
+      user({ id: "a4", roleName: "ADMINISTRADOR", companyId: "" }),
+      user({ id: "a5", roleName: "VENTAS" }),
+    ];
+    expect(kpisUsuarios(lista, AHORA).adminsVinculados).toBe(2);
+  });
+
+  it("los 7 días son 7 × 24 h: el borde entra, un segundo antes no; sin fecha o con fecha rota no cuentan", () => {
+    const lista = [
+      user({ id: "b1", createdAt: new Date(AHORA.getTime() - 7 * 86_400_000).toISOString() }),
+      user({ id: "b2", createdAt: new Date(AHORA.getTime() - 7 * 86_400_000 - 1000).toISOString() }),
+      user({ id: "b3", createdAt: null }),
+      user({ id: "b4", createdAt: "no es una fecha" }),
+    ];
+    expect(kpisUsuarios(lista, AHORA).nuevos7d).toBe(1);
+  });
+
+  it("una cuenta creada después de abrir la pantalla (fecha posterior a `now`) también es nueva", () => {
+    expect(kpisUsuarios([user({ createdAt: new Date(AHORA.getTime() + 60_000).toISOString() })], AHORA).nuevos7d).toBe(1);
+  });
+});
+
+describe("permisosDelRol (T6-2b)", () => {
+  // Un mapa de mentira con un caso de cada tipo, porque hoy la configuración real no tiene rutas `__ADMIN_ROLE__`.
+  const RUTAS = {
+    "/abierta": [],
+    "/solo-admin": ["__ADMIN_ROLE__"],
+    "/inventario-edit": ["__INVENTORY_ROLE__"],
+    "/con-permiso": ["VIEW_FINANCES"],
+    "/de-plataforma": ["__SUPERADMIN__"],
+  };
+
+  it("ADMINISTRADOR entra a las rutas `__ADMIN_ROLE__` y a las de inventario", () => {
+    const p = permisosDelRol("ADMINISTRADOR", RUTAS);
+    expect(p.entra).toEqual(["/abierta", "/solo-admin", "/inventario-edit"]);
+    expect(p.conPermiso).toEqual(["/con-permiso"]);
+    expect(p.noEntra).toEqual([]);
+    expect(p.nota).toBeNull();
+  });
+
+  it("VENTAS manda las `__ADMIN_ROLE__` y las de inventario a «no entra»", () => {
+    const p = permisosDelRol("VENTAS", RUTAS);
+    expect(p.entra).toEqual(["/abierta"]);
+    expect(p.noEntra).toEqual(["/solo-admin", "/inventario-edit"]);
+    expect(p.conPermiso).toEqual(["/con-permiso"]);
+  });
+
+  it("OPERACIONES edita inventario pero no administra", () => {
+    const p = permisosDelRol("OPERACIONES", RUTAS);
+    expect(p.entra).toEqual(["/abierta", "/inventario-edit"]);
+    expect(p.noEntra).toEqual(["/solo-admin"]);
+  });
+
+  it("las pantallas de plataforma (`__SUPERADMIN__`) no las da ningún rol: no salen en ninguna lista", () => {
+    for (const rol of ["ADMINISTRADOR", "VENTAS", "SUPERADMIN", null]) {
+      const p = permisosDelRol(rol, RUTAS);
+      expect([...p.entra, ...p.conPermiso, ...p.noEntra]).not.toContain("/de-plataforma");
+    }
+  });
+
+  it("sobre la configuración real: Administrador entra a Compras y Ventas no; Finanzas va «con permiso»", () => {
+    const admin = permisosDelRol("ADMINISTRADOR");
+    expect(admin.entra).toEqual(expect.arrayContaining(["/dashboard", "/compras", "/registrar-compra"]));
+    expect(admin.conPermiso).toEqual(expect.arrayContaining(["/finanzas"]));
+    expect(admin.noEntra).toEqual([]);
+    const ventas = permisosDelRol("VENTAS");
+    expect(ventas.entra).toContain("/dashboard");
+    expect(ventas.entra).not.toContain("/compras");
+    expect(ventas.noEntra).toEqual(["/compras", "/registrar-compra"]);
+    expect(ventas.conPermiso).toEqual(expect.arrayContaining(["/finanzas"]));
+    expect([...admin.entra, ...admin.conPermiso, ...ventas.noEntra]).not.toContain("/superadmin");
+  });
+
+  it("cada ruta cae en una sola lista", () => {
+    const p = permisosDelRol("OPERACIONES");
+    const todas = [...p.entra, ...p.conPermiso, ...p.noEntra];
+    expect(new Set(todas).size).toBe(todas.length);
+  });
+
+  it("COURIER solo ve el almacén, y lo dice", () => {
+    expect(permisosDelRol("COURIER")).toEqual({ entra: ["/almacen"], conPermiso: [], noEntra: [], nota: "El courier solo ve el almacén." });
+    expect(permisosDelRol(" courier ").entra).toEqual(["/almacen"]);
+  });
+
+  it("un rol propio de la empresa trae la nota de que lo define la empresa", () => {
+    const p = permisosDelRol("CUSTOM_tienda_x");
+    expect(p.nota).toBe("Rol propio de la empresa: sus permisos los define la empresa.");
+    expect(p.entra).toContain("/dashboard");
+  });
+
+  it("sin rol no rompe y dice que no tiene", () => {
+    const p = permisosDelRol(null);
+    expect(p.entra).toContain("/dashboard");
+    expect(p.noEntra).toEqual(["/compras", "/registrar-compra"]);
+    expect(p.nota).toBe("La cuenta no tiene rol asignado.");
   });
 });

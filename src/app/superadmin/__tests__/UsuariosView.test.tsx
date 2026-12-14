@@ -3,12 +3,14 @@
  * y mandar el link, con lo imposible deshabilitado y su motivo), rol propio, editar manda solo lo que cambió (y nada si
  * no cambió), alta con dirección y distrito sin rol por defecto ni roles propios, y 403. T5-7: la lista la pagina y la
  * filtra ms-auth (acá, uno de mentira que filtra igual), los filtros van como parámetros, el Excel junta todo lo filtrado
- * y «Registrados sin pagar» es un enlace a Altas. Datos inventados.
+ * y «Registrados sin pagar» es un enlace a Altas. T6-2b: KPIs, filtros plegados en «Más filtros», la fila abre el cajón
+ * (Perfil, Permisos y Actividad) y el kebab de tres puntos no lo abre. Datos inventados.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { ParamsUsuarios, UserSummary } from "@/lib/superadmin/types";
+import type { AdminAction, ParamsUsuarios, UserSummary } from "@/lib/superadmin/types";
 import { getTodosLosUsuarios } from "@/services/superadminListas";
 import { cambiarEstado, cambiarRol, editarPerfil, getPerfilUsuario, mandarLinkContrasena } from "@/services/superadminUsuarios";
 import { createCompanyUser, createPlatformUser } from "@/services/userService";
@@ -84,8 +86,17 @@ const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
 });
 
 const mockHooks: Record<string, unknown> = {};
+/** Los filtros con que la vista pidió el historial del cajón (`useAdminActions`). */
+const mockAcciones = jest.fn();
 jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
+  // T6-2b: los KPIs (`users/summary` y los superadmins) y la pestaña «Actividad» del cajón.
+  useUsersSummary: () => mockHooks.summary,
+  usePlatformAdmins: () => mockHooks.admins,
+  useAdminActions: (filtro: unknown) => {
+    mockAcciones(filtro);
+    return mockHooks.acciones;
+  },
 }));
 
 /**
@@ -132,6 +143,7 @@ beforeEach(() => {
   mockQuery = "";
   mockSesionId = "admin-1";
   mockPedidos.length = 0;
+  mockAcciones.mockClear();
   delete mockHooks.vieja;
   (getTodosLosUsuarios as jest.Mock)
     .mockReset()
@@ -163,6 +175,13 @@ beforeEach(() => {
     user("n2", { roleName: "USUARIO", companyId: null, createdAt: "2026-12-01T03:00:00Z" }),
     user("n3", { roleName: "USUARIO", companyId: null, createdAt: "2026-10-20T15:00:00Z" }),
   ]);
+  // T6-2b: lo que leen los KPIs y la pestaña «Actividad» del cajón.
+  mockHooks.summary = ok((mockHooks.users as { data: UserSummary[] }).data);
+  mockHooks.admins = ok([
+    { id: "sa1", name: "Super Uno" },
+    { id: "sa2", name: "Super Dos" },
+  ]);
+  mockHooks.acciones = { data: [], isPending: false, isError: false, isFetching: false, error: null, aviso: null, refetch: jest.fn() };
 });
 
 const pintar = () =>
@@ -173,6 +192,11 @@ const pintar = () =>
   );
 
 const filas = () => within(screen.getByRole("table", { name: "Usuarios" })).getAllByRole("row").slice(1);
+/** «Más filtros» (rol, empresa y estado): lo abre si está cerrado. */
+const abrirMasFiltros = () => {
+  const boton = screen.getByRole("button", { name: /^Más filtros/ });
+  if (boton.getAttribute("aria-expanded") !== "true") fireEvent.click(boton);
+};
 const fila = (texto: string) => filas().find((f) => f.textContent?.includes(texto)) as HTMLElement;
 
 /** Una opción del menú de la fila de ese usuario. */
@@ -298,6 +322,7 @@ describe("T5-7: páginas del servidor", () => {
     mockHooks.users = treinta();
     mockQuery = "pagina=2";
     pintar();
+    abrirMasFiltros();
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por estado" }), { target: { value: "activo" } });
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?estado=activo", { scroll: false });
   });
@@ -317,7 +342,7 @@ describe("T5-7: páginas del servidor", () => {
   it("la tabla no se ordena por columna: el orden es el del servidor (lo más nuevo primero)", () => {
     mockQuery = "rol=USUARIO";
     pintar();
-    expect(screen.getByRole("columnheader", { name: /Correo/ })).not.toHaveAttribute("aria-sort");
+    expect(screen.getByRole("columnheader", { name: /Usuario/ })).not.toHaveAttribute("aria-sort");
     expect(filas().map((f) => f.textContent?.match(/n\d@example\.test/)?.[0])).toEqual(["n2@example.test", "n1@example.test", "n3@example.test"]);
   });
 });
@@ -325,6 +350,7 @@ describe("T5-7: páginas del servidor", () => {
 describe("T5-7: los filtros van al servidor", () => {
   it("rol (exacto o «propio»), estado y empresa (una o «sin empresa») son parámetros", () => {
     pintar();
+    abrirMasFiltros();
     const elegir = (nombre: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name: nombre }), { target: { value } });
     elegir("Filtrar por rol", "VENTAS");
     expect(pedido()).toMatchObject({ rol: "VENTAS" });
@@ -340,6 +366,7 @@ describe("T5-7: los filtros van al servidor", () => {
 
   it("el rol se elige entre los del sistema (no los propios de cada empresa), y «Rol propio» los junta", () => {
     pintar();
+    abrirMasFiltros();
     const opciones = Array.from((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).options).map((o) => o.textContent);
     expect(opciones).toEqual(["Todos los roles", "ADMINISTRADOR", "SUPERADMIN", "VENTAS", "Rol propio"]);
   });
@@ -407,6 +434,7 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
 
   it("2: los selectores tocan la URL en el acto", () => {
     render(vista());
+    abrirMasFiltros();
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por rol" }), { target: { value: "VENTAS" } });
     expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?rol=VENTAS", { scroll: false });
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por empresa" }), { target: { value: "__sin_empresa__" } });
@@ -496,6 +524,7 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
 
   it("filtroEstado: la lista se puede acotar a activos o a inactivos y la URL lo recuerda", () => {
     pintar();
+    abrirMasFiltros();
     const filtro = screen.getByRole("combobox", { name: "Filtrar por estado" }) as HTMLSelectElement;
     expect(Array.from(filtro.options).map((o) => [o.value, o.textContent])).toEqual([
       ["", "Todos los estados"],
@@ -531,6 +560,7 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
     for (const raro of ["pausado", "ACTIVO", "inactivo,activo", "%20"]) {
       mockQuery = `estado=${raro}`;
       const { unmount } = pintar();
+      abrirMasFiltros();
       const filtro = screen.getByRole("combobox", { name: "Filtrar por estado" }) as HTMLSelectElement;
       expect(filtro.value).toBe("");
       expect(filtro.selectedOptions[0]).toHaveTextContent("Todos los estados");
@@ -541,6 +571,7 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
     }
     mockQuery = "estado=pausado";
     pintar();
+    abrirMasFiltros();
     fireEvent.click(screen.getByRole("button", { name: /Excel/i }));
     await waitFor(() => expect(descargarTabla).toHaveBeenCalled());
     const { filtros } = descargarTabla.mock.calls.at(-1)[0] as { filtros: [string, string][] };
@@ -559,6 +590,7 @@ describe("estado: columna y filtro (plan 12 FU1)", () => {
   it("filtroEstado: el Excel dice qué estado se filtró", async () => {
     const { descargarTabla } = jest.requireMock("@/lib/superadmin/excel") as { descargarTabla: jest.Mock };
     pintar();
+    abrirMasFiltros();
     fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por estado" }), { target: { value: "inactivo" } });
     fireEvent.click(screen.getByRole("button", { name: /Excel/i }));
     await waitFor(() => expect(descargarTabla).toHaveBeenCalled());
@@ -815,5 +847,461 @@ describe("alta de usuario: dirección y distrito (plan 12 FU1, menor 6)", () => 
     const pedido = (createPlatformUser as jest.Mock).mock.calls[0][0] as Record<string, unknown>;
     expect(pedido.address).toBeUndefined();
     expect(pedido.district).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T6-2b: Usuarios del mockup
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe("T6-2b: KPIs", () => {
+  const kpi = (nombre: string) => screen.getByRole("region", { name: nombre });
+  const cargando = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+  const caida = { data: undefined, isPending: false, isError: true, isFetching: false, error: { response: { status: 500 } }, refetch: jest.fn() };
+
+  it("KPIs: usuarios totales, super admins, admins vinculados y nuevos de los últimos 7 días", () => {
+    mockHooks.summary = ok([
+      user("a1", { roleName: "ADMINISTRADOR", createdAt: "2026-11-30T15:00:00Z" }),
+      user("a2", { roleName: "ADMINISTRADOR", companyId: null, createdAt: "2026-10-01T15:00:00Z" }),
+      user("v1", { createdAt: "2026-12-01T15:00:00Z" }),
+      user("v2"),
+      user("v3"),
+    ]);
+    mockHooks.admins = ok([{ id: "sa1", name: "Super Uno" }]);
+    pintar();
+    expect(within(kpi("Usuarios totales")).getByText("5")).toBeInTheDocument();
+    expect(within(kpi("Super Admins")).getByText("1")).toBeInTheDocument();
+    expect(within(kpi("Admins vinculados")).getByText("1")).toBeInTheDocument();
+    expect(within(kpi("Nuevos (7d)")).getByText("2")).toBeInTheDocument();
+  });
+
+  it("sin usuarios las cuentas son un cero de verdad", () => {
+    mockHooks.summary = ok([]);
+    mockHooks.admins = ok([]);
+    pintar();
+    for (const nombre of ["Usuarios totales", "Super Admins", "Admins vinculados", "Nuevos (7d)"]) {
+      expect(within(kpi(nombre)).getByText("0")).toBeInTheDocument();
+    }
+  });
+
+  it("si `users/summary` carga o falla, sus tres KPIs dicen «—» y no 0; los superadmins siguen", () => {
+    for (const fuente of [cargando, caida]) {
+      mockHooks.summary = fuente;
+      const { unmount } = pintar();
+      for (const nombre of ["Usuarios totales", "Admins vinculados", "Nuevos (7d)"]) {
+        expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+        expect(within(kpi(nombre)).queryByText("0")).not.toBeInTheDocument();
+      }
+      expect(within(kpi("Super Admins")).getByText("2")).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("si los superadmins cargan o fallan, ese KPI dice «—» y las cuentas de usuarios siguen", () => {
+    for (const fuente of [cargando, caida]) {
+      mockHooks.admins = fuente;
+      const { unmount } = pintar();
+      expect(within(kpi("Super Admins")).getByText("—")).toBeInTheDocument();
+      expect(within(kpi("Super Admins")).queryByText("0")).not.toBeInTheDocument();
+      expect(within(kpi("Usuarios totales")).getByText("5")).toBeInTheDocument();
+      unmount();
+    }
+  });
+});
+
+describe("T6-2b: tarjeta, filtros y columnas", () => {
+  it("las columnas del mockup van primero, y el kebab de la última es un botón de tres puntos con el nombre de siempre", () => {
+    pintar();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      "Usuario",
+      "Empresa",
+      "Rol",
+      "Registro",
+      "Último acceso",
+      "Estado",
+      "Acciones",
+    ]);
+    const kebab = within(fila("u1@example.test")).getByRole("button", { name: "Acciones de Nombre u1 Prueba" });
+    expect(kebab).not.toHaveTextContent("Acciones");
+    expect(kebab.querySelector("svg")).not.toBeNull();
+  });
+
+  it("la columna Usuario trae el nombre y el correo, y las demás lo de hoy: empresa, rol, registro, último acceso y estado", () => {
+    mockHooks.users = ok([user("u1", { lastSignInAt: "2026-12-02T13:00:00Z", createdAt: "2026-10-05T15:00:00Z" })]);
+    pintar();
+    const celdas = within(fila("u1@example.test")).getAllByRole("cell");
+    expect(celdas[0]).toHaveTextContent("Nombre u1 Prueba");
+    expect(celdas[0]).toHaveTextContent("u1@example.test");
+    expect(celdas[1]).toHaveTextContent("Empresa c1");
+    expect(celdas[2]).toHaveTextContent("VENTAS");
+    expect(celdas[3]).toHaveTextContent("05-10-2026");
+    expect(celdas[4]).toHaveTextContent("hace 2 h");
+    expect(celdas[5]).toHaveTextContent("Activo");
+  });
+
+  it("Más filtros arranca cerrado sin filtros: rol, empresa y estado no se ven hasta abrirlo", () => {
+    pintar();
+    const boton = screen.getByRole("button", { name: /^Más filtros/ });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    for (const nombre of ["Filtrar por rol", "Filtrar por empresa", "Filtrar por estado"]) {
+      expect(screen.queryByRole("combobox", { name: nombre })).not.toBeInTheDocument();
+    }
+    abrirMasFiltros();
+    for (const nombre of ["Filtrar por rol", "Filtrar por empresa", "Filtrar por estado"]) {
+      expect(screen.getByRole("combobox", { name: nombre })).toBeInTheDocument();
+    }
+    // La búsqueda no está escondida: va a la vista.
+    expect(screen.getByRole("searchbox", { name: "Buscar usuario" })).toBeVisible();
+  });
+
+  it("Más filtros con un rol en la URL arranca abierto y dice cuántos hay puestos", () => {
+    mockQuery = "rol=VENTAS&empresa=c1";
+    pintar();
+    const boton = screen.getByRole("button", { name: /^Más filtros/ });
+    expect(boton).toHaveAttribute("aria-expanded", "true");
+    expect(boton).toHaveTextContent("(2)");
+    expect((screen.getByRole("combobox", { name: "Filtrar por rol" }) as HTMLSelectElement).value).toBe("VENTAS");
+  });
+
+  it("un estado desconocido en la URL no cuenta como filtro puesto", () => {
+    mockQuery = "estado=pausado";
+    pintar();
+    expect(screen.getByRole("button", { name: /^Más filtros/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("Nuevo usuario sigue y no ofrece SUPERADMIN", () => {
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo usuario" }));
+    const rol = within(screen.getByRole("dialog")).getByLabelText("Rol") as HTMLSelectElement;
+    expect(Array.from(rol.options).map((o) => o.value)).not.toContain("SUPERADMIN");
+    expect(Array.from(rol.options).map((o) => o.value)).toContain("VENTAS");
+  });
+
+  it("el enlace a Altas y el Excel siguen en la tarjeta", () => {
+    pintar();
+    const tarjeta = screen.getByRole("region", { name: "Directorio de Usuarios" });
+    expect(within(tarjeta).getByRole("link", { name: "Registrados sin pagar → Altas" })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("button", { name: /Excel/i })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("button", { name: "Nuevo usuario" })).toBeInTheDocument();
+  });
+});
+
+describe("T6-2b: cajón del usuario", () => {
+  const abrir = (correo = "u1@example.test") => fireEvent.click(fila(correo));
+  const cajon = (nombre = "Nombre u1 Prueba") => screen.getByRole("dialog", { name: nombre });
+  const abrirPestaña = async (nombre: string) => userEvent.click(within(cajon()).getByRole("tab", { name: nombre }));
+
+  it("la fila abre el cajón con Perfil, Permisos y Actividad", () => {
+    pintar();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    abrir();
+    const c = cajon();
+    expect(within(c).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Perfil", "Permisos", "Actividad"]);
+    expect(within(c).getByRole("tab", { name: "Perfil" })).toHaveAttribute("aria-selected", "true");
+    expect(c).toHaveTextContent("u1@example.test");
+  });
+
+  it("el nombre de la fila es un botón: con el teclado también abre el cajón", async () => {
+    pintar();
+    const boton = within(fila("u1@example.test")).getByRole("button", { name: /^Nombre u1 Prueba/ });
+    boton.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(cajon()).toBeInTheDocument();
+  });
+
+  it("Perfil muestra los datos de la cuenta", () => {
+    mockHooks.users = ok([user("u1", { lastSignInAt: "2026-12-02T13:00:00Z", createdAt: "2026-10-05T15:00:00Z" })]);
+    pintar();
+    abrir();
+    const perfil = within(cajon()).getByRole("tabpanel");
+    const dato = (etiqueta: string) => within(perfil).getByText(etiqueta).closest("div") as HTMLElement;
+    expect(dato("Empresa")).toHaveTextContent("Empresa c1");
+    expect(dato("Rol")).toHaveTextContent("VENTAS");
+    expect(dato("Registro")).toHaveTextContent("05-10-2026");
+    expect(dato("Último acceso")).toHaveTextContent("hace 2 h");
+    expect(dato("Estado")).toHaveTextContent("Activo");
+  });
+
+  describe("Perfil: los botones de hoy, con las mismas razones de deshabilitado", () => {
+    const boton = (nombre: string | RegExp) => within(cajon()).getByRole("button", { name: nombre });
+
+    it("una cuenta común los tiene todos habilitados", () => {
+      pintar();
+      abrir();
+      for (const nombre of ["Editar", "Cambiar rol", "Desactivar", "Mandar link para cambiar la contraseña"]) {
+        expect(boton(nombre)).not.toHaveAttribute("aria-disabled");
+      }
+    });
+
+    it.each([
+      ["la propia cuenta", { sesion: "u1", id: "u1", over: {}, nombres: ["Editar", "Cambiar rol", "Desactivar", /Mandar link/], motivo: "Es tu propia cuenta" }],
+      ["una cuenta protegida", { sesion: "admin-1", id: "s1", over: { roleName: "SYSTEM" }, nombres: ["Editar", "Cambiar rol", "Desactivar", /Mandar link/], motivo: "Cuenta protegida" }],
+      ["el dueño (no se desactiva)", { sesion: "admin-1", id: "d1", over: { roleName: "ADMINISTRADOR" }, nombres: ["Desactivar"], motivo: "Es el dueño: usá Suspender en la ficha" }],
+      ["un rol propio (no se cambia)", { sesion: "admin-1", id: "c1", over: { roleName: "CUSTOM_tienda_x" }, nombres: ["Cambiar rol"], motivo: "Tiene un rol propio de la empresa" }],
+      ["una cuenta desactivada (sin link)", { sesion: "admin-1", id: "i1", over: { status: false }, nombres: [/Mandar link/], motivo: "La cuenta está desactivada" }],
+    ])("%s: deshabilitado con su motivo, que un lector de pantalla lee, y el clic no hace nada", async (_caso, { sesion, id, over, nombres, motivo }) => {
+      mockSesionId = sesion;
+      mockHooks.users = ok([user(id, over as Partial<UserSummary>)]);
+      pintar();
+      abrir(`${id}@example.test`);
+      for (const nombre of nombres) {
+        const b = within(cajon(`Nombre ${id} Prueba`)).getByRole("button", { name: nombre });
+        expect(b).toHaveAttribute("aria-disabled", "true");
+        expect(b).toHaveAccessibleDescription(motivo);
+        await userEvent.click(b);
+      }
+      // Solo sigue el cajón: ningún diálogo de acción se abrió.
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(getPerfilUsuario).not.toHaveBeenCalled();
+    });
+
+    it("una cuenta desactivada ofrece Reactivar", () => {
+      mockHooks.users = ok([user("i1", { status: false })]);
+      pintar();
+      abrir("i1@example.test");
+      expect(within(cajon("Nombre i1 Prueba")).getByRole("button", { name: "Reactivar" })).not.toHaveAttribute("aria-disabled");
+      expect(within(cajon("Nombre i1 Prueba")).queryByRole("button", { name: "Desactivar" })).not.toBeInTheDocument();
+    });
+
+    it("«Editar» abre el diálogo de hoy con el perfil de la cuenta", async () => {
+      pintar();
+      abrir();
+      await userEvent.click(boton("Editar"));
+      const dialogo = await screen.findByRole("dialog", { name: "Editar usuario" });
+      await within(dialogo).findByLabelText("Teléfono");
+      expect(getPerfilUsuario).toHaveBeenCalledWith("u1");
+    });
+
+    it("«Desactivar» abre el diálogo de hoy, manda la acción y el cajón sigue abierto debajo", async () => {
+      pintar();
+      abrir();
+      await userEvent.click(boton("Desactivar"));
+      const dialogo = await screen.findByRole("dialog", { name: "Desactivar usuario" });
+      fireEvent.change(within(dialogo).getByLabelText("Motivo"), { target: { value: "Dejó el equipo" } });
+      fireEvent.click(within(dialogo).getByRole("button", { name: "Desactivar" }));
+      await waitFor(() => expect(cambiarEstado).toHaveBeenCalledWith("u1", { requestId: expect.any(String), active: false, reason: "Dejó el equipo" }));
+      expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["superadmin"] });
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Desactivar usuario" })).not.toBeInTheDocument());
+      expect(cajon()).toBeInTheDocument();
+    });
+
+    it("«Cambiar rol» y «Mandar link» abren sus diálogos", async () => {
+      pintar();
+      abrir();
+      await userEvent.click(boton("Cambiar rol"));
+      expect(await screen.findByLabelText("Rol nuevo")).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Cambiar rol" })).getByRole("button", { name: "Cancelar" }));
+      await waitFor(() => expect(screen.queryByLabelText("Rol nuevo")).not.toBeInTheDocument());
+      await userEvent.click(boton(/Mandar link/));
+      expect(await screen.findByRole("button", { name: "Mandar link" })).toBeInTheDocument();
+    });
+
+    it("un diálogo abierto desde el cajón no deja el body sin clics al cerrarse (Sheet y diálogo de Radix de verdad)", async () => {
+      pintar();
+      abrir();
+      await userEvent.click(boton("Desactivar"));
+      const dialogo = await screen.findByRole("dialog", { name: "Desactivar usuario" });
+      // Mientras hay un modal abierto Radix apaga los clics de lo que está detrás: es lo que tiene que deshacer al cerrar.
+      expect(document.body.style.pointerEvents).toBe("none");
+      await userEvent.click(within(dialogo).getByRole("button", { name: "Cancelar" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Desactivar usuario" })).not.toBeInTheDocument());
+      // El cajón quedó abierto y usable.
+      await userEvent.click(within(cajon()).getByRole("tab", { name: "Permisos" }));
+      expect(within(cajon()).getByRole("tab", { name: "Permisos" })).toHaveAttribute("aria-selected", "true");
+      // Al cerrarlo también, el body vuelve a recibir clics.
+      await userEvent.click(within(cajon()).getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(document.body.style.pointerEvents).not.toBe("none");
+    });
+  });
+
+  it("el cajón sigue a la lista: si la cuenta se desactiva, lo dice sin volver a abrirlo", () => {
+    const vista = () => (
+      <TooltipProvider>
+        <UsuariosView now={new Date("2026-12-02T15:00:00Z")} />
+      </TooltipProvider>
+    );
+    const r = render(vista());
+    abrir();
+    expect(within(cajon()).getByRole("button", { name: "Desactivar" })).toBeInTheDocument();
+    mockHooks.users = ok([user("u1", { status: false })]);
+    r.rerender(vista());
+    expect(within(cajon()).getByRole("button", { name: "Reactivar" })).toBeInTheDocument();
+    expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("Inactivo");
+  });
+
+  it("si la cuenta ya no está en la página (otro filtro), el cajón conserva lo que se abrió", () => {
+    const vista = () => (
+      <TooltipProvider>
+        <UsuariosView now={new Date("2026-12-02T15:00:00Z")} />
+      </TooltipProvider>
+    );
+    const r = render(vista());
+    abrir();
+    mockHooks.users = ok([user("otro")]);
+    r.rerender(vista());
+    expect(cajon()).toBeInTheDocument();
+  });
+
+  describe("Permisos", () => {
+    it("Permisos sale de la configuración real del rol", async () => {
+      pintar();
+      abrir();
+      await abrirPestaña("Permisos");
+      const panel = within(cajon()).getByRole("tabpanel");
+      expect(panel).toHaveTextContent("VENTAS");
+      expect(within(within(panel).getByRole("region", { name: "Entra" })).getByText("/dashboard")).toBeInTheDocument();
+      expect(within(within(panel).getByRole("region", { name: "Con permiso" })).getByText("/finanzas")).toBeInTheDocument();
+      expect(within(within(panel).getByRole("region", { name: "No entra" })).getByText("/compras")).toBeInTheDocument();
+      expect(within(within(panel).getByRole("region", { name: "Entra" })).queryByText("/compras")).not.toBeInTheDocument();
+    });
+
+    it("un Administrador entra a Compras y no tiene lista de «No entra»; las pantallas de superadmin no salen", async () => {
+      mockHooks.users = ok([user("d1", { roleName: "ADMINISTRADOR" })]);
+      pintar();
+      abrir("d1@example.test");
+      await userEvent.click(within(cajon("Nombre d1 Prueba")).getByRole("tab", { name: "Permisos" }));
+      const panel = within(within(cajon("Nombre d1 Prueba")).getByRole("tabpanel"));
+      expect(within(panel.getByRole("region", { name: "Entra" })).getByText("/compras")).toBeInTheDocument();
+      expect(panel.queryByRole("region", { name: "No entra" })).not.toBeInTheDocument();
+      expect(panel.queryByText("/superadmin")).not.toBeInTheDocument();
+      expect(panel.getByText(/no dependen del rol/)).toBeInTheDocument();
+    });
+
+    it("un rol propio de la empresa lo dice: sus permisos los define la empresa", async () => {
+      mockHooks.users = ok([user("c9", { roleName: "CUSTOM_tienda_x" })]);
+      pintar();
+      abrir("c9@example.test");
+      await userEvent.click(within(cajon("Nombre c9 Prueba")).getByRole("tab", { name: "Permisos" }));
+      expect(within(cajon("Nombre c9 Prueba")).getByRole("tabpanel")).toHaveTextContent(
+        "Rol propio de la empresa: sus permisos los define la empresa.",
+      );
+    });
+
+    it("un courier solo ve el almacén", async () => {
+      mockHooks.users = ok([user("k1", { roleName: "COURIER" })]);
+      pintar();
+      abrir("k1@example.test");
+      await userEvent.click(within(cajon("Nombre k1 Prueba")).getByRole("tab", { name: "Permisos" }));
+      const panel = within(within(cajon("Nombre k1 Prueba")).getByRole("tabpanel"));
+      expect(panel.getByText("El courier solo ve el almacén.")).toBeInTheDocument();
+      expect(within(panel.getByRole("region", { name: "Entra" })).getAllByRole("listitem").map((i) => i.textContent)).toEqual(["/almacen"]);
+    });
+
+    it("una cuenta sin rol lo dice y no rompe", async () => {
+      mockHooks.users = ok([user("r0", { roleName: null })]);
+      pintar();
+      abrir("r0@example.test");
+      await userEvent.click(within(cajon("Nombre r0 Prueba")).getByRole("tab", { name: "Permisos" }));
+      expect(within(cajon("Nombre r0 Prueba")).getByRole("tabpanel")).toHaveTextContent("La cuenta no tiene rol asignado.");
+    });
+  });
+
+  describe("Actividad", () => {
+    const accion = (over: Partial<AdminAction> = {}): AdminAction => ({
+      id: "x1",
+      createdAt: "2026-12-01T15:00:00Z",
+      actorUserId: "sa1",
+      action: "OWNER_CREATED",
+      targetUserId: "u1",
+      companyId: null,
+      subscriptionId: null,
+      reason: null,
+      detail: null,
+      source: "usuarios",
+      ...over,
+    });
+
+    it("Actividad pide el historial del usuario", async () => {
+      pintar();
+      abrir();
+      // Con otra pestaña a la vista no se pide nada.
+      expect(mockAcciones).not.toHaveBeenCalled();
+      await abrirPestaña("Actividad");
+      expect(mockAcciones).toHaveBeenCalledWith({ userId: "u1" });
+    });
+
+    it("lista cada acción con su fecha, el texto de siempre, quién la hizo y el motivo", async () => {
+      mockHooks.summary = ok([user("sa1", { name: "Sofía", surname: "Torres" })]);
+      mockHooks.acciones = {
+        ...(mockHooks.acciones as object),
+        data: [accion({ reason: "Alta pedida por el cliente" }), accion({ id: "x2", createdAt: "2026-12-02T10:00:00Z", action: "INVITE_SENT", actorUserId: null })],
+      };
+      pintar();
+      abrir();
+      await abrirPestaña("Actividad");
+      const items = within(within(cajon()).getByRole("tabpanel")).getAllByRole("listitem");
+      expect(items).toHaveLength(2);
+      // Lo más nuevo primero.
+      expect(items[0]).toHaveTextContent("02-12-2026 · Mandó el link para crear la contraseña · —");
+      expect(items[1]).toHaveTextContent("01-12-2026 · Dio de alta la cuenta · Sofía Torres");
+      expect(items[1]).toHaveTextContent("Alta pedida por el cliente");
+    });
+
+    it("sin acciones lo dice", async () => {
+      pintar();
+      abrir();
+      await abrirPestaña("Actividad");
+      expect(within(cajon()).getByText("Sin acciones desde el panel.")).toBeInTheDocument();
+    });
+
+    it("mientras llega dice que carga", async () => {
+      mockHooks.acciones = { ...(mockHooks.acciones as object), data: undefined, isPending: true };
+      pintar();
+      abrir();
+      await abrirPestaña("Actividad");
+      expect(within(cajon()).getByText("Cargando…")).toBeInTheDocument();
+    });
+
+    it("si el historial no responde, lo dice y el resto del cajón sigue", async () => {
+      mockHooks.acciones = { ...(mockHooks.acciones as object), data: undefined, isPending: false, isError: true };
+      pintar();
+      abrir();
+      await abrirPestaña("Actividad");
+      expect(within(cajon()).getByText("No se pudo leer el historial")).toBeInTheDocument();
+      await userEvent.click(within(cajon()).getByRole("tab", { name: "Perfil" }));
+      expect(within(cajon()).getByRole("button", { name: "Editar" })).toBeInTheDocument();
+    });
+
+    it("si cae una de las dos fuentes, muestra lo que llegó y avisa cuál falta", async () => {
+      mockHooks.acciones = { ...(mockHooks.acciones as object), data: [accion()], aviso: "Falta el historial de suscripciones" };
+      pintar();
+      abrir();
+      await abrirPestaña("Actividad");
+      expect(within(cajon()).getByText("Falta el historial de suscripciones")).toBeInTheDocument();
+      expect(within(cajon()).getAllByRole("listitem")).toHaveLength(1);
+    });
+  });
+});
+
+describe("T6-2b: el menú de la fila no abre el cajón", () => {
+  it("el clic en el kebab no abre el cajón", () => {
+    pintar();
+    fireEvent.click(within(fila("u1@example.test")).getByRole("button", { name: "Acciones de Nombre u1 Prueba" }));
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  it("elegir una opción del menú abre su diálogo y no el cajón", async () => {
+    pintar();
+    fireEvent.click(opcion("u1@example.test", "Desactivar"));
+    expect(await screen.findByRole("dialog", { name: "Desactivar usuario" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("una opción deshabilitada tampoco abre nada, ni el cajón", () => {
+    mockSesionId = "u1";
+    pintar();
+    fireEvent.click(opcion("u1@example.test", "Editar"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  it("el clic en cualquier enlace o botón de la fila queda en el enlace o botón (no sube a la fila)", () => {
+    pintar();
+    const celdaDelMenu = within(fila("u1@example.test")).getAllByRole("cell").at(-1) as HTMLElement;
+    // Todo lo que hay en la celda del menú, hasta lo que se agregue mañana, es de la celda.
+    for (const elemento of within(celdaDelMenu).getAllByRole("button")) fireEvent.click(elemento);
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 });
