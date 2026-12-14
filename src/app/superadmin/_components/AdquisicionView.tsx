@@ -20,7 +20,7 @@ import {
   type PagoWebEjemplo,
 } from "@/lib/superadmin/ejemplo/adquisicion";
 import { ejemplosVisibles } from "@/lib/superadmin/ejemplo/flag";
-import { diaCorto, diasEntre, haceTexto, horaLima, hoyLima } from "@/lib/superadmin/fechas";
+import { diaCorto, diasEntre, haceTexto, horaLima, hoyLima, monthLabel } from "@/lib/superadmin/fechas";
 import { cn } from "@/lib/utils";
 import { InsigniaEjemplo, Proximamente, SoloEjemplo, todaviaNoDisponible } from "./ejemplo";
 import { TablaCacPorCanal } from "./UnitEconomicsView";
@@ -55,6 +55,8 @@ export interface AdquisicionViewProps {
   isLoading?: boolean;
   /** Los leads no se pudieron leer: los bloques que salen de ellos dicen «—» y el aviso deja reintentar. */
   leadsError?: boolean;
+  /** El error de la consulta de leads: con un 401 o 403 el aviso dice que la cuenta no tiene permiso, en vez de dejar reintentar. */
+  leadsErrorCausa?: unknown;
   onReintentarLeads?: () => void;
   leadsReintentando?: boolean;
 }
@@ -155,8 +157,10 @@ function KpisAdquisicion({
   const cargandoResumen = !resumen.isError && !datos;
   const estados = datos?.states_count;
   const mesAnterior = datos?.leads_previous_month;
+  // Las columnas siguen a los KPIs que se muestran: 3 reales y, con los ejemplos prendidos, 2 más.
+  const columnas = ejemplosVisibles() ? "lg:grid-cols-5" : "lg:grid-cols-3";
   return (
-    <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+    <div className={cn("grid grid-cols-2 gap-3.5", columnas)}>
       <SuperKpi
         label="Sin abordar"
         icono={Flame}
@@ -264,7 +268,19 @@ function OrigenYCac() {
     );
   } else if (!economia.data) cuerpo = <PanelSkeleton variant="tabla" label="Origen & CAC" />;
   else cuerpo = <TablaCacPorCanal data={economia.data} />;
-  return <Tarjeta titulo="Origen & CAC — de dónde vienen">{cuerpo}</Tarjeta>;
+  // Como en Unit Economics: de qué mes es la tabla y, si es el mes en curso, que sus nuevos e inversión son parciales.
+  const mes = economia.isError ? undefined : economia.data;
+  const subtitulo = mes ? (
+    <>
+      {monthLabel(mes.month)}
+      {mes.current && " · Mes en curso: nuevos e inversión son del mes parcial"}
+    </>
+  ) : undefined;
+  return (
+    <Tarjeta titulo="Origen & CAC — de dónde vienen" subtitulo={subtitulo}>
+      {cuerpo}
+    </Tarjeta>
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -602,6 +618,7 @@ export function AdquisicionView({
   auth,
   isLoading = false,
   leadsError = false,
+  leadsErrorCausa,
   onReintentarLeads,
   leadsReintentando = false,
 }: AdquisicionViewProps) {
@@ -620,17 +637,22 @@ export function AdquisicionView({
   // El buscador de la barra superior lleva a `/superadmin/crm?buscar=<nombre>` y la tabla que lo aplica es la del pipeline,
   // más abajo: una sola vez, cuando los leads ya no están cargando (antes, la bandeja de arriba crecería y la sacaría de la
   // vista), se baja hasta esa sección.
-  const hayBusqueda = !!useSearchParams()?.get("buscar");
-  const yaBajo = useRef(false);
+  // Se recuerda la última búsqueda a la que ya se bajó (no un sí/no): una `?buscar=` nueva en la misma página vuelve a bajar.
+  const buscar = useSearchParams()?.get("buscar") || null;
+  const yaBajoA = useRef<string | null>(null);
   useEffect(() => {
-    if (!hayBusqueda || cargandoLeads || yaBajo.current) return;
+    if (!buscar) {
+      yaBajoA.current = null;
+      return;
+    }
+    if (cargandoLeads || yaBajoA.current === buscar) return;
     const seccion = document.getElementById(ID_PIPELINE);
     // jsdom no trae `scrollIntoView`.
     if (seccion && typeof seccion.scrollIntoView === "function") {
       seccion.scrollIntoView({ behavior: "smooth", block: "start" });
-      yaBajo.current = true;
+      yaBajoA.current = buscar;
     }
-  }, [hayBusqueda, cargandoLeads]);
+  }, [buscar, cargandoLeads]);
 
   return (
     <div className="min-w-0">
@@ -657,7 +679,8 @@ export function AdquisicionView({
           )}
           {leadsError && (
             <FranjaFuente
-              nombre="los leads"
+              nombre="la lista de leads"
+              error={leadsErrorCausa}
               onReintentar={() => onReintentarLeads?.()}
               reintentando={leadsReintentando}
             />

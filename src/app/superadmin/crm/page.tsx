@@ -19,7 +19,14 @@ const SIN_LEADS: unknown[] = [];
 export default function SuperadminCrmPage() {
   const { auth } = useAuth();
   const token = auth?.accessToken;
-  const { data: leads = SIN_LEADS, isLoading, isError: leadsError, isFetching: leadsReintentando, refetch } = useLeads(token);
+  const {
+    data: leads = SIN_LEADS,
+    isLoading,
+    isError: leadsError,
+    error: leadsErrorCausa,
+    isFetching: leadsReintentando,
+    refetch,
+  } = useLeads(token);
   const { data: plans = SIN_PLANES } = useQuery({
     queryKey: ["superadmin", "plans"],
     queryFn: () => getAllPlans(token as string),
@@ -36,6 +43,7 @@ export default function SuperadminCrmPage() {
         auth={auth}
         plans={plans}
         leadsError={leadsError}
+        leadsErrorCausa={leadsErrorCausa}
         leadsReintentando={leadsReintentando}
         onReintentarLeads={() => void refetch()}
       />

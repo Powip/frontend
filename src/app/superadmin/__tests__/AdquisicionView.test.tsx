@@ -4,7 +4,7 @@
  * agendadas y pagos web de ejemplo. Lo que viene del resumen del CRM o de Unit Economics nunca se muestra como cero cuando
  * no se pudo leer. Datos inventados.
  */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { addDays, hoyLima } from "@/lib/superadmin/fechas";
@@ -89,9 +89,10 @@ interface Props {
   token?: string | undefined;
   isLoading?: boolean;
   leadsError?: boolean;
+  leadsErrorCausa?: unknown;
   onReintentarLeads?: () => void;
 }
-const vista = ({ leads = [], isLoading = false, leadsError, onReintentarLeads, token = "tok" }: Props = {}) => (
+const vista = ({ leads = [], isLoading = false, leadsError, leadsErrorCausa, onReintentarLeads, token = "tok" }: Props = {}) => (
   <TooltipProvider>
     <AdquisicionView
       leads={leads}
@@ -100,6 +101,7 @@ const vista = ({ leads = [], isLoading = false, leadsError, onReintentarLeads, t
       auth={{ accessToken: "tok" }}
       isLoading={isLoading}
       leadsError={leadsError}
+      leadsErrorCausa={leadsErrorCausa}
       onReintentarLeads={onReintentarLeads}
     />
   </TooltipProvider>
@@ -162,6 +164,16 @@ describe("Adquisición — KPIs", () => {
     const conversion = within(region("Conversión web"));
     expect(conversion.getByText("31 %")).toBeInTheDocument();
     expect(conversion.getByText("Datos de ejemplo")).toBeInTheDocument();
+  });
+
+  it("la grilla de KPIs sigue la cantidad de KPIs que se muestran (5 con ejemplos, 3 sin ellos)", () => {
+    pintar();
+    expect(region("Sin abordar").parentElement).toHaveClass("lg:grid-cols-5");
+    cleanup();
+    process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS = "off";
+    pintar();
+    expect(region("Sin abordar").parentElement).toHaveClass("lg:grid-cols-3");
+    expect(region("Sin abordar").parentElement).not.toHaveClass("lg:grid-cols-5");
   });
 
   it("Sin abordar es 0 si el resumen no trae «nuevo»", () => {
@@ -283,6 +295,21 @@ describe("Adquisición — Dashboard de leads", () => {
     expect(within(tabla).getByText("Sin canal")).toBeInTheDocument();
     expect(within(tabla).getByText("Blended")).toBeInTheDocument();
     expect(tarjeta.queryByText("Datos de ejemplo")).not.toBeInTheDocument();
+  });
+
+  it("Origen & CAC dice de qué mes es la tabla y, si es el mes en curso, que es parcial", () => {
+    pintar();
+    const cerrado = within(region("Origen & CAC — de dónde vienen"));
+    expect(cerrado.getByText("diciembre 2026")).toBeInTheDocument();
+    expect(cerrado.queryByText(/mes en curso/i)).not.toBeInTheDocument();
+  });
+
+  it("Origen & CAC con el mes en curso avisa que sus nuevos e inversión son del mes parcial", () => {
+    mockHooks.economics = ok(unitEconomics({ current: true }));
+    pintar();
+    const tarjeta = within(region("Origen & CAC — de dónde vienen"));
+    expect(tarjeta.getByText(/diciembre 2026/)).toBeInTheDocument();
+    expect(tarjeta.getByText(/mes en curso: nuevos e inversión son del mes parcial/i)).toBeInTheDocument();
   });
 
   it("si Unit Economics no responde, Origen & CAC lo dice con su propio aviso y Reintentar", () => {
@@ -507,7 +534,7 @@ describe("Adquisición — estados de los leads", () => {
   it("si no se pudieron leer los leads, lo dice y no muestra vacíos ni ceros", () => {
     const reintentar = jest.fn();
     pintar({ leadsError: true, onReintentarLeads: reintentar });
-    const avisos = screen.getAllByText("No se pudo leer los leads.");
+    const avisos = screen.getAllByText("No se pudo leer la lista de leads.");
     expect(avisos).toHaveLength(1);
     const demosHoy = within(region("Demos hoy"));
     expect(demosHoy.getByText("—")).toBeInTheDocument();
@@ -516,6 +543,18 @@ describe("Adquisición — estados de los leads", () => {
     expect(screen.queryByText("Sin demos en esta etapa.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(reintentar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Adquisición — los leads sin permiso", () => {
+  it("si la cuenta no tiene permiso para los leads, el aviso lo dice y no ofrece Reintentar", () => {
+    pintar({ leadsError: true, leadsErrorCausa: { response: { status: 403 } } });
+    expect(screen.getByText("Tu cuenta no tiene permiso para ver la lista de leads.")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer la lista de leads.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    // Sigue sin mostrar ceros ni vacíos como reales.
+    expect(within(region("Demos hoy")).getByText("—")).toBeInTheDocument();
+    expect(screen.queryByText("No hay leads sin abordar.")).not.toBeInTheDocument();
   });
 });
 
@@ -541,6 +580,18 @@ describe("Adquisición — el buscador global lleva al pipeline", () => {
     // Otro render (por ejemplo, llegan los leads) no vuelve a bajar.
     rerender(vista({ leads: [lead()] }));
     expect(bajar).toHaveBeenCalledTimes(1);
+  });
+
+  it("un ?buscar= nuevo en la misma página vuelve a bajar, y el mismo no", () => {
+    mockQuery = "buscar=ana";
+    const bajar = espiar();
+    const { rerender } = pintar();
+    expect(bajar).toHaveBeenCalledTimes(1);
+    mockQuery = "buscar=luis";
+    rerender(vista());
+    expect(bajar).toHaveBeenCalledTimes(2);
+    rerender(vista({ leads: [lead()] }));
+    expect(bajar).toHaveBeenCalledTimes(2);
   });
 
   it("sin ?buscar= no baja", () => {
