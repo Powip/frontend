@@ -1130,17 +1130,92 @@ describe("T6-2b: cajón del usuario", () => {
     expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("Inactivo");
   });
 
-  it("si la cuenta ya no está en la página (otro filtro), el cajón conserva lo que se abrió", () => {
+  describe("el cajón no muestra un rol o estado viejo como si fuera el de ahora", () => {
     const vista = () => (
       <TooltipProvider>
         <UsuariosView now={new Date("2026-12-02T15:00:00Z")} />
       </TooltipProvider>
     );
-    const r = render(vista());
-    abrir();
-    mockHooks.users = ok([user("otro")]);
-    r.rerender(vista());
-    expect(cajon()).toBeInTheDocument();
+    const AVISO = "No está en esta lista; puede haber cambiado.";
+
+    it("con ?estado=inactivo, tras reactivar la cuenta sale de la página y el cajón lee su estado nuevo de users/summary", () => {
+      mockQuery = "estado=inactivo";
+      mockHooks.users = ok([user("u1", { status: false }), user("otro", { status: false })]);
+      mockHooks.summary = ok([user("u1", { status: false }), user("otro", { status: false })]);
+      const r = render(vista());
+      abrir();
+      expect(within(cajon()).getByRole("button", { name: "Reactivar" })).toBeInTheDocument();
+      expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("Inactivo");
+      // Se reactivó: la página (que filtra por inactivas) ya no la trae, y el resumen sí, con su estado nuevo.
+      mockHooks.users = ok([user("otro", { status: false })]);
+      mockHooks.summary = ok([user("u1", { status: true }), user("otro", { status: false })]);
+      r.rerender(vista());
+      expect(within(cajon()).getByRole("button", { name: "Desactivar" })).toBeInTheDocument();
+      expect(within(cajon()).queryByRole("button", { name: "Reactivar" })).not.toBeInTheDocument();
+      expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("Activo");
+      expect(within(cajon()).getByRole("tabpanel")).not.toHaveTextContent("Inactivo");
+      expect(within(cajon()).queryByText(AVISO)).not.toBeInTheDocument();
+    });
+
+    it("con ?rol=VENTAS, tras cambiarle el rol el cajón muestra el rol nuevo y los permisos del rol nuevo", async () => {
+      mockQuery = "rol=VENTAS";
+      mockHooks.users = ok([user("u1"), user("otro")]);
+      mockHooks.summary = ok([user("u1"), user("otro")]);
+      const r = render(vista());
+      abrir();
+      expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("VENTAS");
+      mockHooks.users = ok([user("otro")]);
+      mockHooks.summary = ok([user("u1", { roleName: "COURIER" }), user("otro")]);
+      r.rerender(vista());
+      const perfil = within(cajon()).getByRole("tabpanel");
+      expect(perfil).toHaveTextContent("COURIER");
+      expect(perfil).not.toHaveTextContent("VENTAS");
+      await abrirPestaña("Permisos");
+      const permisos = within(cajon()).getByRole("tabpanel");
+      expect(permisos).toHaveTextContent("Permisos del rol COURIER");
+      expect(permisos).toHaveTextContent("El courier solo ve el almacén.");
+      expect(within(cajon()).queryByText(AVISO)).not.toBeInTheDocument();
+    });
+
+    it("mientras users/summary se está refrescando, la cuenta que ya no está en la página avisa que puede haber cambiado", () => {
+      mockQuery = "estado=inactivo";
+      mockHooks.users = ok([user("u1", { status: false })]);
+      mockHooks.summary = ok([user("u1", { status: false })]);
+      const r = render(vista());
+      abrir();
+      expect(within(cajon()).queryByText(AVISO)).not.toBeInTheDocument();
+      mockHooks.users = ok([user("otro", { status: false })]);
+      mockHooks.summary = { ...ok([user("u1", { status: false })]), isFetching: true };
+      r.rerender(vista());
+      expect(within(cajon()).getByText(AVISO)).toBeInTheDocument();
+      // Llegó el resumen nuevo: el aviso se va y se ve lo de ahora.
+      mockHooks.summary = ok([user("u1", { status: true })]);
+      r.rerender(vista());
+      expect(within(cajon()).queryByText(AVISO)).not.toBeInTheDocument();
+      expect(within(cajon()).getByRole("button", { name: "Desactivar" })).toBeInTheDocument();
+    });
+
+    it("si la cuenta no está ni en la página ni en users/summary, el cajón conserva lo que se abrió y no lo da por actual", () => {
+      const r = render(vista());
+      abrir();
+      expect(within(cajon()).queryByText(AVISO)).not.toBeInTheDocument();
+      mockHooks.users = ok([user("otro")]);
+      mockHooks.summary = ok([user("otro")]);
+      r.rerender(vista());
+      expect(cajon()).toBeInTheDocument();
+      expect(within(cajon()).getByText(AVISO)).toBeInTheDocument();
+      expect(within(cajon()).getByRole("tabpanel")).toHaveTextContent("VENTAS");
+    });
+
+    it("sin users/summary (cargando o caído) también conserva lo abierto y avisa", () => {
+      const r = render(vista());
+      abrir();
+      mockHooks.users = ok([user("otro")]);
+      mockHooks.summary = { data: undefined, isPending: true, isError: false, isFetching: true, error: null, refetch: jest.fn() };
+      r.rerender(vista());
+      expect(cajon()).toBeInTheDocument();
+      expect(within(cajon()).getByText(AVISO)).toBeInTheDocument();
+    });
   });
 
   describe("Permisos", () => {
@@ -1154,6 +1229,44 @@ describe("T6-2b: cajón del usuario", () => {
       expect(within(within(panel).getByRole("region", { name: "Con permiso" })).getByText("/finanzas")).toBeInTheDocument();
       expect(within(within(panel).getByRole("region", { name: "No entra" })).getByText("/compras")).toBeInTheDocument();
       expect(within(within(panel).getByRole("region", { name: "Entra" })).queryByText("/compras")).not.toBeInTheDocument();
+    });
+
+    it("los textos no prometen de más: «Entra» dice que algunas pantallas piden más adentro y «Con permiso» dice cuál permiso", async () => {
+      pintar();
+      abrir();
+      await abrirPestaña("Permisos");
+      const panel = within(within(cajon()).getByRole("tabpanel"));
+      const entra = within(panel.getByRole("region", { name: "Entra" }));
+      expect(entra.getByRole("heading")).toHaveTextContent("por su rol; algunas pantallas piden más adentro");
+      expect(panel.getByRole("region", { name: "Entra" })).not.toHaveTextContent("sin pedir nada más");
+      const conPermiso = within(panel.getByRole("region", { name: "Con permiso" }));
+      expect(conPermiso.getByRole("heading")).toHaveTextContent("si su rol o la empresa le dio el permiso");
+      // Cada pantalla trae el permiso que pide.
+      const finanzas = conPermiso.getByText("/finanzas").closest("li") as HTMLElement;
+      expect(finanzas).toHaveTextContent("VIEW_FINANCES o APPROVE_PAYMENTS");
+      const leads = conPermiso.getByText("/leads-comerciales").closest("li") as HTMLElement;
+      expect(leads).toHaveTextContent("VIEW_LEADS o MANAGE_LEADS o MANAGE_LEAD_TYPES");
+      // Y las de «Entra» no llevan permiso.
+      expect(entra.getByText("/dashboard").closest("li")).toHaveTextContent(/^\/dashboard$/);
+    });
+
+    it("el título dice el rol; un rol propio de la empresa dice «rol propio», sin repetir «Rol propio»", async () => {
+      mockHooks.users = ok([user("c9", { roleName: "CUSTOM_tienda_x" }), user("r0", { roleName: null })]);
+      pintar();
+      abrir("c9@example.test");
+      await userEvent.click(within(cajon("Nombre c9 Prueba")).getByRole("tab", { name: "Permisos" }));
+      const titulo = within(cajon("Nombre c9 Prueba")).getByRole("tabpanel");
+      expect(titulo).toHaveTextContent("Permisos del rol propio");
+      expect(titulo).not.toHaveTextContent("Rol propio Rol propio");
+      expect(titulo).not.toHaveTextContent(/rol Rol propio/);
+    });
+
+    it("una cuenta sin rol no dice «del rol Sin rol»", async () => {
+      mockHooks.users = ok([user("r0", { roleName: null })]);
+      pintar();
+      abrir("r0@example.test");
+      await userEvent.click(within(cajon("Nombre r0 Prueba")).getByRole("tab", { name: "Permisos" }));
+      expect(within(cajon("Nombre r0 Prueba")).getByRole("tabpanel")).not.toHaveTextContent(/rol Sin rol/);
     });
 
     it("un Administrador entra a Compras y no tiene lista de «No entra»; las pantallas de superadmin no salen", async () => {
@@ -1297,7 +1410,7 @@ describe("T6-2b: el menú de la fila no abre el cajón", () => {
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
-  it("el clic en cualquier enlace o botón de la fila queda en el enlace o botón (no sube a la fila)", () => {
+  it("el clic en cualquier botón de la celda del menú queda en la celda (no sube a la fila)", () => {
     pintar();
     const celdaDelMenu = within(fila("u1@example.test")).getAllByRole("cell").at(-1) as HTMLElement;
     // Todo lo que hay en la celda del menú, hasta lo que se agregue mañana, es de la celda.

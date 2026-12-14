@@ -173,13 +173,20 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
     empresa: (u.companyId ? nombreEmpresa.get(u.companyId) : undefined) ?? empresaDelDueño.get(u.id) ?? null,
   });
   const filas = (usuarios.data?.data ?? []).map(aFila);
-  const delCajon = abierto ? (filas.find((f) => f.user.id === abierto.id)?.user ?? abierto) : null;
 
   // Los KPIs salen de `users/summary` (todas las cuentas, no la página) y de los superadmins. Una fuente que carga o falló
   // se ve «—»: nunca un 0 que parezca real.
   const resumen = useUsersSummary();
   const superadmins = usePlatformAdmins(true);
   const kpis = resumen.data ? kpisUsuarios(resumen.data, now) : null;
+
+  // La cuenta del cajón se lee de lo más al día: la página; si el filtro la sacó de ahí (la reactivaste con «Inactivos» puesto,
+  // le cambiaste el rol con ese rol filtrado), `users/summary`, que `useAccion` refresca junto con la página. Si ninguna la
+  // tiene queda la que se abrió, y el cajón avisa que no es la de ahora (también mientras el resumen se está refrescando).
+  const dePagina = abierto ? filas.find((f) => f.user.id === abierto.id)?.user : undefined;
+  const deResumen = abierto && !dePagina ? resumen.data?.find((u) => u.id === abierto.id) : undefined;
+  const delCajon = abierto ? (dePagina ?? deResumen ?? abierto) : null;
+  const cajonDesactualizado = !!abierto && !dePagina && (!deResumen || resumen.isFetching);
 
   // Los roles globales del sistema (no los propios de cada empresa), y el de la URL aunque no esté entre ellos.
   const opcionesRol = useMemo(() => {
@@ -407,6 +414,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
           empresa={aFila(delCajon).empresa}
           motivos={motivosDeFila(delCajon, auth?.user?.id)}
           now={now}
+          desactualizado={cajonDesactualizado}
           onAccion={(tipo) => setAccion({ tipo, user: delCajon })}
           onClose={() => setAbierto(null)}
         />

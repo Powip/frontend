@@ -16,6 +16,7 @@ import {
   MOTIVO_ROL_PROPIO,
   motivosDeFila,
   permisosDelRol,
+  permisosQuePide,
   ROLES_GLOBALES,
 } from "../usuarios";
 
@@ -295,5 +296,20 @@ describe("permisosDelRol (T6-2b)", () => {
     expect(p.entra).toContain("/dashboard");
     expect(p.noEntra).toEqual(["/compras", "/registrar-compra"]);
     expect(p.nota).toBe("La cuenta no tiene rol asignado.");
+  });
+});
+
+describe("permisosQuePide (T6-2b, ronda 1)", () => {
+  it("dice qué permisos del token abren una pantalla, tal como los pide la configuración de rutas", () => {
+    expect(permisosQuePide("/administracion")).toEqual(["VIEW_FINANCES"]);
+    expect(permisosQuePide("/leads-comerciales")).toEqual(["VIEW_LEADS", "MANAGE_LEADS", "MANAGE_LEAD_TYPES"]);
+  });
+
+  it("/finanzas también se abre con APPROVE_PAYMENTS (solo la pantalla, no sus subrutas): es lo que decide `hasRouteAccess`", () => {
+    expect(permisosQuePide("/finanzas")).toEqual(["VIEW_FINANCES", "APPROVE_PAYMENTS"]);
+  });
+
+  it("una pantalla que no está en la configuración no pide nada", () => {
+    expect(permisosQuePide("/no-existe")).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 // FEAT-37 T3-4 — reglas puras de las acciones del superadmin sobre usuarios. Lo imposible se muestra deshabilitado y con
 // el motivo; lo que el front no puede saber (quién es superadmin: `users/summary` no lo marca) lo contesta ms-auth.
 // T6-2b: también las cuentas de los KPIs de Usuarios y los permisos de un rol, leídos de la configuración real.
-import { canEditInventory, hasAdminAccess, isCourierRole, ROUTE_PERMISSIONS } from "@/config/permissions.config";
+import { canEditInventory, getRoutePermissions, hasAdminAccess, isCourierRole, ROUTE_PERMISSIONS } from "@/config/permissions.config";
 import { isCustomRole } from "./model";
 import type { UserSummary } from "./types";
 
@@ -103,9 +103,9 @@ export function kpisUsuarios(usuarios: UserSummary[], now: Date): KpisUsuarios {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export interface PermisosDelRol {
-  /** Pantallas a las que el rol entra sin pedir nada más. */
+  /** Pantallas que no piden un permiso del token: el rol entra (algunas piden más adentro, con su propia regla). */
   entra: string[];
-  /** Pantallas que piden un permiso concreto: entra solo si la empresa se lo dio a la cuenta. */
+  /** Pantallas que piden un permiso concreto del token: entra si su rol o la empresa le dio ese permiso a la cuenta. */
   conPermiso: string[];
   /** Pantallas que el rol no abre. */
   noEntra: string[];
@@ -142,3 +142,9 @@ export function permisosDelRol(rol: string | null, rutas: Record<string, string[
   }
   return resultado;
 }
+
+/**
+ * Los permisos del token que abren una pantalla (basta uno), con la misma regla que `hasRouteAccess`: `/finanzas` también
+ * se abre con `APPROVE_PAYMENTS` (solo esa pantalla). Una pantalla que la configuración no nombra no pide nada.
+ */
+export const permisosQuePide = (ruta: string): string[] => getRoutePermissions(ruta);

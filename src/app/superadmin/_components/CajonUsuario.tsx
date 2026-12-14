@@ -7,9 +7,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAdminActions, useUsersSummary } from "@/hooks/useSuperadminData";
 import { diaCorto, haceTexto } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, textoAccion } from "@/lib/superadmin/historial";
-import { fullName, roleLabel } from "@/lib/superadmin/model";
+import { fullName, isCustomRole, roleLabel } from "@/lib/superadmin/model";
 import type { UserSummary } from "@/lib/superadmin/types";
-import { type MotivosDeFila, permisosDelRol } from "@/lib/superadmin/usuarios";
+import { type MotivosDeFila, permisosDelRol, permisosQuePide } from "@/lib/superadmin/usuarios";
 import { cn } from "@/lib/utils";
 import { Nota } from "./acciones/ui";
 import { Dato, Seccion } from "./fichaUi";
@@ -74,7 +74,18 @@ function BotonDeAccion({ texto, motivo, onElegir }: { texto: string; motivo: str
   );
 }
 
-function ListaDeRutas({ titulo, explicacion, rutas }: { titulo: string; explicacion: string; rutas: string[] }) {
+function ListaDeRutas({
+  titulo,
+  explicacion,
+  rutas,
+  detalle,
+}: {
+  titulo: string;
+  explicacion: string;
+  rutas: string[];
+  /** Lo que se dice en chico junto a cada pantalla (el permiso que pide). */
+  detalle?: (ruta: string) => string;
+}) {
   if (rutas.length === 0) return null;
   return (
     <Seccion titulo={titulo} extra={explicacion}>
@@ -82,6 +93,7 @@ function ListaDeRutas({ titulo, explicacion, rutas }: { titulo: string; explicac
         {rutas.map((ruta) => (
           <li key={ruta} className="rounded-md bg-pc-surface-muted px-2 py-0.5 font-mono text-[11.5px] text-pc-text">
             {ruta}
+            {detalle && <small className="ml-1.5 font-sans text-[10.5px] text-pc-text-muted">{detalle(ruta)}</small>}
           </li>
         ))}
       </ul>
@@ -89,15 +101,24 @@ function ListaDeRutas({ titulo, explicacion, rutas }: { titulo: string; explicac
   );
 }
 
+/** «Permisos del rol VENTAS»; un rol propio de la empresa no tiene un nombre que decir, y una cuenta sin rol tampoco. */
+const tituloDePermisos = (rol: string | null): string =>
+  isCustomRole(rol) ? "Permisos del rol propio" : rol ? `Permisos del rol ${roleLabel(rol)}` : "Permisos de una cuenta sin rol";
+
 /** A qué pantallas entra el rol de la cuenta, tal como lo dice la configuración de rutas de la app. */
 function PermisosDelUsuario({ rol }: { rol: string | null }) {
   const permisos = permisosDelRol(rol);
   return (
     <div className="space-y-4">
-      <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{`Permisos del rol ${roleLabel(rol)}`}</p>
+      <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">{tituloDePermisos(rol)}</p>
       {permisos.nota && <Nota>{permisos.nota}</Nota>}
-      <ListaDeRutas titulo="Entra" explicacion="sin pedir nada más" rutas={permisos.entra} />
-      <ListaDeRutas titulo="Con permiso" explicacion="solo si la empresa se lo dio a la cuenta" rutas={permisos.conPermiso} />
+      <ListaDeRutas titulo="Entra" explicacion="por su rol; algunas pantallas piden más adentro" rutas={permisos.entra} />
+      <ListaDeRutas
+        titulo="Con permiso"
+        explicacion="si su rol o la empresa le dio el permiso"
+        rutas={permisos.conPermiso}
+        detalle={(ruta) => permisosQuePide(ruta).join(" o ")}
+      />
       <ListaDeRutas titulo="No entra" explicacion="el rol no las abre" rutas={permisos.noEntra} />
       <p className="text-[11.5px] text-pc-text-muted">
         Las pantallas de superadmin no dependen del rol: las abre la marca de superadmin de la cuenta.
@@ -141,15 +162,20 @@ function ActividadDelUsuario({ user }: { user: UserSummary }) {
 const claseTab =
   "h-auto flex-none rounded-none border-0 border-b-2 border-transparent px-3 py-2 text-[12.5px] font-semibold text-pc-text-muted shadow-none data-[state=active]:border-pc-primary data-[state=active]:bg-transparent data-[state=active]:text-pc-primary data-[state=active]:shadow-none";
 
+export const AVISO_DESACTUALIZADO = "No está en esta lista; puede haber cambiado.";
+
 /**
  * El cajón de una cuenta. `motivos` son las razones de deshabilitado de la fila (`motivosDeFila`); elegir una acción llama
- * a `onAccion` y el cajón sigue abierto debajo del diálogo, que lo abre quien lo muestra.
+ * a `onAccion` y el cajón sigue abierto debajo del diálogo, que lo abre quien lo muestra. `desactualizado` es que la cuenta
+ * que se muestra no se pudo leer de ninguna lista al día (se quedó la que se abrió, o `users/summary` se está refrescando):
+ * el cajón lo dice en vez de dar su rol y su estado por los de ahora.
  */
 export function CajonUsuario({
   user,
   empresa = null,
   motivos,
   now,
+  desactualizado = false,
   onAccion,
   onClose,
 }: {
@@ -158,6 +184,7 @@ export function CajonUsuario({
   empresa?: string | null;
   motivos: MotivosDeFila;
   now?: Date;
+  desactualizado?: boolean;
   onAccion: (accion: AccionUsuario) => void;
   onClose: () => void;
 }) {
@@ -173,6 +200,7 @@ export function CajonUsuario({
               <SheetDescription className="truncate text-[11.5px] text-pc-text-muted">{user.email}</SheetDescription>
             </div>
           </SheetHeader>
+          {desactualizado && <Nota tono="warn">{AVISO_DESACTUALIZADO}</Nota>}
           <Tabs defaultValue="perfil" className="gap-4">
             <TabsList aria-label="Secciones del usuario" className="h-auto w-full justify-start gap-1 rounded-none border-b border-pc-border bg-transparent p-0">
               <TabsTrigger value="perfil" className={claseTab}>
