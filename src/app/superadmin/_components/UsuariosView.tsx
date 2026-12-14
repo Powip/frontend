@@ -40,8 +40,10 @@ const claseControl =
   "h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary";
 
 /** Lo que de la lista vive en la URL. Un filtro nuevo es una clave más acá. `filtro` solo se lee para avisar a un enlace
- * viejo de «Registrados sin pagar» que eso ahora está en Altas. */
-const CLAVES_URL = ["rol", "empresa", "estado", "filtro", "q", "pagina"] as const;
+ * viejo de «Registrados sin pagar» que eso ahora está en Altas. `buscar` es la búsqueda con la que llega un enlace de otra
+ * pantalla (el buscador global de la barra superior: `?buscar=<correo>`): abre la caja con ese texto y se va de la URL en
+ * cuanto se escribe algo propio, que pasa a `q`. */
+const CLAVES_URL = ["rol", "empresa", "estado", "filtro", "q", "buscar", "pagina"] as const;
 
 const POR_PAGINA = 25;
 /** La lista de Altas donde viven ahora los registrados sin pagar. */
@@ -133,7 +135,8 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
   // Un valor desconocido en la URL (un enlace viejo o escrito a mano) se ve como «Todos los estados».
   const estado = ESTADOS.some((e) => e.value === valores.estado) ? (valores.estado as "activo" | "inactivo") : "";
   const enlaceViejoSinPagar = valores.filtro === "sin-pagar";
-  const busqueda = valores.q;
+  // La búsqueda de un enlace (`?buscar=`) manda mientras esté en la URL; al teclear pasa a `q` y `buscar` se quita.
+  const busqueda = valores.buscar || valores.q;
   // La caja cambia con cada tecla; al servidor va cuando se deja de escribir.
   const busquedaPedida = useConEspera(busqueda.trim(), ESPERA_FILTRO_URL_MS);
   const pagina = Math.max(1, Number.parseInt(valores.pagina, 10) || 1);
@@ -285,7 +288,7 @@ export function UsuariosView({ now: nowProp }: { now?: Date }) {
           placeholder="Buscar nombre o correo…"
           value={busqueda}
           maxLength={100}
-          onChange={(e) => filtrar({ q: e.target.value })}
+          onChange={(e) => filtrar({ q: e.target.value, buscar: null })}
           className="h-8 min-w-[14rem] flex-1 rounded-lg border border-pc-border bg-pc-card px-3 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-pc-primary sm:max-w-xs"
         />
         <Link

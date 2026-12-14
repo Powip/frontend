@@ -436,6 +436,43 @@ describe("filtros que siguen la URL (plan 13 M1, menor 2)", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  // T6-1: el buscador global de la barra superior lleva a un usuario con `?buscar=<correo>`.
+  it("abre con la búsqueda de ?buscar= y la pide al servidor en el acto", () => {
+    mockQuery = "buscar=n1@example.test";
+    render(vista());
+    expect(caja().value).toBe("n1@example.test");
+    expect(pedido().q).toBe("n1@example.test");
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("n1@example.test");
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("?buscar= no pisa lo que se teclea después: la búsqueda propia la reemplaza en la URL", () => {
+    mockQuery = "buscar=n1@example.test";
+    render(vista());
+    fireEvent.change(caja(), { target: { value: "n2" } });
+    expect(caja().value).toBe("n2");
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios", { scroll: false });
+    act(() => void jest.advanceTimersByTime(300));
+    expect(pedido().q).toBe("n2");
+    expect(mockReplace).toHaveBeenLastCalledWith("/superadmin/usuarios?q=n2", { scroll: false });
+    // Borrar todo deja la caja vacía, no vuelve la búsqueda del enlace.
+    fireEvent.change(caja(), { target: { value: "" } });
+    expect(caja().value).toBe("");
+  });
+
+  it("otro ?buscar= estando en Usuarios (una nueva búsqueda global) cambia la caja", () => {
+    mockQuery = "q=n1";
+    const r = render(vista());
+    expect(caja().value).toBe("n1");
+    mockQuery = "buscar=n2@example.test";
+    r.rerender(vista());
+    expect(caja().value).toBe("n2@example.test");
+    act(() => void jest.advanceTimersByTime(300));
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("n2@example.test");
+  });
+
   it("2: al salir de la ruta no queda una búsqueda pendiente que vuelva a navegar", () => {
     const r = render(vista());
     fireEvent.change(caja(), { target: { value: "n1" } });
