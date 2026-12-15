@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { DinsidesStatusBadge } from "@/app/configuracion/integraciones/dinsides/_components/dinsidesUi";
 import { formatSoles } from "@/app/configuracion/integraciones/mercourier/_components/mercourierUi";
-import { listDinsidesShipments } from "@/services/dinsidesService";
+import { getDinsidesConnection, listDinsidesShipments } from "@/services/dinsidesService";
 import { dinsidesGuideShipmentsKey, shipmentsByOrder } from "./dinsidesGuide";
 
 /** Envíos de Dinsides de una guía. Todas las filas comparten la misma consulta (misma llave). */
@@ -27,7 +27,23 @@ interface Props {
 export function DinsidesOrderShipmentCell({ orderIds, orderId }: Props) {
   const { data } = useDinsidesGuideShipments(orderIds);
   const row = data?.get(orderId);
-  if (!row) return <span className="text-xs text-muted-foreground">Dinsides: sin registrar</span>;
+  // Misma llave que el modal de envío: una sola consulta compartida.
+  const connection = useQuery({
+    queryKey: ["dinsides", "connection"],
+    queryFn: getDinsidesConnection,
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (!row) {
+    const sinConexion = connection.data !== undefined && connection.data.connected !== true;
+    return sinConexion ? (
+      <span className="text-xs text-muted-foreground" data-testid="dins-sin-conexion">
+        Dinsides: sin conexión. Sin conexión no se traen costo ni estado del envío.
+      </span>
+    ) : (
+      <span className="text-xs text-muted-foreground">Dinsides: sin registrar</span>
+    );
+  }
   const cost = row.shippingCost == null ? null : Number(row.shippingCost);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="dins-order-cell">
