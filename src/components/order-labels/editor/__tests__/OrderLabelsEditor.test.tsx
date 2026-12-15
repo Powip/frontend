@@ -247,6 +247,20 @@ describe("OrderLabelsEditor", () => {
     ).toBeInTheDocument();
   });
 
+  it("el aviso de fallos solo se ve mientras quedan cambios sin guardar", () => {
+    editor({
+      dirty: false,
+      failures: [{ step: "plantillas", what: "Etiqueta de picking", message: "Solo un administrador puede editar las etiquetas" }],
+    });
+    const { rerender } = render(<OrderLabelsEditor />);
+    expect(screen.queryByText("No se guardó todo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Etiqueta de picking: Solo un administrador puede editar las etiquetas")).not.toBeInTheDocument();
+
+    editor({ dirty: true });
+    rerender(<OrderLabelsEditor />);
+    expect(screen.getByText("No se guardó todo")).toBeInTheDocument();
+  });
+
   it("«Volver» con cambios pide confirmación", async () => {
     editor({ dirty: true });
     render(<OrderLabelsEditor />);

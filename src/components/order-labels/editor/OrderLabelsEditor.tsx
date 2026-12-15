@@ -224,7 +224,8 @@ export function OrderLabelsEditor() {
 
     body = (
       <>
-        {failures.length > 0 && (
+        {/* Con todo guardado (p. ej. el usuario revirtió lo que falló) el aviso ya no aplica. */}
+        {failures.length > 0 && dirty && (
           <Alert variant="destructive" className="mb-4">
             <AlertTriangle aria-hidden="true" />
             <AlertTitle>No se guardó todo</AlertTitle>
