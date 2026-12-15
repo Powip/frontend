@@ -16,6 +16,24 @@ export const MOTIVOS_NC = [
   { code: "04", label: "Descuento global" },
 ] as const;
 
+/** Largo máximo del detalle del motivo que se escribe en la nota. */
+export const MOTIVO_DETALLE_MAX = 250;
+
+/**
+ * Valida el detalle del motivo (cbc:Description del XML): la empresa lo puede
+ * escribir a su manera, pero va en una sola línea. Devuelve el error o null.
+ */
+export function getMotivoDetalleError(detalle: string): string | null {
+  const text = detalle.trim();
+  if (!text) return "Escribe el detalle del motivo";
+  if (text.length > MOTIVO_DETALLE_MAX) {
+    return `El detalle del motivo admite hasta ${MOTIVO_DETALLE_MAX} caracteres`;
+  }
+  if (/[\r\n\u2028\u2029]/.test(text)) return "El detalle del motivo va en una sola línea";
+  return null;
+}
+
+/** Código del catálogo de una etiqueta fija; un detalle escrito a mano no lo tiene. */
 export function getCodigoMotivoNc(motivo: string): string | undefined {
   return MOTIVOS_NC.find((item) => item.label === motivo)?.code;
 }

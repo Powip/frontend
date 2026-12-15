@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import type { AdminAction, AdminClients, UserSummary } from "@/lib/superadmin/types";
 import { invitar } from "@/services/superadminAlta";
 import { ReenviarLinkDialog } from "../_components/acciones/ReenviarLinkDialog";
-import { ClienteFicha } from "../_components/ClienteFicha";
+import { PerfilEmpresa } from "../_components/PerfilEmpresa";
 import { filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminAlta", () => ({ invitar: jest.fn(), crearEmpresaAlta: jest.fn() }));
@@ -180,8 +180,8 @@ describe("en la ficha", () => {
 
   const ficha = (company = { id: "c-1", name: "Tienda de prueba", userId: "u-1" }, users: UserSummary[] = [dueño]) => {
     const row = filaDeEmpresa(company, users.find((u) => u.id === company.userId) ?? null);
-    conQuery(<ClienteFicha row={row} clients={clientes} now={NOW} nowDialogos={NOW} onOpenChange={jest.fn()} />);
-    return screen.getByRole("dialog");
+    conQuery(<PerfilEmpresa row={row} clients={clientes} now={NOW} nowDialogos={NOW} empresasDelDueño={[]} />);
+    return screen.getByRole("region", { name: "Perfil 360" });
   };
 
   it("el botón abre el diálogo con el correo del dueño y manda el link", async () => {

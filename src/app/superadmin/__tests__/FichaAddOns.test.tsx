@@ -6,9 +6,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AdminClient, AdminClients, AdminOffer, InsightsRow, UserSummary } from "@/lib/superadmin/types";
+import type { ClavePestaña } from "@/lib/superadmin/perfil";
 import { ofrecerAddOn } from "@/services/superadminActions";
-import { ClienteFicha } from "../_components/ClienteFicha";
-import { FichaAddOns } from "../_components/FichaAddOns";
+import { AddOnsDelNegocio, SuscripcionFicha } from "../_components/FichaAddOns";
+import { PerfilEmpresa } from "../_components/PerfilEmpresa";
 import { addOn, addOnsBase, clienteAdmin, fila as filaBase, usuario } from "./fixtures/insights";
 
 jest.mock("@/services/superadminActions", () => ({ ofrecerAddOn: jest.fn() }));
@@ -90,7 +91,8 @@ beforeEach(() => {
 const pintar = (row: InsightsRow) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <FichaAddOns row={row} />
+      <SuscripcionFicha row={row} />
+      <AddOnsDelNegocio row={row} />
     </QueryClientProvider>,
   );
 
@@ -125,7 +127,7 @@ describe("tarjeta «Suscripción»", () => {
     expect(s.getByText("Ciclo").nextElementSibling).toHaveTextContent("Mensual");
     expect(s.getByText("Próximo pago").nextElementSibling).toHaveTextContent("S/ 148.00 el 25-12-2026");
     expect(s.getByText("Método de pago").nextElementSibling).toHaveTextContent("Flow");
-    expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Paga");
+    expect(s.getByText("Estado").nextElementSibling).toHaveTextContent("Activo");
   });
 
   it("el total mensual es el del backend (monthlyTotal), no la suma en el navegador", () => {
@@ -394,10 +396,10 @@ describe("en la ficha del cliente", () => {
     acquisitionChannels: [],
     clients,
   });
-  const pintarFicha = (row: InsightsRow, clients: AdminClients) =>
+  const pintarFicha = (row: InsightsRow, clients: AdminClients, pestañaInicial: ClavePestaña = "suscripcion") =>
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <ClienteFicha row={row} clients={clients} now={NOW} onOpenChange={jest.fn()} />
+        <PerfilEmpresa row={row} clients={clients} now={NOW} empresasDelDueño={[]} pestañaInicial={pestañaInicial} />
       </QueryClientProvider>,
     );
 
@@ -409,13 +411,14 @@ describe("en la ficha del cliente", () => {
   it("las tarjetas van arriba de «Acceso y detalle», que ya no repite la suscripción", () => {
     const c = cliente({ scheduled: { plan: "Plan Pro", startDate: "2026-12-25", amount: 149 } });
     pintarFicha(fila(c), fuente([c]));
-    const ficha = screen.getByRole("dialog");
+    const ficha = screen.getByRole("region", { name: "Perfil 360" });
 
+    // En el Perfil 360 cada tarjeta vive en su pestaña: «Suscripción» y «Acceso y detalle» en Suscripción, «Add-ons del
+    // negocio» en Integraciones y «Datos y contacto» en Salud.
     const orden = titulos(ficha);
     expect(orden).not.toContain("Suscripción y acceso");
-    expect(orden.indexOf("Datos y contacto")).toBeLessThan(orden.indexOf("Suscripción"));
-    expect(orden.indexOf("Suscripción")).toBeLessThan(orden.indexOf("Add-ons del negocio"));
-    expect(orden.indexOf("Add-ons del negocio")).toBeLessThan(orden.indexOf("Acceso y detalle"));
+    expect(orden.indexOf("Suscripción")).toBeGreaterThanOrEqual(0);
+    expect(orden.indexOf("Suscripción")).toBeLessThan(orden.indexOf("Acceso y detalle"));
 
     // Plan actual, pasarela, S/ por mes y próximo cobro viven solo en la tarjeta nueva.
     expect(within(ficha).getAllByText("Plan actual")).toHaveLength(1);
@@ -428,16 +431,28 @@ describe("en la ficha del cliente", () => {
     }
   });
 
+  it("«Add-ons del negocio» está en la pestaña Integraciones y «Datos y contacto» en Salud, ya no en una sola columna", () => {
+    const c = cliente();
+    const { unmount } = pintarFicha(fila(c), fuente([c]), "integraciones");
+    const enIntegraciones = titulos(screen.getByRole("region", { name: "Perfil 360" }));
+    expect(enIntegraciones).toContain("Add-ons del negocio");
+    expect(enIntegraciones).not.toContain("Suscripción");
+    unmount();
+
+    pintarFicha(fila(c), fuente([c]), "salud");
+    expect(titulos(screen.getByRole("region", { name: "Perfil 360" }))).toContain("Datos y contacto");
+  });
+
   it("sin suscripción, «Acceso y detalle» solo dice el acceso a la app, si lo hay", () => {
     const sinSuscripcion = { ...fuente([]), accessDeadline: "2026-12-31", accessWithoutSubscription: "AVISO" as const };
     const { unmount } = pintarFicha(fila(null, { access: "Aviso" }), sinSuscripcion);
-    let ficha = screen.getByRole("dialog");
+    let ficha = screen.getByRole("region", { name: "Perfil 360" });
     expect(within(ficha).getByText("Sin suscripción registrada.")).toBeInTheDocument();
     expect(within(ficha).getByText("Acceso a la app: Aviso.")).toBeInTheDocument();
     unmount();
 
     pintarFicha(fila(null), fuente([]));
-    ficha = screen.getByRole("dialog");
+    ficha = screen.getByRole("region", { name: "Perfil 360" });
     expect(within(ficha).getByText("Sin suscripción registrada.")).toBeInTheDocument();
     expect(titulos(ficha)).not.toContain("Acceso y detalle");
   });

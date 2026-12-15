@@ -211,7 +211,7 @@ export function SolicitudesNotaCredito({ isOwner, documents }: SolicitudesNotaCr
                         {originalLabel(request, documents)}
                       </TableCell>
 
-                      <TableCell className="text-xs">
+                      <TableCell className="min-w-40 max-w-64 text-xs break-words whitespace-normal">
                         {request.reasonCode} · {request.reasonDescription}
                       </TableCell>
 

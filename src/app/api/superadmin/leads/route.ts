@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient as createClient } from '@/utils/supabase/admin';
 
+/**
+ * FEAT-37 T6-2b — si no se pudo leer `leads` o `landing_leads` se dice con un 502, nunca con una lista vacía (ni parcial):
+ * Adquisición mostraría «Demos hoy 0» y «No hay leads sin abordar» como reales.
+ */
+function sinLeads() {
+  return NextResponse.json({ error: 'No se pudo leer los leads del CRM' }, { status: 502 });
+}
+
 export async function GET(request: Request) {
   try {
     const supabase = await createClient();
@@ -27,7 +35,7 @@ export async function GET(request: Request) {
 
     if (leadsError) {
       console.error('[Leads API] Leads DB Error:', leadsError);
-      return NextResponse.json({ data: [], error: leadsError.message }, { status: 200 }); // Return empty for stability
+      return sinLeads();
     }
 
     // 2. Fetch from 'landing_leads' table
@@ -43,7 +51,11 @@ export async function GET(request: Request) {
         landingQuery = landingQuery.or(`full_name.ilike.%${search}%,company.ilike.%${search}%,email.ilike.%${search}%`);
       }
       const { data: lData, error: lError } = await landingQuery.order('created_at', { ascending: false });
-      if (!lError) landingData = lData || [];
+      if (lError) {
+        console.error('[Leads API] Landing Leads DB Error:', lError);
+        return sinLeads();
+      }
+      landingData = lData || [];
     }
 
     // 3. Normalize landing leads
@@ -97,7 +109,7 @@ export async function GET(request: Request) {
     });
   } catch (error: any) {
     console.error('[Leads API] Crash:', error);
-    return NextResponse.json({ data: [], error: 'Internal Server Error' }, { status: 200 }); // Graceful recovery
+    return sinLeads();
   }
 }
 

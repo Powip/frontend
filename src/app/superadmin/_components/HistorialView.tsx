@@ -11,15 +11,19 @@ import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
 import { cuentaDeLaAccion, TIPOS_ACCION, textoAccion } from "@/lib/superadmin/historial";
 import { fullName } from "@/lib/superadmin/model";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type { AdminAction, FiltroHistorial } from "@/lib/superadmin/types";
 import { cn } from "@/lib/utils";
 import { Nota } from "./acciones/ui";
-import { Bloque, BotonExcel } from "./ui";
+import { Bloque, BotonExcel, MasFiltros, Tarjeta } from "./ui";
 
 // FEAT-37 tanda 2 — quién hizo qué desde el panel, lo más nuevo primero. La E2 suma a la misma tabla las acciones
 // sobre usuarios (fuente "usuarios": alta de la cuenta, links); si una de las dos fuentes no responde, se ve la otra
 // con un aviso. T5-7: cada fuente se pide de a 50 con su cursor y «Cargar más» trae lo que sigue (antes se cortaba en
 // 500 sin avisar). La acción, el autor, el cliente y la búsqueda (en el motivo) los filtra el servidor.
+// T6-2b (B5): la tarjeta «Registro de auditoría» del mockup. El buscador queda a la vista; Acción, Quién y Cliente, que el
+// mockup no tiene, van en «Más filtros». Columnas: las del mockup (Fecha, Usuario, Acción, Entidad) y después Motivo.
+// Antes, Después e IP no están: la tabla de hoy tampoco las mostraba y `AdminAction` no las guarda. El Excel no cambia.
 
 const claseControl =
   "h-8 rounded-lg border border-pc-border bg-pc-card px-2 text-[12px] text-pc-text outline-none focus-visible:ring-2 focus-visible:ring-pc-primary";
@@ -117,17 +121,17 @@ export function HistorialView() {
 
   const columnas: ColumnaTabla<Fila>[] = [
     { id: "fecha", header: "Fecha", align: "left", cell: (f) => fecha(f.accion) },
-    { id: "quien", header: "Quién", align: "left", cell: (f) => f.quien },
+    { id: "quien", header: "Usuario", align: "left", cell: (f) => f.quien },
     { id: "accion", header: "Acción", align: "left", cell: (f) => f.texto },
     {
       id: "cliente",
-      header: "Cliente",
+      header: "Entidad",
       align: "left",
       cell: (f) =>
         f.cliente ? (
           <button
             type="button"
-            onClick={() => router.push(`/superadmin/clientes?ficha=${encodeURIComponent(f.cliente!.key)}`)}
+            onClick={() => router.push(hrefPerfil(f.cliente!.key))}
             className="max-w-[16rem] truncate text-left font-semibold text-pc-text outline-none hover:text-pc-primary hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
           >
             {f.cliente.nombre}
@@ -166,36 +170,11 @@ export function HistorialView() {
       })),
     });
 
+  const filtrosPuestos = [tipo, actorId, empresaId].filter(Boolean).length;
+
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-[12px]">
-          <span className="font-medium">Acción</span>
-          <select aria-label="Acción" value={tipo} onChange={(e) => setTipo(e.target.value)} className={claseControl}>
-            <option value="">Todas</option>
-            {TIPOS_ACCION.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <select aria-label="Quién" value={actorId} onChange={(e) => setActorId(e.target.value)} className={claseControl}>
-          <option value="">Todos los autores</option>
-          {opcionesAutor.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.nombre}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Cliente" value={empresaId} onChange={(e) => setEmpresaId(e.target.value)} className={claseControl}>
-          <option value="">Todos los clientes</option>
-          {empresas.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+    <Tarjeta titulo="Registro de auditoría" herramientas={<BotonExcel onClick={() => void exportar()} disabled={filas.length === 0} />}>
+      <div className="space-y-3">
         <input
           type="search"
           aria-label="Buscar en el historial"
@@ -206,47 +185,75 @@ export function HistorialView() {
           onChange={(e) => setBusqueda(e.target.value)}
           className={`${claseControl} min-w-[14rem]`}
         />
-        <div className="ml-auto">
-          <BotonExcel onClick={() => void exportar()} disabled={filas.length === 0} />
-        </div>
-      </div>
-      <p id="historial-busqueda-ayuda" className="text-[12px] text-pc-text-muted">
-        La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, usá sus selectores.
-      </p>
-      <Bloque query={acciones} nombre="el historial">
-        {() => (
-          <div className="space-y-3">
-            {acciones.aviso && <Nota tono="warn">{acciones.aviso}</Nota>}
-            {/* Mientras llega lo de otro filtro se ve lo anterior, atenuado. */}
-            <div aria-busy={acciones.isPlaceholderData || undefined} className={cn("transition-opacity", acciones.isPlaceholderData && "opacity-60")}>
-              <AdminTable
-                caption="Historial de acciones"
-                columns={columnas}
-                rows={filas}
-                getRowKey={(f) => `${f.accion.source}:${f.accion.id}`}
-                ordenable={false}
-                itemName="acciones"
-                emptyMessage="Ninguna acción con estos filtros"
-              />
-            </div>
-            {filas.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 text-[12px] text-pc-text-muted">
-                <span>{`${filas.length} ${filas.length === 1 ? "acción" : "acciones"}${acciones.hayMas ? "" : " · no hay más"}`}</span>
-                {acciones.hayMas && (
-                  <button
-                    type="button"
-                    onClick={() => void acciones.cargarMas()}
-                    disabled={acciones.cargandoMas || acciones.isPlaceholderData}
-                    className="rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold text-pc-text outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
-                  >
-                    {acciones.cargandoMas ? "Cargando…" : "Cargar más"}
-                  </button>
-                )}
-              </div>
-            )}
+        <p id="historial-busqueda-ayuda" className="text-[12px] text-pc-text-muted">
+          La búsqueda mira solo el motivo. Para ver lo de un cliente o de un autor, abrí «Más filtros».
+        </p>
+        <MasFiltros activos={filtrosPuestos}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-[12px]">
+              <span className="font-medium">Acción</span>
+              <select aria-label="Acción" value={tipo} onChange={(e) => setTipo(e.target.value)} className={claseControl}>
+                <option value="">Todas</option>
+                {TIPOS_ACCION.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <select aria-label="Quién" value={actorId} onChange={(e) => setActorId(e.target.value)} className={claseControl}>
+              <option value="">Todos los autores</option>
+              {opcionesAutor.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nombre}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Cliente" value={empresaId} onChange={(e) => setEmpresaId(e.target.value)} className={claseControl}>
+              <option value="">Todos los clientes</option>
+              {empresas.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
-      </Bloque>
-    </section>
+        </MasFiltros>
+        <Bloque query={acciones} nombre="el historial">
+          {() => (
+            <div className="space-y-3">
+              {acciones.aviso && <Nota tono="warn">{acciones.aviso}</Nota>}
+              {/* Mientras llega lo de otro filtro se ve lo anterior, atenuado. */}
+              <div aria-busy={acciones.isPlaceholderData || undefined} className={cn("transition-opacity", acciones.isPlaceholderData && "opacity-60")}>
+                <AdminTable
+                  caption="Historial de acciones"
+                  columns={columnas}
+                  rows={filas}
+                  getRowKey={(f) => `${f.accion.source}:${f.accion.id}`}
+                  ordenable={false}
+                  itemName="acciones"
+                  emptyMessage="Ninguna acción con estos filtros"
+                />
+              </div>
+              {filas.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 text-[12px] text-pc-text-muted">
+                  <span>{`${filas.length} ${filas.length === 1 ? "acción" : "acciones"}${acciones.hayMas ? "" : " · no hay más"}`}</span>
+                  {acciones.hayMas && (
+                    <button
+                      type="button"
+                      onClick={() => void acciones.cargarMas()}
+                      disabled={acciones.cargandoMas || acciones.isPlaceholderData}
+                      className="rounded-lg border border-pc-border px-3 py-1.5 text-[12px] font-semibold text-pc-text outline-none hover:border-pc-primary hover:text-pc-primary focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50"
+                    >
+                      {acciones.cargandoMas ? "Cargando…" : "Cargar más"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </Bloque>
+      </div>
+    </Tarjeta>
   );
 }

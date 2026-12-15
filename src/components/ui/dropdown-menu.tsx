@@ -11,6 +11,7 @@ const DropdownMenuContent = ({
   ...props
 }: DropdownMenuPrimitive.DropdownMenuContentProps) => (
   <DropdownMenuPrimitive.Content
+    data-slot="dropdown-menu-content"
     align="end"
     sideOffset={4}
     className={cn(

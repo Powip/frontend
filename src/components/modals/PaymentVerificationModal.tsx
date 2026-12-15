@@ -224,19 +224,23 @@ export default function PaymentVerificationModal({
   const leadCapture = useRef<{scope:string;leadId:string;input:CaptureLeadPaymentInput;file:File|null} | null>(null);
   const leadProofRetry = useRef<{scope:string;leadId:string;paymentId:string;file:File;input:CaptureLeadPaymentInput} | null>(null);
   const [captureFrozen, setCaptureFrozen] = useState(false);
-  const needsLeadCapture = (orderData?.commercialStage === "LEAD" && !isShopifyCodOrder) || captureFrozen;
-  const canRecord = needsLeadCapture ? Boolean(leadPaymentCaps?.enabled && leadPaymentCaps.canCapture) : canRecordOrderPayment || canRecordCcPayment;
+  const isLeadOrder = orderData?.commercialStage === "LEAD" || captureFrozen;
+  const canCaptureLead = Boolean(leadPaymentCaps?.enabled && leadPaymentCaps.canCapture);
+  // ms-ventas no admite pagos de pedido en un Lead. En Shopify COD desde Gestión CC, quien puede capturar registra el adelanto por el Lead.
+  const mayUseLeadCapture = isLeadOrder && (!isShopifyCodOrder || isCcRoute);
+  const needsLeadCapture = (mayUseLeadCapture && (!isShopifyCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
+  const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
   const operationEpoch = useRef(0);
   const operationLocks = useRef(new Set<string>());
   useEffect(() => {
     setLeadPaymentCaps(null);
-    if (!open || !needsLeadCapture) return;
+    if (!open || !mayUseLeadCapture) return;
     let active = true;
     void getLeadPaymentCapabilities().then((caps) => { if (active && activeCaptureScope.current === captureScope) setLeadPaymentCaps(caps); }).catch(() => { if (active) setLeadPaymentCaps(null); });
     return () => { active = false; };
-  }, [open, needsLeadCapture, orderData?.commercialLeadId, captureScope]);
+  }, [open, mayUseLeadCapture, orderData?.commercialLeadId, captureScope]);
   const currentOperation = (epoch: number) =>
     operationEpoch.current === epoch && activeOrderIdRef.current === orderId;
   const paymentChanged = () => {

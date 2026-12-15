@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import NotaCreditoModal from "@/app/facturacion/components/modals/NotaCreditoModal";
 import { NotasTab } from "@/app/facturacion/components/tabs/NotasTab";
+import { getMotivoDetalleError } from "@/app/facturacion/lib/motivos-nota-credito";
 import type { Order } from "@/features/sales/models/order";
 import { useCreateSunatDocuments } from "@/features/sunat/sunat-document/hooks/use-create-sunat-documents";
 import type { SunatDocument } from "@/features/sunat/sunat-document/models/sunat-document.model";
@@ -254,5 +255,98 @@ describe("NotaCreditoModal emite al backend", () => {
     expect(screen.getByText(/falta una serie FC01/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  const detalle = () => screen.getByLabelText("Detalle del motivo (sale en la nota)");
+  const elegirMotivo = async (opcion: string) => {
+    await userEvent.click(screen.getByText("06 · Devolución total").closest("button") as HTMLElement);
+    await userEvent.click(await screen.findByRole("option", { name: opcion }));
+  };
+
+  it("llena el detalle con la etiqueta del motivo y envía el texto propio con código 04", async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    Element.prototype.hasPointerCapture = jest.fn(() => false);
+    renderModal();
+    expect(detalle()).toHaveValue("Devolución total");
+
+    await elegirMotivo("04 · Descuento global");
+    expect(detalle()).toHaveValue("Descuento global");
+
+    await userEvent.clear(detalle());
+    await userEvent.type(detalle(), "  Descuento comercial ");
+    await userEvent.type(screen.getByRole("spinbutton"), "59");
+    await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    const [{ documents }] = mutateAsync.mock.calls[0];
+    expect(documents[0].reason).toEqual({ code: "04", description: "Descuento comercial" });
+  });
+
+  it("no envía si el detalle queda vacío", async () => {
+    renderModal();
+
+    await userEvent.clear(detalle());
+    await userEvent.type(detalle(), "   ");
+    expect(screen.getByText("Escribe el detalle del motivo")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
+
+    expect(toast.error).toHaveBeenCalledWith("Escribe el detalle del motivo");
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("limita el detalle a 250 caracteres", () => {
+    renderModal();
+    expect(detalle()).toHaveAttribute("maxlength", "250");
+  });
+
+  it("conserva el texto escrito cuando la página vuelve a renderizar", async () => {
+    const props = {
+      isOpen: true,
+      onClose: jest.fn(),
+      documents: [factura],
+      profiles: [profile],
+      onEmitida: jest.fn(),
+    };
+    const { rerender } = render(
+      <NotaCreditoModal {...props} aceptados={[{ sale, taxDocument: factura }]} />,
+    );
+    await userEvent.clear(detalle());
+    await userEvent.type(detalle(), "Descuento comercial");
+
+    rerender(<NotaCreditoModal {...props} aceptados={[{ sale, taxDocument: factura }]} />);
+
+    expect(detalle()).toHaveValue("Descuento comercial");
+  });
+});
+
+describe("getMotivoDetalleError", () => {
+  it("rechaza vacío, más de 250 caracteres y saltos de línea", () => {
+    expect(getMotivoDetalleError("  ")).not.toBeNull();
+    expect(getMotivoDetalleError("a".repeat(251))).not.toBeNull();
+    expect(getMotivoDetalleError("Descuento\ncomercial")).not.toBeNull();
+    expect(getMotivoDetalleError("a".repeat(250))).toBeNull();
+  });
+});
+
+describe("NotasTab con detalle escrito por la empresa", () => {
+  it("muestra el texto de la nota junto a su código", () => {
+    const propia = {
+      ...nota,
+      taxDocumentPayload: {
+        ...nota.taxDocumentPayload,
+        discrepancyResponse: { reasonCode: "04", reasonDescription: "Descuento comercial" },
+      },
+    } as SunatDocument;
+    render(
+      <NotasTab
+        notas={[propia]}
+        documents={[factura, propia]}
+        hasAceptados
+        onNuevaNota={jest.fn()}
+        onImprimir={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText("04 · Descuento comercial")).toBeInTheDocument();
   });
 });

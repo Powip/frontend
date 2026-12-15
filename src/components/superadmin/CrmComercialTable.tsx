@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -23,7 +23,7 @@ import { toast } from 'sonner';
 import { LeadDetailsModal } from './LeadDetailsModal';
 import { LeadActivitiesDrawer } from './LeadActivitiesDrawer';
 import { leadService } from '@/services/leadService';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { StatusBadge, CRM_COMERCIAL_STATES, getStatusLabel } from './StatusBadge';
 import { useUpdateBulkLeads } from '@/hooks/useLeads';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -49,13 +49,23 @@ export const CrmComercialTable: React.FC<CrmComercialTableProps> = ({
   onStageChange,
   onMoveToPago,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  // FEAT-37 T6-1: el buscador global de la barra superior lleva a un lead con `/superadmin/crm?buscar=<nombre>`.
+  const buscarDeEnlace = useSearchParams()?.get('buscar') ?? '';
+  const [searchTerm, setSearchTerm] = useState(buscarDeEnlace);
   const [stageFilter, setStageFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [isActivitiesOpen, setIsActivitiesOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  // Otra búsqueda global estando ya en el CRM (la ruta no se vuelve a montar): la caja sigue al enlace.
+  const ultimoEnlace = useRef(buscarDeEnlace);
+  useEffect(() => {
+    if (ultimoEnlace.current === buscarDeEnlace) return;
+    ultimoEnlace.current = buscarDeEnlace;
+    setSearchTerm(buscarDeEnlace);
+    setCurrentPage(1);
+  }, [buscarDeEnlace]);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   
   // Mass update state

@@ -8,7 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { formatSolesDecimales } from "@/features/panel-control/shared/utils/format";
 import { monthLabel } from "@/lib/superadmin/fechas";
 import type { UnitEconomics, UnitEconomicsChannelRow } from "@/lib/superadmin/types";
-import { UnitEconomicsView } from "../_components/UnitEconomicsView";
+import { TablaCacPorCanal, UnitEconomicsView } from "../_components/UnitEconomicsView";
 
 let mockQuery = "";
 const mockReplace = jest.fn();
@@ -419,5 +419,29 @@ describe("tablas", () => {
     pintar({ byChannel: [canal("CANAL_A", "Canal A", { investment: 0, newCustomers: 2, cac: 0, ltvToCac: null, ltvToCacInfinite: true })] });
     const tabla = within(screen.getByRole("table", { name: "CAC por canal" }));
     expect(tabla.getByText("Canal A").closest("tr")).toHaveTextContent("∞");
+  });
+});
+
+// T6-2b (Adquisición): «Origen & CAC» reusa esta tabla suelta, sin la tarjeta ni el resto de la vista.
+describe("TablaCacPorCanal", () => {
+  it("es la tabla «CAC por canal» sola, con «Sin canal» y «Blended»", () => {
+    render(<TablaCacPorCanal data={{ ...base }} />);
+    const tabla = within(screen.getByRole("table", { name: "CAC por canal" }));
+    expect(tabla.getAllByRole("row").slice(1).map((f) => within(f).getAllByRole("cell")[0].textContent)).toEqual([
+      "Canal A",
+      "Canal B",
+      "Sin canal",
+      "Blended",
+    ]);
+    expect(screen.queryByRole("region", { name: "CAC por canal" })).not.toBeInTheDocument();
+  });
+
+  it("sin supuestos del mes pide cargarlos en lugar de mostrar una tabla vacía", () => {
+    render(<TablaCacPorCanal data={{ ...base, assumptionsMonth: null }} />);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cargá los supuestos en Configuración" })).toHaveAttribute(
+      "href",
+      "/superadmin/configuracion?mes=2026-12",
+    );
   });
 });
