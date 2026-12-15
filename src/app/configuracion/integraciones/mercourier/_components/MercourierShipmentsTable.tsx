@@ -7,12 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { isPastDeliveryDate, limaDay, PAST_DELIVERY_DATE } from "@/components/mercourier/mercourierGuide";
 import {
   cancelMercourierShipment,
   getMercourierLabel,
   getMercourierShipment,
   listMercourierShipments,
   normalizeMercourierTimeline,
+  rescheduleMercourierShipment,
   toMercourierUiError,
   type MercourierShipmentData,
   type MercourierShipmentRow,
@@ -25,6 +27,7 @@ import {
   ErrorNotice,
   formatDateTime,
   formatDay,
+  FieldError,
   formatSoles,
   PAYMENT_MODE_LABELS,
   ShipmentStatusBadge,
@@ -56,6 +59,14 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
   const [tracking, setTracking] = useState<{ code: string; data: MercourierShipmentData | null; error: MercourierUiError | null } | null>(null);
   const [label, setLabel] = useState<{ code: string; html: string | null; error: MercourierUiError | null } | null>(null);
   const [cancel, setCancel] = useState<{ code: string; reason: string; busy: boolean; error: MercourierUiError | null } | null>(null);
+  const [reprogram, setReprogram] = useState<{
+    code: string;
+    currentDate: string | null;
+    date: string;
+    busy: boolean;
+    error: MercourierUiError | null;
+    done: { newCode: string; date: string } | null;
+  } | null>(null);
   const labelFrame = useRef<HTMLIFrameElement>(null);
 
   const load = useCallback(async () => {
@@ -113,6 +124,27 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
       void load();
     } catch (err) {
       setCancel({ ...cancel, busy: false, error: toMercourierUiError(err, "No se pudo anular el pedido.") });
+    }
+  };
+
+  const reprogramDateProblem = reprogram
+    ? reprogram.date && isPastDeliveryDate(reprogram.date)
+      ? PAST_DELIVERY_DATE
+      : reprogram.date && reprogram.date === reprogram.currentDate
+        ? "El pedido ya está programado para esa fecha. Elige otra."
+        : null
+    : null;
+
+  const confirmReprogram = async () => {
+    if (!reprogram || reprogram.busy || !reprogram.date || reprogramDateProblem) return;
+    setReprogram({ ...reprogram, busy: true, error: null });
+    try {
+      const result = await rescheduleMercourierShipment(reprogram.code, reprogram.date);
+      setReprogram({ ...reprogram, busy: false, error: null, done: { newCode: result.shipment.tracking_code ?? "", date: reprogram.date } });
+      void load();
+    } catch (err) {
+      setReprogram({ ...reprogram, busy: false, error: toMercourierUiError(err, "No se pudo reprogramar el pedido.") });
+      void load(); // si se anuló pero no se registró el nuevo, la lista debe mostrarlo
     }
   };
 
@@ -186,6 +218,15 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
                     <div className="flex flex-wrap justify-start gap-2 md:flex-nowrap md:justify-end">
                       <Button size="sm" variant="outline" onClick={() => openTracking(row.trackingCode)}>Seguimiento</Button>
                       <Button size="sm" variant="outline" onClick={() => openLabel(row.trackingCode)}>Rótulo</Button>
+                      {row.status === "PENDIENTE" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReprogram({ code: row.trackingCode, currentDate: row.scheduledDate?.slice(0, 10) ?? null, date: "", busy: false, error: null, done: null })}
+                        >
+                          Reprogramar
+                        </Button>
+                      )}
                       {row.status === "PENDIENTE" && (
                         <Button size="sm" variant="destructive" onClick={() => setCancel({ code: row.trackingCode, reason: "", busy: false, error: null })}>
                           Anular
@@ -285,6 +326,52 @@ export function MercourierShipmentsTable({ reloadKey }: Props) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setLabel(null)}>Cerrar</Button>
             <Button onClick={printLabel} disabled={!label?.html}>Imprimir rótulo</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reprogramar */}
+      <Dialog open={reprogram !== null} onOpenChange={(open) => !open && !reprogram?.busy && setReprogram(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reprogramar el pedido {reprogram?.code}</DialogTitle>
+            <DialogDescription>
+              MERCourier no permite cambiar la fecha de un pedido. Powip anula este pedido (sin costo, mientras no lo recojan) y registra otro igual con la
+              fecha que elijas. El número de guía cambia.
+            </DialogDescription>
+          </DialogHeader>
+          {reprogram?.done ? (
+            <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/50 dark:text-green-300">
+              Listo. El pedido nuevo es <span className="font-semibold">{reprogram.done.newCode}</span>, con entrega el {formatDay(reprogram.done.date)}.
+            </div>
+          ) : (
+            <div>
+              <Label htmlFor="merc-reprogram-date" className="mb-2 block">Nueva fecha de entrega</Label>
+              <Input
+                id="merc-reprogram-date"
+                type="date"
+                className="md:max-w-xs"
+                min={limaDay(new Date())}
+                value={reprogram?.date ?? ""}
+                onChange={(e) => reprogram && setReprogram({ ...reprogram, date: e.target.value })}
+                aria-invalid={!!reprogramDateProblem}
+              />
+              {reprogram?.currentDate && <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">Fecha actual: {formatDay(reprogram.currentDate)}. MERCourier no entrega los domingos.</p>}
+              <FieldError messages={reprogramDateProblem ? [reprogramDateProblem] : undefined} />
+            </div>
+          )}
+          <ErrorNotice error={reprogram?.error ?? null} />
+          <DialogFooter>
+            {reprogram?.done ? (
+              <Button onClick={() => setReprogram(null)}>Cerrar</Button>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setReprogram(null)} disabled={reprogram?.busy}>No reprogramar</Button>
+                <Button onClick={confirmReprogram} disabled={!reprogram?.date || !!reprogramDateProblem || reprogram?.busy}>
+                  {reprogram?.busy ? "Reprogramando…" : "Reprogramar pedido"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
