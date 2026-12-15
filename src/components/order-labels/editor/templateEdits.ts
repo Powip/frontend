@@ -20,7 +20,7 @@ export function blockHasRequired(t: LabelTemplate, blockId: string): boolean {
 }
 
 /** Copia profunda de datos JSON (objetos y arreglos). No usa `structuredClone`: el jsdom de los tests no lo trae. */
-function copyData<T>(value: T): T {
+export function copyData<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => copyData(item)) as T;
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyData(item)])) as T;
