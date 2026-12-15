@@ -8,14 +8,20 @@
  * el «Volver» de `HeaderConfig`, ruling R6(a)). Solo para administradores (`hasAdminAccess`) y con la bandera
  * `enabled` de la empresa (contratos §7, §9).
  *
- * Mientras se guarda no se puede editar nada (columna de configuración y «Restaurar predeterminado»): el resultado
- * del guardado reemplaza el borrador y pisaría lo que se cambiara entre medio. Por lo mismo, mientras se prepara un
- * logo o se restaura una plantilla no se puede guardar. Un logo que termina de prepararse después de cambiar de
- * empresa o de salir de la pantalla se descarta.
+ * Mientras se guarda no se puede editar nada (columna de configuración, crear o eliminar variantes y «Restaurar
+ * predeterminado»): el resultado del guardado reemplaza el borrador y pisaría lo que se cambiara entre medio. Elegir
+ * otro courier sí se puede: no cambia el borrador. Por lo mismo, mientras se prepara un logo o se restaura una
+ * plantilla no se puede guardar. Un logo que termina de prepararse después de cambiar de empresa o de salir de la
+ * pantalla se descarta.
+ *
+ * F4 — Despacho por courier (mockup `despVariantPanel`): `CourierVariantPanel` elige General o un courier activo. Un
+ * courier sin variante usa la General: no se muestran los paneles de configuración y la vista previa es la General
+ * con ese courier. `?courier=<id>` abre Despacho con ese courier una sola vez, cuando el editor está listo. Un courier
+ * elegido que no está en la lista (borrado, desactivado o de la empresa anterior) cuenta como General en todo.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, Info, Loader2, Package, RotateCcw, Truck, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Package, RotateCcw, Truck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,6 +36,8 @@ import { sizeName } from "@/lib/order-labels/sizes";
 import type { LabelTemplate } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { BlocksPanel } from "./BlocksPanel";
+import { makeVariant, setVariant } from "./advancedEdits";
+import { CourierVariantPanel, type CourierOption } from "./CourierVariantPanel";
 import { templateOf, type EditorTab, type EditorTarget } from "./editorState";
 import { HeaderPanel, isCommercialStore } from "./HeaderPanel";
 import { prepareLabelImage } from "./labelImage";
@@ -45,6 +53,8 @@ const LEAVE_DESCRIPTION = "Si sales ahora, se pierden los cambios de las plantil
 const DISABLED = "Todavía no está disponible para tu empresa";
 const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
 const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
+const USES_GENERAL = "Este courier usa la General: elige General o crea una variante";
+const NO_COURIERS: CourierOption[] = [];
 
 const TABS: { tab: EditorTab; label: string; Icon: LucideIcon }[] = [
   { tab: "picking", label: "Etiqueta de picking", Icon: Package },
@@ -56,16 +66,19 @@ const LAYOUT = "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,
 /** `?tab=picking|despacho`; otro valor o ninguno → picking. */
 const tabFromUrl = (value: string | null): EditorTab => (value === "despacho" ? "despacho" : "picking");
 
-const targetOf = (tab: EditorTab): EditorTarget => (tab === "picking" ? { tab: "picking" } : { tab: "despacho", courierId: null });
+const targetOf = (tab: EditorTab, courierId: string | null): EditorTarget =>
+  tab === "picking" ? { tab: "picking" } : { tab: "despacho", courierId };
 
-const restoreWhat = (target: EditorTarget): string =>
-  target.tab === "picking" ? "la etiqueta de picking" : "la plantilla General de despacho";
+const restoreWhat = (target: EditorTarget, courierName: (id: string) => string): string => {
+  if (target.tab === "picking") return "la etiqueta de picking";
+  return target.courierId === null ? "la plantilla General de despacho" : `la variante de ${courierName(target.courierId)}`;
+};
 
 export function OrderLabelsEditor() {
   const { auth } = useAuth();
   const router = useRouter();
   const editor = useLabelEditor();
-  const { status, draft, saved, dirty, saving, failures, update, updateState, stageFile, restore, save, retry } = editor;
+  const { status, data, draft, saved, dirty, saving, failures, update, updateState, stageFile, restore, save, retry } = editor;
   const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty, { description: LEAVE_DESCRIPTION });
 
   const user = auth?.user ?? null;
@@ -74,10 +87,12 @@ export function OrderLabelsEditor() {
   const companyId = company?.id ?? null;
 
   const [tab, setTab] = useState<EditorTab>("picking");
+  const [courierId, setCourierId] = useState<string | null>(null);   // Despacho: null = General
   const [restoreTarget, setRestoreTarget] = useState<EditorTarget | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);   // logos preparándose y restauraciones en curso
 
   const redirectedRef = useRef(false);
+  const requestedCourierRef = useRef<string | null>(null);   // `?courier=` hasta que el editor esté listo
   const mountedRef = useRef(true);
   const companyIdRef = useRef(companyId);
 
@@ -92,10 +107,25 @@ export function OrderLabelsEditor() {
     companyIdRef.current = companyId;
   }, [companyId]);
 
-  // Una vez al montar, como Gestión de Tiendas. F4 lee `?courier=` en este mismo efecto.
+  // Una vez al montar, como Gestión de Tiendas. `?courier=` se aplica cuando el editor está listo (efecto siguiente).
   useEffect(() => {
-    setTab(tabFromUrl(new URLSearchParams(window.location.search).get("tab")));
+    const params = new URLSearchParams(window.location.search);
+    setTab(tabFromUrl(params.get("tab")));
+    requestedCourierRef.current = params.get("courier") || null;
   }, []);
+
+  const couriers = data?.couriers ?? NO_COURIERS;
+
+  // Una sola vez: con un courier activo de la empresa, Despacho con ese courier (aunque `?tab=` diga otra cosa); si
+  // no está, se ignora.
+  useEffect(() => {
+    const requested = requestedCourierRef.current;
+    if (status !== "ready" || requested === null) return;
+    requestedCourierRef.current = null;
+    if (!couriers.some((c) => c.id === requested)) return;
+    setTab("despacho");
+    setCourierId(requested);
+  }, [status, couriers]);
 
   useEffect(() => {
     if (!user || allowed || redirectedRef.current) return;
@@ -104,7 +134,17 @@ export function OrderLabelsEditor() {
     router.push("/dashboard");
   }, [user, allowed, router]);
 
-  const target = useMemo(() => targetOf(tab), [tab]);
+  // La selección efectiva: un courier que ya no está en la lista cuenta como General.
+  const selected = courierId === null ? null : (couriers.find((c) => c.id === courierId) ?? null);
+  const selectedId = selected?.id ?? null;
+  const selectedName = selected?.name ?? null;
+  const target = useMemo(() => targetOf(tab, selectedId), [tab, selectedId]);
+  // Mismo objeto mientras sea el mismo courier (una recarga del listado trae objetos nuevos). En picking, ninguno.
+  const sampleCourier = useMemo<CourierOption | null>(
+    () => (tab === "despacho" && selectedId !== null && selectedName !== null ? { id: selectedId, name: selectedName } : null),
+    [tab, selectedId, selectedName],
+  );
+  const courierName = useCallback((id: string) => couriers.find((c) => c.id === id)?.name ?? "un courier", [couriers]);
 
   // La vista previa recalcula cuando cambia la identidad de `company`: solo con otra sesión o con otros logos.
   const logos = draft?.logos;
@@ -163,15 +203,37 @@ export function OrderLabelsEditor() {
     [updateState],
   );
 
+  const createVariant = useCallback(
+    (id: string) => {
+      // Si ya tiene variante (doble clic), no se pisa con otra copia de la General.
+      updateState((s) => (Object.prototype.hasOwnProperty.call(s.variants, id) ? s : setVariant(s, id, makeVariant(s.general, id))));
+      toast.success(`Variante creada para ${courierName(id)}. Ajústala y guarda.`);
+    },
+    [updateState, courierName],
+  );
+
+  const deleteVariant = useCallback(
+    (id: string) => {
+      updateState((s) => setVariant(s, id, null));
+      toast.success(`${courierName(id)} ahora usa la plantilla General`);
+    },
+    [updateState, courierName],
+  );
+
   const confirmRestore = () => {
     if (!restoreTarget) return;
     setRestoreTarget(null);
+    // El courier dejó de estar mientras se confirmaba: su variante ya no es la que se ve.
+    if (restoreTarget.tab === "despacho" && restoreTarget.courierId !== null && !couriers.some((c) => c.id === restoreTarget.courierId)) return;
     track(restore(restoreTarget));
   };
 
   if (!user || !allowed) return null;
 
   const ready = status === "ready" && draft && saved && company && labelCompany;
+  // `null` = el courier elegido no tiene variante y usa la General.
+  const template = draft ? templateOf(draft, target) : null;
+  const usingGeneral = draft !== null && template === null;
 
   const saveBar = ready && (
     <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-end">
@@ -181,7 +243,15 @@ export function OrderLabelsEditor() {
           Cambios sin guardar
         </span>
       )}
-      <Button variant="outline" size="sm" disabled={saving} onClick={() => setRestoreTarget(target)}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={saving || usingGeneral}
+        title={usingGeneral ? USES_GENERAL : undefined}
+        // El botón deshabilitado no recibe el puntero (`Button`): sin esto, el `title` no se vería.
+        className={cn(usingGeneral && "disabled:pointer-events-auto disabled:cursor-not-allowed")}
+        onClick={() => setRestoreTarget(target)}
+      >
         <RotateCcw aria-hidden="true" />
         Restaurar predeterminado
       </Button>
@@ -217,11 +287,13 @@ export function OrderLabelsEditor() {
       </div>
     );
   } else {
-    const template = templateOf(draft, target);
-    // F3 solo edita picking y la General, que siempre existen; F4 usará la General para un courier sin variante.
+    // Un courier sin variante se ve con la General.
     const previewTemplate = template ?? draft.general;
     const size = sizeName(previewTemplate.size, draft.paperSizes);
-    const subtitle = tab === "picking" ? `Picking · ${size}` : `Despacho · General · ${size}`;
+    let subtitle: string;
+    if (tab === "picking") subtitle = `Picking · ${size}`;
+    else if (selectedName === null) subtitle = `Despacho · General · ${size}`;
+    else subtitle = `Despacho · ${selectedName}${usingGeneral ? " (usa General)" : ""} · ${size}`;
     const panelId = `etiquetas-panel-${tab}`;
 
     body = (
@@ -265,36 +337,40 @@ export function OrderLabelsEditor() {
         </div>
 
         <div role="tabpanel" id={panelId} aria-labelledby={`etiquetas-tab-${tab}`} className={LAYOUT}>
-          <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+          <div className="min-w-0">
+            {/* Fuera del fieldset: elegir courier sigue permitido mientras se guarda; crear y eliminar, no. */}
             {tab === "despacho" && (
-              <div className="mb-4 flex items-start gap-2.5 rounded-[10px] bg-primary/5 p-3 text-[12.5px] leading-relaxed text-primary">
-                <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <div>
-                  La plantilla <b>General</b> se usa para todos los couriers que no tienen variante propia. Aquí puedes{" "}
-                  <b>quitar</b> datos (interruptores), <b>editar</b> los títulos que se imprimen y <b>agregar</b>{" "}
-                  información con Campos propios.
-                </div>
-              </div>
+              <CourierVariantPanel
+                couriers={couriers}
+                variants={draft.variants}
+                selected={selectedId}
+                onSelect={setCourierId}
+                onCreate={createVariant}
+                onDelete={deleteVariant}
+                editsDisabled={saving}
+              />
             )}
-            {template && (
-              <>
-                <PaperSizePanel tipo={tab} template={template} paperSizes={draft.paperSizes} onChange={onChange} />
-                <HeaderPanel
-                  template={template}
-                  onChange={onChange}
-                  companyName={company.name}
-                  companyLogoUrl={company.logoUrl ?? null}
-                  stores={company.stores ?? []}
-                  logos={draft.logos}
-                  savedLogos={saved.logos}
-                  onPickLogo={pickLogo}
-                  onRemoveLogo={removeLogo}
-                />
-                <BlocksPanel tipo={tab} template={template} onChange={onChange} />
-                <RulesPanel template={template} onChange={onChange} />
-              </>
-            )}
-          </fieldset>
+            <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+              {template && (
+                <>
+                  <PaperSizePanel tipo={tab} template={template} paperSizes={draft.paperSizes} onChange={onChange} />
+                  <HeaderPanel
+                    template={template}
+                    onChange={onChange}
+                    companyName={company.name}
+                    companyLogoUrl={company.logoUrl ?? null}
+                    stores={company.stores ?? []}
+                    logos={draft.logos}
+                    savedLogos={saved.logos}
+                    onPickLogo={pickLogo}
+                    onRemoveLogo={removeLogo}
+                  />
+                  <BlocksPanel tipo={tab} template={template} onChange={onChange} />
+                  <RulesPanel template={template} onChange={onChange} />
+                </>
+              )}
+            </fieldset>
+          </div>
 
           <div className="lg:sticky lg:top-4">
             <LivePreview
@@ -304,6 +380,7 @@ export function OrderLabelsEditor() {
               paperSizes={draft.paperSizes}
               company={labelCompany}
               subtitle={subtitle}
+              sampleCourier={sampleCourier}
             />
           </div>
         </div>
@@ -311,7 +388,7 @@ export function OrderLabelsEditor() {
         <ConfirmDialog
           open={restoreTarget !== null}
           title="Restaurar predeterminado"
-          description={`Se restablece ${restoreWhat(restoreTarget ?? target)} al diseño estándar de POWIP. Los logos de tus tiendas no cambian.`}
+          description={`Se restablece ${restoreWhat(restoreTarget ?? target, courierName)} al diseño estándar de POWIP. Los logos de tus tiendas no cambian.`}
           confirmLabel="Restaurar"
           onConfirm={confirmRestore}
           onCancel={() => setRestoreTarget(null)}

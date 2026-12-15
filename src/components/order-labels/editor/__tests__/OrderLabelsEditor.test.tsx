@@ -3,18 +3,22 @@
  * barra de guardado, pestañas con `?tab=`, restaurar con confirmación, fallos del guardado, guardián de cambios sin
  * guardar y logos por tienda (pendientes hasta guardar; un logo que termina de prepararse tarde no se usa).
  * Rulings R2 (mocks limpios y URL restaurada), R6(a) (encabezado `HeaderConfig`) y m6.
+ *
+ * FEAT-40 F4 T2 — variantes de despacho por courier: chips, `?courier=` (una vez, con el editor listo), un courier
+ * que no está en la lista cuenta como General, crear/eliminar variante, restaurar y vista previa por courier.
  */
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import type { LabelTemplate } from "@/lib/order-labels/types";
+import { makeVariant } from "../advancedEdits";
 import { editorStateFrom, type EditorState } from "../editorState";
 import { prepareLabelImage } from "../labelImage";
 import { LivePreview } from "../LivePreview";
 import { OrderLabelsEditor } from "../OrderLabelsEditor";
 import { useLabelEditor, type LabelEditor } from "../useLabelEditor";
-import { templatesResponseFixture } from "./fixtures";
+import { labelTemplateFixture, templatesResponseFixture } from "./fixtures";
 
 const push = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/configuracion/etiquetas" }));
@@ -43,8 +47,7 @@ const asRole = (r: string | null) => {
   role = r;
 };
 
-function makeEditor(): LabelEditor {
-  const data = templatesResponseFixture();
+function makeEditor(data = templatesResponseFixture()): LabelEditor {
   const state = editorStateFrom(data, STORES);
   return {
     status: "ready",
@@ -393,6 +396,186 @@ describe("OrderLabelsEditor", () => {
       expect(fake.updateState).not.toHaveBeenCalled();
       expect(toast.success).not.toHaveBeenCalled();
       expect(toast.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("variantes por courier", () => {
+    const USES_GENERAL_TITLE = "Este courier usa la General: elige General o crea una variante";
+    const SHALOM = { id: "c-shalom", name: "Shalom" };
+    const OLVA = { id: "c-olva", name: "Olva Courier" };
+
+    /** Editor con una variante guardada para Shalom (más chica, para distinguirla de la General). */
+    const withShalomVariant = () => {
+      fake = makeEditor(
+        templatesResponseFixture({ variants: [labelTemplateFixture("despacho", { id: "t-shalom", courier_id: "c-shalom", is_default: false, size: "10x10" })] }),
+      );
+    };
+
+    const chip = (name: RegExp) => screen.getByRole("button", { name });
+
+    it("?courier= abre la variante de ese courier", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-olva");
+      render(<OrderLabelsEditor />);
+      expect(await screen.findByRole("button", { name: /Olva Courier.*usa General/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByText("Tamaño de papel")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Restaurar predeterminado/ })).toBeDisabled();
+    });
+
+    it("?courier= desconocido se ignora: Despacho queda en General", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-borrado");
+      render(<OrderLabelsEditor />);
+      expect(await screen.findByRole("button", { name: /General.*base para todos/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Tamaño de papel")).toBeInTheDocument();
+      expect(lastPreviewProps()).toEqual(expect.objectContaining({ subtitle: "Despacho · General · 10 × 15 cm", sampleCourier: null }));
+    });
+
+    it("?courier= abre Despacho aunque ?tab= diga otra cosa", () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=picking&courier=c-olva");
+      render(<OrderLabelsEditor />);
+      expect(screen.getByRole("tab", { name: /Etiqueta de despacho/ })).toHaveAttribute("aria-selected", "true");
+      expect(chip(/Olva Courier.*usa General/i)).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("?courier= se aplica cuando el editor queda listo, y una sola vez", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?courier=c-olva");
+      // Mientras carga todavía no hay couriers: aplicarlo ahora lo descartaría como desconocido.
+      editor({ status: "loading", data: undefined, draft: null, saved: null });
+      const { rerender } = render(<OrderLabelsEditor />);
+      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+
+      fake = makeEditor();
+      rerender(<OrderLabelsEditor />);
+      expect(screen.getByRole("tab", { name: /Etiqueta de despacho/ })).toHaveAttribute("aria-selected", "true");
+      expect(chip(/Olva Courier.*usa General/i)).toHaveAttribute("aria-pressed", "true");
+
+      await userEvent.click(chip(/General.*base para todos/i));
+      editor({ data: { ...fake.data!, couriers: [...fake.data!.couriers] } });   // una recarga del listado
+      rerender(<OrderLabelsEditor />);
+      expect(chip(/General.*base para todos/i)).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("un courier sin variante: sin paneles, vista previa de la General con su courier y restaurar deshabilitado", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-olva");
+      const { rerender } = render(<OrderLabelsEditor />);
+      expect(screen.queryByText("Contenido de la etiqueta")).not.toBeInTheDocument();
+      const props = lastPreviewProps();
+      expect(props).toEqual(
+        expect.objectContaining({ tipo: "despacho", subtitle: "Despacho · Olva Courier (usa General) · 10 × 15 cm", sampleCourier: OLVA }),
+      );
+      expect(props.template).toBe(fake.draft!.general);
+      expect(screen.getByRole("button", { name: /Restaurar predeterminado/ })).toHaveAttribute("title", USES_GENERAL_TITLE);
+
+      // Sin churn: el mismo courier es el mismo objeto en el siguiente render.
+      rerender(<OrderLabelsEditor />);
+      expect(lastPreviewProps().sampleCourier).toBe(props.sampleCourier);
+
+      // En picking no hay courier de ejemplo.
+      await userEvent.click(screen.getByRole("tab", { name: /Etiqueta de picking/ }));
+      expect(lastPreviewProps().sampleCourier).toBeNull();
+      expect(screen.getByRole("button", { name: /Restaurar predeterminado/ })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /Restaurar predeterminado/ })).not.toHaveAttribute("title");
+    });
+
+    it("«Editar la General (afecta a todos)» vuelve a la General", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-olva");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar la General (afecta a todos)" }));
+      expect(chip(/General.*base para todos/i)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("Tamaño de papel")).toBeInTheDocument();
+    });
+
+    it("crear variante actualiza el estado y avisa", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(chip(/Olva Courier.*usa General/i));
+      await userEvent.click(screen.getByRole("button", { name: "Crear variante para Olva Courier" }));
+      expect(fake.updateState).toHaveBeenCalledTimes(1);
+      const next = appliedState();
+      expect(next.variants["c-olva"]).toEqual(makeVariant(fake.draft!.general, "c-olva"));
+      expect(next.variants["c-olva"]).not.toBe(fake.draft!.general);
+      expect(toast.success).toHaveBeenCalledWith("Variante creada para Olva Courier. Ajústala y guarda.");
+    });
+
+    it("crear variante no pisa una que ya existe", async () => {
+      withShalomVariant();
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-olva");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Crear variante para Olva Courier" }));
+      const existing = { ...fake.draft!, variants: { ...fake.draft!.variants, "c-olva": fake.draft!.variants["c-shalom"] } };
+      expect(appliedState(existing)).toBe(existing);
+    });
+
+    it("con variante: se editan sus paneles, subtítulo propio y restaurar restablece la variante", async () => {
+      withShalomVariant();
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(chip(/Shalom.*variante propia/i));
+      expect(screen.getByText("Tamaño de papel")).toBeInTheDocument();
+      expect(lastPreviewProps()).toEqual(expect.objectContaining({ subtitle: "Despacho · Shalom · 10 × 10 cm", sampleCourier: SHALOM }));
+      expect(lastPreviewProps().template).toBe(fake.draft!.variants["c-shalom"]);
+
+      await userEvent.click(screen.getByRole("button", { name: /^10 × 15 cm/ }));
+      expect(fake.update).toHaveBeenLastCalledWith({ tab: "despacho", courierId: "c-shalom" }, expect.any(Function));
+
+      expect(screen.getByRole("button", { name: /Restaurar predeterminado/ })).toBeEnabled();
+      await userEvent.click(screen.getByRole("button", { name: /Restaurar predeterminado/ }));
+      expect(
+        screen.getByText("Se restablece la variante de Shalom al diseño estándar de POWIP. Los logos de tus tiendas no cambian."),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: "c-shalom" });
+    });
+
+    it("eliminar variante actualiza el estado y avisa", async () => {
+      withShalomVariant();
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar variante" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      expect(appliedState().variants).toEqual({});
+      expect(toast.success).toHaveBeenCalledWith("Shalom ahora usa la plantilla General");
+    });
+
+    it("un courier elegido que desaparece de la lista cuenta como General en todo", async () => {
+      withShalomVariant();
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
+      const { rerender } = render(<OrderLabelsEditor />);
+      expect(chip(/Shalom.*variante propia/i)).toHaveAttribute("aria-pressed", "true");
+      // Se abre «Restaurar» de la variante y, entre medio, Shalom deja de estar (desactivado o cambio de empresa).
+      await userEvent.click(screen.getByRole("button", { name: /Restaurar predeterminado/ }));
+
+      editor({ data: { ...fake.data!, couriers: [OLVA] } });
+      rerender(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      expect(fake.restore).not.toHaveBeenCalled();
+
+      expect(chip(/General.*base para todos/i)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByRole("button", { name: /Shalom/ })).not.toBeInTheDocument();
+      expect(screen.getByText("Tamaño de papel")).toBeInTheDocument();
+      expect(lastPreviewProps()).toEqual(expect.objectContaining({ subtitle: "Despacho · General · 10 × 15 cm", sampleCourier: null }));
+      expect(lastPreviewProps().template).toBe(fake.draft!.general);
+
+      await userEvent.click(screen.getByRole("button", { name: /Restaurar predeterminado/ }));
+      expect(
+        screen.getByText("Se restablece la plantilla General de despacho al diseño estándar de POWIP. Los logos de tus tiendas no cambian."),
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: null });
+    });
+
+    it("guardando no se crea ni se elimina una variante, pero se puede elegir el courier", async () => {
+      withShalomVariant();
+      editor({ dirty: true, saving: true });
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(chip(/Olva Courier.*usa General/i));
+      expect(chip(/Olva Courier.*usa General/i)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Crear variante para Olva Courier" })).toBeDisabled();
+
+      await userEvent.click(chip(/Shalom.*variante propia/i));
+      expect(chip(/Shalom.*variante propia/i)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Eliminar variante" })).toBeDisabled();
+      expect(fake.updateState).not.toHaveBeenCalled();
     });
   });
 });
