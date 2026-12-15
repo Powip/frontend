@@ -38,6 +38,8 @@ import {
   usePersonasEmpresa,
   Vacio,
 } from "./EquipoUi";
+import { CompColaboradores } from "./comp/CompColaboradores";
+import { CompReglas } from "./comp/CompReglas";
 import {
   AREA_LABEL,
   areaDeRol,
@@ -114,7 +116,7 @@ export function inputDe(
 }
 
 export function ConfiguracionScreen() {
-  const [tab, setTab] = useState<"config" | "historial">("config");
+  const [tab, setTab] = useState<"comisiones" | "reglas" | "config" | "historial">("comisiones");
   const [periodo, setPeriodo] = useState(periodoActual);
   return (
     <EquipoFrame
@@ -129,11 +131,16 @@ export function ConfiguracionScreen() {
         value={tab}
         onChange={setTab}
         items={[
-          { id: "config", label: "Configuración" },
+          { id: "comisiones", label: "Comisiones" },
+          { id: "reglas", label: "Reglas generales" },
+          { id: "config", label: "Metas y funciones" },
           { id: "historial", label: "Historial de cambios" },
         ]}
       />
-      {tab === "config" ? <Configuracion periodo={periodo} /> : <HistorialCambios />}
+      {tab === "comisiones" && <CompColaboradores />}
+      {tab === "reglas" && <CompReglas />}
+      {tab === "config" && <Configuracion periodo={periodo} />}
+      {tab === "historial" && <HistorialCambios />}
     </EquipoFrame>
   );
 }

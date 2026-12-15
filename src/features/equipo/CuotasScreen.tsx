@@ -16,6 +16,7 @@ import type {
   MiembroResumen,
 } from "@/services/equipoService";
 import { aprobarComisiones, getEquipoResumen } from "@/services/equipoService";
+import { CompLiquidacion } from "./comp/CompLiquidacion";
 import {
   Avatar,
   Barra,
@@ -90,14 +91,18 @@ export function CuotasScreen() {
           { id: "comisiones", label: "Comisiones" },
         ]}
       />
-      {resumen.isLoading && <Skeleton className="h-64 w-full rounded-xl" />}
+      {resumen.isLoading && tab !== "comisiones" && <Skeleton className="h-64 w-full rounded-xl" />}
       {resumen.isError && (
         <Vacio texto={errorTexto(resumen.error, "No se pudo cargar el resumen del equipo.")} />
       )}
       {resumen.data && tab === "resumen" && <ResumenTab data={resumen.data} nombre={nombre} />}
       {resumen.data && tab === "area" && <PorAreaTab data={resumen.data} nombre={nombre} />}
-      {resumen.data && tab === "comisiones" && (
-        <ComisionesTab data={resumen.data} nombre={nombre} />
+      {tab === "comisiones" && (
+        // Comisiones v2: si nadie tiene esquema nuevo, se mantiene la tabla anterior.
+        <CompLiquidacion
+          periodo={periodo}
+          sinEsquema={resumen.data && <ComisionesTab data={resumen.data} nombre={nombre} />}
+        />
       )}
     </EquipoFrame>
   );
