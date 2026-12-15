@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLabelTemplates } from "@/hooks/useOrderLabels";
+import { orderLabelsKeys, useLabelTemplates } from "@/hooks/useOrderLabels";
 import type { LabelTemplate, LabelTemplatesResponse } from "@/lib/order-labels/types";
 import { tokenStore } from "@/lib/tokenStore";
 import { createLabelEditorApi, fetchLabelDefaults } from "@/services/orderLabelsService";
@@ -46,9 +46,6 @@ interface Seeded {
 }
 
 const NO_FAILURES: SaveFailure[] = [];
-const TEMPLATES_PREFIX = ["order-labels", "templates"];   // todas las empresas: la clave de F2 termina en el id
-const DEFAULTS_KEY = ["order-labels", "defaults"];         // los de POWIP, iguales para toda empresa (contratos §6.3)
-
 const SAVED = "Plantillas guardadas. Se usan desde la próxima impresión.";
 const PARTIAL = "No se guardó todo. Revisa el detalle arriba.";
 const BROKEN = "No se pudieron guardar los cambios. Intenta de nuevo.";
@@ -146,7 +143,7 @@ export function useLabelEditor(): LabelEditor {
       if (!stillOn(seededFor, generation)) return;
       let defaults: Awaited<ReturnType<typeof fetchLabelDefaults>>;
       try {
-        defaults = await queryClient.fetchQuery({ queryKey: DEFAULTS_KEY, queryFn: () => fetchLabelDefaults(), staleTime: Infinity });
+        defaults = await queryClient.fetchQuery({ queryKey: orderLabelsKeys.defaults, queryFn: () => fetchLabelDefaults(), staleTime: Infinity });
       } catch {
         if (stillOn(seededFor, generation)) toast.error(DEFAULTS_FAILED);
         return;
@@ -201,7 +198,7 @@ export function useLabelEditor(): LabelEditor {
       savingRef.current = false;
       setSaving(false);
       // También si se cortó o cambió la empresa: lo que alcanzó a guardarse deja viejo el listado en caché.
-      void queryClient.invalidateQueries({ queryKey: TEMPLATES_PREFIX });
+      void queryClient.invalidateQueries({ queryKey: orderLabelsKeys.templatesAll });
     }
   }, [current, dirty, company, data, queryClient, updateCompany, stillOn]);
 

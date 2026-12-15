@@ -7,7 +7,12 @@ import { fetchLabelTemplates } from "@/services/orderLabelsService";
 
 export const orderLabelsKeys = {
   all: ["order-labels"] as const,
+  /** Prefijo de las plantillas de todas las empresas: invalidarlo alcanza a la clave de cada una. */
+  templatesAll: ["order-labels", "templates"] as const,
   templates: (companyId: string) => ["order-labels", "templates", companyId] as const,
+  /** Los diseños predeterminados de POWIP: iguales para toda empresa. */
+  defaults: ["order-labels", "defaults"] as const,
+  sampleOrders: (companyId: string) => ["order-labels", "sample-orders", companyId] as const,
 };
 
 export function labelTemplatesQuery(companyId: string) {

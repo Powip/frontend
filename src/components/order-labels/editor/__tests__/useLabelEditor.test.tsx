@@ -17,7 +17,7 @@ import { toggleBlock } from "../templateEdits";
 import { useLabelEditor } from "../useLabelEditor";
 import { labelTemplateFixture, templatesResponseFixture } from "./fixtures";
 
-jest.mock("@/hooks/useOrderLabels", () => ({ useLabelTemplates: jest.fn() }));
+jest.mock("@/hooks/useOrderLabels", () => ({ ...jest.requireActual("@/hooks/useOrderLabels"), useLabelTemplates: jest.fn() }));   // las claves (orderLabelsKeys) son las reales
 jest.mock("@/services/orderLabelsService", () => ({ fetchLabelDefaults: jest.fn(), createLabelEditorApi: jest.fn() }));
 jest.mock("../saveEditor", () => ({ saveEditor: jest.fn() }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));

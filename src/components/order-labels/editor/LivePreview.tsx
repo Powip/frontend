@@ -22,6 +22,7 @@ import { AlertTriangle, Check, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { orderLabelsKeys } from "@/hooks/useOrderLabels";
 import { labelDocument } from "@/lib/order-labels/document";
 import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
 import { createIframeMeasurer } from "@/lib/order-labels/measure";
@@ -74,7 +75,7 @@ interface PreviewResult {
 
 function sampleOrdersQuery(companyId: string) {
   return {
-    queryKey: ["order-labels", "sample-orders", companyId] as const,
+    queryKey: orderLabelsKeys.sampleOrders(companyId),
     // Los servicios toman la empresa de la sesión: si ya es otra que la de la clave, se corta sin pedir nada (lo que
     // llegara quedaría en la caché bajo la empresa anterior). Mismo criterio que el listado de plantillas de F2.
     queryFn: async (): Promise<LabelOrder[]> => {

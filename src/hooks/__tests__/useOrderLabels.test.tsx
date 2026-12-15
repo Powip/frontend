@@ -41,6 +41,14 @@ describe("useOrderLabels", () => {
     expect(client.getQueryData(["order-labels", "templates", "co-1"])).toEqual(templatesResponse());
   });
 
+  it("las claves del editor (plantillas de todas las empresas, defaults, pedidos de muestra) salen del mismo objeto", () => {
+    expect(orderLabelsKeys.templatesAll).toEqual(["order-labels", "templates"]);
+    expect(orderLabelsKeys.defaults).toEqual(["order-labels", "defaults"]);
+    expect(orderLabelsKeys.sampleOrders("co-1")).toEqual(["order-labels", "sample-orders", "co-1"]);
+    // `templatesAll` es el prefijo de la clave de cada empresa: invalidarla alcanza a todas.
+    expect(orderLabelsKeys.templates("co-1").slice(0, orderLabelsKeys.templatesAll.length)).toEqual(orderLabelsKeys.templatesAll);
+  });
+
   it("bandera apagada, error o carga → false (las pantallas imprimen como hoy)", async () => {
     jest.mocked(fetchLabelTemplates).mockResolvedValueOnce(templatesResponse({ enabled: false }));
     const off = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
