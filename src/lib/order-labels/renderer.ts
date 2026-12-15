@@ -210,8 +210,11 @@ function envio(c: Ctx): string {
     on(c, "envio", "modalidad") ? modalidadText(c.o) : null,
     on(c, "envio", "almacen") ? titled(c, "envio.almacen", c.o.almacen) : null,
   ].filter(isString).join(" · ");
-  // La oficina igual a la agencia no se repite: la agencia sale una sola vez (doc §10.2).
-  const oficinaRepetida = hasText(c.o.oficina) && folded(c.o.oficina) === folded(c.o.agencia);
+  // La agencia sale UNA vez (doc §10.2): la oficina igual a la agencia se omite solo si el bloque Cliente
+  // de verdad imprime la agencia; si no (dirección o Cliente apagados), la oficina es el único lugar donde sale.
+  const agenciaImpresa = isBlockVisible(c.t, "cliente") && on(c, "cliente", "direccion")
+    && c.o.modalidad === "agencia" && hasText(addressText(c.o));
+  const oficinaRepetida = agenciaImpresa && hasText(c.o.oficina) && folded(c.o.oficina) === folded(c.o.agencia);
   const retiro = [
     on(c, "envio", "tracking") ? titled(c, "envio.tracking", c.o.tracking) : null,
     on(c, "envio", "oficina") && !oficinaRepetida ? titled(c, "envio.oficina", c.o.oficina) : null,

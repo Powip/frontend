@@ -149,3 +149,11 @@ it("campos propios solo en la última etiqueta", () => {
   expect(render(ORD_155373, t, { from: 0, to: 5, page: 1, pages: 2, last: false }).querySelector('[data-blk="custom"]')).toBeNull();
   expect(text(render(ORD_155373, t, { from: 5, to: 6, page: 2, pages: 2, last: true }).querySelector('[data-blk="custom"]'))).toBe("Frágil");
 });
+it("oficina igual a la agencia: sale en el envío si el cliente no imprime la agencia (la agencia va una vez, no cero)", () => {
+  const sinDireccion = render(ORD_158663, setBlock(pick, "cliente", { fields: { direccion: false } }));
+  expect(text(sinDireccion.querySelector('[data-sub="retiro"]'))).toBe("Tracking: SH-998877 · Oficina: Shalom Andahuaylas · Código: 123456 · Clave: 4821");
+  expect(text(sinDireccion.body).match(/Shalom Andahuaylas/g)).toHaveLength(1);
+  const sinCliente = render(ORD_158663, setBlock(pick, "cliente", { on: false }));
+  expect(text(sinCliente.querySelector('[data-sub="retiro"]'))).toContain("Oficina: Shalom Andahuaylas");
+  expect(text(sinCliente.body).match(/Shalom Andahuaylas/g)).toHaveLength(1);
+});
