@@ -489,6 +489,22 @@ describe("BlocksPanel", () => {
       rerender(<BlocksPanel tipo="despacho" template={{ ...t }} onChange={onChange} />);
       expect(document.activeElement).toBe(other);
     });
+
+    it("después de devolver el foco a la flecha, un render posterior no se lo quita a otro control", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await userEvent.click(arrow("Bajar", name));
+      const moved = apply(t);
+      browserDropsFocus();
+      rerender(<BlocksPanel tipo="despacho" template={moved} onChange={onChange} />);
+      expect(document.activeElement).toBe(arrow("Bajar", name));
+
+      // El usuario pasa a otro control; un render con una plantilla nueva (equivalente) no lo manda de vuelta a la flecha.
+      const other = screen.getByRole("switch", { name: "Mostrar Remitente" });
+      other.focus();
+      rerender(<BlocksPanel tipo="despacho" template={{ ...moved, config: { ...moved.config } }} onChange={onChange} />);
+      expect(document.activeElement).toBe(other);
+    });
   });
 
   it("botones con type=button (no envían el formulario de la pantalla)", async () => {
