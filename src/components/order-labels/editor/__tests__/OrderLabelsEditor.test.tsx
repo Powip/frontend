@@ -13,9 +13,9 @@
  * plantilla y al campo donde se eligió (si el campo ya no está o dejó de ser imagen, si cambió la empresa o se salió
  * de la pantalla, se descarta); el pedido de ejemplo de la vista previa llega al panel sin volver a avisar.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { enrichLabelOrder } from "@/lib/order-labels/enrich";
@@ -1070,6 +1070,99 @@ describe("OrderLabelsEditor", () => {
         expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
         expect(fake.updateState).not.toHaveBeenCalled();
         expect(toast.success).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("el foco vuelve al botón que abrió el diálogo", () => {
+      // Un borrador de verdad: las ediciones se aplican y la pantalla se vuelve a dibujar (una medida borrada desaparece).
+      function useStatefulEditor(): LabelEditor {
+        const [draft, setDraft] = useState(fake.draft!);
+        return { ...fake, draft, updateState: (edit) => setDraft((d) => edit(d)) };
+      }
+      beforeEach(() => {
+        jest.mocked(useLabelEditor).mockImplementation(useStatefulEditor);
+      });
+      const createButton = () => screen.getByRole("button", { name: /Otra medida/ });
+      const focusOn = (get: () => HTMLElement) => waitFor(() => expect(get()).toHaveFocus());
+
+      it("Cancelar en el diálogo de una medida: el lápiz de esa medida", async () => {
+        withSizes([OLVA, PROVISORIA]);
+        render(<OrderLabelsEditor />);
+        const pencil = screen.getByRole("button", { name: "Editar medida Provisoria" });
+        await userEvent.click(pencil);
+        await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+        await focusOn(() => pencil);
+      });
+
+      it("Escape en el diálogo de una medida nueva: «Otra medida»", async () => {
+        withSizes([OLVA]);
+        render(<OrderLabelsEditor />);
+        await userEvent.click(createButton());
+        expect(dialogBox()).toBeInTheDocument();
+        await userEvent.keyboard("{Escape}");
+        await focusOn(createButton);
+      });
+
+      it("guardar una medida nueva: «Otra medida»", async () => {
+        withSizes([OLVA]);
+        render(<OrderLabelsEditor />);
+        await userEvent.click(createButton());
+        await typeInto("Ancho (mm)", "100");
+        await typeInto("Alto (mm)", "120");
+        await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        await focusOn(createButton);
+      });
+
+      it("guardar el cambio de nombre de una medida: su lápiz (ya con el nombre nuevo)", async () => {
+        withSizes([OLVA]);
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+        await typeInto("Nombre", "Olva grande");
+        await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+        await focusOn(() => screen.getByRole("button", { name: "Editar medida Olva grande" }));
+      });
+
+      it("el lápiz de otra medida no se confunde con el de la que se abrió", async () => {
+        withSizes([OLVA, PROVISORIA]);
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: "Editar medida Provisoria" }));
+        await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+        await focusOn(() => screen.getByRole("button", { name: "Editar medida Provisoria" }));
+        expect(screen.getByRole("button", { name: "Editar medida Olva" })).not.toHaveFocus();
+      });
+
+      it("«Eliminar medida»: el foco queda en la confirmación, no se lo lleva el diálogo que se cierra", async () => {
+        withSizes([OLVA], { picking: "u1" });
+        render(<OrderLabelsEditor />);
+        const pencil = screen.getByRole("button", { name: "Editar medida Olva" });
+        await userEvent.click(pencil);
+        await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+        const confirm = screen.getByRole("alertdialog");
+        // Radix devuelve el foco al cerrar un diálogo en el turno siguiente: se espera a que pase.
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect(confirm).toContainElement(document.activeElement as HTMLElement);
+        expect(pencil).not.toHaveFocus();
+      });
+
+      it("cancelar la confirmación de borrado: el lápiz de la medida", async () => {
+        withSizes([OLVA], { picking: "u1" });
+        render(<OrderLabelsEditor />);
+        const pencil = screen.getByRole("button", { name: "Editar medida Olva" });
+        await userEvent.click(pencil);
+        await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+        await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancelar" }));
+        await focusOn(() => pencil);
+      });
+
+      it("borrar la medida (ya no hay lápiz): «Otra medida»", async () => {
+        withSizes([OLVA], { picking: "u1" });
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+        await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+        await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Eliminar" }));
+        expect(screen.queryByRole("button", { name: "Editar medida Olva" })).not.toBeInTheDocument();
+        await focusOn(createButton);
       });
     });
 

@@ -31,7 +31,8 @@
  * «Eliminar medida» cierra el diálogo y pide confirmación con cuántas plantillas la usan (cuenta del momento de abrirla):
  * al confirmar, esas plantillas pasan a «10 × 15 cm». Una medida provisoria (aún no creada en el servidor) se edita y se
  * elimina igual: nunca se mandó, así que al guardar simplemente no se crea. Los diálogos de la medida (y la confirmación)
- * son de la empresa que se editaba: al cambiar de empresa se cierran.
+ * son de la empresa que se editaba: al cambiar de empresa se cierran. Al cerrarse, el foco vuelve al botón que abrió el
+ * flujo (el lápiz de la medida o «Otra medida»); si ese lápiz ya no está (medida eliminada), a «Otra medida».
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -73,6 +74,9 @@ const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
 const USES_GENERAL = "Este courier usa la General: elige General o crea una variante";
 const NO_COURIERS: CourierOption[] = [];
 const SIZE_DIALOG_CLOSED = { open: false, sizeId: null };
+
+/** Lo que abrió el flujo de una medida: el lápiz de esa medida (`edit`) o «Otra medida» (`new`). */
+type SizeOpener = { kind: "new" } | { kind: "edit"; sizeId: string };
 
 const TABS: { tab: EditorTab; label: string; Icon: LucideIcon }[] = [
   { tab: "picking", label: "Etiqueta de picking", Icon: Package },
@@ -128,6 +132,8 @@ export function OrderLabelsEditor() {
   const mountedRef = useRef(true);
   const companyIdRef = useRef(companyId);
   const draftRef = useRef(draft);   // el borrador del último render, para una imagen que termina de prepararse después
+  const sizeOpenerRef = useRef<SizeOpener | null>(null);   // qué botón abrió el flujo de la medida (para devolverle el foco)
+  const sizeFlowOpenRef = useRef(false);   // hay un diálogo de la medida abierto: Radix cierra uno y abre el otro
 
   useEffect(() => {
     mountedRef.current = true;
@@ -143,6 +149,11 @@ export function OrderLabelsEditor() {
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+
+  const sizeFlowOpen = sizeDialog.open || (sizeToDelete?.open ?? false);
+  useEffect(() => {
+    sizeFlowOpenRef.current = sizeFlowOpen;
+  }, [sizeFlowOpen]);
 
   // Una vez al montar, como Gestión de Tiendas. `?courier=` se aplica cuando el editor está listo (efecto siguiente).
   useEffect(() => {
@@ -294,9 +305,32 @@ export function OrderLabelsEditor() {
     [updateState, courierName],
   );
 
-  const openNewSize = () => setSizeDialog({ open: true, sizeId: null });
-  const openEditSize = (sizeId: string) => setSizeDialog({ open: true, sizeId });
+  const openNewSize = () => {
+    sizeOpenerRef.current = { kind: "new" };
+    setSizeDialog({ open: true, sizeId: null });
+  };
+  const openEditSize = (sizeId: string) => {
+    sizeOpenerRef.current = { kind: "edit", sizeId };
+    setSizeDialog({ open: true, sizeId });
+  };
   const closeSizeDialog = () => setSizeDialog((d) => ({ ...d, open: false }));
+
+  /**
+   * Al cerrarse el diálogo de la medida o la confirmación de borrado, el foco vuelve al botón que abrió el flujo (Radix
+   * no lo hace: los diálogos no tienen un `Trigger`). Sin ese lápiz (la medida se eliminó) va a «Otra medida»; sin ninguno
+   * de los dos, queda lo de Radix. Con «Eliminar medida» un diálogo se cierra mientras abre el otro: ahí no se toca.
+   */
+  const focusSizeOpener = (event: Event) => {
+    if (sizeFlowOpenRef.current) return;
+    const opener = sizeOpenerRef.current;
+    sizeOpenerRef.current = null;
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>("[data-size-edit], [data-size-create]"));
+    const pencil = opener?.kind === "edit" ? buttons.find((b) => b.dataset.sizeEdit === opener.sizeId) : undefined;
+    const target = pencil ?? buttons.find((b) => b.dataset.sizeCreate !== undefined);
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
 
   const saveSize = (input: LabelPaperSizeInput) => {
     const sizeId = sizeDialog.sizeId;
@@ -518,6 +552,7 @@ export function OrderLabelsEditor() {
           onSave={saveSize}
           onDelete={askDeleteSize}
           onClose={closeSizeDialog}
+          onCloseAutoFocus={focusSizeOpener}
         />
 
         <ConfirmDialog
@@ -531,6 +566,7 @@ export function OrderLabelsEditor() {
           confirmLabel="Eliminar"
           onConfirm={confirmDeleteSize}
           onCancel={() => setSizeToDelete((d) => (d ? { ...d, open: false } : d))}
+          onCloseAutoFocus={focusSizeOpener}
         />
       </>
     );

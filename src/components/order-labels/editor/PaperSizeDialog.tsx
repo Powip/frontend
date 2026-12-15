@@ -28,6 +28,8 @@ export interface PaperSizeDialogProps {
   onSave(input: LabelPaperSizeInput): void;
   onDelete(): void;
   onClose(): void;
+  /** Opcional: a dónde va el foco al cerrar (`preventDefault` y enfocar); sin él, el comportamiento de Radix. */
+  onCloseAutoFocus?(event: Event): void;
 }
 
 const NAME_MAX = 60;   // contratos §6.2
@@ -44,7 +46,7 @@ const formOf = (size: LabelPaperSize | null): PaperSizeForm =>
         auto: size.alto_mm === null,
       };
 
-export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: PaperSizeDialogProps) {
+export function PaperSizeDialog({ open, size, onSave, onDelete, onClose, onCloseAutoFocus }: PaperSizeDialogProps) {
   const ids = useId();
   const nameId = `${ids}-nombre`;
   const widthId = `${ids}-ancho`;
@@ -79,7 +81,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent className="sm:max-w-[460px]" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{size === null ? "Nueva medida de papel" : "Editar medida"}</DialogTitle>
           <DialogDescription>

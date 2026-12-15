@@ -105,6 +105,7 @@ export function PaperSizePanel({ tipo, template, paperSizes, onChange, onCreateS
                 type="button"
                 title="Editar medida"
                 aria-label={`Editar medida ${own.nombre}`}
+                data-size-edit={own.id}
                 onClick={() => onEditSize(own.id)}
                 className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-md text-muted-foreground hover:bg-white hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -116,6 +117,7 @@ export function PaperSizePanel({ tipo, template, paperSizes, onChange, onCreateS
         {onCreateSize && (
           <button
             type="button"
+            data-size-create=""
             onClick={onCreateSize}
             className={cn(SEG_BUTTON, "min-w-[120px] border-dashed text-primary disabled:cursor-not-allowed disabled:opacity-45")}
           >
