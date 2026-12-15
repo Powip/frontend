@@ -6,6 +6,7 @@
  * 3. Un 409 (otra persona recibió) muestra el mensaje y pide refrescar.
  * 4. El lector suma 1 por escaneo y avisa si el código no es de la compra.
  * 5. FEAT-24 H5-L: con lotes pide lote y vencimiento, parte la línea en lotes y muestra el 409 LOTE_VENCIMIENTO_DISTINTO.
+ * 6. Serie / IMEI: una casilla por unidad, obligatoria y sin repetir; Enter pasa a la siguiente y se pueden pegar varias.
  */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -57,7 +58,7 @@ async function setup() {
     </QueryClientProvider>,
   );
   // FEAT-24 H5-L: primero revisa qué productos manejan lotes.
-  await waitFor(() => expect(screen.queryByText("Revisando qué productos manejan lotes…")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText("Revisando qué productos manejan lotes, serie o IMEI…")).not.toBeInTheDocument());
   return view;
 }
 
@@ -243,5 +244,79 @@ describe("recibir OC con lotes (FEAT-24 H5-L)", () => {
     await setup();
     expect(await screen.findByText(/No se pudo revisar qué productos manejan lotes/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmar recepción (9)" })).toBeEnabled();
+  });
+});
+
+describe("recibir OC con serie / IMEI", () => {
+  // El polo va por IMEI (un celular, en la vida real); la gorra por cantidad.
+  beforeEach(() => {
+    jest.mocked(fetchVariantsByIds).mockResolvedValue([
+      { id: "v-1", sku: "POLO-SKU", companySku: null, barcode: null, productName: "Polo", attributeValues: {}, unitMode: "IMEI" },
+      { id: "v-2", sku: "GORRA-SKU", companySku: null, barcode: null, productName: "Gorra", attributeValues: {} },
+    ] as never);
+    jest.mocked(receivePurchaseOrder).mockResolvedValue({ duplicate: false, reception: {} as never, purchaseOrder: order });
+  });
+
+  it("una casilla por unidad: obligatorias, Enter pasa a la siguiente y manda un IMEI por unidad", async () => {
+    const user = userEvent.setup();
+    await setup();
+    const polo = screen.getByLabelText("Recibe ahora: Polo");
+    await user.clear(polo);
+    await user.type(polo, "2");
+    const group = screen.getByRole("group", { name: "IMEI: Polo" });
+    expect(within(group).getAllByRole("textbox")).toHaveLength(2);
+    expect(group).toHaveTextContent("Faltan 2 IMEI de 2: uno por unidad que llega.");
+    expect(screen.getByRole("button", { name: /Confirmar recepción/ })).toBeDisabled();
+    await user.type(within(group).getByLabelText("IMEI 1 de 2: Polo"), "356567123766287{Enter}");
+    await waitFor(() => expect(within(group).getByLabelText("IMEI 2 de 2: Polo")).toHaveFocus());
+    await user.keyboard("356567123766288");
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción (7)" }));
+    await waitFor(() => expect(onReceived).toHaveBeenCalled());
+    expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1].lines).toEqual([
+      { itemId: "item-1", quantity: 2, codes: ["356567123766287", "356567123766288"] },
+      { itemId: "item-2", quantity: 5 },
+    ]);
+  });
+
+  it("no deja repetir ni letras en el IMEI", async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.clear(screen.getByLabelText("Recibe ahora: Polo"));
+    await user.type(screen.getByLabelText("Recibe ahora: Polo"), "2");
+    const group = screen.getByRole("group", { name: "IMEI: Polo" });
+    await user.type(within(group).getByLabelText("IMEI 1 de 2: Polo"), "111");
+    await user.type(within(group).getByLabelText("IMEI 2 de 2: Polo"), "111");
+    expect(group).toHaveTextContent("«111» está repetido: cada unidad lleva su propio IMEI.");
+    expect(screen.getByText(/Serie o IMEI repetido en esta recepción: 111/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirmar recepción/ })).toBeDisabled();
+    await user.clear(within(group).getByLabelText("IMEI 2 de 2: Polo"));
+    await user.type(within(group).getByLabelText("IMEI 2 de 2: Polo"), "ABC");
+    expect(group).toHaveTextContent("El IMEI lleva solo números.");
+    expect(screen.getByRole("button", { name: /Confirmar recepción/ })).toBeDisabled();
+  });
+
+  it("pegar varios los reparte desde la casilla y sube lo que se recibe, sin pasar de lo pendiente", async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.clear(screen.getByLabelText("Recibe ahora: Polo"));
+    await user.type(screen.getByLabelText("Recibe ahora: Polo"), "1");
+    const group = screen.getByRole("group", { name: "IMEI: Polo" });
+    await user.click(within(group).getByLabelText("IMEI 1 de 1: Polo"));
+    await user.paste("101\n102\r\n103\t104\n105\n106");
+    expect(screen.getByLabelText("Recibe ahora: Polo")).toHaveValue(4);
+    expect(within(group).getAllByRole("textbox").map((input) => (input as HTMLInputElement).value)).toEqual(["101", "102", "103", "104"]);
+    expect(screen.getByRole("status")).toHaveTextContent("Pegaste 6: entraron 4; 2 pasan de lo pendiente (4) y no se agregaron.");
+  });
+
+  it("con cantidad 0 no hay casillas ni se manda la línea", async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.clear(screen.getByLabelText("Recibe ahora: Polo"));
+    await user.type(screen.getByLabelText("Recibe ahora: Polo"), "0");
+    expect(screen.queryByRole("group", { name: "IMEI: Polo" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Lleva IMEI: escribe cuántas unidades llegan/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Confirmar recepción (5)" }));
+    await waitFor(() => expect(onReceived).toHaveBeenCalled());
+    expect(jest.mocked(receivePurchaseOrder).mock.calls[0][1].lines).toEqual([{ itemId: "item-2", quantity: 5 }]);
   });
 });
