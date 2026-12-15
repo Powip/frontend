@@ -35,7 +35,7 @@ import {
   posApi,
 } from "@/services/posService";
 import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
-import { inputCls, PinDialog, POS_KEYS } from "../PosUi";
+import { inputCls, POS_KEYS } from "../PosUi";
 import {
   COMPROBANTES,
   esQr,
@@ -85,7 +85,6 @@ const igual = (a?: string | null, b?: string) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function VentaPanel({
-  acceso,
   pv,
   caja,
   carrito,
@@ -111,7 +110,6 @@ export function VentaPanel({
   const [recetaPara, setRecetaPara] = useState<ItemCatalogo | null>(null);
   const [qr, setQr] = useState<{ metodo: PosMetodo; monto: number } | null>(null);
   const [vale, setVale] = useState<string | null>(null);
-  const [pin, setPin] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [cobroPendiente, setCobroPendiente] = useState(false);
   const baseMesa = useRef<LineaCarrito[]>([]);
@@ -251,7 +249,6 @@ export function VentaPanel({
   };
 
   const cobro = estadoCobro(totales.total, e.pagos, e.credito, !!qr);
-  const topeDescuento = r2((totales.subtotal * acceso.config.descuentoMaxPct) / 100);
   const agregarPago = (metodo: PosMetodo) => {
     if (cobro.falta <= 0) return toast.info("El total ya está cubierto.");
     if (esQr(metodo)) return setQr({ metodo, monto: cobro.falta });
@@ -367,10 +364,6 @@ export function VentaPanel({
   const cobrar = () => {
     const falla = validar();
     if (falla) return toast.error(falla);
-    if (totales.descuento > topeDescuento)
-      return setPin(
-        `El descuento de ${soles(totales.descuento)} supera el ${acceso.config.descuentoMaxPct} % permitido.`,
-      );
     void enviar();
   };
 
@@ -1037,15 +1030,6 @@ export function VentaPanel({
             },
           })
         }
-      />
-      <PinDialog
-        open={pin !== null}
-        detalle={pin ?? undefined}
-        onClose={() => setPin(null)}
-        onOk={(valor) => {
-          setPin(null);
-          void enviar(valor);
-        }}
       />
     </div>
   );
