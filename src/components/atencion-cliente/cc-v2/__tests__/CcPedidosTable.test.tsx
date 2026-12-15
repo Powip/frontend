@@ -471,3 +471,75 @@ describe('CcPedidosTable — aviso "Cliente ya tiene pedido"', () => {
     expect(onToggle).toHaveBeenCalledWith('order-1');
   });
 });
+
+describe('CcPedidosTable — columna Asesora', () => {
+  beforeEach(() => {
+    jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+    jest.mocked(getEvaCredentials).mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const nombres = new Map([
+    ['ana', 'Ana'],
+    ['beto', 'Beto'],
+  ]);
+
+  it('sin mapa de nombres no muestra la columna', () => {
+    renderTable([makeOrder()]);
+    expect(screen.queryByRole('columnheader', { name: 'Asesora' })).not.toBeInTheDocument();
+  });
+
+  it('asesora (sin selector) ve el nombre o «Sin asesora»', () => {
+    render(
+      <CcPedidosTable
+        data={[makeOrder({ id: 'o1', ccAgenteId: 'ana' }), makeOrder({ id: 'o2', orderNumber: 'ORD-002', ccAgenteId: null })]}
+        {...baseProps}
+        asesoraNombres={nombres}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    expect(screen.getByRole('columnheader', { name: 'Asesora' })).toBeInTheDocument();
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(screen.getByText('Sin asesora')).toBeInTheDocument();
+    expect(screen.queryByTestId('cc-asesora-select')).not.toBeInTheDocument();
+  });
+
+  it('gestor cambia la asesora y puede devolver el pedido a la bolsa', async () => {
+    const user = userEvent.setup();
+    const onAsignarAsesora = jest.fn();
+    const order = makeOrder({ id: 'o1', ccAgenteId: 'ana' });
+    render(
+      <CcPedidosTable
+        data={[order]}
+        {...baseProps}
+        asesoraNombres={nombres}
+        asesorasActivas={[{ id: 'ana', nombre: 'Ana' }, { id: 'beto', nombre: 'Beto' }]}
+        onAsignarAsesora={onAsignarAsesora}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    const select = screen.getByTestId('cc-asesora-select');
+    await user.selectOptions(select, 'beto');
+    expect(onAsignarAsesora).toHaveBeenLastCalledWith(order, 'beto');
+    await user.selectOptions(select, 'Sin asesora');
+    expect(onAsignarAsesora).toHaveBeenLastCalledWith(order, null);
+  });
+
+  it('asesora pausada aparece marcada y no se puede elegir', () => {
+    render(
+      <CcPedidosTable
+        data={[makeOrder({ id: 'o1', ccAgenteId: 'ana' })]}
+        {...baseProps}
+        asesoraNombres={nombres}
+        asesorasActivas={[{ id: 'beto', nombre: 'Beto' }]}
+        onAsignarAsesora={jest.fn()}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    const pausada = screen.getByRole('option', { name: 'Ana (pausada)' }) as HTMLOptionElement;
+    expect(pausada.disabled).toBe(true);
+  });
+});
