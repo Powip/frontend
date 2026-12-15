@@ -7,6 +7,10 @@
  *   no traba la impresión. Siempre cede al menos una vez antes de `print()`.
  * - El iframe se quita con `afterprint` o a los 60 s, lo que llegue primero. La promesa se cumple cuando se abrió
  *   el diálogo de impresión, no cuando termina de imprimir (el navegador no lo avisa).
+ * - `opts.shouldPrint` se consulta justo antes de `print()`, después de la espera: la pantalla que pidió imprimir
+ *   pudo cerrarse o cambiar de sesión/empresa mientras tanto, y el diálogo no debe abrirse con datos de otra
+ *   sesión. Si da `false`, no imprime, quita el iframe y se cumple; si lanza, no imprime, quita el iframe y
+ *   rechaza con ese error (es un error de quien llama, no se esconde). Sin `opts`, imprime siempre.
  * - Si no hay ventana del iframe, o se quitó mientras esperaba, no imprime y rechaza; si `print()` falla, quita el
  *   iframe y rechaza con ese error.
  *
@@ -50,7 +54,7 @@ async function contentReady(doc: Document): Promise<void> {
   }
 }
 
-export async function printLabelDocument(documentHtml: string): Promise<void> {
+export async function printLabelDocument(documentHtml: string, opts?: { shouldPrint?: () => boolean }): Promise<void> {
   const frame = document.createElement("iframe");
   frame.setAttribute("data-order-labels", "print");
   frame.setAttribute("aria-hidden", "true");
@@ -75,6 +79,11 @@ export async function printLabelDocument(documentHtml: string): Promise<void> {
 
     await contentReady(doc);
 
+    // Antes de enganchar nada: si quien llama ya no quiere imprimir, no queda listener ni temporizador.
+    if (opts?.shouldPrint && !opts.shouldPrint()) {
+      remove();
+      return;
+    }
     // Quitado mientras esperaba (la pantalla se cerró): sin ventana no se imprime.
     win = frame.isConnected ? frame.contentWindow : null;
     if (!win) throw new Error(PREPARE_ERROR);

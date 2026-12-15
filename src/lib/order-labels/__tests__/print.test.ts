@@ -93,3 +93,64 @@ it("sin ventana del iframe rechaza sin dejar el iframe en la página", async () 
   await expect(printLabelDocument(DOC)).rejects.toThrow("No se pudo preparar la impresión");
   expect(grabFrame()).toBeNull();
 });
+
+describe("shouldPrint: la pantalla que pidió imprimir puede cancelar durante la espera", () => {
+  const IMG_DOC = DOC.replace("ORD-1", '<img src="https://cdn.test/logo.png">');
+  const spyFrame = () => {
+    const frame = grabFrame();
+    const win = frame.contentWindow as Window & typeof globalThis;
+    const print = jest.spyOn(win, "print").mockImplementation(() => {});
+    const focus = jest.spyOn(win, "focus").mockImplementation(() => {});
+    const listen = jest.spyOn(win, "addEventListener");
+    return { frame, win, print, focus, listen };
+  };
+
+  it("false después de la espera: no imprime, quita el iframe y no deja temporizadores ni listeners", async () => {
+    jest.useFakeTimers();
+    const shouldPrint = jest.fn(() => false);
+    const done = printLabelDocument(DOC, { shouldPrint });
+    const { print, focus, listen } = spyFrame();
+    await expect(done).resolves.toBeUndefined();
+    expect(shouldPrint).toHaveBeenCalledTimes(1);
+    expect([print.mock.calls.length, focus.mock.calls.length]).toEqual([0, 0]);
+    expect(listen).not.toHaveBeenCalledWith("afterprint", expect.anything(), expect.anything());
+    expect(grabFrame()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it("true: imprime igual que sin opciones", async () => {
+    const done = printLabelDocument(DOC, { shouldPrint: () => true });
+    const { win, print } = spyFrame();
+    await done;
+    expect(print).toHaveBeenCalledTimes(1);
+    win.dispatchEvent(new win.Event("afterprint"));
+    expect(grabFrame()).toBeNull();
+  });
+
+  it("se consulta recién después de la espera: si cambia a false mientras carga una imagen, no imprime", async () => {
+    jest.useFakeTimers();
+    let current = true;
+    const shouldPrint = jest.fn(() => current);
+    const done = printLabelDocument(IMG_DOC, { shouldPrint });
+    const { frame, win, print } = spyFrame();
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(shouldPrint).not.toHaveBeenCalled();
+    current = false; // el modal se cerró o cambió la sesión
+    frame.contentDocument!.querySelector("img")!.dispatchEvent(new win.Event("load"));
+    await expect(done).resolves.toBeUndefined();
+    expect(shouldPrint).toHaveBeenCalledTimes(1);
+    expect(print).not.toHaveBeenCalled();
+    expect(grabFrame()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it("si shouldPrint lanza: no imprime, limpia y rechaza con ese error", async () => {
+    jest.useFakeTimers();
+    const done = printLabelDocument(DOC, { shouldPrint: () => { throw new Error("sesión cerrada"); } });
+    const { print, focus } = spyFrame();
+    await expect(done).rejects.toThrow("sesión cerrada");
+    expect([print.mock.calls.length, focus.mock.calls.length]).toEqual([0, 0]);
+    expect(grabFrame()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
