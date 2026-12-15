@@ -25,6 +25,12 @@
  * sigue ahí y sigue siendo de imagen; si no, o si cambió la empresa o se salió de la pantalla, se descarta. La ayuda
  * de «Dato del pedido» usa el pedido que avisa la vista previa (`onSampleOrderChange`), guardado por empresa: el de
  * otra empresa no se muestra. Guardarlo no toca la empresa que recibe la vista previa (si no, volvería a avisar).
+ *
+ * F4 — Medidas de papel propias (`PaperSizeDialog`): «Otra medida» y el lápiz de cada medida abren el diálogo; una
+ * medida nueva queda elegida en la plantilla que se está editando y todo queda en el borrador hasta «Guardar cambios».
+ * «Eliminar medida» cierra el diálogo y pide confirmación con cuántas plantillas la usan (cuenta del momento de abrirla):
+ * al confirmar, esas plantillas pasan a «10 × 15 cm». Una medida provisoria (aún no creada en el servidor) se edita y se
+ * elimina igual: nunca se mandó, así que al guardar simplemente no se crea.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -42,14 +48,16 @@ import type { LabelCompanyContext, LabelRenderOrder } from "@/lib/order-labels/e
 import { sizeName } from "@/lib/order-labels/sizes";
 import type { LabelTemplate } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
+import type { LabelPaperSizeInput } from "@/services/orderLabelsService";
 import { BlocksPanel } from "./BlocksPanel";
-import { makeVariant, setVariant, updateCustomField } from "./advancedEdits";
+import { addPaperSize, makeVariant, removePaperSize, setVariant, templatesUsingSize, updateCustomField, updatePaperSize } from "./advancedEdits";
 import { CourierVariantPanel, type CourierOption } from "./CourierVariantPanel";
 import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { templateOf, type EditorTab, type EditorTarget } from "./editorState";
 import { HeaderPanel, isCommercialStore } from "./HeaderPanel";
 import { prepareLabelImage } from "./labelImage";
 import { LivePreview } from "./LivePreview";
+import { PaperSizeDialog } from "./PaperSizeDialog";
 import { PaperSizePanel } from "./PaperSizePanel";
 import { RulesPanel } from "./RulesPanel";
 import { useLabelEditor } from "./useLabelEditor";
@@ -97,6 +105,10 @@ export function OrderLabelsEditor() {
   const [tab, setTab] = useState<EditorTab>("picking");
   const [courierId, setCourierId] = useState<string | null>(null);   // Despacho: null = General
   const [restoreTarget, setRestoreTarget] = useState<EditorTarget | null>(null);
+  // Diálogo de medida: `sizeId` null = medida nueva. Al cerrar solo cambia `open`, así el diálogo no cambia de título al desaparecer.
+  const [sizeDialog, setSizeDialog] = useState<{ open: boolean; sizeId: string | null }>({ open: false, sizeId: null });
+  // Confirmación de borrado: la cuenta de plantillas se toma al abrirla.
+  const [sizeToDelete, setSizeToDelete] = useState<{ open: boolean; id: string; nombre: string; count: number } | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);   // logos e imágenes preparándose y restauraciones en curso
   // El pedido de la vista previa, con la empresa para la que se avisó.
   const [sample, setSample] = useState<{ companyId: string; order: LabelRenderOrder | null } | null>(null);
@@ -272,6 +284,38 @@ export function OrderLabelsEditor() {
     [updateState, courierName],
   );
 
+  const openNewSize = () => setSizeDialog({ open: true, sizeId: null });
+  const openEditSize = (sizeId: string) => setSizeDialog({ open: true, sizeId });
+  const closeSizeDialog = () => setSizeDialog((d) => ({ ...d, open: false }));
+
+  const saveSize = (input: LabelPaperSizeInput) => {
+    const sizeId = sizeDialog.sizeId;
+    closeSizeDialog();
+    if (sizeId === null) {
+      updateState((s) => addPaperSize(s, input, target).state);
+    } else {
+      // Sin cambios (o la medida ya no está): no hay nada que guardar, así que tampoco se avisa.
+      if (!draft || updatePaperSize(draft, sizeId, input) === draft) return;
+      updateState((s) => updatePaperSize(s, sizeId, input));
+    }
+    toast.success(`Medida “${input.nombre}” lista. Guarda para aplicarla.`);
+  };
+
+  const askDeleteSize = () => {
+    const own = draft?.paperSizes.find((p) => p.id === sizeDialog.sizeId);
+    closeSizeDialog();
+    if (!draft || !own) return;
+    setSizeToDelete({ open: true, id: own.id, nombre: own.nombre, count: templatesUsingSize(draft, own.id) });
+  };
+
+  const confirmDeleteSize = () => {
+    if (!sizeToDelete) return;
+    const { id } = sizeToDelete;
+    setSizeToDelete({ ...sizeToDelete, open: false });
+    updateState((s) => removePaperSize(s, id));
+    toast.success("Medida eliminada. Guarda para aplicarla.");
+  };
+
   const confirmRestore = () => {
     if (!restoreTarget) return;
     setRestoreTarget(null);
@@ -408,7 +452,14 @@ export function OrderLabelsEditor() {
             <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
               {template && (
                 <>
-                  <PaperSizePanel tipo={tab} template={template} paperSizes={draft.paperSizes} onChange={onChange} />
+                  <PaperSizePanel
+                    tipo={tab}
+                    template={template}
+                    paperSizes={draft.paperSizes}
+                    onChange={onChange}
+                    onCreateSize={openNewSize}
+                    onEditSize={openEditSize}
+                  />
                   <HeaderPanel
                     template={template}
                     onChange={onChange}
@@ -449,6 +500,27 @@ export function OrderLabelsEditor() {
           confirmLabel="Restaurar"
           onConfirm={confirmRestore}
           onCancel={() => setRestoreTarget(null)}
+        />
+
+        <PaperSizeDialog
+          open={sizeDialog.open}
+          size={draft.paperSizes.find((p) => p.id === sizeDialog.sizeId) ?? null}
+          onSave={saveSize}
+          onDelete={askDeleteSize}
+          onClose={closeSizeDialog}
+        />
+
+        <ConfirmDialog
+          open={sizeToDelete?.open ?? false}
+          title={`Eliminar medida “${sizeToDelete?.nombre ?? ""}”`}
+          description={
+            sizeToDelete && sizeToDelete.count > 0
+              ? `La usan ${sizeToDelete.count} plantilla(s): pasarán a 10 × 15 cm.`
+              : "Ninguna plantilla la usa."
+          }
+          confirmLabel="Eliminar"
+          onConfirm={confirmDeleteSize}
+          onCancel={() => setSizeToDelete((d) => (d ? { ...d, open: false } : d))}
         />
       </>
     );

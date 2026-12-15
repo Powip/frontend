@@ -3,12 +3,15 @@
 /**
  * FEAT-40 F3 — panel «Tamaño de papel» del editor de etiquetas (mockup `vEtq`, primer `card panel`).
  *
- * Los 4 tamaños fijos y las medidas propias de la empresa (por ahora solo se eligen: crear y editar medidas
- * llega en F4 con `onCreateSize` / `onEditSize`). El botón marcado sale de `effectiveSize` (F2): una plantilla
- * que apunta a una medida borrada se imprime como «10 × 15 cm» y así se ve acá. Con A4 se elige cuántas
+ * Los 4 tamaños fijos y las medidas propias de la empresa. El botón marcado sale de `effectiveSize` (F2): una
+ * plantilla que apunta a una medida borrada se imprime como «10 × 15 cm» y así se ve acá. Con A4 se elige cuántas
  * etiquetas van por hoja. No guarda nada: cada clic pide una edición de la plantilla con `onChange`.
+ *
+ * F4 — medidas propias: con `onEditSize`, cada medida lleva su lápiz (un botón al lado del que la elige, nunca
+ * adentro: no se anidan botones) y con `onCreateSize` se agrega «Otra medida». Sin esas funciones no se dibujan.
+ * Se deshabilitan con el `<fieldset>` de la pantalla mientras se guarda.
  */
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Pencil, Plus } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { BUILTIN_SIZE_OPTIONS } from "@/lib/order-labels/catalog";
 import { effectiveSize, num, perSheet, sizeName } from "@/lib/order-labels/sizes";
@@ -21,6 +24,10 @@ export interface PaperSizePanelProps {
   template: LabelTemplate;
   paperSizes: LabelPaperSize[];
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
+  /** «Otra medida»: abre el alta de una medida propia. Sin esta función no se dibuja. */
+  onCreateSize?(): void;
+  /** El lápiz de una medida propia (recibe su id). Sin esta función no se dibuja. */
+  onEditSize?(id: string): void;
 }
 
 const TIPO_HELP: Record<LabelTipo, string> = {
@@ -44,15 +51,16 @@ interface SizeButtonProps {
   hint: string;
   selected: boolean;
   onClick(): void;
+  className?: string;
 }
 
-function SizeButton({ title, hint, selected, onClick }: SizeButtonProps) {
+function SizeButton({ title, hint, selected, onClick, className }: SizeButtonProps) {
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className={cn(SEG_BUTTON, "min-w-[120px]", selected && SEG_SELECTED)}
+      className={cn(SEG_BUTTON, "min-w-[120px]", selected && SEG_SELECTED, className)}
     >
       <span className="block text-[13.5px] font-semibold">{title}</span>
       <span className="text-[11.5px] text-muted-foreground">{hint}</span>
@@ -60,7 +68,7 @@ function SizeButton({ title, hint, selected, onClick }: SizeButtonProps) {
   );
 }
 
-export function PaperSizePanel({ tipo, template, paperSizes, onChange }: PaperSizePanelProps) {
+export function PaperSizePanel({ tipo, template, paperSizes, onChange, onCreateSize, onEditSize }: PaperSizePanelProps) {
   const selected: SizeKey = effectiveSize(template.size, paperSizes);
   const choose = (size: SizeKey) => onChange((t) => setPaperSize(t, size));
 
@@ -83,14 +91,41 @@ export function PaperSizePanel({ tipo, template, paperSizes, onChange }: PaperSi
           />
         ))}
         {paperSizes.map((own) => (
-          <SizeButton
-            key={own.id}
-            title={own.nombre}
-            hint={customHint(own)}
-            selected={selected === own.id}
-            onClick={() => choose(own.id)}
-          />
+          // Mockup `.szc`: el lápiz va encima, en la esquina, pero como hermano del botón que elige la medida.
+          <div key={own.id} className="relative flex">
+            <SizeButton
+              title={own.nombre}
+              hint={customHint(own)}
+              selected={selected === own.id}
+              onClick={() => choose(own.id)}
+              className={cn("flex-1", onEditSize && "pr-9")}
+            />
+            {onEditSize && (
+              <button
+                type="button"
+                title="Editar medida"
+                aria-label={`Editar medida ${own.nombre}`}
+                onClick={() => onEditSize(own.id)}
+                className="absolute right-2 top-2 grid size-[22px] place-items-center rounded-md text-muted-foreground hover:bg-white hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Pencil className="size-[13px]" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         ))}
+        {onCreateSize && (
+          <button
+            type="button"
+            onClick={onCreateSize}
+            className={cn(SEG_BUTTON, "min-w-[120px] border-dashed text-primary disabled:cursor-not-allowed disabled:opacity-45")}
+          >
+            <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <Plus className="size-[15px]" aria-hidden="true" />
+              Otra medida
+            </span>
+            <span className="text-[11.5px] text-muted-foreground">Ingresa ancho y alto</span>
+          </button>
+        )}
       </div>
 
       {selected === "a4" && (

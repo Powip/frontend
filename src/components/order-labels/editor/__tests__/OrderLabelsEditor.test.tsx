@@ -19,7 +19,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { enrichLabelOrder } from "@/lib/order-labels/enrich";
-import type { CustomField, LabelTemplate } from "@/lib/order-labels/types";
+import type { CustomField, LabelPaperSize, LabelTemplate } from "@/lib/order-labels/types";
 import { makeVariant, newCustomField } from "../advancedEdits";
 import { editorStateFrom, type EditorState } from "../editorState";
 import { prepareLabelImage } from "../labelImage";
@@ -100,6 +100,15 @@ function deferred<T>() {
 
 const pngFile = () => new File(["x"], "logo.png", { type: "image/png" });
 const lastPreviewProps = () => jest.mocked(LivePreview).mock.calls.at(-1)![0];
+
+// El `Checkbox` de Radix mide su tamaño con `ResizeObserver`, que jsdom no trae.
+beforeAll(() => {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -815,6 +824,232 @@ describe("OrderLabelsEditor", () => {
       company = OTRA;
       rerender(<OrderLabelsEditor />);
       expect(screen.getByText("Se imprime como “Monto por cobrar: —” en el pedido de ejemplo.")).toBeInTheDocument();
+    });
+  });
+
+  describe("medidas de papel propias", () => {
+    const OLVA: LabelPaperSize = { id: "u1", nombre: "Olva", ancho_mm: 100, alto_mm: 120 };
+    const PROVISORIA: LabelPaperSize = { id: "nuevo-1", nombre: "Provisoria", ancho_mm: 60, alto_mm: null };
+    const SIZE_SAVED = (name: string) => `Medida “${name}” lista. Guarda para aplicarla.`;
+
+    /** Borrador con estas medidas; `picking` y `general` apuntan a las medidas que se indican. */
+    const withSizes = (
+      sizes: LabelPaperSize[],
+      use: { picking?: string; general?: string; variants?: LabelTemplate[] } = {},
+    ) => {
+      const base = editorStateFrom(templatesResponseFixture({ paper_sizes: sizes, variants: use.variants }), STORES);
+      const draft: EditorState = {
+        ...base,
+        picking: { ...base.picking, size: use.picking ?? base.picking.size },
+        general: { ...base.general, size: use.general ?? base.general.size },
+      };
+      editor({ draft, saved: draft });
+    };
+
+    const dialogBox = () => screen.getByRole("dialog");
+    const typeInto = async (label: string, text: string) => {
+      await userEvent.clear(screen.getByLabelText(label));
+      await userEvent.type(screen.getByLabelText(label), text);
+    };
+
+    it("«Otra medida» abre el diálogo vacío; guardar la deja en el borrador y elegida en picking", async () => {
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
+      expect(screen.getByRole("heading", { name: "Nueva medida de papel" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Nombre")).toHaveValue("");
+      expect(screen.queryByRole("button", { name: "Eliminar medida" })).not.toBeInTheDocument();
+      await typeInto("Ancho (mm)", "100");
+      await typeInto("Alto (mm)", "120");
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+
+      expect(fake.updateState).toHaveBeenCalledTimes(1);
+      const next = appliedState();
+      expect(next.paperSizes).toEqual([{ id: "nuevo-1", nombre: "10 × 12 cm", ancho_mm: 100, alto_mm: 120 }]);
+      expect(next.picking.size).toBe("nuevo-1");
+      expect(next.general.size).toBe(fake.draft!.general.size);
+      expect(toast.success).toHaveBeenCalledWith(SIZE_SAVED("10 × 12 cm"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("en Despacho, la medida nueva queda elegida en la General (y no en picking)", async () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
+      await userEvent.type(screen.getByLabelText("Nombre"), "Rollo");
+      await typeInto("Ancho (mm)", "50");
+      await userEvent.click(screen.getByRole("checkbox", { name: /Alto automático/ }));
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+      const next = appliedState();
+      expect(next.paperSizes).toEqual([{ id: "nuevo-1", nombre: "Rollo", ancho_mm: 50, alto_mm: null }]);
+      expect(next.general.size).toBe("nuevo-1");
+      expect(next.picking.size).toBe(fake.draft!.picking.size);
+      expect(toast.success).toHaveBeenCalledWith(SIZE_SAVED("Rollo"));
+    });
+
+    it("con la variante de un courier, la medida nueva queda elegida en esa variante", async () => {
+      editor({
+        draft: editorStateFrom(
+          templatesResponseFixture({ variants: [labelTemplateFixture("despacho", { id: "t-shalom", courier_id: "c-shalom", is_default: false })] }),
+          STORES,
+        ),
+      });
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
+      render(<OrderLabelsEditor />);
+      await userEvent.click(await screen.findByRole("button", { name: /Otra medida/ }));
+      await typeInto("Ancho (mm)", "100");
+      await typeInto("Alto (mm)", "100");
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+      const next = appliedState();
+      expect(next.variants["c-shalom"].size).toBe("nuevo-1");
+      expect(next.general.size).toBe(fake.draft!.general.size);
+    });
+
+    it("un dato inválido no guarda ni avisa; el diálogo sigue abierto", async () => {
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
+      await typeInto("Ancho (mm)", "300");
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+      expect(screen.getByText("El ancho debe ser un número entero entre 40 y 210 mm.")).toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(dialogBox()).toBeInTheDocument();
+    });
+
+    it("Cancelar no toca el borrador", async () => {
+      withSizes([OLVA]);
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("el lápiz abre la medida con sus datos y guardar cambia nombre y medidas sin cambiar lo que usa cada plantilla", async () => {
+      withSizes([OLVA], { picking: "u1" });
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      expect(screen.getByRole("heading", { name: "Editar medida" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Nombre")).toHaveValue("Olva");
+      expect(screen.getByLabelText("Ancho (mm)")).toHaveValue(100);
+      expect(screen.getByLabelText("Alto (mm)")).toHaveValue(120);
+      await typeInto("Nombre", "Olva 10 × 13");
+      await typeInto("Alto (mm)", "130");
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+
+      const next = appliedState();
+      expect(next.paperSizes).toEqual([{ id: "u1", nombre: "Olva 10 × 13", ancho_mm: 100, alto_mm: 130 }]);
+      expect(next.picking.size).toBe("u1");
+      expect(toast.success).toHaveBeenCalledWith(SIZE_SAVED("Olva 10 × 13"));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("guardar una edición sin cambios cierra sin tocar el borrador ni avisar «Guarda para aplicarla»", async () => {
+      withSizes([OLVA]);
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("abrir otra medida o una nueva después de editar no arrastra lo escrito", async () => {
+      withSizes([OLVA, PROVISORIA]);
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await typeInto("Nombre", "Sin guardar");
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Provisoria" }));
+      expect(screen.getByLabelText("Nombre")).toHaveValue("Provisoria");
+      expect(screen.getByRole("checkbox", { name: /Alto automático/ })).toBeChecked();
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
+      expect(screen.getByLabelText("Nombre")).toHaveValue("");
+      expect(screen.getByLabelText("Ancho (mm)")).toHaveValue(null);
+    });
+
+    it("borrar una medida en uso avisa cuántas plantillas pasan a 10 × 15", async () => {
+      withSizes([OLVA], { picking: "u1", general: "u1" });
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+
+      // El diálogo de la medida se cierra y se abre la confirmación; todavía no se borró nada.
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(screen.getByText("Eliminar medida “Olva”")).toBeInTheDocument();
+      expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      expect(fake.updateState).toHaveBeenCalledTimes(1);
+      const next = appliedState();
+      expect(next.paperSizes).toEqual([]);
+      expect(next.picking.size).toBe("10x15");
+      expect(next.general.size).toBe("10x15");
+      expect(toast.success).toHaveBeenCalledWith("Medida eliminada. Guarda para aplicarla.");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    it("cuenta también las variantes que usan la medida", async () => {
+      const variant = labelTemplateFixture("despacho", { id: "t-shalom", courier_id: "c-shalom", is_default: false, size: "u1" });
+      withSizes([OLVA], { picking: "u1", variants: [variant] });
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+      expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      const next = appliedState();
+      expect(next.picking.size).toBe("10x15");
+      expect(next.variants["c-shalom"].size).toBe("10x15");
+    });
+
+    it("una medida que ninguna plantilla usa lo dice; una provisoria se elimina igual", async () => {
+      withSizes([PROVISORIA]);
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Provisoria" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+      expect(screen.getByText("Eliminar medida “Provisoria”")).toBeInTheDocument();
+      expect(screen.getByText("Ninguna plantilla la usa.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      expect(appliedState().paperSizes).toEqual([]);
+    });
+
+    it("cancelar la confirmación no borra nada", async () => {
+      withSizes([OLVA], { picking: "u1" });
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it("el conteo es el de cuando se abre la confirmación", async () => {
+      withSizes([OLVA], { picking: "u1", general: "u1" });
+      const { rerender } = render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+      expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
+      withSizes([OLVA], { picking: "u1" });
+      rerender(<OrderLabelsEditor />);
+      expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
+    });
+
+    it("guardando, el lápiz y «Otra medida» quedan deshabilitados", () => {
+      withSizes([OLVA]);
+      editor({ dirty: true, saving: true });
+      render(<OrderLabelsEditor />);
+      expect(screen.getByRole("button", { name: "Editar medida Olva" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /Otra medida/ })).toBeDisabled();
+    });
+
+    it("con un courier que usa la General no hay panel de tamaño, así que tampoco «Otra medida»", () => {
+      window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-olva");
+      render(<OrderLabelsEditor />);
+      expect(screen.queryByRole("button", { name: /Otra medida/ })).not.toBeInTheDocument();
     });
   });
 });

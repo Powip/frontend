@@ -1,8 +1,11 @@
 /**
  * FEAT-40 F3 — panel «Tamaño de papel» del editor: los 4 tamaños fijos, las medidas propias (solo elegir),
  * etiquetas por hoja en A4 y el aviso de la impresora. El seleccionado sale de `effectiveSize` (ruling m4).
+ *
+ * FEAT-40 F4 T5 — con `onEditSize` cada medida propia lleva su lápiz y con `onCreateSize` aparece «Otra medida»; sin
+ * esas props no se dibujan (el test de F3 de arriba sigue valiendo).
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LabelPaperSize, LabelTemplate } from "@/lib/order-labels/types";
 import { PaperSizePanel } from "../PaperSizePanel";
@@ -96,5 +99,72 @@ describe("PaperSizePanel", () => {
   it("avisa que la impresora debe tener el mismo papel", () => {
     render(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[]} onChange={onChange} />);
     expect(screen.getByText(/Configura en tu impresora el mismo tamaño de papel\. Si la impresora tiene otro, achica o corta la etiqueta\./)).toBeInTheDocument();
+  });
+
+  describe("medidas propias (F4)", () => {
+    const OLVA: LabelPaperSize = { id: "u1", nombre: "Olva", ancho_mm: 100, alto_mm: 120 };
+
+    it("lápiz y «Otra medida»", async () => {
+      const onCreateSize = jest.fn(), onEditSize = jest.fn();
+      render(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onCreateSize={onCreateSize} onEditSize={onEditSize} />);
+      await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+      expect(onEditSize).toHaveBeenCalledWith("u1");
+      await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
+      expect(onCreateSize).toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("el lápiz es un botón aparte del que elige la medida (no hay botones anidados) y no la elige", async () => {
+      const onEditSize = jest.fn();
+      render(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onEditSize={onEditSize} />);
+      const pencil = screen.getByRole("button", { name: "Editar medida Olva" });
+      const select = screen.getByRole("button", { name: /^Olva 100 × 120 mm · personalizada$/ });
+      expect(pencil).toHaveAttribute("type", "button");
+      expect(select).not.toContainElement(pencil);
+      expect(within(select).queryByRole("button")).not.toBeInTheDocument();
+      await userEvent.click(pencil);
+      expect(onChange).not.toHaveBeenCalled();
+      await userEvent.click(select);
+      expect(apply()(tpl("picking")).size).toBe("u1");
+      expect(onEditSize).toHaveBeenCalledTimes(1);
+    });
+
+    it("«Otra medida» va después de las medidas propias y no elige nada", async () => {
+      render(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onCreateSize={jest.fn()} onEditSize={jest.fn()} />);
+      const other = screen.getByRole("button", { name: /Otra medida/ });
+      expect(other).toHaveAttribute("type", "button");
+      expect(screen.getByText("Ingresa ancho y alto")).toBeInTheDocument();
+      expect(other).not.toHaveAttribute("aria-pressed");
+      const all = screen.getAllByRole("button").map((b) => b.textContent);
+      const olva = all.findIndex((t) => t?.startsWith("Olva"));
+      expect(olva).toBeGreaterThan(-1);
+      expect(all.findIndex((t) => t?.startsWith("Otra medida"))).toBeGreaterThan(olva);
+    });
+
+    it("cada medida propia tiene su lápiz con su nombre", () => {
+      render(<PaperSizePanel tipo="despacho" template={tpl("despacho")} paperSizes={[ROLLO, ETIQUETA]} onChange={onChange} onEditSize={jest.fn()} />);
+      expect(screen.getByRole("button", { name: "Editar medida Rollo 5 × 8 cm" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Editar medida Etiqueta 7,5 × 10" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Editar medida 10 × 15 cm" })).not.toBeInTheDocument();
+    });
+
+    it("cada acción se dibuja solo si se pasa su función", () => {
+      const { rerender } = render(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onCreateSize={jest.fn()} />);
+      expect(screen.getByRole("button", { name: /Otra medida/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Editar medida Olva" })).not.toBeInTheDocument();
+      rerender(<PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onEditSize={jest.fn()} />);
+      expect(screen.queryByRole("button", { name: /Otra medida/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Editar medida Olva" })).toBeInTheDocument();
+    });
+
+    it("un fieldset deshabilitado apaga también el lápiz y «Otra medida»", () => {
+      render(
+        <fieldset disabled>
+          <PaperSizePanel tipo="picking" template={tpl("picking")} paperSizes={[OLVA]} onChange={onChange} onCreateSize={jest.fn()} onEditSize={jest.fn()} />
+        </fieldset>,
+      );
+      expect(screen.getByRole("button", { name: "Editar medida Olva" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /Otra medida/ })).toBeDisabled();
+    });
   });
 });
