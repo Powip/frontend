@@ -1,5 +1,6 @@
 "use client";
 
+import { DollarSign, Download, Flame, Package, Plug, Store, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 import { AdminTable, type ColumnaTabla } from "@/app/administracion/_components/ui";
@@ -10,29 +11,51 @@ import {
   formatSoles,
   formatSolesDecimales,
 } from "@/features/panel-control/shared/utils/format";
-import { useAdminInsights, useAdminOverview, useOffers } from "@/hooks/useSuperadminData";
+import {
+  useAdminInsights,
+  useAdminOverview,
+  useMonitor,
+  useOffers,
+  usePlatformCod,
+} from "@/hooks/useSuperadminData";
+import type { FilaCourier, SeccionMonitor } from "@/lib/server/plataforma";
+import type { SheetColumn } from "@/lib/reports/excel";
 import { datosParaOfrecer, ultimaOferta } from "@/lib/superadmin/addons";
+import { RUBROS_EJEMPLO } from "@/lib/superadmin/ejemplo/oportunidades";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { haceTexto } from "@/lib/superadmin/fechas";
+import { porcentaje } from "@/lib/superadmin/formato";
 import { blockProblem } from "@/lib/superadmin/model";
 import { COLUMNAS_EXCEL, filasExcel, type ParAddOn } from "@/lib/superadmin/oportunidades";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type {
   AdminInsights,
   AdminOffer,
   AdminOverview,
   FuenteInsights,
   InsightsAddOn,
+  InsightsNetwork,
   InsightsNetworkRow,
   InsightsPair,
   InsightsRow,
 } from "@/lib/superadmin/types";
+import { cn } from "@/lib/utils";
 import { OfrecerDialog } from "./acciones/OfrecerDialog";
-import { Pastilla, SuperKpi } from "./ui";
+import { CanalesDeLaRed } from "./CanalesDeLaRed";
+import { InsigniaEjemplo, SoloEjemplo } from "./ejemplo";
+import { Bloque, FranjaFuente, Pastilla, SecHead, SuperKpi, Tarjeta } from "./ui";
 
 // FEAT-37 T4-2 — Oportunidades (tanda-4-diseno §8.6): los add-ons de la red, los dos avisos del jefe (tiene y no se
 // cobra, paga y no lo usa), a quién venderle qué y, con el plan 13, las «Alertas proactivas»: los clientes con señales de
 // riesgo o de oportunidad. Desde T5-1 todo llega calculado en `network` y en las filas de `admin/insights` (D5-2: «con
 // add-ons» y el porcentaje cuentan dueños); acá se pinta, se pagina y se exporta.
+//
+// FEAT-37 T6-2b — la pestaña toma el orden del mockup (`buildOportunidades`): cuatro KPI de la red, «Add-ons de la red»,
+// «Alertas proactivas», «Radar de Upsell — toda la red» (con su Excel), «Canales de venta de la red» y, al final,
+// «Couriers y segmentación» (los couriers de la red y la segmentación por rubro y por plan). Cada KPI sale de su fuente y
+// falla solo: un número que no llegó es «—» con su aviso, nunca 0.
+// Lo único de ejemplo es la segmentación por rubro (el cuestionario no trae el rubro); por plan es real. Regla de oro: no
+// se calcula plata ni porcentajes, solo se muestra lo que manda el servidor.
 
 const SIN_DATO = "—";
 const POR_PAGINA = 10;
@@ -54,28 +77,41 @@ const soles = (n: number | null | undefined): string =>
       ? formatSoles(n)
       : formatSolesDecimales(n);
 
+/** Una sección con su encabezado del mockup (cuadrito, título, subtítulo y, a la derecha, sus herramientas). */
 function Seccion({
+  numero,
   titulo,
   subtitulo,
-  acciones,
+  herramientas,
   children,
 }: {
+  numero: ReactNode;
   titulo: string;
   subtitulo: string;
-  acciones?: ReactNode;
+  herramientas?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section aria-label={titulo} className="min-w-0 space-y-3">
-      <header className="flex flex-wrap items-start gap-2">
-        <div className="mr-auto min-w-[min(100%,14rem)]">
-          <h2 className="text-base font-bold text-pc-text">{titulo}</h2>
-          <p className="mt-0.5 text-xs text-pc-text-muted">{subtitulo}</p>
-        </div>
-        {acciones}
-      </header>
-      {children}
+    <section aria-label={titulo} className="min-w-0">
+      <SecHead numero={numero} titulo={titulo} subtitulo={subtitulo}>
+        {herramientas}
+      </SecHead>
+      <div className="space-y-3">{children}</div>
     </section>
+  );
+}
+
+/** `.card .bd` del mockup sin cabecera: para una tabla que ya tiene su título en la sección. */
+function Caja({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 rounded-[14px] border border-pc-border bg-pc-card p-2.5">{children}</div>;
+}
+
+function BotonExportar({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className={cn(BOTON_EXPORTAR, "inline-flex items-center gap-1.5")}>
+      <Download aria-hidden="true" className="size-[13px]" />
+      Exportar
+    </button>
   );
 }
 
@@ -128,25 +164,24 @@ function ListaDeAlerta({
   sinDato: boolean;
 }) {
   return (
-    <section aria-label={titulo} className="min-w-0 rounded-2xl border border-pc-border bg-pc-card p-4">
-      <header className="flex items-baseline gap-2">
-        <h3 className="text-[13px] font-bold text-pc-text">{titulo}</h3>
-        <span className="ml-auto text-[12px] font-semibold tabular-nums text-pc-text-muted">{pares.length}</span>
-      </header>
+    <Tarjeta
+      titulo={titulo}
+      herramientas={<span className="text-[12px] font-semibold tabular-nums text-pc-text-muted">{pares.length}</span>}
+    >
       {pares.length > 0 ? (
-        <ul className="mt-2 max-h-64 divide-y divide-pc-border-soft overflow-auto text-[13px]">
+        <ul className="max-h-64 divide-y divide-pc-border-soft overflow-auto text-[13px]">
           {pares.map((p) => (
             <li key={`${p.row.key}|${p.item.key}`} className="py-1.5">
-              <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(p.row.key)}`} className={CLASE_ENLACE}>
+              <Link href={hrefPerfil(p.row.key)} className={CLASE_ENLACE}>
                 {`${p.row.name} · ${p.item.label}`}
               </Link>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-[13px] text-pc-text-muted">{sinDato ? "Sin datos de uso para saberlo" : vacio}</p>
+        <p className="text-[13px] text-pc-text-muted">{sinDato ? "Sin datos de uso para saberlo" : vacio}</p>
       )}
-    </section>
+    </Tarjeta>
   );
 }
 
@@ -205,7 +240,7 @@ const COLUMNAS_ALERTAS: ColumnaTabla<Alerta>[] = [
     header: "Empresa",
     align: "left",
     cell: (a) => (
-      <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(a.key)}`} className={CLASE_ENLACE}>
+      <Link href={hrefPerfil(a.key)} className={CLASE_ENLACE}>
         {a.name}
       </Link>
     ),
@@ -266,6 +301,222 @@ function FuentesCaidas({ sources, onRetry }: { sources: AdminInsights["sources"]
         </li>
       ))}
     </ul>
+  );
+}
+
+// --- Radar de Upsell: el Excel ---
+
+const COLUMNAS_RADAR: SheetColumn[] = [
+  { header: "Empresa", key: "empresa", width: 32 },
+  { header: "Add-on", key: "addon", width: 26 },
+  { header: "+MRR", key: "mrr", width: 12, numFmt: '"S/" #,##0.00' },
+];
+
+// --- KPI de la red ---
+
+const DEF_GMV =
+  "Suma del total de los pedidos de toda la red en los últimos 30 días cerrados más hoy (días de Lima): no anulados y sin leads.";
+/** La ventana (`window.days`) la manda «COD de la red»: no se escribe un número a mano. Sin respuesta, no se la nombra. */
+const defCod = (dias: number | undefined): string =>
+  `Saldo contra entrega que el comprador todavía tiene que pagar en los pedidos ${
+    typeof dias === "number" ? `de los últimos ${dias} días ` : ""
+  }de toda la red que están en tránsito (despachados y sin entregar). Los adelantos pendientes se dicen aparte.`;
+
+const upsells = (n: number): string => `${n} ${n === 1 ? "upsell" : "upsells"}`;
+
+/**
+ * Los cuatro KPI de arriba, cada uno con su fuente: las oportunidades y las empresas en riesgo salen de `admin/insights`
+ * (que ya llegó), el GMV del monitor de integraciones y el COD en tránsito de «COD de la red». Si una fuente falla, solo su
+ * KPI dice «—» (y su aviso con «Reintentar»): nunca un 0 que parezca real ni un dato viejo tras el fallo.
+ */
+function KpisDeLaRed({ red, enRiesgo, ayudaRiesgo }: { red: InsightsNetwork; enRiesgo: number | null; ayudaRiesgo: string }) {
+  const monitor = useMonitor();
+  const cod = usePlatformCod();
+  const gmv = monitor.isError ? undefined : monitor.data?.monitor.kpis.gmv;
+  const totales = cod.isError ? undefined : cod.data?.totals;
+  // El monitor responde 200 aunque ms-ventas no conteste (el GMV llega en null y la sección dice qué servicio faltó): sin este
+  // aviso el «—» se leería como «no hay ventas».
+  const gmvSinLeer = !monitor.isError && monitor.data !== undefined && gmv === null;
+  const faltanDelGmv = monitor.data?.monitor.canales.faltan ?? [];
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <SuperKpi
+          label="MRR en oportunidades"
+          icono={TrendingUp}
+          tono="green"
+          value={soles(red.potentialMrr)}
+          sub={upsells(red.opportunities.length)}
+          definicion="Lo que sumaría al MRR cada add-on a la venta que un cliente que paga todavía no tiene: el total de «Radar de Upsell»."
+        />
+        <SuperKpi
+          label="GMV total de la red"
+          icono={DollarSign}
+          tono="teal"
+          loading={!monitor.isError && !monitor.data}
+          value={soles(gmv)}
+          sub={typeof gmv === "number" ? "últimos 30 días · todas las tiendas" : undefined}
+          definicion={DEF_GMV}
+        />
+        <SuperKpi
+          label="COD en tránsito"
+          icono={Package}
+          tono="blue"
+          loading={!cod.isError && !cod.data}
+          value={soles(totales?.inTransit)}
+          sub={totales ? `adelantos ${soles(totales.advances)}` : undefined}
+          definicion={defCod(cod.isError ? undefined : cod.data?.window.days)}
+        />
+        <SuperKpi
+          label="Empresas en riesgo"
+          icono={Flame}
+          tono="red"
+          value={typeof enRiesgo === "number" ? formatNumber(enRiesgo) : SIN_DATO}
+          sub={typeof enRiesgo === "number" ? (enRiesgo > 0 ? "requieren intervención" : "ninguna por ahora") : undefined}
+          definicion={ayudaRiesgo}
+        />
+      </div>
+      {(monitor.isError || gmvSinLeer) && (
+        <FranjaFuente
+          nombre="el GMV de la red"
+          error={monitor.isError ? monitor.error : undefined}
+          detalle={!monitor.isError && faltanDelGmv.length > 0 ? `no respondió ${faltanDelGmv.join(" y ")}` : undefined}
+          onReintentar={() => void monitor.refetch()}
+          reintentando={!!monitor.isFetching}
+        />
+      )}
+      {cod.isError && (
+        <FranjaFuente
+          nombre="el COD en tránsito"
+          error={cod.error}
+          onReintentar={() => void cod.refetch()}
+          reintentando={!!cod.isFetching}
+        />
+      )}
+    </div>
+  );
+}
+
+// --- Couriers de la red ---
+
+const COLUMNAS_COURIERS: ColumnaTabla<FilaCourier>[] = [
+  {
+    id: "courier",
+    header: "Courier",
+    align: "left",
+    cell: (f) => (
+      <span className="inline-flex items-center gap-2">
+        <span aria-hidden="true">{f.emoji}</span>
+        <span className="font-medium">{f.nombre}</span>
+        {f.estado === "PROXIMAMENTE" && <Pastilla tono="info">Próximamente</Pastilla>}
+      </span>
+    ),
+  },
+  { id: "tiendas", header: "Tiendas", cell: (f) => (f.tiendas === null ? SIN_DATO : formatNumber(f.tiendas)) },
+  {
+    id: "entrega",
+    header: "Entrega",
+    cell: (f) => (
+      <span className={f.entregados === null ? "text-pc-text-muted" : "font-bold text-pc-ok"}>{porcentaje(f.entregados)}</span>
+    ),
+  },
+  { id: "devolucion", header: "Devolución", cell: (f) => <span className="text-pc-text-muted">{porcentaje(f.devoluciones)}</span> },
+];
+
+function TablaCouriers({
+  seccion,
+  onReintentar,
+  reintentando,
+}: {
+  seccion: SeccionMonitor<FilaCourier>;
+  onReintentar: () => void;
+  reintentando: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      {seccion.error && (
+        <FranjaFuente
+          nombre={seccion.faltan.length > 0 ? seccion.faltan.join(" y ") : "algún servicio"}
+          detalle={`lo que depende de eso se muestra «${SIN_DATO}»`}
+          onReintentar={onReintentar}
+          reintentando={reintentando}
+        />
+      )}
+      <AdminTable
+        caption="Couriers de la red"
+        columns={COLUMNAS_COURIERS}
+        rows={seccion.filas}
+        getRowKey={(f) => f.codigo}
+        ordenable={false}
+        rowClassName={(f) => (f.estado === "PROXIMAMENTE" ? "opacity-60" : undefined)}
+        emptyMessage="El monitor no trajo couriers"
+      />
+    </div>
+  );
+}
+
+/** Las tasas son las del monitor de integraciones (fracciones del servidor): acá solo se dicen con `porcentaje()`. */
+function CouriersDeLaRed() {
+  const monitor = useMonitor();
+  return (
+    <Tarjeta titulo="Couriers de la red">
+      <Bloque query={monitor} nombre="los couriers de la red">
+        {(data) => (
+          <TablaCouriers
+            seccion={data.monitor.couriers}
+            onReintentar={() => void monitor.refetch()}
+            reintentando={!!monitor.isFetching}
+          />
+        )}
+      </Bloque>
+    </Tarjeta>
+  );
+}
+
+// --- Segmentación de la red ---
+
+const COLUMNAS_PLAN: ColumnaTabla<AdminOverview["byPlan"][number]>[] = [
+  { id: "plan", header: "Plan", align: "left", cell: (p) => <span className="font-medium">{p.plan}</span> },
+  { id: "clientes", header: "Clientes", cell: (p) => formatNumber(p.customers) },
+  { id: "mrr", header: "MRR", cell: (p) => <span className="font-bold">{soles(p.mrr)}</span> },
+];
+
+/** Por rubro es de ejemplo: el cuestionario de registro no trae el rubro del negocio. */
+function SegmentacionPorRubro() {
+  return (
+    <SoloEjemplo>
+      <Tarjeta titulo="Segmentación de la red por rubro" insignia={<InsigniaEjemplo />}>
+        <ul className="space-y-2.5">
+          {RUBROS_EJEMPLO.map(({ rubro, porcentaje: parte }) => (
+            <li key={rubro} className="flex items-center gap-3 text-[12px]">
+              <span className="w-40 shrink-0 truncate font-semibold text-pc-text" title={rubro}>
+                {rubro}
+              </span>
+              <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-pc-border-soft">
+                <span className="block h-full rounded-full bg-pc-primary" style={{ width: `${parte}%` }} />
+              </span>
+              <span className="w-10 shrink-0 text-right font-bold tabular-nums text-pc-text">{`${parte} %`}</span>
+            </li>
+          ))}
+        </ul>
+      </Tarjeta>
+    </SoloEjemplo>
+  );
+}
+
+/** Por plan es real: `overview.byPlan` (Plan, clientes y MRR) como lo manda el resumen. */
+function SegmentacionPorPlan({ byPlan }: { byPlan: AdminOverview["byPlan"] }) {
+  return (
+    <Tarjeta titulo="Segmentación de la red por plan">
+      <AdminTable
+        caption="Segmentación de la red por plan"
+        columns={COLUMNAS_PLAN}
+        rows={byPlan}
+        getRowKey={(p) => p.plan}
+        ordenable={false}
+        emptyMessage="Todavía no hay clientes con plan"
+      />
+    </Tarjeta>
   );
 }
 
@@ -352,42 +603,58 @@ function Contenido({
       filas: filasExcel(pares),
     });
 
+  // El radar exporta las mismas filas que muestra (todas, no solo la página): empresa, add-on y el +MRR del servidor.
+  const exportarRadar = () =>
+    descargarTabla({
+      titulo: "oportunidades_upsell",
+      filtros: [["Clientes", "Los que pagan"]],
+      hoja: "Radar de upsell",
+      columnas: COLUMNAS_RADAR,
+      filas: oportunidades.map((o) => ({ empresa: o.row.name, addon: o.item.label, mrr: o.mrr })),
+    });
+
   const datosOferta = ofreciendo ? datosParaOfrecer(ofreciendo.row) : null;
 
   return (
-    <div className="space-y-8">
-      <FuentesCaidas sources={insights.sources} onRetry={onRetry} />
+    <div className="min-w-0">
+      <div className="space-y-4">
+        <FuentesCaidas sources={insights.sources} onRetry={onRetry} />
+        <KpisDeLaRed red={red} enRiesgo={insights.filterCounts["en-riesgo"]} ayudaRiesgo={insights.riskHelp} />
+      </div>
+
       <Seccion
+        numero={<Plug aria-hidden="true" />}
         titulo="Add-ons de la red"
         subtitulo="Qué negocios tienen cada add-on, cuánto aporta y quién todavía no lo tiene"
-        acciones={
-          <button
-            type="button"
-            onClick={() => void exportar()}
-            disabled={pares.length === 0}
-            className={BOTON_EXPORTAR}
-          >
-            Exportar
-          </button>
-        }
+        herramientas={<BotonExportar onClick={() => void exportar()} disabled={pares.length === 0} />}
       >
         <div className="grid gap-3 sm:grid-cols-3">
           <SuperKpi
             label="Clientes con add-ons"
+            icono={Plug}
+            tono="green"
             value={`${red.withAddOns}/${red.payingOwners}`}
             sub={`${formatPercent(red.withAddOnsPct)} de los que pagan · ${red.totalAddOns} ${red.totalAddOns === 1 ? "add-on" : "add-ons"} en total`}
           />
-          <SuperKpi label="Ingreso de add-ons" value={soles(overview.mrr.addOns)} sub="por mes" />
-          <SuperKpi label="Add-ons sin cobrar" value={red.unbilled.length} sub="los tiene o los usa y no se cobran" />
+          <SuperKpi label="Ingreso de add-ons" icono={DollarSign} tono="teal" value={soles(overview.mrr.addOns)} sub="por mes" />
+          <SuperKpi
+            label="Add-ons sin cobrar"
+            icono={Flame}
+            tono="amber"
+            value={red.unbilled.length}
+            sub="los tiene o los usa y no se cobran"
+          />
         </div>
 
-        <AdminTable
-          caption="Add-ons de la red"
-          columns={COLUMNAS_RED}
-          rows={red.rows}
-          getRowKey={(f) => f.key}
-          ordenable={false}
-        />
+        <Caja>
+          <AdminTable
+            caption="Add-ons de la red"
+            columns={COLUMNAS_RED}
+            rows={red.rows}
+            getRowKey={(f) => f.key}
+            ordenable={false}
+          />
+        </Caja>
 
         <div className="grid gap-3 md:grid-cols-2">
           <ListaDeAlerta
@@ -410,41 +677,66 @@ function Contenido({
         )}
       </Seccion>
 
+      <div className="mt-[26px] space-y-4">
+        <Tarjeta
+          titulo="Alertas proactivas"
+          subtitulo="Clientes con señales de riesgo o de oportunidad, con lo que las dispara"
+        >
+          <AdminTable
+            caption="Alertas proactivas"
+            columns={COLUMNAS_ALERTAS}
+            rows={alertas}
+            getRowKey={claveAlerta}
+            pageSize={POR_PAGINA}
+            itemName="alertas"
+            ordenable={false}
+            emptyMessage="Ningún cliente con señales por ahora"
+          />
+          {red.proactive.missingData && (
+            <p className="mt-2 text-[12px] text-pc-text-muted">
+              Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
+            </p>
+          )}
+        </Tarjeta>
+
+        <Tarjeta
+          titulo="Radar de Upsell — toda la red"
+          subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.potentialMrr)} MRR potencial`}
+          herramientas={<BotonExportar onClick={() => void exportarRadar()} disabled={oportunidades.length === 0} />}
+        >
+          <AdminTable
+            caption="Oportunidades de add-ons"
+            columns={columnasOportunidades}
+            rows={oportunidades}
+            getRowKey={claveOportunidad}
+            pageSize={POR_PAGINA}
+            itemName="oportunidades"
+            ordenable={false}
+            emptyMessage="Todos los clientes que pagan ya tienen los add-ons a la venta"
+          />
+        </Tarjeta>
+      </div>
+
       <Seccion
-        titulo="Oportunidades de add-ons"
-        subtitulo={`Negocios que todavía no tienen cada add-on · +${soles(red.potentialMrr)} MRR potencial`}
+        numero={<Store aria-hidden="true" />}
+        titulo="Canales de venta de la red"
+        subtitulo="En qué canales venden tus negocios"
       >
-        <AdminTable
-          caption="Oportunidades de add-ons"
-          columns={columnasOportunidades}
-          rows={oportunidades}
-          getRowKey={claveOportunidad}
-          pageSize={POR_PAGINA}
-          itemName="oportunidades"
-          ordenable={false}
-          emptyMessage="Todos los clientes que pagan ya tienen los add-ons a la venta"
-        />
+        <CanalesDeLaRed />
       </Seccion>
 
       <Seccion
-        titulo="Alertas proactivas"
-        subtitulo="Clientes con señales de riesgo o de oportunidad, con lo que las dispara"
+        numero={<Package aria-hidden="true" />}
+        titulo="Couriers y segmentación"
+        subtitulo="Cómo entregan los couriers y cómo se reparte la red"
       >
-        <AdminTable
-          caption="Alertas proactivas"
-          columns={COLUMNAS_ALERTAS}
-          rows={alertas}
-          getRowKey={claveAlerta}
-          pageSize={POR_PAGINA}
-          itemName="alertas"
-          ordenable={false}
-          emptyMessage="Ningún cliente con señales por ahora"
-        />
-        {red.proactive.missingData && (
-          <p className="text-[12px] text-pc-text-muted">
-            Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.
-          </p>
-        )}
+        <div className="grid gap-4 lg:grid-cols-2">
+          <CouriersDeLaRed />
+          <div className="min-w-0 space-y-4">
+            <SegmentacionPorRubro />
+            <SegmentacionPorPlan byPlan={overview.byPlan} />
+          </div>
+        </div>
       </Seccion>
 
       {ofreciendo && datosOferta && (

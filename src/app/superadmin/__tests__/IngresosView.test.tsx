@@ -433,8 +433,8 @@ describe("T5-5: facturas y cobranza", () => {
     expect(vencidas.compareDocumentPosition(cobranza) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(cobranza.compareDocumentPosition(cohortes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // u2 tiene empresa (c2): su ficha es la de la empresa. u9 no tiene ninguna: la suya, `user:u9`.
-    expect(within(vencidas).getByRole("link", { name: "Empresa dos" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
-    expect(within(vencidas).getByRole("link", { name: "Usuario u9" })).toHaveAttribute("href", `/superadmin/clientes?ficha=${encodeURIComponent("user:u9")}`);
+    expect(within(vencidas).getByRole("link", { name: "Empresa dos" })).toHaveAttribute("href", "/superadmin/clientes/c2");
+    expect(within(vencidas).getByRole("link", { name: "Usuario u9" })).toHaveAttribute("href", `/superadmin/clientes/${encodeURIComponent("user:u9")}`);
   });
 
   it("si caen las facturas y la cobranza, el resto de Ingresos se ve", () => {

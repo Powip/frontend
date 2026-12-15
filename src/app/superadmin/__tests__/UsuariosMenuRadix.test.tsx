@@ -2,7 +2,8 @@
  * Tests: el menú «Acciones» de cada fila de Usuarios contra el DropdownMenu REAL de Radix (FEAT-37 T3-4, revisión final).
  * `UsuariosView.test.tsx` pinta las opciones con un mock del menú; acá no se mockea, para fijar lo que solo Radix hace:
  * una opción deshabilitada (`aria-disabled`, no `disabled`) no ejecuta su acción ni cierra el menú (`onSelect` con
- * `preventDefault`) y su motivo es accesible (tooltip y descripción de la opción). Datos inventados.
+ * `preventDefault`) y su motivo es accesible (tooltip y descripción de la opción). T6-2b: el kebab de tres puntos sigue
+ * llamándose «Acciones de …» y nada de lo que se hace en su menú abre el cajón de la fila. Datos inventados.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -58,6 +59,10 @@ const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
 const mockHooks: Record<string, unknown> = {};
 jest.mock("@/hooks/useSuperadminData", () => ({
   useSuperadminCompanies: () => mockHooks.companies,
+  // T6-2b: los KPIs y la pestaña «Actividad» del cajón (acá no se abre).
+  useUsersSummary: () => mockHooks.summary,
+  usePlatformAdmins: () => mockHooks.admins,
+  useAdminActions: () => mockHooks.acciones,
 }));
 // T5-7: la lista llega como una página de ms-auth.
 jest.mock("@/hooks/useSuperadminListas", () => ({
@@ -90,6 +95,9 @@ beforeEach(() => {
   mockHooks.companies = ok([{ id: "c1", name: "Empresa c1", userId: "u0" }]);
   // La propia cuenta (todo deshabilitado, «Es tu propia cuenta»), una común y una protegida («Cuenta protegida»).
   mockHooks.users = ok([user(mockSesionId), user("u1"), user("s1", { roleName: "SYSTEM" })]);
+  mockHooks.summary = ok((mockHooks.users as { data: UserSummary[] }).data);
+  mockHooks.admins = ok([]);
+  mockHooks.acciones = { data: [], isPending: false, isError: false, isFetching: false, error: null, aviso: null, refetch: jest.fn() };
 });
 
 const pintar = () =>
@@ -109,6 +117,9 @@ async function abrirMenu(correo: string) {
 }
 
 const opcion = (nombre: string | RegExp) => screen.getByRole("menuitem", { name: nombre });
+
+/** El cajón de la fila abierto se reconoce por sus pestañas. */
+const cajonAbierto = () => screen.queryByRole("tab", { name: "Perfil" }) !== null;
 
 describe("menú real de Radix en Usuarios", () => {
   it("opcionDeshabilitadaNoEjecutaSuAccion: el clic y el teclado no abren nada, no llaman al servicio y el menú sigue abierto", async () => {
@@ -169,5 +180,44 @@ describe("menú real de Radix en Usuarios", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(cambiarEstado).not.toHaveBeenCalled();
     expect(getPerfilUsuario).not.toHaveBeenCalled();
+  });
+});
+
+describe("el menú real de la fila no abre el cajón (T6-2b)", () => {
+  it("el clic en el kebab y abrir su menú con el teclado no abren el cajón; el kebab sigue llamándose «Acciones de …»", async () => {
+    pintar();
+    const fila = within(screen.getByRole("table", { name: "Usuarios" }))
+      .getAllByRole("row")
+      .find((f) => f.textContent?.includes("u1@example.test")) as HTMLElement;
+    // El clic que sigue al puntero es el que llegaría a la fila.
+    fireEvent.click(within(fila).getByRole("button", { name: "Acciones de Nombre u1 Prueba" }));
+    expect(cajonAbierto()).toBe(false);
+    expect(await abrirMenu("u1@example.test")).toBeInTheDocument();
+    expect(cajonAbierto()).toBe(false);
+  });
+
+  it("elegir una opción deshabilitada no abre nada, ni el cajón", async () => {
+    pintar();
+    await abrirMenu(`${mockSesionId}@example.test`);
+    fireEvent.click(opcion("Desactivar"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(cajonAbierto()).toBe(false);
+  });
+
+  it("elegir una opción habilitada abre su diálogo y no el cajón", async () => {
+    pintar();
+    await abrirMenu("u1@example.test");
+    fireEvent.click(opcion("Desactivar"));
+    expect(await screen.findByRole("dialog", { name: "Desactivar usuario" })).toBeInTheDocument();
+    expect(cajonAbierto()).toBe(false);
+  });
+
+  it("un clic en la fila (fuera del menú) sí abre el cajón", () => {
+    pintar();
+    const fila = within(screen.getByRole("table", { name: "Usuarios" }))
+      .getAllByRole("row")
+      .find((f) => f.textContent?.includes("u1@example.test")) as HTMLElement;
+    fireEvent.click(fila);
+    expect(cajonAbierto()).toBe(true);
   });
 });

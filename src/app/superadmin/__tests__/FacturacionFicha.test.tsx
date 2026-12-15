@@ -130,7 +130,7 @@ describe("Facturación", () => {
     expect(pastilla("PW-000101", "Pendiente")).toHaveClass("bg-pc-warn-soft");
     expect(pastilla("PW-000102", "Vencida")).toHaveClass("bg-pc-bad-soft");
     expect(pastilla("PW-000103", "Pagada")).toHaveClass("bg-pc-ok-soft");
-    expect(pastilla("PW-000104", "Anulada")).toHaveClass("bg-pc-border-soft");
+    expect(pastilla("PW-000104", "Anulada")).toHaveClass("bg-[var(--sa-gray-soft,var(--pc-border-soft))]");
   });
 
   it("SUNAT: «sin emitir» con NOT_SENT o vacío; una emitida dice su estado y serie, y no se anula desde acá", () => {

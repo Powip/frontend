@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import type { AdminClients, UserSummary } from "@/lib/superadmin/types";
 import type { Company } from "@/services/companyService";
 import { crearEmpresaAlta } from "@/services/superadminAlta";
-import { ClienteFicha } from "../_components/ClienteFicha";
+import { PerfilEmpresa } from "../_components/PerfilEmpresa";
 import { filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminAlta", () => ({ invitar: jest.fn(), crearEmpresaAlta: jest.fn() }));
@@ -88,10 +88,10 @@ function ficha(company: Company = empresa(), users: UserSummary[] = [dueño()]) 
   const row = filaDeEmpresa(company, users.find((u) => u.id === company.userId) ?? null);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ClienteFicha row={row} empresa={company} clients={clientes} now={NOW} nowDialogos={NOW} onOpenChange={jest.fn()} />
+      <PerfilEmpresa row={row} empresa={company} clients={clientes} now={NOW} nowDialogos={NOW} empresasDelDueño={[]} />
     </QueryClientProvider>,
   );
-  return screen.getByRole("dialog");
+  return screen.getByRole("region", { name: "Perfil 360" });
 }
 
 const abrir = (f: HTMLElement) => fireEvent.click(within(f).getByRole("button", { name: "Completar alta" }));

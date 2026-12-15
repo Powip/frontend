@@ -11,6 +11,7 @@ import { ACLARACION_EN_FRASE, ACLARACION_NUMERO, conceptoFactura, faltaContacto,
 import { descargarTabla } from "@/lib/superadmin/excel";
 import { diaCorto } from "@/lib/superadmin/fechas";
 import { gatewayLabel } from "@/lib/superadmin/model";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type { AvisoCobro, AvisosDeHoy, FacturaSaas } from "@/lib/superadmin/types";
 import { getTodasLasFacturas } from "@/services/superadminCobranza";
 import { Nota } from "./acciones/ui";
@@ -71,7 +72,7 @@ const CLASE_ENLACE =
 function Cliente({ nombre, ficha }: { nombre: string; ficha: string | null }) {
   if (!ficha) return <span className="font-semibold">{nombre}</span>;
   return (
-    <Link href={`/superadmin/clientes?ficha=${encodeURIComponent(ficha)}`} className={CLASE_ENLACE}>
+    <Link href={hrefPerfil(ficha)} className={CLASE_ENLACE}>
       {nombre}
     </Link>
   );

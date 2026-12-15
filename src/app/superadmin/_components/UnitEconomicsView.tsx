@@ -394,26 +394,33 @@ const COLUMNAS_CANAL: ColumnaTabla<FilaCanal>[] = [
   { id: "ratio", header: "LTV ÷ CAC", cell: (f) => textoRatio(f.fila.ltvToCac, f.fila.ltvToCacInfinite) },
 ];
 
-function PorCanal({ data }: { data: UnitEconomics }) {
+/**
+ * La tabla «CAC por canal»: los canales, «Sin canal» y «Blended» (el total que calcula el servidor). Sin supuestos del mes
+ * no hay CAC: pide cargarlos. T6-2b: Adquisición la reusa en «Origen & CAC», por eso va suelta y exportada.
+ */
+export function TablaCacPorCanal({ data }: { data: UnitEconomics }) {
+  if (data.assumptionsMonth === null) return <CargaSupuestos mes={data.month} />;
   const filas: FilaCanal[] = [
     ...data.byChannel.map((fila) => ({ key: fila.channel, etiqueta: fila.label, fila, fuerte: false })),
     { key: "NONE", etiqueta: "Sin canal", fila: data.withoutChannel, fuerte: true },
     { key: "BLENDED", etiqueta: "Blended", fila: data.blended, fuerte: true },
   ];
   return (
+    <AdminTable
+      caption="CAC por canal"
+      rows={filas}
+      getRowKey={(f) => f.key}
+      columns={COLUMNAS_CANAL}
+      rowClassName={(f) => (f.fuerte ? "font-bold" : undefined)}
+      ordenable={false}
+    />
+  );
+}
+
+function PorCanal({ data }: { data: UnitEconomics }) {
+  return (
     <Tarjeta titulo="CAC por canal">
-      {data.assumptionsMonth === null ? (
-        <CargaSupuestos mes={data.month} />
-      ) : (
-        <AdminTable
-          caption="CAC por canal"
-          rows={filas}
-          getRowKey={(f) => f.key}
-          columns={COLUMNAS_CANAL}
-          rowClassName={(f) => (f.fuerte ? "font-bold" : undefined)}
-          ordenable={false}
-        />
-      )}
+      <TablaCacPorCanal data={data} />
     </Tarjeta>
   );
 }

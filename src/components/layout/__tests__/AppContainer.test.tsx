@@ -4,6 +4,7 @@
  * Comportamiento verificado:
  * 1. Oculta el Sidebar en el onboarding (/onboarding y /onboarding/callback).
  * 2. Muestra el Sidebar en las rutas del panel (p. ej. /configuracion).
+ * 3. Oculta el Sidebar en /superadmin, que dibuja su propio armazón (FEAT-37 T6).
  */
 import { render, screen } from "@testing-library/react";
 import AppContainer from "../AppContainer";
@@ -53,6 +54,18 @@ describe("AppContainer", () => {
       render(<AppContainer>contenido</AppContainer>);
 
       expect(screen.queryByTestId("sidebar")).not.toBeInTheDocument();
+      expect(screen.getByText("contenido")).toBeInTheDocument();
+    }
+  );
+
+  it.each(["/superadmin", "/superadmin/clientes"])(
+    "no muestra el sidebar de la app en %s",
+    (pathname) => {
+      mockPathname = pathname;
+      mockAuth = { user: { id: "fixture-user" } };
+      render(<AppContainer>contenido</AppContainer>);
+
+      expect(screen.queryByTestId("sidebar")).toBeNull();
       expect(screen.getByText("contenido")).toBeInTheDocument();
     }
   );

@@ -1,92 +1,56 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo } from "react";
-import { LineChart } from "@/components/panel-control/charts/LineChart";
-import { PanelCard } from "@/components/panel-control/PanelCard";
+import { CalendarDays, Download, Users } from "lucide-react";
+import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { axisNumber, axisSoles } from "@/features/panel-control/shared/utils/chart";
-import { formatNumber, formatSoles } from "@/features/panel-control/shared/utils/format";
-import { useActivacion, useAdminInsights, useAdminOverview, useServicios } from "@/hooks/useSuperadminData";
-import { avisoActivacion } from "@/lib/superadmin/activacion";
-import { monthName, monthShort, previousMonth } from "@/lib/superadmin/fechas";
-import { avisoServicios, blockProblem, mesesConMovimiento } from "@/lib/superadmin/model";
-import type { AdminOverview, FuenteInsights, InsightsAlert } from "@/lib/superadmin/types";
-import { cn } from "@/lib/utils";
-import { Bloque, SuperKpi } from "./ui";
+import { useAuth } from "@/contexts/AuthContext";
+import { useAvisosPanel } from "@/hooks/useAvisosPanel";
+import { usePipelineSummary } from "@/hooks/usePipelineSummary";
+import {
+  useActivacion,
+  useAdminInsights,
+  useAdminOverview,
+  useMonitor,
+  useServicios,
+  useSuperadminCompanies,
+} from "@/hooks/useSuperadminData";
+import { exportarEmpresas } from "@/lib/superadmin/exportarEmpresas";
+import { hoyLima } from "@/lib/superadmin/fechas";
+import { blockProblem } from "@/lib/superadmin/model";
+import { rangoDelMes } from "@/lib/superadmin/panel";
+import type { FuenteInsights } from "@/lib/superadmin/types";
+import { CanalesDeLaRed } from "./CanalesDeLaRed";
+import {
+  ActividadEjemplo,
+  AlertasImportantes,
+  CobranzaYCierre,
+  ComposicionClientes,
+  EmbudoComercial,
+  IngresoNuevoRecurrente,
+  InfraestructuraEjemplo,
+  KpisEjemplo,
+  KpisNegocio,
+  ListaCentroDeAccion,
+  MovimientoPorMes,
+  ProductoEjemplo,
+  RiesgoEjemplo,
+  RiesgoReal,
+  SaludPlataforma,
+  SeccionDashboard,
+  SeccionEjemplo,
+  SoporteEjemplo,
+  TablaEmpresas,
+  Tendencias,
+} from "./dashboard/BloquesDashboard";
+import { Bloque, SecHead } from "./ui";
 
-// FEAT-37 — Resumen (tanda-1-diseno §6.1): cinco tarjetas, «Qué atender hoy» y dos gráficos. Desde T5-1 los avisos
-// llegan armados en `alerts` de `admin/insights` (texto, tono, enlace y número); el navegador solo suma el de servicios
-// de Powip caídos (D5-4), que sale de la ruta del servidor, y desde T5-3 «N altas fuera de plazo» (`outOfTime` de la cola
-// de Activación, con enlace a Altas filtrada).
-// Texto a revisar (Octa): `cobrado` y `pagan` nombran a Flow y a Shopify, que cobran solas.
-
-const DEF = {
-  mrr: "Lo que entra por mes de quienes pagan hoy: plan llevado a mes, add-ons vigentes con cobro y RUC extra con suscripción propia. No incluye mora. Se compara con el cierre del mes anterior, sin RUC extra en ninguno de los dos lados.",
-  cobrado:
-    "Pagos aprobados del mes: plan, diferencias por subir de plan y RUC extra. Proyección = cobrado + cobros automáticos (Flow y Shopify) que vencen en lo que queda del mes. No suma manuales por cobrar ni renovaciones apagadas.",
-  pagan:
-    "Clientes con una suscripción de Flow, Shopify o manual pagada y vigente, o con el cobro automático en curso (hasta 2 días después del vencimiento, sin rechazo).",
-  mora: "No pagan hoy, ya pagaron algún plan y tienen una suscripción vencida o esperando la renovación. Monto = el próximo cobro.",
-  bajas:
-    "Coberturas que terminaron ese mes y no se renovaron en 5 días; si se cancelaron, sin esperar. Monto por mes.",
-};
-
-const COLORES = ["var(--pc-series-1)", "var(--pc-series-2)", "var(--pc-series-3)", "var(--pc-series-4)"];
-
-function Tarjetas({ overview }: { overview: AdminOverview }) {
-  const mesActual = overview.today.slice(0, 7);
-  const mesAnterior = previousMonth(mesActual);
-  const anterior = overview.months.find((m) => m.month === mesAnterior);
-  const diferencia = overview.comparable.today - overview.comparable.previousClose;
-  const contraCierre =
-    Math.round(diferencia) === 0
-      ? `= cierre ${monthShort(mesAnterior)}`
-      : `${diferencia > 0 ? "+" : "−"}${formatSoles(Math.abs(diferencia))} vs cierre ${monthShort(mesAnterior)}`;
-  return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      <SuperKpi
-        label="MRR"
-        value={formatSoles(overview.mrr.total)}
-        definicion={DEF.mrr}
-        sub={
-          <>
-            <span className="block">{contraCierre}</span>
-            <span className="block">
-              planes {formatSoles(overview.mrr.plans)} · add-ons {formatSoles(overview.mrr.addOns)} · RUC extra{" "}
-              {formatSoles(overview.mrr.extraRuc)}
-            </span>
-          </>
-        }
-        meta={{ actual: overview.mrr.total, objetivo: overview.goals.mrr, formato: formatSoles }}
-      />
-      <SuperKpi
-        label={`Cobrado en ${monthName(mesActual)}`}
-        value={formatSoles(overview.collected.total)}
-        definicion={DEF.cobrado}
-        sub={`proyección ${formatSoles(overview.projection.total)}`}
-      />
-      <SuperKpi
-        label="Clientes que pagan"
-        value={formatNumber(overview.payingCustomers)}
-        definicion={DEF.pagan}
-        meta={{ actual: overview.payingCustomers, objetivo: overview.goals.customers, formato: formatNumber }}
-      />
-      <SuperKpi
-        label="En mora"
-        value={formatNumber(overview.overdue.customers)}
-        definicion={DEF.mora}
-        sub={formatSoles(overview.overdue.amount)}
-      />
-      <SuperKpi
-        label={`Bajas de ${monthName(mesAnterior)}`}
-        value={anterior ? formatNumber(anterior.lost) : "—"}
-        definicion={DEF.bajas}
-        sub={anterior ? `${formatSoles(anterior.lostAmount)} por mes` : "sin datos del mes"}
-      />
-    </div>
-  );
-}
+// FEAT-37 — Dashboard (antes «Resumen»; T6-2a: los bloques del `buildDashboard` del mockup). Lo real sale de
+// `admin/overview`, `admin/insights`, el monitor de integraciones, los servicios de Powip, la cola de Activación, el resumen
+// del CRM y las empresas (cuestionario); lo que Powip todavía no mide va de ejemplo con su insignia. El Centro de Acción es
+// la lista de «Qué atender hoy»: desde T5-1 los avisos llegan armados en `alerts` de `admin/insights`; el navegador solo
+// suma el de servicios de Powip caídos (D5-4) y, desde T5-3, «N altas fuera de plazo» (`outOfTime` de la cola de
+// Activación, con enlace a Altas filtrada). Lo de hoy que el mockup no tiene («Cobranza y cierre» y «Movimiento por mes»)
+// va al final (§11.3).
 
 /** Cómo se nombra cada fuente que el backend no pudo leer, y qué se pierde sin ella. */
 const FUENTES: Record<FuenteInsights, { nombre: string; soloRiesgo?: boolean; riesgo?: boolean }> = {
@@ -98,6 +62,8 @@ const FUENTES: Record<FuenteInsights, { nombre: string; soloRiesgo?: boolean; ri
   sunatProblems: { nombre: "problemas de SUNAT" },
   integrations: { nombre: "integraciones" },
 };
+/** Las fuentes con las que el servidor arma las filas de Clientes: sin ellas, una lista vacía no dice «no hay empresas». */
+const FUENTES_DE_FILAS: FuenteInsights[] = ["subscriptions", "companies"];
 const NOTA_RIESGO = "el aviso de riesgo cuenta sin esa regla";
 const SE_PIERDEN = "los avisos que dependen de eso no se muestran";
 
@@ -112,27 +78,36 @@ interface Caida {
   refetch: () => unknown;
 }
 
-export function ResumenView() {
+const BOTON_PRIMARIO =
+  "inline-flex items-center gap-1.5 rounded-lg bg-pc-primary px-3 py-1.5 text-[12px] font-semibold text-white outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-pc-primary disabled:opacity-50";
+
+export function ResumenView({ now }: { now?: Date } = {}) {
+  const ahora = now ?? new Date();
+  const { auth } = useAuth();
   const overview = useAdminOverview();
   const insights = useAdminInsights();
-  // No es una fuente crítica del Resumen: si no llega, el aviso de servicios caídos no sale (y se dice).
+  // No es una fuente crítica del Dashboard: si no llega, el aviso de servicios caídos no sale (y se dice).
   const servicios = useServicios();
   // T5-3: «N altas fuera de plazo» sale de la cola de Activación (`outOfTime`). Tampoco es crítica.
   const activacion = useActivacion();
+  const monitor = useMonitor();
+  const pipeline = usePipelineSummary(auth?.accessToken);
+  const companies = useSuperadminCompanies();
 
-  const avisos = useMemo(() => {
-    const deServicios = avisoServicios(servicios.data?.servicios);
-    const deInsights = insights.data?.alerts ?? [];
-    // El de Activación (un «warn») va después de los rojos del backend, sin tocar el orden de los demás.
-    const deActivacion = avisoActivacion(activacion.data);
-    const corte = deInsights.reduce((ultimo, a, i) => (a.tone === "bad" ? i + 1 : ultimo), 0);
-    return [
-      ...(deServicios ? [deServicios] : []),
-      ...deInsights.slice(0, corte),
-      ...(deActivacion ? [deActivacion] : []),
-      ...deInsights.slice(corte),
-    ];
-  }, [servicios.data, insights.data, activacion.data]);
+  // La lista vive en `useAvisosPanel` (la comparten el menú lateral y la campana); acá se siguen leyendo las tres consultas
+  // para las franjas de error y el estado «cargando» de abajo (react-query las comparte: no se piden dos veces).
+  const { avisos, esperando, incompleto } = useAvisosPanel();
+
+  const [exportando, setExportando] = useState(false);
+  // El mismo Excel que el «Exportar» de Empresas, sin filtros; con las empresas que ya se leyeron (para el teléfono).
+  const exportar = async () => {
+    setExportando(true);
+    try {
+      await exportarEmpresas({}, { empresas: companies.data });
+    } finally {
+      setExportando(false);
+    }
+  };
 
   const caidos: Caida[] = [];
   if (insights.isError)
@@ -183,112 +158,151 @@ export function ResumenView() {
     (avisos.length === 0 && activacion.data === undefined && !activacion.isError);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0">
+      {/* 1. Business Overview: el mes en curso, sin selector, como el mockup. */}
+      <SecHead numero={1} titulo="Business Overview" primero>
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-pc-border bg-pc-card px-3 py-1.5 text-[12px] font-semibold text-pc-text">
+          <CalendarDays aria-hidden="true" className="size-3.5 text-pc-text-muted" />
+          {rangoDelMes(overview.data?.today ?? hoyLima(ahora))}
+        </span>
+        <button
+          type="button"
+          onClick={() => void exportar()}
+          disabled={exportando}
+          title={exportando ? "Armando el Excel con todas las empresas…" : "Excel de empresas"}
+          className={BOTON_PRIMARIO}
+        >
+          <Download aria-hidden="true" className="size-3.5" />
+          Exportar
+        </button>
+      </SecHead>
       <Bloque query={overview} nombre="suscripciones" variante="kpis">
-        {(data) => <Tarjetas overview={data} />}
+        {(data) => <KpisNegocio overview={data} />}
       </Bloque>
+      <KpisEjemplo />
 
-      <section aria-label="Qué atender hoy" className="rounded-2xl border border-pc-border bg-pc-card p-4">
-        <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h2>
-        {cargandoAvisos ? (
-          <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
-            <Skeleton className="h-5 w-80" />
-            <Skeleton className="h-5 w-64" />
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_1fr_1.15fr]">
+        {overview.data && <Tendencias overview={overview.data} />}
+        <AlertasImportantes avisos={avisos} esperando={esperando} incompleto={incompleto} />
+      </div>
+
+      {overview.data && (
+        <>
+          <SecHead numero={<Users aria-hidden="true" />} titulo="Composición de clientes" subtitulo="Nuevos, recurrentes y el resto de tu base" />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ComposicionClientes overview={overview.data} enRiesgo={insights.data?.filterCounts["en-riesgo"]} />
+            <IngresoNuevoRecurrente overview={overview.data} />
           </div>
-        ) : avisos.length === 0 ? (
-          <p className="mt-3 text-pc-text-muted">{caidos.length > 0 ? "Sin avisos con los datos que llegaron" : "Nada pendiente"}</p>
-        ) : (
-          <ListaAvisos avisos={avisos} />
-        )}
-        {caidos.length > 0 && (
-          <ul className="mt-3 space-y-1 border-t border-pc-border-soft pt-3 text-[12px] text-pc-bad">
-            {caidos.map((c) => (
-              <li key={c.clave} className="flex items-center gap-2">
-                {c.permiso ? (
-                  <span>
-                    Tu cuenta no tiene permiso para ver {c.nombre}: {c.consecuencia}.
-                  </span>
-                ) : (
-                  <>
-                    <span>
-                      No se pudo leer {c.nombre}: {c.consecuencia}.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void c.refetch()}
-                      className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
-                    >
-                      Reintentar
-                    </button>
-                  </>
-                )}
-                {c.riesgo && <span>El aviso de riesgo cuenta sin esa regla.</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </>
+      )}
 
-      {overview.data && <Graficos overview={overview.data} />}
-    </div>
-  );
-}
-
-function ListaAvisos({ avisos }: { avisos: InsightsAlert[] }) {
-  return (
-    <ul className="mt-2 divide-y divide-pc-border-soft">
-      {avisos.map((aviso) => (
-        <li key={aviso.id} className="flex items-center gap-3 py-2">
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              aviso.tone === "bad" ? "bg-pc-bad" : aviso.tone === "warn" ? "bg-pc-warn" : "bg-pc-info",
+      <div className="mt-[26px] grid gap-4 lg:grid-cols-[1fr_1fr_1.3fr]">
+        <SeccionDashboard numero={2} titulo="Salud de la Plataforma">
+          <Bloque query={monitor} nombre="el monitor de integraciones">
+            {(data) => <SaludPlataforma monitor={data.monitor} servicios={servicios} />}
+          </Bloque>
+          <InfraestructuraEjemplo />
+        </SeccionDashboard>
+        <SeccionEjemplo numero={3} titulo="Actividad en tiempo real">
+          <ActividadEjemplo />
+        </SeccionEjemplo>
+        <SeccionDashboard numero={4} titulo="Clientes (Empresas)" accion={{ texto: "Ver todos", href: "/superadmin/clientes" }}>
+          <Bloque query={insights} nombre="clientes y suscripciones">
+            {(data) => (
+              <TablaEmpresas
+                rows={data.rows.slice(0, 6)}
+                now={ahora}
+                faltan={FUENTES_DE_FILAS.filter((f) => data.sources[f] === "ERROR").map((f) => FUENTES[f].nombre)}
+                onReintentar={() => void insights.refetch()}
+                reintentando={insights.isFetching}
+              />
             )}
-          />
-          <span className="mr-auto">{aviso.text}</span>
-          <Link
-            href={aviso.href}
-            aria-label={`Ver: ${aviso.text}`}
-            className="whitespace-nowrap font-semibold text-pc-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
-          >
-            Ver →
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
+          </Bloque>
+        </SeccionDashboard>
+      </div>
 
-function Graficos({ overview }: { overview: AdminOverview }) {
-  const meses = mesesConMovimiento(overview.months);
-  if (meses.length === 0) return null;
-  const etiquetas = meses.map((m) => monthShort(m.month));
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <PanelCard titulo="MRR al cierre y clientes" subtitulo="Desde el primer pago registrado; entre paréntesis, clientes al cierre">
-        <LineChart
-          ariaLabel="MRR al cierre de cada mes"
-          etiquetas={meses.map((m) => `${monthShort(m.month)} (${m.closingCustomers})`)}
-          series={[{ id: "mrr", nombre: "MRR al cierre", color: COLORES[0], valores: meses.map((m) => m.closingMrr) }]}
-          formatAxis={axisSoles}
-          formatValue={formatSoles}
-        />
-      </PanelCard>
-      <PanelCard titulo="Movimiento por mes" subtitulo="Clientes que entraron, renovaron, volvieron y se fueron">
-        <LineChart
-          ariaLabel="Movimiento de clientes por mes"
-          etiquetas={etiquetas}
-          series={[
-            { id: "nuevos", nombre: "Nuevos", color: COLORES[0], valores: meses.map((m) => m.newCustomers) },
-            { id: "renovaron", nombre: "Renovaron", color: COLORES[1], valores: meses.map((m) => m.renewed) },
-            { id: "volvieron", nombre: "Volvieron", color: COLORES[2], valores: meses.map((m) => m.returned) },
-            { id: "bajas", nombre: "Bajas", color: COLORES[3], valores: meses.map((m) => m.lost) },
-          ]}
-          formatAxis={axisNumber}
-          formatValue={formatNumber}
-        />
-      </PanelCard>
+      <div className="mt-[26px] grid gap-4 lg:grid-cols-3">
+        <SeccionDashboard numero={5} titulo="Clientes en Riesgo" accion={{ texto: "Ver todos", href: "/superadmin/clientes?filtro=en-riesgo" }}>
+          <Bloque query={insights} nombre="clientes y suscripciones">
+            {(data) => <RiesgoReal data={data} />}
+          </Bloque>
+          <RiesgoEjemplo />
+        </SeccionDashboard>
+        <SeccionDashboard numero={6} titulo="Embudo Comercial">
+          <EmbudoComercial pipeline={pipeline} activacion={activacion} />
+        </SeccionDashboard>
+        <SeccionEjemplo numero={7} titulo="KPIs de Producto">
+          <ProductoEjemplo />
+        </SeccionEjemplo>
+      </div>
+
+      <div className="mt-[26px] grid gap-4 lg:grid-cols-[1fr_1.25fr]">
+        <SeccionEjemplo numero={8} titulo="Soporte & Experiencia">
+          <SoporteEjemplo />
+        </SeccionEjemplo>
+
+        {/* El ancla del menú lateral («Centro de Acción: N tareas pendientes») y de «Ver todas» de Alertas importantes. */}
+        <section id="centro-de-accion" aria-label="Centro de Acción" className="min-w-0 scroll-mt-20">
+          <SecHead numero="★" titulo="Centro de Acción" primero />
+          <div className="rounded-[14px] border border-pc-border bg-pc-card p-4">
+            <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-pc-text-muted">Qué atender hoy</h3>
+            {cargandoAvisos ? (
+              <div className="mt-3 space-y-2" role="status" aria-label="Cargando avisos">
+                <Skeleton className="h-5 w-80 max-w-full" />
+                <Skeleton className="h-5 w-64 max-w-full" />
+              </div>
+            ) : avisos.length === 0 ? (
+              <p className="mt-3 text-pc-text-muted">{caidos.length > 0 ? "Sin avisos con los datos que llegaron" : "Nada pendiente"}</p>
+            ) : (
+              <ListaCentroDeAccion avisos={avisos} />
+            )}
+            {caidos.length > 0 && (
+              <ul className="mt-3 space-y-1 border-t border-pc-border-soft pt-3 text-[12px] text-pc-bad">
+                {caidos.map((c) => (
+                  <li key={c.clave} className="flex flex-wrap items-center gap-2">
+                    {c.permiso ? (
+                      <span>
+                        Tu cuenta no tiene permiso para ver {c.nombre}: {c.consecuencia}.
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          No se pudo leer {c.nombre}: {c.consecuencia}.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void c.refetch()}
+                          className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-pc-primary"
+                        >
+                          Reintentar
+                        </button>
+                      </>
+                    )}
+                    {c.riesgo && <span>El aviso de riesgo cuenta sin esa regla.</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <SeccionDashboard
+        numero={9}
+        titulo="Canales de venta de la red"
+        subtitulo="Por dónde venden tus negocios — para decidir integraciones"
+        accion={{ texto: "Ver detalle", href: "/superadmin/oportunidades" }}
+        primero={false}
+      >
+        <CanalesDeLaRed />
+      </SeccionDashboard>
+
+      {overview.data && (
+        <>
+          <CobranzaYCierre overview={overview.data} />
+          <MovimientoPorMes overview={overview.data} />
+        </>
+      )}
     </div>
   );
 }

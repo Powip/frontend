@@ -539,3 +539,31 @@ it("does not offer to confirm the dispatch again once a Shopify COD sale has lef
   expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
 });
+
+it("opens the Lead editor in place from the pencil in Gestión CC, with its data loaded", async () => {
+  currentOrder = order();
+  const session = jest.mocked(useAuth)();
+  jest.mocked(useAuth).mockReturnValue(authSession({
+    ...session,
+    auth: { ...session.auth, user: { ...session.auth?.user, permissions: ["MANAGE_CUSTOMER_SERVICE", "CONFIRM_SALE", "EDIT_SALE"] } },
+  } as ReturnType<typeof useAuth>));
+  const receipt = buildPendingOrderDetail(currentOrder);
+  jest.mocked(axiosAuth.get).mockImplementation(async (url) => {
+    if (String(url).endsWith("/order-header/order-cc-1")) return { data: currentOrder };
+    if (String(url).endsWith("/receipt")) return { data: receipt };
+    if (String(url).endsWith("/log-ventas/order-cc-1")) return { data: [] };
+    throw new Error(`Petición inesperada: ${String(url)}`);
+  });
+  const onEditOrder = jest.fn();
+  renderModal({ editLeadInPlace: true, onEditOrder });
+  const user = userEvent.setup();
+
+  await user.click(await screen.findByTitle("Editar Lead"));
+
+  const dialog = await screen.findByRole("dialog", { name: /Editar Lead/ });
+  expect(await within(dialog).findByLabelText("Dirección")).toHaveValue("Av. Flores 123");
+  expect(within(dialog).getByLabelText("Teléfono")).toHaveValue("999111222");
+  expect(within(dialog).getByRole("button", { name: "Subir comprobante de pago" })).toBeEnabled();
+  expect(within(dialog).getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(onEditOrder).not.toHaveBeenCalled();
+});

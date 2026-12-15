@@ -23,6 +23,19 @@ export function porcentaje(fraccion: number | null | undefined): string {
   return `${texto === "-0.0" ? "0.0" : texto} %`;
 }
 
+/**
+ * Uptime con piso a un decimal de porcentaje: 0,9996 es «99.9 %», no «100.0 %» (con una sola falla nunca se ve 100). Se
+ * trunca sobre las diezmilésimas que manda el backend, con un margen de 1e-6 para que 0,57 × 10 000 (5699,999…) no se
+ * coma un décimo. Sin dato (menos de 20 llamadas o solo webhooks) es «—». Lo usan Integraciones y el Dashboard, así la
+ * misma integración se lee igual en las dos pantallas.
+ */
+export function formatearUptime(fraccion: number | null | undefined): string {
+  if (!esNumero(fraccion)) return SIN_DATO;
+  const diezmilesimas = Math.floor(fraccion * 10_000 + 1e-6);
+  const decimas = Math.floor(diezmilesimas / 10);
+  return `${(decimas / 10).toFixed(1)} %`;
+}
+
 /** Dólares con 2 decimales, con el mismo separador que los soles («US$ 1,250.00»). Nunca se suman con soles. */
 export function dolares(valor: number | null | undefined): string {
   if (!esNumero(valor)) return SIN_DATO;

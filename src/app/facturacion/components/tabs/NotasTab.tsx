@@ -144,7 +144,9 @@ export function NotasTab({
                           {nota.taxDocumentPayload?.customer?.name ?? "—"}
                         </TableCell>
 
-                        <TableCell className="text-xs">{getNotaMotivo(nota)}</TableCell>
+                        <TableCell className="min-w-40 max-w-64 text-xs break-words whitespace-normal">
+                          {getNotaMotivo(nota)}
+                        </TableCell>
 
                         <TableCell className="text-right font-bold">
                           S/ {Number(nota.taxDocumentPayload?.totals?.grandTotal ?? 0).toFixed(2)}

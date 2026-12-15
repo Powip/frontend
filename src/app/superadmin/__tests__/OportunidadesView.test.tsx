@@ -3,9 +3,14 @@
  * oportunidades de venta con «Ofrecer», el Excel `addons_por_negocio` y las alertas proactivas. Desde T5-1 todo llega
  * en `network` y en las filas de `admin/insights`: acá se prueba que se pinta, se pagina y se exporta; cómo se calcula
  * (incluido D5-2, «con add-ons» por dueño) se prueba en ms-subscription. Datos inventados.
+ *
+ * T6-2b (B3): los cuatro KPI de la red (cada uno con su fuente), el radar de upsell con su Excel, los canales de venta,
+ * los couriers del monitor y la segmentación (rubro de ejemplo, plan real).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { FilaCourier, RespuestaMonitor, SeccionMonitor } from "@/lib/server/plataforma";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import type {
   AdminInsights,
@@ -16,6 +21,7 @@ import type {
   InsightsNetwork,
   InsightsNetworkRow,
   InsightsRow,
+  PlatformCod,
 } from "@/lib/superadmin/types";
 import { ofrecerAddOn } from "@/services/superadminActions";
 import { OportunidadesView } from "../_components/OportunidadesView";
@@ -26,6 +32,7 @@ import {
   consultaCaida,
   consultaCargando,
   consultaOk,
+  conteos,
   fila,
   insights,
   oportunidad,
@@ -44,6 +51,9 @@ jest.mock("@/hooks/useSuperadminData", () => ({
   useAdminOverview: () => mockHooks.overview,
   useAdminInsights: () => mockHooks.insights,
   useOffers: () => mockHooks.offers,
+  useMonitor: () => mockHooks.monitor,
+  usePlatformCod: () => mockHooks.cod,
+  useSuperadminCompanies: () => mockHooks.companies,
 }));
 
 const mockOfrecer = ofrecerAddOn as jest.Mock;
@@ -51,7 +61,58 @@ const mockDescargar = descargarTabla as jest.Mock;
 
 const NOW = new Date("2026-12-08T15:00:00Z");
 
-const overview = (addOns = 98) => ({ mrr: { total: 900, plans: 700, addOns, extraRuc: 0 } }) as AdminOverview;
+const overview = (addOns = 98) =>
+  ({
+    mrr: { total: 900, plans: 700, addOns, extraRuc: 0 },
+    byPlan: [
+      { plan: "Basic", customers: 5, mrr: 495 },
+      { plan: "Pro", customers: 3, mrr: 567 },
+      { plan: "Scale", customers: 1, mrr: 269 },
+    ],
+  }) as AdminOverview;
+
+const filaCourier = (over: Partial<FilaCourier> = {}): FilaCourier => ({
+  codigo: "shalom",
+  nombre: "Shalom",
+  emoji: "🚚",
+  estado: "OPERATIVO",
+  motivosFallas: [],
+  tiendas: 7,
+  envios: 120,
+  entregados: 0.89,
+  devoluciones: 0.07,
+  ...over,
+});
+const COURIERS_BASE: SeccionMonitor<FilaCourier> = {
+  filas: [
+    filaCourier(),
+    filaCourier({ codigo: "olva", nombre: "Olva", emoji: "📦", tiendas: 6, entregados: 0.84, devoluciones: 0.09 }),
+    filaCourier({ codigo: "indriver", nombre: "Indriver", emoji: "🛵", tiendas: null, entregados: null, devoluciones: null, estado: "PROXIMAMENTE" }),
+  ],
+  error: false,
+  faltan: [],
+};
+const sinFilas = { filas: [], error: false, faltan: [] };
+/** El monitor de integraciones con solo lo que usa Oportunidades: el GMV y los couriers. */
+const monitorDe = (over: { gmv?: number | null; couriers?: SeccionMonitor<FilaCourier>; faltan?: string[] } = {}): RespuestaMonitor => ({
+  generadoEn: "2026-12-08T14:00:00.000Z",
+  monitor: {
+    kpis: { integracionesActivas: 3, pedidos: 100, gmv: over.gmv === undefined ? 12500 : over.gmv, ticket: 125, transacciones: 3, comision: 3 },
+    // Con ms-ventas caído el monitor responde 200: el GMV llega en null y `canales` nombra el servicio que faltó.
+    canales: { filas: [], error: (over.faltan ?? []).length > 0, faltan: over.faltan ?? [] },
+    couriers: over.couriers ?? COURIERS_BASE,
+    pagos: sinFilas,
+    apps: sinFilas,
+  },
+});
+const codDe = (totals: Partial<PlatformCod["totals"]> = {}): PlatformCod => ({
+  generatedAt: "2026-12-08T14:00:00Z",
+  window: { from: "2026-11-09", to: "2026-12-08", days: 30 },
+  thresholds: { windowDays: 30, staleDays: 14, minBalance: 1 },
+  totals: { inTransit: 3400, deliveredUnpaid: 900, deliveredUnpaidOver14d: 100, advances: 800, ...totals },
+  companies: [],
+  couriers: [],
+});
 
 /** Las cinco filas del catálogo de una fila, con los cambios dados por clave. */
 const conAddOns = (cambios: Partial<Record<ClaveAddOn, Partial<InsightsAddOn>>>): InsightsAddOn[] =>
@@ -172,6 +233,8 @@ beforeAll(() => {
   });
 });
 
+const original = process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS;
+
 beforeEach(() => {
   mockOfrecer.mockReset().mockResolvedValue({ id: "o1" });
   mockDescargar.mockClear();
@@ -179,16 +242,27 @@ beforeEach(() => {
   publicar();
   mockHooks.overview = consultaOk(overview());
   mockHooks.offers = consultaOk([]);
+  mockHooks.monitor = consultaOk(monitorDe());
+  mockHooks.cod = consultaOk(codDe());
+  mockHooks.companies = consultaOk([]);
+  delete process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS;
+});
+afterEach(() => {
+  if (original === undefined) delete process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS;
+  else process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS = original;
 });
 
 const pintar = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <OportunidadesView now={NOW} />
+      <TooltipProvider>
+        <OportunidadesView now={NOW} />
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 
 const kpi = (nombre: string) => within(screen.getByRole("region", { name: nombre }));
+const region = (nombre: string) => within(screen.getByRole("region", { name: nombre }));
 const tablaRed = () => screen.getByRole("table", { name: "Add-ons de la red" });
 const tablaOportunidades = () => screen.getByRole("table", { name: "Oportunidades de add-ons" });
 const celdas = (f: HTMLElement) =>
@@ -303,10 +377,10 @@ describe("add-ons de la red", () => {
       "Beta · Facturación Electrónica",
       "Gamma · Facturación Electrónica",
     ]);
-    expect(sinCobrar.getByRole("link", { name: "Beta · Facturación Electrónica" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
+    expect(sinCobrar.getByRole("link", { name: "Beta · Facturación Electrónica" })).toHaveAttribute("href", "/superadmin/clientes/c2");
     const noUsa = lista("Paga y no lo usa");
     expect(noUsa.getAllByRole("link").map((l) => l.textContent)).toEqual(["Beta · Courier (Shalom/Olva)"]);
-    expect(noUsa.getByRole("link")).toHaveAttribute("href", "/superadmin/clientes?ficha=c2");
+    expect(noUsa.getByRole("link")).toHaveAttribute("href", "/superadmin/clientes/c2");
   });
 
   it("el enlace a la ficha lleva la clave codificada (un cliente sin empresa es «user:…»)", () => {
@@ -318,7 +392,7 @@ describe("add-ons de la red", () => {
     pintar();
     expect(lista("Tiene add-on y no lo cobrás").getByRole("link", { name: "Sin Empresa · Facturación Electrónica" })).toHaveAttribute(
       "href",
-      "/superadmin/clientes?ficha=user%3Au99",
+      "/superadmin/clientes/user%3Au99",
     );
   });
 
@@ -463,7 +537,8 @@ describe("oportunidades de add-ons", () => {
 });
 
 describe("Excel", () => {
-  const exportar = () => fireEvent.click(screen.getByRole("button", { name: "Exportar" }));
+  // Desde T6-2b hay dos «Exportar»: el de «Add-ons de la red» y el del radar. Este es el de los add-ons.
+  const exportar = () => fireEvent.click(region("Add-ons de la red").getByRole("button", { name: "Exportar" }));
 
   it("una fila por par del backend, con lo que tiene, si se cobra y si lo usa", () => {
     pintar();
@@ -513,7 +588,7 @@ describe("Excel", () => {
   it("el botón «Exportar» no se puede usar sin pares", () => {
     conRed({ pairs: [] });
     pintar();
-    expect(screen.getByRole("button", { name: "Exportar" })).toBeDisabled();
+    expect(region("Add-ons de la red").getByRole("button", { name: "Exportar" })).toBeDisabled();
   });
 });
 
@@ -597,7 +672,7 @@ describe("alertas proactivas (plan 13 R1)", () => {
       ["Gamma", "—", "usa Facturación Electrónica sin pagarlo"],
       ["Alfa", "nadie entró en 68 días", "—"],
     ]);
-    expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c3");
+    expect(within(tablaAlertas()).getByRole("link", { name: "Gamma" })).toHaveAttribute("href", "/superadmin/clientes/c3");
   });
 
   it("sin ningún cliente con señales lo dice, sin «Cargando señales…»", () => {
@@ -613,5 +688,343 @@ describe("alertas proactivas (plan 13 R1)", () => {
     pintar();
     expect(filasDeAlertas()).toHaveLength(1);
     expect(screen.getByText("Sin datos de algunas fuentes (usuarios, uso, SUNAT, add-ons o precios): pueden faltar alertas.")).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// T6-2b (B3): lo que el mockup suma a Oportunidades
+// ---------------------------------------------------------------------------------------------------------------
+
+describe("KPI de la red (T6-2b)", () => {
+  it("KPIs reales de cuatro fuentes; si una falla, solo esa dice el error", () => {
+    data = { ...data, filterCounts: conteos({ "en-riesgo": 5 }) };
+    publicar();
+    const vista = pintar();
+    const mrr = kpi("MRR en oportunidades");
+    expect(mrr.getByText("S/ 214")).toBeInTheDocument();
+    expect(mrr.getByText("6 upsells")).toBeInTheDocument();
+    const gmv = kpi("GMV total de la red");
+    expect(gmv.getByText("S/ 12,500")).toBeInTheDocument();
+    const cod = kpi("COD en tránsito");
+    expect(cod.getByText("S/ 3,400")).toBeInTheDocument();
+    expect(cod.getByText("adelantos S/ 800")).toBeInTheDocument();
+    expect(kpi("Empresas en riesgo").getByText("5")).toBeInTheDocument();
+    expect(screen.queryByText(/No se pudo leer/)).not.toBeInTheDocument();
+    vista.unmount();
+
+    // Cae el monitor: solo el GMV dice «—» y el aviso; los otros tres siguen con su número.
+    const monitorCaido = consultaCaida(500);
+    mockHooks.monitor = monitorCaido;
+    pintar();
+    expect(kpi("GMV total de la red").getByText("—")).toBeInTheDocument();
+    expect(kpi("GMV total de la red").queryByText(/S\/ /)).not.toBeInTheDocument();
+    const aviso = screen.getByText("No se pudo leer el GMV de la red.");
+    fireEvent.click(within(aviso.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Reintentar" }));
+    expect(monitorCaido.refetch).toHaveBeenCalledTimes(1);
+    expect(kpi("MRR en oportunidades").getByText("S/ 214")).toBeInTheDocument();
+    expect(kpi("COD en tránsito").getByText("S/ 3,400")).toBeInTheDocument();
+    expect(kpi("Empresas en riesgo").getByText("5")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer el COD en tránsito.")).not.toBeInTheDocument();
+    cleanup();
+
+    // Cae el COD: solo esa dice «—» (nunca un 0), y el GMV sigue.
+    mockHooks.monitor = consultaOk(monitorDe());
+    mockHooks.cod = consultaCaida(500);
+    pintar();
+    expect(kpi("COD en tránsito").getByText("—")).toBeInTheDocument();
+    expect(kpi("COD en tránsito").queryByText(/adelantos/)).not.toBeInTheDocument();
+    expect(screen.getByText("No se pudo leer el COD en tránsito.")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer el GMV de la red.")).not.toBeInTheDocument();
+    expect(kpi("GMV total de la red").getByText("S/ 12,500")).toBeInTheDocument();
+    expect(kpi("MRR en oportunidades").getByText("S/ 214")).toBeInTheDocument();
+  });
+
+  it("sin permiso para una fuente lo dice, sin botón para reintentar", () => {
+    mockHooks.cod = consultaCaida(403);
+    pintar();
+    expect(screen.getByText("Tu cuenta no tiene permiso para ver el COD en tránsito.")).toBeInTheDocument();
+    expect(kpi("COD en tránsito").getByText("—")).toBeInTheDocument();
+    expect(kpi("GMV total de la red").getByText("S/ 12,500")).toBeInTheDocument();
+  });
+
+  it("un GMV que el monitor no pudo armar es «—», no S/ 0, y el aviso está junto a los KPI", () => {
+    // ms-ventas caído: el monitor responde 200 con el GMV en null y `canales.faltan` dice quién no contestó.
+    const monitor = consultaOk(monitorDe({ gmv: null, faltan: ["ms-ventas"] }));
+    mockHooks.monitor = monitor;
+    pintar();
+    expect(kpi("GMV total de la red").getByText("—")).toBeInTheDocument();
+    expect(kpi("GMV total de la red").queryByText(/S\/ /)).not.toBeInTheDocument();
+    const aviso = screen.getByText("No se pudo leer el GMV de la red: no respondió ms-ventas.");
+    // Está al lado de los KPI (no solo más abajo, en Couriers): sale antes de «Alertas proactivas».
+    const alertas = screen.getByRole("region", { name: "Alertas proactivas" });
+    expect(aviso.compareDocumentPosition(alertas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(aviso.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Reintentar" }));
+    expect(monitor.refetch).toHaveBeenCalledTimes(1);
+    // Los otros tres KPI siguen con su número y no dicen nada de más.
+    expect(kpi("MRR en oportunidades").getByText("S/ 214")).toBeInTheDocument();
+    expect(kpi("COD en tránsito").getByText("S/ 3,400")).toBeInTheDocument();
+    expect(screen.queryByText("No se pudo leer el COD en tránsito.")).not.toBeInTheDocument();
+  });
+
+  it("si el GMV llega en null y el monitor no nombra ningún servicio, el aviso sigue sin inventar uno", () => {
+    mockHooks.monitor = consultaOk(monitorDe({ gmv: null }));
+    pintar();
+    expect(screen.getByText("No se pudo leer el GMV de la red.")).toBeInTheDocument();
+    expect(kpi("GMV total de la red").getByText("—")).toBeInTheDocument();
+  });
+
+  it("con GMV, ni el monitor completo ni el aviso del GMV aparecen", () => {
+    pintar();
+    expect(screen.queryByText(/No se pudo leer el GMV/)).not.toBeInTheDocument();
+  });
+
+  it("la definición del COD dice la ventana que mandó «COD de la red», no un número escrito", async () => {
+    mockHooks.cod = consultaOk({ ...codDe(), window: { from: "2026-11-24", to: "2026-12-08", days: 14 } });
+    pintar();
+    fireEvent.focus(within(screen.getByRole("region", { name: "COD en tránsito" })).getByRole("button", { name: "Qué significa COD en tránsito" }));
+    const texto = (await screen.findByRole("tooltip")).textContent ?? "";
+    expect(texto).toContain("en los pedidos de los últimos 14 días de toda la red");
+    expect(texto).not.toContain("30 días");
+  });
+
+  it("mientras llega una fuente solo su KPI carga", () => {
+    mockHooks.monitor = consultaCargando();
+    mockHooks.cod = consultaCargando();
+    pintar();
+    expect(screen.getByRole("status", { name: "Cargando GMV total de la red" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Cargando COD en tránsito" })).toBeInTheDocument();
+    expect(kpi("MRR en oportunidades").getByText("S/ 214")).toBeInTheDocument();
+    expect(kpi("Empresas en riesgo").getByText("0")).toBeInTheDocument();
+  });
+
+  it("un solo upsell no dice «1 upsells», y un conteo de riesgo que no llegó es «—»", () => {
+    data = {
+      ...data,
+      filterCounts: conteos({ "en-riesgo": null }),
+      network: { ...data.network, opportunities: [data.network.opportunities[0]] },
+    };
+    publicar();
+    pintar();
+    expect(kpi("MRR en oportunidades").getByText("1 upsell")).toBeInTheDocument();
+    expect(kpi("Empresas en riesgo").getByText("—")).toBeInTheDocument();
+  });
+});
+
+describe("Radar de Upsell (T6-2b)", () => {
+  const radar = () => region("Radar de Upsell — toda la red");
+  const exportarRadar = () => fireEvent.click(radar().getByRole("button", { name: "Exportar" }));
+
+  it("es la tabla de oportunidades de hoy, con su MRR potencial y el botón «Ofrecer»", () => {
+    pintar();
+    expect(radar().getByText("Negocios que todavía no tienen cada add-on · +S/ 214 MRR potencial")).toBeInTheDocument();
+    expect(within(radar().getByRole("table", { name: "Oportunidades de add-ons" })).getAllByRole("row")).toHaveLength(7);
+    expect(radar().getAllByRole("button", { name: /^Ofrecer / })).toHaveLength(6);
+    expect(radar().queryByText("Datos de ejemplo")).not.toBeInTheDocument();
+  });
+
+  it("el radar exporta lo que muestra", () => {
+    pintar();
+    exportarRadar();
+    expect(mockDescargar).toHaveBeenCalledTimes(1);
+    const args = mockDescargar.mock.calls[0][0];
+    expect(args.titulo).toBe("oportunidades_upsell");
+    expect(args.columnas.map((c: { header: string }) => c.header)).toEqual(["Empresa", "Add-on", "+MRR"]);
+    const claves = args.columnas.map((c: { key: string }) => c.key);
+    const comoLista = (f: Record<string, unknown>) => claves.map((k: string) => f[k]);
+    // Las mismas filas, en el mismo orden y con el mismo monto que en pantalla.
+    expect(args.filas.map(comoLista)).toEqual([
+      ["Gamma", "Courier (Shalom/Olva)", 49],
+      ["Alfa", "Facturación Electrónica", 39],
+      ["Gamma", "Facturación Electrónica", 39],
+      ["Alfa", "Marketplace", 29],
+      ["Beta", "Marketplace", 29],
+      ["Gamma", "Marketplace", 29],
+    ]);
+    expect(filasDeOportunidades().map(([empresa, addOn, mrr]) => [empresa, addOn, Number(String(mrr).replace("S/ ", ""))])).toEqual(
+      args.filas.map(comoLista),
+    );
+    // No toca el Excel de add-ons.
+    expect(mockDescargar).not.toHaveBeenCalledWith(expect.objectContaining({ titulo: "addons_por_negocio" }));
+  });
+
+  it("exporta todas las oportunidades aunque la tabla muestre de a 10", () => {
+    const filas = ["n1", "n2", "n3", "n4"].map((k, i) => fila(k, { name: `Neg ${i + 1}` }));
+    data = {
+      ...data,
+      rows: filas,
+      network: {
+        ...data.network,
+        opportunities: (["courier", "sunat", "marketplace"] as ClaveAddOn[]).flatMap((a, j) =>
+          filas.map((f) => ({ rowKey: f.key, addOnKey: a, mrr: [49, 39, 29][j] })),
+        ),
+        potentialMrr: 468,
+      },
+    };
+    publicar();
+    pintar();
+    expect(filasDeOportunidades()).toHaveLength(10);
+    exportarRadar();
+    expect(mockDescargar.mock.calls[0][0].filas).toHaveLength(12);
+  });
+
+  it("sin oportunidades el «Exportar» del radar no se puede usar", () => {
+    conRed({ opportunities: [], potentialMrr: 0 });
+    pintar();
+    expect(radar().getByRole("button", { name: "Exportar" })).toBeDisabled();
+    expect(region("Add-ons de la red").getByRole("button", { name: "Exportar" })).toBeEnabled();
+  });
+});
+
+describe("Couriers de la red (T6-2b)", () => {
+  const tablaCouriers = () => screen.getByRole("table", { name: "Couriers de la red" });
+  const filasDeCouriers = () =>
+    within(tablaCouriers())
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => celdas(r));
+
+  it("couriers con las tasas del monitor", () => {
+    pintar();
+    expect(within(tablaCouriers()).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Courier",
+      "Tiendas",
+      "Entrega",
+      "Devolución",
+    ]);
+    // Las tasas llegan como fracción del servidor y se dicen con `porcentaje()`; lo que no llegó es «—», no 0.
+    expect(filasDeCouriers()).toEqual([
+      ["🚚Shalom", "7", "89.0 %", "7.0 %"],
+      ["📦Olva", "6", "84.0 %", "9.0 %"],
+      ["🛵IndriverPróximamente", "—", "—", "—"],
+    ]);
+    expect(screen.getByRole("region", { name: "Couriers de la red" })).toBeInTheDocument();
+  });
+
+  it("si el monitor no pudo leer algún servicio lo dice con «Reintentar» y las celdas siguen en «—»", () => {
+    const couriers = { ...COURIERS_BASE, error: true, faltan: ["ms-ventas"] };
+    const monitor = consultaOk(monitorDe({ couriers }));
+    mockHooks.monitor = monitor;
+    pintar();
+    const aviso = screen.getByText("No se pudo leer ms-ventas: lo que depende de eso se muestra «—».");
+    fireEvent.click(within(aviso.closest('[role="alert"]') as HTMLElement).getByRole("button", { name: "Reintentar" }));
+    expect(monitor.refetch).toHaveBeenCalledTimes(1);
+    expect(filasDeCouriers()).toHaveLength(3);
+  });
+
+  it("si el monitor cae, solo el bloque de couriers y el KPI de GMV lo dicen", () => {
+    mockHooks.monitor = consultaCaida(500);
+    pintar();
+    expect(screen.getByText("No se pudo leer los couriers de la red")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Couriers de la red" })).not.toBeInTheDocument();
+    // Lo demás de la pestaña sigue.
+    expect(screen.getByRole("table", { name: "Add-ons de la red" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Segmentación de la red por plan" })).toBeInTheDocument();
+  });
+
+  it("sin couriers en el monitor lo dice", () => {
+    mockHooks.monitor = consultaOk(monitorDe({ couriers: sinFilas }));
+    pintar();
+    expect(screen.getByText("El monitor no trajo couriers")).toBeInTheDocument();
+  });
+});
+
+describe("Segmentación de la red (T6-2b)", () => {
+  it("rubro de ejemplo, plan real; con off solo queda el plan", () => {
+    const vista = pintar();
+    const rubro = region("Segmentación de la red por rubro");
+    expect(rubro.getByText("Datos de ejemplo")).toBeInTheDocument();
+    for (const [nombre, porcentaje] of [
+      ["Ropa & Moda", "42 %"],
+      ["Cosmética / Skincare", "23 %"],
+      ["Tecnología", "14 %"],
+      ["Hogar", "11 %"],
+      ["Otros", "10 %"],
+    ]) {
+      const item = rubro.getByText(nombre).closest("li") as HTMLElement;
+      expect(within(item).getByText(porcentaje)).toBeInTheDocument();
+    }
+
+    const plan = region("Segmentación de la red por plan");
+    expect(plan.queryByText("Datos de ejemplo")).not.toBeInTheDocument();
+    const tablaPlan = plan.getByRole("table", { name: "Segmentación de la red por plan" });
+    expect(within(tablaPlan).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Plan", "Clientes", "MRR"]);
+    expect(
+      within(tablaPlan)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => celdas(r)),
+    ).toEqual([
+      ["Basic", "5", "S/ 495"],
+      ["Pro", "3", "S/ 567"],
+      ["Scale", "1", "S/ 269"],
+    ]);
+    // Es el único bloque de ejemplo de la pestaña.
+    expect(screen.getAllByText("Datos de ejemplo")).toHaveLength(1);
+    vista.unmount();
+
+    process.env.NEXT_PUBLIC_SUPERADMIN_EJEMPLOS = "off";
+    pintar();
+    expect(screen.queryByText("Datos de ejemplo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Segmentación de la red por rubro" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Ropa & Moda")).not.toBeInTheDocument();
+    expect(region("Segmentación de la red por plan").getByRole("table", { name: "Segmentación de la red por plan" })).toBeInTheDocument();
+  });
+
+  it("sin clientes con plan lo dice", () => {
+    mockHooks.overview = consultaOk({ ...overview(), byPlan: [] });
+    pintar();
+    expect(region("Segmentación de la red por plan").getByText("Todavía no hay clientes con plan")).toBeInTheDocument();
+  });
+});
+
+describe("Canales de venta y orden de los bloques (T6-2b)", () => {
+  it("los canales salen del cuestionario de las empresas", () => {
+    mockHooks.companies = consultaOk([
+      { id: "e1", name: "Alfa", onboarding_sales_channels: ["Mercado Libre", "Falabella"] },
+      { id: "e2", name: "Beta", onboarding_sales_channels: ["Mercado Libre"] },
+    ]);
+    pintar();
+    const canales = region("Canales de venta de la red");
+    const lista = within(canales.getByRole("region", { name: "Dónde venden tus negocios" }));
+    const ml = lista.getByText("Mercado Libre").closest("li") as HTMLElement;
+    expect(within(ml).getByText("2")).toBeInTheDocument();
+    expect(canales.queryByText("Datos de ejemplo")).not.toBeInTheDocument();
+  });
+
+  it("si las empresas no cargan, solo los canales lo dicen", () => {
+    mockHooks.companies = consultaCaida(500);
+    pintar();
+    expect(region("Canales de venta de la red").getByText("No se pudo leer empresas.")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Add-ons de la red" })).toBeInTheDocument();
+  });
+
+  it("los bloques siguen el orden del mockup: KPI, add-ons, alertas, radar, canales, y couriers con segmentación", () => {
+    pintar();
+    const orden = [
+      "MRR en oportunidades",
+      "GMV total de la red",
+      "COD en tránsito",
+      "Empresas en riesgo",
+      "Add-ons de la red",
+      "Alertas proactivas",
+      "Radar de Upsell — toda la red",
+      "Canales de venta de la red",
+      "Couriers y segmentación",
+      "Couriers de la red",
+      "Segmentación de la red por rubro",
+      "Segmentación de la red por plan",
+    ];
+    const nombres = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label") ?? "");
+    expect(nombres.filter((n) => orden.includes(n))).toEqual(orden);
+  });
+
+  it("Couriers y segmentación tienen su propio encabezado: no cuelgan de «Canales de venta de la red»", () => {
+    pintar();
+    expect(screen.getByRole("heading", { level: 2, name: "Couriers y segmentación" })).toBeInTheDocument();
+    const propio = region("Couriers y segmentación");
+    for (const nombre of ["Couriers de la red", "Segmentación de la red por rubro", "Segmentación de la red por plan"]) {
+      expect(propio.getByRole("region", { name: nombre })).toBeInTheDocument();
+      expect(region("Canales de venta de la red").queryByRole("region", { name: nombre })).not.toBeInTheDocument();
+    }
   });
 });

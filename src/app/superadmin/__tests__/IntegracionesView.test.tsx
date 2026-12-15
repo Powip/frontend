@@ -599,10 +599,10 @@ describe("Servicios de Powip", () => {
     expect(within(shalom).queryByRole("link")).not.toBeInTheDocument();
     fireEvent.click(within(shalom).getByRole("button", { name: "Ver empresas" }));
     const uno = within(shalom).getByRole("link", { name: "Empresa Uno" });
-    expect(uno).toHaveAttribute("href", "/superadmin/clientes?ficha=c-1");
+    expect(uno).toHaveAttribute("href", "/superadmin/clientes/c-1");
     expect(within(uno.closest("li") as HTMLElement).getByText(/2 en 24 h · 3 en 7 días/)).toBeInTheDocument();
     // Una empresa que no está en la lista de empresas se muestra con un nombre corto, sin inventar uno.
-    expect(within(shalom).getByRole("link", { name: "Empresa c-3" })).toHaveAttribute("href", "/superadmin/clientes?ficha=c-3");
+    expect(within(shalom).getByRole("link", { name: "Empresa c-3" })).toHaveAttribute("href", "/superadmin/clientes/c-3");
     // Se puede volver a cerrar.
     fireEvent.click(within(shalom).getByRole("button", { name: "Ocultar empresas" }));
     expect(within(shalom).queryByRole("link")).not.toBeInTheDocument();
@@ -613,7 +613,7 @@ describe("Servicios de Powip", () => {
     const sunat = within(region()).getByText("SUNAT", { selector: "span" }).closest("li") as HTMLElement;
     fireEvent.click(within(sunat).getByRole("button", { name: "Ver empresas" }));
     const dos = within(sunat).getByRole("link", { name: "Empresa Dos" });
-    expect(dos).toHaveAttribute("href", "/superadmin/clientes?ficha=c-2");
+    expect(dos).toHaveAttribute("href", "/superadmin/clientes/c-2");
     expect(within(dos.closest("li") as HTMLElement).getByText(/2 rechazados/)).toBeInTheDocument();
   });
 

@@ -8,7 +8,7 @@ import type { AccessOverride, AdminClients, InsightsRow } from "@/lib/superadmin
 import { eximir, levantarSuspension, quitarExencion, suspender } from "@/services/superadminActions";
 import { ExencionDialog } from "../_components/acciones/ExencionDialog";
 import { SuspensionDialog } from "../_components/acciones/SuspensionDialog";
-import { ClienteFicha } from "../_components/ClienteFicha";
+import { PerfilEmpresa } from "../_components/PerfilEmpresa";
 import { clienteAdmin, fila, filaDeEmpresa } from "./fixtures/insights";
 
 jest.mock("@/services/superadminActions", () => ({
@@ -78,8 +78,8 @@ const fuente = (over: Partial<AdminClients> = {}): AdminClients => ({
 
 /** La exención, la suspensión y sus registros llegan ya resueltos en la fila de `admin/insights`. */
 const ficha = (cambio: Partial<InsightsRow> = {}, row: InsightsRow = filaDeEmpresa({ id: "c1", name: "Empresa c1", userId: "u1" }, null, cambio)) => {
-  conQuery(<ClienteFicha row={row} clients={fuente()} now={NOW} onOpenChange={jest.fn()} />);
-  return screen.getByRole("dialog");
+  conQuery(<PerfilEmpresa row={row} clients={fuente()} now={NOW} empresasDelDueño={[]} />);
+  return screen.getByRole("region", { name: "Perfil 360" });
 };
 
 it("suspender avisa que Flow sigue cobrando", async () => {
