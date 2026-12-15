@@ -375,9 +375,9 @@ describe("Plantilla con la ventana cerrada", () => {
     expect(s.sendConversationTemplate).not.toHaveBeenCalled();
   });
 
-  it("en Messenger no hay botón de plantilla y queda el aviso de 7 días", async () => {
+  it("en Messenger no hay botón de plantilla y queda el aviso de Meta", async () => {
     setup(conv({ channel: "messenger", windowExpiresAt: PAST }));
-    expect(await screen.findByText(/Pasaron 7 días/)).toBeInTheDocument();
+    expect(await screen.findByText(/Meta no deja responder hasta que el cliente vuelva a escribir/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Enviar plantilla" })).not.toBeInTheDocument();
   });
 
