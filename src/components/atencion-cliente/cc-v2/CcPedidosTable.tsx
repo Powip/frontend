@@ -6,6 +6,7 @@ import { DollarSign, AlertTriangle, UserPen, ChevronLeft, ChevronRight, RotateCc
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton } from "@/components/orders/OrderDetailModal";
+import { CcPedidoPrevioAviso } from "./CcPedidoPrevioAviso";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
 import { parseWhatsAppLastNotice } from "@/features/whatsapp/utils/last-notice.util";
@@ -211,6 +212,7 @@ export function CcPedidosTable({
                       </span>
                     )}
                   </div>
+                  <CcPedidoPrevioAviso previo={order.ccPedidoPrevio} />
                 </TableCell>
 
                 <TableCell className="text-xs">{phone}</TableCell>
