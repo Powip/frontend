@@ -9,6 +9,7 @@ import {
   Minus,
   PackagePlus,
   PauseCircle,
+  Paperclip,
   Plus,
   QrCode,
   Search,
@@ -59,6 +60,12 @@ import {
   nombreItem,
   type useColaOffline,
 } from "./carrito";
+import {
+  aceptaComprobante,
+  type ComprobantePago,
+  subirComprobantes,
+  validarComprobante,
+} from "./comprobantePago";
 import { ProductoGrupo } from "./ProductoGrupo";
 import { ClienteNuevoDialog, RecetaDialog } from "./VentaModales";
 
@@ -112,7 +119,11 @@ export function VentaPanel({
   const [vale, setVale] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [cobroPendiente, setCobroPendiente] = useState(false);
+  // Comprobantes opcionales por fila de pago (el archivo no se guarda con la venta: se sube después de cobrar).
+  const [comprobantes, setComprobantes] = useState<Record<number, ComprobantePago | undefined>>({});
   const baseMesa = useRef<LineaCarrito[]>([]);
+  const archivoRef = useRef<HTMLInputElement>(null);
+  const [subiendoPara, setSubiendoPara] = useState<number | null>(null);
 
   const companyId = auth?.company?.id;
   const clientes = useQuery({
@@ -255,6 +266,34 @@ export function VentaPanel({
     if (metodo === "VALE") return setVale("");
     set({ pagos: [...e.pagos, { metodo, monto: e.credito === "ADELANTO" ? 0 : cobro.falta }] });
   };
+  // Sin pagos no hay comprobantes; si cambia el método de una fila, su comprobante ya no aplica.
+  useEffect(() => {
+    setComprobantes((prev) => {
+      const sig = Object.fromEntries(
+        Object.entries(prev).filter(([k, c]) => c && e.pagos[Number(k)]?.metodo === c.metodo),
+      );
+      return Object.keys(sig).length === Object.keys(prev).length ? prev : sig;
+    });
+  }, [e.pagos]);
+  const quitarPago = (k: number) => {
+    setComprobantes((prev) =>
+      Object.fromEntries(
+        Object.entries(prev)
+          .filter(([i]) => Number(i) !== k)
+          .map(([i, c]) => [Number(i) > k ? Number(i) - 1 : Number(i), c]),
+      ),
+    );
+    set({ pagos: e.pagos.filter((_x, j) => j !== k) });
+  };
+  const elegirComprobante = (archivo: File | undefined) => {
+    const k = subiendoPara;
+    setSubiendoPara(null);
+    if (!archivo || k === null) return;
+    const falla = validarComprobante(archivo);
+    if (falla) return toast.error(falla);
+    const metodo = e.pagos[k]?.metodo;
+    if (metodo) setComprobantes((prev) => ({ ...prev, [k]: { metodo, archivo } }));
+  };
   const usarVale = useMutation({
     mutationFn: () => posApi.vale((vale ?? "").trim().toUpperCase()),
     onSuccess: (v) => {
@@ -339,12 +378,30 @@ export function VentaPanel({
       );
       carrito.vaciar();
     };
-    if (!cola.enLinea) return encolar();
+    const proofs = Object.fromEntries(
+      Object.entries(comprobantes).filter(([k, c]) => c && e.pagos[Number(k)]?.metodo === c.metodo),
+    );
+    if (!cola.enLinea) {
+      if (Object.keys(proofs).length)
+        toast.warning(
+          "Sin conexión: los comprobantes no se envían. Súbelos luego desde el pedido.",
+        );
+      return encolar();
+    }
     setEnviando(true);
     try {
       const venta = await posApi.crearVenta(body);
       setCobroPendiente(false);
       carrito.vaciar();
+      if (Object.keys(proofs).length) {
+        if (venta.orderId)
+          void subirComprobantes(venta.orderId, venta.pagos, proofs).then((n) =>
+            n
+              ? toast.warning(`${n} comprobante(s) no se pudieron subir. Súbelos desde el pedido.`)
+              : toast.success("Comprobante guardado."),
+          );
+        else toast.warning("Esta venta no creó pedido: el comprobante no se guardó.");
+      }
       qc.invalidateQueries({ queryKey: ["pos"] });
       onVenta(venta);
     } catch (error) {
@@ -936,6 +993,18 @@ export function VentaPanel({
                   </div>
                 </div>
               )}
+              <input
+                ref={archivoRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                data-testid="pos-comprobante-archivo"
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(ev) => {
+                  elegirComprobante(ev.target.files?.[0]);
+                  ev.target.value = "";
+                }}
+              />
               {e.pagos.map((p, k) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: los pagos no tienen id y solo se agregan o quitan
                 <div key={k} className="flex items-center gap-2 text-sm">
@@ -963,10 +1032,41 @@ export function VentaPanel({
                     }
                     className={cn(inputCls, "w-28")}
                   />
+                  {aceptaComprobante(p.metodo) &&
+                    (comprobantes[k] ? (
+                      <span
+                        data-testid="pos-comprobante-nombre"
+                        className="flex max-w-[9rem] items-center gap-1 truncate text-xs text-muted-foreground"
+                      >
+                        <Paperclip className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{comprobantes[k]?.archivo.name}</span>
+                        <button
+                          type="button"
+                          aria-label="Quitar comprobante"
+                          onClick={() => setComprobantes((prev) => ({ ...prev, [k]: undefined }))}
+                          className="hover:text-destructive"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="pos-comprobante-subir"
+                        onClick={() => {
+                          setSubiendoPara(k);
+                          archivoRef.current?.click();
+                        }}
+                      >
+                        <Paperclip className="h-3 w-3" /> Subir comprobante
+                      </Button>
+                    ))}
                   <button
                     type="button"
                     aria-label="Quitar pago"
-                    onClick={() => set({ pagos: e.pagos.filter((_x, j) => j !== k) })}
+                    onClick={() => quitarPago(k)}
                     className="text-muted-foreground hover:text-destructive"
                   >
                     <X className="h-4 w-4" />
