@@ -20,10 +20,21 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { buildOrderLabelDocument } from "@/utils/printOrderLabel";
 import { OrderLabelPreviewDialog } from "./OrderLabelPreviewDialog";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { OrderHeader } from "@/interfaces/IOrder";
 import { operationalStatus } from "@/utils/orderState";
 import { buildTrackingUrl } from "@/lib/trackingToken";
+
+// FEAT-40 F0: lo que se abre en la vista previa (pedido, comprobante y la
+// operación de impresión que se cancela si cambia la sesión o el pedido). F5
+// arma lo mismo para el modal nuevo, sin guardarlo en el estado.
+type LabelPreviewState = {
+  receipt: any;
+  orderHeader: OrderHeader;
+  operation: ReturnType<ReturnType<typeof useReceiptPrintScope>>;
+  prepared: { current: boolean };
+};
 
 interface Props {
   open: boolean;
@@ -53,14 +64,15 @@ export default function OrderReceiptModal({
   const receipt = loadedKey === receiptKey ? loadedReceipt : null;
   const orderHeader = loadedKey === receiptKey ? loadedHeader : null;
   const [uploadOpen, setUploadOpen] = useState(false);
-  // FEAT-40 F0: lo que se abre en la vista previa (pedido, comprobante y la
-  // operación de impresión que se cancela si cambia la sesión o el pedido).
-  const [labelPreview, setLabelPreview] = useState<{
-    receipt: any;
-    orderHeader: OrderHeader;
-    operation: ReturnType<typeof beginPrint>;
-    prepared: { current: boolean };
-  } | null>(null);
+  const [labelPreview, setLabelPreview] = useState<LabelPreviewState | null>(null);
+  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
+  // P2(c): el modal de etiquetas no sobrevive a su alcance de impresión. `beginPrint` cambia al cerrar el
+  // comprobante, al cambiar de pedido, empresa o usuario y al recargarlo: ahí su operación ya no imprimiría.
+  useEffect(() => {
+    closeLabels();
+  }, [beginPrint, closeLabels]);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(
     null,
   );
@@ -140,6 +152,19 @@ export default function OrderReceiptModal({
       toast.error(blocked);
       return;
     }
+    if (labels.enabled) {
+      // FEAT-40 F5: abrir no cambia el estado. El modal llama a `beforePrint` antes de imprimir picking y
+      // `prepareBeforePrint` pasa a PREPARADO como hoy; al cerrarse, la operación se libera.
+      const preview: LabelPreviewState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
+      labels.open({
+        orders: [{ id: orderHeader.id, orderNumber: orderHeader.orderNumber }],
+        initialTab: "picking",
+        isCurrent: () => preview.operation.isCurrent?.() ?? false,
+        beforePrint: () => prepareBeforePrint(preview),
+        onClose: () => preview.operation.release(),
+      });
+      return;
+    }
     labelPreview?.operation.release();
     setLabelPreview({ receipt, orderHeader, operation: beginPrint(), prepared: { current: false } });
   };
@@ -151,10 +176,10 @@ export default function OrderReceiptModal({
 
   // «Imprimir etiqueta» en la vista previa: PENDIENTE y PAGADO pasan a
   // PREPARADO antes de imprimir (PAGADO confirma el cobro, pero el paquete aún
-  // debe pasar a PREPARADO al imprimir). Si falla, no se imprime.
-  const prepareBeforePrint = async (): Promise<boolean> => {
-    if (!labelPreview) return false;
-    const { receipt: previewReceipt, orderHeader: previewHeader, operation, prepared } = labelPreview;
+  // debe pasar a PREPARADO al imprimir). Si falla, avisa y da false: no se
+  // imprime y nunca rechaza. Lo usan la vista previa de F0 y el modal de F5.
+  const prepareBeforePrint = async (preview: LabelPreviewState): Promise<boolean> => {
+    const { receipt: previewReceipt, orderHeader: previewHeader, operation, prepared } = preview;
     if (!operation.isCurrent?.()) return false;
     if (prepared.current || (previewReceipt.status !== "PENDIENTE" && previewReceipt.status !== "PAGADO")) return true;
     const newStatus = "PREPARADO";
@@ -301,11 +326,13 @@ export default function OrderReceiptModal({
               auth?.company,
             )
           }
-          onBeforePrint={prepareBeforePrint}
+          onBeforePrint={() => prepareBeforePrint(labelPreview)}
           isCurrent={() => labelPreview.operation.isCurrent?.() ?? false}
           onClose={closeLabelPreview}
         />
       )}
+      {/* Fuera de DialogContent: la carga o el error del comprobante no lo desmontan. */}
+      {labels.dialog}
 
       <PaymentProofUploadModal
         open={uploadOpen}
