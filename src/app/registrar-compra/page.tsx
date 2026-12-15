@@ -1,6 +1,7 @@
 "use client";
 
 import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needsQuantityConfirmation } from "@/lib/stockLimits";
+import { attributeTexts, matchesSearch } from "@/lib/productSearch";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -170,6 +171,8 @@ function RegistrarCompraForm() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [bulkCost, setBulkCost] = useState("");
+  // Filtro del carrito: mismas reglas de palabras sueltas que el buscador de productos.
+  const [cartFilter, setCartFilter] = useState("");
 
   // Submitting
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -365,9 +368,13 @@ function RegistrarCompraForm() {
     );
   };
 
-  // Solo cuentan las líneas elegidas que siguen en el carrito.
-  const selectedInCart = cart.filter((item) => selectedLineIds.includes(item.id));
-  const allSelected = cart.length > 0 && selectedInCart.length === cart.length;
+  // Con filtro puesto, solo se ven (y solo cuentan) las líneas que coinciden: no se quita ni se cambia lo que no se ve.
+  const visibleCart = cart.filter((item) =>
+    matchesSearch(cartFilter, [item.productName, item.sku, item.brandName, ...attributeTexts(item.attributes)]),
+  );
+  const selectedInCart = visibleCart.filter((item) => selectedLineIds.includes(item.id));
+  const allSelected = visibleCart.length > 0 && selectedInCart.length === visibleCart.length;
+  const filtering = cartFilter.trim() !== "";
 
   const toggleLine = (cartItemId: string, checked: boolean) => {
     setSelectedLineIds((prev) =>
@@ -378,7 +385,20 @@ function RegistrarCompraForm() {
   };
 
   const toggleAllLines = (checked: boolean) => {
-    setSelectedLineIds(checked ? cart.map((item) => item.id) : []);
+    const visibleIds = new Set(visibleCart.map((item) => item.id));
+    setSelectedLineIds((prev) =>
+      checked
+        ? Array.from(new Set([...prev, ...visibleIds]))
+        : prev.filter((id) => !visibleIds.has(id)),
+    );
+  };
+
+  const removeSelected = () => {
+    if (formLocked || selectedInCart.length === 0) return;
+    const ids = new Set(selectedInCart.map((item) => item.id));
+    setCart((prev) => prev.filter((item) => !ids.has(item.id)));
+    setSelectedLineIds((prev) => prev.filter((id) => !ids.has(id)));
+    toast.success(`Se quitaron ${ids.size} línea${ids.size === 1 ? "" : "s"} del carrito`);
   };
 
   const applyBulkCost = () => {
@@ -959,6 +979,16 @@ function RegistrarCompraForm() {
                 ) : (
                   <>
                   <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3" data-testid="bulk-cost-bar">
+                    <div className="relative w-full md:w-64">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={cartFilter}
+                        onChange={(e) => setCartFilter(e.target.value)}
+                        placeholder="Filtrar el carrito (ej. 128 purple)"
+                        aria-label="Filtrar el carrito"
+                        className="pl-9"
+                      />
+                    </div>
                     <div className="flex items-center gap-2 text-sm font-medium">
                       <Checkbox
                         checked={allSelected}
@@ -966,11 +996,21 @@ function RegistrarCompraForm() {
                         id="bulk-select-all"
                         aria-label="Seleccionar todas las líneas"
                       />
-                      <Label htmlFor="bulk-select-all" className="cursor-pointer">Seleccionar todas</Label>
+                      <Label htmlFor="bulk-select-all" className="cursor-pointer">Seleccionar todas{filtering ? " las que se ven" : ""}</Label>
                     </div>
                     <span className="text-sm text-muted-foreground" aria-live="polite">
-                      {selectedInCart.length} de {cart.length} elegidas
+                      {selectedInCart.length} de {cart.length} elegidas{filtering ? ` · se ven ${visibleCart.length}` : ""}
                     </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={removeSelected}
+                      disabled={formLocked || selectedInCart.length === 0}
+                    >
+                      <Trash2 className="h-4 w-4 mr-1" />
+                      Quitar elegidas{selectedInCart.length > 0 ? ` (${selectedInCart.length})` : ""}
+                    </Button>
                     <div className="ml-auto flex items-center gap-2">
                       <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Aplicar costo</Label>
                       <Input
@@ -1020,7 +1060,14 @@ function RegistrarCompraForm() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {cart.map((item) => (
+                        {visibleCart.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
+                              Ninguna línea del carrito coincide con «{cartFilter.trim()}».
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        {visibleCart.map((item) => (
                           <TableRow key={item.id}>
                             <TableCell>
                               <Checkbox
