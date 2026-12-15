@@ -1,5 +1,10 @@
+import { TextEncoder } from "node:util";
 import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
 import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTemplatesResponse, LabelTipo, TemplateConfig } from "@/lib/order-labels/types";
+
+// jsdom no trae TextEncoder y `qrcode` lo usa con cualquier texto que tenga minúsculas (la URL del QR): sin esto
+// el QR sale vacío en los tests (y `cachedQrMatrix` guarda ese fallo). En el navegador siempre existe.
+if (typeof globalThis.TextEncoder === "undefined") Object.defineProperty(globalThis, "TextEncoder", { value: TextEncoder, configurable: true });
 
 const item = (nombre: string, variante: string | null, sku: string | null, precio_lista: number, cantidad = 1): LabelOrderItem =>
   ({ cantidad, nombre, variante, sku, precio_lista, series: null });

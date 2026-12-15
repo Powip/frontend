@@ -5,6 +5,9 @@
  * No existe el dato «clave»: la clave de retiro solo sale por el campo
  * `envio.clave` / `cour.clave`, que respeta la regla de pago.
  */
+import { orderLabelStatus } from "@/utils/orderLabelFormat";
+import type { LabelRenderOrder } from "./enrich";
+import { addressText, hasText, modalidadText, money } from "./format";
 import type { DataFieldKey } from "./types";
 
 /** Claves en el orden de contratos §4 (es también el del selector del editor). */
@@ -43,3 +46,46 @@ export const DATA_FIELD_NAMES: Record<DataFieldKey, string> = {
   unidades: "Cantidad de unidades",
   nota: "Nota del pedido",
 };
+
+/** Texto recortado; nulo, vacío o algo que no es texto → "". */
+const str = (value: string | null | undefined): string => (hasText(value) ? value.trim() : "");
+
+/** Cantidad entera; si no es un número → "". */
+const count = (n: number): string => (Number.isFinite(n) ? String(Math.trunc(n)) : "");
+
+/**
+ * Lo que imprime la etiqueta para el dato `key` del pedido (contratos §4 y §8): lo usan los campos propios
+ * de tipo «dato», las variables `{clave}` de los textos y la ayuda del editor. Vacío o ausente → "".
+ * Los montos salen formateados (`S/ 199.00`); el adelanto solo si hubo uno. No hay dato «clave».
+ */
+export function dataFieldValue(key: DataFieldKey, order: LabelRenderOrder): string {
+  switch (key) {
+    case "numero": return str(order.numero);
+    case "fecha": return str(order.fecha);
+    case "estado": return orderLabelStatus(str(order.estado));
+    case "tienda": return str(order.tienda?.nombre);
+    case "canal": return str(order.canal);
+    case "cliente": return str(order.cliente?.nombre);
+    case "telefono": return str(order.cliente?.telefono);
+    case "dni": return str(order.cliente?.dni);
+    case "direccion": return addressText(order) ?? "";
+    case "distrito": return str(order.distrito);
+    case "provincia": return str(order.provincia);
+    case "departamento": return str(order.departamento);
+    case "courier": return str(order.courier);
+    case "modalidad": return modalidadText(order);
+    case "almacen": return str(order.almacen);
+    case "guia": return str(order.guia);
+    case "tracking": return str(order.tracking);
+    case "oficina": return str(order.oficina);
+    case "codigo_envio": return str(order.codigo_envio);
+    case "metodo": return str(order.metodo_pago);
+    case "total": return money(order.montos.total);
+    case "adelanto": return order.montos.adelanto > 0 ? money(order.montos.adelanto) : "";
+    case "cobrar": return money(Math.max(0, order.montos.por_cobrar));
+    case "items": return count(order.items.length);
+    case "unidades": return count(order.unidades);
+    case "nota": return str(order.nota);
+    default: return "";
+  }
+}
