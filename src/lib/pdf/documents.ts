@@ -56,7 +56,7 @@ export function purchaseOrderPdfSpec(order: PurchaseOrder, options: { warehouseN
           String(line.quantity),
           purchaseUnit(line),
           String(line.receivedQuantity),
-          formatMoney(line.unitCostNet, 4),
+          formatMoney(line.unitCostNet),
           formatMoney(lineNet(line)),
         ]),
         align: ["left", "left", "right", "left", "right", "right", "right"],
@@ -95,7 +95,7 @@ export function supplierReturnPdfSpec(item: SupplierReturn, options: { warehouse
           const masked = !("unitCostNet" in line) && !("unitCost" in line);
           const unit = masked ? undefined : (line.unitCostNet ?? line.unitCost ?? null);
           const subtotal = typeof unit === "number" ? roundTo(unit * line.quantity, 2) : unit;
-          return [line.sku ?? "—", line.productName ?? "Producto", String(line.quantity), formatMoney(unit, 4), formatMoney(subtotal)];
+          return [line.sku ?? "—", line.productName ?? "Producto", String(line.quantity), formatMoney(unit), formatMoney(subtotal)];
         }),
         align: ["left", "left", "right", "right", "right"],
       },
