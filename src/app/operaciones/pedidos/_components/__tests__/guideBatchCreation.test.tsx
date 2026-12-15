@@ -9,16 +9,18 @@ import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import { mapOrderToSale, type PedidosActions, type Sale } from "../types";
 
 let mockLabelsEnabled = false;
+let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: null }),
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
 const mockRefetch = jest.fn();
 const mockInvalidateBusinessData = jest.fn();
 let mockOrders: OrderHeader[] = [];
+let mockPedidosState = { isLoading: false, isError: false };
 let mockAuth: { company: { id: string }; user: { id: string } } | null = null;
 let mockActions: PedidosActions;
 let mockModalProps: {
@@ -37,9 +39,9 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   // La vista pide una página al servidor; aquí devuelve los pedidos de la prueba como esa página.
   useOperationsPedidos: () => ({
     data: { data: mockOrders, total: mockOrders.length, page: 1, totalPages: 1, window: { days: 30, from: null, to: null, explicit: false } },
-    isLoading: false,
+    isLoading: mockPedidosState.isLoading,
     isFetching: false,
-    isError: false,
+    isError: mockPedidosState.isError,
     refetch: mockRefetch,
     invalidate: mockRefetch,
   }),
@@ -103,6 +105,8 @@ const guides: CreateGuideData[] = [
 beforeEach(() => {
   jest.clearAllMocks();
   mockLabelsEnabled = false;
+  mockLabelsDialog = null;
+  mockPedidosState = { isLoading: false, isError: false };
   mockAuth = null;
   mockRefetch.mockResolvedValue({});
   mockInvalidateBusinessData.mockResolvedValue([]);
@@ -522,6 +526,23 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     mockAuth = { company: { id: "company-2" }, user: { id: "user-1" } };
     view.rerender(<PedidosContent />);
     expect(isCurrent!()).toBe(false);
+  });
+
+  // Revisión de T4: un refetch que falla (incluido el que dispara prepareAfterPrint) o una recarga no pueden
+  // desmontar el modal: el dialog tiene que seguir en la misma posición del árbol en las ramas de error y carga.
+  it.each([
+    ["error", { isLoading: false, isError: true }],
+    ["carga", { isLoading: true, isError: false }],
+  ])("el dialog no se desmonta cuando la pantalla pasa a %s y vuelve", (_name, state) => {
+    mockLabelsDialog = <div data-testid="labels-dialog" />;
+    const view = render(<PedidosContent />);
+    const node = screen.getByTestId("labels-dialog");
+    mockPedidosState = state;
+    view.rerender(<PedidosContent />);
+    expect(screen.getByTestId("labels-dialog")).toBe(node);
+    mockPedidosState = { isLoading: false, isError: false };
+    view.rerender(<PedidosContent />);
+    expect(screen.getByTestId("labels-dialog")).toBe(node);
   });
 
   it("con la bandera apagada imprime por la ruta vieja y pasa a PREPARADO después de imprimir", async () => {

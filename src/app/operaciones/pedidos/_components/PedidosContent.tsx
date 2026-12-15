@@ -915,13 +915,17 @@ export function PedidosContent() {
     companyId: auth?.company?.id,
   };
 
-  if (error) return <OperationsDataError retry={retry} />;
+  // `{labels.dialog}` va SIEMPRE en el segundo hijo del fragmento, también en las ramas de error y de carga: un
+  // refetch que falla (incluido el `fetchOrders()` de `prepareAfterPrint`) cambia el primer hijo, pero no debe
+  // desmontar el modal de etiquetas ni perder el lote que se acaba de imprimir.
+  if (error) return <><OperationsDataError retry={retry} />{labels.dialog}</>;
 
   if (loading) {
-    return <PowipPulseLoader label="Cargando pedidos..." />;
+    return <><PowipPulseLoader label="Cargando pedidos..." />{labels.dialog}</>;
   }
 
   return (
+    <>
     <OrderDetailModalProvider onOrderUpdated={fetchOrders} isOperaciones showTracking>
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1069,9 +1073,9 @@ export function PedidosContent() {
         />
 
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
-
-        {labels.dialog}
       </div>
     </OrderDetailModalProvider>
+    {labels.dialog}
+    </>
   );
 }
