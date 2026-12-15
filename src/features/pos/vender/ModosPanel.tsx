@@ -44,7 +44,16 @@ const AVISO_OCUPADO = "Termina, suspende o vacía la venta actual antes de carga
 export function lineasDeCotizacion(q: Quotation, filas: ItemCatalogo[]): LineaCarrito[] {
   const stock = (variantId?: string | null) => {
     const item = variantId ? filas.find((f) => f.variantId === variantId) : undefined;
-    return item ? { stock: Number(item.availableStock) || 0, sku: item.sku } : {};
+    // Un producto con serie o IMEI pide elegir la unidad también al cobrar una cotización.
+    return item
+      ? {
+          stock: Number(item.availableStock) || 0,
+          sku: item.sku,
+          ...(item.trackingMode === "SERIAL" || item.trackingMode === "IMEI"
+            ? { trackingMode: item.trackingMode }
+            : {}),
+        }
+      : {};
   };
   return q.lines.flatMap((l, k): LineaCarrito[] => {
     const rebaja =

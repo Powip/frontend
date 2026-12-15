@@ -132,8 +132,21 @@ export const lineaDeItem = (i: ItemCatalogo, cfg?: PosProductoConfig, qty = 1): 
   tipo: cfg?.pesable ? "PESABLE" : "NORMAL",
   ...(cfg?.pesable ? { unidad: cfg.unidadMedida || "kg" } : {}),
   ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}),
+  ...(i.trackingMode === "SERIAL" || i.trackingMode === "IMEI"
+    ? { trackingMode: i.trackingMode }
+    : {}),
   stock: Number(i.availableStock) || 0,
 });
+
+/** Deja en la línea solo tantas series como unidades tenga. */
+const recortarSeries = (l: LineaCarrito): LineaCarrito =>
+  l.unitIds && l.unitIds.length > l.qty
+    ? {
+        ...l,
+        unitIds: l.unitIds.slice(0, Math.max(0, Math.trunc(l.qty))),
+        unitCodes: l.unitCodes?.slice(0, Math.max(0, Math.trunc(l.qty))),
+      }
+    : l;
 
 export function useCarrito() {
   const [e, setE] = useState<CarritoEstado>(CARRITO_VACIO);
@@ -151,7 +164,20 @@ export function useCarrito() {
         const i = base.findIndex((l) => l.id === linea.id && l.tipo === linea.tipo);
         const lineas =
           i >= 0 && linea.tipo !== "DESPACHO"
-            ? base.map((l, k) => (k === i ? { ...l, qty: r3(l.qty + linea.qty) } : l))
+            ? base.map((l, k) =>
+                k === i
+                  ? {
+                      ...l,
+                      qty: r3(l.qty + linea.qty),
+                      ...(l.trackingMode
+                        ? {
+                            unitIds: [...(l.unitIds ?? []), ...(linea.unitIds ?? [])],
+                            unitCodes: [...(l.unitCodes ?? []), ...(linea.unitCodes ?? [])],
+                          }
+                        : {}),
+                    }
+                  : l,
+              )
             : [...base, linea];
         return { ...a, lineas, ajustes: [], pagos: [] };
       }),
@@ -165,10 +191,10 @@ export function useCarrito() {
         lineas: (qty > 0
           ? a.lineas.map((l) =>
               l.id === id
-                ? {
+                ? recortarSeries({
                     ...l,
                     qty: l.tipo === "PESABLE" || l.tipo === "DESPACHO" ? r3(qty) : Math.trunc(qty),
-                  }
+                  })
                 : l,
             )
           : a.lineas.filter((l) => l.id !== id)
@@ -207,9 +233,38 @@ export function useCarrito() {
     [],
   );
 
+  /** Series o IMEI elegidas para una línea (una por unidad). No toca packs ni pagos. */
+  const ponerSeries = useCallback(
+    (id: string, unidades: { id: string; code: string }[]) =>
+      setE((a) => ({
+        ...a,
+        lineas: a.lineas.map((l) =>
+          l.id === id
+            ? recortarSeries({
+                ...l,
+                unitIds: unidades.map((u) => u.id),
+                unitCodes: unidades.map((u) => u.code),
+              })
+            : l,
+        ),
+      })),
+    [],
+  );
+
   const vaciar = useCallback(() => setE(CARRITO_VACIO), []);
 
-  return { e, set, setE, totales, agregar, cambiarQty, aplicarPack, agregarRegalo, vaciar };
+  return {
+    e,
+    set,
+    setE,
+    totales,
+    agregar,
+    cambiarQty,
+    aplicarPack,
+    agregarRegalo,
+    ponerSeries,
+    vaciar,
+  };
 }
 export type Carrito = ReturnType<typeof useCarrito>;
 
