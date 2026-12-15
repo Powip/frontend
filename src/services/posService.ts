@@ -21,12 +21,7 @@ export interface PosConfig {
   addonActive: boolean;
   plan: PosPlanId;
   permitirStockCero: boolean;
-  descuentoMaxPct: number;
-  diferenciaMaxCaja: number;
-  montoReembolsoPin: number;
   diasDevolucion: number;
-  tienePin: boolean;
-  nombreSupervisor: string | null;
   activadoEn: string | null;
 }
 
@@ -207,7 +202,6 @@ export interface PosVentaInput {
   mesaId?: string;
   origen?: "VENTA" | "COTIZACION" | "MESA" | "OFFLINE";
   referencia?: string;
-  pin?: string;
   vendidaEn?: string;
 }
 
@@ -437,11 +431,8 @@ export const posApi = {
   acceso: () => get<PosAcceso>("/acceso"),
   activar: (plan: PosPlanId) => post<PosAcceso>("/activar", { plan }),
   guardarConfig: (
-    body: Partial<Omit<PosConfig, "companyId" | "addonActive" | "tienePin" | "activadoEn">> & {
-      pinSupervisor?: string;
-    },
+    body: Partial<Omit<PosConfig, "companyId" | "addonActive" | "activadoEn">>,
   ) => put<PosAcceso>("/config", body),
-  validarPin: (pin: string) => post<{ supervisor: string }>("/supervisor/validar-pin", { pin }),
   plan: () => get<PosPlanUso>("/plan"),
 
   puntosVenta: () => get<PosPuntoVenta[]>("/puntos-venta"),
@@ -466,7 +457,6 @@ export const posApi = {
       efectivoContado: number;
       conteo?: PosConteo;
       observacion?: string;
-      pin?: string;
       lecturas?: PosLectura[];
     },
   ) => post<PosCaja>(`/cajas/${id}/cerrar`, body),
@@ -501,7 +491,6 @@ export const posApi = {
   buscarDevolucion: (q: string) =>
     get<{
       diasDevolucion: number;
-      montoReembolsoPin: number;
       resultados: PosDevolucionResultado[];
     }>("/devoluciones/buscar", { q }),
   devoluciones: (rango?: PosRango) => get<Array<Record<string, unknown>>>("/devoluciones", rango),
@@ -512,7 +501,6 @@ export const posApi = {
     items: Array<{ indice: number; cantidad: number }>;
     tipo: "REEMBOLSO" | "CAMBIO";
     motivo: string;
-    pin?: string;
   }) => post<PosDevolucion>("/devoluciones", body),
   marcarStockReingresado: (id: string) => post<unknown>(`/devoluciones/${id}/stock-reingresado`),
   vale: (codigo: string) => get<PosVale>(`/vales/${encodeURIComponent(codigo)}`),

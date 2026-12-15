@@ -420,88 +420,42 @@ function PuntosVenta({ puntos, cargando }: { puntos: PosPuntoVenta[]; cargando: 
   );
 }
 
-// ---------------------------------------------------------------- Reglas y supervisor
+// ---------------------------------------------------------------- Reglas
 
 function Reglas({ acceso }: { acceso: PosAcceso }) {
   const qc = useQueryClient();
   const c = acceso.config;
   const [f, setF] = useState({
-    nombreSupervisor: c.nombreSupervisor ?? "",
-    pinSupervisor: "",
-    descuentoMaxPct: String(c.descuentoMaxPct),
-    diferenciaMaxCaja: String(c.diferenciaMaxCaja),
-    montoReembolsoPin: String(c.montoReembolsoPin),
     diasDevolucion: String(c.diasDevolucion),
     permitirStockCero: c.permitirStockCero,
   });
   const guardar = useMutation({
     mutationFn: () =>
       posApi.guardarConfig({
-        nombreSupervisor: f.nombreSupervisor.trim() || undefined,
-        ...(f.pinSupervisor ? { pinSupervisor: f.pinSupervisor } : {}),
-        descuentoMaxPct: Number(f.descuentoMaxPct),
-        diferenciaMaxCaja: Number(f.diferenciaMaxCaja),
-        montoReembolsoPin: Number(f.montoReembolsoPin),
         diasDevolucion: Math.round(Number(f.diasDevolucion)),
         permitirStockCero: f.permitirStockCero,
       }),
     onSuccess: () => {
       toast.success("Reglas del POS guardadas.");
-      setF((x) => ({ ...x, pinSupervisor: "" }));
       refrescar(qc);
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudieron guardar las reglas.")),
   });
-  const confirmar = () => {
-    if (f.pinSupervisor && !/^\d{4}$/.test(f.pinSupervisor))
-      return toast.error("El PIN debe tener 4 dígitos.");
-    guardar.mutate();
-  };
-  const campo = (
-    k: "descuentoMaxPct" | "diferenciaMaxCaja" | "montoReembolsoPin" | "diasDevolucion",
-    label: string,
-  ) => (
-    <Campo label={label}>
-      <input
-        type="number"
-        min="0"
-        value={f[k]}
-        onChange={(e) => setF({ ...f, [k]: e.target.value })}
-        className={inputCls}
-      />
-    </Campo>
-  );
   return (
-    <Seccion titulo="Reglas y PIN de supervisor">
+    <Seccion titulo="Reglas del punto de venta">
       <p className="-mt-1 mb-3 text-sm text-muted-foreground">
-        El PIN autoriza descuentos altos, anulaciones, devoluciones grandes, diferencias de caja y
-        ventas sin stock. Todo queda en Auditoría.
+        Plazo de devoluciones y ventas sin stock. Todo queda en Auditoría.
       </p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Campo label="Nombre del supervisor">
+        <Campo label="Días para aceptar devoluciones">
           <input
-            value={f.nombreSupervisor}
-            onChange={(e) => setF({ ...f, nombreSupervisor: e.target.value })}
+            type="number"
+            min="0"
+            value={f.diasDevolucion}
+            onChange={(e) => setF({ ...f, diasDevolucion: e.target.value })}
             className={inputCls}
           />
         </Campo>
-        <Campo label={c.tienePin ? "Cambiar PIN (4 dígitos)" : "Crear PIN (4 dígitos)"}>
-          <input
-            data-testid="pos-pin-nuevo"
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            autoComplete="new-password"
-            value={f.pinSupervisor}
-            onChange={(e) => setF({ ...f, pinSupervisor: e.target.value.replace(/\D/g, "") })}
-            placeholder={c.tienePin ? "••••" : "Sin PIN todavía"}
-            className={inputCls}
-          />
-        </Campo>
-        {campo("descuentoMaxPct", "Descuento máximo sin PIN (%)")}
-        {campo("diferenciaMaxCaja", "Diferencia de caja sin PIN (S/)")}
-        {campo("montoReembolsoPin", "Reembolso sin PIN hasta (S/)")}
-        {campo("diasDevolucion", "Días para aceptar devoluciones")}
       </div>
       <label className="mt-3 flex items-center gap-2 text-sm text-foreground">
         <input
@@ -509,10 +463,14 @@ function Reglas({ acceso }: { acceso: PosAcceso }) {
           checked={f.permitirStockCero}
           onChange={(e) => setF({ ...f, permitirStockCero: e.target.checked })}
         />
-        Permitir vender con stock 0 sin pedir PIN (la venta queda marcada «sin stock»)
+        Permitir vender con stock 0 (la venta queda marcada «sin stock»)
       </label>
       <div className="mt-3 flex justify-end">
-        <Button data-testid="pos-reglas-guardar" onClick={confirmar} disabled={guardar.isPending}>
+        <Button
+          data-testid="pos-reglas-guardar"
+          onClick={() => guardar.mutate()}
+          disabled={guardar.isPending}
+        >
           {guardar.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Guardar reglas
         </Button>
       </div>
@@ -1137,7 +1095,7 @@ export function PuntosVentaScreen() {
     <PacksProvider>
       <PosFrame
         titulo="Puntos de Venta"
-        descripcion="Cajas del negocio, reglas del supervisor y lo propio de cada rubro."
+        descripcion="Cajas del negocio, reglas del punto de venta y lo propio de cada rubro."
         soloAdmin
       >
         {(acceso) => <Contenido acceso={acceso} />}

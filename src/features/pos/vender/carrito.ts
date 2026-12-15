@@ -269,7 +269,7 @@ const uuid = () =>
       });
 
 /** Arma el cuerpo de POST /pos/ventas. El servidor recalcula totales, pagos y vuelto. */
-export function armarVenta(c: Carrito, caja: PosCaja, pin?: string): PosVentaInput {
+export function armarVenta(c: Carrito, caja: PosCaja): PosVentaInput {
   const { e, totales } = c;
   return {
     clientUuid: uuid(),
@@ -295,7 +295,6 @@ export function armarVenta(c: Carrito, caja: PosCaja, pin?: string): PosVentaInp
     ...(e.mesaId ? { mesaId: e.mesaId } : {}),
     origen: e.origen,
     ...(e.referencia ? { referencia: e.referencia } : {}),
-    ...(pin ? { pin } : {}),
   };
 }
 

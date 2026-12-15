@@ -369,8 +369,8 @@ export function VentaPanel({
     return "";
   };
 
-  const enviar = async (conPin?: string) => {
-    const body = armarVenta(carrito, caja, conPin);
+  const enviar = async () => {
+    const body = armarVenta(carrito, caja);
     const encolar = () => {
       cola.encolar(body);
       toast.warning(
@@ -408,7 +408,7 @@ export function VentaPanel({
       if (!isAxiosError(error) || !error.response) return encolar();
       if (esCobroPendiente(error)) setCobroPendiente(true);
       const mensaje = errorTexto(error, "No se pudo registrar la venta.");
-      // Sin PIN: si el servidor no deja vender sin stock, se explica cómo habilitarlo.
+      // Si el servidor no deja vender sin stock, se explica cómo habilitarlo.
       if (error.response.status === 409 && mensaje.startsWith("Sin stock suficiente"))
         return toast.error(
           `${mensaje} Para vender sin stock, activa «Permitir vender con stock 0» en la configuración del POS.`,
