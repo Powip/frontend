@@ -434,7 +434,7 @@ export default function AtencionClientePage() {
   if (scopeError) return <main className="p-6 space-y-4"><HeaderConfig title="Atención al Cliente" description="Gestión de pedidos" /><div role="alert">No se pudieron cargar todos los datos de Atención al cliente.</div><Button onClick={() => { refetchCc(); void refetchKpis(); if (legacyTabActive) void refetchOrders(); void refetchAgentes(); void codQuery.refetch(); void limaQuery.refetch(); void carritoQuery.refetch(); }}>Reintentar</Button></main>;
 
   return (
-    <OrderDetailModalProvider onOrderUpdated={refetchCc}>
+    <OrderDetailModalProvider onOrderUpdated={refetchCc} editLeadInPlace>
       <div className="flex h-screen w-full">
         <main className="flex-1 overflow-auto">
 

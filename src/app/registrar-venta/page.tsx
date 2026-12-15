@@ -2,7 +2,6 @@
 
 import SaleUnitLifecycleActions from "@/components/registrar-venta/SaleUnitLifecycleActions";
 import { OrderPaymentMethodPanel } from "@/components/registrar-venta/OrderPaymentMethodPanel";
-import LeadOrderConfirmation from "@/components/commercial-leads/LeadOrderConfirmation";
 import { AdvertisingAttributionSelect } from "@/components/advertising/v22/AttributionSelect";
 
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +12,6 @@ import {
   ChevronDown,
   ClipboardList,
   CreditCard,
-  Lock,
   type LucideIcon,
   Package,
   Plus,
@@ -495,9 +493,8 @@ function RegistrarVentaContent() {
   const [orderData, setOrderData] = useState<OrderHeader | null>(null);
   const [orderPayments, setOrderPayments] = useState<OrderHeader["payments"]>([]);
   const unitSelectionLocked = Boolean(orderData && ["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"].includes(orderData.status));
-  // El comprobante de un adelanto del Lead no se puede adjuntar desde la venta.
   const activeProofPayments = orderPayments.filter(
-    (payment) => payment.status !== "LOST" && !payment.leadId,
+    (payment) => payment.status !== "LOST",
   );
   const pendingProofPayments = activeProofPayments.filter(
     (payment) => payment.status === "PENDING",
@@ -521,12 +518,6 @@ function RegistrarVentaContent() {
 
   const { auth, hasPermission } = useAuth();
   const usesLeadPayments = !!leadId || orderData?.commercialStage === "LEAD";
-  // Mientras sea Lead no se elige método ni adelanto aquí: primero se confirma la compra.
-  const paymentLockedByLead = usesLeadPayments;
-  // Adelantos registrados desde el Lead: ms-ventas rechaza editarlos desde la venta.
-  const paymentsAnchoredToLead =
-    !usesLeadPayments && !!orderData?.commercialLeadId && orderPayments.some((p) => !!p.leadId);
-  const proofOnlyFromLead = paymentsAnchoredToLead && activeProofPayments.length === 0;
   const isEditingShopifyCodOrder =
     !!orderId && orderData?.canalOrigen === "shopify_cod";
   const canRecordOrderPayment = hasPermission("CREATE_SALE") || hasPermission("APPROVE_PAYMENTS");
@@ -1759,8 +1750,7 @@ function RegistrarVentaContent() {
           if (!isCurrentEditor()) return;
           notifyCommercialChange(companyId, commercialLead.id);
           toast.success(`Compra confirmada: ${confirmation.order.orderNumber}. Los anticipos conservan sus IDs.`);
-          // Se queda en la pantalla, ya como venta confirmada, para elegir el método de pago.
-          router.replace(`/registrar-venta?orderId=${encodeURIComponent(confirmation.order.id)}`);
+          router.push(commercialLeadHref(commercialLead.id));
           return;
         }
         if (!orderId) {
@@ -2759,20 +2749,20 @@ function RegistrarVentaContent() {
           )}
           {isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" && (
             <p role="status" className="rounded-xl border p-4 text-sm">
-              Guarda los datos y confirma la compra con «Confirmar compra» en
-              Cierre de venta o desde la ficha del pedido.
+              Guarda los datos para continuar con la confirmación desde la ficha
+              del pedido.
             </p>
           )}
           {!isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" &&
             orderData.commercialLeadId && (
               <p role="status" className="rounded-xl border p-4 text-sm">
                 Este documento pertenece a un Lead. Guardar sus datos no
-                confirma la compra: usa «Confirmar compra» en Cierre de venta.{" "}
+                confirma la compra.{" "}
                 <Link
                   className="underline"
                   href={commercialLeadHref(orderData.commercialLeadId)}
                 >
-                  Ver el Lead
+                  Volver al Lead para confirmar
                 </Link>
               </p>
             )}
@@ -3586,15 +3576,6 @@ function RegistrarVentaContent() {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  {orderId && orderData?.id === orderId && orderData.commercialStage === "LEAD" && (
-                    <LeadOrderConfirmation
-                      companyId={companyId ?? ""}
-                      leadId={orderData.commercialLeadId}
-                      orderId={orderData.id}
-                      disabled={isSubmitting}
-                      onConfirmed={() => void loadOrder()}
-                    />
-                  )}
                   {usesLeadPayments && (
                     <div className="rounded-lg border p-3 text-sm space-y-3">
                       <p>Registra el adelanto y su comprobante por separado. El pago queda pendiente de aprobación en Finanzas y no confirma la compra.</p>
@@ -3611,19 +3592,19 @@ function RegistrarVentaContent() {
                     </div>
                   )}
                   {orderData?.id && <OrderPaymentMethodPanel orderId={orderData.id} />}
-                  <div inert={paymentLockedByLead}>
+                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Método de pago */}
                   <div className="space-y-1">
                     <Label>
                       Método de pago <span className="text-destructive">*</span>
                     </Label>
                     <Select
-                      disabled={isSubmitting || paymentLockedByLead || paymentsAnchoredToLead}
+                      disabled={isSubmitting}
                       value={paymentMethod}
                       onValueChange={setPaymentMethod}
                     >
                       <SelectTrigger>
-                        <SelectValue placeholder={paymentLockedByLead ? "Bloqueado hasta confirmar la compra" : "Seleccionar método de pago"}>
+                        <SelectValue placeholder="Seleccionar método de pago">
                           {paymentMethod === "MERCADO_PAGO"
                             ? "Mercado Pago (registrado)"
                             : undefined}
@@ -3644,25 +3625,7 @@ function RegistrarVentaContent() {
 
                   </div>
 
-                  {paymentLockedByLead && (
-                    <p
-                      data-testid="payment-locked-reason"
-                      className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
-                    >
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {leadId
-                        ? "Método de pago y adelanto bloqueados: este pedido todavía es un Lead. Confirma la compra con el botón «Confirmar compra» de abajo para elegirlos."
-                        : "Método de pago y adelanto bloqueados: este pedido todavía es un Lead. Confirma la compra para elegirlos."}
-                    </p>
-                  )}
-                  {paymentsAnchoredToLead && (
-                    <p className="text-xs text-muted-foreground">
-                      Los adelantos de este pedido se registraron desde el Lead. Para cambiar el
-                      método usa «Corregir método o ver historial».
-                    </p>
-                  )}
-
-                  <div inert={paymentLockedByLead} className={paymentLockedByLead ? "opacity-50" : undefined}>
+                  <div inert={!!leadId || orderData?.commercialStage === "LEAD"}>
                   {/* Adelanto de pago */}
                   <div className="space-y-1">
                     <Label>Adelanto de Pago</Label>
@@ -3670,7 +3633,7 @@ function RegistrarVentaContent() {
                       type="text"
                       inputMode="decimal"
                       value={advancePaymentDisplay}
-                      disabled={paymentLockedByLead || paymentsAnchoredToLead || pendingPaymentsCount > 1}
+                      disabled={pendingPaymentsCount > 1}
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val === "" || /^\d*\.?\d*$/.test(val)) {
@@ -3736,98 +3699,89 @@ function RegistrarVentaContent() {
                         </Select>
                       </div>
                     )}
-                    {proofOnlyFromLead ? (
-                      <p className="text-xs text-muted-foreground">
-                        El comprobante de los adelantos del Lead se adjunta{" "}
-                        <Link className="text-primary underline" href={commercialLeadHref(orderData?.commercialLeadId ?? "")}>
-                          desde el Lead
-                        </Link>.
-                      </p>
-                    ) : (
-                      <div
-                        className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
-                    ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
-                        onClick={() => paymentProofInputRef.current?.click()}
-                      >
-                        <input
-                          id="sale-payment-proof"
-                          ref={paymentProofInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,application/pdf"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
+                    <div
+                      className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-colors
+                  ${paymentProofFile ? "border-primary bg-primary/5 dark:bg-primary/10" : "border-muted-foreground/25 hover:border-primary/60 hover:bg-muted/30"}`}
+                      onClick={() => paymentProofInputRef.current?.click()}
+                    >
+                      <input
+                        id="sale-payment-proof"
+                        ref={paymentProofInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
 
-                            const allowedTypes = [
-                              "image/jpeg",
-                              "image/png",
-                              "image/webp",
-                              "application/pdf",
-                            ];
-                            if (!allowedTypes.includes(file.type)) {
-                              toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
-                              return;
-                            }
+                          const allowedTypes = [
+                            "image/jpeg",
+                            "image/png",
+                            "image/webp",
+                            "application/pdf",
+                          ];
+                          if (!allowedTypes.includes(file.type)) {
+                            toast.error("Tipo de archivo no permitido. Use JPG, PNG, WEBP o PDF.");
+                            return;
+                          }
 
-                            if (file.size > 5 * 1024 * 1024) {
-                              toast.error("El archivo es muy grande. Máximo 5MB.");
-                              return;
-                            }
+                          if (file.size > 5 * 1024 * 1024) {
+                            toast.error("El archivo es muy grande. Máximo 5MB.");
+                            return;
+                          }
 
-                            setPaymentProofFile(file);
+                          setPaymentProofFile(file);
 
-                            if (file.type.startsWith("image/")) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
-                                setPaymentProofPreview(reader.result as string);
-                              };
-                              reader.readAsDataURL(file);
-                            } else {
+                          if (file.type.startsWith("image/")) {
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              setPaymentProofPreview(reader.result as string);
+                            };
+                            reader.readAsDataURL(file);
+                          } else {
+                            setPaymentProofPreview(null);
+                          }
+                        }}
+                        className="hidden"
+                      />
+
+                      {!paymentProofFile ? (
+                        <div className="space-y-1">
+                          <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
+                          <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {paymentProofPreview ? (
+                            <Image
+                              src={paymentProofPreview}
+                              alt="Preview"
+                              width={200}
+                              height={100}
+                              className="max-h-24 mx-auto rounded-md object-contain"
+                            />
+                          ) : (
+                            <p className="text-sm text-primary font-medium">PDF seleccionado</p>
+                          )}
+                          <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="mt-2"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPaymentProofFile(null);
                               setPaymentProofPreview(null);
-                            }
-                          }}
-                          className="hidden"
-                        />
-
-                        {!paymentProofFile ? (
-                          <div className="space-y-1">
-                            <p className="text-sm text-gray-600">Clic para seleccionar comprobante</p>
-                            <p className="text-xs text-gray-400">JPG, PNG, WEBP o PDF (máx. 5MB)</p>
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {paymentProofPreview ? (
-                              <Image
-                                src={paymentProofPreview}
-                                alt="Preview"
-                                width={200}
-                                height={100}
-                                className="max-h-24 mx-auto rounded-md object-contain"
-                              />
-                            ) : (
-                              <p className="text-sm text-primary font-medium">PDF seleccionado</p>
-                            )}
-                            <p className="text-xs text-gray-600 truncate">{paymentProofFile.name}</p>
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              className="mt-2"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPaymentProofFile(null);
-                                setPaymentProofPreview(null);
-                                if (paymentProofInputRef.current) {
-                                  paymentProofInputRef.current.value = "";
-                                }
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4 mr-1" />
-                              Quitar
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                              if (paymentProofInputRef.current) {
+                                paymentProofInputRef.current.value = "";
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4 mr-1" />
+                            Quitar
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   </div>

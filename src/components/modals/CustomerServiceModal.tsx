@@ -17,6 +17,7 @@ import { isGreEligibleOrderStatus } from "@/features/sunat/despatch-advice/utils
 import { OrderPaymentMethodPanel } from "@/components/registrar-venta/OrderPaymentMethodPanel";
 import { buildPendingOrderDetail } from "./customerServiceOrderDetail";
 import { CcSaleConfirmationPanel } from "@/components/atencion-cliente/cc-v2/CcSaleConfirmationPanel";
+import { CcLeadEditDialog } from "@/components/atencion-cliente/cc-v2/CcLeadEditDialog";
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { printCustomerShippingLabel } from "@/utils/printCustomerShippingLabel";
@@ -223,6 +224,8 @@ interface Props {
   /** Pestaña con la que abre el modal (por defecto "resumen"). Úsalo para abrir
    *  directo en "seguimiento" desde vistas centradas en tracking/courier. */
   initialTab?: "resumen" | "seguimiento" | "pagos" | "reasignacion";
+  /** Gestión CC: el lápiz de un Lead abre su edición aquí, sin ir a Registrar venta. */
+  editLeadInPlace?: boolean;
 }
 
 export default function CustomerServiceModal({
@@ -237,6 +240,7 @@ export default function CustomerServiceModal({
   isOperaciones = false,
   onOpenCreateGuide,
   initialTab,
+  editLeadInPlace = false,
 }: Props) {
   const router = useRouter();
   const { auth, hasPermission } = useAuth();
@@ -255,6 +259,9 @@ export default function CustomerServiceModal({
   const [isCancelling, setIsCancelling] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [addProductsModalOpen, setAddProductsModalOpen] = useState(false);
+  const [leadEditFor, setLeadEditFor] = useState<string | null>(null);
+  const leadEditOpen = open && leadEditFor === orderId;
+  useEffect(() => { if (!open) setLeadEditFor(null); }, [open]);
   const [guideDetailsModalOpen, setGuideDetailsModalOpen] = useState(false);
 
   // Comments timeline states
@@ -1416,11 +1423,12 @@ export default function CustomerServiceModal({
                           variant="outline"
                           className="h-9 w-9"
                           onClick={() => {
-                            if (onEditOrder) onEditOrder();
+                            if (editLeadInPlace && isPendingPurchase && !isAnulado) setLeadEditFor(orderId);
+                            else if (onEditOrder) onEditOrder();
                             else router.push(`/registrar-venta?orderId=${orderId}`);
                           }}
                           disabled={!canEditOrder}
-                          title="Editar Pedido"
+                          title={editLeadInPlace && isPendingPurchase && !isAnulado ? "Editar Lead" : "Editar Pedido"}
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -3347,6 +3355,52 @@ export default function CustomerServiceModal({
         }
         onReassign={() => {}}
       />
+
+      {editLeadInPlace && leadEditOpen ? (
+        <CcLeadEditDialog
+          key={orderId}
+          onClose={() => {
+            setLeadEditFor(null);
+            onOrderUpdated?.();
+          }}
+          orderId={orderId}
+          order={orderHeader}
+          detail={receipt}
+          canEditData={canEditCustomerData}
+          canEditProducts={canEditOrder}
+          money={detailMoney}
+          onSaved={() => {
+            void fetchReceipt();
+            void fetchLogs();
+            onOrderUpdated?.();
+          }}
+          onUploadProof={() => setPaymentModalOpen(true)}
+          confirmation={(dirty) =>
+            isPendingPurchase ? (
+              <CcSaleConfirmationPanel
+                key={`confirmar-lead-${orderId}`}
+                hideLeadLink
+                orderId={orderId}
+                commercialLeadId={orderHeader?.commercialLeadId}
+                canalOrigen={orderHeader?.canalOrigen}
+                orderUpdatedAt={orderHeader?.updated_at}
+                datosCompletos={datosCompletos}
+                deliveryDataComplete={dirty ? false : deliveryDataComplete}
+                shalomAgency={shalomAgency}
+                onUpdated={() => {
+                  void fetchReceipt();
+                  void fetchLogs();
+                  onOrderUpdated?.();
+                }}
+              />
+            ) : (
+              <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800 dark:border-green-800 dark:bg-green-950/30 dark:text-green-300">
+                Compra confirmada. Ya puedes cerrar esta ventana.
+              </p>
+            )
+          }
+        />
+      ) : null}
 
       {/* Modal de Pagos */}
       <PaymentVerificationModal
