@@ -4,7 +4,7 @@ import * as templateEdits from "../templateEdits";
 import {
   makeVariant, setVariant, isRequired, blockHasRequired, toggleRequired,
   MAX_CUSTOM_FIELDS, CUSTOM_TEXT_MAX, newCustomField, addCustomField, updateCustomField, changeCustomFieldType, removeCustomField, insertVariable,
-  paperSizeProblem, paperSizeInput, addPaperSize, updatePaperSize, removePaperSize, templatesUsingSize,
+  paperSizeProblem, paperSizeProblemField, paperSizeInput, addPaperSize, updatePaperSize, removePaperSize, templatesUsingSize,
 } from "../advancedEdits";
 import * as advancedEdits from "../advancedEdits";
 import { labelTemplateFixture as tpl, templatesResponseFixture } from "./fixtures";
@@ -190,6 +190,16 @@ describe("medidas propias", () => {
     expect(paperSizeProblem(form({ nombre: "a".repeat(60) }))).toBeNull();
     expect(paperSizeProblem(form({ nombre: `  ${"a".repeat(60)}  ` }))).toBeNull();
     expect(paperSizeProblem(form({ nombre: "a".repeat(61) }))).toBe("El nombre no puede tener más de 60 caracteres.");
+  });
+  it("paperSizeProblemField dice qué campo tiene el primer problema (el mismo que cuenta paperSizeProblem)", () => {
+    expect(paperSizeProblemField(form({}))).toBeNull();
+    expect(paperSizeProblemField(form({ ancho: "39" }))).toBe("ancho");
+    expect(paperSizeProblemField(form({ alto: "" }))).toBe("alto");
+    expect(paperSizeProblemField(form({ auto: true, alto: "abc" }))).toBeNull();
+    expect(paperSizeProblemField(form({ nombre: "a".repeat(61) }))).toBe("nombre");
+    // El ancho se revisa primero, luego el alto y al final el nombre.
+    expect(paperSizeProblemField(form({ ancho: "5", alto: "5", nombre: "a".repeat(61) }))).toBe("ancho");
+    expect(paperSizeProblemField(form({ alto: "5", nombre: "a".repeat(61) }))).toBe("alto");
   });
   it("nombre por defecto", () => {
     expect(paperSizeInput({ nombre: " ", ancho: "100", alto: "120", auto: false })).toEqual({ nombre: "10 × 12 cm", ancho_mm: 100, alto_mm: 120 });

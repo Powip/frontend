@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import type { LabelPaperSize } from "@/lib/order-labels/types";
 import type { LabelPaperSizeInput } from "@/services/orderLabelsService";
-import { paperSizeInput, paperSizeProblem, type PaperSizeForm } from "./advancedEdits";
+import { paperSizeInput, paperSizeProblem, paperSizeProblemField, type PaperSizeForm } from "./advancedEdits";
 
 export interface PaperSizeDialogProps {
   open: boolean;
@@ -50,6 +50,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
   const widthId = `${ids}-ancho`;
   const heightId = `${ids}-alto`;
   const autoId = `${ids}-auto`;
+  const errorId = `${ids}-error`;
 
   const sizeId = size?.id ?? null;
   const [form, setForm] = useState<PaperSizeForm>(() => formOf(size));
@@ -65,6 +66,10 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
   }
 
   const problem = attempted ? paperSizeProblem(form) : null;
+  const problemField = attempted ? paperSizeProblemField(form) : null;
+  // El campo con el problema apunta al aviso mientras se ve (lectores de pantalla); los demás quedan como están.
+  const invalidProps = (field: "nombre" | "ancho" | "alto") =>
+    problemField === field ? { "aria-invalid": true as const, "aria-describedby": errorId } : {};
   const change = (patch: Partial<PaperSizeForm>) => setForm((current) => ({ ...current, ...patch }));
 
   const submit = () => {
@@ -100,6 +105,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
               maxLength={NAME_MAX}
               placeholder="Ej. Etiqueta Olva 10 × 12"
               onChange={(event) => change({ nombre: event.target.value })}
+              {...invalidProps("nombre")}
             />
 
             <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5">
@@ -115,6 +121,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
                   placeholder="100"
                   value={form.ancho}
                   onChange={(event) => change({ ancho: event.target.value })}
+                  {...invalidProps("ancho")}
                 />
               </div>
               <div>
@@ -130,6 +137,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
                   value={form.alto}
                   disabled={form.auto}
                   onChange={(event) => change({ alto: event.target.value })}
+                  {...invalidProps("alto")}
                 />
               </div>
             </div>
@@ -142,7 +150,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose }: Paper
             </div>
 
             {problem !== null && (
-              <p role="alert" className="mt-2 text-[12.5px] text-red-600">
+              <p id={errorId} role="alert" className="mt-2 text-[12.5px] text-red-600">
                 {problem}
               </p>
             )}

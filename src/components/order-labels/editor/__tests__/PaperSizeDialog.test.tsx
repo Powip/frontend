@@ -4,7 +4,7 @@
  * datos de la medida y ofrece eliminarla, y el formulario se rearma cada vez que se abre (ruling R2: mocks limpios).
  */
 import type { ComponentProps } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LabelPaperSize } from "@/lib/order-labels/types";
 import { PaperSizeDialog } from "../PaperSizeDialog";
@@ -79,6 +79,62 @@ describe("PaperSizeDialog", () => {
     await userEvent.type(screen.getByLabelText("Ancho (mm)"), "300");
     expect(screen.queryByText(WIDTH_ERROR)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  describe("el aviso se une al campo con el problema (accesibilidad)", () => {
+    const fieldsOf = () => ({
+      nombre: screen.getByLabelText("Nombre"),
+      ancho: screen.getByLabelText("Ancho (mm)"),
+      alto: screen.getByLabelText("Alto (mm)"),
+    });
+    const expectOnly = (invalid: "nombre" | "ancho" | "alto" | null) => {
+      const fields = fieldsOf();
+      const error = screen.queryByRole("alert");
+      for (const [name, field] of Object.entries(fields)) {
+        if (name === invalid) {
+          expect(error).toHaveAttribute("id");
+          expect(field).toHaveAttribute("aria-invalid", "true");
+          expect(field).toHaveAttribute("aria-describedby", error!.id);
+        } else {
+          expect(field).not.toHaveAttribute("aria-invalid");
+          expect(field).not.toHaveAttribute("aria-describedby");
+        }
+      }
+      if (invalid === null) expect(error).not.toBeInTheDocument();
+    };
+
+    it("sin intentar guardar, ningún campo se marca", async () => {
+      render(dialog());
+      await userEvent.type(screen.getByLabelText("Ancho (mm)"), "300");
+      expectOnly(null);
+    });
+
+    it("ancho inválido: se marca el ancho, apuntando al aviso", async () => {
+      render(dialog());
+      await userEvent.type(screen.getByLabelText("Ancho (mm)"), "300");
+      await save();
+      expectOnly("ancho");
+    });
+
+    it("alto inválido: se marca el alto y no el ancho; al corregirlo, la marca se va con el aviso", async () => {
+      render(dialog());
+      await userEvent.type(screen.getByLabelText("Ancho (mm)"), "100");
+      await save();
+      expectOnly("alto");
+      await userEvent.type(screen.getByLabelText("Alto (mm)"), "120");
+      expectOnly(null);
+    });
+
+    it("nombre demasiado largo: se marca el nombre", async () => {
+      render(dialog());
+      await userEvent.type(screen.getByLabelText("Ancho (mm)"), "100");
+      await userEvent.type(screen.getByLabelText("Alto (mm)"), "120");
+      // `maxlength` no frena un valor puesto desde afuera (pegado, autocompletado): lo revisa la validación.
+      fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "a".repeat(61) } });
+      await save();
+      expect(screen.getByText("El nombre no puede tener más de 60 caracteres.")).toBeInTheDocument();
+      expectOnly("nombre");
+    });
   });
 
   it("los decimales no son medidas válidas", async () => {

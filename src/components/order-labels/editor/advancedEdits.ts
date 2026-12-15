@@ -152,14 +152,28 @@ function wholeMm(raw: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null;
 }
 
+/** Primer problema del formulario: el campo que lo tiene y el aviso en castellano (contratos §6.2: enteros). */
+function paperSizeIssue(form: PaperSizeForm): { field: "nombre" | "ancho" | "alto"; message: string } | null {
+  if (wholeMm(form.ancho, WIDTH_MM.min, WIDTH_MM.max) === null) {
+    return { field: "ancho", message: `El ancho debe ser un número entero entre ${WIDTH_MM.min} y ${WIDTH_MM.max} mm.` };
+  }
+  if (!form.auto && wholeMm(form.alto, HEIGHT_MM.min, HEIGHT_MM.max) === null) {
+    return { field: "alto", message: `El alto debe ser un número entero entre ${HEIGHT_MM.min} y ${HEIGHT_MM.max} mm, o marca “Alto automático”.` };
+  }
+  if (form.nombre.trim().length > PAPER_NAME_MAX) {
+    return { field: "nombre", message: `El nombre no puede tener más de ${PAPER_NAME_MAX} caracteres.` };
+  }
+  return null;
+}
+
 /** Primer problema del formulario, en castellano, o `null` si se puede guardar (contratos §6.2: enteros). */
 export function paperSizeProblem(form: PaperSizeForm): string | null {
-  if (wholeMm(form.ancho, WIDTH_MM.min, WIDTH_MM.max) === null) return `El ancho debe ser un número entero entre ${WIDTH_MM.min} y ${WIDTH_MM.max} mm.`;
-  if (!form.auto && wholeMm(form.alto, HEIGHT_MM.min, HEIGHT_MM.max) === null) {
-    return `El alto debe ser un número entero entre ${HEIGHT_MM.min} y ${HEIGHT_MM.max} mm, o marca “Alto automático”.`;
-  }
-  if (form.nombre.trim().length > PAPER_NAME_MAX) return `El nombre no puede tener más de ${PAPER_NAME_MAX} caracteres.`;
-  return null;
+  return paperSizeIssue(form)?.message ?? null;
+}
+
+/** El campo del primer problema (el mismo que cuenta `paperSizeProblem`), o `null` si se puede guardar. */
+export function paperSizeProblemField(form: PaperSizeForm): "nombre" | "ancho" | "alto" | null {
+  return paperSizeIssue(form)?.field ?? null;
 }
 
 /**
