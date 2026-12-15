@@ -1,0 +1,329 @@
+"use client";
+
+/**
+ * FEAT-40 F3 — pantalla «Etiquetas e impresión» (`/configuracion/etiquetas`, mockup `vEtq`).
+ *
+ * Junta los paneles del editor sobre el borrador de `useLabelEditor`: todo cambio (plantillas, medidas, logos) queda
+ * pendiente hasta «Guardar cambios», y salir con cambios pide confirmación (`useUnsavedChangesGuard`, también desde
+ * el «Volver» de `HeaderConfig`, ruling R6(a)). Solo para administradores (`hasAdminAccess`) y con la bandera
+ * `enabled` de la empresa (contratos §7, §9).
+ *
+ * Mientras se guarda no se puede editar nada (columna de configuración y «Restaurar predeterminado»): el resultado
+ * del guardado reemplaza el borrador y pisaría lo que se cambiara entre medio. Por lo mismo, mientras se prepara un
+ * logo o se restaura una plantilla no se puede guardar. Un logo que termina de prepararse después de cambiar de
+ * empresa o de salir de la pantalla se descarta.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, Check, Info, Loader2, Package, RotateCcw, Truck, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { HeaderConfig } from "@/components/header/HeaderConfig";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import ConfirmDialog from "@/components/ventas-chat/ConfirmDialog";
+import { hasAdminAccess } from "@/config/permissions.config";
+import { useAuth } from "@/contexts/AuthContext";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import type { LabelCompanyContext } from "@/lib/order-labels/enrich";
+import { sizeName } from "@/lib/order-labels/sizes";
+import type { LabelTemplate } from "@/lib/order-labels/types";
+import { cn } from "@/lib/utils";
+import { BlocksPanel } from "./BlocksPanel";
+import { templateOf, type EditorTab, type EditorTarget } from "./editorState";
+import { HeaderPanel } from "./HeaderPanel";
+import { prepareLabelImage } from "./labelImage";
+import { LivePreview } from "./LivePreview";
+import { PaperSizePanel } from "./PaperSizePanel";
+import { RulesPanel } from "./RulesPanel";
+import { useLabelEditor } from "./useLabelEditor";
+
+const TITLE = "Etiquetas e impresión";
+const DESCRIPTION = "Lo que configures aquí es exactamente lo que se imprime desde Pedidos y Guías & Courier.";
+const NO_ACCESS = "No tienes permisos para acceder a esta configuración";
+const LEAVE_DESCRIPTION = "Si sales ahora, se pierden los cambios de las plantillas, las medidas y los logos.";
+const DISABLED = "Todavía no está disponible para tu empresa";
+const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
+const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
+
+const TABS: { tab: EditorTab; label: string; Icon: LucideIcon }[] = [
+  { tab: "picking", label: "Etiqueta de picking", Icon: Package },
+  { tab: "despacho", label: "Etiqueta de despacho", Icon: Truck },
+];
+
+const LAYOUT = "grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,450px)]";
+
+/** `?tab=picking|despacho`; otro valor o ninguno → picking. */
+const tabFromUrl = (value: string | null): EditorTab => (value === "despacho" ? "despacho" : "picking");
+
+const targetOf = (tab: EditorTab): EditorTarget => (tab === "picking" ? { tab: "picking" } : { tab: "despacho", courierId: null });
+
+const restoreWhat = (target: EditorTarget): string =>
+  target.tab === "picking" ? "la etiqueta de picking" : "la plantilla General de despacho";
+
+export function OrderLabelsEditor() {
+  const { auth } = useAuth();
+  const router = useRouter();
+  const editor = useLabelEditor();
+  const { status, draft, saved, dirty, saving, failures, update, updateState, stageFile, restore, save, retry } = editor;
+  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty, { description: LEAVE_DESCRIPTION });
+
+  const user = auth?.user ?? null;
+  const allowed = !!user && hasAdminAccess(user.role);
+  const company = auth?.company ?? null;
+  const companyId = company?.id ?? null;
+
+  const [tab, setTab] = useState<EditorTab>("picking");
+  const [restoreTarget, setRestoreTarget] = useState<EditorTarget | null>(null);
+  const [pendingEdits, setPendingEdits] = useState(0);   // logos preparándose y restauraciones en curso
+
+  const redirectedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const companyIdRef = useRef(companyId);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    companyIdRef.current = companyId;
+  }, [companyId]);
+
+  // Una vez al montar, como Gestión de Tiendas. F4 lee `?courier=` en este mismo efecto.
+  useEffect(() => {
+    setTab(tabFromUrl(new URLSearchParams(window.location.search).get("tab")));
+  }, []);
+
+  useEffect(() => {
+    if (!user || allowed || redirectedRef.current) return;
+    redirectedRef.current = true;
+    toast.error(NO_ACCESS);
+    router.push("/dashboard");
+  }, [user, allowed, router]);
+
+  const target = useMemo(() => targetOf(tab), [tab]);
+
+  // La vista previa recalcula cuando cambia la identidad de `company`: solo con otra sesión o con otros logos.
+  const logos = draft?.logos;
+  const labelCompany = useMemo<LabelCompanyContext | null>(
+    () =>
+      company
+        ? {
+            name: company.name,
+            cuit: company.cuit ?? null,
+            billingAddress: company.billingAddress ?? null,
+            phone: company.phone ?? null,
+            logoUrl: company.logoUrl ?? null,
+            stores: (company.stores ?? []).map((s) => ({ id: s.id, name: s.name, logo_url: logos?.[s.id] ?? null })),
+          }
+        : null,
+    [company, logos],
+  );
+
+  const onChange = useCallback((edit: (t: LabelTemplate) => LabelTemplate) => update(target, edit), [update, target]);
+
+  /** Lleva la cuenta de una edición asíncrona: mientras corre, «Guardar cambios» espera. */
+  const track = useCallback((work: Promise<unknown>) => {
+    setPendingEdits((n) => n + 1);
+    void work.finally(() => {
+      if (mountedRef.current) setPendingEdits((n) => n - 1);
+    });
+  }, []);
+
+  const pickLogo = useCallback(
+    (storeId: string, file: File) => {
+      const pickedFor = companyIdRef.current;
+      const storeName = company?.stores?.find((s) => s.id === storeId)?.name ?? "la tienda";
+      // Si la pantalla se cerró o la sesión pasó a otra empresa, el logo ya no es de este borrador.
+      const stillHere = () => mountedRef.current && companyIdRef.current === pickedFor;
+      track(
+        prepareLabelImage(file).then(
+          ({ blob, previewUrl }) => {
+            if (!stillHere()) return;
+            stageFile(previewUrl, blob);
+            updateState((s) => ({ ...s, logos: { ...s.logos, [storeId]: previewUrl } }));
+            toast.success(`Logo de ${storeName} listo. Guarda para aplicarlo.`);
+          },
+          (error: unknown) => {
+            if (stillHere()) toast.error(error instanceof Error && error.message ? error.message : UNREADABLE_IMAGE);
+          },
+        ),
+      );
+    },
+    [company, track, stageFile, updateState],
+  );
+
+  const removeLogo = useCallback(
+    (storeId: string) => updateState((s) => ({ ...s, logos: { ...s.logos, [storeId]: null } })),
+    [updateState],
+  );
+
+  const confirmRestore = () => {
+    if (!restoreTarget) return;
+    setRestoreTarget(null);
+    track(restore(restoreTarget));
+  };
+
+  if (!user || !allowed) return null;
+
+  const ready = status === "ready" && draft && saved && company && labelCompany;
+
+  const saveBar = ready && (
+    <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-end">
+      {dirty && (
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-amber-600">
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+          Cambios sin guardar
+        </span>
+      )}
+      <Button variant="outline" size="sm" disabled={saving} onClick={() => setRestoreTarget(target)}>
+        <RotateCcw aria-hidden="true" />
+        Restaurar predeterminado
+      </Button>
+      <Button size="sm" disabled={!dirty || saving || pendingEdits > 0} onClick={() => void save()}>
+        {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+        {saving ? "Guardando…" : "Guardar cambios"}
+      </Button>
+    </div>
+  );
+
+  let body: ReactNode;
+  if (status === "disabled") {
+    body = <p className="text-center text-sm text-muted-foreground">{DISABLED}</p>;
+  } else if (status === "error") {
+    body = (
+      <div className="flex flex-col items-center gap-3 py-10 text-center">
+        <p className="text-sm text-muted-foreground">{LOAD_ERROR}</p>
+        <Button variant="outline" size="sm" onClick={retry}>
+          Reintentar
+        </Button>
+      </div>
+    );
+  } else if (!ready) {
+    body = (
+      <div className={LAYOUT} aria-busy="true">
+        <div className="space-y-4">
+          <Skeleton className="h-10 w-80 max-w-full" />
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-56 w-full" />
+          <Skeleton className="h-72 w-full" />
+        </div>
+        <Skeleton className="h-[480px] w-full" />
+      </div>
+    );
+  } else {
+    const template = templateOf(draft, target);
+    // F3 solo edita picking y la General, que siempre existen; F4 usará la General para un courier sin variante.
+    const previewTemplate = template ?? draft.general;
+    const size = sizeName(previewTemplate.size, draft.paperSizes);
+    const subtitle = tab === "picking" ? `Picking · ${size}` : `Despacho · General · ${size}`;
+    const panelId = `etiquetas-panel-${tab}`;
+
+    body = (
+      <>
+        {failures.length > 0 && (
+          <Alert variant="destructive" className="mb-4">
+            <AlertTriangle aria-hidden="true" />
+            <AlertTitle>No se guardó todo</AlertTitle>
+            <AlertDescription>
+              {failures.map((f, i) => (
+                <p key={`${f.step}-${f.what}-${i}`}>{`${f.what}: ${f.message}`}</p>
+              ))}
+              <p>Corrige y vuelve a tocar «Guardar cambios»; lo que ya se guardó no se repite.</p>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        <div role="tablist" aria-label={TITLE} className="mb-4 inline-flex gap-1.5 rounded-xl border bg-white p-1.5">
+          {TABS.map(({ tab: value, label, Icon }) => {
+            const selected = tab === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                id={`etiquetas-tab-${value}`}
+                aria-selected={selected}
+                aria-controls={selected ? panelId : undefined}
+                onClick={() => setTab(value)}
+                className={cn(
+                  "flex items-center gap-2 rounded-[9px] px-4 py-2 text-sm font-medium",
+                  selected ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div role="tabpanel" id={panelId} aria-labelledby={`etiquetas-tab-${tab}`} className={LAYOUT}>
+          <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
+            {tab === "despacho" && (
+              <div className="mb-4 flex items-start gap-2.5 rounded-[10px] bg-primary/5 p-3 text-[12.5px] leading-relaxed text-primary">
+                <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div>
+                  La plantilla <b>General</b> se usa para todos los couriers que no tienen variante propia. Aquí puedes{" "}
+                  <b>quitar</b> datos (interruptores), <b>editar</b> los títulos que se imprimen y <b>agregar</b>{" "}
+                  información con Campos propios.
+                </div>
+              </div>
+            )}
+            {template && (
+              <>
+                <PaperSizePanel tipo={tab} template={template} paperSizes={draft.paperSizes} onChange={onChange} />
+                <HeaderPanel
+                  template={template}
+                  onChange={onChange}
+                  companyName={company.name}
+                  companyLogoUrl={company.logoUrl ?? null}
+                  stores={company.stores ?? []}
+                  logos={draft.logos}
+                  savedLogos={saved.logos}
+                  onPickLogo={pickLogo}
+                  onRemoveLogo={removeLogo}
+                />
+                <BlocksPanel tipo={tab} template={template} onChange={onChange} />
+                <RulesPanel template={template} onChange={onChange} />
+              </>
+            )}
+          </fieldset>
+
+          <div className="lg:sticky lg:top-4">
+            <LivePreview
+              companyId={company.id}
+              tipo={tab}
+              template={previewTemplate}
+              paperSizes={draft.paperSizes}
+              company={labelCompany}
+              subtitle={subtitle}
+            />
+          </div>
+        </div>
+
+        <ConfirmDialog
+          open={restoreTarget !== null}
+          title="Restaurar predeterminado"
+          description={`Se restablece ${restoreWhat(restoreTarget ?? target)} al diseño estándar de POWIP. Los logos de tus tiendas no cambian.`}
+          confirmLabel="Restaurar"
+          onConfirm={confirmRestore}
+          onCancel={() => setRestoreTarget(null)}
+        />
+      </>
+    );
+  }
+
+  return (
+    <main className="flex-1 p-4 md:p-8">
+      <HeaderConfig title={TITLE} description={DESCRIPTION}>
+        {saveBar}
+      </HeaderConfig>
+      {body}
+      {leaveDialog}
+    </main>
+  );
+}
