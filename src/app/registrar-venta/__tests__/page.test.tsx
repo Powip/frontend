@@ -124,6 +124,7 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("@/services/clients.service", () => ({
   fetchClientByPhone: jest.fn(),
+  fetchClientsByCompany: jest.fn(),
   createClient: jest.fn(),
   updateClient: jest.fn(),
 }));
@@ -344,6 +345,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   createClient,
   fetchClientByPhone,
+  fetchClientsByCompany,
   updateClient,
 } from "@/services/clients.service";
 import RegistrarVentaPage from "../page";
@@ -365,6 +367,7 @@ const mockedAxiosAuth = axiosAuth as unknown as {
 const mockToast = toast as jest.Mocked<typeof toast>;
 const mockUseAuth = jest.mocked(useAuth);
 const mockFetchClientByPhone = fetchClientByPhone as jest.Mock;
+const mockFetchClientsByCompany = fetchClientsByCompany as jest.Mock;
 const mockCreateClient = createClient as jest.Mock;
 const mockUpdateClient = updateClient as jest.Mock;
 import { confirmCommercialLead, getCommercialLead, getCommercialLeadCapabilities, getCommercialLeadConfirmationCapabilities, getCommercialLeadContext } from "@/services/commercialLeadsService";
@@ -475,6 +478,7 @@ beforeEach(() => {
     return Promise.resolve({ data: [] });
   });
   mockFetchClientByPhone.mockResolvedValue(FOUND_CLIENT);
+  mockFetchClientsByCompany.mockResolvedValue([]);
   mockUpdateClient.mockResolvedValue(FOUND_CLIENT);
 });
 
@@ -671,7 +675,7 @@ describe("RegistrarVentaPage — sesión durante la edición", () => {
     await waitFor(() => expect(address).toHaveValue(FOUND_CLIENT.address));
     if (replaceClient) {
       mockFetchClientByPhone.mockResolvedValue({ ...FOUND_CLIENT, id: "replacement-client", phoneNumber: "987654322" });
-      const search = screen.getByPlaceholderText("Número de teléfono");
+      const search = screen.getByLabelText("Número de teléfono, nombre o DNI");
       fireEvent.change(search, { target: { value: "987654322" } });
       fireEvent.keyDown(search, { key: "Enter" });
       await screen.findByText(/cliente encontrado/i);
@@ -808,7 +812,7 @@ async function fillCommonRequiredFields() {
   );
   // Cliente: se busca por teléfono y se usa el cliente ya encontrado (evita
   // completar a mano el formulario de cliente nuevo).
-  const phoneInput = screen.getByPlaceholderText("Número de teléfono");
+  const phoneInput = screen.getByLabelText("Número de teléfono, nombre o DNI");
   await userEvent.type(phoneInput, `${FOUND_CLIENT.phoneNumber}{Enter}`);
   await screen.findByText(/cliente encontrado/i);
 
@@ -1133,7 +1137,7 @@ describe("RegistrarVentaPage — actualización parcial del cliente al confirmar
     expect(mockedAxiosAuth.post).not.toHaveBeenCalled();
     expect(mockedAxiosAuth.patch).not.toHaveBeenCalled();
     expect(address).toHaveValue("Av. Nueva 456");
-    expect(screen.getByPlaceholderText("Número de teléfono")).toHaveValue(FOUND_CLIENT.phoneNumber);
+    expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue(FOUND_CLIENT.phoneNumber);
     expect(advance).toHaveValue("20");
     expect(within(fieldByLabel(/método de pago/i)).getByRole("combobox")).toHaveValue("EFECTIVO");
     expect(screen.getByRole("button", { name: "Fijar Producto Test en 50" })).toBeInTheDocument();
@@ -1769,7 +1773,7 @@ describe("RegistrarVentaPage — documentos de identidad en provincia", () => {
 
     // La búsqueda fallida conserva los datos completados y activa la creación
     // automática de cliente, que además ejecuta validateClientForm al confirmar.
-    const phoneInput = screen.getByPlaceholderText("Número de teléfono");
+    const phoneInput = screen.getByLabelText("Número de teléfono, nombre o DNI");
     fireEvent.change(phoneInput, { target: { value: createdClient.phoneNumber } });
     fireEvent.keyDown(phoneInput, { key: "Enter" });
     await screen.findByText(/no se pudo buscar el cliente.*completa los datos manualmente/i);
@@ -2032,7 +2036,7 @@ describe("RegistrarVentaPage — link de Google Maps del cliente", () => {
     mockedAxiosAuth.post.mockResolvedValue({ data: { id: "order-maps-client", payments: [] } });
     renderPage();
     await fillCommonRequiredFields();
-    const phoneInput = screen.getByPlaceholderText("Número de teléfono");
+    const phoneInput = screen.getByLabelText("Número de teléfono, nombre o DNI");
     fireEvent.change(phoneInput, { target: { value: newClient.phoneNumber } });
     fireEvent.keyDown(phoneInput, { key: "Enter" });
     await screen.findByText(/no se pudo buscar el cliente.*completa los datos manualmente/i);
@@ -2251,5 +2255,96 @@ describe("RegistrarVentaPage — FEAT-32 M6a motor de promociones", () => {
     expect(changed).not.toHaveProperty("promoId");
     expect(changed).not.toHaveProperty("promoDiscountAmount");
     expect(gift).toMatchObject({ promoId: "promo-gift" });
+  });
+});
+
+describe("RegistrarVentaPage — un solo buscador de cliente", () => {
+  const SEARCH_LABEL = "Número de teléfono, nombre o DNI";
+  const other = { ...FOUND_CLIENT, id: "client-2", fullName: "Lucía Quispe", phoneNumber: "955000111", documentNumber: "11112222" };
+
+  async function search(text: string) {
+    renderPage();
+    const box = await screen.findByLabelText(SEARCH_LABEL);
+    if (text) await userEvent.type(box, text);
+    await userEvent.click(screen.getByRole("button", { name: "Buscar cliente" }));
+  }
+
+  it("hay un solo campo y un solo botón de buscar", async () => {
+    renderPage();
+    await screen.findByLabelText(SEARCH_LABEL);
+    expect(screen.queryByLabelText("Buscar cliente por nombre o DNI")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /buscar por nombre o dni/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Buscar cliente" })).toHaveLength(1);
+  });
+
+  it("un celular de 9 dígitos busca por teléfono y no descarga la lista de clientes", async () => {
+    await search("987654321");
+    await screen.findByText(/cliente encontrado/i);
+    expect(mockFetchClientByPhone).toHaveBeenCalledWith("company-1", "987654321");
+    expect(mockFetchClientsByCompany).not.toHaveBeenCalled();
+  });
+
+  it("un número de 8 dígitos busca por DNI y también por teléfono, y junta los resultados", async () => {
+    mockFetchClientByPhone.mockResolvedValue(other);
+    mockFetchClientsByCompany.mockResolvedValue([{ ...FOUND_CLIENT, documentNumber: "45678912" }]);
+    await search("45678912");
+    expect(await screen.findByText(/hay 2 clientes con ese dato/i)).toBeInTheDocument();
+    expect(mockFetchClientByPhone).toHaveBeenCalledWith("company-1", "45678912");
+    await userEvent.click(screen.getByRole("button", { name: /Lucía Quispe/ }));
+    expect(await screen.findByText(/cliente encontrado/i)).toBeInTheDocument();
+  });
+
+  it("DNI que no existe: abre el cliente nuevo con el DNI escrito", async () => {
+    mockFetchClientByPhone.mockResolvedValue(null);
+    await search("45678912");
+    await screen.findByText(/cliente no encontrado/i);
+    expect(screen.getByPlaceholderText("Número")).toHaveValue("45678912");
+  });
+
+  it("celular que no existe: abre el cliente nuevo con el celular escrito", async () => {
+    mockFetchClientByPhone.mockResolvedValue(null);
+    await search("987000111");
+    await screen.findByText(/cliente no encontrado/i);
+    expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000111");
+  });
+
+  it("celular de otro país con +: se busca tal cual y queda con su código en el formulario", async () => {
+    mockFetchClientByPhone.mockResolvedValue(null);
+    await search("+54 911 2233 4455");
+    await screen.findByText(/cliente no encontrado/i);
+    expect(mockFetchClientByPhone).toHaveBeenCalledWith("company-1", "+5491122334455");
+    expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("91122334455");
+    expect(screen.getByLabelText("Código de país", { selector: "select" })).toBeTruthy();
+  });
+
+  it("nombre que no existe: abre el cliente nuevo con el nombre escrito", async () => {
+    await search("Zoila Zapata");
+    await screen.findByText(/cliente no encontrado/i);
+    // Una vez en el campo de búsqueda y otra en «Nombre completo» del cliente nuevo.
+    expect(screen.getAllByDisplayValue("Zoila Zapata")).toHaveLength(2);
+  });
+
+  it("el nombre de un cliente existente lo carga", async () => {
+    mockFetchClientsByCompany.mockResolvedValue([FOUND_CLIENT, other]);
+    await search("lucia");
+    expect(await screen.findByText(/cliente encontrado/i)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Lucía Quispe")).toBeInTheDocument();
+  });
+
+  it("texto raro y campo vacío muestran un aviso y no abren cliente nuevo", async () => {
+    await search("@@## !!");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no se entiende lo escrito/i);
+    expect(screen.queryByText(/cliente no encontrado/i)).not.toBeInTheDocument();
+    expect(mockFetchClientByPhone).not.toHaveBeenCalled();
+    await userEvent.clear(screen.getByLabelText(SEARCH_LABEL));
+    await userEvent.click(screen.getByRole("button", { name: "Buscar cliente" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/escribe un teléfono, un nombre o un dni/i);
+  });
+
+  it("si falla la búsqueda avisa y deja lo escrito en el formulario", async () => {
+    mockFetchClientByPhone.mockRejectedValue(new Error("network unavailable"));
+    await search("987000222");
+    await screen.findByText(/no se pudo buscar el cliente.*completa los datos manualmente/i);
+    expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000222");
   });
 });

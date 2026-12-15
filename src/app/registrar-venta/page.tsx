@@ -124,7 +124,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { documentFromSearchQuery, matchClientsByNameOrDocument } from "./clientLookup";
+import { classifyClientQuery, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -314,7 +314,6 @@ function RegistrarVentaContent() {
     .reduce((sum, p) => sum + Number(p.amount), 0);
   const [leadAttemptFrozen, setLeadAttemptFrozen] = useState(false);
   const leadRequestRef = useRef(0);
-  const searchedDocumentRef = useRef<{ documentType: "DNI" | "RUC"; documentNumber: string } | null>(null);
   const leadAttemptRef = useRef<ConfirmCommercialLeadInput | null>(null);
   const isPromo = searchParams.get("isPromo") === "true";
   // A dónde volver tras actualizar (p. ej. Por Despachar al editar el tipo de
@@ -338,7 +337,10 @@ function RegistrarVentaContent() {
   const [clientFound, setClientFound] = useState<Client | null>(null);
   const [searchState, setSearchState] = useState<ClientSearchState>("idle");
   const [loadingClient, setLoadingClient] = useState(false);
-  const [nameSearch, setNameSearch] = useState("");
+  // Único campo de búsqueda: teléfono, nombre o DNI.
+  const [clientQuery, setClientQuery] = useState("");
+  const [clientMatches, setClientMatches] = useState<Client[]>([]);
+  const [queryHint, setQueryHint] = useState("");
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
@@ -598,6 +600,7 @@ function RegistrarVentaContent() {
     if (!crmCtx?.phone || !companyId || crmClientPrefilled.current) return;
     crmClientPrefilled.current = true;
     setClientForm((prev) => ({ ...prev, phoneNumber: toLocalPhone(crmCtx.phone) }));
+    setClientQuery(toLocalPhone(crmCtx.phone));
     setLoadingClient(true);
     fetchClientByPhone(companyId, toLocalPhone(crmCtx.phone))
       .then((client) => {
@@ -925,18 +928,6 @@ function RegistrarVentaContent() {
   }, [searchState, clientFound]);
 
   useEffect(() => {
-    if (searchState === "not_found" && !leadId) {
-      setClientForm({
-        ...emptyClientForm,
-        phoneNumber: clientForm.phoneNumber,
-        ...(searchedDocumentRef.current ?? {}),
-      });
-    } else {
-      searchedDocumentRef.current = null;
-    }
-  }, [searchState, clientForm.phoneNumber]);
-
-  useEffect(() => {
     productRequest.current?.abort();
     setProducts([]);
     setProductsMeta(null);
@@ -1155,75 +1146,82 @@ function RegistrarVentaContent() {
     }
   };
 
-  const searchClient = useCallback(async () => {
-    const phone = clientForm.phoneNumber?.trim();
-    if (!phone) return;
+  const selectClient = (client: Client) => {
+    setClientMatches([]);
+    setQueryHint("");
+    setClientFound(client);
+    setSearchState("found");
+    setOriginalClient(client);
+  };
 
+  // Un solo buscador: según lo escrito busca por teléfono, por DNI/RUC o por nombre.
+  // Si un número puede ser teléfono o DNI, busca por los dos y junta los resultados.
+  const searchClient = useCallback(async () => {
+    const intent = classifyClientQuery(clientQuery);
+    setClientMatches([]);
+    if (intent.kind !== "search") {
+      setQueryHint(intent.message);
+      toast.error(intent.message);
+      return;
+    }
     if (!companyId) {
       console.warn("Company ID no disponible todavía");
       return;
     }
 
+    setQueryHint("");
     setLoadingClient(true);
     setSearchState("idle");
 
     try {
-      const client = await fetchClientByPhone(companyId, phone);
-
-      if (client) {
-        setClientFound(client);
-        setSearchState("found");
-        setOriginalClient(client);
-      } else {
-        setClientFound(null);
-        setSearchState("not_found");
+      const [byPhone, byText] = await Promise.allSettled([
+        intent.phone ? fetchClientByPhone(companyId, intent.phone) : Promise.resolve(null),
+        intent.text
+          ? fetchClientsByCompany(companyId).then((clients) => matchClientsByNameOrDocument(clients, intent.text as string))
+          : Promise.resolve([] as Client[]),
+      ]);
+      const matches = mergeClients(
+        byText.status === "fulfilled" ? byText.value : [],
+        byPhone.status === "fulfilled" && byPhone.value ? [byPhone.value] : [],
+      );
+      if (matches.length === 0 && (byPhone.status === "rejected" || byText.status === "rejected")) {
+        throw new Error("search failed");
       }
-    } catch {
-      setClientFound(null);
-      setSearchState("error");
-      toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
-    } finally {
-      setLoadingClient(false);
-    }
-  }, [clientForm.phoneNumber, companyId]);
 
-  const searchByNameOrDocument = useCallback(async () => {
-    const query = nameSearch.trim();
-    if (!query || !companyId) return;
-
-    setLoadingClient(true);
-    setSearchState("idle");
-
-    try {
-      const matches = matchClientsByNameOrDocument(await fetchClientsByCompany(companyId), query);
       if (matches.length === 1) {
-        setClientFound(matches[0]);
-        setSearchState("found");
-        setOriginalClient(matches[0]);
+        selectClient(matches[0]);
+      } else if (matches.length > 1) {
+        setClientFound(null);
+        setClientMatches(matches);
+        setQueryHint(`Hay ${matches.length} clientes con ese dato. Elige uno de la lista.`);
+      } else if (Object.keys(intent.prefill).length === 0) {
+        // Número que no es teléfono, DNI ni RUC y no existe: no se abre cliente nuevo con datos inventados.
+        setClientFound(null);
+        setQueryHint("No hay ningún cliente con ese número. Revisa el dato o escribe el celular, el DNI o el nombre.");
+        toast.error("No hay ningún cliente con ese número.");
       } else {
         setClientFound(null);
+        setOriginalClient(null);
+        // Cliente nuevo: lo buscado (teléfono, documento o nombre) ya queda escrito en su campo.
+        if (!leadId) setClientForm({ ...emptyClientForm, ...intent.prefill });
         setSearchState("not_found");
-        if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
-        else {
-          toast.error("No hay ningún cliente con ese nombre o DNI.");
-          // Cliente nuevo: el documento buscado ya queda escrito en el formulario.
-          const searchedDocument = documentFromSearchQuery(query);
-          searchedDocumentRef.current = searchedDocument;
-          if (searchedDocument) {
-            setClientForm((prev) => ({ ...prev, ...searchedDocument }));
-          }
-        }
+        toast.error("No hay ningún cliente con ese teléfono, nombre o DNI.");
       }
     } catch {
       setClientFound(null);
+      // Sin resultado fiable: lo escrito pasa al formulario y los datos ya completados se conservan.
+      if (!leadId) setClientForm((prev) => ({ ...prev, ...intent.prefill }));
       setSearchState("error");
       toast.error("No se pudo buscar el cliente. Intenta de nuevo.");
     } finally {
       setLoadingClient(false);
     }
-  }, [nameSearch, companyId]);
+  }, [clientQuery, companyId, leadId]);
 
   const clearClient = () => {
+    setClientQuery("");
+    setClientMatches([]);
+    setQueryHint("");
     setClientFound(null);
     setSearchState("idle");
     setClientForm(emptyClientForm);
@@ -1233,6 +1231,9 @@ function RegistrarVentaContent() {
   const resetForm = () => {
     origin.reset();
     // Cliente
+    setClientQuery("");
+    setClientMatches([]);
+    setQueryHint("");
     setClientFound(null);
     setSearchState("idle");
     setClientForm(emptyClientForm);
@@ -2792,37 +2793,40 @@ function RegistrarVentaContent() {
               <Card>
                 <CardHeader>
                   <CardTitle>
-                    <SectionTitle icon={User} hint="Busca por teléfono o crea uno nuevo">
+                    <SectionTitle icon={User} hint="Busca por teléfono, nombre o DNI, o crea uno nuevo">
                       Cliente
                     </SectionTitle>
                   </CardTitle>
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  {/* Teléfono + buscar */}
+                  {/* Un solo campo: teléfono, nombre o DNI */}
                   <div className="space-y-1">
-                    <Label>Buscar cliente por teléfono</Label>
+                    <Label htmlFor="client-query">Número de teléfono, nombre o DNI</Label>
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <PhoneInput
-                        compact
-                        className="min-w-0 flex-1"
-                        placeholder="Número de teléfono"
-                        value={clientForm.phoneNumber}
-                        inputClassName={cn(
+                      <Input
+                        id="client-query"
+                        className={cn(
+                          "min-w-0 flex-1",
                           isFound && "border-green-500 focus-visible:ring-green-500",
-                          (isNotFound || isSearchError) &&
-                            "border-amber-400 focus-visible:ring-amber-400",
+                          (isNotFound || isSearchError) && "border-amber-400 focus-visible:ring-amber-400",
                         )}
-                        onChange={(phoneNumber) => {
-                          setClientForm({ ...clientForm, phoneNumber });
+                        placeholder="Ej. 987654321, 45678912 o María Quispe"
+                        autoComplete="off"
+                        value={clientQuery}
+                        onChange={(e) => {
+                          setClientQuery(e.target.value);
+                          setClientMatches([]);
+                          setQueryHint("");
                           if (!isIdle) setSearchState("idle");
                         }}
                         onKeyDown={(e) => e.key === "Enter" && searchClient()}
                       />
                       <Button
                         className="w-full sm:w-auto"
+                        aria-label="Buscar cliente"
                         onClick={searchClient}
-                        disabled={!clientForm.phoneNumber || loadingClient}
+                        disabled={loadingClient}
                       >
                         {loadingClient ? (
                           <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -2831,32 +2835,41 @@ function RegistrarVentaContent() {
                         )}
                       </Button>
 
-                      {(isFound || isNotFound || isSearchError) && (
-                        <Button variant="ghost" size="icon" onClick={clearClient}>
+                      {(isFound || isNotFound || isSearchError || clientMatches.length > 0) && (
+                        <Button variant="ghost" size="icon" aria-label="Limpiar cliente" onClick={clearClient}>
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       )}
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      Celular de 9 dígitos, DNI de 8 o nombre. Si el celular es de otro país, escríbelo con + y el código.
+                    </p>
 
-                    <div className="flex flex-col gap-2 pt-1 sm:flex-row">
-                      <Input
-                        className="min-w-0 flex-1"
-                        placeholder="Nombre o DNI del cliente"
-                        aria-label="Buscar cliente por nombre o DNI"
-                        value={nameSearch}
-                        onChange={(e) => setNameSearch(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && searchByNameOrDocument()}
-                      />
-                      <Button
-                        variant="outline"
-                        className="w-full sm:w-auto"
-                        onClick={searchByNameOrDocument}
-                        disabled={!nameSearch.trim() || loadingClient}
-                      >
-                        Buscar por nombre o DNI
-                      </Button>
-                    </div>
-
+                    {!loadingClient && queryHint && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {queryHint}
+                      </p>
+                    )}
+                    {!loadingClient && clientMatches.length > 0 && (
+                      <ul aria-label="Clientes encontrados" className="divide-y rounded-md border text-sm">
+                        {clientMatches.map((match) => (
+                          <li key={match.id}>
+                            <button
+                              type="button"
+                              className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted"
+                              onClick={() => selectClient(match)}
+                            >
+                              <span className="font-medium">{match.fullName}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {[match.documentNumber ? `${match.documentType ?? "Doc."} ${match.documentNumber}` : "", match.phoneNumber]
+                                  .filter(Boolean)
+                                  .join(" · ") || "Sin documento ni teléfono"}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {loadingClient && (
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />

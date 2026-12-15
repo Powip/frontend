@@ -1,5 +1,5 @@
 import type { Client } from "@/interfaces/ICliente";
-import { documentFromSearchQuery, matchClientsByNameOrDocument } from "../clientLookup";
+import { classifyClientQuery, documentFromSearchQuery, matchClientsByNameOrDocument, mergeClients } from "../clientLookup";
 
 const client = (over: Partial<Client>): Client =>
   ({
@@ -54,5 +54,52 @@ describe("documentFromSearchQuery", () => {
   it("un nombre o un número corto no es documento", () => {
     expect(documentFromSearchQuery("Maria Perez")).toBeNull();
     expect(documentFromSearchQuery("12345")).toBeNull();
+  });
+});
+
+describe("classifyClientQuery", () => {
+  it("vacío y espacios piden escribir algo", () => {
+    expect(classifyClientQuery("").kind).toBe("empty");
+    expect(classifyClientQuery("   ").kind).toBe("empty");
+  });
+
+  it("9 dígitos que empiezan con 9 son celular", () => {
+    expect(classifyClientQuery("987 654 321")).toEqual({ kind: "search", text: null, phone: "987654321", prefill: { phoneNumber: "987654321" } });
+  });
+
+  it("8 dígitos: DNI y también teléfono", () => {
+    expect(classifyClientQuery("45678912")).toEqual({
+      kind: "search", text: "45678912", phone: "45678912", prefill: { documentType: "DNI", documentNumber: "45678912" },
+    });
+  });
+
+  it("11 dígitos: RUC; con 519 también celular", () => {
+    expect(classifyClientQuery("20123456789")).toMatchObject({ phone: null, prefill: { documentType: "RUC", documentNumber: "20123456789" } });
+    expect(classifyClientQuery("51987654321")).toMatchObject({ phone: "987654321", prefill: { documentType: "RUC" } });
+  });
+
+  it("con + es teléfono de otro país, sin separadores", () => {
+    expect(classifyClientQuery("+54 911-2233 4455")).toMatchObject({ phone: "+5491122334455", text: null, prefill: { phoneNumber: "+5491122334455" } });
+    expect(classifyClientQuery("+12").kind).toBe("invalid");
+  });
+
+  it("un nombre con letras busca por nombre y lo precarga", () => {
+    expect(classifyClientQuery("  María   Quispe ")).toEqual({ kind: "search", text: "María Quispe", phone: null, prefill: { fullName: "María Quispe" } });
+  });
+
+  it("números de largo raro solo buscan documento exacto y no abren cliente nuevo", () => {
+    expect(classifyClientQuery("1234567890")).toMatchObject({ kind: "search", phone: null, prefill: {} });
+    expect(classifyClientQuery("1234").kind).toBe("invalid");
+  });
+
+  it("símbolos o una sola letra son texto no válido", () => {
+    expect(classifyClientQuery("@@## !!").kind).toBe("invalid");
+    expect(classifyClientQuery("a").kind).toBe("invalid");
+  });
+});
+
+describe("mergeClients", () => {
+  it("no repite al mismo cliente", () => {
+    expect(mergeClients([clients[0], clients[1]], [clients[0]]).map((c) => c.id)).toEqual(["1", "2"]);
   });
 });
