@@ -14,6 +14,7 @@ import {
   parseMoney,
   parseStock,
   planForm,
+  splitJoinedValue,
 } from "../createProductV2.logic";
 
 const base = (patch: Partial<FormState> = {}): FormState => ({
@@ -217,5 +218,20 @@ describe("otros", () => {
     expect(await looksLikeImage(fake([0x89, 0x50, 0x4e, 0x47]))).toBe(true);
     expect(await looksLikeImage(fake([...Buffer.from("RIFF"), 0, 0, 0, 0, ...Buffer.from("WEBP")]))).toBe(true);
     expect(await looksLikeImage(fake([...Buffer.from("%PDF-1.7")]))).toBe(false);
+  });
+});
+
+describe("splitJoinedValue (item 235)", () => {
+  it("detecta tallas o números unidos en un solo valor", () => {
+    expect(splitJoinedValue("XS-S-M-L-XL")).toEqual(["XS", "S", "M", "L", "XL"]);
+    expect(splitJoinedValue("36/37/38")).toEqual(["36", "37", "38"]);
+    expect(splitJoinedValue("S | M | L")).toEqual(["S", "M", "L"]);
+  });
+  it("no toca valores normales", () => {
+    expect(splitJoinedValue("Azul-marino")).toBeNull();
+    expect(splitJoinedValue("6-12 meses")).toBeNull();
+    expect(splitJoinedValue("Verde pistacho")).toBeNull();
+    expect(splitJoinedValue("XS-S")).toBeNull();
+    expect(splitJoinedValue("ROSA: XS-S-M-L-XL")).toBeNull();
   });
 });
