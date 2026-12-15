@@ -175,7 +175,7 @@ export default function PriceListsView() {
         </div>
         <div className="relative max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Buscar variantes" placeholder="Buscar por producto o SKU" className="pl-8" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input aria-label="Buscar variantes" placeholder="Buscar por producto, SKU, capacidad o color (ej. ipad 128)" className="pl-8" value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         {canEdit && lists.some((list) => !list.channel) ? (
           <div className="flex items-end gap-2">
