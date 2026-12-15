@@ -1009,6 +1009,7 @@ export function PedidosContent() {
             onClose={() => setCancelSale(null)}
             orderNumber={cancelSale.orderNumber}
             orderId={cancelSale.id}
+            orderStatus={cancelSale.status}
             onConfirm={handleConfirmCancellation}
             isLoading={isCancelling}
           />
