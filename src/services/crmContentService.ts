@@ -16,7 +16,9 @@ import type {
   Sheet,
   SheetInput,
   SheetUpdate,
+  UploadMaterialInput,
 } from "@/types/crmContent";
+import type { Message } from "@/types/crm";
 
 const BASE = `${API.crm}/crm`;
 const enc = encodeURIComponent;
@@ -138,6 +140,26 @@ export async function updateMaterial(id: string, input: MaterialUpdate): Promise
 
 export async function deleteMaterial(id: string): Promise<void> {
   await axiosAuth.delete(`${BASE}/content/materials/${enc(id)}`);
+}
+
+/** Sube un archivo desde la PC (foto, video MP4, audio o PDF, hasta 16 MB) y lo guarda como material. */
+export async function uploadMaterialFile(input: UploadMaterialInput): Promise<Material & { status?: "published" | "pending" }> {
+  const form = new FormData();
+  form.append("file", input.file);
+  if (input.sheetId) form.append("sheetId", input.sheetId);
+  if (input.payment) form.append("payment", "true");
+  if (input.kind) form.append("kind", input.kind);
+  if (input.title?.trim()) form.append("title", input.title.trim());
+  return (await axiosAuth.post<Material & { status?: "published" | "pending" }>(`${BASE}/content/materials/upload`, form)).data;
+}
+
+/** Envía al cliente un material (archivo o enlace) o una foto del catálogo de la ficha. */
+export async function sendMaterialToChat(
+  conversationId: string,
+  input: { materialId?: string; sheetId?: string; catalogPhotoUrl?: string; caption?: string },
+): Promise<Message> {
+  const url = `${BASE}/conversations/${enc(conversationId)}/messages/material`;
+  return (await axiosAuth.post<Message>(url, input)).data;
 }
 
 export { crmError as crmContentError } from "@/services/crmService";
