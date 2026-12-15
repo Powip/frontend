@@ -2498,13 +2498,18 @@ function RegistrarVentaContent() {
   const hasValidCourier = Boolean(orderDetails.enviaPor) &&
     (Boolean(orderId) || chosenIsOther || !!chosenCourier);
   const hasDeliveryAgency = !!orderDeliveryAgency.trim();
+  // Shalom: la agencia de destino es opcional mientras el pedido no tenga entrega propia guardada. Sin agencia el
+  // pedido queda «Por confirmar» y se elige después (Gestión CC); sin agencia no se genera ni se envía la guía.
+  const shalomAgencyOptional = shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderData?.deliverySnapshot;
+  const shalomAgencyPending = shalomAgencyOptional && !hasDeliveryAgency;
 
   const hasValidDelivery = orderData?.deliverySnapshot
     ? orderDetails.deliveryType === DeliveryType.DOMICILIO ||
       (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && hasDeliveryAgency)
     : orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ||
     (orderDetails.deliveryType === DeliveryType.DOMICILIO && hasValidCourier) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && hasDeliveryAgency);
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && (hasDeliveryAgency || shalomChosen)) ||
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderId && shalomChosen);
   const deliveryChecklistMessage =
     !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
       ? "Elige el método de envío"
@@ -4076,14 +4081,14 @@ function RegistrarVentaContent() {
                       <div className="md:col-span-2 space-y-1">
                         {shalomCatalogDown ? (
                           <>
-                            <Label htmlFor="order-shalom-agency-text">Agencia de Shalom (destino) *</Label>
+                            <Label htmlFor="order-shalom-agency-text">{shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}</Label>
                             <Input
                               id="order-shalom-agency-text"
                               value={orderDeliveryAgency.replace(/^Shalom — /, "")}
                               maxLength={140}
                               disabled={isSubmitting}
                               placeholder="Ej.: Trujillo Av. España"
-                              aria-invalid={!hasDeliveryAgency}
+                              aria-invalid={!shalomAgencyOptional && !hasDeliveryAgency}
                               onChange={(event) => {
                                 const text = event.target.value;
                                 setOrderDeliveryAgency(text.trim() ? `Shalom — ${text}`.slice(0, 150) : "");
@@ -4097,7 +4102,7 @@ function RegistrarVentaContent() {
                           </>
                         ) : (
                           <ShalomAgencyField
-                            label="Agencia de Shalom (destino) *"
+                            label={shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}
                             selectedAgency={shalomAgencyApiName}
                             onSelect={handleShalomAgencySelect}
                             onClear={() => {
@@ -4112,7 +4117,7 @@ function RegistrarVentaContent() {
                               district: clientForm.district,
                             }}
                             disabled={isSubmitting}
-                            required={!hasDeliveryAgency}
+                            required={!shalomAgencyOptional && !hasDeliveryAgency}
                           />
                         )}
                         {hasDeliveryAgency && (
@@ -4120,6 +4125,21 @@ function RegistrarVentaContent() {
                             Agencia elegida: <span className="font-medium text-foreground">{orderDeliveryAgency}</span>
                           </p>
                         )}
+                        {shalomAgencyPending && (
+                          <p className="text-sm text-muted-foreground" data-testid="shalom-agencia-por-confirmar">
+                            Agencia: <span className="font-medium text-foreground">Por confirmar</span>. Puedes registrar la venta sin agencia y elegirla
+                            después; sin agencia no se podrá generar ni enviar la guía de Shalom.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {/* Pedido ya guardado sin entrega propia (p. ej. importado) con Shalom: la agencia se elige desde Gestión CC */}
+                    {!!orderId && !agencyDeliveryAllowed && shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && (
+                      <div className="md:col-span-2" data-testid="shalom-agencia-por-confirmar">
+                        <p className="text-sm text-muted-foreground">
+                          Agencia de Shalom: <span className="font-medium text-foreground">Por confirmar</span>. Elígela desde Gestión CC (tarjeta del pedido);
+                          sin agencia no se podrá generar ni enviar la guía de Shalom.
+                        </p>
                       </div>
                     )}
 

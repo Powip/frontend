@@ -885,6 +885,7 @@ export function PedidosContent() {
     onEdit: handleEdit,
     onEditDeliveryType: handleEditDeliveryType,
     onSyncCourier: handleSyncCourier,
+    onAgencySaved: () => { void fetchOrders(); void invalidateBusinessData(); },
     loadSalesByIds,
     onCourierReturn: handleCourierReturn,
     companyId: auth?.company?.id,

@@ -1514,7 +1514,10 @@ export default function CustomerServiceModal({
                         <span className="font-medium break-words">
                           {receipt.delivery?.agency?.trim() ||
                             orderHeader?.deliverySnapshot?.agency?.trim() ||
-                            "-"}
+                            (isShalomCourier(orderHeader?.courier) &&
+                            orderHeader?.deliveryType === "PUNTO_EXTERNO"
+                              ? "Por confirmar"
+                              : "-")}
                         </span>
                       </div>
                       <div className="col-span-full flex items-center gap-1">

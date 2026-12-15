@@ -40,7 +40,7 @@ import type { OrderStatus } from "@/interfaces/IOrder";
 import { getAvailableStatuses, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { OrderOriginLabel } from "../../_shared/OrderOriginLabel";
 import { GuideEligibilityDialog } from "./GuideEligibilityDialog";
-import { GuideBlockReason, splitGuideEligibility } from "./guideEligibility";
+import { GuideBlockReason, isShalomAgencyPending, splitGuideEligibility } from "./guideEligibility";
 import type { GuideReviewReturn } from "./guideReviewReturn";
 import { NumberedPagination } from "./NumberedPagination";
 import { useBulkTools } from "./useBulkTools";
@@ -60,6 +60,7 @@ const BLOCK_SUMMARY_LABEL: Record<GuideBlockReason, string> = {
   HAS_GUIDE: "que ya tiene(n) guía",
   MISSING_DELIVERY_TYPE: "sin tipo de entrega configurado",
   UNSUPPORTED_DELIVERY_TYPE: "con un tipo de entrega que no admite guía",
+  SHALOM_AGENCY_PENDING: "de Shalom sin agencia de destino (por confirmar): elígela desde \"Asignar a guía\"",
 };
 
 /** Subestado de un pedido preparado: Contactado = LLAMADO, No contactado = PREPARADO. */
@@ -412,6 +413,11 @@ export function PreparadosTab({
                   {saleAgencyLabel(sale.deliveryAgency) && (
                     <div className="text-xs text-muted-foreground">Agencia {saleAgencyLabel(sale.deliveryAgency)}</div>
                   )}
+                  {isShalomAgencyPending(sale) && (
+                    <div className="text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="agencia-por-confirmar">
+                      Agencia por confirmar
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
                   <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} />
@@ -517,6 +523,7 @@ export function PreparadosTab({
             setGuideReview(null);
             actions.onOpenCreateGuide(list);
           }}
+          onAgencySaved={() => actions.onAgencySaved?.()}
           onEditDeliveryType={(sale) => {
             setGuideReview(null);
             actions.onEditDeliveryType(sale, { selectedIds: reviewSales.map((s) => s.id), dayKey: "" });

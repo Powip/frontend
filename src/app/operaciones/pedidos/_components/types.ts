@@ -440,6 +440,8 @@ export interface PedidosActions {
     context: { selectedIds: string[]; dayKey?: string },
   ) => void;
   onSyncCourier: () => void;
+  /** Se eligió la agencia de Shalom de un pedido «Por confirmar»: recarga los pedidos. */
+  onAgencySaved?: () => void;
   /** FEAT-24 H2-F: el courier devolvió el pedido (queda por recibir en Inventario › Recepciones). */
   onCourierReturn: (sale: Sale) => void;
   /** Pide al servidor pedidos concretos de Preparados (máx. 100 por llamada): restaurar la selección y acciones por guía. */

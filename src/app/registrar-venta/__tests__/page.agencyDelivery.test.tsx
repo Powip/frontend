@@ -214,10 +214,11 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(submitButton()).toBeDisabled();
     await user.selectOptions(method(), "Shalom");
     expect(screen.getByText("Recojo en agencia")).toBeInTheDocument();
-    expect(screen.getByText("Agencia de Shalom (destino) *")).toBeInTheDocument();
-    expect(screen.getByText("FALTANTE")).toBeInTheDocument();
-    expect(submitButton()).toBeDisabled();
-    expect(screen.getByText("Elige la agencia de destino")).toBeInTheDocument();
+    // La agencia es opcional: sin elegirla la venta queda «Por confirmar» y ya se puede registrar.
+    expect(screen.getByText("Agencia de Shalom (destino) (opcional)")).toBeInTheDocument();
+    expect(screen.queryByText("FALTANTE")).not.toBeInTheDocument();
+    expect(screen.getByTestId("shalom-agencia-por-confirmar")).toHaveTextContent("Por confirmar");
+    await waitFor(() => expect(submitButton()).toBeEnabled());
 
     const agency = field(/^agencia$/i).getByRole("combobox");
     await within(agency).findByRole("option", { name: /MIRAFLORES CENTRO/ });
@@ -229,6 +230,7 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(agencyCalls()).toHaveLength(1);
     expect(agencyCalls()[0]).toMatch(/\/shalom\/agencies$/);
     expect(screen.getByText("Shalom — MIRAFLORES CENTRO")).toBeInTheDocument();
+    expect(screen.queryByTestId("shalom-agencia-por-confirmar")).not.toBeInTheDocument();
 
     await waitFor(() => expect(submitButton()).toBeEnabled());
     await user.click(submitButton());
@@ -239,28 +241,41 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(toast.warning).not.toHaveBeenCalled();
   }, 20000);
 
-  it("Shalom sin agencia no deja registrar (6.3)", async () => {
+  it("Shalom sin agencia registra la venta «Por confirmar»: no manda entrega propia", async () => {
+    http.post.mockResolvedValue({ data: { id: "order-created", payments: [], deliverySnapshot: null } });
     mountPage();
     const user = await fillSale();
     await user.selectOptions(method(), "Shalom");
     await within(field(/^agencia$/i).getByRole("combobox")).findByRole("option", { name: /MIRAFLORES CENTRO/ });
     expect(screen.queryByRole("button", { name: "A domicilio" })).not.toBeInTheDocument();
-    expect(submitButton()).toBeDisabled();
+    await waitFor(() => expect(submitButton()).toBeEnabled());
     await user.click(submitButton());
-    expect(http.post).not.toHaveBeenCalled();
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
+    expect(postedOrder()).toEqual(expect.objectContaining({ deliveryType: "PUNTO_EXTERNO", courier: "Shalom", courierId: "courier-shalom" }));
+    expect(postedOrder()).not.toHaveProperty("delivery");
   }, 20000);
 
-  it("Shalom con ficha «Ambos»: a domicilio sin agencia, o «Recojo en agencia» con la agencia obligatoria", async () => {
+  it("otro courier a agencia sigue pidiendo la agencia (no es opcional)", async () => {
+    saleCouriers = { ...saleCouriers, couriers: [saleCourier("courier-shalom", "Shalom", "AMBOS", "SHALOM", "FICHA"), saleCourier("courier-olva", "Olva Courier", "AMBOS", "OLVA", "FICHA"), MOTO] };
+    mountPage();
+    const user = await fillSale();
+    await user.selectOptions(method(), "Olva Courier");
+    await user.click(screen.getByRole("button", { name: "Recojo en agencia" }));
+    expect(screen.getByText("Elige la agencia de destino")).toBeInTheDocument();
+    expect(submitButton()).toBeDisabled();
+  }, 20000);
+
+  it("Shalom con ficha «Ambos»: a domicilio sin agencia, o «Recojo en agencia» con la agencia opcional", async () => {
     saleCouriers = { ...saleCouriers, couriers: [saleCourier("courier-shalom", "Shalom", "AMBOS", "SHALOM", "FICHA"), MOTO] };
     mountPage();
     const user = await fillSale();
     await user.selectOptions(method(), "Shalom");
     expect(screen.getByRole("button", { name: "A domicilio" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByText("Agencia de Shalom (destino) *")).not.toBeInTheDocument();
+    expect(screen.queryByText("Agencia de Shalom (destino) (opcional)")).not.toBeInTheDocument();
     await waitFor(() => expect(submitButton()).toBeEnabled());
 
     await user.click(screen.getByRole("button", { name: "Recojo en agencia" }));
-    expect(submitButton()).toBeDisabled();
+    expect(screen.getByText("Agencia de Shalom (destino) (opcional)")).toBeInTheDocument();
     await chooseShalomAgency(user, "MIRAFLORES OVALO LIMA");
     await user.click(screen.getByRole("button", { name: "A domicilio" }));
     // Volver a domicilio descarta la agencia.
@@ -296,9 +311,9 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     mountPage();
     const user = await fillSale();
     await user.selectOptions(method(), "Shalom");
-    const text = await screen.findByLabelText("Agencia de Shalom (destino) *");
+    const text = await screen.findByLabelText("Agencia de Shalom (destino) (opcional)");
     expect(screen.getByText("Escribe la agencia (no se pudo cargar el catálogo de Shalom).")).toBeInTheDocument();
-    expect(submitButton()).toBeDisabled();
+    expect(submitButton()).toBeEnabled();
     await user.type(text, "Trujillo Av. España");
     await waitFor(() => expect(submitButton()).toBeEnabled());
     await user.click(submitButton());
@@ -376,7 +391,7 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();
     expect(screen.getByText("Pedido anterior a la entrega por agencia: se mantiene a domicilio.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Recojo en agencia" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Agencia de Shalom (destino) *")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Agencia de Shalom \(destino\)/)).not.toBeInTheDocument();
   });
 
   it("un pedido a domicilio guardado con Shalom no muestra la nota de pedido anterior (no se forzó nada)", async () => {
