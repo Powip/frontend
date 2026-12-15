@@ -128,6 +128,18 @@ describe("saveEditor", () => {
     expect(isDirty(r.draft, r.saved)).toBe(false);
   });
 
+  it("borrar una medida bien reasigna también el borrador: una plantilla que todavía la usa sale en el PUT con 10x15", async () => {
+    const withSize = { ...saved, paperSizes: [{ id: "uuid-9", nombre: "Olva", ancho_mm: 100, alto_mm: 120 }], picking: setPaperSize(saved.picking, "uuid-9") };
+    // El borrador quita la medida pero la plantilla de picking sigue apuntando a ella y tiene otro cambio (el bloque «nota»).
+    const draft = { ...withTemplate(withSize, P, (t) => toggleBlock(t, "nota")), paperSizes: [] };
+    expect(draft.picking.size).toBe("uuid-9");
+    const { api, calls } = fakeApi();
+    const r = await saveEditor(draft, withSize, deps(api));
+    expect(calls).toEqual(["DELETE medida uuid-9", "PUT picking general"]);
+    expect(api.saveTemplate.mock.calls[0][2].size).toBe("10x15");
+    expect(r.failures).toEqual([]);
+  });
+
   it("una medida que ya no existe (404 → reassigned 0) cuenta como borrada: sale de lo guardado y lo que la usaba pasa a 10x15", async () => {
     const withSize = { ...saved, paperSizes: [{ id: "uuid-9", nombre: "Olva", ancho_mm: 100, alto_mm: 120 }], picking: setPaperSize(saved.picking, "uuid-9") };
     const draft = { ...withSize, paperSizes: [], picking: setPaperSize(withSize.picking, "10x15") };

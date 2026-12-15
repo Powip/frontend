@@ -108,6 +108,7 @@ export async function saveEditor(draft: EditorState, saved: EditorState, deps: S
     try {
       await api.deletePaperSize(size.id);   // un 404 resuelve { reassigned: 0 }: ya no existe, cuenta como borrada (R4)
       s = replaceSize({ ...s, paperSizes: s.paperSizes.filter((p) => p.id !== size.id) }, size.id, FALLBACK_SIZE);
+      d = replaceSize(d, size.id, FALLBACK_SIZE);   // el servidor ya las pasó a 10x15: el PUT del paso 3 no puede volver a mandar la medida borrada
     } catch (error) {
       fail("medidas", `Eliminar la medida «${size.nombre}»`, errorMessage(error));
     }
