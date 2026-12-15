@@ -1038,6 +1038,41 @@ describe("OrderLabelsEditor", () => {
       expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
     });
 
+    describe("al cambiar de empresa", () => {
+      it("el diálogo de medida abierto se cierra y no reaparece al volver", async () => {
+        withSizes([OLVA], { picking: "u1" });
+        const { rerender } = render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+        expect(dialogBox()).toBeInTheDocument();
+
+        company = OTRA;
+        rerender(<OrderLabelsEditor />);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        company = ACME;
+        rerender(<OrderLabelsEditor />);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(fake.updateState).not.toHaveBeenCalled();
+      });
+
+      it("la confirmación de borrado abierta se cierra: no se puede confirmar ni sale «Medida eliminada»", async () => {
+        withSizes([OLVA], { picking: "u1" });
+        const { rerender } = render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
+        await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
+        expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+        company = OTRA;
+        rerender(<OrderLabelsEditor />);
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        company = ACME;
+        rerender(<OrderLabelsEditor />);
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+        expect(fake.updateState).not.toHaveBeenCalled();
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+    });
+
     it("guardando, el lápiz y «Otra medida» quedan deshabilitados", () => {
       withSizes([OLVA]);
       editor({ dirty: true, saving: true });

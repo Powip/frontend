@@ -30,7 +30,8 @@
  * medida nueva queda elegida en la plantilla que se está editando y todo queda en el borrador hasta «Guardar cambios».
  * «Eliminar medida» cierra el diálogo y pide confirmación con cuántas plantillas la usan (cuenta del momento de abrirla):
  * al confirmar, esas plantillas pasan a «10 × 15 cm». Una medida provisoria (aún no creada en el servidor) se edita y se
- * elimina igual: nunca se mandó, así que al guardar simplemente no se crea.
+ * elimina igual: nunca se mandó, así que al guardar simplemente no se crea. Los diálogos de la medida (y la confirmación)
+ * son de la empresa que se editaba: al cambiar de empresa se cierran.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -71,6 +72,7 @@ const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
 const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
 const USES_GENERAL = "Este courier usa la General: elige General o crea una variante";
 const NO_COURIERS: CourierOption[] = [];
+const SIZE_DIALOG_CLOSED = { open: false, sizeId: null };
 
 const TABS: { tab: EditorTab; label: string; Icon: LucideIcon }[] = [
   { tab: "picking", label: "Etiqueta de picking", Icon: Package },
@@ -106,12 +108,20 @@ export function OrderLabelsEditor() {
   const [courierId, setCourierId] = useState<string | null>(null);   // Despacho: null = General
   const [restoreTarget, setRestoreTarget] = useState<EditorTarget | null>(null);
   // Diálogo de medida: `sizeId` null = medida nueva. Al cerrar solo cambia `open`, así el diálogo no cambia de título al desaparecer.
-  const [sizeDialog, setSizeDialog] = useState<{ open: boolean; sizeId: string | null }>({ open: false, sizeId: null });
+  const [sizeDialog, setSizeDialog] = useState<{ open: boolean; sizeId: string | null }>(SIZE_DIALOG_CLOSED);
   // Confirmación de borrado: la cuenta de plantillas se toma al abrirla.
   const [sizeToDelete, setSizeToDelete] = useState<{ open: boolean; id: string; nombre: string; count: number } | null>(null);
   const [pendingEdits, setPendingEdits] = useState(0);   // logos e imágenes preparándose y restauraciones en curso
   // El pedido de la vista previa, con la empresa para la que se avisó.
   const [sample, setSample] = useState<{ companyId: string; order: LabelRenderOrder | null } | null>(null);
+  // Los diálogos de medida son de la empresa que se editaba: con otra, se cierran (ajuste durante el render, sin un
+  // cuadro con la empresa vieja). Solo ellos; lo demás del editor lo recarga `useLabelEditor`.
+  const [sizeFlowCompanyId, setSizeFlowCompanyId] = useState(companyId);
+  if (sizeFlowCompanyId !== companyId) {
+    setSizeFlowCompanyId(companyId);
+    setSizeDialog(SIZE_DIALOG_CLOSED);
+    setSizeToDelete(null);
+  }
 
   const redirectedRef = useRef(false);
   const requestedCourierRef = useRef<string | null>(null);   // `?courier=` hasta que el editor esté listo
