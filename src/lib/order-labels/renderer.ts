@@ -3,14 +3,16 @@
  * global. Devuelve el HTML de UNA etiqueta (`<div class="lbl" …>…</div>`); el CSS y las páginas los pone el
  * documento de impresión (`document.ts`).
  *
- * Picking es el port de `renderPick` del mockup (`insumos/etique.html`) con las reglas del plan F2 (Tarea 6):
+ * Picking es el port de `renderPick` del mockup (`insumos/etique.html`) y despacho el de `renderDesp`, con las
+ * reglas del plan F2 (Tareas 6 y 7):
  * - visibilidad de doc §7.4 (`isBlockVisible` / `isFieldVisible`): un bloque o campo que la plantilla no trae
- *   cuenta como apagado, y solo se recorren los ids de bloque de contratos §2.1 (los demás se saltan);
+ *   cuenta como apagado, y solo se recorren los ids de bloque del tipo en contratos §2.1 / §2.2 (los demás se saltan);
  * - títulos editables (`labelTitle`) y todo dato del pedido escapados con `escapePrintHtml`;
  * - montos en céntimos con `money` / `negativeMoney`; el por cobrar nunca es negativo;
  * - regla de vacío: un campo con título y sin valor no se imprime con `opts.hideEmpty`; sin él, sale «—».
  *
- * Marcado estable (lo leen los tests, el medidor falso del paginador y F3): raíz `.lbl`; cada bloque
+ * Marcado estable (lo leen los tests, el medidor falso del paginador y F3): raíz `.lbl` (despacho: `.lbl.desp` con
+ * un único hijo `.frame`); cada bloque
  * `<div class="b …" data-blk="{id}">`; cada producto `.it`; cabecera de continuación `data-blk="cont-head"`;
  * pie «Continúa en etiqueta …» `.cont`; totales `.tl` / `.tl big`; banda `.band` / `.band paid` con el monto
  * en `.a`; línea de retiro del envío `data-sub="retiro"`; cada código de IMEI/serie o su aviso `.sr`.
@@ -19,7 +21,7 @@ import { labelInitials, orderLabelStatus } from "@/utils/orderLabelFormat";
 import { escapePrintHtml } from "@/utils/receiptUnitCodes";
 import { customFieldsHtml } from "./custom";
 import type { LabelRenderOrder } from "./enrich";
-import { addressText, hasText, isSafeImageUrl, labelLocation, modalidadText, money, negativeMoney } from "./format";
+import { addressText, hasText, isSafeImageUrl, labelLocation, labelZona, modalidadText, money, negativeMoney } from "./format";
 import type { LabelSize } from "./sizes";
 import { barcodeSvg, qrSvg } from "./svg";
 import { labelTitle } from "./titles";
@@ -35,6 +37,10 @@ export const fullPart = (order: Pick<LabelOrder, "items">): LabelPart => ({ from
 /** Ids de bloque de picking (contratos §2.1). */
 const PICKING_BLOCKS = ["cab", "ident", "cobro", "cliente", "envio", "prod", "tot", "nota", "custom"] as const;
 type PickingBlock = (typeof PICKING_BLOCKS)[number];
+
+/** Ids de bloque de despacho (contratos §2.2). */
+const DESPACHO_BLOCKS = ["rem", "cour", "dest", "cobro", "ident", "pie", "custom"] as const;
+type DespachoBlock = (typeof DESPACHO_BLOCKS)[number];
 
 interface Ctx {
   tipo: LabelTipo;
@@ -90,6 +96,39 @@ function logoHtml(o: LabelRenderOrder): string {
   return url ? `<img src="${esc(url)}" alt="">` : esc(labelInitials(o.tienda?.nombre));
 }
 
+/** Nombre del encabezado (picking) o del remitente (despacho): la razón social en modo «razon»; si no, la tienda. */
+function headerName(c: Ctx): string | null {
+  const name = c.t.header_mode === "razon" ? c.o.empresa?.razon : c.o.tienda?.nombre;
+  return hasText(name) ? name.trim() : null;
+}
+
+/** La razón social va debajo del nombre con su campo o en «ambos»; en «razon» ya es el nombre y no se repite. */
+const showsRazon = (c: Ctx, blockId: "cab" | "rem"): boolean =>
+  (on(c, blockId, "razon") || c.t.header_mode === "ambos") && c.t.header_mode !== "razon";
+
+/**
+ * La agencia sale UNA vez (doc §10.2): la oficina igual a la agencia se omite solo si el bloque del cliente
+ * (`cliente` en picking, `dest` en despacho) de verdad imprime la agencia; si no (dirección o bloque apagados),
+ * la oficina es el único lugar donde sale.
+ */
+function oficinaRepetida(c: Ctx, blockId: "cliente" | "dest"): boolean {
+  const agenciaImpresa = isBlockVisible(c.t, blockId) && on(c, blockId, "direccion")
+    && c.o.modalidad === "agencia" && hasText(addressText(c.o));
+  return agenciaImpresa && hasText(c.o.oficina) && folded(c.o.oficina) === folded(c.o.agencia);
+}
+
+/** «1 ítem» / «3 ítems». */
+const itemCount = (n: number): string => `${n} ${n === 1 ? "ítem" : "ítems"}`;
+const unitCount = (o: LabelRenderOrder): number => (Number.isFinite(o.unidades) ? o.unidades : 0);
+
+/** Bloque de identificación: QR y datos lado a lado y, debajo, el Code128 con el número. `""` si no hay nada. */
+function identBlock(c: Ctx, qr: string, bc: string, info: string[]): string {
+  if (!qr && !bc && !info.length) return "";
+  const top = qr || info.length ? `<div class="ident">${qr ? `<div class="qr">${qr}</div>` : ""}<div>${info.join("")}</div></div>` : "";
+  const bars = bc ? `<div class="bc">${bc}<div class="bt">${esc(c.numero)}</div></div>` : "";
+  return block("ident", "", top + bars);
+}
+
 function block(id: string, cls: string, inner: string, style = ""): string {
   return `<div class="${cls ? `b ${cls}` : "b"}" data-blk="${id}"${style ? ` style="${style}"` : ""}>${inner}</div>`;
 }
@@ -117,13 +156,12 @@ function visibleBlocks<K extends string>(template: LabelTemplate, known: readonl
 
 function cab(c: Ctx): string {
   if (!c.first) return "";
-  const mode = c.t.header_mode;
   const parts: string[] = [];
   if (on(c, "cab", "logo")) parts.push(`<div class="lg">${logoHtml(c.o)}</div>`);
   const lines: string[] = [];
-  const name = mode === "razon" ? c.o.empresa?.razon : c.o.tienda?.nombre;
-  if (on(c, "cab", "nombre") && hasText(name)) lines.push(`<div class="t1">${esc(name.trim())}</div>`);
-  if ((on(c, "cab", "razon") || mode === "ambos") && mode !== "razon") {
+  const name = on(c, "cab", "nombre") ? headerName(c) : null;
+  if (name) lines.push(`<div class="t1">${esc(name)}</div>`);
+  if (showsRazon(c, "cab")) {
     const razon = [c.o.empresa?.razon, hasText(c.o.empresa?.ruc) ? `RUC ${c.o.empresa.ruc.trim()}` : null].filter(hasText).join(" · ");
     if (razon) lines.push(`<div class="xs">${esc(razon)}</div>`);
   }
@@ -144,10 +182,7 @@ function ident(c: Ctx): string {
   }
   const estado = on(c, "ident", "estado") ? orderLabelStatus(c.o.estado) : "";
   if (hasText(estado)) info.push(`<div class="stt">${esc(estado)}</div>`);
-  if (!qr && !bc && !info.length) return "";
-  const top = qr || info.length ? `<div class="ident">${qr ? `<div class="qr">${qr}</div>` : ""}<div>${info.join("")}</div></div>` : "";
-  const bars = bc ? `<div class="bc">${bc}<div class="bt">${esc(c.numero)}</div></div>` : "";
-  return block("ident", "", top + bars);
+  return identBlock(c, qr, bc, info);
 }
 
 /** Desde la etiqueta 2, arriba de todo: número y «Continuación n/N», aunque Identificación esté apagado. */
@@ -210,14 +245,9 @@ function envio(c: Ctx): string {
     on(c, "envio", "modalidad") ? modalidadText(c.o) : null,
     on(c, "envio", "almacen") ? titled(c, "envio.almacen", c.o.almacen) : null,
   ].filter(isString).join(" · ");
-  // La agencia sale UNA vez (doc §10.2): la oficina igual a la agencia se omite solo si el bloque Cliente
-  // de verdad imprime la agencia; si no (dirección o Cliente apagados), la oficina es el único lugar donde sale.
-  const agenciaImpresa = isBlockVisible(c.t, "cliente") && on(c, "cliente", "direccion")
-    && c.o.modalidad === "agencia" && hasText(addressText(c.o));
-  const oficinaRepetida = agenciaImpresa && hasText(c.o.oficina) && folded(c.o.oficina) === folded(c.o.agencia);
   const retiro = [
     on(c, "envio", "tracking") ? titled(c, "envio.tracking", c.o.tracking) : null,
-    on(c, "envio", "oficina") && !oficinaRepetida ? titled(c, "envio.oficina", c.o.oficina) : null,
+    on(c, "envio", "oficina") && !oficinaRepetida(c, "cliente") ? titled(c, "envio.oficina", c.o.oficina) : null,
     on(c, "envio", "codigo") ? titled(c, "envio.codigo", c.o.codigo_envio) : null,
     on(c, "envio", "clave") ? claveText(c, "envio.clave") : null,
   ].filter(isString).join(" · ");
@@ -251,13 +281,12 @@ function prod(c: Ctx): string {
   const items = c.o.items.slice(c.part.from, c.part.to);
   const resumen = c.last && on(c, "prod", "resumen");
   if (!items.length && !resumen) return "";
-  const n = c.o.items.length;
-  const unidades = Number.isFinite(c.o.unidades) ? c.o.unidades : 0;
+  const unidades = unitCount(c.o);
   return block("prod", "",
     `${c.first ? `<div class="k" style="margin-bottom:.6mm">${title(c, "prod.titulo")}</div>` : ""}`
     + items.map((item) => itemRow(c, item)).join("")
     + (resumen
-      ? `<div class="xs" style="font-weight:700;margin-top:.6mm">${title(c, "prod.resumen")}: ${n} ${n === 1 ? "ítem" : "ítems"} · ${esc(unidades)} ${unidades === 1 ? "unidad" : "unidades"}</div>`
+      ? `<div class="xs" style="font-weight:700;margin-top:.6mm">${title(c, "prod.resumen")}: ${itemCount(c.o.items.length)} · ${esc(unidades)} ${unidades === 1 ? "unidad" : "unidades"}</div>`
       : ""));
 }
 
@@ -304,6 +333,120 @@ function renderPicking(c: Ctx): string {
   return root("lbl", c.size, html);
 }
 
+/* ---------- Despacho ---------- */
+
+/** Logo y nombre como el encabezado de picking; debajo, razón social (+ RUC en «ambos»), dirección y teléfono. */
+function rem(c: Ctx): string {
+  const e = c.o.empresa;
+  const razon = showsRazon(c, "rem")
+    ? [e?.razon, c.t.header_mode === "ambos" && hasText(e?.ruc) ? `RUC ${e.ruc.trim()}` : null].filter(hasText).join(" · ")
+    : "";
+  const sub = [razon, on(c, "rem", "direccion") ? e?.direccion : null, on(c, "rem", "telefono") ? e?.telefono : null]
+    .filter(hasText).map((s) => s.trim()).join(" · ");
+  const logo = on(c, "rem", "logo") ? `<div class="lg">${logoHtml(c.o)}</div>` : "";
+  const name = on(c, "rem", "nombre") ? headerName(c) : null;
+  if (!logo && !name && !sub) return "";
+  return block("rem", "cab",
+    `${logo}<div style="flex:1;min-width:0">${name ? `<div class="t1" style="font-size:1.2em">${esc(name)}</div>` : ""}${sub ? `<div class="xs">${esc(sub)}</div>` : ""}</div>`
+    + `<div class="k" style="align-self:flex-start">${title(c, "rem.tag")}</div>`);
+}
+
+/** Izquierda: courier, modalidad y una línea por oficina, código y clave. Derecha: zona (Lima / Provincias) y distrito. */
+function cour(c: Ctx): string {
+  const left: string[] = [];
+  if (on(c, "cour", "courier")) {
+    const courier = shown(c, c.o.courier);
+    if (courier !== null) left.push(`<div class="k">${title(c, "cour.courier")}</div><div class="mid">${courier}</div>`);
+  }
+  if (on(c, "cour", "modalidad")) left.push(`<div class="xs" style="font-weight:700">${esc(modalidadText(c.o))}</div>`);
+  const retiro = [
+    on(c, "cour", "oficina") && !oficinaRepetida(c, "dest") ? titled(c, "cour.oficina", c.o.oficina) : null,
+    on(c, "cour", "codigo") ? titled(c, "cour.codigo", c.o.codigo_envio) : null,
+    on(c, "cour", "clave") ? claveText(c, "cour.clave") : null,
+  ].filter(isString);
+  for (const line of retiro) left.push(`<div class="xs">${line}</div>`);
+
+  const right: string[] = [];
+  if (on(c, "cour", "zona")) {
+    const zona = shown(c, labelZona(c.o));
+    if (zona !== null) right.push(`<div class="k">${title(c, "cour.zona")}</div><div class="mid">${zona}</div>`);
+    if (hasText(c.o.distrito)) right.push(`<div class="xs" style="font-weight:700">${esc(c.o.distrito.trim())}</div>`);
+  }
+  const cols = [left, right].filter((col) => col.length).map((col) => `<div>${col.join("")}</div>`);
+  return cols.length ? block("cour", cols.length === 2 ? "grid2" : "", cols.join("")) : "";
+}
+
+/** Nombre grande, DNI y teléfono medianos, y la agencia o dirección y la ubicación en negrita (doc §10.2). */
+function dest(c: Ctx): string {
+  const rows: string[] = [];
+  if (on(c, "dest", "nombre")) {
+    const nombre = shown(c, c.o.cliente?.nombre);
+    if (nombre !== null) rows.push(`<div class="k">${title(c, "dest.nombre")}</div><div class="big">${nombre}</div>`);
+  }
+  const dni = on(c, "dest", "dni") ? shown(c, c.o.cliente?.dni) : null;
+  const telefono = on(c, "dest", "telefono") ? shown(c, c.o.cliente?.telefono) : null;
+  if (dni !== null || telefono !== null) {
+    rows.push(`<div style="display:flex;justify-content:space-between;margin-top:1mm">`
+      + (dni !== null ? `<div><div class="k">${title(c, "dest.dni")}</div><div class="mid">${dni}</div></div>` : "<div></div>")
+      + (telefono !== null ? `<div style="text-align:right"><div class="k">${title(c, "dest.telefono")}</div><div class="mid">${telefono}</div></div>` : "")
+      + "</div>");
+  }
+  if (on(c, "dest", "direccion")) {
+    const direccion = shown(c, addressText(c.o));
+    const agencia = c.o.modalidad === "agencia" ? `${title(c, "dest.agencia")}: ` : "";
+    if (direccion !== null) rows.push(`<div class="t2" style="font-weight:700;margin-top:1mm">${agencia}${direccion}</div>`);
+  }
+  if (on(c, "dest", "ubicacion")) {
+    const lugar = shown(c, labelLocation(c.o, c.loc));
+    if (lugar !== null) rows.push(`<div class="t2" style="font-weight:700">${lugar}</div>`);
+  }
+  return rows.length ? block("dest", "", rows.join("")) : "";
+}
+
+/** Banda del monto que cobra el courier; el método (sin título) solo si el pedido lo tiene. */
+function despCobro(c: Ctx): string {
+  if (!on(c, "cobro", "monto")) return "";
+  const paid = c.porCobrar === 0;
+  const metodo = on(c, "cobro", "metodo") && hasText(c.o.metodo_pago) ? `<br>${esc(c.o.metodo_pago.trim().toUpperCase())}` : "";
+  return block("cobro", "", `<div class="band${paid ? " paid" : ""}"><div class="l">${title(c, paid ? "cobro.paid" : "cobro.pend")}${metodo}</div><div class="a">${money(c.porCobrar)}</div></div>`);
+}
+
+function despIdent(c: Ctx): string {
+  const w = c.size.w_mm;
+  const qr = on(c, "ident", "qr") ? qrSvg(c.o.qr_url, Math.min(22, w * 0.22)) : "";
+  const bc = on(c, "ident", "barras") ? barcodeSvg(c.numero, Math.min(66, w * 0.68), Math.min(12, w * 0.12)) : "";
+  const strong = (inner: string) => `<div class="t2" style="font-weight:700">${inner}</div>`;
+  const info: string[] = [];
+  if (on(c, "ident", "numero")) {
+    const numero = shown(c, c.numero);
+    if (numero !== null) info.push(`<div class="k">${title(c, "ident.numero")}</div><div class="num">${numero}</div>`);
+  }
+  if (on(c, "ident", "guia")) {
+    const guia = hasText(c.o.guia) ? esc(c.o.guia.trim()) : c.hideEmpty ? null : "— (aún sin guía)";
+    if (guia !== null) info.push(strong(`${title(c, "ident.guia")} ${guia}`));
+  }
+  if (on(c, "ident", "items")) info.push(strong(`${itemCount(c.o.items.length)} · ${esc(unitCount(c.o))} und`));
+  if (on(c, "ident", "tracking")) {
+    const tracking = shown(c, c.o.tracking);
+    if (tracking !== null) info.push(strong(`${title(c, "ident.tracking")} ${tracking}`));
+  }
+  return identBlock(c, qr, bc, info);
+}
+
+/** «◆ Generado por POWIP» y el link de seguimiento sin `https://`; sin landing (`qr_url` vacío) no hay link. */
+function pie(c: Ctx): string {
+  const firma = on(c, "pie", "powip") ? `◆ ${title(c, "pie.powip")}` : "";
+  const link = on(c, "pie", "seguimiento") && hasText(c.o.qr_url) ? esc(c.o.qr_url.trim().replace(/^https?:\/\//i, "")) : "";
+  return firma || link ? block("pie", "ft", `<span>${firma}</span><span>${link}</span>`) : "";
+}
+
+const DESPACHO: Record<DespachoBlock, (c: Ctx) => string> = { rem, cour, dest, cobro: despCobro, ident: despIdent, pie, custom };
+
+function renderDespacho(c: Ctx): string {
+  const html = visibleBlocks(c.t, DESPACHO_BLOCKS).map((id) => DESPACHO[id](c)).join("");
+  return root("lbl desp", c.size, `<div class="frame">${html}</div>`);
+}
+
 /* ---------- API ---------- */
 
 function context(tipo: LabelTipo, template: LabelTemplate, order: LabelRenderOrder, size: LabelSize, part: LabelPart): Ctx {
@@ -326,8 +469,10 @@ function context(tipo: LabelTipo, template: LabelTemplate, order: LabelRenderOrd
  * `height` en papel de alto automático) para la parte `part` del pedido. Picking: la etiqueta 1 lleva encabezado,
  * identificación, cobro, cliente y envío; las siguientes, la cabecera de continuación; la última, el resumen, los
  * totales, la nota y los campos propios; las que no son la última terminan en «Continúa en etiqueta n/N».
+ * Despacho (`<div class="lbl desp" …><div class="frame">…</div></div>`) es siempre una sola etiqueta con el
+ * pedido entero: ignora `part`.
  */
 export function renderLabel(tipo: LabelTipo, template: LabelTemplate, order: LabelRenderOrder, size: LabelSize, part: LabelPart): string {
-  if (tipo !== "picking") throw new Error(`renderLabel: la etiqueta «${tipo}» todavía no está implementada`);
+  if (tipo === "despacho") return renderDespacho(context(tipo, template, order, size, fullPart(order)));
   return renderPicking(context(tipo, template, order, size, part));
 }
