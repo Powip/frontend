@@ -62,6 +62,56 @@ export async function getAgentesCC(
   return res.data;
 }
 
+/** Asesora activa en CC de la empresa (puede recibir pedidos), con su carga de pedidos nuevos. */
+export interface AsesoraActiva {
+  id: string;
+  nombre: string | null;
+  tope: number;
+  pendientes: number;
+}
+
+/** Quién es la usuaria en la asignación de Gestión CC (lo decide ms-ventas con el rol actual de la base). */
+export interface ContextoAsignacionCc {
+  /** Administración o supervisora de CC: ve toda la cola, asigna y reasigna. */
+  esGestor: boolean;
+  /** Usuaria con rol de CC que no es gestora. */
+  esAsesor: boolean;
+  /** El administrador encendió el reparto de la empresa: Powip reparte los pedidos nuevos. */
+  repartoActivo: boolean;
+  /** La usuaria solo ve y trabaja sus pedidos. */
+  soloPropios: boolean;
+  /** Asesoras que pueden recibir pedidos (solo llega para gestores). */
+  asesoras: AsesoraActiva[];
+  /** Usuarias de CC sin activar (pausadas o nunca activadas). Con el reparto encendido no ven la cola. Solo gestores. */
+  asesorasSinActivar?: number;
+}
+
+export async function getContextoAsignacionCc(signal?: AbortSignal): Promise<ContextoAsignacionCc> {
+  const res = await axiosAuth.get<ContextoAsignacionCc>(`${BASE_VENTAS}/atencion-al-cliente/agentes/asignacion`, { signal });
+  return res.data;
+}
+
+/** Activa o pausa a una asesora en CC (solo administración). Al pausarla, sus pedidos en gestión vuelven a la bolsa común. */
+export async function setAsesoraActivaCc(
+  agenteId: string,
+  activo: boolean,
+): Promise<{ id: string; ccActivo: boolean; liberados: number }> {
+  const res = await axiosAuth.patch<{ id: string; ccActivo: boolean; liberados: number }>(
+    `${BASE_VENTAS}/atencion-al-cliente/agentes/${agenteId}/activo`,
+    { activo },
+  );
+  return res.data;
+}
+
+/** Enciende o apaga el reparto de Gestión CC de la empresa del token (solo administrador). */
+export async function setRepartoCc(activo: boolean): Promise<{ repartoActivo: boolean; asesorasActivas: number }> {
+  const res = await axiosAuth.patch<{ repartoActivo: boolean; asesorasActivas: number }>(
+    `${BASE_VENTAS}/atencion-al-cliente/agentes/reparto`,
+    { activo },
+  );
+  return res.data;
+}
+
 export async function toggleMiCcStatus(
   accessToken: string,
   body: UpdateCcStatusRequest,
