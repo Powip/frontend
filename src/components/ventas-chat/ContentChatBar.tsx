@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ExternalLink, ImageIcon, MessageSquareQuote, Search, Sparkles, TriangleAlert, X } from "lucide-react";
+import { BookOpen, ExternalLink, ImageIcon, Loader2, MessageSquareQuote, Plus, Search, Send, Sparkles, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -11,6 +11,7 @@ import {
   useObjections,
   useRegisterObjectionUse,
   useScript,
+  useSendMaterialToChat,
   useSheets,
 } from "@/hooks/useCrmContent";
 import { useDetectObjection } from "@/hooks/useCrmSalesTools";
@@ -34,13 +35,19 @@ interface Props {
   compact?: boolean;
 }
 
-/** Barra «Guion» y panel «Respuestas» sobre la caja de mensaje. Nada se envía solo. */
+/**
+ * Barra «Guion» y panel «Respuestas» sobre la caja de mensaje. Los textos y enlaces se ponen
+ * en la caja sin enviarse; las fotos del catálogo y los archivos subidos se envían con su botón.
+ */
 export default function ContentChatBar({ conversation, text, onFill, windowOpen, compact = false }: Props) {
   const script = useScript(true, conversation.storeId);
   const objections = useObjections();
   const general = useGeneralMaterials();
   const update = useUpdateConversation(conversation.id);
   const registerUse = useRegisterObjectionUse(conversation.id);
+  const sendMaterial = useSendMaterialToChat(conversation.id);
+  // Qué se está enviando (id del material o URL de la foto), para el indicador de carga.
+  const [sending, setSending] = useState<string | null>(null);
   const [open, setOpen] = useState<false | "all" | "material" | "objections">(false);
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -87,18 +94,39 @@ export default function ContentChatBar({ conversation, text, onFill, windowOpen,
   const showDetected =
     !compact && !!detected?.label && !!detected.suggestedResponse && dismissed !== trigger;
 
-  const materialButton = (m: Material) => (
-    <button
-      key={m.id}
-      type="button"
-      onClick={() => insertMaterial(m)}
-      className="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-accent/50"
-    >
-      <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px]">{MATERIAL_KIND_LABEL[m.kind]}</span>
-      <span className="min-w-0 flex-1 break-words sm:truncate">{m.title}</span>
-      <ExternalLink className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
-    </button>
-  );
+  const send = (key: string, input: { materialId?: string; sheetId?: string; catalogPhotoUrl?: string }) => {
+    setSending(key);
+    sendMaterial.mutate(input, { onSettled: () => setSending(null) });
+  };
+
+  // Archivo subido (foto, video, audio, PDF): se envía al cliente. Enlace: se pone en la caja.
+  const materialButton = (m: Material) => {
+    const stored = !!m.storedMedia;
+    const busy = sending === m.id;
+    return (
+      <button
+        key={m.id}
+        type="button"
+        aria-label={stored ? `Enviar ${m.title}` : undefined}
+        disabled={stored && (!windowOpen || !!sending)}
+        onClick={() => (stored ? send(m.id, { materialId: m.id }) : insertMaterial(m))}
+        className="flex w-full items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-accent/50 disabled:opacity-60"
+        data-testid={stored ? "chat-material-send" : undefined}
+      >
+        <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[10px]">{MATERIAL_KIND_LABEL[m.kind]}</span>
+        <span className="min-w-0 flex-1 break-words sm:truncate">{m.title}</span>
+        {stored ? (
+          busy ? (
+            <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden />
+          ) : (
+            <Send className="h-3 w-3 shrink-0 text-primary" aria-hidden />
+          )
+        ) : (
+          <ExternalLink className="h-3 w-3 shrink-0 opacity-50" aria-hidden />
+        )}
+      </button>
+    );
+  };
 
   const objectionsSection = (
     <section aria-label="Objeciones" className="space-y-1.5">
@@ -162,9 +190,42 @@ export default function ContentChatBar({ conversation, text, onFill, windowOpen,
               <span className="font-medium">Destacar:</span> {s.highlights}
             </button>
           )}
+          {(s.catalogPhotos ?? []).length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] text-muted-foreground">Fotos del catálogo · toca una para enviarla</p>
+              <ul className="grid grid-cols-4 gap-1.5" aria-label={`Fotos del catálogo de ${s.name}`}>
+                {(s.catalogPhotos ?? []).map((photo, i) => (
+                  <li key={photo.id ?? photo.url}>
+                    <button
+                      type="button"
+                      aria-label={`Enviar foto ${i + 1} de ${s.name}`}
+                      disabled={!windowOpen || !!sending}
+                      onClick={() => send(photo.url, { sheetId: s.id, catalogPhotoUrl: photo.url })}
+                      className="relative block aspect-square w-full overflow-hidden rounded border hover:ring-2 hover:ring-primary disabled:opacity-60"
+                      data-testid="chat-catalog-photo"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      {sending === photo.url && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-background/60">
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {s.materials.map(materialButton)}
         </div>
       ))}
+      <a
+        href="/comercial/ventas-chat/guion"
+        className="inline-flex items-center gap-1 text-xs text-primary underline"
+      >
+        <Plus className="h-3 w-3" aria-hidden /> Agregar material a un producto
+      </a>
     </section>
   );
 

@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import VentasChatLayout from "@/app/comercial/ventas-chat/layout";
 import GuionView from "@/components/ventas-chat/GuionView";
+import GuionMaterialList from "@/components/ventas-chat/GuionMaterialList";
 import ObjecionesView from "@/components/ventas-chat/ObjecionesView";
 import * as content from "@/services/crmContentService";
 import * as plan from "@/services/crmPlanService";
@@ -72,7 +73,9 @@ describe("Ventas por chat · pestañas por rol", () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
     expect(await screen.findByRole("link", { name: "Bandeja" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ficha de venta" })).toBeInTheDocument();
-    for (const label of ["Guion y material", "Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
+    // La vendedora entra a «Guion y material» para ver y agregar material de venta.
+    expect(screen.getByRole("link", { name: "Guion y material" })).toBeInTheDocument();
+    for (const label of ["Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
       expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
     }
   });
@@ -115,10 +118,13 @@ describe("Ventas por chat · acceso y pago", () => {
 });
 
 describe("Páginas adminOnly por URL", () => {
-  it("Guion: un no administrador ve el aviso y no se llama a la API", () => {
+  it("Guion: la vendedora ve el material de venta, sin editar el guion ni leer sus datos", async () => {
     mockRole = "VENTAS";
+    c.listSheets.mockResolvedValue([{ id: "s1", name: "Polo Aura", storeId: null, materials: [] }] as never);
     wrap(<GuionView />);
-    expect(screen.getByText(/Solo un administrador puede ver esta sección/)).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(/El guion lo edita la administradora/);
+    expect(await screen.findByRole("combobox", { name: "Producto del material" })).toBeInTheDocument();
+    expect(screen.queryByText(/Solo un administrador puede ver esta sección/)).not.toBeInTheDocument();
     expect(c.getScript).not.toHaveBeenCalled();
     expect(c.getScriptReads).not.toHaveBeenCalled();
   });
@@ -129,5 +135,39 @@ describe("Páginas adminOnly por URL", () => {
     expect(screen.getByText(/Solo un administrador puede ver esta sección/)).toBeInTheDocument();
     expect(c.listObjections).not.toHaveBeenCalled();
     expect(c.getObjectionStats).not.toHaveBeenCalled();
+  });
+});
+
+describe("Material de la vendedora", () => {
+  const item = (id: string, addedById: string | null) => ({
+    id, sheetId: "s1", kind: "photo" as const, title: `Foto ${id}`, url: `https://x.pe/${id}.jpg`, position: 0, addedById,
+  });
+
+  it("agrega a un producto y solo edita o quita lo que ella agregó; no reordena", () => {
+    mockRole = "VENTAS";
+    wrap(<GuionMaterialList sheetId="s1" label="Material" items={[item("a", "u1"), item("b", "u9"), item("c", null)]} />);
+    expect(screen.getByRole("button", { name: "Subir desde la PC" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Editar Foto a" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Eliminar Foto a" })).toBeInTheDocument();
+    expect(screen.getByText("Agregado por ti")).toBeInTheDocument();
+    for (const t of ["Foto b", "Foto c"]) {
+      expect(screen.queryByRole("button", { name: `Editar ${t}` })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: `Eliminar ${t}` })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /^Subir Foto/ })).not.toBeInTheDocument();
+  });
+
+  it("no agrega métodos de pago ni material general", () => {
+    mockRole = "VENTAS";
+    wrap(<GuionMaterialList payment label="Métodos de pago" items={[]} />);
+    expect(screen.queryByRole("button", { name: "Subir desde la PC" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/O pega un enlace/)).not.toBeInTheDocument();
+  });
+
+  it("la administradora edita, quita y reordena todo", () => {
+    wrap(<GuionMaterialList sheetId="s1" label="Material" items={[item("a", "u9"), item("b", null)]} />);
+    expect(screen.getByRole("button", { name: "Editar Foto a" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Eliminar Foto b" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bajar Foto a" })).toBeInTheDocument();
   });
 });

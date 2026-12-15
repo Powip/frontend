@@ -12,7 +12,7 @@ import { NATIVE_SELECT_CLASS } from "./format";
  * al lado de los datos de su ficha que usa la IA.
  */
 export default function GuionProductMaterial() {
-  const { stores } = useCrmMe();
+  const { stores, isAdmin } = useCrmMe();
   const sheets = useSheets("");
   const [pickedId, setPickedId] = useState<string>("");
   const list = sheets.data ?? [];
@@ -73,6 +73,8 @@ export default function GuionProductMaterial() {
               sheetId={sheet.id}
               items={sheet.materials}
               label={`Material de venta de ${sheet.name}`}
+              catalogPhotos={sheet.coreProductId ? (sheet.catalogPhotos ?? []) : undefined}
+              productName={sheet.name}
             />
           </div>
           <div className="space-y-2">
@@ -92,7 +94,7 @@ export default function GuionProductMaterial() {
               ))}
             </dl>
             <p className="text-[11px] text-muted-foreground">
-              Se edita en «Productos (fichas)», más abajo.
+              {isAdmin ? "Se edita en «Productos (fichas)», más abajo." : "La ficha la edita la administradora."}
             </p>
           </div>
         </div>
