@@ -7,19 +7,25 @@
  * - **Texto:** con «Insertar dato del pedido», que pone `{clave}` en el cursor (o en lugar de la selección; sin tocar
  *   el campo, al final) y devuelve el foco con el cursor después del dato. Si pasaría de 120 caracteres, avisa.
  * - **Imagen:** el archivo elegido lo prepara la pantalla (`onPickImage`); aquí solo se ve la miniatura y el tamaño.
- * - **Dato del pedido:** el dato y su título; la ayuda muestra cómo sale en el pedido de la vista previa.
+ * - **Dato del pedido:** el dato y su título; la ayuda muestra cómo sale en el pedido de la vista previa, o por qué no
+ *   sale (no cumple «Mostrar en»; está vacío y la plantilla oculta los vacíos), con la misma regla del renderer.
+ * - **Alineación:** el recuadro y el destacado se imprimen siempre centrados (`custom.ts`), así que con ellos el
+ *   selector queda deshabilitado y lo guardado no se toca. La imagen siempre respeta la alineación.
+ * - Con el bloque «Campos propios» apagado en «Contenido de la etiqueta», un aviso dice que nada de esto se imprime.
  *
  * No guarda nada: cada cambio pide una edición de la plantilla con `onChange`. Cambiar de tipo usa
  * `changeCustomFieldType` (conserva lo escrito en el tipo anterior). Se deshabilita con el `<fieldset>` de la pantalla.
  */
 import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
-import { Database, ImageIcon, Plus, Trash2, Type, Upload, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Database, ImageIcon, Plus, Trash2, Type, Upload, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
+import { passesCondition } from "@/lib/order-labels/custom";
 import { DATA_FIELD_KEYS, DATA_FIELD_NAMES, dataFieldValue } from "@/lib/order-labels/dataFields";
 import type { LabelRenderOrder } from "@/lib/order-labels/enrich";
 import { isSafeImageUrl } from "@/lib/order-labels/format";
 import type { CustomField, CustomFieldType, DataFieldKey, LabelTemplate } from "@/lib/order-labels/types";
+import { isBlockVisible } from "@/lib/order-labels/visibility";
 import { cn } from "@/lib/utils";
 import {
   CUSTOM_TEXT_MAX,
@@ -40,6 +46,10 @@ export interface CustomFieldsPanelProps {
 }
 
 const TEXT_TOO_LONG = `El texto puede tener hasta ${CUSTOM_TEXT_MAX} caracteres.`;
+const CENTERED_HELP = "El recuadro y el destacado van centrados.";
+const NOT_PRINTED_COND = "No se imprime en el pedido de ejemplo (no cumple «Mostrar en»).";
+const NOT_PRINTED_EMPTY = "No se imprime en el pedido de ejemplo: el dato está vacío.";
+const BLOCK_OFF = "El bloque “Campos propios” está apagado en Contenido de la etiqueta: estos campos no se imprimen.";
 
 const TYPES: { type: CustomFieldType; label: string; Icon: LucideIcon }[] = [
   { type: "text", label: "Texto", Icon: Type },
@@ -92,23 +102,30 @@ interface FieldProps {
   field: CustomField;
   index: number;
   sampleOrder: LabelRenderOrder | null;
+  /** `opts.hideEmpty` de la plantilla: un dato vacío no se imprime. */
+  hideEmpty: boolean;
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
   onPickImage(index: number, file: File): void;
 }
 
-/** Un `<select>` con su rótulo (`.lbf`). */
+/** Un `<select>` con su rótulo (`.lbf`) y, si hace falta, una ayuda debajo que lo describe. */
 function SelectField<T extends string>({
   label,
   value,
   options,
   onSelect,
+  disabled = false,
+  help,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string }[];
   onSelect(value: T): void;
+  disabled?: boolean;
+  help?: string;
 }) {
   const id = useId();
+  const helpId = `${id}-help`;
   return (
     <div>
       <label htmlFor={id} className={LABEL}>
@@ -117,6 +134,8 @@ function SelectField<T extends string>({
       <select
         id={id}
         value={value}
+        disabled={disabled}
+        aria-describedby={help ? helpId : undefined}
         onChange={(event) => {
           const chosen = pick(options, event.target.value);
           if (chosen !== undefined) onSelect(chosen);
@@ -129,6 +148,11 @@ function SelectField<T extends string>({
           </option>
         ))}
       </select>
+      {help && (
+        <p id={helpId} className={cn(HINT, "mt-1")}>
+          {help}
+        </p>
+      )}
     </div>
   );
 }
@@ -261,15 +285,20 @@ function ImageBody({ field, index, onChange, onPickImage }: FieldProps) {
   );
 }
 
-function DataBody({ field, index, sampleOrder, onChange }: FieldProps) {
+function DataBody({ field, index, sampleOrder, hideEmpty, onChange }: FieldProps) {
   const titleId = useId();
   const key = field.field && isDataKey(field.field) ? field.field : null;
   // Ausente = el nombre del dato; "" = sin título (contratos §1).
   const title = field.label ?? (key ? DATA_FIELD_NAMES[key] : "");
   // Lo mismo que imprime el renderer (`custom.ts`): título recortado y «—» si el dato está vacío.
   const shownTitle = title.trim();
-  const value = (sampleOrder && key && dataFieldValue(key, sampleOrder)) || "—";
+  const raw = sampleOrder && key ? dataFieldValue(key, sampleOrder) : "";
+  const value = raw || "—";
   const example = shownTitle ? `${shownTitle}: ${value}` : value;
+  // Primero la condición y después «ocultar vacíos», en el orden del renderer; sin pedido de ejemplo no hay qué decir.
+  let help = `Se imprime como “${example}” en el pedido de ejemplo.`;
+  if (sampleOrder && !passesCondition(field, sampleOrder)) help = NOT_PRINTED_COND;
+  else if (sampleOrder && key && raw === "" && hideEmpty) help = NOT_PRINTED_EMPTY;
 
   return (
     <>
@@ -300,7 +329,7 @@ function DataBody({ field, index, sampleOrder, onChange }: FieldProps) {
           />
         </div>
       </div>
-      <p className={cn(HINT, "mt-1.5")}>{`Se imprime como “${example}” en el pedido de ejemplo.`}</p>
+      <p className={cn(HINT, "mt-1.5")}>{help}</p>
     </>
   );
 }
@@ -309,6 +338,8 @@ function DataBody({ field, index, sampleOrder, onChange }: FieldProps) {
 function CustomFieldCard(props: FieldProps) {
   const { field, index, onChange } = props;
   const isImage = field.type === "img";
+  // Lo mismo que hace el renderer (`alignOf`): con recuadro o destacado el texto sale centrado; la imagen respeta la alineación.
+  const centered = !isImage && (field.style === "box" || field.style === "dest");
 
   return (
     <div role="group" aria-label={`Campo propio ${index + 1}`} className="mb-2.5 rounded-xl border bg-muted/30 px-3.5 py-3">
@@ -323,7 +354,7 @@ function CustomFieldCard(props: FieldProps) {
                 aria-pressed={selected}
                 onClick={() => onChange((t) => changeCustomFieldType(t, index, type))}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[12.5px] disabled:cursor-not-allowed",
+                  "flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-45",
                   selected ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted",
                 )}
               >
@@ -357,9 +388,12 @@ function CustomFieldCard(props: FieldProps) {
         )}
         <SelectField
           label="Alineación"
-          value={field.align === "left" ? "left" : "center"}
+          // Deshabilitada muestra lo que se imprime (centrado); lo guardado no se toca y vuelve a valer con «Texto normal».
+          value={!centered && field.align === "left" ? "left" : "center"}
           options={ALIGN_OPTIONS}
           onSelect={(align) => onChange((t) => updateCustomField(t, index, { align }))}
+          disabled={centered}
+          help={centered ? CENTERED_HELP : undefined}
         />
         <SelectField
           label="Mostrar en"
@@ -375,6 +409,7 @@ function CustomFieldCard(props: FieldProps) {
 export function CustomFieldsPanel({ template, onChange, sampleOrder, onPickImage }: CustomFieldsPanelProps) {
   const custom = template.config.custom ?? [];
   const full = custom.length >= MAX_CUSTOM_FIELDS;
+  const hideEmpty = template.config.opts?.hideEmpty === true;
 
   return (
     <Card className="mb-4 gap-0 p-5">
@@ -383,6 +418,13 @@ export function CustomFieldsPanel({ template, onChange, sampleOrder, onPickImage
         Agrega información que POWIP no trae por defecto: un <b>texto</b> (puede incluir datos del pedido), una <b>imagen</b> o
         un <b>dato del pedido</b>. Se imprimen en la posición del bloque <b>Campos propios</b>; muévelo con las flechas.
       </p>
+
+      {!isBlockVisible(template, "custom") && (
+        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div>{BLOCK_OFF}</div>
+        </div>
+      )}
 
       {custom.length === 0 ? (
         <p className="mb-2.5 text-[13px] text-muted-foreground">Aún no agregas campos propios.</p>
@@ -394,6 +436,7 @@ export function CustomFieldsPanel({ template, onChange, sampleOrder, onPickImage
             field={field}
             index={index}
             sampleOrder={sampleOrder}
+            hideEmpty={hideEmpty}
             onChange={onChange}
             onPickImage={onPickImage}
           />

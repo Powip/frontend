@@ -25,8 +25,12 @@ export function fillVariables(text: string, order: LabelRenderOrder): string {
     isDataKey(key) ? escapePrintHtml(dataFieldValue(key, order)) : match);
 }
 
-/** `cod` pide algo por cobrar; `paid`, que no quede nada; sin condición vale «todos»; una que no se conoce no se imprime. */
-function passesCondition(field: CustomField, porCobrar: number): boolean {
+/**
+ * `cod` pide algo por cobrar; `paid`, que no quede nada; sin condición vale «todos»; una que no se conoce no se imprime.
+ * Exportada para que el editor (F4) diga con la misma regla si un campo se imprime en el pedido de ejemplo.
+ */
+export function passesCondition(field: CustomField, order: LabelRenderOrder): boolean {
+  const porCobrar = Math.max(0, order.montos.por_cobrar);
   switch (field.cond) {
     case undefined:
     case "all": return true;
@@ -79,10 +83,9 @@ export function customFieldsHtml(template: LabelTemplate, order: LabelRenderOrde
   const fields = template.config?.custom;
   if (!Array.isArray(fields)) return "";
   const hideEmpty = template.config.opts?.hideEmpty === true;
-  const porCobrar = Math.max(0, order.montos.por_cobrar);
   return fields
     .map((field: CustomField | null | undefined) => {
-      if (field == null || typeof field !== "object" || !passesCondition(field, porCobrar)) return "";
+      if (field == null || typeof field !== "object" || !passesCondition(field, order)) return "";
       switch (field.type) {
         case "text": return textField(field, order, hideEmpty);
         case "data": return dataField(field, order, hideEmpty);

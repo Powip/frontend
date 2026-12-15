@@ -9,6 +9,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toast } from "sonner";
 import { DATA_FIELD_KEYS, DATA_FIELD_NAMES, dataFieldValue } from "@/lib/order-labels/dataFields";
+import { customFieldsHtml } from "@/lib/order-labels/custom";
+import { setBlock, withConfig } from "@/lib/order-labels/__tests__/fixtures";
 import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
 import type { CustomField, LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
 import { CUSTOM_TEXT_MAX, newCustomField } from "../advancedEdits";
@@ -275,7 +277,7 @@ describe("CustomFieldsPanel", () => {
 
   it("estilo y alineación", async () => {
     const onChange = jest.fn();
-    const base = withCustom(newCustomField("data"));
+    const base = withCustom({ ...newCustomField("data"), style: "" });
     render(<CustomFieldsPanel template={base} onChange={onChange} sampleOrder={null} onPickImage={jest.fn()} />);
     const style = screen.getByRole("combobox", { name: "Estilo" });
     expect(within(style).getAllByRole("option").map((o) => [(o as HTMLOptionElement).value, o.textContent])).toEqual([
@@ -292,6 +294,138 @@ describe("CustomFieldsPanel", () => {
     ]);
     await userEvent.selectOptions(align, "left");
     expect(applyLast(onChange, base).config.custom[0].align).toBe("left");
+  });
+
+  describe("«Alineación» solo tiene efecto con el estilo «Texto normal» (el recuadro y el destacado van centrados)", () => {
+    const CENTERED = "El recuadro y el destacado van centrados.";
+
+    it.each(["box", "dest"] as const)("texto con estilo %s: «Alineación» deshabilitada, con la ayuda, sin tocar lo guardado", (style) => {
+      render(<CustomFieldsPanel template={withCustom({ ...newCustomField("text"), style, align: "left" })} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      const align = within(card(1)).getByRole("combobox", { name: "Alineación" });
+      expect(align).toBeDisabled();
+      // Lo que se imprime es centrado; el guardado («a la izquierda») vuelve a valer si se pasa a «Texto normal».
+      expect(align).toHaveValue("center");
+      const help = within(card(1)).getByText(CENTERED);
+      expect(align).toHaveAttribute("aria-describedby", help.id);
+    });
+
+    it("dato del pedido con estilo «Destacado»: también deshabilitada", () => {
+      render(<CustomFieldsPanel template={withCustom({ ...newCustomField("data"), style: "dest" })} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      expect(screen.getByRole("combobox", { name: "Alineación" })).toBeDisabled();
+      expect(screen.getByText(CENTERED)).toBeInTheDocument();
+    });
+
+    it("con «Texto normal» se puede elegir y no hay ayuda; lo guardado a la izquierda se muestra a la izquierda", () => {
+      render(<CustomFieldsPanel template={withCustom({ ...newCustomField("text"), style: "", align: "left" })} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      const align = screen.getByRole("combobox", { name: "Alineación" });
+      expect(align).toBeEnabled();
+      expect(align).toHaveValue("left");
+      expect(align).not.toHaveAttribute("aria-describedby");
+      expect(screen.queryByText(CENTERED)).not.toBeInTheDocument();
+    });
+
+    it("la imagen siempre respeta la alineación (aunque traiga un estilo suelto)", () => {
+      render(<CustomFieldsPanel template={withCustom({ ...newCustomField("img"), style: "box", align: "left" })} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      const align = screen.getByRole("combobox", { name: "Alineación" });
+      expect(align).toBeEnabled();
+      expect(align).toHaveValue("left");
+      expect(screen.queryByText(CENTERED)).not.toBeInTheDocument();
+    });
+
+    it("al cambiar el estilo, se habilita o se deshabilita en el momento", async () => {
+      render(<Harness initial={withCustom({ ...newCustomField("text"), style: "box", align: "left" })} />);
+      expect(screen.getByRole("combobox", { name: "Alineación" })).toBeDisabled();
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Estilo" }), "");
+      expect(screen.getByRole("combobox", { name: "Alineación" })).toBeEnabled();
+      expect(screen.getByRole("combobox", { name: "Alineación" })).toHaveValue("left");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Estilo" }), "dest");
+      expect(screen.getByRole("combobox", { name: "Alineación" })).toBeDisabled();
+    });
+  });
+
+  describe("«Dato del pedido»: la ayuda dice lo que imprime el renderer con el pedido de ejemplo", () => {
+    const COND_HELP = "No se imprime en el pedido de ejemplo (no cumple «Mostrar en»).";
+    const EMPTY_HELP = "No se imprime en el pedido de ejemplo: el dato está vacío.";
+    const noCobrar: LabelRenderOrder = { ...sampleOrder, montos: { ...sampleOrder.montos, por_cobrar: 0 } };
+    const noAdelanto: LabelRenderOrder = { ...sampleOrder, montos: { ...sampleOrder.montos, adelanto: 0 } };
+    const dataTemplate = (patch: Partial<CustomField>, hideEmpty: boolean): LabelTemplate => {
+      const t = withCustom({ ...newCustomField("data"), ...patch });
+      return withConfig(t, { opts: { ...t.config.opts, hideEmpty } });
+    };
+
+    it("«Solo con monto por cobrar» sin nada por cobrar: no se imprime (no cumple «Mostrar en»)", () => {
+      render(<CustomFieldsPanel template={dataTemplate({ cond: "cod" }, true)} onChange={jest.fn()} sampleOrder={noCobrar} onPickImage={jest.fn()} />);
+      expect(screen.getByText(COND_HELP)).toBeInTheDocument();
+      expect(screen.queryByText(/Se imprime como/)).not.toBeInTheDocument();
+    });
+
+    it("«Solo pagados» con algo por cobrar: no se imprime; con todo pagado, sí", () => {
+      const { rerender } = render(<CustomFieldsPanel template={dataTemplate({ cond: "paid" }, true)} onChange={jest.fn()} sampleOrder={sampleOrder} onPickImage={jest.fn()} />);
+      expect(screen.getByText(COND_HELP)).toBeInTheDocument();
+      rerender(<CustomFieldsPanel template={dataTemplate({ cond: "paid" }, true)} onChange={jest.fn()} sampleOrder={noCobrar} onPickImage={jest.fn()} />);
+      expect(screen.queryByText(COND_HELP)).not.toBeInTheDocument();
+      expect(screen.getByText(`Se imprime como “Monto por cobrar: S/ 0.00” en el pedido de ejemplo.`)).toBeInTheDocument();
+    });
+
+    it("dato vacío con «ocultar vacíos»: no se imprime porque el dato está vacío; sin «ocultar vacíos» sale «—»", () => {
+      const { rerender } = render(<CustomFieldsPanel template={dataTemplate({ field: "adelanto", label: "Adelanto" }, true)} onChange={jest.fn()} sampleOrder={noAdelanto} onPickImage={jest.fn()} />);
+      expect(screen.getByText(EMPTY_HELP)).toBeInTheDocument();
+      rerender(<CustomFieldsPanel template={dataTemplate({ field: "adelanto", label: "Adelanto" }, false)} onChange={jest.fn()} sampleOrder={noAdelanto} onPickImage={jest.fn()} />);
+      expect(screen.queryByText(EMPTY_HELP)).not.toBeInTheDocument();
+      expect(screen.getByText("Se imprime como “Adelanto: —” en el pedido de ejemplo.")).toBeInTheDocument();
+    });
+
+    it("si no cumple «Mostrar en» y además está vacío, manda la condición (como el renderer)", () => {
+      render(<CustomFieldsPanel template={dataTemplate({ field: "adelanto", cond: "paid" }, true)} onChange={jest.fn()} sampleOrder={{ ...noAdelanto, montos: { ...noAdelanto.montos, por_cobrar: 500 } }} onPickImage={jest.fn()} />);
+      expect(screen.getByText(COND_HELP)).toBeInTheDocument();
+    });
+
+    it("sin pedido de ejemplo sigue igual: «—», aunque tenga condición y «ocultar vacíos»", () => {
+      render(<CustomFieldsPanel template={dataTemplate({ cond: "cod", label: "Cobrar" }, true)} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      expect(screen.getByText("Se imprime como “Cobrar: —” en el pedido de ejemplo.")).toBeInTheDocument();
+    });
+
+    it("coincide con lo que imprime el renderer en todas las combinaciones", () => {
+      for (const cond of ["all", "cod", "paid"] as const) {
+        for (const order of [sampleOrder, noCobrar, noAdelanto, { ...noCobrar, montos: { ...noCobrar.montos, adelanto: 0 } }]) {
+          for (const field of ["cobrar", "adelanto"] as const) {
+            for (const hideEmpty of [true, false]) {
+              const template = dataTemplate({ field, cond }, hideEmpty);
+              const { unmount } = render(<CustomFieldsPanel template={template} onChange={jest.fn()} sampleOrder={order} onPickImage={jest.fn()} />);
+              const says = screen.queryByText(COND_HELP) !== null || screen.queryByText(EMPTY_HELP) !== null ? "no se imprime" : "se imprime";
+              const prints = customFieldsHtml(template, order) !== "" ? "se imprime" : "no se imprime";
+              expect([cond, field, hideEmpty, order.montos, says]).toEqual([cond, field, hideEmpty, order.montos, prints]);
+              unmount();
+            }
+          }
+        }
+      }
+    });
+  });
+
+  describe("el bloque «Campos propios» apagado en «Contenido de la etiqueta»", () => {
+    const NOTICE = "El bloque “Campos propios” está apagado en Contenido de la etiqueta: estos campos no se imprimen.";
+
+    it("avisa que los campos no se imprimen", () => {
+      const off = setBlock(withCustom(newCustomField("text")), "custom", { on: false });
+      render(<CustomFieldsPanel template={off} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      const note = screen.getByText(NOTICE);
+      expect(note.parentElement).toHaveClass("bg-amber-50", "text-amber-800");
+    });
+
+    it("con el bloque encendido no hay aviso", () => {
+      render(<CustomFieldsPanel template={withCustom(newCustomField("text"))} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("el aviso aparece y se va cuando se enciende o se apaga el bloque", () => {
+      const on = withCustom(newCustomField("text"));
+      const { rerender } = render(<CustomFieldsPanel template={on} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      rerender(<CustomFieldsPanel template={setBlock(on, "custom", { on: false })} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+      rerender(<CustomFieldsPanel template={on} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    });
   });
 
   it("eliminar campo", async () => {
@@ -321,6 +455,20 @@ describe("CustomFieldsPanel", () => {
     expect(screen.getByRole("combobox", { name: "Insertar dato del pedido" })).toBeDisabled();
     expect(screen.getByLabelText("Subir imagen")).toBeDisabled();
     for (const button of screen.getAllByRole("button", { name: "Eliminar campo" })) expect(button).toBeDisabled();
+  });
+
+  it("las pestañas de tipo se ven apagadas mientras el panel está deshabilitado (igual que agregar y eliminar)", () => {
+    render(
+      <fieldset disabled>
+        <CustomFieldsPanel template={withCustom(newCustomField("text"))} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />
+      </fieldset>,
+    );
+    const tabs = within(card(1)).getByRole("group", { name: "Tipo de campo" });
+    for (const tab of within(tabs).getAllByRole("button")) {
+      expect(tab).toBeDisabled();
+      expect(tab).toHaveClass("disabled:opacity-45");
+    }
+    expect(screen.getByRole("button", { name: "Eliminar campo" })).toHaveClass("disabled:opacity-45");
   });
 
   it("cerrar el diálogo de archivos sin elegir uno no avisa", () => {
