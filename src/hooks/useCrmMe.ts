@@ -58,10 +58,11 @@ export interface CrmAccess {
  * Nivel del usuario en el CRM. Manda el servidor (`GET /crm/me`); mientras no
  * responde, o si falla, se usa el rol de la sesión para no bloquear la pantalla.
  */
-export function useCrmMe(): CrmAccess {
+export function useCrmMe(enabled = true): CrmAccess {
   const { auth } = useAuth();
   const role = auth?.user?.role;
-  const key = auth?.user?.id ? String(auth.user.id) : "";
+  // Sin acceso al CRM (p. ej. el menú lateral de una empresa sin el add-on) no se pregunta al servidor.
+  const key = enabled && auth?.user?.id ? String(auth.user.id) : "";
   const [me, setMe] = useState<CrmMe | null>(() => (key ? (cache.get(key) ?? null) : null));
 
   useEffect(() => {

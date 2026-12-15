@@ -187,24 +187,24 @@ beforeEach(() => {
 });
 
 describe("pestañas", () => {
-  it("siguen el orden del mockup 152 y Ventas ya no es pestaña (vive en el Core)", () => {
-    expect(VENTAS_CHAT_TABS.map((t) => t.label)).toEqual([
-      "Bandeja",
-      "Llamadas",
-      "Agenda",
-      "Embudo",
-      "Seguimientos",
-      "Difusiones",
-      "Equipo",
-      "Pau",
-      "Objeciones",
-      "Ficha de venta",
-      "Guion y material",
-      "Auditoría",
-      "Ajustes",
+  it("siguen el orden y los grupos de la v16 (capítulo 5) y Ventas no es pestaña (vive en el Core)", () => {
+    expect(VENTAS_CHAT_TABS.map((t) => `${t.group} · ${t.label}`)).toEqual([
+      "Hoy · Bandeja",
+      "Hoy · Llamadas",
+      "Hoy · Agenda",
+      "Hoy · Embudo",
+      "Qué vendemos · Guion y material",
+      "Qué vendemos · Objeciones",
+      "Qué vendemos · Ficha de venta",
+      "Automático · Seguimientos",
+      "Automático · Difusiones",
+      "Automático · Pau",
+      "Resultados · Equipo",
+      "Resultados · Auditoría",
+      "Ajustes · Ajustes",
     ]);
-    expect(VENTAS_CHAT_TABS[4].href).toBe("/comercial/ventas-chat/seguimientos");
-    expect(VENTAS_CHAT_TABS[5].href).toBe("/comercial/ventas-chat/difusiones");
+    expect(VENTAS_CHAT_TABS[7].href).toBe("/comercial/ventas-chat/seguimientos");
+    expect(VENTAS_CHAT_TABS[8].href).toBe("/comercial/ventas-chat/difusiones");
   });
 });
 
