@@ -67,6 +67,8 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     "/almacen",
     // Página a la que llega quien viene de la app de Powip en Shopify.
     "/shopify/vincular",
+    // FEAT-37 T6: el superadmin dibuja su propio armazón (menú, barra superior y contenido).
+    "/superadmin",
   ];
 
   const hideSidebar =

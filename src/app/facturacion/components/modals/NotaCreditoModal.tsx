@@ -3,7 +3,11 @@
 import { FileMinus, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { MOTIVOS_NC } from "@/app/facturacion/lib/motivos-nota-credito";
+import {
+  getMotivoDetalleError,
+  MOTIVO_DETALLE_MAX,
+  MOTIVOS_NC,
+} from "@/app/facturacion/lib/motivos-nota-credito";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -103,7 +107,8 @@ export default function NotaCreditoModal({
 }: NotaCreditoModalProps) {
   const [originalId, setOriginalId] = useState(preselectId ?? aceptados[0]?.sale.id ?? "");
   const [motivoCode, setMotivoCode] = useState<string>(MOTIVOS_NC[0].code);
-  const [qty, setQty] = useState<Record<number, number>>({});
+  const [detalle, setDetalle] = useState<string>(MOTIVOS_NC[0].label);
+  const [qty,setQty] = useState<Record<number, number>>({});
   const [montoManual, setMontoManual] = useState("");
 
   const createDocuments = useCreateSunatDocuments();
@@ -119,6 +124,7 @@ export default function NotaCreditoModal({
   const motivo = MOTIVOS_NC.find((item) => item.code === motivoCode) ?? MOTIVOS_NC[0];
   const isFull = FULL_CREDIT_REASON_CODES.has(motivo.code);
   const isAmount = AMOUNT_CREDIT_REASON_CODES.has(motivo.code);
+  const detalleError = getMotivoDetalleError(detalle);
 
   const issuerProfile = findIssuerByRuc(profiles, original?.rucIssuer);
   const { data: sequences = [], isLoading: loadingSequences } = useSunatDocumentSequences(
@@ -135,12 +141,24 @@ export default function NotaCreditoModal({
   const balance = original ? getCreditableBalance(original, documents) : 0;
   const originalTotal = Number(original?.taxDocumentPayload.totals.grandTotal ?? 0);
 
+  // The page rebuilds `aceptados` on every render: read it through a ref so the
+  // form resets only when the modal opens, not while the user is typing.
+  const aceptadosRef = useRef(aceptados);
+  aceptadosRef.current = aceptados;
+
   useEffect(() => {
     if (!isOpen) return;
-    setOriginalId(preselectId ?? aceptados[0]?.sale.id ?? "");
+    setOriginalId(preselectId ?? aceptadosRef.current[0]?.sale.id ?? "");
     setMotivoCode(MOTIVOS_NC[0].code);
+    setDetalle(MOTIVOS_NC[0].label);
     setMontoManual("");
-  }, [isOpen, preselectId, aceptados]);
+  }, [isOpen, preselectId]);
+
+  // A new reason starts again from its catalog label.
+  const changeMotivo = (code: string) => {
+    setMotivoCode(code);
+    setDetalle(MOTIVOS_NC.find((item) => item.code === code)?.label ?? "");
+  };
 
   // Total reasons credit every line; partial reasons start with nothing selected.
   useEffect(() => {
@@ -173,6 +191,10 @@ export default function NotaCreditoModal({
       );
       return;
     }
+    if (detalleError) {
+      toast.error(detalleError);
+      return;
+    }
     if (total <= 0) {
       toast.error(
         isAmount ? "Ingresa un monto válido" : "Selecciona al menos un ítem para la nota",
@@ -195,7 +217,7 @@ export default function NotaCreditoModal({
     const request = buildCreditNoteRequest({
       original,
       series,
-      reason: { code: motivo.code, description: motivo.label },
+      reason: { code: motivo.code, description: detalle.trim() },
       lines: originalItems.map((_, index) => ({ index, quantity: qty[index] ?? 0 })),
       amount: total,
     });
@@ -332,22 +354,47 @@ export default function NotaCreditoModal({
               )}
             </div>
 
-            <div className="grid gap-2">
-              <Label>Motivo (catálogo SUNAT 09)</Label>
+            <div className="grid gap-4 sm:grid-cols-2 sm:gap-3">
+              <div className="grid min-w-0 content-start gap-2">
+                <Label>Motivo (catálogo SUNAT 09)</Label>
 
-              <Select value={motivoCode} onValueChange={setMotivoCode}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
+                <Select value={motivoCode} onValueChange={changeMotivo}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
 
-                <SelectContent>
-                  {MOTIVOS_NC.map((item) => (
-                    <SelectItem key={item.code} value={item.code}>
-                      {item.code} · {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  <SelectContent>
+                    {MOTIVOS_NC.map((item) => (
+                      <SelectItem key={item.code} value={item.code}>
+                        {item.code} · {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid min-w-0 content-start gap-2">
+                <Label htmlFor="nc-detalle-motivo">Detalle del motivo (sale en la nota)</Label>
+
+                <Input
+                  id="nc-detalle-motivo"
+                  value={detalle}
+                  maxLength={MOTIVO_DETALLE_MAX}
+                  aria-invalid={detalleError !== null}
+                  aria-describedby="nc-detalle-motivo-ayuda"
+                  onChange={(event) => setDetalle(event.target.value)}
+                />
+
+                <p
+                  id="nc-detalle-motivo-ayuda"
+                  className="flex justify-between gap-2 text-xs text-muted-foreground"
+                >
+                  <span className="text-red-600">{detalleError}</span>
+                  <span>
+                    {detalle.length}/{MOTIVO_DETALLE_MAX}
+                  </span>
+                </p>
+              </div>
             </div>
 
             {isAmount ? (

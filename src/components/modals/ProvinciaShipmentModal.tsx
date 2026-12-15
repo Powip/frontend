@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { toWhatsAppDigits } from "@/lib/phone";
-import axios from "axios";
+import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
 import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";

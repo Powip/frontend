@@ -33,10 +33,37 @@ import {
 interface CrmPipelineKpisProps {
   leads: any[];
   token?: string;
+  /**
+   * T6-2b: con `false` (el CRM metido en Adquisición, que ya avisa arriba que no se pudo leer el resumen) un fallo no pinta
+   * su propio aviso: no queda nada en lugar de los KPIs, y tampoco ceros. Por defecto, el aviso con «Reintentar» de siempre.
+   */
+  avisoDeError?: boolean;
 }
 
-export const CrmPipelineKpis: React.FC<CrmPipelineKpisProps> = ({ token }) => {
-  const { data: summary, isLoading } = usePipelineSummary(token);
+export const CrmPipelineKpis: React.FC<CrmPipelineKpisProps> = ({ token, avisoDeError = true }) => {
+  const { data: summary, isLoading, isError, isFetching, refetch } = usePipelineSummary(token);
+
+  // FEAT-37 T6-2a: si la ruta no pudo leer el CRM responde 502 (antes, un resumen en cero). Se dice y se puede reintentar;
+  // no queda el esqueleto para siempre ni se muestran ceros como reales.
+  if (isError) {
+    if (!avisoDeError) return null;
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+      >
+        <span className="mr-auto">No se pudo leer el resumen del CRM.</span>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          disabled={isFetching}
+          className="font-semibold underline outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:opacity-50"
+        >
+          {isFetching ? 'Reintentando…' : 'Reintentar'}
+        </button>
+      </div>
+    );
+  }
 
   if (isLoading || !summary) {
     return (

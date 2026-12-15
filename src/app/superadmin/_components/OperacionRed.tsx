@@ -7,6 +7,7 @@ import { formatSolesDecimales } from "@/features/panel-control/shared/utils/form
 import { useAdminInsights, usePlatformCod, usePlatformFraud } from "@/hooks/useSuperadminData";
 import { diaCorto, horaLima } from "@/lib/superadmin/fechas";
 import { porcentaje } from "@/lib/superadmin/formato";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 import type { CodDeCourier, CodDeEmpresa, FraudThresholds, PlatformCod, PlatformFraud } from "@/lib/superadmin/types";
 import { Bloque, Definicion, FranjaFuente } from "./ui";
 
@@ -41,7 +42,7 @@ function Tarjeta({ titulo, subtitulo, definicion, extra, children }: { titulo: s
 function Empresa({ companyId, nombreDe }: { companyId: string; nombreDe: NombreDe }) {
   return (
     <Link
-      href={`/superadmin/clientes?ficha=${encodeURIComponent(companyId)}`}
+      href={hrefPerfil(companyId)}
       className="font-semibold text-pc-primary underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pc-primary"
     >
       {nombreDe(companyId)}

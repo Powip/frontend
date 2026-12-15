@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "./whatsapp.css";
 @import "./crm-chat.css";
+@import "./superadmin.css";
 
 @custom-variant dark (&:is(.dark *));
 

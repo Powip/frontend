@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AltaDialog, type DestinoFicha } from "@/app/superadmin/_components/acciones/AltaDialog";
 import { actualizarLeadTrasAlta, type LeadCrm, prefillDeLead } from "@/lib/superadmin/leadAlta";
+import { hrefPerfil } from "@/lib/superadmin/perfil";
 
 // FEAT-37 E2 (F8) — «Dar de alta» de un lead del CRM: abre el alta completa con lo que el lead ya sabe y, cuando el
 // alta terminó, hace con el lead lo mismo que hacía el flujo viejo (onboarding, activación, lead cerrado). Si eso
@@ -43,7 +44,7 @@ export function LeadAltaDialog({ lead, token, onClose }: { lead: LeadCrm; token?
       onAltaCompleta={alCompletar}
       onAbrirFicha={({ userId, companyId }) => {
         onClose();
-        router.push(`/superadmin/clientes?ficha=${encodeURIComponent(companyId ?? `user:${userId}`)}`);
+        router.push(hrefPerfil(companyId ?? `user:${userId}`));
       }}
     />
   );

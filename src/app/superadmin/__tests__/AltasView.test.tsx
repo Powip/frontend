@@ -2,10 +2,13 @@
  * Tests: pestaña «Altas» = cola de Activación (FEAT-37 T5-3). La vista pinta lo que manda `GET admin/onboarding` (pasos,
  * días, alertas y conteos): filtros por estado, «Fuera de plazo», «Activos antes del checklist», «Ver más viejos», el
  * nombre de la empresa desde insights si no llega, Excel, el bloque de la activación al costado y las altas a medias
- * («Crear empresa», «Dar de alta (paga por fuera)», «Nueva alta»). Datos inventados.
+ * («Crear empresa», «Dar de alta (paga por fuera)», «Dar de alta»). T6-2b: KPIs de la cola, franja «Puerta única», las
+ * columnas del mockup, «Gestionar» y el stepper del cajón. Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { descargarTabla } from "@/lib/superadmin/excel";
 import type { AdminClient, AdminClients, AdminInsights, AdminOnboarding, ChannelOption, EstadoActivacion } from "@/lib/superadmin/types";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
@@ -17,7 +20,7 @@ import {
   getAuthActions,
   invitar,
 } from "@/services/superadminAlta";
-import { AltasView } from "../_components/AltasView";
+import { AltasView, pasosDeActivacion } from "../_components/AltasView";
 import { colaActivacion, detalleActivacion, filaActivacion, paso, uid } from "./fixtures/activacion";
 import { fila as filaInsights, insights } from "./fixtures/insights";
 
@@ -162,7 +165,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockQuery = "";
-  [mockPush, mockReplace, mockPedidos, mockInsightsActivo, descargarTabla as jest.Mock].forEach((m) => m.mockReset());
+  [mockPush, mockReplace, mockPedidos, mockInsightsActivo, descargarTabla as jest.Mock, toast.success as jest.Mock, toast.error as jest.Mock].forEach(
+    (m) => m.mockReset(),
+  );
   [buscarCuentas, asegurarDueño, crearSuscripcionManual, crearEmpresaAlta, invitar, getAuthActions].forEach((m) =>
     (m as jest.Mock).mockReset(),
   );
@@ -201,35 +206,76 @@ const pulsar = (nombre: string | RegExp, dentro: HTMLElement = document.body) =>
   });
 
 describe("la cola", () => {
-  it("pinta las filas tal como llegan, con sus columnas y los pasos con ícono y texto", () => {
+  it("pinta las filas tal como llegan, con el pago y el checklist en texto", () => {
     pintar();
     expect(mockPedidos).toHaveBeenCalledWith("cola");
-    const encabezados = within(tabla())
-      .getAllByRole("columnheader")
-      .map((h) => h.textContent?.trim());
-    expect(encabezados.slice(0, 10)).toEqual([
-      "Cliente",
-      "Canal",
-      "Días",
-      "Pago",
-      "Cuenta",
-      "Integración",
-      "Capacitación",
-      "Responsable",
-      "Alerta",
-      "Acción",
-    ]);
     expect(filas()).toHaveLength(4);
     const nueva = filaDe("Nora Nueva");
     expect(within(nueva).getByText("Meta Ads")).toBeInTheDocument();
-    expect(within(nueva).getByText("intentó pagar con Flow")).toBeInTheDocument();
-    expect(within(nueva).getAllByRole("img", { name: "Falta" })).toHaveLength(4);
+    // El texto del paso que manda el servidor es parte del nombre del botón de la pastilla y de cada chip.
+    expect(within(nueva).getByRole("button", { name: "Pago: Pendiente. intentó pagar con Flow" })).toHaveTextContent(/^Pendiente$/);
+    ["Cuenta", "Integración", "Capacitación"].forEach((nombre) =>
+      expect(within(nueva).getByRole("button", { name: new RegExp(`^${nombre}: Falta\\.`) })).toBeInTheDocument(),
+    );
     expect(within(nueva).getByText("Pendiente de pago")).toBeInTheDocument();
     const lista = filaDe("Tienda Lista");
     expect(within(lista).getByText("Lía Lista")).toBeInTheDocument();
-    expect(within(lista).getAllByRole("img", { name: "Hecho" })).toHaveLength(4);
+    expect(within(lista).getByText("Pagado")).toBeInTheDocument();
+    expect(within(lista).getAllByRole("button", { name: /^(Cuenta|Integración|Capacitación): Hecho\./ })).toHaveLength(3);
     expect(within(lista).getByText("Zoe Torres")).toBeInTheDocument();
     expect(within(lista).getByText("Lista para activar")).toBeInTheDocument();
+  });
+
+  it("columnas del mockup y Gestionar", () => {
+    pintar();
+    const encabezados = within(tabla())
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent?.trim());
+    expect(encabezados).toEqual([
+      "Negocio",
+      "Contacto",
+      "Origen",
+      "Plan",
+      "Pago",
+      "Checklist",
+      "Resp.",
+      "Días",
+      "Estado",
+      "Alerta",
+      "Acción",
+    ]);
+    const lista = filaDe("Tienda Lista");
+    expect(within(lista).getByText("Otro")).toBeInTheDocument(); // Origen = acquisitionChannel
+    expect(within(lista).getByText("Basic")).toBeInTheDocument(); // Plan
+    ["Cta", "Int", "Cap"].forEach((abreviatura) => expect(within(lista).getByText(abreviatura)).toBeInTheDocument());
+    expect(within(lista).getByTitle("Entró el 01-12-2026")).toHaveTextContent("7d");
+    expect(within(lista).getByTitle("Entró el 01-12-2026")).not.toHaveClass("text-pc-bad");
+    expect(within(lista).getByRole("button", { name: "Gestionar" })).toBeInTheDocument();
+    // Sin plan ni responsable dice «—», no inventa nada.
+    const nueva = filaDe("Nora Nueva");
+    expect(within(nueva).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    // Una fila con alerta pinta los días en rojo y trae la alerta después de las columnas del mockup.
+    expect(within(filaDe("Pablo Pago")).getByTitle("Entró el 08-12-2026")).toHaveClass("text-pc-bad");
+    expect(within(filaDe("Pablo Pago")).getByText("pagó hace 2 días y no tiene empresa")).toBeInTheDocument();
+    // Un negocio con avatar: la inicial, sin que sea parte del nombre del botón.
+    expect(within(lista).getByRole("button", { name: "Tienda Lista" })).toBeInTheDocument();
+  });
+
+  it("un paso sin datos (la fuente no respondió) no se muestra como pendiente ni como hecho", () => {
+    const SIN_DATOS = filaActivacion({
+      userId: uid(9),
+      companyName: "Tienda Sin Datos",
+      state: "PAYMENT",
+      steps: { ...filaActivacion().steps, payment: paso("NO_DATA", "NO_DATA", "sin datos"), account: paso("NO_DATA", "NO_DATA", "sin datos") },
+      alerts: [],
+    });
+    publicar([SIN_DATOS]);
+    pintar();
+    const fila = filaDe("Tienda Sin Datos");
+    expect(within(fila).getByText("Sin datos")).toBeInTheDocument();
+    expect(within(fila).queryByText("Pendiente")).not.toBeInTheDocument();
+    expect(within(fila).queryByText("Pagado")).not.toBeInTheDocument();
+    expect(within(fila).getByRole("button", { name: /^Cuenta: Sin datos\./ })).toBeInTheDocument();
   });
 
   it("los días llevan la fecha de entrada y las alertas se ven en rojo", () => {
@@ -283,9 +329,53 @@ describe("la cola", () => {
       refetch,
     };
     pintar();
-    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo leer ingresos y links de las cuentas: esos pasos dicen «sin datos».");
+    // Una sola franja (la cola es lo que se ve y de donde salen las cuentas), arriba de los KPIs.
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo leer ingresos y links de las cuentas: esos pasos dicen «sin datos»");
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("si una fuente de la cola falla, avisa arriba de los KPIs que las cuentas pueden estar incompletas", () => {
+    const refetch = jest.fn();
+    mockConsultas.cola = {
+      ...ok(colaActivacion([PAGO], { sources: { subscriptions: "OK", companies: "OK", users: "OK", onboardingUsers: "OK", integrations: "ERROR", sunat: "OK" } })),
+      refetch,
+    };
+    pintar();
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("No se pudo leer integraciones");
+    expect(aviso).toHaveTextContent("las cuentas de abajo pueden estar incompletas");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    const primerKpi = screen.getByRole("region", { name: "En activación" });
+    expect(aviso.compareDocumentPosition(primerKpi) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("con todas las fuentes bien no hay franja sobre los KPIs", () => {
+    pintar();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("mirando otro filtro, el aviso de arriba es de la cola y el de la tabla, del filtro", () => {
+    const ERROR = (fuente: "integrations" | "sunat") => ({
+      subscriptions: "OK",
+      companies: "OK",
+      users: "OK",
+      onboardingUsers: "OK",
+      integrations: fuente === "integrations" ? "ERROR" : "OK",
+      sunat: fuente === "sunat" ? "ERROR" : "OK",
+    }) as const;
+    mockQuery = "filtro=activas";
+    mockConsultas.cola = ok(colaActivacion([PAGO], { sources: ERROR("integrations") }));
+    mockConsultas.ACTIVE = ok(colaActivacion([filaActivacion({ userId: uid(50), companyName: "Tienda Cerrada", state: "ACTIVE", alerts: [] })], { sources: ERROR("sunat") }));
+    pintar();
+    const avisos = screen.getAllByRole("alert");
+    expect(avisos).toHaveLength(2);
+    expect(avisos[0]).toHaveTextContent("No se pudo leer integraciones");
+    expect(avisos[0]).toHaveTextContent("las cuentas de abajo pueden estar incompletas");
+    expect(avisos[1]).toHaveTextContent("No se pudo leer comprobantes de SUNAT");
+    expect(avisos[1]).not.toHaveTextContent("las cuentas de abajo");
   });
 
   it("mientras carga muestra el esqueleto; si cae, avisa y reintenta", () => {
@@ -295,7 +385,9 @@ describe("la cola", () => {
     const refetch = jest.fn();
     mockConsultas.cola = caido(refetch);
     refrescar();
-    expect(screen.getByText("No se pudo leer la cola de Activación")).toBeInTheDocument();
+    // T6-2b: el aviso de la cola va arriba de los KPIs (una sola vez: la tabla no lo repite).
+    expect(screen.getByText("No se pudo leer la cola de Activación.")).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Reintentar/ }));
     expect(refetch).toHaveBeenCalled();
   });
@@ -410,15 +502,15 @@ describe("la activación al costado", () => {
     expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Abrir la ficha del cliente" })).toHaveAttribute(
       "href",
-      `/superadmin/clientes?ficha=${uid(103)}`,
+      `/superadmin/clientes/${uid(103)}`,
     );
   });
 
-  it("sin empresa ni suscripción no hay ficha a la que ir; «Ver activación» abre el mismo bloque", async () => {
+  it("sin empresa ni suscripción no hay ficha a la que ir; «Gestionar» abre el mismo bloque", async () => {
     const SOLA = filaActivacion({ userId: uid(7), name: "Sol Sola", companyId: null, companyName: null, clientState: null, steps: { ...filaActivacion().steps, account: paso("PENDING", "NEVER_SIGNED_IN", "nunca entró") }, state: "ACCOUNT" });
     publicar([SOLA]);
     pintar();
-    await pulsar("Ver activación", filaDe("Sol Sola"));
+    await pulsar("Gestionar", filaDe("Sol Sola"));
     const panel = screen.getByRole("dialog");
     expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
     expect(within(panel).queryByRole("link", { name: "Abrir la ficha del cliente" })).not.toBeInTheDocument();
@@ -426,9 +518,9 @@ describe("la activación al costado", () => {
 });
 
 describe("altas a medias", () => {
-  it("Nueva alta abre el diálogo desde la búsqueda de cuenta", async () => {
+  it("Dar de alta abre el diálogo desde la búsqueda de cuenta", async () => {
     pintar();
-    await pulsar("Nueva alta");
+    await pulsar("Dar de alta", screen.getByRole("region", { name: "Cola de Activación / Alta" }));
     const dialogo = screen.getByRole("dialog");
     expect(within(dialogo).getByText("Alta de cliente")).toBeInTheDocument();
     expect(within(dialogo).getByText("Buscar cuenta")).toBeInTheDocument();
@@ -447,7 +539,7 @@ describe("altas a medias", () => {
     expect(asegurarDueño).not.toHaveBeenCalled();
     expect(crearSuscripcionManual).not.toHaveBeenCalled();
     await pulsar("Abrir ficha", await screen.findByRole("dialog"));
-    expect(mockPush).toHaveBeenCalledWith(`/superadmin/clientes?ficha=${uid(301)}`);
+    expect(mockPush).toHaveBeenCalledWith(`/superadmin/clientes/${uid(301)}`);
   });
 
   it("registrado sin pagar: «Dar de alta (paga por fuera)» usa la cuenta que ya existe", async () => {
@@ -459,9 +551,9 @@ describe("altas a medias", () => {
     expect(within(dialogo).getByLabelText("Plan")).toBeInTheDocument();
   });
 
-  it("con empresa no hay alta a medias: la acción es ver la activación", () => {
+  it("con empresa no hay alta a medias: la acción es «Gestionar»", () => {
     pintar();
-    expect(within(filaDe("Tienda Lista")).getByRole("button", { name: "Ver activación" })).toBeInTheDocument();
+    expect(within(filaDe("Tienda Lista")).getByRole("button", { name: "Gestionar" })).toBeInTheDocument();
     expect(within(filaDe("Tienda Lista")).queryByRole("button", { name: "Crear empresa" })).not.toBeInTheDocument();
   });
 
@@ -472,5 +564,317 @@ describe("altas a medias", () => {
     vista.refrescar();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(filas()).toHaveLength(3);
+  });
+});
+
+describe("KPIs de la cola", () => {
+  const COLA = {
+    counts: { PAYMENT: 5, ACCOUNT: 3, INTEGRATION: 2, TRAINING: 4, READY: 1, ACTIVE: 12, DISCARDED: 2, LEGACY: 30, OLD_UNPAID: 40 },
+    outOfTime: 6,
+  };
+  const kpi = (nombre: string) => screen.getByRole("region", { name: nombre });
+  const NOMBRES = ["En activación", "Sin pago confirmado", "Integración pendiente", "Atascados (fuera de plazo)", "Activados"];
+
+  it("KPIs con las cuentas del servidor", () => {
+    publicar([PAGO, NUEVA, LISTA, SIN_NOMBRE], COLA);
+    pintar();
+    expect(within(kpi("En activación")).getByText("15")).toBeInTheDocument(); // 5 + 3 + 2 + 4 + 1, sin Activas
+    expect(within(kpi("Sin pago confirmado")).getByText("5")).toBeInTheDocument();
+    expect(within(kpi("Integración pendiente")).getByText("2")).toBeInTheDocument();
+    expect(within(kpi("Atascados (fuera de plazo)")).getByText("6")).toBeInTheDocument();
+    expect(within(kpi("Activados")).getByText("12")).toBeInTheDocument();
+  });
+
+  it("un estado que el servidor no cuenta es 0 (la cola llegó), no «—»", () => {
+    publicar([], { counts: {}, outOfTime: 0 });
+    pintar();
+    NOMBRES.forEach((nombre) => expect(within(kpi(nombre)).getByText("0")).toBeInTheDocument());
+  });
+
+  it("mientras la cola carga o si falla dicen «—», nunca 0", () => {
+    mockConsultas.cola = cargando;
+    const { refrescar } = pintar();
+    NOMBRES.forEach((nombre) => {
+      expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+      expect(within(kpi(nombre)).queryByText("0")).not.toBeInTheDocument();
+    });
+    mockConsultas.cola = caido();
+    refrescar();
+    NOMBRES.forEach((nombre) => {
+      expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+      expect(within(kpi(nombre)).queryByText("0")).not.toBeInTheDocument();
+    });
+  });
+
+  it("si falló un refresco de la cola no quedan los números viejos: KPIs «—», chips sin cuenta y aviso arriba de los KPIs", () => {
+    const refetch = jest.fn();
+    mockConsultas.cola = { ...ok(colaActivacion([PAGO, NUEVA], COLA)), isError: true, error: new Error("Network Error"), refetch };
+    pintar();
+    NOMBRES.forEach((nombre) => {
+      expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument();
+      expect(within(kpi(nombre)).queryByText(/^\d+$/)).not.toBeInTheDocument();
+    });
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("No se pudo leer la cola de Activación");
+    expect(aviso.compareDocumentPosition(kpi("En activación")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Los chips y «Ver más viejos» tampoco traen cuentas de la cola vieja.
+    const chip = screen.getByRole("group", { name: "Filtrar la Activación" });
+    expect(within(chip).queryByText(/^\d+$/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ver más viejos/ })).not.toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("con otro filtro, si la cola cae también avisa arriba de los KPIs y la tabla del filtro sigue", () => {
+    mockQuery = "filtro=activas";
+    const refetch = jest.fn();
+    mockConsultas.cola = caido(refetch);
+    mockConsultas.ACTIVE = ok(colaActivacion([filaActivacion({ userId: uid(50), companyName: "Tienda Cerrada", state: "ACTIVE", alerts: [] })]));
+    pintar();
+    const aviso = screen.getByRole("alert");
+    expect(aviso).toHaveTextContent("No se pudo leer la cola de Activación");
+    expect(aviso.compareDocumentPosition(kpi("En activación")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(kpi("En activación")).getByText("—")).toBeInTheDocument();
+    expect(within(tabla()).getByText("Tienda Cerrada")).toBeInTheDocument();
+    fireEvent.click(within(aviso).getByRole("button", { name: "Reintentar" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin permiso para la cola el aviso lo dice, sin Reintentar, y los KPIs dicen «—»", () => {
+    mockConsultas.cola = { ...caido(), error: { response: { status: 403 } } };
+    pintar();
+    expect(screen.getByRole("alert")).toHaveTextContent("Tu cuenta no tiene permiso para ver la cola de Activación");
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+    NOMBRES.forEach((nombre) => expect(within(kpi(nombre)).getByText("—")).toBeInTheDocument());
+  });
+
+  it("siguen las cuentas de la cola aunque se mire otro filtro", () => {
+    publicar([PAGO, NUEVA, LISTA, SIN_NOMBRE], COLA);
+    mockQuery = "filtro=activas";
+    mockConsultas.ACTIVE = ok(colaActivacion([filaActivacion({ userId: uid(50), companyName: "Tienda Cerrada", state: "ACTIVE", alerts: [] })]));
+    pintar();
+    expect(within(kpi("En activación")).getByText("15")).toBeInTheDocument();
+    expect(within(kpi("Activados")).getByText("12")).toBeInTheDocument();
+  });
+});
+
+describe("Puerta única", () => {
+  const ENV = "NEXT_PUBLIC_FRONTEND_URL";
+  const anterior = process.env[ENV];
+  const writeText = jest.fn();
+  const franja = () => screen.getByRole("region", { name: "Puerta única" });
+
+  beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  });
+  afterEach(() => {
+    if (anterior === undefined) delete process.env[ENV];
+    else process.env[ENV] = anterior;
+  });
+
+  it("Puerta única copia el link de registro", async () => {
+    process.env[ENV] = "https://app.powip.test";
+    pintar();
+    expect(franja()).toHaveTextContent("todos los negocios (web, partner, referido o manual) entran por el mismo formulario.");
+    expect(within(franja()).getByText("https://app.powip.test/onboarding")).toBeInTheDocument();
+    await pulsar("Copiar link", franja());
+    expect(writeText).toHaveBeenCalledWith("https://app.powip.test/onboarding");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Link de registro copiado"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("sin la variable usa el origen de la página", async () => {
+    delete process.env[ENV];
+    pintar();
+    const origen = window.location.origin;
+    expect(await within(franja()).findByText(`${origen}/onboarding`)).toBeInTheDocument();
+    await pulsar("Copiar link", franja());
+    expect(writeText).toHaveBeenCalledWith(`${origen}/onboarding`);
+  });
+
+  it("una variable vacía (como en .env.example) se trata como si no estuviera", async () => {
+    process.env[ENV] = "";
+    pintar();
+    expect(await within(franja()).findByText(`${window.location.origin}/onboarding`)).toBeInTheDocument();
+  });
+
+  it("sin navigator.clipboard (página sin https) avisa: nunca dice que copió", async () => {
+    process.env[ENV] = "https://app.powip.test";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    pintar();
+    await pulsar("Copiar link", franja());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo copiar el link: selecciónalo y cópialo a mano"));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("una barra final de la variable no se duplica, y si el portapapeles no deja copiar avisa en vez de decir que copió", async () => {
+    process.env[ENV] = "https://app.powip.test/";
+    writeText.mockRejectedValue(new Error("denied"));
+    pintar();
+    expect(within(franja()).getByText("https://app.powip.test/onboarding")).toBeInTheDocument();
+    await pulsar("Copiar link", franja());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo copiar el link: selecciónalo y cópialo a mano"));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("el stepper del cajón", () => {
+  const EN_INTEGRACION = filaActivacion({
+    userId: uid(8),
+    name: "Ines Integra",
+    companyId: uid(108),
+    companyName: "Tienda Integra",
+    state: "INTEGRATION",
+    steps: { ...filaActivacion().steps, integration: paso("PENDING", "NOT_CONNECTED", "sin integración") },
+    missing: ["INTEGRATION", "TRAINING"],
+    alerts: [],
+  });
+  const lista = (panel: HTMLElement) => within(panel).getByRole("list", { name: "Progreso de la activación" });
+
+  it("el cajón muestra el stepper con el paso del servidor", async () => {
+    publicar([EN_INTEGRACION]);
+    pintar();
+    await pulsar("Tienda Integra", tabla());
+    const panel = screen.getByRole("dialog");
+    const items = within(lista(panel)).getAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(items.filter((li) => li.getAttribute("aria-current") === "step")).toEqual([items[2]]);
+    expect(items[2]).toHaveTextContent("Integración");
+    expect(items[0]).toHaveTextContent("Pago (hecho)");
+    expect(items[1]).toHaveTextContent("Cuenta (hecho)");
+    expect(items[3]).not.toHaveTextContent("hecho");
+    // Va arriba del bloque «Activación».
+    const ficha = within(panel).getByRole("region", { name: "Activación" });
+    expect(lista(panel).compareDocumentPosition(ficha) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sigue a la cola: si el servidor cambia el paso, el stepper también", async () => {
+    publicar([EN_INTEGRACION]);
+    const vista = pintar();
+    await pulsar("Tienda Integra", tabla());
+    publicar([
+      {
+        ...EN_INTEGRACION,
+        state: "TRAINING",
+        steps: { ...EN_INTEGRACION.steps, integration: paso("DONE", "CONNECTED", "Shopify") },
+        missing: ["TRAINING"],
+      },
+    ]);
+    vista.refrescar();
+    const actual = within(lista(screen.getByRole("dialog")))
+      .getAllByRole("listitem")
+      .find((li) => li.getAttribute("aria-current") === "step");
+    expect(actual).toHaveTextContent("Capacitación");
+  });
+
+  it("si la fila sale de la cola (se descartó o se activó) el stepper desaparece y la ficha sigue", async () => {
+    publicar([EN_INTEGRACION]);
+    const vista = pintar();
+    await pulsar("Tienda Integra", tabla());
+    expect(lista(screen.getByRole("dialog"))).toBeInTheDocument();
+    publicar([]); // la cola refrescada ya no la trae
+    vista.refrescar();
+    const panel = screen.getByRole("dialog");
+    expect(within(panel).queryByRole("list", { name: "Progreso de la activación" })).not.toBeInTheDocument();
+    expect(panel.querySelector('[aria-current="step"]')).toBeNull();
+    expect(within(panel).getByRole("heading", { name: "Tienda Integra" })).toBeInTheDocument();
+    expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
+  });
+
+  it("una activación de antes del checklist no tiene paso actual: no se muestra un stepper vacío", async () => {
+    mockQuery = "filtro=antes-del-checklist";
+    mockConsultas.LEGACY = ok(colaActivacion([filaActivacion({ userId: uid(61), companyName: "Tienda Antigua", state: "LEGACY", alerts: [] })]));
+    pintar();
+    await pulsar("Tienda Antigua", tabla());
+    const panel = screen.getByRole("dialog");
+    expect(within(panel).getByRole("region", { name: "Activación" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("list", { name: "Progreso de la activación" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["PAYMENT", "Pago"],
+    ["ACCOUNT", "Cuenta"],
+    ["INTEGRATION", "Integración"],
+    ["TRAINING", "Capacitación"],
+    ["READY", "Activo"],
+    ["ACTIVE", "Activo"],
+  ] as const)("pasosDeActivacion: el estado %s deja «%s» como el actual", (state, actual) => {
+    const pasos = pasosDeActivacion(filaActivacion({ state }));
+    expect(pasos.map((p) => p.etiqueta)).toEqual(["Pago", "Cuenta", "Integración", "Capacitación", "Activo"]);
+    expect(pasos.filter((p) => p.estado === "actual").map((p) => p.etiqueta)).toEqual([actual]);
+  });
+
+  it("pasosDeActivacion: «hecho» es lo que dice el servidor en cada paso", () => {
+    const pasos = pasosDeActivacion(
+      filaActivacion({
+        state: "ACCOUNT",
+        steps: {
+          payment: paso("DONE", "PAID", "pagó"),
+          account: paso("PENDING", "NEVER_SIGNED_IN", "nunca entró"),
+          integration: paso("DONE", "CONNECTED", "Shopify"),
+          training: paso("NO_DATA", "NO_DATA", "sin datos"),
+        },
+      }),
+    );
+    expect(pasos.map((p) => p.estado)).toEqual(["hecho", "actual", "hecho", "pendiente", "pendiente"]);
+  });
+
+  it.each(["LEGACY", "DISCARDED", "OLD_UNPAID"] as const)("pasosDeActivacion: %s no tiene paso actual", (state) => {
+    expect(pasosDeActivacion(filaActivacion({ state })).some((p) => p.estado === "actual")).toBe(false);
+  });
+});
+
+describe("las razones de cada paso", () => {
+  const SIN_ENTRAR = filaActivacion({
+    userId: uid(10),
+    name: "Sin Entrar",
+    companyId: uid(110),
+    companyName: "Tienda Sin Entrar",
+    state: "ACCOUNT",
+    steps: {
+      ...filaActivacion().steps,
+      payment: paso("PENDING", "CHECKOUT_TRIED", "intentó pagar con Flow"),
+      account: paso("PENDING", "NEVER_SIGNED_IN", "nunca entró"),
+    },
+    alerts: [],
+  });
+
+  it("el chip de un paso pendiente se alcanza con el teclado: lo dice su nombre y Enter abre el motivo", async () => {
+    publicar([SIN_ENTRAR]);
+    pintar();
+    const user = userEvent.setup();
+    const chip = within(filaDe("Tienda Sin Entrar")).getByRole("button", { name: "Cuenta: Falta. nunca entró" });
+    act(() => chip.focus());
+    expect(chip).toHaveFocus();
+    expect(screen.queryByText("nunca entró")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("nunca entró")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("nunca entró")).not.toBeInTheDocument());
+  });
+
+  it("con un toque (clic) abre el motivo, sin pasar el mouse por encima", async () => {
+    publicar([SIN_ENTRAR]);
+    pintar();
+    await pulsar("Cuenta: Falta. nunca entró", filaDe("Tienda Sin Entrar"));
+    expect(await screen.findByText("nunca entró")).toBeInTheDocument();
+  });
+
+  it("la pastilla del pago también dice lo que dijo el servidor", async () => {
+    publicar([SIN_ENTRAR]);
+    pintar();
+    await pulsar("Pago: Pendiente. intentó pagar con Flow", filaDe("Tienda Sin Entrar"));
+    expect(await screen.findByText("intentó pagar con Flow")).toBeInTheDocument();
+  });
+
+  it("los chips y la pastilla son botones del orden de tabulación", () => {
+    publicar([SIN_ENTRAR]);
+    pintar();
+    const fila = filaDe("Tienda Sin Entrar");
+    ["Pago", "Cuenta", "Integración", "Capacitación"].forEach((nombre) => {
+      const boton = within(fila).getByRole("button", { name: new RegExp(`^${nombre}: `) });
+      expect(boton).not.toHaveAttribute("tabindex", "-1");
+    });
   });
 });

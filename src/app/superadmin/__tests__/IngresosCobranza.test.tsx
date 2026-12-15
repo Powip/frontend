@@ -128,10 +128,10 @@ describe("Facturas SaaS en Ingresos", () => {
     pintarFacturas();
     const tabla = screen.getByRole("table", { name: "Facturas vencidas de la red" });
     const uno = within(tabla).getByRole("link", { name: "Tienda Uno" });
-    expect(uno).toHaveAttribute("href", `/superadmin/clientes?ficha=${EMPRESA_UNO}`);
+    expect(uno).toHaveAttribute("href", `/superadmin/clientes/${EMPRESA_UNO}`);
     expect(within(tabla).getByRole("link", { name: "Ana Sin Empresa" })).toHaveAttribute(
       "href",
-      `/superadmin/clientes?ficha=${encodeURIComponent(`user:${DUENO_SIN_EMPRESA}`)}`,
+      `/superadmin/clientes/${encodeURIComponent(`user:${DUENO_SIN_EMPRESA}`)}`,
     );
     const fila = uno.closest("tr") as HTMLElement;
     expect(fila).toHaveTextContent("PW-000201");
@@ -218,7 +218,7 @@ describe("Cobranza de hoy", () => {
   it("cada aviso: cliente con enlace, plan, pasarela, vence/venció, monto, aviso, cómo sale y estado", () => {
     const tarjeta = pintarCobranza();
     const fila = filaDe(tarjeta, "Tienda Uno");
-    expect(within(fila).getByRole("link", { name: "Tienda Uno" })).toHaveAttribute("href", `/superadmin/clientes?ficha=${EMPRESA_UNO}`);
+    expect(within(fila).getByRole("link", { name: "Tienda Uno" })).toHaveAttribute("href", `/superadmin/clientes/${EMPRESA_UNO}`);
     expect(fila).toHaveTextContent("Ana Prueba");
     expect(fila).toHaveTextContent("Basic");
     expect(fila).toHaveTextContent("Manual");
@@ -255,7 +255,7 @@ describe("Cobranza de hoy", () => {
     expect(filaDe(tarjeta, "Tienda Enviada")).toHaveTextContent("Correo automático");
     expect(estado("Tienda Fallida", "Falló el correo")).toHaveClass("bg-pc-bad-soft");
     expect(filaDe(tarjeta, "Tienda Fallida")).toHaveTextContent("3 intentos · no salió el correo");
-    expect(estado("Tienda Salteada", "No corresponde")).toHaveClass("bg-pc-border-soft");
+    expect(estado("Tienda Salteada", "No corresponde")).toHaveClass("bg-[var(--sa-gray-soft,var(--pc-border-soft))]");
     expect(filaDe(tarjeta, "Tienda Salteada")).toHaveTextContent("Ya pagó o se corrió el fin");
     expect(estado("Tienda Marcada", "Avisado a mano")).toHaveClass("bg-pc-info-soft");
     expect(filaDe(tarjeta, "Tienda Marcada")).toHaveTextContent("Llamada · el 10-12 · Paga mañana");

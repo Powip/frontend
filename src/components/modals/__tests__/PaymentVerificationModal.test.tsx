@@ -941,6 +941,27 @@ describe("PaymentVerificationModal — adelantos Shopify COD desde Gestión CC",
     await waitFor(() => expect(onPaymentUpdated).toHaveBeenCalledTimes(1));
   });
 
+  it("registra el adelanto de un Lead COD por el Lead cuando la cuenta puede capturar", async () => {
+    mockCcPermissions = ["MANAGE_CUSTOMER_SERVICE", "MANAGE_LEADS"];
+    mockedAxiosAuth.get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith("/payment-capabilities")
+          ? { enabled: true, canView: true, canCapture: true, canReview: false }
+          : codOrder({ payments: [] }),
+      }),
+    );
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: "advance-1", leadPaymentVersion: 1 } });
+    renderModal();
+    await userEvent.type(await screen.findByLabelText("Monto *"), "20");
+    await userEvent.selectOptions(screen.getByRole("combobox"), "YAPE");
+    // La fecha de pago es del formulario de pedido: al desaparecer, ya rige la vía del Lead.
+    await waitFor(() => expect(screen.queryByLabelText(/fecha de pago/i)).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Registrar Pago" }));
+
+    await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
+    expect(mockedAxiosAuth.post.mock.calls[0][0]).toBe(`${GATEWAY.ventas}/leads/lead-1/payments`);
+  });
+
   it.each(["LEAD", "SALE"])("adjunta comprobante al pago existente de un pedido COD %s con permiso de CC", async (commercialStage) => {
     mockedAxiosAuth.get.mockResolvedValue({ data: codOrder({ commercialStage }) });
     const { container } = renderModal();
