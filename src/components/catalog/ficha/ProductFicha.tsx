@@ -30,6 +30,8 @@ import { categoryPath } from "@/lib/catalog/categoryTree";
 import { buildFichaStock } from "@/lib/catalog/fichaStock";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import FichaGeneralTab, { type FichaCosts } from "./FichaGeneralTab";
+// Item 235: eliminar (sin historial) o archivar (con historial) el producto.
+import ProductRemovalActions from "./ProductRemovalActions";
 import FichaVariantsTab from "./FichaVariantsTab";
 import FichaStockTab from "./FichaStockTab";
 import FichaChannelsTab from "./FichaChannelsTab";
@@ -198,6 +200,9 @@ export default function ProductFicha({
               </Button>
             ) : null}
             {editHref ? <Button variant="outline" asChild><Link href={editHref}>Editar opciones y precios</Link></Button> : null}
+            {canSeeCosts ? (
+              <ProductRemovalActions productId={product.id} productName={product.name} archived={product.status === false} variantCount={variants.filter((variant) => !variant.mergedInto).length} />
+            ) : null}
           </div>
         </CardHeader>
         <CardContent>

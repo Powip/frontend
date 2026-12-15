@@ -186,6 +186,18 @@ export function carryRows(
   return result;
 }
 
+/**
+ * Item 235: «XS-S-M-L-XL» o «36/37/38» escrito como un solo valor da una sola variante. Si el valor parece
+ * varios valores cortos unidos por «-», «/» o «|», devuelve las partes para ofrecer separarlos; si no, null.
+ */
+export function splitJoinedValue(raw: string): string[] | null {
+  const value = tidy(raw);
+  if (!/[-/|]/.test(value)) return null;
+  const parts = value.split(/\s*[-/|]\s*/).map(tidy);
+  if (parts.length < 3 || parts.some((part) => !part || part.length > 4 || /\s/.test(part))) return null;
+  return parts;
+}
+
 /** Agrega un valor a una opción. Devuelve el error para mostrar si no entra. */
 export function addOptionValue(option: OptionDraft, raw: string): { option: OptionDraft; error: string | null } {
   const parts = raw.split(",").map(tidy).filter(Boolean);
