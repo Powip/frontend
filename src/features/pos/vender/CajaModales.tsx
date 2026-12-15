@@ -314,6 +314,8 @@ export function CerrarCajaDialog({
   const esperado = resumen.data?.efectivoEsperado ?? 0;
   const diferencia = r2(contado - esperado);
   const fueraDeTope = Math.abs(diferencia) > acceso.config.diferenciaMaxCaja;
+  const hayDiferencia = Math.abs(diferencia) >= 0.01;
+  const faltaObservacion = hayDiferencia && observacion.trim().length < 3;
   const cerrar = useMutation({
     mutationFn: (pin?: string) =>
       posApi.cerrarCaja(caja.id, {
@@ -408,19 +410,26 @@ export function CerrarCajaDialog({
                   valor={soles(Math.abs(diferencia))}
                   fuerte
                 />
-                {fueraDeTope && (
+                {hayDiferencia && (
                   <p className="mt-2 text-xs">
-                    La diferencia supera {soles(acceso.config.diferenciaMaxCaja)}: escribe una
-                    observación y pide el PIN del supervisor.
+                    {fueraDeTope
+                      ? `La diferencia supera ${soles(acceso.config.diferenciaMaxCaja)}: escribe una observación y pide el PIN del supervisor.`
+                      : "Hay diferencia: escribe una observación que explique el faltante o sobrante."}
                   </p>
                 )}
               </div>
-              <Campo label={fueraDeTope ? "Observación (obligatoria)" : "Observación (opcional)"}>
+              <Campo label={hayDiferencia ? "Observación (obligatoria)" : "Observación (opcional)"}>
                 <textarea
                   value={observacion}
                   onChange={(e) => setObservacion(e.target.value)}
                   maxLength={500}
                   rows={2}
+                  data-testid="pos-cierre-observacion"
+                  placeholder={
+                    hayDiferencia
+                      ? "Explica por qué falta o sobra dinero"
+                      : "Si quieres, deja una nota del cierre"
+                  }
                   className={cn(inputCls, "h-auto py-2")}
                 />
               </Campo>
@@ -431,7 +440,8 @@ export function CerrarCajaDialog({
               Cancelar
             </Button>
             <Button
-              disabled={!r || cerrar.isPending || (fueraDeTope && observacion.trim().length < 3)}
+              data-testid="pos-confirmar-cierre"
+              disabled={!r || cerrar.isPending || faltaObservacion}
               onClick={() => (fueraDeTope ? setPedirPin(true) : cerrar.mutate(undefined))}
             >
               {cerrar.isPending ? (
