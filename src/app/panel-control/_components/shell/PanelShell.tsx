@@ -30,7 +30,7 @@ export function PanelShell() {
               role="tabpanel"
               aria-labelledby={`panel-tab-${view.tab}`}
               tabIndex={-1}
-              className="flex-1 px-4 pb-24 pt-4 outline-none sm:px-6 sm:pb-16 sm:pt-5"
+              className="flex-1 px-4 pb-6 pt-4 outline-none sm:px-6 sm:pb-16 sm:pt-5"
             >
               {view.isPreviewing && (
                 <p
