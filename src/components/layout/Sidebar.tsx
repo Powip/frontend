@@ -974,9 +974,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
               <LogOut className="h-4 w-4 text-red" />
             </Button>
           ) : (
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center">
-                <Avatar className="h-8 w-8">
+            <div className="flex items-center justify-between gap-2 w-full min-w-0">
+              <div className="flex items-center min-w-0 flex-1">
+                <Avatar className="h-8 w-8 shrink-0">
                   <AvatarImage
                     src="https://www.svgrepo.com/show/17068/user.svg"
                     alt={auth?.user.name || "Usuario"}
@@ -990,13 +990,20 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                       : "US"}
                   </AvatarFallback>
                 </Avatar>
-                <div className="ml-2 overflow-hidden">
-                  <div className="text-sm font-medium truncate">
+                <div className="ml-2 min-w-0 flex-1 overflow-hidden">
+                  <div
+                    className="text-sm font-medium truncate"
+                    title={
+                      auth?.user.name
+                        ? `${auth.user.name} ${auth.user.surname || ""}`.trim()
+                        : "Usuario"
+                    }
+                  >
                     {auth?.user.name
                       ? `${auth.user.name} ${auth.user.surname || ""}`.trim()
                       : "Usuario"}
                   </div>
-                  <div className="text-[10px] text-gray-500 dark:text-gray-400 capitalize">
+                  <div className="text-[10px] text-gray-500 dark:text-gray-400 capitalize truncate">
                     {auth?.user.role?.toLowerCase()}
                   </div>
                 </div>
@@ -1004,7 +1011,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8"
+                className="h-8 w-8 shrink-0"
+                aria-label="Cerrar sesión"
                 onClick={() => {
                   logout();
                   router.push("/login");

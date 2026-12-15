@@ -34,7 +34,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Secciones del panel"
-      className="fixed inset-x-0 bottom-0 z-40 flex justify-around border-t border-pc-border bg-pc-card px-1 pb-[calc(6px+env(safe-area-inset-bottom))] pt-1.5 sm:hidden"
+      className="sticky bottom-0 z-40 flex justify-around border-t border-pc-border bg-pc-card px-1 pb-[calc(6px+env(safe-area-inset-bottom))] pt-1.5 sm:hidden"
     >
       {view.tabs.map((tab) => {
         const Icono = ICONOS[tab];
