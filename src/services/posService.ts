@@ -294,6 +294,8 @@ export interface PosDevolucionResultado {
   numero: string;
   comprobante: string | null;
   cliente: string;
+  /** Canal de compra (POS, WhatsApp, Web, Tienda física...). */
+  canal?: string | null;
   fecha: string;
   total: number;
   dias: number;
