@@ -22,7 +22,7 @@ import { escapePrintHtml } from "@/utils/receiptUnitCodes";
 import { customFieldsHtml } from "./custom";
 import type { LabelRenderOrder } from "./enrich";
 import { addressText, hasText, isSafeImageUrl, labelLocation, labelZona, modalidadText, money, negativeMoney } from "./format";
-import type { LabelSize } from "./sizes";
+import { num, type LabelSize } from "./sizes";
 import { barcodeSvg, qrSvg } from "./svg";
 import { labelTitle } from "./titles";
 import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTipo } from "./types";
@@ -60,9 +60,6 @@ interface Ctx {
 
 const esc = escapePrintHtml;
 const isString = (value: string | null): value is string => value !== null;
-
-/** mm / pt con hasta 2 decimales («8.2», «138.5»). */
-const num = (n: number): string => String(Math.round(n * 100) / 100);
 
 /** Título de la clave «bloque.clave», ya escapado. */
 const title = (c: Ctx, key: string): string => esc(labelTitle(c.tipo, c.t.config?.labels, key));

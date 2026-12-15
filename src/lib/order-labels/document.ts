@@ -10,7 +10,7 @@
  * exactamente la hoja.
  */
 import { escapePrintHtml } from "@/utils/receiptUnitCodes";
-import type { LabelSize } from "./sizes";
+import { num, perSheet, type LabelSize } from "./sizes";
 import type { LabelTemplate } from "./types";
 
 /**
@@ -86,11 +86,6 @@ export const LABEL_CSS = [
 ].join("\n");
 
 type DocumentTemplate = Pick<LabelTemplate, "size" | "a4_por_hoja">;
-
-const num = (n: number): string => String(Math.round(n * 100) / 100);
-
-/** Solo existen 1, 2 y 4 por hoja; cualquier otro valor (dato corrupto) cuenta como 1, igual que en `sizes.ts`. */
-const perSheet = (n: number): 1 | 2 | 4 => (n === 2 || n === 4 ? n : 1);
 
 /** Hojas A4 de `n` celdas: 2 columnas si son 4 por hoja (si no, 1) y 1 fila si es 1 por hoja (si no, 2). */
 function a4Sheets(labels: string[], n: 1 | 2 | 4): string[] {

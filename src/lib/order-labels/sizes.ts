@@ -49,8 +49,11 @@ const BUILTIN_NAMES: Record<FixedSize, string> = {
 const clamp = (min: number, value: number, max: number): number => Math.min(max, Math.max(min, value));
 const round2 = (x: number): number => Math.round(x * 100) / 100;
 
-/** Solo existen 1, 2 y 4 por hoja; cualquier otro valor (dato corrupto) cuenta como 1. */
-const perSheet = (n: number): 1 | 2 | 4 => (n === 2 || n === 4 ? n : 1);
+/** Solo existen 1, 2 y 4 por hoja; cualquier otro valor (dato corrupto) cuenta como 1. Lo usa también `document.ts`. */
+export const perSheet = (n: number): 1 | 2 | 4 => (n === 2 || n === 4 ? n : 1);
+
+/** mm / pt como texto con hasta 2 decimales («8.2», «138.5»), para el CSS de la etiqueta y del documento. */
+export const num = (n: number): string => String(round2(n));
 
 /** Propiedad propia, no heredada: «constructor» o «toString» no son medidas. */
 const isFixed = (size: string): size is FixedSize => Object.prototype.hasOwnProperty.call(BUILTIN_SIZES, size);
