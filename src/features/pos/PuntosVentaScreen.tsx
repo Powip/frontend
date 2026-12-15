@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { PacksProvider, usePacks } from "@/contexts/PacksContext";
 import { errorTexto, Seccion, usePersonasEmpresa } from "@/features/equipo/EquipoUi";
+import { gruposAlmacenesPos } from "@/features/pos/almacenesPos";
 import { cn } from "@/lib/utils";
 import {
   type PosAcceso,
@@ -63,9 +64,12 @@ function PuntoVentaDialog({
   const [confirmaBorrar, setConfirmaBorrar] = useState(false);
   const [error, setError] = useState("");
   const tiendas = contexto.data?.stores ?? [];
-  const almacenes = (contexto.data?.inventories ?? []).filter(
-    (i) => !f.storeId || i.storeId === f.storeId,
+  const grupos = useMemo(
+    () => gruposAlmacenesPos(contexto.data, f.storeId),
+    [contexto.data, f.storeId],
   );
+  const hayAlmacenPropioOVinculado = grupos.propios.length + grupos.vinculados.length > 0;
+  const nombreTienda = (storeId: string) => tiendas.find((t) => t.id === storeId)?.name;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia al abrir
   useEffect(() => {
@@ -183,7 +187,7 @@ function PuntoVentaDialog({
               ))}
             </select>
           </Campo>
-          <Campo label="Almacén vinculado">
+          <Campo label="Almacén">
             <select
               data-testid="pos-pv-almacen"
               value={f.inventoryId}
@@ -191,12 +195,55 @@ function PuntoVentaDialog({
               className={inputCls}
             >
               <option value="">Elige un almacén</option>
-              {almacenes.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name}
-                </option>
-              ))}
+              {grupos.propios.length > 0 && (
+                <optgroup label="De esta tienda">
+                  {grupos.propios.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {grupos.vinculados.length > 0 && (
+                <optgroup label="Vinculados a esta tienda">
+                  {grupos.vinculados.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {grupos.otros.length > 0 && (
+                <optgroup
+                  label={f.storeId ? "Otros almacenes de la empresa" : "Todos los almacenes"}
+                >
+                  {grupos.otros.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {nombreTienda(i.storeId) ? `${i.name} (${nombreTienda(i.storeId)})` : i.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
+            {f.storeId && !hayAlmacenPropioOVinculado && (
+              <div className="mt-2 space-y-2 text-sm">
+                <p data-testid="pos-pv-sin-almacen">
+                  {grupos.otros.length > 0
+                    ? "Esta tienda no tiene un almacén activo propio ni vinculado. Elige uno de otra tienda de la empresa o activa un almacén."
+                    : "La empresa no tiene un almacén activo. Activa o crea un almacén para poder guardar el punto de venta."}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    window.location.href = "/configuracion/usuarios-almacenes";
+                  }}
+                >
+                  Ir a Usuarios y almacenes
+                </Button>
+              </div>
+            )}
           </Campo>
           <Campo label="Rubro">
             <select

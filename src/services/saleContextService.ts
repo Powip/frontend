@@ -17,10 +17,18 @@ export interface SaleInventory {
   isMain?: boolean;
 }
 
+export interface SaleLinkedInventory {
+  id: string;
+  name: string;
+  storeId: string;
+  isDefault: boolean;
+}
+
 export interface SaleContext {
   companyId: string;
   stores: SaleStore[];
   inventories: SaleInventory[];
+  linkedInventories?: SaleLinkedInventory[];
   inventoryStoreIds?: string[];
   channels?: SaleSalesChannel[];
 }
@@ -69,6 +77,15 @@ export async function fetchSaleContext(companyId: string, signal?: AbortSignal) 
         typeof inventory.name !== "string" ||
         !inventoryStoreIds.includes(inventory.storeId),
     ) ||
+    (data.linkedInventories !== undefined &&
+      (!Array.isArray(data.linkedInventories) ||
+        data.linkedInventories.some(
+          (inventory) =>
+            !inventory ||
+            typeof inventory.id !== "string" ||
+            typeof inventory.name !== "string" ||
+            typeof inventory.storeId !== "string",
+        ))) ||
     (data.channels !== undefined &&
       (!Array.isArray(data.channels) ||
         data.channels.some(
