@@ -1,12 +1,14 @@
 'use client';
 import Header from "@/components/header/Header";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import {
   canSeePauSeguridad,
   canSeeTrackingBrand,
   canSeeWhatsAppTab,
+  hasAdminAccess,
   PAU_SEGURIDAD_ROUTE,
   TRACKING_BRAND_ROUTE,
   WHATSAPP_TAB_ROUTE,
@@ -15,16 +17,34 @@ import { useAuth } from "@/contexts/AuthContext";
 import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
 import { RUTA_CLAVE_AGENTE } from "@/features/agente/agenteApi";
 import { useAgenteClave } from "@/features/agente/useAgenteClave";
-import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck, KeyRound } from "lucide-react";
+import { useOrderLabelsEnabled } from "@/hooks/useOrderLabels";
+import { cn } from "@/lib/utils";
+import { isBadgeActive } from "@/utils/navBadge";
+import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck, KeyRound, Tag, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import type { ComponentType } from "react";
 import { HelpHeaderLink, HelpSection } from "./_components/HelpSection";
+
+interface ConfigSection {
+  title: string;
+  description: string;
+  icon: LucideIcon | ComponentType<{ className?: string }>;
+  href: string;
+  color: string;
+  bgColor: string;
+  /** Texto de la insignia (ej. «Nuevo»); se muestra solo mientras `badgeUntil` no haya pasado. */
+  badge?: string;
+  /** ISO 8601 con zona (ej. `2027-01-31T23:59:59-05:00`, hora de Lima). Sin fecha, la insignia no se muestra. */
+  badgeUntil?: string;
+}
 
 export default function ConfiguracionPage() {
   const { auth } = useAuth();
+  const labelsEnabled = useOrderLabelsEnabled();
   const isAdmin = auth?.user?.role === "ADMINISTRADOR";
   // Quién ve la clave de Pau principal lo decide ms-agente (AGENTE_CLAVE_EMAILS).
   const { puede: puedeClaveAgente } = useAgenteClave();
-  const configSections = [
+  const configSections: ConfigSection[] = [
     {
       title: "Datos Personales",
       description: "Administra tu información de perfil",
@@ -128,6 +148,21 @@ export default function ConfiguracionPage() {
           },
         ]
       : []),
+    // FEAT-40: editor de etiquetas. Solo un admin y con la bandera de la empresa prendida; va al final, como en el mockup.
+    ...(hasAdminAccess(auth?.user?.role) && labelsEnabled
+      ? [
+          {
+            title: "Etiquetas e impresión",
+            description: "Diseña tus etiquetas de picking y despacho, el tamaño de papel y lo que pide cada courier",
+            icon: Tag,
+            href: "/configuracion/etiquetas",
+            color: "text-primary",
+            bgColor: "bg-primary/5",
+            badge: "Nuevo",
+            badgeUntil: "2027-01-31T23:59:59-05:00",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -144,9 +179,21 @@ export default function ConfiguracionPage() {
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 p-6">
         {configSections.map((section) => {
           const Icon = section.icon;
+          // La insignia se decide al renderizar con la hora de ese momento: pasada la fecha desaparece sola.
+          const showBadge = Boolean(section.badge) && isBadgeActive(section.badgeUntil);
           return (
             <Link key={section.href} href={section.href}>
-              <Card className="h-full cursor-pointer transition hover:shadow-lg hover:border-teal-300">
+              <Card
+                className={cn(
+                  "h-full cursor-pointer transition hover:shadow-lg",
+                  showBadge ? "relative border-[1.5px] border-primary" : "hover:border-teal-300",
+                )}
+              >
+                {showBadge && (
+                  <Badge className="absolute top-4 right-4 border-primary/30 bg-primary/10 text-primary">
+                    {section.badge}
+                  </Badge>
+                )}
                 <CardContent className="p-6">
                   <div
                     className={`${section.bgColor} w-fit rounded-lg p-3 mb-4`}
