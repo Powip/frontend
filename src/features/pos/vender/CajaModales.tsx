@@ -26,7 +26,7 @@ import {
   posApi,
 } from "@/services/posService";
 import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
-import { Campo, inputCls, PinDialog, POS_KEYS, rubroLabel } from "../PosUi";
+import { Campo, inputCls, POS_KEYS, rubroLabel } from "../PosUi";
 import { BILLETES, fechaHora, MONEDAS, metodoLabel, r2, soles, totalConteo } from "../posCalc";
 import type { Carrito, CarritoEstado } from "./carrito";
 
@@ -284,19 +284,17 @@ export function CerrarCajaDialog({
   onClose,
   caja,
   pv,
-  acceso,
 }: {
   open: boolean;
   onClose: () => void;
   caja: PosCaja;
   pv: PosPuntoVenta | null;
-  acceso: PosAcceso;
+  acceso?: PosAcceso;
 }) {
   const qc = useQueryClient();
   const [conteo, setConteo] = useState<PosConteo>({});
   const [lecturas, setLecturas] = useState<Record<string, string>>({});
   const [observacion, setObservacion] = useState("");
-  const [pedirPin, setPedirPin] = useState(false);
   const resumen = useQuery({
     queryKey: POS_KEYS.resumenCaja(caja.id),
     queryFn: () => posApi.resumenCaja(caja.id),
@@ -313,22 +311,19 @@ export function CerrarCajaDialog({
   const contado = totalConteo(conteo);
   const esperado = resumen.data?.efectivoEsperado ?? 0;
   const diferencia = r2(contado - esperado);
-  const fueraDeTope = Math.abs(diferencia) > acceso.config.diferenciaMaxCaja;
   const hayDiferencia = Math.abs(diferencia) >= 0.01;
   const faltaObservacion = hayDiferencia && observacion.trim().length < 3;
   const cerrar = useMutation({
-    mutationFn: (pin?: string) =>
+    mutationFn: () =>
       posApi.cerrarCaja(caja.id, {
         efectivoContado: contado,
         conteo,
         ...(observacion.trim() ? { observacion: observacion.trim() } : {}),
-        ...(pin ? { pin } : {}),
         ...(surtidores.data?.length ? { lecturas: lecturasDe(surtidores.data, lecturas) } : {}),
       }),
     onSuccess: () => {
       toast.success("Caja cerrada.");
       qc.invalidateQueries({ queryKey: ["pos"] });
-      setPedirPin(false);
       onClose();
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudo cerrar la caja.")),
@@ -336,7 +331,7 @@ export function CerrarCajaDialog({
   const r = resumen.data;
   return (
     <>
-      <Dialog open={open && !pedirPin} onOpenChange={(v) => !v && onClose()}>
+      <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="font-montserrat">Cerrar caja</DialogTitle>
@@ -412,9 +407,7 @@ export function CerrarCajaDialog({
                 />
                 {hayDiferencia && (
                   <p className="mt-2 text-xs">
-                    {fueraDeTope
-                      ? `La diferencia supera ${soles(acceso.config.diferenciaMaxCaja)}: escribe una observación y pide el PIN del supervisor.`
-                      : "Hay diferencia: escribe una observación que explique el faltante o sobrante."}
+                    Hay diferencia: escribe una observación que explique el faltante o sobrante.
                   </p>
                 )}
               </div>
@@ -442,7 +435,7 @@ export function CerrarCajaDialog({
             <Button
               data-testid="pos-confirmar-cierre"
               disabled={!r || cerrar.isPending || faltaObservacion}
-              onClick={() => (fueraDeTope ? setPedirPin(true) : cerrar.mutate(undefined))}
+              onClick={() => cerrar.mutate()}
             >
               {cerrar.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -454,12 +447,6 @@ export function CerrarCajaDialog({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <PinDialog
-        open={pedirPin}
-        detalle={`Cierre con diferencia de ${soles(Math.abs(diferencia))}.`}
-        onClose={() => setPedirPin(false)}
-        onOk={(pin) => cerrar.mutate(pin)}
-      />
     </>
   );
 }
