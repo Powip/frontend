@@ -76,6 +76,7 @@ import SendToMercourierModal from "@/components/mercourier/SendToMercourierModal
 import SendToDinsidesModal from "@/components/dinsides/SendToDinsidesModal";
 import { DinsidesOrderShipmentCell } from "@/components/dinsides/DinsidesOrderShipmentCell";
 import { DinsidesGuideButton } from "@/components/dinsides/DinsidesGuideButton";
+import { DinsidesPullButton } from "@/components/dinsides/DinsidesPullButton";
 import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
@@ -2458,6 +2459,16 @@ export default function GuideDetailsModal({
                       orderIds={(selectedOrderIds.size > 0 ? ordersDetails.filter((o) => selectedOrderIds.has(o.id)) : ordersDetails).map((o) => o.id)}
                       hasSelection={selectedOrderIds.size > 0}
                       onOpen={() => setDinsidesModalOpen(true)}
+                    />
+                    <DinsidesPullButton
+                      guideOrderIds={guide.orderIds}
+                      orderIds={(selectedOrderIds.size > 0 ? ordersDetails.filter((o) => selectedOrderIds.has(o.id)) : ordersDetails).map((o) => o.id)}
+                      hasSelection={selectedOrderIds.size > 0}
+                      onDone={() => {
+                        fetchGuide();
+                        void invalidateBusinessData();
+                        onGuideUpdated?.();
+                      }}
                     />
                   </div>
                 )}

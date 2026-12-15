@@ -34,7 +34,15 @@ export function DinsidesOrderShipmentCell({ orderIds, orderId }: Props) {
       <span className="font-semibold">{row.trackingCode}</span>
       <DinsidesStatusBadge status={row.status} />
       {row.status !== "anulado" && cost !== null && Number.isFinite(cost) && (
-        <span className="text-muted-foreground">Envío {formatSoles(cost)}</span>
+        <span className="text-muted-foreground">
+          Envío {formatSoles(cost)}
+          {row.shippingCostSource === "cotizado" && (
+            <span title="Dinsides no da el precio de un envío hecho en su portal: es lo que cuesta cotizar ese destino ahora">
+              {" "}
+              (cotizado)
+            </span>
+          )}
+        </span>
       )}
     </div>
   );
