@@ -8,7 +8,11 @@ import { middleware } from "@/middleware";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
 
-jest.mock("@/lib/server/superadminSession", () => ({ resolveSuperadminSession: jest.fn() }));
+// Solo se simula la consulta a ms-auth: el texto del 503 es el real, el mismo que ve la pantalla.
+jest.mock("@/lib/server/superadminSession", () => ({
+  ...jest.requireActual("@/lib/server/superadminSession"),
+  resolveSuperadminSession: jest.fn(),
+}));
 jest.mock("@/lib/server/superadminAccessLog", () => ({ logSuperadminAccess: jest.fn().mockResolvedValue(undefined) }));
 const accessLog = logSuperadminAccess as jest.MockedFunction<typeof logSuperadminAccess>;
 const resolveSession = resolveSuperadminSession as jest.MockedFunction<typeof resolveSuperadminSession>;
@@ -49,6 +53,21 @@ describe("middleware /api/superadmin", () => {
     const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`));
     expect(response.status).toBe(503);
     expect(passedThrough(response)).toBe(false);
+  });
+
+  it("middlewareDiceQueMsAuthNoResponde: el 503 lleva el texto de la spec (tanda-3 §5.2), que es el que sale en la pantalla", async () => {
+    resolveSession.mockResolvedValue({ ok: false, status: 503 });
+    const response = await middleware(superadminRequest(`Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "No se pudo validar la sesión: ms-auth no responde" });
+  });
+
+  it("los textos de 401 y 403 no cambian", async () => {
+    const auth = `Bearer ${testToken({ email: SUPERADMIN, exp: VALID_EXP(), platformAdmin: true })}`;
+    resolveSession.mockResolvedValueOnce({ ok: false, status: 401 });
+    expect(await (await middleware(superadminRequest(auth))).json()).toEqual({ error: "Unauthorized" });
+    resolveSession.mockResolvedValueOnce({ ok: false, status: 403 });
+    expect(await (await middleware(superadminRequest(auth))).json()).toEqual({ error: "Forbidden: Superadmin access required" });
   });
 
   it("superadmin real confirmado por ms-auth → pasa", async () => {

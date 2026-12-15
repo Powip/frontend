@@ -3,6 +3,7 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import axios from "axios";
 import QueryProvider from "@/components/providers/QueryProvider";
 import { tokenStore } from "@/lib/tokenStore";
+import { tokenDePaso } from "@/lib/superadmin/tokenDePaso";
 import { renewCurrentSession } from "@/lib/sessionRefresh";
 import { fetchCompanyById, fetchUserCompany } from "@/services/companyService";
 import { fetchUserSubscription } from "@/services/fetchUserSubscription";
@@ -92,5 +93,31 @@ describe("elUsuarioDelTokenTraePlatformAdmin", () => {
     jest.mocked(axios.post).mockClear().mockResolvedValueOnce({ data: { accessToken: token(USER_A, COMPANY_A) } });
     await act(async () => { expect(await renewCurrentSession(tokenStore.snapshot())).toBe(true); });
     expect(currentAuth.auth?.user.platformAdmin).toBe(false);
+  });
+});
+
+// FEAT-37 T5-8: el token de paso de la 2FA vive solo en memoria y se va con la sesión.
+describe("tokenDePasoSeVaConLaSesion", () => {
+  const EN_10_MIN = () => new Date(Date.now() + 10 * 60_000).toISOString();
+
+  it("logout lo borra", async () => {
+    await renderSession();
+    await login(token(USER_A, COMPANY_A, "USER", { platformAdmin: true }));
+    tokenDePaso.guardar("tok-de-prueba", EN_10_MIN());
+    const limpiar = jest.spyOn(tokenDePaso, "limpiar");
+    jest.mocked(axios.post).mockResolvedValue({ data: {} });
+    await act(async () => { await currentAuth.logout(); });
+    expect(limpiar).toHaveBeenCalled();
+    expect(tokenDePaso.vigente()).toBeNull();
+  });
+
+  it("renovar el token de acceso de la misma sesión no lo borra", async () => {
+    await renderSession();
+    await login(token(USER_A, COMPANY_A, "USER", { platformAdmin: true }));
+    tokenDePaso.guardar("tok-de-prueba", EN_10_MIN());
+    jest.mocked(axios.post).mockClear().mockResolvedValueOnce({ data: { accessToken: token(USER_A, COMPANY_A, "USER", { platformAdmin: true, jti: "otro" }) } });
+    await act(async () => { expect(await renewCurrentSession(tokenStore.snapshot())).toBe(true); });
+    expect(tokenDePaso.vigente()).toBe("tok-de-prueba");
+    tokenDePaso.limpiar();
   });
 });

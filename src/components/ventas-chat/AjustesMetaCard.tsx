@@ -13,6 +13,7 @@ import {
   completeMetaLogin,
   getMetaLoginConfig,
   integrationsErrorMessage,
+  listMetaLoginPages,
 } from "@/services/crmTeamService";
 import { planKeys } from "@/hooks/useCrmPlan";
 import {
@@ -21,7 +22,7 @@ import {
   useMetaAccounts,
   teamKeys,
 } from "@/hooks/useCrmTeam";
-import type { MetaAccount, MetaChannel, MetaLoginConfig } from "@/types/crmTeam";
+import type { MetaAccount, MetaChannel, MetaLoginConfig, MetaLoginPageOption } from "@/types/crmTeam";
 import AjustesCard from "./AjustesCard";
 import ConnectWithFacebookBox from "./ConnectWithFacebookBox";
 import ConfirmDialog from "./ConfirmDialog";
@@ -52,6 +53,10 @@ export default function AjustesMetaCard() {
   const [loginConfigError, setLoginConfigError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // Tras volver de Meta: páginas que dio el token y cuáles marcó la persona. El token vive solo aquí, en memoria.
+  const [picker, setPicker] = useState<{ accessToken: string; pages: MetaLoginPageOption[] } | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [finishing, setFinishing] = useState(false);
   const accounts = useMetaAccounts();
   const connect = useConnectMetaAccount();
   const remove = useDeleteMetaAccount();
@@ -96,15 +101,48 @@ export default function AjustesMetaCard() {
     return problems;
   };
 
+  /**
+   * Paso 1: abre la ventana de Meta y, al volver, lista las páginas a las que da acceso. Meta no deja elegir
+   * activos con un token de usuario («todos tus negocios»), así que la elección se hace aquí, en Powip.
+   */
   const connectWithFacebook = async () => {
-    if (!loginConfig || loggingIn) return;
+    if (!loginConfig || loggingIn || finishing) return;
     setLoggingIn(true);
     setError(null);
     setConnected(null);
     setWarnings([]);
+    setPicker(null);
     try {
-      const code = await launchFacebookLogin(loginConfig);
-      const result = await completeMetaLogin({ code, channels: CHANNELS_OF[choice] });
+      const accessToken = await launchFacebookLogin(loginConfig);
+      const pages = await listMetaLoginPages({ accessToken });
+      setPicker({ accessToken, pages });
+      // Una sola página: ya viene marcada. Con varias, la persona elige.
+      setPicked(pages.length === 1 ? [pages[0].pageId] : []);
+    } catch (err) {
+      setError(err instanceof EmbeddedSignupCancelledError ? err.message : integrationsErrorMessage(err));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  // Con «Solo Instagram», una página sin Instagram no se puede conectar aunque estuviera marcada.
+  const chosen = picker
+    ? picked.filter((id) => !(choice === "instagram" && !picker.pages.find((p) => p.pageId === id)?.instagram))
+    : [];
+
+  /** Paso 2: solo las páginas marcadas se suscriben al webhook y se guardan. */
+  const connectPickedPages = async () => {
+    if (!picker || chosen.length === 0 || finishing) return;
+    setFinishing(true);
+    setError(null);
+    setConnected(null);
+    setWarnings([]);
+    try {
+      const result = await completeMetaLogin({
+        accessToken: picker.accessToken,
+        pageIds: chosen,
+        channels: CHANNELS_OF[choice],
+      });
       const pageProblems = result.pages
         .filter((p) => p.error)
         .map((p) => `Página ${p.pageName || p.pageId}: ${p.error}`);
@@ -118,12 +156,23 @@ export default function AjustesMetaCard() {
         );
       }
       setWarnings([...(result.accounts.length ? pageProblems : []), ...storeProblems]);
+      // El token de Meta no se conserva una vez usado.
+      setPicker(null);
+      setPicked([]);
     } catch (err) {
-      setError(err instanceof EmbeddedSignupCancelledError ? err.message : integrationsErrorMessage(err));
+      setError(integrationsErrorMessage(err));
     } finally {
-      setLoggingIn(false);
+      setFinishing(false);
     }
   };
+
+  const cancelPicker = () => {
+    setPicker(null);
+    setPicked([]);
+  };
+
+  const togglePage = (pageId: string) =>
+    setPicked((current) => (current.includes(pageId) ? current.filter((id) => id !== pageId) : [...current, pageId]));
 
   const set = (k: "accountId" | "pageId" | "name" | "accessToken") =>
     (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -160,8 +209,9 @@ export default function AjustesMetaCard() {
       description={
         <>
           Recibe y responde mensajes y comentarios de Instagram y de Messenger en la Bandeja. Lo
-          más simple es «Conectar con Facebook»: eliges la página en la ventana de Meta y Powip
-          guarda la página, su Instagram vinculado, el token y la suscripción del webhook solo.
+          más simple es «Conectar con Facebook»: inicias sesión en Meta, eliges aquí las páginas
+          que quieres conectar y Powip guarda cada página, su Instagram vinculado, el token y la
+          suscripción del webhook solo.
           También puedes pegar los datos de Meta Business (ID de la cuenta, ID de la página y token
           de acceso de la página). Powip los valida con Meta antes de guardarlos.
         </>
@@ -206,14 +256,86 @@ export default function AjustesMetaCard() {
       </div>
       <ConnectWithFacebookBox
         testId="meta-login"
-        help="Abre la ventana de Meta y marca la página de Facebook del negocio (y su cuenta de Instagram profesional). Powip conecta todo solo."
+        help="Abre la ventana de Meta para iniciar sesión. Al volver, marcas aquí la página de Facebook del negocio (y su Instagram profesional) que quieres conectar. Solo se conectan las que marques."
         config={loginConfig}
         configError={loginConfigError}
         fallbackMissing={["META_MESSAGING_APP_ID", "META_MESSAGING_APP_SECRET", "META_MESSAGING_LOGIN_CONFIG_ID"]}
         busy={loggingIn}
-        disabled={connect.isPending}
+        disabled={connect.isPending || finishing}
         onConnect={() => void connectWithFacebook()}
       />
+      {picker && (
+        <fieldset
+          data-testid="meta-login-pages"
+          className="space-y-2 rounded-md border p-3"
+          disabled={finishing}
+        >
+          <legend className="px-1 text-xs font-medium">¿Qué páginas quieres conectar?</legend>
+          <p className="text-xs text-muted-foreground">
+            Meta da acceso a todas las páginas de tu cuenta. En Powip solo se conectan las que marques.
+          </p>
+          <ul className="space-y-1.5">
+            {picker.pages.map((page) => {
+              const noInstagram = !page.instagram;
+              const blocked = choice === "instagram" && noInstagram;
+              return (
+                <li key={page.pageId}>
+                  <label
+                    className={cn(
+                      "flex items-start gap-2 rounded-md border p-2 text-sm",
+                      blocked && "opacity-60",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      data-testid={`meta-login-page-${page.pageId}`}
+                      checked={picked.includes(page.pageId)}
+                      disabled={blocked}
+                      onChange={() => togglePage(page.pageId)}
+                    />
+                    <span className="space-y-0.5">
+                      <span className="block font-medium">{page.pageName || `Página ${page.pageId}`}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {page.instagram
+                          ? `Instagram ${page.instagram.username ? `@${page.instagram.username}` : page.instagram.name || page.instagram.id}`
+                          : choice === "instagram"
+                            ? "Sin Instagram profesional vinculado: no se puede conectar como Instagram"
+                            : "Sin Instagram profesional vinculado (solo Messenger)"}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              data-testid="meta-login-confirm"
+              disabled={chosen.length === 0 || finishing}
+              onClick={() => void connectPickedPages()}
+            >
+              {finishing
+                ? "Conectando…"
+                : chosen.length === 1
+                  ? "Conectar 1 página"
+                  : `Conectar ${chosen.length} páginas`}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="meta-login-cancel"
+              disabled={finishing}
+              onClick={cancelPicker}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </fieldset>
+      )}
       <p className="text-xs font-medium">O con datos manuales</p>
       <form
         className="grid gap-3 sm:grid-cols-2"

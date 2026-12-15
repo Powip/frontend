@@ -7,6 +7,7 @@ import { crmError } from "@/services/crmService";
 import {
   deleteChannelAccount,
   disconnectChannelAccount,
+  dismissInboundFailures,
   getCrmAccess,
   getCrmPlan,
   listChannelAccounts,
@@ -91,6 +92,20 @@ export function useDeleteChannelAccount() {
       qc.invalidateQueries({ queryKey: ["crm", "tiktok-accounts"] });
       const chats = data.deletedConversations === 1 ? "1 chat" : `${data.deletedConversations} chats`;
       toast.success(`${account.name || account.accountId} eliminada (${chats} borrados)`);
+    },
+    onError,
+  });
+}
+
+/** «Entendido» en el aviso de mensajes que no entraron: el aviso se va, soporte conserva el detalle. */
+export function useDismissInboundFailures() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (account: ChannelAccount) => dismissInboundFailures(account.id),
+    onSuccess: (_data, account) => {
+      qc.setQueryData<ChannelAccount[]>(planKeys.channels, (rows) =>
+        rows?.map((r) => (r.id === account.id ? { ...r, inboundFailures: null } : r)),
+      );
     },
     onError,
   });

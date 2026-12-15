@@ -390,8 +390,9 @@ export default function PlanBillingClient() {
               <div className="space-y-2 pt-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Historial de pagos</p>
                 <ul className="divide-y text-sm">
-                  {billing.payments.map((p) => (
-                    <li key={`${p.date}-${p.amount}-${p.status}`} className="flex justify-between py-2">
+                  {billing.payments.map((p, i) => (
+                    // Dos cobros del mismo día, monto y estado (el plan y un RUC extra) son filas distintas: el índice desempata.
+                    <li key={`${p.date}-${p.amount}-${p.status}-${i}`} className="flex justify-between py-2">
                       <span>{day(p.date)}</span>
                       <span>{money(p.amount)}</span>
                       <span className={p.status === "PAID" ? "text-teal-700 dark:text-teal-400" : "text-red-600 dark:text-red-400"}>

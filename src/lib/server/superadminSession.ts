@@ -4,6 +4,13 @@
  */
 export type SuperadminSessionResult = { ok: true; userId: string } | { ok: false; status: 401 | 403 | 503 };
 
+/**
+ * El texto del 503 cuando ms-auth no responde (tanda-3-diseno §5.2: «Si ms-auth no responde, la sección dice …»). Es el
+ * mismo en el middleware y en las rutas de servidor, que lo muestran tal cual en la pantalla: el middleware contesta
+ * primero, así que si el texto fuera otro allí, el de la ruta nunca llegaría al navegador.
+ */
+export const SESION_NO_VALIDADA = "No se pudo validar la sesión: ms-auth no responde";
+
 interface SuperadminSessionDeps {
   fetcher?: typeof fetch;
   usersBaseUrl?: string;

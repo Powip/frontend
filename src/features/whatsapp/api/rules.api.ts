@@ -11,7 +11,10 @@ import type {
   WhatsAppRuleWhen,
 } from "../models/rule.model";
 
-export type WhatsAppRuleBlockedReasonCode = "NOT_CONNECTED" | "TEMPLATE_NOT_APPROVED";
+export type WhatsAppRuleBlockedReasonCode =
+  | "NOT_CONNECTED"
+  | "NUMBER_NOT_CHOSEN"
+  | "TEMPLATE_NOT_APPROVED";
 
 /** Ítem de C-16 tal como lo devuelve el backend. */
 export interface WhatsAppRuleDto {

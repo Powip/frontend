@@ -35,6 +35,12 @@ describe("estado de conexión", () => {
     expect(describeConnectionStatus(notConnectedStatusFixture)).toBe("Sin conectar");
   });
 
+  it("tienda sin número propio pero con números en la empresa pide elegir uno", () => {
+    expect(
+      describeConnectionStatus({ ...notConnectedStatusFixture, needsNumberChoice: true }),
+    ).toBe("Elige el número de esta tienda");
+  });
+
   it("las filas por tienda distinguen pendiente, sin número y conectado", () => {
     expect(resolveStoreConnection("store-livii", { kind: "pending-integration" })).toEqual({
       kind: "unknown",

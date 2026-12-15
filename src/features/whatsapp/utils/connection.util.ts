@@ -17,6 +17,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function describeConnectionStatus(status: WhatsAppConnectionStatus | null): string {
   if (!status || status.state === null) return "Estado sin confirmar";
+  if (status.needsNumberChoice) return "Elige el número de esta tienda";
   if (status.state === WHATSAPP_CONNECTION_STATES.CONNECTED && status.connectionType) {
     return getConnectionTypeDefinition(status.connectionType).statusLabel;
   }

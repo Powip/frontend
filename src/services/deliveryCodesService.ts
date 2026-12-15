@@ -28,6 +28,24 @@ export interface DeliveryCodeRow {
   driverName: string | null;
   linkOrderStatus: string | null;
   deliveredVia: string | null;
+  courier: string | null;
+  department: string | null;
+  province: string | null;
+  district: string | null;
+  total: number;
+  balance: number;
+  currency: string | null;
+  salesChannel: string | null;
+  /** Fecha de la venta en hora de Lima (YYYY-MM-DD). */
+  saleDate: string;
+  /** Pedido de Shalom: su código no se regenera (el servidor también lo rechaza). */
+  isShalom: boolean;
+}
+
+export interface DeliveryCodesFilters {
+  courier?: string;
+  from?: string;
+  to?: string;
 }
 
 export interface DeliveryCodesKpis {
@@ -41,6 +59,8 @@ export interface DeliveryCodesList {
   tab: DeliveryCodesTab;
   kpis: DeliveryCodesKpis;
   items: DeliveryCodeRow[];
+  /** Couriers presentes en la pestaña, para el filtro. */
+  couriers: string[];
 }
 
 /** Intentos errados que bloquean el código (igual que el servidor). */
@@ -48,8 +68,9 @@ export const DELIVERY_CODE_MAX_ATTEMPTS = 5;
 
 const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-codes`;
 
-export async function listDeliveryCodes(tab: DeliveryCodesTab = "active") {
-  const { data } = await axiosAuth.get<DeliveryCodesList>(base(), { params: { tab } });
+export async function listDeliveryCodes(tab: DeliveryCodesTab = "active", filters: DeliveryCodesFilters = {}) {
+  const params = Object.fromEntries(Object.entries({ tab, ...filters }).filter(([, value]) => value));
+  const { data } = await axiosAuth.get<DeliveryCodesList>(base(), { params });
   return data;
 }
 

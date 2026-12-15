@@ -310,8 +310,13 @@ export interface ColumnaTabla<T> {
   align?: "left" | "right" | "center";
   cell: (fila: T) => ReactNode;
   sortValue?: (fila: T) => number | string | null;
+  /** En una tabla que ordena el servidor (`onOrdenChange`): la columna se puede ordenar. Ahí `sortValue` no se usa. */
+  ordenServidor?: boolean;
   className?: string;
 }
+
+/** La columna por la que se ordena y hacia dónde («desc» es el primer clic). */
+export type OrdenTabla = { id: string; dir: "asc" | "desc" };
 
 /**
  * Tabla con el aspecto de la `DataTable` del Panel (encabezado fijo, primera columna fija, orden por columna) pero sin
@@ -330,6 +335,8 @@ export function AdminTable<T>({
   pageSize,
   itemName = "filas",
   onRowClick,
+  orden: ordenExterno,
+  onOrdenChange,
 }: {
   caption: string;
   columns: ColumnaTabla<T>[];
@@ -346,10 +353,18 @@ export function AdminTable<T>({
   itemName?: string;
   /** Fila tocada. El acceso por teclado lo pone quien usa la tabla (un botón en la primera celda). */
   onRowClick?: (fila: T) => void;
+  /**
+   * Orden del servidor: la tabla no reordena `rows` (llegan ordenadas), muestra `orden` y con cada clic avisa el siguiente
+   * (desc → asc → sin orden) por `onOrdenChange`. Solo se ordenan las columnas con `ordenServidor`.
+   */
+  orden?: OrdenTabla | null;
+  onOrdenChange?: (orden: OrdenTabla | null) => void;
 }) {
-  const [orden, setOrden] = useState<{ id: string; dir: "asc" | "desc" } | null>(null);
+  const servidor = !!onOrdenChange;
+  const [ordenLocal, setOrdenLocal] = useState<OrdenTabla | null>(null);
+  const orden = servidor ? (ordenExterno ?? null) : ordenLocal;
   const filas = useMemo(() => {
-    if (!orden) return rows;
+    if (servidor || !orden) return rows;
     const columna = columns.find((c) => c.id === orden.id);
     if (!columna?.sortValue) return rows;
     const valor = columna.sortValue;
@@ -362,13 +377,15 @@ export function AdminTable<T>({
       const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
       return orden.dir === "asc" ? cmp : -cmp;
     });
-  }, [rows, columns, orden]);
+  }, [rows, columns, orden, servidor]);
   const { pagina, totalPaginas, visibles, irA } = usePaginas(filas, pageSize, getRowKey);
 
-  const alternar = (id: string) =>
-    setOrden((actual) =>
-      actual?.id === id ? (actual.dir === "desc" ? { id, dir: "asc" } : null) : { id, dir: "desc" },
-    );
+  const siguienteOrden = (actual: OrdenTabla | null, id: string): OrdenTabla | null =>
+    actual?.id === id ? (actual.dir === "desc" ? { id, dir: "asc" } : null) : { id, dir: "desc" };
+  const alternar = (id: string) => {
+    if (onOrdenChange) onOrdenChange(siguienteOrden(orden, id));
+    else setOrdenLocal((actual) => siguienteOrden(actual, id));
+  };
 
   const alinear = (align?: "left" | "right" | "center") =>
     align === "left" ? "text-left" : align === "center" ? "text-center" : "text-right";
@@ -386,7 +403,7 @@ export function AdminTable<T>({
           <tr>
             {columns.map((columna, index) => {
               const activa = orden?.id === columna.id;
-              const puede = ordenable && !!columna.sortValue && rows.length > 1;
+              const puede = ordenable && (servidor ? !!columna.ordenServidor : !!columna.sortValue && rows.length > 1);
               return (
                 <th
                   key={columna.id}

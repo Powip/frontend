@@ -487,3 +487,56 @@ it("approves the guide without claiming physical dispatch or payment", async () 
   expect(axios.patch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "DESPACHADO" }));
   expect(axios.patch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "PAID" }));
 });
+
+describe("GuideDetailsModal: N.º y código de seguimiento", () => {
+  const withTracking = () => ({ ...receipt(), externalTrackingNumber: "101818469", shippingCode: "WJPH" });
+  const trash = () => screen.queryByTitle("Desvincular pedido de esta guía");
+
+  it("el basurero aparece al guardar sin N.º ni código, sin cerrar y abrir la guía; con solo el N.º borrado no aparece", async () => {
+    jest.mocked(axios.patch).mockResolvedValue({ data: {} });
+    setup(withTracking(), { ...guide, courierName: "Shalom" });
+    fireEvent.click(await screen.findByText("PED-001"));
+    expect(trash()).not.toBeInTheDocument();
+
+    fireEvent.change(await screen.findByPlaceholderText("Ej: OLV-123456"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar Tracking" }));
+    await waitFor(() => expect(axios.patch).toHaveBeenCalledTimes(1));
+    // El código sigue puesto: no se puede desvincular y perderlo sin querer.
+    expect(trash()).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("Ej: COD-001"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar Tracking" }));
+    await waitFor(() => expect(axios.patch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(trash()).toBeInTheDocument());
+  });
+
+  it("manda lo que la pantalla creía tener; el segundo guardado ya parte del valor nuevo", async () => {
+    jest.mocked(axios.patch).mockResolvedValue({ data: {} });
+    setup(withTracking(), { ...guide, courierName: "Shalom" });
+    fireEvent.click(await screen.findByText("PED-001"));
+    fireEvent.change(await screen.findByPlaceholderText("Ej: OLV-123456"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar Tracking" }));
+    await waitFor(() => expect(axios.patch).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(axios.patch).mock.calls[0][1]).toMatchObject({
+      externalTrackingNumber: null,
+      expectedExternalTrackingNumber: "101818469",
+      expectedShippingCode: "WJPH",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar Tracking" }));
+    await waitFor(() => expect(axios.patch).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(axios.patch).mock.calls[1][1]).toMatchObject({ expectedExternalTrackingNumber: null, expectedShippingCode: "WJPH" });
+  });
+
+  it("con un 409 muestra el motivo del servidor y recarga la guía", async () => {
+    jest.mocked(axios.patch).mockRejectedValue({
+      response: { status: 409, data: { message: "El pedido PED-001 ya está registrado en Shalom: no se puede borrar el N.º de seguimiento." } },
+    });
+    setup(withTracking(), { ...guide, courierName: "Shalom" });
+    fireEvent.click(await screen.findByText("PED-001"));
+    fireEvent.change(await screen.findByPlaceholderText("Ej: OLV-123456"), { target: { value: "" } });
+    const reads = jest.mocked(axios.get).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Guardar Tracking" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("ya está registrado en Shalom")));
+    await waitFor(() => expect(jest.mocked(axios.get).mock.calls.length).toBeGreaterThan(reads));
+  });
+});

@@ -9,7 +9,11 @@ import axios from "axios";
 import { resolveSuperadminSession } from "@/lib/server/superadminSession";
 
 jest.mock("axios");
-jest.mock("@/lib/server/superadminSession", () => ({ resolveSuperadminSession: jest.fn() }));
+// Solo se simula la consulta a ms-auth: el texto del 503 es el real, el mismo que ve la pantalla.
+jest.mock("@/lib/server/superadminSession", () => ({
+  ...jest.requireActual("@/lib/server/superadminSession"),
+  resolveSuperadminSession: jest.fn(),
+}));
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 const resolveSession = resolveSuperadminSession as jest.MockedFunction<typeof resolveSuperadminSession>;
 
@@ -46,6 +50,13 @@ describe("GET /api/superadmin/shopify-health", () => {
       expect(mockedAxios.get).not.toHaveBeenCalled();
     },
   );
+
+  it("shopifyHealthDiceQueMsAuthNoResponde: el 503 lleva el mismo texto que el middleware y la ruta de plataforma", async () => {
+    resolveSession.mockResolvedValueOnce({ ok: false, status: 503 });
+    const res = await GET(req("Bearer real"));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "No se pudo validar la sesión: ms-auth no responde" });
+  });
 
   it("superadmin confirmado por ms-auth → consulta ms-integrations con el token interno", async () => {
     resolveSession.mockResolvedValueOnce({ ok: true, userId: "7a7a7a7a-0000-4000-8000-000000000002" });

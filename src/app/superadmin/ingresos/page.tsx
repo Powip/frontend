@@ -1,8 +1,14 @@
 "use client";
 
+import { Suspense } from "react";
+import { PanelSkeleton } from "@/components/panel-control/PanelStates";
 import { IngresosView } from "../_components/IngresosView";
 
-// FEAT-37 — Ingresos del superadmin.
+// FEAT-37 — Ingresos del superadmin. Suspense: la vista lee `?dias=` de la URL (useSearchParams).
 export default function SuperadminIngresosPage() {
-  return <IngresosView />;
+  return (
+    <Suspense fallback={<PanelSkeleton variant="kpis" label="ingresos" />}>
+      <IngresosView />
+    </Suspense>
+  );
 }

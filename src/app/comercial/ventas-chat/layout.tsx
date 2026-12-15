@@ -12,6 +12,8 @@ import { SoundsDialog } from "@/components/ventas-chat/SoundsControl";
 import { VistaProvider, useVista } from "@/components/ventas-chat/VistaContext";
 import { PAU_TAB_HREF, VENTAS_CHAT_TABS } from "./tabs";
 
+const INBOX_HREF = "/comercial/ventas-chat/bandeja";
+
 /** Control de la cabecera (mockup 152): Vista completa / Vista enfocada + campanita de sonidos. */
 function ViewModeControl() {
   const { focused, setFocused } = useVista();
@@ -54,6 +56,8 @@ function VentasChatShell({ children }: { children: ReactNode }) {
   const pauPaid = access.data?.pau === true;
   const tabs = VENTAS_CHAT_TABS.filter((t) => (!t.adminOnly || isAdmin) && (t.href !== PAU_TAB_HREF || pauPaid));
   const onPau = pathname === PAU_TAB_HREF || pathname.startsWith(`${PAU_TAB_HREF}/`);
+  // La bandeja se fija al alto de la ventana: la página no scrollea, solo lista, hilo y panel.
+  const onInbox = pathname === INBOX_HREF || pathname.startsWith(`${INBOX_HREF}/`);
   // Sin respuesta «allowed» (error, sin pago, correo no permitido) el CRM queda cerrado.
   if (access.isLoading || access.data?.allowed !== true) {
     return <CrmPaywall access={access.data} loading={access.isLoading} />;
@@ -92,7 +96,14 @@ function VentasChatShell({ children }: { children: ReactNode }) {
     </nav>
   );
   return (
-    <div className={cn(focused ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6")} data-crm-view={focused ? "focus" : "full"}>
+    <div
+      className={cn(
+        focused ? "space-y-2 p-2 md:p-3" : "space-y-4 p-4 md:p-6",
+        // «h-screen» lo toma el contenedor de la app como «el alto que queda» (sin sumar otro scroll).
+        onInbox && "flex h-screen flex-col overflow-y-auto",
+      )}
+      data-crm-view={focused ? "focus" : "full"}
+    >
       {focused ? (
         // Vista enfocada: sin título ni subtítulo; pestañas y control en una sola franja.
         <div className="flex items-start gap-2">
@@ -111,7 +122,7 @@ function VentasChatShell({ children }: { children: ReactNode }) {
           <div className="mt-2 flex w-full justify-center">{nav}</div>
         </div>
       )}
-      {onPau && !pauPaid ? <PauPaywall /> : children}
+      {onPau && !pauPaid ? <PauPaywall /> : onInbox ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       {/* Llamadas reales de WhatsApp: entrantes, salientes y resultado. */}
       <WhatsAppCallOverlay />
     </div>

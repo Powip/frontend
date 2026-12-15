@@ -34,8 +34,10 @@ export default function PauChatBar({ conversation, text, onFill, windowOpen }: P
   const textRef = useRef(text);
   textRef.current = text;
 
-  // Modo de la tienda de este chat; sin modo propio, el general.
-  const mode = settings.data ? storeMode(settings.data, conversation.storeId) : undefined;
+  // Modo del número de este chat; sin modo propio, el de su tienda y luego el general.
+  const mode = settings.data
+    ? storeMode(settings.data, conversation.storeId, conversation.channelAccountId)
+    : undefined;
   const showBar = !!mode && mode !== "off";
   // Con Pau apagado solo se pinta si pidió ayuda: ahí aún sirve enseñarle la respuesta.
   if (!showBar && !conversation.pauHelpReason) return null;

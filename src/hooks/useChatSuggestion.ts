@@ -19,7 +19,13 @@ function objectionOf(detected: ObjectionDetection | undefined): Objection | null
   return detected?.label && detected.suggestedResponse ? (detected as Objection) : null;
 }
 
-/** Respuesta sugerida para el último mensaje del cliente; null si no hay o ya se usó. */
+/** El último mensaje del chat es nuestro y salió después del último del cliente: ya está contestado. */
+function isAnswered(c: Conversation | undefined): boolean {
+  if (!c || c.lastMessageDirection !== "out" || !c.lastInboundAt || !c.lastMessageAt) return false;
+  return Date.parse(c.lastMessageAt) >= Date.parse(c.lastInboundAt);
+}
+
+/** Respuesta sugerida para el último mensaje del cliente; null si no hay, ya se usó o ya se contestó. */
 export function useChatSuggestion(conversation: Conversation | undefined, windowOpen: boolean) {
   const id = conversation?.id ?? null;
   const trigger = conversation?.lastInboundAt ?? null;
@@ -29,14 +35,16 @@ export function useChatSuggestion(conversation: Conversation | undefined, window
   const { lowStock } = useChatCart(id);
   // Pau apagado (o modo aún sin leer): sin sugerencias ni detección de objeciones.
   // Copiloto y «Pau responde solo» sí sugieren.
-  // Manda el modo de la tienda del chat; sin modo propio, el general.
+  // Manda el modo del número del chat; sin modo propio, el de su tienda y luego el general.
   const pau = usePauSettings().data;
-  const mode = pau ? storeMode(pau, conversation?.storeId) : undefined;
+  const mode = pau ? storeMode(pau, conversation?.storeId, conversation?.channelAccountId) : undefined;
   const pauOn = !!mode && mode !== "off";
-  const detected = useDetectObjection(id, trigger, windowOpen && pauOn).data;
+  // Ya se contestó el último mensaje del cliente (Pau sola o una persona): ni tarjeta ni consulta a la IA.
+  const answered = isAnswered(conversation);
+  const detected = useDetectObjection(id, trigger, windowOpen && pauOn && !answered).data;
   const objection = objectionOf(detected);
   const [dropped, setDropped] = useState<string | null>(null);
-  if (!pauOn || !conversation || !windowOpen || conversation.status === "closed") return null;
+  if (!pauOn || !conversation || !windowOpen || answered || conversation.status === "closed") return null;
 
   const step = steps.length ? currentStep(conversation, steps) : 0;
   const key = `${id}:${trigger ?? ""}:${step}`;

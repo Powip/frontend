@@ -1,4 +1,5 @@
 import axios from "axios";
+import { cabecerasDePaso } from "@/lib/superadmin/tokenDePaso";
 
 const API_SUBS =
   process.env.NEXT_PUBLIC_API_SUBS || "http://localhost:8081/api/v1";
@@ -88,6 +89,11 @@ export const updateSubscription = async (
   return response.data;
 };
 
+// FEAT-37 T5-8 — cancelar, borrar y crear son rutas heredadas que ms-subscription cubre con la 2FA del superadmin
+// (`X-Step-Up`): las tres suman el token de paso si hay uno vigente. Hoy crear y borrar solo las usa `LeadActivationFlow`,
+// que quedó sin uso (el CRM da de alta con `AltaDialog`), y esta `cancelSubscription` no la llama nadie («Mi plan» usa la
+// de `planBillingService`, que no pide 2FA).
+
 // Cancela en ms-subscription y, si es de Flow, también en Flow (si no, Flow sigue cobrando).
 export const cancelSubscription = async (
   accessToken: string,
@@ -96,6 +102,7 @@ export const cancelSubscription = async (
   await axios.put(`${API_SUBS}/subscriptions/${subscriptionId}/cancel`, null, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      ...cabecerasDePaso(),
     },
   });
 };
@@ -108,6 +115,7 @@ export const deleteSubscription = async (
   await axios.delete(`${API_SUBS}/subscriptions/${subscriptionId}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      ...cabecerasDePaso(),
     },
   });
 };
@@ -119,6 +127,7 @@ export const createSubscription = async (
   const response = await axios.post(`${API_SUBS}/subscriptions`, data, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      ...cabecerasDePaso(),
     },
   });
   return response.data;

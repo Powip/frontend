@@ -28,7 +28,8 @@ describe("WhatsApp media", () => {
   it("detecta adjuntos y comprobantes válidos", () => {
     expect(isWhatsAppMedia(msg({}))).toBe(true);
     expect(isWhatsAppMedia(msg({ mediaMime: null }))).toBe(false);
-    expect(isWhatsAppMedia(msg({ type: "sticker" }))).toBe(false);
+    expect(isWhatsAppMedia(msg({ type: "sticker", mediaMime: "image/webp" }))).toBe(true);
+    expect(isWhatsAppMedia(msg({ type: "sticker", mediaMime: null }))).toBe(false);
     expect(canBeReceipt(msg({}))).toBe(true);
     expect(canBeReceipt(msg({ mediaMime: "application/pdf" }))).toBe(true);
     expect(canBeReceipt(msg({ mediaMime: "audio/ogg" }))).toBe(false);

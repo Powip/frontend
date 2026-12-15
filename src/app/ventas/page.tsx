@@ -1401,6 +1401,9 @@ Estado: ${sale.status}
           shippingCode: data.shippingCode,
           ...(keyMasked ? {} : { shippingKey: data.shippingKey }),
           shippingOffice: data.shippingOffice,
+          // Lo que esta pantalla creía tener: si otra persona ya lo cambió, el servidor responde 409 y no escribe.
+          expectedExternalTrackingNumber: sales.find((s) => s.id === orderId)?.externalTrackingNumber || null,
+          expectedShippingCode: sales.find((s) => s.id === orderId)?.shippingCode || null,
         },
       );
       toast.success("Información de tracking actualizada");
@@ -1421,7 +1424,8 @@ Estado: ${sale.status}
       );
     } catch (error) {
       console.error("Error saving tracking data:", error);
-      toast.error("Error al guardar información de tracking");
+      const conflict = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
+      toast.error(conflict?.status === 409 && conflict.data?.message ? conflict.data.message : "Error al guardar información de tracking");
     } finally {
       setSavingOrderId(null);
     }

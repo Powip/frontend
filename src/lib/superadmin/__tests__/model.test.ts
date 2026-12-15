@@ -1,28 +1,21 @@
 /**
- * Tests: modelo del superadmin (FEAT-37) — unión de empresas, clientes, usuarios y uso; estado de uso; acceso;
- * avisos de «Qué atender hoy»; registrados sin pagar; edición sin pisar campos; rol propio; bloque caído.
- * Datos inventados.
+ * Tests: lo que queda del modelo del superadmin en el navegador (FEAT-37, T5-1) — bajas programadas y vencimientos
+ * de Ingresos, el aviso de servicios caídos, edición sin pisar campos, rol propio, bloque caído y meses con movimiento.
+ * Las filas de Clientes, las señales y los avisos se calculan en ms-subscription (`admin/insights`); «Registrados sin
+ * pagar» pasó a Altas (T5-3). Datos inventados.
  */
-import type { Company } from "@/services/companyService";
 import {
-  accessLabel,
+  avisoServicios,
   blockProblem,
-  buildAvisos,
-  buildClientRows,
   changedUserFields,
   gatewayLabel,
   isCustomRole,
   mesesConMovimiento,
-  registradosSinPagar,
   roleLabel,
-  usageState,
+  usuariosConBaja,
+  vencenEn,
 } from "../model";
-import type { AdminClient, AdminClients, AdminOverview, PlatformUsage, UserSummary } from "../types";
-
-const NOW = new Date("2026-12-02T15:00:00Z");
-const diasAtras = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
-
-const company = (id: string, userId: string, name = `Empresa ${id}`): Company => ({ id, name, userId });
+import type { AdminClient } from "../types";
 
 const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient => ({
   userId,
@@ -35,6 +28,8 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   endDate: "2026-12-24",
   autoRenewal: true,
   mrr: 99,
+  planMrr: 99,
+  addOnsMrr: 0,
   nextChargeDate: "2026-12-25",
   nextAmount: 99,
   pendingPlan: null,
@@ -50,319 +45,71 @@ const client = (userId: string, over: Partial<AdminClient> = {}): AdminClient =>
   checkoutAttempts: 0,
   subscriptionId: null,
   flowCharging: null,
+  acquisitionChannel: null,
+  acquisitionPartnerCode: null,
+  cancelRequestedAt: null,
+  cancelReason: null,
+  canUndoCancel: false,
   ...over,
 });
 
-const clients = (list: AdminClient[], over: Partial<AdminClients> = {}): AdminClients => ({
-  generatedAt: NOW.toISOString(),
-  today: "2026-12-02",
-  accessDeadline: null,
-  pilotCompanyIds: [],
-  exemptCompanyIds: [],
-  suspendedCompanyIds: [],
-  accessOverrides: [],
-  accessWithoutSubscription: "AVISO",
-  clients: list,
-  ...over,
-});
-
-const user = (id: string, over: Partial<UserSummary> = {}): UserSummary => ({
-  id,
-  name: `Nombre ${id}`,
-  surname: "Prueba",
-  email: `${id}@example.test`,
-  phoneNumber: null,
-  companyId: null,
-  roleName: "ADMINISTRADOR",
-  status: true,
-  createdAt: "2026-10-01T15:00:00Z",
-  lastSignInAt: null,
-  ...over,
-});
-
-const usage = (rows: Partial<PlatformUsage["rows"][number]>[]): PlatformUsage => ({
-  generatedAt: NOW.toISOString(),
-  from: "2026-11-03",
-  to: "2026-12-02",
-  rows: rows.map((r) => ({
-    companyId: "",
-    created: 0,
-    leads: 0,
-    worked: 0,
-    workedPrev: 0,
-    delivered: 0,
-    deliveredAmount: 0,
-    lastOrderAt: null,
-    ...r,
-  })),
-});
-
-const overview = (over: Partial<AdminOverview> = {}): AdminOverview => ({
-  generatedAt: NOW.toISOString(),
-  today: "2026-12-02",
-  mrr: { total: 2917, plans: 2231, addOns: 656, extraRuc: 30 },
-  payingCustomers: 19,
-  payingByGateway: [],
-  byPlan: [],
-  overdue: { customers: 0, amount: 0 },
-  comparable: { today: 2887, previousClose: 2887 },
-  collected: { month: "2026-12", plan: 15, proration: 0, extraRuc: 0, total: 15 },
-  projection: { collected: 15, automatic: 2315, manualToCollect: 413, renewalOff: 159, total: 2330 },
-  expiring: [],
-  months: [],
-  goals: { mrr: 15000, customers: 100 },
-  ...over,
-});
-
-const base = { companies: [] as Company[], clients: clients([]), users: [] as UserSummary[], usage: usage([]), now: NOW };
-
-describe("buildClientRows", () => {
-  it("une la empresa con la suscripción de su dueño", () => {
-    const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: clients([client("u1")]) });
-    expect(row).toMatchObject({ key: "c1", companyId: "c1", ownerId: "u1", state: "PAYING", paidWithoutCompany: false });
-    expect(row.client?.mrr).toBe(99);
+describe("bajas programadas y vencimientos (Ingresos)", () => {
+  const venceEl = (userId: string, endDate: string) => ({
+    userId,
+    subscriptionId: `s-${userId}`,
+    plan: "Basic",
+    gateway: "FLOW" as const,
+    endDate,
+    amount: 99,
+    autoRenewal: true,
+    scheduled: false,
   });
 
-  it("quien paga sin empresa tiene fila propia y la marca", () => {
-    const rows = buildClientRows({ ...base, clients: clients([client("u9")]), users: [user("u9")] });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ key: "user:u9", companyId: null, paidWithoutCompany: true, state: "PAYING" });
-    expect(rows[0].name).toBe("Nombre u9 Prueba");
+  it("la tabla de 7 días cuenta hasta hoy + 7 días, sin quien tiene la baja programada", () => {
+    const expiring = [venceEl("u1", "2026-12-02"), venceEl("u2", "2026-12-09"), venceEl("u3", "2026-12-10"), venceEl("u4", "2026-12-05")];
+    const sinBaja = new Set<string>();
+    expect(vencenEn(expiring, "2026-12-02", 7, sinBaja).map((e) => e.userId)).toEqual(["u1", "u2", "u4"]);
+    expect(vencenEn(expiring, "2026-12-02", 30, sinBaja)).toHaveLength(4);
+    expect(vencenEn(expiring, "2026-12-02", 7, new Set(["u4"])).map((e) => e.userId)).toEqual(["u1", "u2"]);
   });
 
-  it("quien se fue sin empresa tiene fila sin la marca; quien nunca pagó no tiene fila", () => {
-    const rows = buildClientRows({
-      ...base,
-      clients: clients([client("u8", { state: "LOST" }), client("u7", { state: "NEVER_PAID", paymentsCount: 0 })]),
-    });
-    expect(rows.map((r) => r.key)).toEqual(["user:u8"]);
-    expect(rows[0].paidWithoutCompany).toBe(false);
-  });
-
-  it("una empresa sin renglón de suscripciones es «Sin plan»; si no llegaron, el estado queda sin dato", () => {
-    expect(buildClientRows({ ...base, companies: [company("c1", "u1")] })[0].state).toBe("NEVER_PAID");
-    expect(buildClientRows({ ...base, companies: [company("c1", "u1")], clients: null })[0].state).toBeNull();
-  });
-
-  it("marca exenta y renovación apagada (solo Flow y Shopify, no manual)", () => {
-    const rows = buildClientRows({
-      ...base,
-      companies: [company("c1", "u1"), company("c2", "u2")],
-      clients: clients([client("u1", { autoRenewal: false }), client("u2", { gateway: "MANUAL", autoRenewal: false })], {
-        exemptCompanyIds: ["c2"],
-        suspendedCompanyIds: [],
-        accessOverrides: [],
-      }),
-    });
-    expect(rows[0]).toMatchObject({ exempt: false, renewalOff: true });
-    expect(rows[1]).toMatchObject({ exempt: true, renewalOff: false });
-  });
-
-  it("renewalOff true para SHOPIFY pagando con autoRenewal false", () => {
-    const rows = buildClientRows({
-      ...base,
-      companies: [company("c1", "u1"), company("c2", "u2"), company("c3", "u3")],
-      clients: clients([
-        client("u1", { gateway: "SHOPIFY", autoRenewal: false }),
-        client("u2", { gateway: "SHOPIFY", autoRenewal: true }),
-        client("u3", { gateway: "SHOPIFY", autoRenewal: false, state: "OVERDUE" }),
-      ]),
-    });
-    expect(rows.map((r) => r.renewalOff)).toEqual([true, false, false]);
-  });
-
-  it("empresa sin fila de uso con la respuesta en 200 = ceros; sin respuesta = sin datos", () => {
-    const [conUso] = buildClientRows({ ...base, companies: [company("c1", "u1")] });
-    expect(conUso.usageKnown).toBe(true);
-    expect(conUso.usage).toMatchObject({ created: 0, worked: 0 });
-    const [sinUso] = buildClientRows({ ...base, companies: [company("c1", "u1")], usage: null });
-    expect(sinUso.usageKnown).toBe(false);
-    expect(sinUso.usage).toBeNull();
-  });
-
-  it("el último ingreso es el mayor entre el dueño y su equipo", () => {
-    const [row] = buildClientRows({
-      ...base,
-      companies: [company("c1", "u1")],
-      users: [
-        user("u1", { lastSignInAt: diasAtras(20) }),
-        user("u2", { companyId: "c1", lastSignInAt: diasAtras(2) }),
-        user("u3", { companyId: "c2", lastSignInAt: diasAtras(0) }),
-      ],
-    });
-    expect(row.team.map((u) => u.id).sort()).toEqual(["u1", "u2"]);
-    expect(row.lastSignInAt).toBe(diasAtras(2));
-    expect(row.usageState).toBe("ACTIVA");
-  });
-
-  it("sin usuarios no se inventa el uso: solo es Activa si trabajó", () => {
-    const rows = buildClientRows({
-      ...base,
-      companies: [company("c1", "u1"), company("c2", "u2")],
-      users: null,
-      usage: usage([{ companyId: "c1", worked: 3 }]),
-    });
-    expect(rows[0]).toMatchObject({ signInKnown: false, usageState: "ACTIVA" });
-    expect(rows[1]).toMatchObject({ signInKnown: false, usageState: null });
-  });
-
-  it("abandonada que recibe pedidos o leads lleva la marca", () => {
-    const [row] = buildClientRows({
-      ...base,
-      companies: [company("c1", "u1")],
-      users: [user("u1", { lastSignInAt: diasAtras(90) })],
-      usage: usage([{ companyId: "c1", created: 0, leads: 4 }]),
-    });
-    expect(row).toMatchObject({ usageState: "ABANDONADA", receivesNobodyEnters: true });
-  });
-});
-
-describe("usageState", () => {
-  it.each([
-    [7, 0, "ACTIVA"],
-    [8, 0, "FRIA"],
-    [30, 0, "FRIA"],
-    [31, 0, "ABANDONADA"],
-    [90, 3, "ACTIVA"],
-  ])("último ingreso hace %i días y %i trabajados → %s", (dias, trabajados, esperado) => {
-    expect(usageState(diasAtras(dias), true, trabajados, NOW)).toBe(esperado);
-  });
-
-  it("nunca entró y no trabajó → Abandonada; sin uso conocido → sin dato", () => {
-    expect(usageState(null, true, 0, NOW)).toBe("ABANDONADA");
-    expect(usageState(diasAtras(40), true, null, NOW)).toBeNull();
-  });
-});
-
-describe("accessLabel", () => {
-  const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: clients([client("u1")]) });
-  const rowSinPlan = buildClientRows({ ...base, companies: [company("c3", "u3")] })[0];
-
-  it("sin fecha límite no se muestra", () => {
-    expect(accessLabel(row, clients([client("u1")]))).toBeNull();
-  });
-
-  it("exenta, fuera del piloto, según la suscripción o sin suscripción", () => {
-    const conFecha = { accessDeadline: "2026-12-15" };
-    expect(accessLabel({ ...row, exempt: true }, clients([], conFecha))).toBe("Exenta");
-    expect(accessLabel(row, clients([], { ...conFecha, pilotCompanyIds: ["c2"] }))).toBe("OK");
-    expect(accessLabel({ ...row, client: client("u1", { access: "BLOQUEADO" }) }, clients([], conFecha))).toBe("Bloqueado");
-    expect(accessLabel(rowSinPlan, clients([], conFecha))).toBe("Aviso");
-  });
-});
-
-describe("suspensión y exenciones del panel", () => {
-  const override = (companyId: string, kind: "EXEMPT" | "SUSPEND") => ({
-    companyId,
-    kind,
-    until: null,
-    reason: "motivo",
-    createdBy: null,
-    createdAt: "2026-12-01T12:00:00Z",
-  });
-
-  it("suspendida gana a exenta y no necesita fecha límite", () => {
-    const fuente = clients([client("u1")], { exemptCompanyIds: ["c1"], suspendedCompanyIds: ["c1"] });
-    const [row] = buildClientRows({ ...base, companies: [company("c1", "u1")], clients: fuente });
-    expect(row.suspended).toBe(true);
-    expect(accessLabel(row, fuente)).toBe("Suspendida");
-  });
-
-  it("cada fila trae solo las exenciones y suspensiones de su empresa", () => {
-    const fuente = clients([], { accessOverrides: [override("c1", "EXEMPT"), override("c2", "SUSPEND")] });
-    const [c1, c2] = buildClientRows({ ...base, companies: [company("c1", "u1"), company("c2", "u2")], clients: fuente });
-    expect(c1.overrides.map((o) => o.kind)).toEqual(["EXEMPT"]);
-    expect(c2.overrides.map((o) => o.kind)).toEqual(["SUSPEND"]);
-    expect(c1.suspended).toBe(false);
-  });
-});
-
-describe("buildAvisos", () => {
-  const todos = () => {
-    const companies = [company("c1", "u1"), company("c2", "u2")];
-    const cl = clients([
-      client("u1", { state: "OVERDUE", endDate: "2026-11-27", lastFailedAt: "2026-11-28T09:00:00" }),
-      client("u2", { autoRenewal: false }),
-      client("u9"),
-      client("u5", { state: "NEVER_PAID", paymentsCount: 0, checkoutAttempts: 1 }),
-    ]);
-    const users = [
-      user("u1", { lastSignInAt: diasAtras(60) }),
-      user("u2", { lastSignInAt: diasAtras(1) }),
-      user("u9"),
-      user("u5", { roleName: "USUARIO", createdAt: "2026-11-10T15:00:00Z" }),
-      user("u6", { roleName: "USUARIO", createdAt: "2026-11-11T15:00:00Z" }),
+  it("usuariosConBaja: solo pagando o de cortesía, con cancelRequestedAt (como `cancelScheduled` de insights)", () => {
+    const BAJA = { cancelRequestedAt: "2026-12-01T10:00:00" };
+    const lista = [
+      client("paga", BAJA),
+      client("cortesia", { state: "COURTESY", ...BAJA }),
+      client("sinBaja"),
+      // Una baja que ya rigió o se cortó también trae la fecha: no es programada.
+      client("seFue", { state: "LOST", ...BAJA }),
+      client("nuncaPago", { state: "NEVER_PAID", ...BAJA }),
+      client("mora", { state: "OVERDUE", ...BAJA }),
     ];
-    const uso = usage([{ companyId: "c1", created: 12 }]);
-    const ov = overview({
-      overdue: { customers: 2, amount: 257 },
-      expiring: [
-        { userId: "u2", subscriptionId: "s2", plan: "Basic", gateway: "FLOW", endDate: "2026-12-05", amount: 99, autoRenewal: true, scheduled: false },
-        { userId: "u3", subscriptionId: "s3", plan: "Basic", gateway: "MANUAL", endDate: "2026-12-09", amount: 99, autoRenewal: false, scheduled: false },
-        { userId: "u4", subscriptionId: "s4", plan: "Basic", gateway: "MANUAL", endDate: "2026-12-20", amount: 99, autoRenewal: false, scheduled: false },
-      ],
-    });
-    const rows = buildClientRows({ companies, clients: cl, users, usage: uso, now: NOW });
-    return { overview: ov, clients: cl, rows, users, companies, now: NOW };
-  };
-
-  it("arma cada aviso con su texto y su enlace, en orden", () => {
-    expect(buildAvisos(todos())).toEqual([
-      { id: "sin-empresa", tono: "bad", texto: "1 cliente pagó y no tiene empresa", href: "/superadmin/clientes?filtro=sin-empresa" },
-      { id: "mora", tono: "bad", texto: "2 en mora · S/ 257 · 1 cobro rechazado", href: "/superadmin/clientes?filtro=mora" },
-      { id: "vencen", tono: "warn", texto: "2 vencen en 7 días · 1 se cobra a mano", href: "/superadmin/ingresos#vencimientos" },
-      { id: "renovacion", tono: "warn", texto: "1 paga y tiene la renovación apagada", href: "/superadmin/clientes?filtro=renovacion-apagada" },
-      {
-        id: "registrados",
-        tono: "info",
-        texto: "2 se registraron en noviembre y no pagaron · 1 lo intentó",
-        href: "/superadmin/usuarios?filtro=sin-pagar&mes=2026-11",
-      },
-      { id: "sin-uso", tono: "warn", texto: "1 cuenta recibe pedidos y nadie entra", href: "/superadmin/clientes?uso=recibe-sin-uso" },
-    ]);
-  });
-
-  it("el aviso de renovación apagada cuenta también a quien paga por Shopify", () => {
-    const cl = clients([
-      client("u2", { autoRenewal: false }),
-      client("u3", { gateway: "SHOPIFY", autoRenewal: false }),
-      client("u4", { gateway: "SHOPIFY", autoRenewal: true }),
-      client("u5", { gateway: "MANUAL", autoRenewal: false }),
-    ]);
-    const avisos = buildAvisos({ overview: overview(), clients: cl, rows: [], users: [], companies: [], now: NOW });
-    expect(avisos.find((a) => a.id === "renovacion")?.texto).toBe("2 pagan y tienen la renovación apagada");
-  });
-
-  it("sin suscripciones no salen los avisos que dependen de ellas", () => {
-    const ids = buildAvisos({ ...todos(), overview: null }).map((a) => a.id);
-    expect(ids).not.toContain("mora");
-    expect(ids).not.toContain("vencen");
-    expect(ids).toContain("sin-empresa");
-  });
-
-  it("con todo en cero no hay avisos", () => {
-    expect(buildAvisos({ overview: overview(), clients: clients([]), rows: [], users: [], companies: [], now: NOW })).toEqual([]);
+    expect([...usuariosConBaja(lista)]).toEqual(["paga", "cortesia"]);
+    // Un ms-subscription viejo no manda el campo: no hay baja.
+    const viejo = { ...client("viejo") } as Partial<AdminClient>;
+    delete viejo.cancelRequestedAt;
+    expect(usuariosConBaja([viejo as AdminClient]).size).toBe(0);
   });
 });
 
-describe("registradosSinPagar", () => {
-  it("solo usuarios sin empresa, sin pagos de plan, con rol USUARIO", () => {
-    const users = [
-      user("a", { roleName: "USUARIO", createdAt: "2026-12-01T03:00:00Z" }),
-      user("b", { roleName: "ADMINISTRADOR" }),
-      user("c", { roleName: "USUARIO", companyId: "c1" }),
-      user("d", { roleName: "USUARIO" }),
-      user("e", { roleName: "USUARIO" }),
-      user("f", { roleName: "USUARIO" }),
-    ];
-    const result = registradosSinPagar(users, [company("c9", "d")], clients([
-      client("e", { paymentsCount: 1 }),
-      client("f", { state: "NEVER_PAID", paymentsCount: 0, checkoutAttempts: 2 }),
-    ]));
-    expect(result.map((r) => [r.user.id, r.mes, r.intento])).toEqual([
-      ["a", "2026-11", false],
-      ["f", "2026-10", true],
-    ]);
+describe("avisoServicios (D5-4)", () => {
+  it("cuenta solo los caídos, en singular o plural, con su enlace", () => {
+    expect(avisoServicios([{ estado: "caido" }, { estado: "ok" }, { estado: "lento" }, { estado: "sin-configurar" }])).toEqual({
+      id: "servicios",
+      tone: "bad",
+      text: "1 servicio no responde",
+      href: "/superadmin/integraciones#servicios",
+      count: 1,
+      amount: null,
+    });
+    expect(avisoServicios([{ estado: "caido" }, { estado: "caido" }])?.text).toBe("2 servicios no responden");
+  });
+
+  it("sin caídos, o sin la lectura, no hay aviso", () => {
+    expect(avisoServicios([{ estado: "ok" }])).toBeNull();
+    expect(avisoServicios([])).toBeNull();
+    expect(avisoServicios(null)).toBeNull();
+    expect(avisoServicios(undefined)).toBeNull();
   });
 });
 

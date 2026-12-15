@@ -35,12 +35,21 @@ export const PAU_MODE_OPTIONS: Array<{
   },
 ];
 
-/** Modo de Pau en una tienda: el suyo o, si no tiene, el general. */
+/**
+ * Modo de Pau para un chat o una tienda. Manda el del número por el que entra el chat
+ * (`channelAccountId`); si el número no tiene modo propio, el de su tienda; y si la tienda
+ * tampoco, el general. Sin número, es el modo de la tienda.
+ */
 export function storeMode(
-  s: { mode: PauMode; storeModes?: Record<string, PauMode> },
+  s: { mode: PauMode; storeModes?: Record<string, PauMode>; channelModes?: Record<string, PauMode> },
   storeId: string | null | undefined,
+  channelAccountId?: string | null,
 ): PauMode {
-  return (storeId && s.storeModes?.[storeId]) || s.mode;
+  return (
+    (channelAccountId && s.channelModes?.[channelAccountId]) ||
+    (storeId && s.storeModes?.[storeId]) ||
+    s.mode
+  );
 }
 
 export const PAU_MODE_LABEL: Record<PauMode, string> = {

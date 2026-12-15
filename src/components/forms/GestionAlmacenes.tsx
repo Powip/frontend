@@ -60,7 +60,8 @@ interface PendingDefault {
   warehouseName: string;
 }
 
-const GestionAlmacenes = () => {
+// `stores` va en la pestaña Tiendas (almacén por defecto de cada una); `warehouses`, en Almacenes.
+const GestionAlmacenes = ({ section = "warehouses" }: { section?: "stores" | "warehouses" }) => {
   const [openModal, setOpenModal] = useState(false);
   const [pendingDefault, setPendingDefault] = useState<PendingDefault | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -150,6 +151,7 @@ const GestionAlmacenes = () => {
 
   return (
     <div className="space-y-6">
+      {section === "warehouses" && (
       <div className="flex justify-between items-center bg-card p-6 rounded-lg border">
         <div>
           <h3 className="text-lg font-medium">Tiendas y almacenes</h3>
@@ -165,8 +167,9 @@ const GestionAlmacenes = () => {
           Nuevo Almacén
         </Button>
       </div>
+      )}
 
-      {!query.isPending && !loadError && stores.length > 0 && warehouses.length > 0 && (
+      {section === "stores" && !query.isPending && !loadError && stores.length > 0 && warehouses.length > 0 && (
         <div className="space-y-3 bg-card p-6 rounded-lg border">
           <div>
             <h3 className="text-lg font-medium">Tiendas</h3>
@@ -229,6 +232,7 @@ const GestionAlmacenes = () => {
       )}
 
 
+      {section === "warehouses" && (
       <div className="space-y-3 bg-card p-6 rounded-lg border">
         <h3 className="text-lg font-medium">Almacenes</h3>
         {query.isPending ? (
@@ -378,7 +382,7 @@ const GestionAlmacenes = () => {
           </p>
         )}
       </div>
-
+      )}
 
       <AlertDialog
         open={pendingDefault !== null}

@@ -9,6 +9,7 @@ import { crmError } from "@/services/crmService";
 import { NATIVE_SELECT_CLASS } from "./format";
 import { useConversations, useInboxFilters, useInboxSummary } from "@/hooks/useCrmChat";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useKeepScrollAnchor } from "@/hooks/useKeepScrollAnchor";
 import { usePauLearning } from "@/hooks/useCrmPauLearning";
 import type { AssignedFilter, ConversationChannel, ConversationStatus } from "@/types/crm";
 import ChannelBadge from "./ChannelBadge";
@@ -163,6 +164,8 @@ export default function ConversationList({
 
   const items = data?.items ?? [];
   const viewers = usePresenceViewers(items.map((c) => c.id));
+  // Si un chat sube por un mensaje nuevo, quien mira más abajo no ve saltar la lista.
+  const keep = useKeepScrollAnchor<HTMLDivElement>(items.map((c) => c.id).join("|"));
   const err = isError ? crmError(error) : null;
 
   return (
@@ -269,7 +272,12 @@ export default function ConversationList({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto" aria-busy={isFetching}>
+      <div
+        ref={keep.ref}
+        onScroll={keep.onScroll}
+        className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+        aria-busy={isFetching}
+      >
         {isLoading && (
           <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Cargando conversaciones…
@@ -300,7 +308,7 @@ export default function ConversationList({
             const tone = waitTone(wait, slaMinutes);
             const store = storeName(c.storeId);
             return (
-            <li key={c.id}>
+            <li key={c.id} data-anchor-id={c.id}>
               <button
                 type="button"
                 onClick={() => onSelect(c.id)}

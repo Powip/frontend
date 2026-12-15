@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useChannelAccounts } from "@/hooks/useCrmPlan";
 import { usePauLearning } from "@/hooks/useCrmPauLearning";
 import { crmError } from "@/services/crmService";
 import {
@@ -56,6 +57,7 @@ import {
 } from "./pau";
 import { relativeTime } from "./format";
 import PauProviderAlerts from "./PauProviderAlerts";
+import { PauNumberMode } from "./PauNumberMode";
 
 const MODE_ICON: Record<PauMode, LucideIcon> = { off: MessageSquare, copilot: Sparkles, auto: Bot };
 
@@ -103,6 +105,45 @@ function StorePicker({
           {t.name}
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Números de la tienda con su propio modo de Pau. El modo de arriba es el de la tienda;
+ * cada número puede cambiarlo solo para los chats que entran por él.
+ * Sin tiendas conocidas (`storeId` vacío) lista todos los números.
+ */
+function StoreNumbersModes({ storeId, storeName }: { storeId: string; storeName: string }) {
+  const accounts = useChannelAccounts();
+  const rows = (accounts.data ?? []).filter((a) => a.isActive && (!storeId || a.storeId === storeId));
+  if (rows.length === 0) return null;
+  return (
+    <div className="space-y-3 border-t pt-4" data-testid="pau-store-numbers">
+      <div>
+        <h4 className="text-sm font-semibold">Números de {storeName}</h4>
+        <p className="text-xs text-muted-foreground">
+          Cada número puede tener su propio modo. Un número sin modo propio usa el de la tienda.
+        </p>
+      </div>
+      <ul className="grid gap-3 md:grid-cols-2">
+        {rows.map((a) => {
+          const label = a.name || a.accountId;
+          return (
+            <li key={a.id} className="rounded-xl border p-3">
+              <p className="text-sm font-medium">{label}</p>
+              {a.name && <p className="text-xs text-muted-foreground">{a.accountId}</p>}
+              <PauNumberMode
+                accountId={a.accountId}
+                label={label}
+                storeId={a.storeId}
+                storeName={storeId ? storeName : null}
+                className="mt-2"
+              />
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -232,6 +273,7 @@ function ModeSection({ isAdmin, storeId }: { isAdmin: boolean; storeId: string }
                     );
                   })}
                 </div>
+                <StoreNumbersModes storeId={t.id} storeName={t.name} />
                 <StorePhaseSection storeId={t.id} storeName={t.name} />
               </div>
             );
@@ -522,6 +564,7 @@ function PauSummary({ isAdmin }: { isAdmin: boolean }) {
   const modes = stores.length
     ? stores.map((t) => `${t.name}: ${PAU_MODE_LABEL[storeMode(s, t.id)]}`).join(" · ")
     : PAU_MODE_LABEL[s.mode];
+  const ownNumbers = Object.keys(s.channelModes ?? {}).length;
   return (
     <div className="flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-sm">
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
@@ -531,6 +574,7 @@ function PauSummary({ isAdmin }: { isAdmin: boolean }) {
         <b className="block">Pau · agente de ventas y cobranzas</b>
         <span className="block text-xs text-muted-foreground" data-testid="pau-summary">
           {modes}
+          {ownNumbers > 0 && ` · ${ownNumbers} número${ownNumbers === 1 ? "" : "s"} con modo propio`}
           {isAdmin && ` · ${ok} proveedor${ok === 1 ? "" : "es"} de IA conectado${ok === 1 ? "" : "s"}`}
         </span>
       </div>

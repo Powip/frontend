@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
-import { resolveSuperadminSession } from "@/lib/server/superadminSession";
+import { resolveSuperadminSession, SESION_NO_VALIDADA } from "@/lib/server/superadminSession";
 
 /**
  * FEAT-22 M3 — proxy a GET /shopify/health; el token interno no sale del servidor.
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   const session = await resolveSuperadminSession(authHeader);
   if (!session.ok) {
     const error =
-      session.status === 401 ? "Unauthorized" : session.status === 403 ? "Forbidden: Superadmin access required" : "No se pudo verificar la sesión";
+      session.status === 401 ? "Unauthorized" : session.status === 403 ? "Forbidden: Superadmin access required" : SESION_NO_VALIDADA;
     return NextResponse.json({ error }, { status: session.status });
   }
 

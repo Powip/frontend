@@ -2,6 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import AppContainer from "../AppContainer";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 const publicCatalog = "/live/ee2f3613-9735-4c56-a73e-88ed264a4c1d";
 let mockPathname = publicCatalog;
 let mockAuth: { user: { id: string }; company: { id: string } } | null = null;

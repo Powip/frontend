@@ -114,6 +114,8 @@ const renderScreen = () => {
   const invalidate = jest.spyOn(client, "invalidateQueries");
   const view = render(
     <QueryClientProvider client={client}>
+      {/* En la app van en pestañas distintas: aquí juntas para probar que comparten datos. */}
+      <GestionAlmacenes section="stores" />
       <GestionAlmacenes />
     </QueryClientProvider>,
   );
@@ -441,19 +443,35 @@ describe("Revisión final de la pantalla de almacenes (FEAT-24 H1-A)", () => {
 
     await waitFor(() => expect(sur).toHaveAttribute("aria-disabled", "true"));
     expect(sur).not.toBeDisabled();
-    const storeB = screen.getByLabelText("Almacén por defecto de Aranni");
-    expect(storeB).toHaveAttribute("aria-disabled", "true");
-    expect(storeB).not.toBeDisabled();
 
     // Otro cambio durante el guardado se ignora en el handler.
     await user.selectOptions(within(card("Shalom")).getByLabelText("Tipo de Shalom"), "TIENDA");
-    await user.selectOptions(storeB, "w-shalom");
     expect(mockSetType).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(mockSetDefault).not.toHaveBeenCalled();
 
     resolveType();
     await waitFor(() => expect(sur).not.toHaveAttribute("aria-disabled"));
+  });
+
+  it("mientras guarda el por defecto de una tienda, no acepta otro cambio", async () => {
+    const user = userEvent.setup();
+    let resolveDefault: () => void = () => {};
+    mockSetDefault.mockReturnValue(new Promise<void>((resolve) => (resolveDefault = resolve)));
+    renderScreen();
+    await waitForList();
+
+    const storeB = screen.getByLabelText("Almacén por defecto de Aranni");
+    await user.selectOptions(storeB, "w-shalom");
+    await confirmDefaultChange(user);
+
+    const storeA = screen.getByLabelText("Almacén por defecto de LIVII");
+    await waitFor(() => expect(storeA).toHaveAttribute("aria-disabled", "true"));
+    expect(storeA).not.toBeDisabled();
+    await user.selectOptions(storeA, "w-shalom");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mockSetDefault).toHaveBeenCalledTimes(1);
+
+    resolveDefault();
+    await waitFor(() => expect(storeA).not.toHaveAttribute("aria-disabled"));
   });
 
   it('"Hacer principal" nombra el almacén para los lectores de pantalla', async () => {
@@ -511,12 +529,12 @@ describe("Revisión final de la pantalla de almacenes (FEAT-24 H1-A)", () => {
   });
 
   // F2: la pantalla se ordena como el mockup (tiendas arriba, tabla de almacenes abajo).
-  it("ordena la pantalla en Tiendas y Almacenes y dice qué tiendas usan cada almacén por defecto", async () => {
+  it("separa Tiendas de Almacenes y dice qué tiendas usan cada almacén por defecto", async () => {
     renderScreen();
     await waitForList();
 
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(headings.slice(0, 3)).toEqual(["Tiendas y almacenes", "Tiendas", "Almacenes"]);
+    expect(headings.slice(0, 3)).toEqual(["Tiendas", "Tiendas y almacenes", "Almacenes"]);
     for (const name of ["Almacén", "Tipo", "Tiendas que lo usan por defecto", "Acciones"]) {
       expect(screen.getByRole("columnheader", { name })).toBeInTheDocument();
     }

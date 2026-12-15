@@ -36,6 +36,7 @@ jest.mock("@/services/crmPlanService", () => ({
   disconnectChannelAccount: jest.fn(),
   reconnectChannelAccount: jest.fn(),
   deleteChannelAccount: jest.fn(),
+  dismissInboundFailures: jest.fn(),
 }));
 const m = svc as jest.Mocked<typeof svc>;
 const t = toast as jest.Mocked<typeof toast>;
@@ -192,6 +193,33 @@ describe("ChannelAccountsCard", () => {
     await waitFor(() => expect(screen.queryByTestId("channel-account-a1")).not.toBeInTheDocument());
     // La otra cuenta de la tienda sigue.
     expect(screen.getByTestId("channel-account-a2")).toBeInTheDocument();
+  });
+
+  it("avisa «X mensajes no se pudieron recibir» con el motivo y se va con «Entendido»", async () => {
+    m.listChannelAccounts.mockResolvedValue([
+      account({
+        inboundFailures: {
+          count: 3,
+          lastAt: "2026-12-11T18:09:14.000Z",
+          lastReason: "El mensaje llegó sin los datos del cliente (ni teléfono ni identificador de usuario).",
+        },
+      }),
+    ]);
+    m.dismissInboundFailures.mockResolvedValue({ dismissed: 3 });
+    renderWith(<ChannelAccountsCard />);
+    const aviso = await screen.findByTestId("inbound-failures-a1");
+    expect(aviso).toHaveTextContent("3 mensajes no se pudieron recibir");
+    expect(aviso).toHaveTextContent("sin los datos del cliente");
+    fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+    await waitFor(() => expect(screen.queryByTestId("inbound-failures-a1")).not.toBeInTheDocument());
+    expect(m.dismissInboundFailures).toHaveBeenCalledWith("a1");
+  });
+
+  it("sin mensajes perdidos no hay aviso", async () => {
+    m.listChannelAccounts.mockResolvedValue([account({ inboundFailures: null })]);
+    renderWith(<ChannelAccountsCard />);
+    await screen.findByTestId("channel-account-a1");
+    expect(screen.queryByTestId("inbound-failures-a1")).not.toBeInTheDocument();
   });
 
   it("sin ser dueño o administrador no aparece «Eliminar»", async () => {

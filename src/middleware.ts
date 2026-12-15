@@ -1,6 +1,6 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { logSuperadminAccess } from "@/lib/server/superadminAccessLog";
-import { resolveSuperadminSession } from "@/lib/server/superadminSession";
+import { resolveSuperadminSession, SESION_NO_VALIDADA } from "@/lib/server/superadminSession";
 
 /**
  * Decodifica el payload de un JWT sin verificar la firma: solo para el filtro previo (vencimiento y pista
@@ -87,7 +87,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent) {
           ? "Unauthorized"
           : session.status === 403
             ? "Forbidden: Superadmin access required"
-            : "No se pudo verificar la sesión";
+            : SESION_NO_VALIDADA;
       return NextResponse.json({ error }, { status: session.status });
     }
   }

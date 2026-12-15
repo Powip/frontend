@@ -10,6 +10,8 @@
  */
 
 export const SIMULATED_EMBEDDED_SIGNUP_CODE = "SIMULATED_CODE";
+/** Token de usuario de mentira para «Conectar con Facebook» (Instagram/Messenger); el simulador acepta el prefijo `sim-user-short`. */
+export const SIMULATED_FACEBOOK_LOGIN_TOKEN = "sim-user-short-token";
 /** featureType de Meta para «número que ya usa en el celular» (coexistencia). */
 export const COEXISTENCE_FEATURE_TYPE = "whatsapp_business_app_onboarding";
 const SDK_URL = "https://connect.facebook.net/es_LA/sdk.js";
@@ -31,7 +33,7 @@ export interface EmbeddedSignupResult {
 }
 
 interface FbLoginResponse {
-  authResponse?: { code?: string } | null;
+  authResponse?: { code?: string; accessToken?: string } | null;
   status?: string;
 }
 
@@ -184,12 +186,15 @@ export async function launchEmbeddedSignup(
 
 /**
  * «Conectar con Facebook» para Instagram y Messenger (Facebook Login for Business).
- * Abre FB.login con la configuración de la app (config_id en lugar de scope) y devuelve el `code`
- * que canjea ms-integrations. En modo simulador no abre Meta y devuelve el code fijo.
+ * La configuración de la app («Powip Mensajeria») es de token de acceso de usuario. Para ese tipo, Meta
+ * devuelve el token en `authResponse.accessToken` (flujo implícito, sin `response_type`); el `code` solo
+ * existe en las configuraciones de token de sistema. Por eso no se fuerza `response_type: "code"`: ese
+ * code no se podía canjear («redirect_uri is identical»). ms-integrations alarga el token en el servidor.
+ * En modo simulador no abre Meta y devuelve un token de mentira que el simulador local acepta.
  * https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business
  */
 export async function launchFacebookLogin(config: EmbeddedSignupLaunchConfig): Promise<string> {
-  if (config.simulated) return SIMULATED_EMBEDDED_SIGNUP_CODE;
+  if (config.simulated) return SIMULATED_FACEBOOK_LOGIN_TOKEN;
   if (!config.appId || !config.configId) {
     throw new Error("Falta configurar la app de Meta para «Conectar con Facebook».");
   }
@@ -197,11 +202,11 @@ export async function launchFacebookLogin(config: EmbeddedSignupLaunchConfig): P
   return new Promise<string>((resolve, reject) => {
     fb.login(
       (response) => {
-        const value = response.authResponse?.code;
+        const value = response.authResponse?.accessToken;
         if (value) resolve(value);
         else reject(new EmbeddedSignupCancelledError());
       },
-      { config_id: config.configId, response_type: "code", override_default_response_type: true },
+      { config_id: config.configId },
     );
   });
 }

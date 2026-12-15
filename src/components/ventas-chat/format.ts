@@ -18,6 +18,14 @@ export const CHANNEL_LABEL: Record<ConversationChannel, string> = {
 type PhoneSource = Pick<Conversation, "contactPhone"> &
   Partial<Pick<Conversation, "channel" | "customerPhone">>;
 
+/**
+ * BSUID de WhatsApp (`PE.998…`): identificador del cliente que usa nombre de usuario. No es un teléfono.
+ * Doc: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/
+ */
+export function isBsuid(value: string | null | undefined): boolean {
+  return typeof value === "string" && /^[A-Za-z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/.test(value.trim());
+}
+
 /** Conversación de Messenger o Instagram (su `contactPhone` no es un teléfono). */
 export function isMetaChannel(c: Partial<Pick<Conversation, "channel">>) {
   return !!c.channel && c.channel !== "whatsapp";
@@ -28,7 +36,7 @@ export function isMetaChannel(c: Partial<Pick<Conversation, "channel">>) {
  * del contacto; en Messenger e Instagram, el que el equipo guardó (o null).
  */
 export function phoneForCustomer(c: PhoneSource): string | null {
-  if (!isMetaChannel(c)) return c.contactPhone || null;
+  if (!isMetaChannel(c)) return isBsuid(c.contactPhone) ? null : c.contactPhone || null;
   return c.customerPhone?.trim() || null;
 }
 
@@ -116,7 +124,9 @@ export function contactLabel(
   if (name) return name;
   return c.channel && isMetaChannel(c)
     ? `Contacto de ${CHANNEL_LABEL[c.channel]}`
-    : showPhone(c.contactPhone, masked);
+    : isBsuid(c.contactPhone)
+      ? "Cliente de WhatsApp (usuario)"
+      : showPhone(c.contactPhone, masked);
 }
 
 export function isWindowOpen(c: Pick<Conversation, "windowExpiresAt">, now = Date.now()) {

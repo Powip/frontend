@@ -7,6 +7,7 @@ import {
   Calculator,
   Check,
   CreditCard,
+  Lock,
   type LucideIcon,
   Megaphone,
   MessageCircle,
@@ -18,6 +19,7 @@ import {
   Truck,
 } from "lucide-react";
 import Link from "next/link";
+import { CourierAddonNotice, useCourierLocked } from "@/components/couriers/CourierAddonNotice";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { getDinsidesConnection } from "@/services/dinsidesService";
 import { getMercourierConnection } from "@/services/mercourierService";
@@ -314,8 +316,18 @@ function ConnectedBadge() {
   );
 }
 
+function LockedBadge() {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-100 dark:bg-red-900/40 px-3 py-1 text-xs font-semibold text-red-700 dark:text-red-400">
+      <Lock className="h-3 w-3" aria-hidden="true" />
+      Bloqueado
+    </span>
+  );
+}
+
 export default function IntegracionesHubPage() {
   const { auth } = useAuth();
+  const courierLocked = useCourierLocked();
   const companyId = auth?.company?.id;
   const token = auth?.accessToken;
   const canReadAdvertising = auth?.user.permissions.includes("VIEW_FINANCES") === true;
@@ -502,6 +514,7 @@ export default function IntegracionesHubPage() {
       </HeaderConfig>
 
       <div className="max-w-5xl mx-auto px-6">
+        <CourierAddonNotice className="mb-6" />
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex flex-wrap gap-2">
             {CATEGORY_CHIPS.map((chip) => {
@@ -623,6 +636,8 @@ export default function IntegracionesHubPage() {
                     )}
                     {connected ? "Activado" : "Disponible"}
                   </button>
+                ) : courierLocked && integration.category === "courier" ? (
+                  <LockedBadge />
                 ) : connected ? (
                   <ConnectedBadge />
                 ) : (

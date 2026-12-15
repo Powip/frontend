@@ -219,6 +219,13 @@ export interface EmbeddedSignupConfig {
 /** «Conectar con Facebook» de Instagram y Messenger: misma forma que la de WhatsApp. */
 export type MetaLoginConfig = EmbeddedSignupConfig;
 
+/** Una página que el token de Facebook deja ver (con su Instagram profesional vinculado, si tiene). */
+export interface MetaLoginPageOption {
+  pageId: string;
+  pageName: string | null;
+  instagram: { id: string; username: string | null; name: string | null } | null;
+}
+
 export interface MetaLoginPageResult {
   pageId: string;
   pageName: string | null;

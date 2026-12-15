@@ -35,6 +35,7 @@ jest.mock("@/services/crmTeamService", () => ({
   getEmbeddedSignupConfig: jest.fn(),
   completeEmbeddedSignup: jest.fn(),
   getMetaLoginConfig: jest.fn(),
+  listMetaLoginPages: jest.fn(),
   completeMetaLogin: jest.fn(),
   listMetaAccounts: jest.fn(),
   connectMetaAccount: jest.fn(),
@@ -787,6 +788,9 @@ describe("Ajustes · Instagram y Messenger", () => {
       simulated: true,
       missing: [],
     });
+    team.listMetaLoginPages.mockResolvedValue([
+      { pageId: "page-1", pageName: "Mi página", instagram: { id: "ig-1", username: "mitienda", name: null } },
+    ]);
     team.completeMetaLogin.mockResolvedValue({
       accounts: [
         account({ id: "m1", channel: "messenger", accountId: "page-1", pageId: "page-1", name: "Mi página" }),
@@ -801,12 +805,21 @@ describe("Ajustes · Instagram y Messenger", () => {
     const btn = await within(card("meta")).findByRole("button", { name: "Conectar con Facebook" });
     await waitFor(() => expect(btn).toBeEnabled());
     fireEvent.click(btn);
+    // Tras volver de Meta se listan las páginas con el token (flujo implícito) y no se conecta nada todavía.
+    await waitFor(() => expect(team.listMetaLoginPages).toHaveBeenCalledWith({ accessToken: "sim-user-short-token" }));
+    expect(team.completeMetaLogin).not.toHaveBeenCalled();
+    // Una sola página viene marcada: se confirma y se conecta solo esa.
+    expect(await screen.findByTestId("meta-login-page-page-1")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Conectar 1 página" }));
     await waitFor(() =>
       expect(team.completeMetaLogin).toHaveBeenCalledWith({
-        code: "SIMULATED_CODE",
+        accessToken: "sim-user-short-token",
+        pageIds: ["page-1"],
         channels: ["instagram", "messenger"],
       }),
     );
+    // El selector se cierra y el token no queda a la vista.
+    await waitFor(() => expect(screen.queryByTestId("meta-login-pages")).not.toBeInTheDocument());
     expect(
       await within(card("meta")).findByText(/Cuenta conectada: Messenger · Mi página, Instagram · @mitienda/),
     ).toBeInTheDocument();
@@ -833,6 +846,10 @@ describe("Ajustes · Instagram y Messenger", () => {
       simulated: true,
       missing: [],
     });
+    team.listMetaLoginPages.mockResolvedValue([
+      { pageId: "page-1", pageName: "Mi página", instagram: { id: "ig-1", username: "mitienda", name: null } },
+      { pageId: "page-2", pageName: "Otra", instagram: { id: "ig-2", username: "otra", name: null } },
+    ]);
     team.completeMetaLogin.mockResolvedValue({
       accounts: [account({ id: "i1", channel: "instagram", accountId: "ig-1", pageId: "page-1", name: "@mitienda" })],
       pages: [
@@ -845,8 +862,15 @@ describe("Ajustes · Instagram y Messenger", () => {
     const btn = await within(card("meta")).findByRole("button", { name: "Conectar con Facebook" });
     await waitFor(() => expect(btn).toBeEnabled());
     fireEvent.click(btn);
+    fireEvent.click(await screen.findByTestId("meta-login-page-page-1"));
+    fireEvent.click(screen.getByTestId("meta-login-page-page-2"));
+    fireEvent.click(screen.getByRole("button", { name: "Conectar 2 páginas" }));
     await waitFor(() =>
-      expect(team.completeMetaLogin).toHaveBeenCalledWith({ code: "SIMULATED_CODE", channels: ["instagram"] }),
+      expect(team.completeMetaLogin).toHaveBeenCalledWith({
+        accessToken: "sim-user-short-token",
+        pageIds: ["page-1", "page-2"],
+        channels: ["instagram"],
+      }),
     );
     expect(await screen.findByTestId("meta-login-warnings")).toHaveTextContent(
       "Página Otra: Meta rechazó la suscripción",
@@ -854,7 +878,7 @@ describe("Ajustes · Instagram y Messenger", () => {
     expect(within(card("meta")).getByText(/Cuenta conectada: Instagram · @mitienda/)).toBeInTheDocument();
   });
 
-  it("si Meta rechaza el código muestra el error", async () => {
+  it("si Meta rechaza el inicio de sesión muestra el error y no conecta nada", async () => {
     team.getMetaLoginConfig.mockResolvedValue({
       enabled: true,
       appId: "app",
@@ -863,7 +887,7 @@ describe("Ajustes · Instagram y Messenger", () => {
       simulated: true,
       missing: [],
     });
-    team.completeMetaLogin.mockRejectedValue(
+    team.listMetaLoginPages.mockRejectedValue(
       Object.assign(new Error("x"), {
         isAxiosError: true,
         response: { status: 422, data: { message: "Meta rechazó el código de inicio de sesión" } },
@@ -876,7 +900,90 @@ describe("Ajustes · Instagram y Messenger", () => {
     expect(await within(card("meta")).findByRole("alert")).toHaveTextContent(
       "Meta rechazó el código de inicio de sesión",
     );
+    expect(screen.queryByTestId("meta-login-pages")).not.toBeInTheDocument();
+    expect(team.completeMetaLogin).not.toHaveBeenCalled();
     expect(plan.connectChannelAccount).not.toHaveBeenCalled();
+  });
+
+  describe("elegir páginas tras «Conectar con Facebook»", () => {
+    const THREE_PAGES = [
+      { pageId: "page-a", pageName: "Tienda A", instagram: { id: "ig-a", username: "tienda.a", name: null } },
+      { pageId: "page-b", pageName: "Tienda B", instagram: null },
+      { pageId: "page-c", pageName: "Tienda C", instagram: { id: "ig-c", username: "tienda.c", name: null } },
+    ];
+
+    const openPicker = async () => {
+      team.getMetaLoginConfig.mockResolvedValue({
+        enabled: true,
+        appId: "app",
+        configId: "cfg",
+        apiVersion: "v26.0",
+        simulated: true,
+        missing: [],
+      });
+      team.listMetaLoginPages.mockResolvedValue(THREE_PAGES);
+      setup();
+      const btn = await within(card("meta")).findByRole("button", { name: "Conectar con Facebook" });
+      await waitFor(() => expect(btn).toBeEnabled());
+      fireEvent.click(btn);
+      await screen.findByTestId("meta-login-pages");
+    };
+
+    it("con varias páginas ninguna viene marcada y no se puede confirmar sin elegir", async () => {
+      await openPicker();
+      expect(screen.getByTestId("meta-login-page-page-a")).not.toBeChecked();
+      expect(screen.getByTestId("meta-login-page-page-b")).not.toBeChecked();
+      expect(screen.getByTestId("meta-login-page-page-c")).not.toBeChecked();
+      expect(screen.getByTestId("meta-login-confirm")).toBeDisabled();
+      expect(screen.getByText("Instagram @tienda.a")).toBeInTheDocument();
+      expect(screen.getByText(/Sin Instagram profesional vinculado \(solo Messenger\)/)).toBeInTheDocument();
+      expect(team.completeMetaLogin).not.toHaveBeenCalled();
+    });
+
+    it("solo conecta las páginas marcadas (1 de 3)", async () => {
+      team.completeMetaLogin.mockResolvedValue({
+        accounts: [account({ id: "m1", channel: "messenger", accountId: "page-c", pageId: "page-c", name: "Tienda C" })],
+        pages: [{ pageId: "page-c", pageName: "Tienda C", subscribed: true }],
+      });
+      await openPicker();
+      fireEvent.click(screen.getByTestId("meta-login-page-page-c"));
+      fireEvent.click(screen.getByRole("button", { name: "Conectar 1 página" }));
+      await waitFor(() =>
+        expect(team.completeMetaLogin).toHaveBeenCalledWith({
+          accessToken: "sim-user-short-token",
+          pageIds: ["page-c"],
+          channels: ["instagram", "messenger"],
+        }),
+      );
+      expect(plan.connectChannelAccount).toHaveBeenCalledTimes(1);
+      expect(plan.connectChannelAccount).toHaveBeenCalledWith(expect.objectContaining({ accountId: "page-c" }));
+    });
+
+    it("desmarcar quita la página de la lista que se envía", async () => {
+      team.completeMetaLogin.mockResolvedValue({ accounts: [], pages: [] });
+      await openPicker();
+      fireEvent.click(screen.getByTestId("meta-login-page-page-a"));
+      fireEvent.click(screen.getByTestId("meta-login-page-page-c"));
+      fireEvent.click(screen.getByTestId("meta-login-page-page-a"));
+      fireEvent.click(screen.getByRole("button", { name: "Conectar 1 página" }));
+      await waitFor(() =>
+        expect(team.completeMetaLogin).toHaveBeenCalledWith(expect.objectContaining({ pageIds: ["page-c"] })),
+      );
+    });
+
+    it("«Solo Instagram» no deja marcar una página sin Instagram", async () => {
+      await openPicker();
+      fireEvent.change(screen.getByLabelText("Qué conectar"), { target: { value: "instagram" } });
+      expect(screen.getByTestId("meta-login-page-page-b")).toBeDisabled();
+      expect(screen.getByTestId("meta-login-page-page-a")).toBeEnabled();
+    });
+
+    it("Cancelar cierra la lista sin conectar nada", async () => {
+      await openPicker();
+      fireEvent.click(screen.getByTestId("meta-login-cancel"));
+      expect(screen.queryByTestId("meta-login-pages")).not.toBeInTheDocument();
+      expect(team.completeMetaLogin).not.toHaveBeenCalled();
+    });
   });
 
   it("eliminar pide confirmación y llama al endpoint con el id", async () => {

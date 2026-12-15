@@ -20,6 +20,7 @@ import axios from "axios";
 import { GATEWAY } from "@/lib/gateway";
 import { isSuperadmin } from "@/config/permissions.config";
 import { tokenStore } from "@/lib/tokenStore";
+import { tokenDePaso } from "@/lib/superadmin/tokenDePaso";
 import { installTrackingTokenCapture } from "@/lib/trackingToken";
 import { markManualLogout, markSessionStarted } from "@/lib/sessionExpiry";
 import {
@@ -448,6 +449,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const accessToken = tokenStore.get();
     // A late refresh response must not restore the cookie after logout.
     cancelSessionRefresh();
+    // FEAT-37 T5-8: el token de paso de la 2FA del superadmin vive solo en memoria y se va con la sesión.
+    tokenDePaso.limpiar();
     // Antes de vaciar la sesión: AuthGuard no debe guardar destino de retorno.
     markManualLogout();
     ++sessionVersion.current;

@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
   Search, FilterX, MoreVertical, Rocket, ChevronLeft, ChevronRight,
-  Loader2, ExternalLink, History, Edit2, CheckSquare, Users, MessageSquare,
+  Loader2, History, Edit2, CheckSquare, Users, MessageSquare,
   RefreshCw
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,12 @@ import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { StatusBadge, ACTIVACION_STATES, getStatusLabel } from './StatusBadge';
 import { LeadActivitiesDrawer } from './LeadActivitiesDrawer';
+import { LeadAltaDialog } from './LeadAltaDialog';
 import { Checkbox } from '@/components/ui/checkbox';
+
+// Una activación que ya tiene su alta no la ofrece: un segundo alta pisaría el vínculo con la primera empresa.
+const ESTADOS_CON_ALTA = ['alta_completa', 'activo'];
+const puedeDarDeAlta = (item: { activation_status?: string }) => !ESTADOS_CON_ALTA.includes(item.activation_status ?? '');
 
 interface ActivacionTableProps {
   activations: any[];
@@ -44,6 +49,8 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedActivation, setSelectedActivation] = useState<any>(null);
   const [isActivitiesOpen, setIsActivitiesOpen] = useState(false);
+  /** La activación a la que se le abre el alta completa (la fila misma: su `id` es el de la activación). */
+  const [activationToAlta, setActivationToAlta] = useState<any>(null);
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
   
   // Mass update state
@@ -127,7 +134,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
 
       toast.success("Lead devuelto al CRM Comercial");
       router.refresh();
-    } catch (e) {
+    } catch {
       toast.error("Error al resetear lead");
     } finally {
       setIsUpdating(null);
@@ -156,7 +163,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
 
       toast.success("Lead eliminado permanentemente");
       router.refresh();
-    } catch (e) {
+    } catch {
       toast.error("Error al eliminar lead");
     } finally {
       setIsUpdating(null);
@@ -208,7 +215,7 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
       setMassStatus('');
       setMassAssignedTo('');
       router.refresh();
-    } catch (e: any) {
+    } catch {
       toast.error('Ocurrió un error al aplicar acciones masivas');
     } finally {
       setIsMassUpdating(false);
@@ -445,6 +452,14 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuSeparator />
+                      {puedeDarDeAlta(item) && (
+                        <DropdownMenuItem
+                          className="gap-2 text-sm cursor-pointer rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400"
+                          onClick={() => setActivationToAlta(item)}
+                        >
+                          <Rocket className="h-3.5 w-3.5" /> Dar de alta
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         className="gap-2 text-sm cursor-pointer rounded-md text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/10"
                         onClick={() => handleResetToLead(item)}
@@ -492,6 +507,10 @@ export const ActivacionTable: React.FC<ActivacionTableProps> = ({
             </Button>
           </div>
         </div>
+      )}
+
+      {activationToAlta && (
+        <LeadAltaDialog lead={activationToAlta} token={token} onClose={() => setActivationToAlta(null)} />
       )}
 
       {selectedActivation?.lead_id && (

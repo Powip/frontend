@@ -63,4 +63,28 @@ describe("useChatSuggestion según el modo de Pau", () => {
     expect(result.current?.text).toBeTruthy();
     expect(mockDetect).toHaveBeenCalledWith("c1", conversation.lastInboundAt, true);
   });
+
+  it("ya contestado (último mensaje nuestro, posterior al del cliente): sin tarjeta ni consulta a la IA", () => {
+    mockMode = "auto";
+    const answered = {
+      ...conversation,
+      lastMessageDirection: "out",
+      lastMessageAt: "2026-11-24T10:00:32Z",
+    } as unknown as Conversation;
+    const { result } = renderHook(() => useChatSuggestion(answered, true));
+    expect(result.current).toBeNull();
+    expect(mockDetect).toHaveBeenCalledWith("c1", answered.lastInboundAt, false);
+  });
+
+  it("último mensaje del cliente (sin contestar): sigue sugiriendo", () => {
+    mockMode = "auto";
+    const pending = {
+      ...conversation,
+      lastMessageDirection: "in",
+      lastMessageAt: "2026-11-24T10:00:00Z",
+    } as unknown as Conversation;
+    const { result } = renderHook(() => useChatSuggestion(pending, true));
+    expect(result.current?.text).toBeTruthy();
+    expect(mockDetect).toHaveBeenCalledWith("c1", pending.lastInboundAt, true);
+  });
 });

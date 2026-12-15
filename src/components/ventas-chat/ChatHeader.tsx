@@ -19,7 +19,7 @@ import LostReasonDialog from "./LostReasonDialog";
 import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
 import { initials } from "./conversationWait";
-import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isMetaChannel, showPhone } from "./format";
+import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
 
 /** Etiqueta corta de la tienda del chat (KUNCA, LIVII…). */
 export function StoreBadge({ name, className }: { name: string; className?: string }) {
@@ -176,7 +176,9 @@ export default function ChatHeader({
   const name = contactLabel(conversation, phoneMasked);
   const phone = isMetaChannel(conversation)
     ? (showPhone(conversation.customerPhone, phoneMasked) ?? "Sin teléfono")
-    : showPhone(conversation.contactPhone, phoneMasked);
+    : isBsuid(conversation.contactPhone)
+      ? "Sin teléfono (usa nombre de usuario)"
+      : showPhone(conversation.contactPhone, phoneMasked);
 
   return (
     <header className="space-y-1.5 border-b px-3 py-2" data-testid="chat-header">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -40,6 +40,8 @@ import {
 } from "@/features/whatsapp/utils/whatsapp-permissions.util";
 import { cn } from "@/lib/utils";
 import { AppOnlyNumberDialog } from "./AppOnlyNumberDialog";
+import { QrConnectDialog } from "./QrConnectDialog";
+import { QrSessionsSection } from "./QrSessionsSection";
 import { AssistedQueueSection } from "./AssistedQueueSection";
 import { ChangeConnectionTypeDialog, changeWarnings } from "./ChangeConnectionTypeDialog";
 import { ConnectedNumberSection } from "./ConnectedNumberSection";
@@ -56,6 +58,13 @@ import { MessagingCostSection } from "./MessagingCostSection";
 import { StoreNumbersSection } from "./StoreNumbersSection";
 import { type AddNumberMode, StoreWhatsAppNumbersSection } from "./StoreWhatsAppNumbersSection";
 import { TestMessageSection } from "./TestMessageSection";
+
+const ADD_MODE_BY_TYPE: Record<WhatsAppConnectionType, AddNumberMode> = {
+  [WHATSAPP_CONNECTION_TYPES.API]: "api",
+  [WHATSAPP_CONNECTION_TYPES.COEXISTENCE]: "coex",
+  [WHATSAPP_CONNECTION_TYPES.APP_MANUAL]: "app",
+  [WHATSAPP_CONNECTION_TYPES.QR]: "qr",
+};
 
 export interface ConnectionViewProps {
   stores: { id: string; name: string }[];
@@ -81,10 +90,15 @@ export interface ConnectionViewProps {
   /** Números conectados con coexistencia (siguen en la app del celular). */
   coexistence?: WhatsAppCoexistenceState[];
   initialSignup?: { storeId: string; phase: SignupPhase } | null;
+  /** El servidor permite «Conectar con QR» (no oficial) a este usuario. */
+  qrAllowed?: boolean;
   onRetry?: () => void;
+  /** Selector «Número para los avisos» de una tienda sin número propio (lo pone la pestaña). */
+  renderNotificationNumber?: (store: { id: string; name: string }) => ReactNode;
 }
 
 export function ConnectionView({
+  renderNotificationNumber,
   stores,
   storeId,
   onStoreChange,
@@ -106,6 +120,7 @@ export function ConnectionView({
   mutations,
   coexistence = [],
   initialSignup = null,
+  qrAllowed = false,
   onRetry,
 }: ConnectionViewProps) {
   const [signup, setSignup] = useState<{
@@ -113,7 +128,7 @@ export function ConnectionView({
     phase?: SignupPhase;
     mode?: AddNumberMode;
   } | null>(initialSignup);
-  // Cambio de modo pedido desde las tarjetas «Tipo de conexión».
+  // Cambio de modo (con número ya conectado) pedido desde las tarjetas «Tipo de conexión».
   const [change, setChange] = useState<{ storeId: string; target: WhatsAppConnectionType } | null>(
     null,
   );
@@ -165,7 +180,8 @@ export function ConnectionView({
       ? "neutral"
       : status.data.state === WHATSAPP_CONNECTION_STATES.CONNECTED
         ? "connected"
-        : status.data.state === WHATSAPP_CONNECTION_STATES.NAME_IN_REVIEW
+        : status.data.state === WHATSAPP_CONNECTION_STATES.NAME_IN_REVIEW ||
+            status.data.needsNumberChoice
           ? "warn"
           : "err";
 
@@ -217,11 +233,10 @@ export function ConnectionView({
   };
   const requestChange = (target: WhatsAppConnectionType) => {
     setChange(null);
+    // Sin números la tarjeta es la que conecta: mismo paso que su botón de «Números de <tienda>».
     if (numbers.length === 0) {
-      setTypeNotice({
-        storeId: store.id,
-        text: `Todavía no hay un número conectado en ${store.name}. Elige cómo conectarlo abajo, en «Números de ${store.name}».`,
-      });
+      setTypeNotice(null);
+      setSignup({ storeId: store.id, mode: ADD_MODE_BY_TYPE[target] });
       return;
     }
     if (numbers.every((item) => item.connectionType === target)) {
@@ -306,7 +321,19 @@ export function ConnectionView({
         blockedReason={connectionPermission}
         mutations={mutations}
         onAdd={(mode) => setSignup({ storeId: store.id, mode })}
+        qrAllowed={qrAllowed}
       />
+
+      {qrAllowed && (
+        <QrSessionsSection
+          key={`qr-${store.id}`}
+          storeId={store.id}
+          storeName={store.name}
+          onScan={() => setSignup({ storeId: store.id, mode: "qr" })}
+        />
+      )}
+
+      {renderNotificationNumber?.(store)}
 
       <div className="grid grid-cols-1 items-start gap-5 min-[1050px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <ConnectedNumberSection
@@ -422,7 +449,20 @@ export function ConnectionView({
           onClose={() => setSignup(null)}
         />
       )}
-      {signup && signupStore && signup.mode !== "manual" && signup.mode !== "app" && (
+      {signup && signupStore && signup.mode === "qr" && (
+        <QrConnectDialog
+          storeId={signupStore.id}
+          storeName={signupStore.name}
+          agents={agents.kind === "ready" ? agents.data : []}
+          onConnected={onRetry}
+          onClose={() => setSignup(null)}
+        />
+      )}
+      {signup &&
+        signupStore &&
+        signup.mode !== "manual" &&
+        signup.mode !== "app" &&
+        signup.mode !== "qr" && (
         <ConnectNumberDialog
           storeId={signupStore.id}
           storeName={signupStore.name}
@@ -437,6 +477,9 @@ export function ConnectionView({
           selectSignupPhone={signupAvailable ? mutations.selectSignupPhone : undefined}
           initialPhase={signup.phase}
           agents={agents.kind === "ready" ? agents.data : []}
+          onChooseQr={
+            qrAllowed ? () => setSignup({ storeId: signupStore.id, mode: "qr" }) : undefined
+          }
           onClose={() => setSignup(null)}
         />
       )}

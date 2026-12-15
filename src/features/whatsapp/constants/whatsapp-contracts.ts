@@ -196,6 +196,12 @@ export const WHATSAPP_CONTRACTS = {
     status: CONFIRMED,
     evidence: "src/features/whatsapp/api/settings-ops.api.ts",
   },
+  qrConnection: {
+    id: "C-QR",
+    label: "Conexión no oficial por QR (WhatsApp Web)",
+    status: CONFIRMED,
+    evidence: "ms-integrations src/whatsapp/infrastructure/http/controllers/wa-qr.controller.ts",
+  },
 } as const satisfies Record<string, WhatsAppContract>;
 
 export type WhatsAppContractKey = keyof typeof WHATSAPP_CONTRACTS;

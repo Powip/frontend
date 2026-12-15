@@ -3,6 +3,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import AppContainer from "../AppContainer";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 
+jest.mock("@/components/couriers/CourierAddonNotice", () => ({
+  CourierAddonNotice: () => null,
+  CourierAddonReminder: () => null,
+  useCourierLocked: () => false,
+}));
+
 let mockPathname = "/operaciones";
 jest.mock("@/components/gre/GreCredentialsNotice", () => ({ __esModule: true, default: () => null }));
 jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));

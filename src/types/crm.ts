@@ -542,6 +542,11 @@ export interface PauSettings {
   mode: PauMode;
   /** Modo por tienda (`storeId` → modo); manda sobre `mode`. */
   storeModes?: Record<string, PauMode>;
+  /**
+   * Modo por número (id de la cuenta del canal, `channelAccountId` del chat → modo).
+   * Manda sobre el de la tienda. Falta si el servidor es anterior.
+   */
+  channelModes?: Record<string, PauMode>;
   instructions: string;
   knowledge: string;
   monthlyTokenCap: number | null;
@@ -614,6 +619,8 @@ export interface PauSettingsInput {
   mode?: PauMode;
   /** Se mezcla con lo guardado: solo cambian las tiendas enviadas. */
   storeModes?: Record<string, PauMode>;
+  /** Se mezcla con lo guardado; `null` quita el modo propio del número (vuelve al de su tienda). */
+  channelModes?: Record<string, PauMode | null>;
   instructions?: string;
   knowledge?: string;
   /** null quita el tope. */
