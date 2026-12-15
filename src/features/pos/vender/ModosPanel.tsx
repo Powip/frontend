@@ -31,7 +31,7 @@ import {
 import { listQuotations, quotationError } from "@/services/quotationService";
 import { adjustStock } from "@/services/stockAdjustmentService";
 import type { Quotation } from "@/types/quotations";
-import { Campo, inputCls, PinDialog, POS_KEYS, Tabla } from "../PosUi";
+import { Campo, inputCls, POS_KEYS, Tabla } from "../PosUi";
 import { fechaHora, type LineaCarrito, r2, r3, soles } from "../posCalc";
 import { CARRITO_VACIO, type Carrito, type ItemCatalogo, nombreItem, useCatalogo } from "./carrito";
 
@@ -515,11 +515,10 @@ function canalCompra(canal: string | null | undefined) {
 
 export function DevolucionPanel({
   caja,
-  acceso,
   filas,
 }: {
   caja: PosCaja;
-  acceso: PosAcceso;
+  acceso?: PosAcceso;
   filas: ItemCatalogo[];
 }) {
   const qc = useQueryClient();
@@ -529,7 +528,6 @@ export function DevolucionPanel({
   const [cantidades, setCantidades] = useState<Record<number, number>>({});
   const [tipo, setTipo] = useState<"REEMBOLSO" | "CAMBIO">("REEMBOLSO");
   const [motivo, setMotivo] = useState(MOTIVOS_DEVOLUCION[0]);
-  const [pedirPin, setPedirPin] = useState(false);
   const [hecha, setHecha] = useState<(PosDevolucion & { stockOk: boolean }) | null>(null);
 
   const busqueda = useQuery({
@@ -549,11 +547,9 @@ export function DevolucionPanel({
     sel: cantidades[i.indice] ?? 0,
   }));
   const monto = r2(lineas.reduce((s, l) => s + l.precioNeto * l.sel, 0));
-  const conPin =
-    !!elegida && (!elegida.dentroDePolitica || monto > acceso.config.montoReembolsoPin);
 
   const devolver = useMutation({
-    mutationFn: async (pin?: string) => {
+    mutationFn: async () => {
       const origen = elegida as PosDevolucionResultado;
       const d = await posApi.crearDevolucion({
         cajaId: caja.id,
@@ -561,7 +557,6 @@ export function DevolucionPanel({
         items: lineas.filter((l) => l.sel > 0).map((l) => ({ indice: l.indice, cantidad: l.sel })),
         tipo,
         motivo,
-        ...(pin ? { pin } : {}),
       });
       // El stock vuelve al almacén del punto de venta con el ajuste de inventario que ya existe en Powip.
       let stockOk = true;
@@ -596,8 +591,7 @@ export function DevolucionPanel({
   });
   const confirmar = () => {
     if (monto <= 0) return toast.error("Indica cuántas unidades se devuelven.");
-    if (conPin) return setPedirPin(true);
-    devolver.mutate(undefined);
+    devolver.mutate();
   };
 
   return (
@@ -655,7 +649,7 @@ export function DevolucionPanel({
                   r.dentroDePolitica ? (
                     <Badge variant="success">Dentro del plazo</Badge>
                   ) : (
-                    <Badge variant="warning">{r.dias} días · con PIN</Badge>
+                    <Badge variant="warning">{r.dias} días · fuera del plazo</Badge>
                   ),
               },
               {
@@ -739,12 +733,6 @@ export function DevolucionPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-foreground">
               Monto: <b data-testid="pos-devolucion-monto">{soles(monto)}</b>
-              {conPin && (
-                <span className="text-yellow-700 dark:text-yellow-400">
-                  {" "}
-                  · necesita PIN de supervisor
-                </span>
-              )}
             </p>
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setElegida(null)}>
@@ -762,19 +750,6 @@ export function DevolucionPanel({
           </div>
         </div>
       )}
-      <PinDialog
-        open={pedirPin}
-        detalle={
-          elegida?.dentroDePolitica
-            ? `El monto supera ${soles(acceso.config.montoReembolsoPin)}.`
-            : `La venta pasó el plazo de ${acceso.config.diasDevolucion} días para devoluciones.`
-        }
-        onClose={() => setPedirPin(false)}
-        onOk={(pin) => {
-          setPedirPin(false);
-          devolver.mutate(pin);
-        }}
-      />
     </Seccion>
   );
 }
