@@ -132,6 +132,45 @@ describe("botón y diálogo", () => {
     expect(await screen.findByRole("dialog", { name: "Detalle anidado" })).toHaveTextContent("Detalle de o-2");
   });
 
+  it("garantía: cambia por el mismo producto con motivo «Garantía» y lo deja buscar también", async () => {
+    jest.mocked(createOrderExchange).mockResolvedValueOnce({ ...EXCHANGE, priceDifference: 0, reason: "Garantía" });
+    jest.mocked(searchReconciliationVariants).mockResolvedValue([
+      { variant_id: "v-polo", product_name: "Polo", sku: "SKU-polo", company_sku: "SKU-polo", attribute_values: { Talla: "M" }, product_type: "variantes", tracking_mode: "NONE" },
+    ]);
+    const user = userEvent.setup();
+    renderSection();
+    expect(await screen.findByText(/no anules la venta/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Cambiar producto" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: /Polo · M/ }));
+    // El buscador ya no esconde el mismo producto.
+    await user.type(within(dialog).getByLabelText("Producto nuevo"), "polo");
+    expect(await within(dialog).findByRole("button", { name: /Polo · M/ })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Mismo producto (garantía)" }));
+    expect(within(dialog).getByRole("button", { name: "Mismo producto (garantía)" })).toBeDisabled();
+    expect(within(dialog).getByText(/elige «Merma» si no se puede vender/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Motivo/)).toHaveValue("Garantía");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar cambio" }));
+
+    await within(dialog).findByText("Cambio registrado");
+    expect(jest.mocked(createOrderExchange).mock.calls[0][1]).toEqual({
+      lines: [{ itemId: "polo", newVariantId: "v-polo", quantity: 1 }],
+      reason: "Garantía",
+    });
+  });
+
+  it("garantía: no pisa un motivo ya escrito", async () => {
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(await screen.findByRole("button", { name: "Cambiar producto" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: /Polo · M/ }));
+    await user.type(within(dialog).getByLabelText(/^Motivo/), "Costura abierta");
+    await user.click(within(dialog).getByRole("button", { name: "Mismo producto (garantía)" }));
+    expect(within(dialog).getByLabelText(/^Motivo/)).toHaveValue("Costura abierta");
+  });
+
   it("no deja pedir más unidades de las que quedan por cambiar", async () => {
     const user = userEvent.setup();
     renderSection();
