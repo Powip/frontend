@@ -37,3 +37,8 @@ it("bloque: encendido, o apagado con al menos un campo obligatorio", () => {
   expect(isBlockVisible(picking, "no-existe")).toBe(false);
   expect(isBlockVisible(picking, "constructor")).toBe(false);
 });
+it("bloque que la plantilla no trae = no visible, aunque figure en required (mockup blkOn)", () => {
+  expect(isBlockVisible(withConfig(picking, { required: { "no-existe": ["x"] } }), "no-existe")).toBe(false);
+  const sinIdent = withConfig(picking, { blocks: picking.config.blocks.filter((b) => b.id !== "ident"), required: { ident: ["numero"] } });
+  expect(isBlockVisible(sinIdent, "ident")).toBe(false);
+});

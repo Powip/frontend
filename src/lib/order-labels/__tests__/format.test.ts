@@ -30,6 +30,10 @@ it("zona", () => {
   expect(labelZona(ORD_158663)).toBe("Provincias");
   expect(labelZona({ provincia: null, departamento: null })).toBeNull();
   expect(labelZona({ provincia: "  ", departamento: "" })).toBeNull();
+  // Con uno de los dos datos vacío tampoco se sabe: no se adivina «Provincias»
+  expect(labelZona({ provincia: "Lima", departamento: null })).toBeNull();
+  expect(labelZona({ provincia: null, departamento: "Lima" })).toBeNull();
+  expect(labelZona({ provincia: "Arequipa", departamento: " " })).toBeNull();
   // Lima provincia pero otro departamento (o al revés) no es Lima
   expect(labelZona({ provincia: "Lima", departamento: "Callao" })).toBe("Provincias");
   expect(labelZona({ provincia: "Huaral", departamento: "Lima" })).toBe("Provincias");

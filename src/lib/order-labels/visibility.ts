@@ -21,10 +21,14 @@ function findBlock(template: LabelTemplate, blockId: string) {
   return Array.isArray(blocks) ? blocks.find((b) => b?.id === blockId) : undefined;
 }
 
-/** El bloque se imprime: está encendido o tiene al menos un campo obligatorio. */
+/**
+ * El bloque se imprime: la plantilla lo trae y está encendido o tiene al menos un campo obligatorio.
+ * Un bloque que no está en `config.blocks` nunca se ve, aunque figure en `required` (mockup `blkOn`).
+ */
 export function isBlockVisible(template: LabelTemplate, blockId: string): boolean {
-  if (requiredFields(template, blockId).length > 0) return true;
-  return findBlock(template, blockId)?.on === true;
+  const block = findBlock(template, blockId);
+  if (!block) return false;
+  return block.on === true || requiredFields(template, blockId).length > 0;
 }
 
 /** El campo se imprime: es obligatorio, o su bloque está encendido y el campo también. */

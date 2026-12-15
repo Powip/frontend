@@ -43,13 +43,13 @@ const fold = (value: string | null | undefined): string =>
   (value ?? "").trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /**
- * «Lima» si departamento y provincia son Lima; si no, «Provincias» (doc §7, Zona). Sin ninguno de los
- * dos datos no se sabe: `null`, y quien imprime omite la zona.
+ * «Lima» si departamento y provincia son Lima; si no, «Provincias» (doc §7, Zona). Si falta cualquiera
+ * de los dos datos no se sabe (no se adivina): `null`, y quien imprime omite la zona.
  */
 export function labelZona(o: Pick<LabelOrder, "provincia" | "departamento">): "Lima" | "Provincias" | null {
   const provincia = fold(o.provincia);
   const departamento = fold(o.departamento);
-  if (provincia === "" && departamento === "") return null;
+  if (provincia === "" || departamento === "") return null;
   return provincia === "lima" && departamento === "lima" ? "Lima" : "Provincias";
 }
 
