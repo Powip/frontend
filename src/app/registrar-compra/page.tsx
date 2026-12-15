@@ -32,6 +32,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -167,6 +168,8 @@ function RegistrarCompraForm() {
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
+  const [bulkCost, setBulkCost] = useState("");
 
   // Submitting
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -346,6 +349,7 @@ function RegistrarCompraForm() {
 
   const removeFromCart = (cartItemId: string) => {
     setCart((prev) => prev.filter((item) => item.id !== cartItemId));
+    setSelectedLineIds((prev) => prev.filter((id) => id !== cartItemId));
   };
 
   const updateCartItem = (
@@ -359,6 +363,42 @@ function RegistrarCompraForm() {
         return { ...item, [field]: value };
       }),
     );
+  };
+
+  // Solo cuentan las líneas elegidas que siguen en el carrito.
+  const selectedInCart = cart.filter((item) => selectedLineIds.includes(item.id));
+  const allSelected = cart.length > 0 && selectedInCart.length === cart.length;
+
+  const toggleLine = (cartItemId: string, checked: boolean) => {
+    setSelectedLineIds((prev) =>
+      checked
+        ? prev.includes(cartItemId) ? prev : [...prev, cartItemId]
+        : prev.filter((id) => id !== cartItemId),
+    );
+  };
+
+  const toggleAllLines = (checked: boolean) => {
+    setSelectedLineIds(checked ? cart.map((item) => item.id) : []);
+  };
+
+  const applyBulkCost = () => {
+    if (formLocked) return;
+    const raw = bulkCost.trim().replace(",", ".");
+    const value = Number(raw);
+    if (raw === "" || !Number.isFinite(value) || value < 0) {
+      toast.error("Escribe un costo válido (0 o más)");
+      return;
+    }
+    if (selectedInCart.length === 0) {
+      toast.error("Elige al menos una línea o marca «Seleccionar todas»");
+      return;
+    }
+    const cost = Math.round(value * 100) / 100;
+    const ids = new Set(selectedInCart.map((item) => item.id));
+    setCart((prev) =>
+      prev.map((item) => (ids.has(item.id) ? { ...item, unitCost: cost } : item)),
+    );
+    toast.success(`Costo ${cost.toFixed(2)} aplicado a ${ids.size} línea${ids.size === 1 ? "" : "s"}`);
   };
 
   const handleCreateProduct = () => {
@@ -462,6 +502,7 @@ function RegistrarCompraForm() {
 
   const clearCart = () => {
     setCart([]);
+    setSelectedLineIds([]);
     toast.info("Carrito vaciado");
   };
 
@@ -916,10 +957,54 @@ function RegistrarCompraForm() {
                     </p>
                   </div>
                 ) : (
+                  <>
+                  <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3" data-testid="bulk-cost-bar">
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <Checkbox
+                        checked={allSelected}
+                        onCheckedChange={(checked) => toggleAllLines(checked === true)}
+                        id="bulk-select-all"
+                        aria-label="Seleccionar todas las líneas"
+                      />
+                      <Label htmlFor="bulk-select-all" className="cursor-pointer">Seleccionar todas</Label>
+                    </div>
+                    <span className="text-sm text-muted-foreground" aria-live="polite">
+                      {selectedInCart.length} de {cart.length} elegidas
+                    </span>
+                    <div className="ml-auto flex items-center gap-2">
+                      <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Aplicar costo</Label>
+                      <Input
+                        id="bulk-cost"
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={bulkCost}
+                        onChange={(e) => setBulkCost(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            applyBulkCost();
+                          }
+                        }}
+                        className="w-24 text-right"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={applyBulkCost}
+                        disabled={selectedInCart.length === 0 || bulkCost.trim() === ""}
+                      >
+                        Aplicar a {selectedInCart.length} {selectedInCart.length === 1 ? "elegida" : "elegidas"}
+                      </Button>
+                    </div>
+                  </div>
                   <div className="rounded-md border overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          <TableHead className="w-8 px-2"></TableHead>
                           <TableHead>Producto</TableHead>
                           <TableHead>SKU</TableHead>
                           <TableHead>Marca</TableHead>
@@ -937,6 +1022,13 @@ function RegistrarCompraForm() {
                       <TableBody>
                         {cart.map((item) => (
                           <TableRow key={item.id}>
+                            <TableCell>
+                              <Checkbox
+                                checked={selectedLineIds.includes(item.id)}
+                                onCheckedChange={(checked) => toggleLine(item.id, checked === true)}
+                                aria-label={`Elegir ${item.productName}`}
+                              />
+                            </TableCell>
                             <TableCell>
                               <div>
                                 <p className="font-medium">
@@ -1016,6 +1108,7 @@ function RegistrarCompraForm() {
                       </TableBody>
                     </Table>
                   </div>
+                  </>
                 )}
               </CardContent>
             </Card>
