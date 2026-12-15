@@ -1,6 +1,6 @@
 import { buildLabelGroups } from "@/lib/order-labels/build";
 import { labelSize } from "@/lib/order-labels/sizes";
-import { ORD_155373, ORD_158663, ORD_158962, defaultTemplate, fakeMeasurer, renderOrder, shalomVariant, templatesResponse } from "./fixtures";
+import { ORD_155373, ORD_158663, ORD_158962, defaultTemplate, fakeMeasurer, renderOrder, shalomVariant, templatesResponse, withConfig } from "./fixtures";
 
 const data = templatesResponse({ despacho: { general: defaultTemplate("despacho"), variants: [shalomVariant()] } });
 const orders = [ORD_158663, ORD_155373, ORD_158962].map((o) => renderOrder(o));
@@ -55,6 +55,16 @@ describe("buildLabelGroups (FEAT-40 F2, contratos §8, doc §10.3)", () => {
       expect(g10.size).toEqual(labelSize(data.despacho.variants[0], data.paper_sizes));
       expect(g15.template).toBe(data.despacho.general);
       expect(g15.size).toEqual({ w_mm: 100, h_mm: 150, font_pt: 8.2, pad_mm: 4 });
+    });
+
+    it("cada pedido se imprime con SU plantilla aunque comparta grupo (group.template no manda)", async () => {
+      const shalom10x15 = withConfig(shalomVariant({ size: "10x15" }), { labels: { "rem.tag": "SHALOM" } });
+      const sameSize = templatesResponse({ despacho: { general: defaultTemplate("despacho"), variants: [shalom10x15] } });
+      const groups = await buildLabelGroups("despacho", orders, sameSize, fakeMeasurer(50));
+      expect(groups).toHaveLength(1);
+      expect(groups[0].template).toBe(shalom10x15); // el primero es de Shalom: si se usara group.template, la General saldría con «SHALOM»
+      expect(groups[0].orderIds).toEqual(["o-158663", "o-155373", "o-158962"]);
+      expect(groups[0].labels.map((html) => html.includes("SHALOM"))).toEqual([true, false, true]);
     });
 
     it("picking: una sola plantilla, un solo grupo con todos los pedidos", async () => {

@@ -18,6 +18,10 @@ import { resolveTemplate } from "./resolve";
 import { effectiveSize, labelSize, sizeGroupKey, sizeLabel, type LabelSize } from "./sizes";
 import type { LabelTemplate, LabelTemplatesResponse, LabelTipo } from "./types";
 
+/**
+ * Un grupo del lote: las etiquetas de un mismo papel. Imprimir y titular con `size` / `name`; `template.size` puede
+ * ser el uuid de una medida borrada (ese grupo se imprime en 10 × 15).
+ */
 export interface BuiltLabelGroup {
   key: string;
   name: string;
