@@ -1,5 +1,6 @@
 import { TextEncoder } from "node:util";
 import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
+import type { Measurer } from "@/lib/order-labels/paginator";
 import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTemplatesResponse, LabelTipo, TemplateConfig } from "@/lib/order-labels/types";
 
 // jsdom no trae TextEncoder y `qrcode` lo usa con cualquier texto que tenga minúsculas (la URL del QR): sin esto
@@ -82,6 +83,24 @@ export const templatesResponse = (over: Partial<LabelTemplatesResponse> = {}): L
   couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-indriver", name: "Indriver 1" }],
   paper_sizes: [{ id: "ps-100x120", nombre: "Rollo 10 × 12", ancho_mm: 100, alto_mm: 120 }], ...over,
 });
+/**
+ * Medidor falso del paginador (sin DOM): la carga de una etiqueta es 1 por producto (`.it`), 3 si lleva totales
+ * (`data-blk="tot"`), 1 por pie «Continúa…» (`.cont`) y 1 por cabecera de continuación (`data-blk="cont-head"`);
+ * desborda si la carga pasa la capacidad. `calls` cuenta las mediciones.
+ */
+export function fakeMeasurer(capacity: number): Measurer & { calls: number } {
+  const count = (html: string, re: RegExp) => (html.match(re) ?? []).length;
+  const m = {
+    calls: 0,
+    overflows(html: string): boolean {
+      m.calls += 1;
+      const load = count(html, /class="it"/g) + (html.includes('data-blk="tot"') ? 3 : 0)
+        + count(html, /class="cont"/g) + count(html, /data-blk="cont-head"/g);
+      return load > capacity;
+    },
+  };
+  return m;
+}
 export const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
 /** Texto visible: une los nodos de texto con un espacio (así `A<br>B` o `<div>A</div><div>B</div>` dan «A B»). */
 export const text = (node: Node | null | undefined): string => {
