@@ -1,6 +1,18 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
+import type { ReactNode } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
 
+// FEAT-40 F5: el modal nuevo de etiquetas. Con `mockLabelsEnabled = false` (cada beforeEach) los tests de hoy cubren
+// la ruta vieja sin cambios.
+let mockLabelsEnabled = false;
+let mockLabelsDialog: ReactNode = null;
+const mockOpenLabels = jest.fn();
+const mockCloseLabels = jest.fn();
+jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+}));
+const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
@@ -90,6 +102,13 @@ function setup(header: Record<string, unknown>, response: Record<string, unknown
   axios.default.patch.mockResolvedValue({ data: response });
   return render(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={null} />);
 }
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLabelsEnabled = false;
+  mockLabelsDialog = null;
+});
+afterEach(() => jest.restoreAllMocks());
 
 describe('CustomerServiceModal: tracked status transitions', () => {
   beforeEach(() => {
@@ -248,4 +267,195 @@ describe('CustomerServiceModal: tracked status transitions', () => {
     await act(async () => finish());
   });
 
+});
+
+describe('FEAT-40 F5 · modal nuevo', () => {
+  const QUESTION = '¿Se imprimió correctamente el recibo?';
+  const pending = { ...base, status: 'PENDIENTE' };
+  const props = { open: true, orderId: 'order-1', onClose: jest.fn(), hideCallManagement: true, shippingGuide: null };
+  const authOf = (companyId: string) =>
+    ({ auth: { accessToken: 'token', company: { id: companyId, stores: [] }, user: { id: 'user-a' } }, hasPermission: () => false }) as any;
+  const printOrderLabel = () => require('@/utils/printOrderLabel').printOrderLabel;
+  const printShipping = () => require('@/utils/printCustomerShippingLabel').printCustomerShippingLabel;
+
+  beforeEach(() => {
+    printOrderLabel().mockReset().mockResolvedValue(undefined);
+    printShipping().mockReset().mockResolvedValue(undefined);
+    jest.mocked(useAuth).mockReturnValue(authOf('company-a'));
+    process.env.NEXT_PUBLIC_API_VENTAS = 'https://ventas.test';
+    mockLabelsEnabled = true;
+  });
+
+  async function openOrder(header: Record<string, unknown> = pending) {
+    const view = setup(header, { ...header, status: 'PREPARADO' });
+    await screen.findByTitle('Imprimir');
+    return view;
+  }
+  const clickPrint = () => fireEvent.click(screen.getByTitle('Imprimir'));
+
+  it('«Imprimir» abre Picking sin preguntar ni PATCH; afterPrint cierra el modal de etiquetas y abre la pregunta de hoy', async () => {
+    await openOrder();
+    clickPrint();
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    const req = lastLabelsRequest();
+    expect(req).toMatchObject({ initialTab: 'picking', orders: [{ id: 'order-1', orderNumber: 'ORD-0001' }] });
+    expect([req.beforePrint, req.afterPrintConfirm]).toEqual([undefined, undefined]);
+    expect(req.isCurrent!()).toBe(true);
+    // Abrir no pregunta, no cambia nada y no usa la ruta vieja.
+    expect(printOrderLabel()).not.toHaveBeenCalled();
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(axios.patch).not.toHaveBeenCalled();
+    mockCloseLabels.mockClear();
+    await act(async () => { await req.afterPrint!(['order-1']); });
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ruta vieja', false],
+    ['modal nuevo', true],
+  ])('confirmar la pregunta hace el mismo PATCH a PREPARADO (%s)', async (_name, enabled) => {
+    mockLabelsEnabled = enabled;
+    await openOrder();
+    await act(async () => { clickPrint(); });
+    if (enabled) await act(async () => { await lastLabelsRequest().afterPrint!(['order-1']); });
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sí, confirmar' })); });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Pedido actualizado a PREPARADO'));
+    expect(axios.patch).toHaveBeenCalledTimes(1);
+    expect(axios.patch).toHaveBeenCalledWith('https://ventas.test/order-header/order-1', { status: 'PREPARADO' });
+    expect(printOrderLabel()).toHaveBeenCalledTimes(enabled ? 0 : 1);
+  });
+
+  it.each([
+    ['pedido ya DESPACHADO', { ...base, status: 'DESPACHADO' }],
+    ['Shopify sin confirmar (sin acción de preparación)', { ...base, status: 'PENDIENTE', commercialStage: null, externalSource: 'shopify',
+      shopifyCommercialGate: true, commercialCommittedAt: null, stockVersion: 0, subEstadoCc: 'por_confirmar', canalOrigen: 'shopify_cod', salesOperationalEligible: false }],
+  ])('%s: afterPrint cierra el modal de etiquetas y no pregunta', async (_name, header) => {
+    await openOrder(header);
+    clickPrint();
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear();
+    await act(async () => { await req.afterPrint!(['order-1']); });
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('afterPrint tardío (el pedido ya se recargó) no pregunta', async () => {
+    const view = await openOrder();
+    clickPrint();
+    const req = lastLabelsRequest();
+    view.rerender(<CustomerServiceModal {...props} initialTab="seguimiento" />);
+    await waitFor(() => expect(req.isCurrent!()).toBe(false));
+    // Recargado con el mismo estado: sin la guarda de `isCurrent`, la pregunta se abriría.
+    expect(await screen.findByRole('heading', { name: /ORD-0001/ })).toBeInTheDocument();
+    await act(async () => { await req.afterPrint!(['order-1']); });
+    expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('la guarda de reserva diferida sigue frenando antes de abrir el modal', async () => {
+    await openOrder({ ...base, status: 'PENDIENTE', commercialStage: 'SALE', commercialStockState: 'DEFERRED' });
+    clickPrint();
+    expect(toast.error).toHaveBeenCalledWith('Al marcar Preparado, se registrará la reserva de stock automáticamente.');
+    expect(mockOpenLabels).not.toHaveBeenCalled();
+    expect(printOrderLabel()).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('cambio de empresa con el modal abierto: close llamado e isCurrent da false', async () => {
+    const view = await openOrder();
+    clickPrint();
+    const req = lastLabelsRequest();
+    expect(req.isCurrent!()).toBe(true);
+    mockCloseLabels.mockClear();
+    axios.get.mockImplementation(() => new Promise(() => {}));
+    jest.mocked(useAuth).mockReturnValue(authOf('company-b'));
+    view.rerender(<CustomerServiceModal {...props} />);
+    expect(mockCloseLabels).toHaveBeenCalled();
+    expect(req.isCurrent!()).toBe(false);
+  });
+
+  it.each([
+    ['cerrar el modal del pedido', { open: false }],
+    ['cambiar de pedido', { orderId: 'order-2' }],
+  ])('%s → close llamado e isCurrent da false; un re-render sin cambios no lo cierra', async (_name, change) => {
+    const view = await openOrder();
+    clickPrint();
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear();
+    view.rerender(<CustomerServiceModal {...props} />);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    axios.get.mockImplementation(() => new Promise(() => {}));
+    view.rerender(<CustomerServiceModal {...props} {...change} />);
+    expect(mockCloseLabels).toHaveBeenCalled();
+    expect(req.isCurrent!()).toBe(false);
+  });
+
+  it('onClose libera la operación (release): cerrar después el modal del pedido ya no la cancela', async () => {
+    // `release` saca la operación del alcance del modal: el cierre cancela solo las que siguen en él.
+    const created: AbortController[] = [];
+    const RealAbortController = globalThis.AbortController;
+    globalThis.AbortController = class extends RealAbortController {
+      constructor() {
+        super();
+        created.push(this);
+      }
+    };
+    try {
+      const view = await openOrder();
+      const before = created.length;
+      clickPrint();
+      const released = lastLabelsRequest();
+      clickPrint();
+      const kept = lastLabelsRequest();
+      expect(created).toHaveLength(before + 2);
+      const [releasedOperation, keptOperation] = created.slice(before);
+      act(() => released.onClose!());
+      view.rerender(<CustomerServiceModal {...props} open={false} />);
+      expect(keptOperation.signal.aborted).toBe(true);
+      expect(releasedOperation.signal.aborted).toBe(false);
+      // Igual ninguna imprime: el modal del pedido ya no es el de la apertura.
+      expect(released.isCurrent!()).toBe(false);
+      expect(kept.isCurrent!()).toBe(false);
+    } finally {
+      globalThis.AbortController = RealAbortController;
+    }
+  });
+
+  it('«Imprimir Comprobante de Envío» abre Despacho sin ganchos, con el courier de la guía como pista', async () => {
+    const view = await openOrder();
+    const shippingGuide = { id: 'guide-1', guideNumber: 'GS-1', courierName: 'Olva Courier', status: 'CREADA', chargeType: 'CONTRA_ENTREGA',
+      amountToCollect: 100, created_at: '2026-10-17T15:00:00.000Z' } as any;
+    view.rerender(<CustomerServiceModal {...props} shippingGuide={shippingGuide} initialTab="seguimiento" />);
+    fireEvent.click(await screen.findByTitle('Imprimir Comprobante de Envío'));
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    const req = lastLabelsRequest();
+    expect(req).toMatchObject({ initialTab: 'despacho', orders: [{ id: 'order-1', orderNumber: 'ORD-0001', courier: 'Olva Courier' }] });
+    expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
+    expect(printShipping()).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('el modal de etiquetas sigue montado (mismo nodo) mientras el pedido recarga, falla o se cierra', async () => {
+    mockLabelsDialog = <div data-testid="labels-dialog" />;
+    const view = await openOrder();
+    const node = screen.getByTestId('labels-dialog');
+    const rejects: ((reason: unknown) => void)[] = [];
+    axios.get.mockImplementation(() => new Promise((_, reject) => { rejects.push(reject); }));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    view.rerender(<CustomerServiceModal {...props} initialTab="seguimiento" />);
+    expect(screen.getByText('Cargando...')).toBeInTheDocument();
+    expect(screen.getByTestId('labels-dialog')).toBe(node);
+    await act(async () => { rejects.forEach((reject) => reject(new Error('Network Error'))); });
+    expect(toast.error).toHaveBeenCalledWith('Error al cargar el pedido');
+    expect(screen.queryByText('Cargando...')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Imprimir')).not.toBeInTheDocument();
+    expect(screen.getByTestId('labels-dialog')).toBe(node);
+    view.rerender(<CustomerServiceModal {...props} initialTab="seguimiento" open={false} />);
+    expect(screen.getByTestId('labels-dialog')).toBe(node);
+  });
 });
