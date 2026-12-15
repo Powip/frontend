@@ -8,7 +8,8 @@
  *   pone primero las comerciales) y, en F4, el courier de la variante (`sampleCourier`). La consulta va por empresa y
  *   no pide nada si la sesión ya es de otra: un cambio de empresa nunca muestra los pedidos de la anterior.
  * - Cálculo: 150 ms después del último cambio de plantilla, medidas, pedido o empresa, con el paginador y el medidor de
- *   F2 (la misma paginación que se imprime). El medidor se crea y se libera en el mismo efecto: con StrictMode se
+ *   F2 (la misma paginación que se imprime). Si el cálculo lanza, no queda ninguna hoja, «Imprimir prueba» se
+ *   deshabilita y el indicador avisa en ámbar; el siguiente cálculo bueno lo repone. El medidor se crea y se libera en el mismo efecto: con StrictMode se
  *   vuelve a crear en vez de quedar liberado.
  * - `onSampleOrderChange` avisa el pedido elegido una vez por pedido (efecto sobre el pedido memorizado), no en cada
  *   recálculo: si no, quien lo guarda en su estado entraría en un bucle.
@@ -54,6 +55,7 @@ const LEGEND_FICTITIOUS = "Pedido de ejemplo con datos ficticios";
 const LEGEND_LOAD_ERROR = "No pudimos cargar tus pedidos; se muestra uno de ejemplo.";
 const LEGEND_REAL = "Pedido real de tu empresa: imprimir la prueba no cambia su estado.";
 const PRINT_ERROR = "No se pudo abrir la impresión.";
+const PREVIEW_ERROR = "No se pudo armar la vista previa. Revisa el diseño o elige otro pedido.";
 
 const SMALL_BUTTON =
   "inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] border bg-white px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
@@ -82,6 +84,15 @@ function sampleOrdersQuery(companyId: string) {
     },
     staleTime: SAMPLE_ORDERS_STALE_MS,
   };
+}
+
+function PreviewErrorIndicator() {
+  return (
+    <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-amber-600">
+      <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+      {PREVIEW_ERROR}
+    </span>
+  );
 }
 
 function FitIndicator({ pages, overflow }: { pages: number; overflow: boolean }) {
@@ -158,21 +169,31 @@ export function LivePreview({
   }, []);
 
   const [result, setResult] = useState<PreviewResult | null>(null);
+  const [failedCompanyId, setFailedCompanyId] = useState<string | null>(null);
   useEffect(() => {
     if (!order) return;
     const timer = setTimeout(() => {
       const measurer = measurerRef.current;
       if (!measurer) return;
-      const size = labelSize(template, paperSizes);
-      const { pages, overflow } = paginateLabel(tipo, template, order, size, measurer);
-      const { sheets, sheetMm } = previewSheets(template, size, pages, `Vista previa · ${order.numero}`);
-      setResult({ companyId, numero: order.numero, template, size, pages, overflow, sheets, sheetMm });
+      // Un diseño o un pedido que el motor no puede armar no debe romper la pantalla ni dejar la vista anterior (y
+      // «Imprimir prueba») como si fuera la de ahora: se borra el resultado y se avisa.
+      try {
+        const size = labelSize(template, paperSizes);
+        const { pages, overflow } = paginateLabel(tipo, template, order, size, measurer);
+        const { sheets, sheetMm } = previewSheets(template, size, pages, `Vista previa · ${order.numero}`);
+        setResult({ companyId, numero: order.numero, template, size, pages, overflow, sheets, sheetMm });
+        setFailedCompanyId(null);
+      } catch {
+        setResult(null);
+        setFailedCompanyId(companyId);
+      }
     }, RECOMPUTE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [companyId, order, paperSizes, template, tipo]);
 
   // Lo calculado para otra empresa no se muestra ni se imprime (hasta el primer cálculo de la nueva).
   const shown = result !== null && result.companyId === companyId ? result : null;
+  const failed = failedCompanyId === companyId;
 
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -243,7 +264,10 @@ export function LivePreview({
       )}
 
       <div className="mt-2.5 flex items-center justify-between gap-3">
-        <div aria-live="polite">{shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} />}</div>
+        <div aria-live="polite">
+          {shown && <FitIndicator pages={shown.pages.length} overflow={shown.overflow} />}
+          {!shown && failed && <PreviewErrorIndicator />}
+        </div>
         {legend && <span className="text-right text-[11.5px] text-muted-foreground">{legend}</span>}
       </div>
     </Card>

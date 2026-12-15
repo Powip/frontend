@@ -216,6 +216,42 @@ it("el indicador es verde si entra y ámbar si no", async () => {
   expect(await screen.findByText("Este pedido ocupa 2 etiquetas (con continuación)")).toHaveClass("text-amber-600");
 });
 
+describe("si no se puede armar la vista previa", () => {
+  const PREVIEW_ERROR = "No se pudo armar la vista previa. Revisa el diseño o elige otro pedido.";
+
+  it("sin hojas, con el aviso en ámbar y sin poder imprimir", async () => {
+    paginateMock.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    renderPreview();
+    const message = await screen.findByText(PREVIEW_ERROR);
+    expect(message).toHaveClass("text-amber-600");
+    expect(screen.queryByTitle("Vista previa de etiqueta 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Entra en 1 etiqueta")).not.toBeInTheDocument();
+    expect(printButton()).toBeDisabled();
+  });
+
+  it("si ya había una vista previa, la borra; y al volver a calcular bien, vuelve todo", async () => {
+    const { rerenderWith } = renderPreview();
+    expect(await screen.findByTitle("Vista previa de etiqueta 1")).toBeInTheDocument();
+    await readyPrintButton();
+
+    paginateMock.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    rerenderWith({ template: labelTemplateFixture("picking", { size: "10x10" }) });
+    expect(await screen.findByText(PREVIEW_ERROR)).toBeInTheDocument();
+    expect(screen.queryByTitle("Vista previa de etiqueta 1")).not.toBeInTheDocument();
+    expect(printButton()).toBeDisabled();
+
+    paginateMock.mockImplementation(() => ({ pages: [LABEL], overflow: false }));
+    rerenderWith({ template: labelTemplateFixture("picking", { size: "t80" }) });
+    expect(await screen.findByText("Entra en 1 etiqueta")).toBeInTheDocument();
+    expect(screen.queryByText(PREVIEW_ERROR)).not.toBeInTheDocument();
+    await readyPrintButton();
+  });
+});
+
 it("«Imprimir prueba» imprime el mismo documento", async () => {
   renderPreview();
   await userEvent.click(await readyPrintButton());
