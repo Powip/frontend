@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CloudOff } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Camera, CloudOff } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import CameraScanner from "@/components/almacen/CameraScanner";
 import ScanInput from "@/components/almacen/ScanInput";
 import { useWarehouseQueue } from "@/components/almacen/WarehouseQueueContext";
 import { StockStateBadge } from "@/components/orders/StockStateBadge";
@@ -12,9 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/AuthContext";
+import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { OPERATIONS_PEDIDOS_QUERY_KEY, useOperationsPedidos } from "@/hooks/useOperationsPedidos";
 import type { OrderStatus } from "@/interfaces/IOrder";
 import { scanFeedback } from "@/lib/barcodeScanner";
+import { orderNumberFromLabelCode } from "@/lib/pickingLabelCode";
+import { findInPickingRows, findPickingOrderByLabel } from "@/lib/pickingLabelLookup";
 import { toWriteResult } from "@/lib/offlineQueue";
 import { readWithSnapshot } from "@/lib/offlineStore";
 import {
@@ -129,6 +133,58 @@ export default function MobilePickingScreen() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<{ id: string; orderNumber: string } | null>(null);
   const [cached, setCached] = useState<{ rows: PickingListRow[]; savedAt: number } | null>(null);
+  const { storeIds } = useBusinessScope();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const lookingRef = useRef(false);
+
+  // La etiqueta de despacho trae el número de pedido en código de barras (y en el QR de rastreo).
+  const handleLabelCode = useCallback(
+    async (raw: string) => {
+      if (lookingRef.current) return;
+      const orderNumber = orderNumberFromLabelCode(raw);
+      if (!orderNumber) return;
+      lookingRef.current = true;
+      setLooking(true);
+      setScanError(null);
+      try {
+        let found: { id: string; orderNumber: string } | null = null;
+        let failure: string | null = null;
+        if (online) {
+          const result = await findPickingOrderByLabel(storeIds, orderNumber);
+          if (result.kind === "found") found = result.order;
+          else if (result.kind === "not-pickable") failure = result.message;
+          else failure = `No encontré un pedido con el código ${orderNumber}. Escanea la etiqueta de despacho del pedido.`;
+        } else {
+          for (const listTab of ["en-camino", "preparados"] as const) {
+            const snapshot = session && snapshots ? await snapshots.get(snapshotKey(session, "picking-list", listTab)) : undefined;
+            const row = snapshot ? findInPickingRows(snapshot.data as PickingListRow[], orderNumber) : null;
+            if (row) {
+              found = { id: row.id, orderNumber: row.orderNumber };
+              break;
+            }
+          }
+          if (!found) failure = `Sin señal: el pedido ${orderNumber} no está en la lista descargada en este celular.`;
+        }
+        if (found) {
+          scanFeedback("ok");
+          setCameraOpen(false);
+          setSelected(found);
+        } else {
+          scanFeedback("error");
+          setScanError(failure);
+        }
+      } catch {
+        scanFeedback("error");
+        setScanError("No se pudo buscar el pedido. Revisa la señal y vuelve a escanear.");
+      } finally {
+        lookingRef.current = false;
+        setLooking(false);
+      }
+    },
+    [online, storeIds, session, snapshots],
+  );
 
   const orders = useOperationsPedidos(
     { tab, page, limit: OPERATIONS_PAGE_SIZE, filters: { search } },
@@ -198,22 +254,57 @@ export default function MobilePickingScreen() {
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      {online ? (
-        <Input
-          aria-label="Buscar pedido"
-          placeholder="Buscar por pedido o cliente"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setPage(1);
+      <div className="flex items-center gap-2">
+        {online ? (
+          <Input
+            aria-label="Buscar pedido"
+            placeholder="Buscar por pedido o cliente"
+            className="h-11 text-base"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+        ) : (
+          <p className="inline-flex min-w-0 flex-1 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <CloudOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {cached ? `Sin señal: lista descargada ${formatSavedAt(cached.savedAt)}` : "Sin señal: esta lista no se descargó en este celular."}
+          </p>
+        )}
+        <Button
+          type="button"
+          variant={cameraOpen ? "secondary" : "outline"}
+          className="h-11 shrink-0 gap-2"
+          aria-label="Escanear etiqueta con la cámara"
+          aria-pressed={cameraOpen}
+          onClick={() => {
+            setScanError(null);
+            setCameraOpen((open) => !open);
           }}
-        />
-      ) : (
-        <p className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <CloudOff className="h-3 w-3" aria-hidden="true" />
-          {cached ? `Sin señal: lista descargada ${formatSavedAt(cached.savedAt)}` : "Sin señal: esta lista no se descargó en este celular."}
-        </p>
-      )}
+        >
+          <Camera className="h-5 w-5" aria-hidden="true" />
+          <span className="hidden min-[400px]:inline">Escanear</span>
+        </Button>
+      </div>
+      {cameraOpen ? (
+        <div className="space-y-2">
+          <CameraScanner
+            onCode={(code) => void handleLabelCode(code)}
+            onClose={() => {
+              setCameraOpen(false);
+              setScanError(null);
+            }}
+          />
+          <p className="text-xs text-muted-foreground">Apunta a la etiqueta de despacho: el código de barras o el QR abren el pedido.</p>
+          {looking ? <p className="text-sm text-muted-foreground">Buscando el pedido…</p> : null}
+          {scanError ? (
+            <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">
+              {scanError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {online && orders.isLoading ? (
         <p className="text-sm text-muted-foreground">Cargando pedidos…</p>
