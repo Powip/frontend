@@ -52,6 +52,10 @@ interface Store {
   name: string;
   /** Logo de la tienda (ms-company, FEAT-40); null/ausente = sin logo propio. */
   logo_url?: string | null;
+  /** Tienda legada (ms-company): no se ofrece en Gestión de Tiendas ni en los logos de etiquetas. */
+  is_legacy?: boolean;
+  /** false = desactivada; ausente cuenta como activa. */
+  is_active?: boolean;
 }
 
 interface Inventory {
