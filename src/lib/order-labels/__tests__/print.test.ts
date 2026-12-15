@@ -44,7 +44,8 @@ it("el iframe de impresión no se ve ni recibe foco con el teclado, y espera a q
   const frame = grabFrame();
   const { visibility, width, height, position } = frame.style;
   expect({ visibility, width, height, position }).toEqual({ visibility: "hidden", width: "0px", height: "0px", position: "absolute" });
-  expect(frame.getAttribute("aria-hidden")).toBe("true");
+  // Sin aria-hidden: se le hace focus() antes de print() y Chrome avisa si el elemento enfocado está aria-hidden.
+  expect(frame.hasAttribute("aria-hidden")).toBe(false);
   expect(frame.getAttribute("tabindex")).toBe("-1");
   const win = frame.contentWindow as Window & typeof globalThis;
   const print = jest.spyOn(win, "print").mockImplementation(() => {});

@@ -5,8 +5,10 @@
  *   (con `srcdoc` la carga sería asíncrona).
  * - Antes de imprimir espera las imágenes (cargadas o rotas) y las letras, como mucho 10 s: un logo que no carga
  *   no traba la impresión. Siempre cede al menos una vez antes de `print()`.
- * - El iframe se quita con `afterprint` o a los 60 s, lo que llegue primero. La promesa se cumple cuando se abrió
- *   el diálogo de impresión, no cuando termina de imprimir (el navegador no lo avisa).
+ * - El iframe se quita con `afterprint` o a los 60 s, lo que llegue primero. En Chrome y Firefox `print()` bloquea
+ *   hasta que se cierra el diálogo, así que la promesa se cumple DESPUÉS de cerrarlo, tanto si se imprimió como si
+ *   se canceló (el navegador no dice cuál de las dos). En Safari puede ser distinto. Con `shouldPrint` en `false`
+ *   se cumple sin imprimir.
  * - `opts.shouldPrint` se consulta justo antes de `print()`, después de la espera: la pantalla que pidió imprimir
  *   pudo cerrarse o cambiar de sesión/empresa mientras tanto, y el diálogo no debe abrirse con datos de otra
  *   sesión. Si da `false`, no imprime, quita el iframe y se cumple; si lanza, no imprime, quita el iframe y
@@ -14,7 +16,9 @@
  * - Si no hay ventana del iframe, o se quitó mientras esperaba, no imprime y rechaza; si `print()` falla, quita el
  *   iframe y rechaza con ese error.
  *
- * Lo único que entra al iframe es el documento de `labelDocument` (texto ya escapado).
+ * Lo único que entra al iframe es el documento de `labelDocument` (texto ya escapado). El iframe no lleva
+ * `aria-hidden`: se le hace `focus()` antes de `print()` y Chrome avisa si el elemento enfocado está oculto para la
+ * accesibilidad. Tampoco lleva `sandbox` (se decide en F5, con navegadores reales).
  *
  * A diferencia de la Fase 0 (`printOrderLabel`, ventana emergente que se cierra apenas vuelve `print()` y espera
  * el `load` sin tope), acá no se abre otra ventana: no la frena el bloqueador de ventanas emergentes.
@@ -57,7 +61,6 @@ async function contentReady(doc: Document): Promise<void> {
 export async function printLabelDocument(documentHtml: string, opts?: { shouldPrint?: () => boolean }): Promise<void> {
   const frame = document.createElement("iframe");
   frame.setAttribute("data-order-labels", "print");
-  frame.setAttribute("aria-hidden", "true");
   frame.setAttribute("tabindex", "-1");
   frame.style.cssText = FRAME_STYLE;
   document.body.appendChild(frame);

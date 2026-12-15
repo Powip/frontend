@@ -40,6 +40,27 @@ it("reutiliza un solo iframe fuera de la vista y sin foco para todas las medicio
   expect(() => m.overflows("<div></div>")).toThrow("El medidor de etiquetas ya se cerró");
 });
 
+it("el iframe de medición nace con sandbox «allow-same-origin»: el padre escribe y mide, pero no corre ningún script", () => {
+  const append = jest.spyOn(document.body, "appendChild");
+  let sandboxAlInsertar: string | null | undefined;
+  append.mockImplementation(function (this: HTMLElement, node) {
+    sandboxAlInsertar = (node as unknown as Element).getAttribute("sandbox");
+    return Node.prototype.appendChild.call(this, node) as typeof node;
+  });
+  try {
+    const m = createIframeMeasurer();
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-order-labels="measure"]')!;
+    expect(sandboxAlInsertar).toBe("allow-same-origin"); // antes de insertarlo: el sandbox vale para el documento que se escribe
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.getAttribute("aria-hidden")).toBe("true"); // el medidor conserva aria-hidden (nunca recibe foco)
+    expect(m.overflows('<div class="lbl">x</div>')).toBe(false); // el padre sigue pudiendo escribir y medir
+    expect(frame.contentDocument!.body.textContent).toBe("x");
+    m.dispose();
+  } finally {
+    append.mockRestore();
+  }
+});
+
 it("si alguien saca el iframe de la página, no mide en falso (sin layout todo «entraría»)", () => {
   const m = createIframeMeasurer();
   document.querySelector('iframe[data-order-labels="measure"]')!.remove();

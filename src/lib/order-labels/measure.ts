@@ -10,7 +10,10 @@
  * (`renderLabel`), así que su caja no depende del iframe. El iframe es más ancho (300 mm) y alto (400 mm) que
  * cualquier papel para que nunca la achique. `visibility:hidden` lo oculta pero sigue habiendo layout.
  *
- * Lo único que entra al iframe es el HTML de `renderLabel` (ya escapado).
+ * Lo único que entra al iframe es el HTML de `renderLabel` (ya escapado). Además, como defensa en profundidad, el
+ * iframe nace con `sandbox="allow-same-origin"` (antes de insertarlo, así vale para el documento que se escribe):
+ * el padre puede seguir escribiendo y midiendo, pero ni los `<script>` ni los handlers inline (`onerror`, …) se
+ * ejecutan si algún dato llegara sin escapar.
  */
 import { LABEL_CSS } from "./document";
 import type { Measurer } from "./paginator";
@@ -36,6 +39,7 @@ function writeMeasureDocument(frame: HTMLIFrameElement): HTMLElement {
 export function createIframeMeasurer(): Measurer & { dispose(): void } {
   const frame = document.createElement("iframe");
   frame.setAttribute("data-order-labels", "measure");
+  frame.setAttribute("sandbox", "allow-same-origin");
   frame.setAttribute("aria-hidden", "true");
   frame.setAttribute("tabindex", "-1");
   frame.style.cssText = FRAME_STYLE;
