@@ -1,6 +1,7 @@
 "use client";
 
-import { Copy, Search, X, FileDown } from "lucide-react";
+import { useState } from "react";
+import { Copy, Search, X, FileDown, UserCheck } from "lucide-react";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +30,17 @@ interface Props {
   /** Exportar selección a Excel (se muestra solo si se pasa onExportar). */
   onExportar?: () => void;
   exporting?: boolean;
+  /** La usuaria es asesora con reparto encendido: solo ve sus pedidos (se oculta el filtro de agente). */
+  soloPropios?: boolean;
+  /** Solo gestores: asignar la selección a una asesora o devolverla a la bolsa común. */
+  asignacion?: {
+    asesoras: readonly { id: string; nombre: string | null; pendientes: number }[];
+    onAsignar: (nuevoAgenteId: string | null) => void;
+    loading?: boolean;
+  };
 }
+
+const BOLSA = "__bolsa__";
 
 export function CcToolbar({
   agenteId,
@@ -48,7 +59,10 @@ export function CcToolbar({
   onSearchChange,
   onExportar,
   exporting,
+  soloPropios,
+  asignacion,
 }: Props) {
+  const [destino, setDestino] = useState("");
   return (
     <div className="flex items-center gap-2 flex-wrap">
       {/* Buscador de clientes */}
@@ -77,7 +91,15 @@ export function CcToolbar({
         </div>
       )}
 
-      {/* Filtro Agente */}
+      {/* Filtro Agente (la asesora con reparto encendido solo ve lo suyo) */}
+      {soloPropios ? (
+        <span
+          data-testid="cc-solo-propios"
+          className="shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20"
+        >
+          Ves solo los pedidos asignados a ti
+        </span>
+      ) : (
       <select
         value={agenteId}
         onChange={(e) => onAgenteChange(e.target.value)}
@@ -93,6 +115,7 @@ export function CcToolbar({
           </option>
         ))}
       </select>
+      )}
 
       {/* Filtro Canal */}
       <select
@@ -118,6 +141,40 @@ export function CcToolbar({
       )}
 
       <div className="flex-1" />
+
+      {/* Asignación masiva (solo gestores) */}
+      {asignacion && (
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Asignar seleccionados a"
+            data-testid="cc-asignar-destino"
+            value={destino}
+            onChange={(e) => setDestino(e.target.value)}
+            disabled={selectedCount === 0 || asignacion.loading}
+            className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-600 bg-white outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer min-w-[170px] disabled:opacity-50"
+          >
+            <option value="">Asignar a…</option>
+            {asignacion.asesoras.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.nombre ?? a.id.slice(0, 8)} ({a.pendientes} por confirmar)
+              </option>
+            ))}
+            <option value={BOLSA}>Sin asesora (bolsa común)</option>
+          </select>
+          <Button
+            size="sm"
+            className="text-xs gap-1.5"
+            disabled={selectedCount === 0 || !destino || asignacion.loading}
+            onClick={() => {
+              asignacion.onAsignar(destino === BOLSA ? null : destino);
+              setDestino("");
+            }}
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            {asignacion.loading ? "Asignando..." : `Asignar${selectedCount > 0 ? ` (${selectedCount})` : ""}`}
+          </Button>
+        </div>
+      )}
 
       {/* Acciones bulk */}
       <Button

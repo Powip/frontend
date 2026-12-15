@@ -38,13 +38,22 @@ import { CcPedidosTable } from "@/components/atencion-cliente/cc-v2/CcPedidosTab
 import { effectiveSubEstadoCc } from "@/components/atencion-cliente/cc-v2/ccPedidoFields";
 import { exportCcPedidosToExcel } from "@/utils/exportCcPedidosExcel";
 import { useAgentes } from "@/hooks/useAgentes";
+import { useAsignacionCc } from "@/hooks/useAsignacionCc";
+import { CcRepartoSwitch } from "@/components/atencion-cliente/cc-v2/CcRepartoSwitch";
+import { apiErrorMessage } from "@/lib/orderStock";
 import { IncompleteOrdersTab } from "@/components/atencion-cliente/IncompleteOrdersTab";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
 import { formatGoogleMapsClipboardLine } from "@/components/shared/MapsLink";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import ReassignSellerModal from "@/components/modals/ReassignSellerModal";
-import { reassignSeller, recuperarVentaCC } from "@/services/atencionClienteService";
+import {
+  reassignSeller,
+  recuperarVentaCC,
+  reasignarPedido,
+  asignarPedidosCc,
+  MAX_ASIGNACION_MASIVA,
+} from "@/services/atencionClienteService";
 
 import {
   Table, TableBody, TableCell, TableHead,
@@ -139,6 +148,21 @@ export default function AtencionClientePage() {
 
   /* ── CC v2 data ──────────────────────────────────────── */
   const { data: agentes = [], isLoading: agentesLoading, isError: agentesError, refetch: refetchAgentes } = useAgentes(storeIds, auth?.company?.id);
+  // Asignación: el gestor ve la cola completa y asigna; la asesora con reparto encendido solo ve lo suyo.
+  const { data: asignacion, refetch: refetchAsignacion } = useAsignacionCc();
+  const esGestorCc = !!asignacion?.esGestor;
+  const soloPropios = !!asignacion?.soloPropios;
+  const asesoraNombres = useMemo(() => {
+    const nombres = new Map<string, string>();
+    agentes.forEach((a) => nombres.set(a.id, a.nombre ?? a.email ?? a.id.slice(0, 8)));
+    asignacion?.asesoras.forEach((a) => { if (a.nombre) nombres.set(a.id, a.nombre); });
+    if (auth?.user?.id && !nombres.has(auth.user.id)) {
+      nombres.set(auth.user.id, `${auth.user.name ?? ""} ${auth.user.surname ?? ""}`.trim() || "Tú");
+    }
+    return nombres;
+  }, [agentes, asignacion, auth?.user]);
+  const [asignandoId, setAsignandoId] = useState<string | null>(null);
+  const [asignandoMasivo, setAsignandoMasivo] = useState(false);
 
   const ccFilters = {
     storeIds,
@@ -404,6 +428,55 @@ export default function AtencionClientePage() {
     }
   }
 
+  /* ── Asesora del pedido (solo gestores) ──────────────── */
+  async function handleAsignarAsesora(order: OrderHeader, nuevoAgenteId: string | null) {
+    setAsignandoId(order.id);
+    try {
+      await reasignarPedido(order.id, nuevoAgenteId, order.ccAgenteId ?? null);
+      toast.success(
+        nuevoAgenteId
+          ? `Pedido ${order.orderNumber} asignado a ${asesoraNombres.get(nuevoAgenteId) ?? "la asesora"}`
+          : `Pedido ${order.orderNumber} devuelto a la bolsa común`,
+      );
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "No se pudo cambiar la asesora del pedido"));
+    } finally {
+      setAsignandoId(null);
+      refetchCc();
+      void refetchAsignacion();
+      void refetchAgentes();
+    }
+  }
+
+  async function handleAsignarSeleccion(nuevoAgenteId: string | null) {
+    const pedidos = selectedCcOrders.map((o) => ({ id: o.id, agenteActualId: o.ccAgenteId ?? null }));
+    if (!pedidos.length) { toast.warning("No hay pedidos seleccionados"); return; }
+    setAsignandoMasivo(true);
+    let asignados = 0;
+    let conflictos = 0;
+    try {
+      for (let i = 0; i < pedidos.length; i += MAX_ASIGNACION_MASIVA) {
+        const r = await asignarPedidosCc(pedidos.slice(i, i + MAX_ASIGNACION_MASIVA), nuevoAgenteId);
+        asignados += r.asignados.length;
+        conflictos += r.conflictos.length;
+      }
+      const destino = nuevoAgenteId ? (asesoraNombres.get(nuevoAgenteId) ?? "la asesora") : "la bolsa común";
+      if (asignados) toast.success(`${asignados} pedido(s) pasaron a ${destino}`);
+      if (conflictos) {
+        toast.warning(`${conflictos} pedido(s) no se movieron: otra persona los cambió o ya salieron de la cola. Revisa la lista actualizada.`);
+      }
+      setSelectedCcIds(new Set());
+      selectedOrdersCache.current = new Map();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "No se pudo asignar la selección"));
+    } finally {
+      setAsignandoMasivo(false);
+      refetchCc();
+      void refetchAsignacion();
+      void refetchAgentes();
+    }
+  }
+
   /* ── Recuperar venta anulada ────────────────────────── */
   async function handleRecuperar(order: OrderHeader) {
     if (await routeSaleLifecycle(order, "PENDIENTE", () => setLifecycleOrderId(order.id))) return;
@@ -511,6 +584,11 @@ export default function AtencionClientePage() {
                 ) : (
                   <>
                     <CcKpiBar tipoGestion={l1} kpis={ccKpis} loading={kpisLoading} />
+                    {esGestorCc && (
+                      <div className="flex justify-end">
+                        <CcRepartoSwitch asignacion={asignacion} onCambio={() => { refetchCc(); void refetchKpis(); }} />
+                      </div>
+                    )}
                     <CcToolbar
                       agenteId={agenteFiltro}
                       canalOrigen={canalFiltro}
@@ -528,6 +606,12 @@ export default function AtencionClientePage() {
                       onSearchChange={l1 === "cod" ? handleSearchChange : undefined}
                       onExportar={exportTabLabel ? handleExportarCc : undefined}
                       exporting={exportingCc}
+                      soloPropios={soloPropios}
+                      asignacion={
+                        esGestorCc && asignacion
+                          ? { asesoras: asignacion.asesoras, onAsignar: handleAsignarSeleccion, loading: asignandoMasivo }
+                          : undefined
+                      }
                     />
                     {ccLoading ? (
                       <div className="bg-white dark:bg-slate-800 rounded-lg p-8 text-center text-gray-400 dark:text-slate-500 text-sm">
@@ -562,6 +646,10 @@ export default function AtencionClientePage() {
                           setReassignSellerModalOpen(true);
                         }}
                         onRecuperar={handleRecuperar}
+                        asesoraNombres={asesoraNombres}
+                        asesorasActivas={esGestorCc ? asignacion?.asesoras : undefined}
+                        onAsignarAsesora={esGestorCc ? handleAsignarAsesora : undefined}
+                        asignandoId={asignandoId}
                         page={ccCurrentPage}
                         totalPages={ccTotalPages}
                         total={ccTotal}

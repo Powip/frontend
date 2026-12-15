@@ -95,6 +95,66 @@ interface Props {
   emptyMessage?: ReactNode;
   /** Tiendas de Powip del negocio: con 2 o más, la columna «Tienda» muestra la tienda de cada pedido. */
   stores?: readonly PowipStore[];
+  /** Columna «Asesora»: nombre de cada asesora por id (incluye pausadas, para mostrar quién lo tiene). */
+  asesoraNombres?: ReadonlyMap<string, string>;
+  /** Solo gestores: asesoras que pueden recibir pedidos. Con `onAsignarAsesora`, la columna es un selector. */
+  asesorasActivas?: readonly { id: string; nombre: string | null }[];
+  onAsignarAsesora?: (order: OrderHeader, nuevoAgenteId: string | null) => void;
+  /** Pedido cuya asesora se está guardando (deshabilita su selector). */
+  asignandoId?: string | null;
+}
+
+const SIN_ASESORA = "";
+
+function AsesoraCell({
+  order,
+  nombres,
+  activas,
+  onAsignar,
+  saving,
+}: {
+  order: OrderHeader;
+  nombres?: ReadonlyMap<string, string>;
+  activas?: readonly { id: string; nombre: string | null }[];
+  onAsignar?: (order: OrderHeader, nuevoAgenteId: string | null) => void;
+  saving: boolean;
+}) {
+  const actual = order.ccAgenteId ?? null;
+  const nombreActual = actual ? (nombres?.get(actual) ?? "Asesora sin nombre") : null;
+  if (!onAsignar || !activas) {
+    return nombreActual ? (
+      <span className="text-xs">{nombreActual}</span>
+    ) : (
+      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+        Sin asesora
+      </span>
+    );
+  }
+  const actualEsActiva = !actual || activas.some((a) => a.id === actual);
+  return (
+    <select
+      aria-label={`Asesora del pedido ${order.orderNumber}`}
+      data-testid="cc-asesora-select"
+      value={actual ?? SIN_ASESORA}
+      disabled={saving}
+      onChange={(e) => onAsignar(order, e.target.value === SIN_ASESORA ? null : e.target.value)}
+      className={`max-w-[150px] px-2 py-1 border rounded-lg text-xs bg-white outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer disabled:opacity-50 ${
+        actual ? "border-gray-200 text-gray-700" : "border-amber-200 text-amber-700"
+      }`}
+    >
+      <option value={SIN_ASESORA}>Sin asesora</option>
+      {!actualEsActiva && actual && (
+        <option value={actual} disabled>
+          {nombreActual} (pausada)
+        </option>
+      )}
+      {activas.map((a) => (
+        <option key={a.id} value={a.id}>
+          {a.nombre ?? nombres?.get(a.id) ?? a.id.slice(0, 8)}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 export function CcPedidosTable({
@@ -114,7 +174,12 @@ export function CcPedidosTable({
   onPageChange,
   emptyMessage = "No hay pedidos en esta categoría",
   stores,
+  asesoraNombres,
+  asesorasActivas,
+  onAsignarAsesora,
+  asignandoId,
 }: Props) {
+  const showAsesora = !!asesoraNombres;
   const showAdelanto = tipoGestion === "cod";
   const showIntentos = tipoGestion === "cod" || tipoGestion === "carrito";
 
@@ -140,6 +205,8 @@ export function CcPedidosTable({
             <TableHead>N° Orden</TableHead>
             {showExternalCol && <ExternalOrderNumberHead />}
             <TableHead>Fecha</TableHead>
+            {/* Junto al número y la fecha: a 1366 px queda a la vista sin desplazar la tabla. */}
+            {showAsesora && <TableHead className="min-w-[130px]">Asesora</TableHead>}
             <TableHead>Cliente</TableHead>
             <TableHead>Teléfono</TableHead>
             <TableHead>Tienda</TableHead>
@@ -198,6 +265,18 @@ export function CcPedidosTable({
                     ? format(new Date(order.created_at), "dd/MM/yy", { locale: es })
                     : "—"}
                 </TableCell>
+
+                {showAsesora && (
+                  <TableCell>
+                    <AsesoraCell
+                      order={order}
+                      nombres={asesoraNombres}
+                      activas={asesorasActivas}
+                      onAsignar={onAsignarAsesora}
+                      saving={asignandoId === order.id}
+                    />
+                  </TableCell>
+                )}
 
                 {/* Cliente + badge DNI faltante */}
                 <TableCell>
@@ -415,7 +494,7 @@ export function CcPedidosTable({
           })}
           {data.length === 0 && (
             <TableRow>
-              <TableCell colSpan={19 + (showExternalCol ? 1 : 0)} className="text-center text-gray-400 dark:text-slate-500 py-8 text-sm">
+              <TableCell colSpan={19 + (showExternalCol ? 1 : 0) + (showAsesora ? 1 : 0)} className="text-center text-gray-400 dark:text-slate-500 py-8 text-sm">
                 {emptyMessage}
               </TableCell>
             </TableRow>

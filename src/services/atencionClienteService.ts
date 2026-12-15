@@ -206,14 +206,39 @@ export async function reassignSeller(
   });
 }
 
+/**
+ * Asigna el pedido a una asesora o lo devuelve a la bolsa común (`nuevoAgenteId` null). Solo administración.
+ * `agenteActualId` es la asesora que se veía en pantalla: si otra persona ya la cambió, responde 409.
+ */
 export async function reasignarPedido(
   orderId: string,
   nuevoAgenteId: string | null,
+  agenteActualId?: string | null,
 ): Promise<void> {
   await axiosAuth.patch(
     `${BASE}/atencion-al-cliente/pedidos/${orderId}/reasignar`,
-    { nuevoAgenteId },
+    agenteActualId === undefined ? { nuevoAgenteId } : { nuevoAgenteId, agenteActualId },
   );
+}
+
+export interface ResultadoAsignacionCc {
+  asignados: string[];
+  conflictos: { id: string; motivo: "NO_ENCONTRADO" | "FUERA_DE_COLA" | "CAMBIO_DE_ASESOR"; agenteActualId?: string | null }[];
+}
+
+/** Máximo de pedidos por llamada (igual que el backend). */
+export const MAX_ASIGNACION_MASIVA = 100;
+
+/** Asignación masiva (solo administración). Los pedidos que otra persona ya movió vuelven en `conflictos`. */
+export async function asignarPedidosCc(
+  pedidos: { id: string; agenteActualId: string | null }[],
+  nuevoAgenteId: string | null,
+): Promise<ResultadoAsignacionCc> {
+  const res = await axiosAuth.post<ResultadoAsignacionCc>(`${BASE}/atencion-al-cliente/pedidos/asignar`, {
+    pedidos,
+    nuevoAgenteId,
+  });
+  return res.data;
 }
 
 export async function getKpisFinancieros(
