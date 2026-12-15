@@ -1,3 +1,4 @@
+import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
 import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTemplatesResponse, LabelTipo, TemplateConfig } from "@/lib/order-labels/types";
 
 const item = (nombre: string, variante: string | null, sku: string | null, precio_lista: number, cantidad = 1): LabelOrderItem =>
@@ -33,6 +34,19 @@ export const ORD_155373: LabelOrder = {
   montos: { productos: 44200, descuento: 4200, envio: 1000, igv: 0, total: 41000, adelanto: 41000, por_cobrar: 0 },
   adelanto_metodo: "Mercado Pago", metodo_pago: null, nota: "Empaque de regalo.",
 };
+
+/** URL de la landing que el código pasa a `enrichLabelOrder` (en la app sale de NEXT_PUBLIC_LANDING_URL). */
+export const LANDING = "https://powip.lat";
+/** Empresa de la sesión (forma de `auth.company`) con tres tiendas: dos con logo y una sin. */
+export const COMPANY: LabelCompanyContext = {
+  name: "Corporacion Aranni SAC", cuit: "20XXXXXXXXX", billingAddress: "Jr. Iquique 807 - Breña", phone: "+51 947 424 006", logoUrl: null,
+  stores: [
+    { id: "s-kunca", name: "KUNCA", logo_url: "https://cdn.test/kunca.png" },
+    { id: "s-livii", name: "LIVII", logo_url: "https://cdn.test/livii.png" },
+    { id: "s-kcweb", name: "Kunca COD - web" },
+  ],
+};
+export const renderOrder = (o: LabelOrder, company?: LabelCompanyContext): LabelRenderOrder => enrichLabelOrder(o, company ?? COMPANY, LANDING);
 
 /** Bloques y campos de contratos §2, en su orden. Solo para tests: el frontend no guarda defaults. */
 const TEST_BLOCKS: Record<LabelTipo, [string, string[]][]> = {
