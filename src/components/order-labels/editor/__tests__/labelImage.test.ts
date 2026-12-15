@@ -6,7 +6,8 @@
 import { LABEL_IMAGE_MAX_BYTES, LABEL_IMAGE_MAX_WIDTH, fitWithin, labelImageTypeProblem, prepareLabelImage } from "../labelImage";
 
 const UNREADABLE = "No se pudo leer la imagen. Usa un PNG o JPG.";
-const TOO_HEAVY = "La imagen pesa más de 1 MB aun reducida. Usa una más liviana.";
+const TOO_HEAVY = "La imagen pesa 1 MB o más. Usa una más liviana.";
+const TOO_HEAVY_REDUCED = "La imagen pesa más de 1 MB aun reducida. Usa una más liviana.";
 
 type Bitmap = { width: number; height: number; close: jest.Mock };
 const globalWithBitmap = globalThis as unknown as { createImageBitmap?: (file: Blob) => Promise<Bitmap> };
@@ -122,9 +123,14 @@ describe("prepareLabelImage", () => {
     expect(bitmap.close).toHaveBeenCalled();
   });
 
-  it("reducida y todavía de 1 000 000 bytes o más se rechaza", async () => {
+  it("reducida y todavía de 1 000 000 bytes o más se rechaza con el texto de «aun reducida»", async () => {
     decodesAs(1200, 800);
     canvasYields(new Blob([new Uint8Array(1_000_000)], { type: "image/png" }));
+    await expect(prepareLabelImage(fileOf(3_000_000))).rejects.toThrow(TOO_HEAVY_REDUCED);
+  });
+
+  it("sin reducir (ya mide hasta 600 px) y de 1 000 000 bytes o más, el texto no dice «reducida»", async () => {
+    decodesAs(600, 300);
     await expect(prepareLabelImage(fileOf(3_000_000))).rejects.toThrow(TOO_HEAVY);
   });
 

@@ -14,7 +14,8 @@ const JPEG_QUALITY = 0.9;
 
 const WRONG_TYPE = "Sube una imagen PNG o JPG.";
 const UNREADABLE = "No se pudo leer la imagen. Usa un PNG o JPG.";
-const TOO_HEAVY = "La imagen pesa más de 1 MB aun reducida. Usa una más liviana.";
+const TOO_HEAVY = "La imagen pesa 1 MB o más. Usa una más liviana.";
+const TOO_HEAVY_REDUCED = "La imagen pesa más de 1 MB aun reducida. Usa una más liviana.";
 
 /** null si el tipo sirve; si no, el mensaje para el usuario. */
 export function labelImageTypeProblem(file: Pick<File, "type">): string | null {
@@ -70,14 +71,17 @@ export async function prepareLabelImage(file: File): Promise<{ blob: Blob; previ
 
   const bitmap = await decode(file);
   let blob: Blob;
+  let reduced = false;
   try {
-    blob = bitmap.width <= LABEL_IMAGE_MAX_WIDTH ? file : await resize(bitmap, file.type);
+    reduced = bitmap.width > LABEL_IMAGE_MAX_WIDTH;
+    blob = reduced ? await resize(bitmap, file.type) : file;
   } finally {
     bitmap.close?.();
   }
 
   // < 1 000 000, el más estricto de los dos: ms-company exige size < 1 000 000; ms-courier acepta 1 000 000 exacto.
-  if (blob.size >= LABEL_IMAGE_MAX_BYTES) throw new Error(TOO_HEAVY);
+  // «aun reducida» solo si de verdad se redujo: si se devolvió el archivo tal cual, ese texto confundiría.
+  if (blob.size >= LABEL_IMAGE_MAX_BYTES) throw new Error(reduced ? TOO_HEAVY_REDUCED : TOO_HEAVY);
 
   return { blob, previewUrl: await readAsDataUrl(blob) };
 }
