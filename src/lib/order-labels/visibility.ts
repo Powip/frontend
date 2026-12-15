@@ -8,8 +8,11 @@ import type { LabelTemplate } from "./types";
 const has = (obj: object | null | undefined, key: string): boolean =>
   obj != null && Object.prototype.hasOwnProperty.call(obj, key);
 
-/** Campos obligatorios del bloque; vacío si no hay (o si la config viene desfasada). */
-function requiredFields(template: LabelTemplate, blockId: string): readonly string[] {
+/**
+ * Campos obligatorios del bloque; vacío si no hay (o si la config viene desfasada).
+ * El editor (F3 `templateEdits.ts`: `isRequired`, `blockHasRequired`) usa esta misma regla.
+ */
+export function requiredFields(template: LabelTemplate, blockId: string): readonly string[] {
   const required = template.config?.required;
   if (!has(required, blockId)) return [];
   const list = required[blockId];
