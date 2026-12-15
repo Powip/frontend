@@ -43,6 +43,11 @@ it("clave oculta por pago pendiente y sin variable {clave}", () => {
   expect(text(doc.querySelector('[data-sub="retiro"]'))).toContain("Clave oculta (pago pendiente)");
   expect(text(doc.body)).not.toContain("4821");
 });
+it("clave apagada en la plantilla: una clave real no sale (privacidad)", () => {
+  const doc = render(ORD_158663, setBlock(pick, "envio", { fields: { clave: false } }));
+  expect(text(doc.body)).not.toContain("4821");
+  expect(text(doc.querySelector('[data-sub="retiro"]'))).toBe("Tracking: SH-998877 · Código: 123456");
+});
 it("ORD-158962: sin «SKU», iniciales «KC» de la tienda sin logo", () => {
   const doc = render(ORD_158962);
   expect(text(doc.querySelector('[data-blk="prod"]'))).not.toContain("SKU");
