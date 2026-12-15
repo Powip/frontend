@@ -12,9 +12,14 @@
  * Un bloque que el catálogo del frontend no conoce (backend más nuevo) no se lista y se conserva tal cual (m5);
  * las flechas lo saltan. Qué bloques están abiertos es estado de la pantalla, no de la plantilla. No guarda
  * nada: cada cambio pide una edición de la plantilla con `onChange`.
+ *
+ * F4 — con `requiredBy` (el nombre del courier de una variante) cada chip lleva un candado para marcar el campo
+ * como requerido por ese courier (`toggleRequired`), con la nota morada y el chip «Requerido» del bloque. Sin él
+ * (picking y General) no hay candados: el backend rechaza `required` fuera de las variantes. Tras mover un bloque
+ * con las flechas el foco vuelve a su flecha (React mueve el nodo y el navegador lo suelta).
  */
-import { useId, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Pencil } from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronUp, Lock, LockOpen, Pencil } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { LABEL_BLOCK_CATALOG, type LabelBlockDisplay } from "@/lib/order-labels/catalog";
@@ -22,16 +27,25 @@ import { DEFAULT_TITLES } from "@/lib/order-labels/titles";
 import type { LabelBlock, LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
 import { isBlockVisible, isFieldVisible } from "@/lib/order-labels/visibility";
 import { cn } from "@/lib/utils";
+import { toggleRequired } from "./advancedEdits";
 import { blockHasRequired, isRequired, moveBlock, setTitle, toggleBlock, toggleField } from "./templateEdits";
 
 export interface BlocksPanelProps {
   tipo: LabelTipo;
   template: LabelTemplate;
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
+  /**
+   * Nombre del courier cuando se edita su variante: activa los candados de «requerido». `null` o sin pasar
+   * (picking, General, un courier sin variante): sin candados.
+   */
+  requiredBy?: string | null;
 }
 
 /** Ruling R1: solo picking, no bloquea el guardado. */
 const NO_SCAN_WARNING = "Sin QR ni código de barras, el celular no puede abrir el pedido escaneando esta etiqueta";
+
+const LOCK_TITLE = "Marcar como requerido por el courier";
+const UNLOCK_TITLE = "Quitar requerido";
 
 const MOVE_BUTTON =
   "grid h-[17px] w-6 place-items-center rounded-md border bg-white p-0 text-muted-foreground disabled:cursor-default disabled:opacity-30";
@@ -84,11 +98,19 @@ interface FieldChipProps {
   name: string;
   on: boolean;
   required: boolean;
+  /** Courier de la variante: con él el chip lleva su candado y el requerido se explica en el `title`. */
+  requiredBy: string | null;
   onToggle(): void;
+  onToggleRequired(): void;
 }
 
-/** Chip de campo (`.fld`): un `span` con el botón del campo (F4 le agrega el candado al lado). */
-function FieldChip({ name, on, required, onToggle }: FieldChipProps) {
+/**
+ * Chip de campo (`.fld`): un `span` con el botón del campo y, en una variante, el candado al lado (hermanos, nunca
+ * un botón dentro de otro). Un requerido es morado, con el punto sólido (`.fld.req .dot`), y no se puede apagar.
+ */
+function FieldChip({ name, on, required, requiredBy, onToggle, onToggleRequired }: FieldChipProps) {
+  const lockable = requiredBy !== null;
+  const lockTitle = required ? UNLOCK_TITLE : LOCK_TITLE;
   return (
     <span
       className={cn(
@@ -101,9 +123,11 @@ function FieldChip({ name, on, required, onToggle }: FieldChipProps) {
         role="checkbox"
         aria-checked={on}
         aria-disabled={required || undefined}
+        title={required && lockable ? `Requerido por ${requiredBy}` : undefined}
         onClick={required ? undefined : onToggle}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full py-1 pl-1.5 pr-2.5",
+          "inline-flex items-center gap-1.5 rounded-full py-1 pl-1.5",
+          lockable ? "pr-1" : "pr-2.5",
           required ? "cursor-not-allowed" : "cursor-pointer",
         )}
       >
@@ -114,10 +138,24 @@ function FieldChip({ name, on, required, onToggle }: FieldChipProps) {
             required ? "border-purple-700 bg-purple-700" : on && "border-primary bg-primary",
           )}
         >
-          {on && <span className="size-1.5 rounded-full bg-white" />}
+          {on && !required && <span className="size-1.5 rounded-full bg-white" />}
         </span>
         {name}
       </button>
+      {lockable && (
+        <button
+          type="button"
+          title={lockTitle}
+          aria-label={`${lockTitle}: ${name}`}
+          onClick={onToggleRequired}
+          className={cn(
+            "grid cursor-pointer place-items-center rounded-full py-1 pl-0.5 pr-2.5",
+            required ? "text-purple-700" : "text-muted-foreground",
+          )}
+        >
+          {required ? <Lock className="size-[13px]" aria-hidden="true" /> : <LockOpen className="size-[13px]" aria-hidden="true" />}
+        </button>
+      )}
     </span>
   );
 }
@@ -168,18 +206,19 @@ interface BlockRowViewProps {
   last: boolean;
   open: boolean;
   fieldsId: string;
+  requiredBy: string | null;
   onToggleOpen(): void;
+  onMove(dir: -1 | 1): void;
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
 }
 
-function BlockRowView({ tipo, template, row, first, last, open, fieldsId, onToggleOpen, onChange }: BlockRowViewProps) {
+function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requiredBy, onToggleOpen, onMove, onChange }: BlockRowViewProps) {
   const { block, display } = row;
   const id = block.id;
   const isCustom = id === "custom";
   const visible = isBlockVisible(template, id);
   const locked = blockHasRequired(template, id);
   const keys = isCustom ? [] : titleKeys(tipo, id);
-  const move = (dir: -1 | 1) => onChange((t) => moveListed(tipo, t, id, dir));
   const subtitle = isCustom
     ? `${display.description} · ${template.config.custom.length} campo(s)`
     : `${display.description} · ${visibleFieldCount(template, row)}/${display.fields.length} campos`;
@@ -188,10 +227,10 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, onTogg
     <div data-block={id} className={cn("mb-2 rounded-[11px] border", visible ? "bg-white" : "bg-muted/40")}>
       <div className="flex items-center gap-2.5 px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
-          <button type="button" aria-label={`Subir ${display.name}`} disabled={first} onClick={() => move(-1)} className={MOVE_BUTTON}>
+          <button type="button" data-move="up" aria-label={`Subir ${display.name}`} disabled={first} onClick={() => onMove(-1)} className={MOVE_BUTTON}>
             <ChevronUp className="size-3" aria-hidden="true" />
           </button>
-          <button type="button" aria-label={`Bajar ${display.name}`} disabled={last} onClick={() => move(1)} className={MOVE_BUTTON}>
+          <button type="button" data-move="down" aria-label={`Bajar ${display.name}`} disabled={last} onClick={() => onMove(1)} className={MOVE_BUTTON}>
             <ChevronDown className="size-3" aria-hidden="true" />
           </button>
         </div>
@@ -199,6 +238,12 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, onTogg
           {display.name}
           <small className="block text-[11.5px] font-normal text-muted-foreground">{subtitle}</small>
         </div>
+        {requiredBy !== null && locked && (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-purple-300 bg-purple-50 px-2 py-0.5 text-[11.5px] font-semibold text-purple-700">
+            <Lock className="size-3" aria-hidden="true" />
+            Requerido
+          </span>
+        )}
         {!isCustom && (
           <button
             type="button"
@@ -229,7 +274,9 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, onTogg
                 name={field.name}
                 on={isFieldVisible(template, id, field.key)}
                 required={isRequired(template, id, field.key)}
+                requiredBy={requiredBy}
                 onToggle={() => onChange((t) => toggleField(t, id, field.key))}
+                onToggleRequired={() => onChange((t) => toggleRequired(t, id, field.key))}
               />
             ))}
           </div>
@@ -240,8 +287,19 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, onTogg
   );
 }
 
-export function BlocksPanel({ tipo, template, onChange }: BlocksPanelProps) {
+/** Un bloque recién movido con una flecha, para devolverle el foco cuando el cambio ya se dibujó. */
+interface PendingFocus {
+  tipo: LabelTipo;
+  blockId: string;
+  dir: -1 | 1;
+  /** Su lugar entre los bloques listados cuando se tocó la flecha. */
+  position: number;
+}
+
+export function BlocksPanel({ tipo, template, onChange, requiredBy = null }: BlocksPanelProps) {
   const baseId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<PendingFocus | null>(null);
   // Abiertos por `<tipo>.<bloque>` (mockup `S.openBlk[S.tab+b.id]`): cambiar de pestaña no abre el de la otra.
   const [openBlocks, setOpenBlocks] = useState<Record<string, boolean>>({});
   const rows = listedBlocks(tipo, template);
@@ -249,6 +307,29 @@ export function BlocksPanel({ tipo, template, onChange }: BlocksPanelProps) {
     tipo === "picking" && !isFieldVisible(template, "ident", "qr") && !isFieldVisible(template, "ident", "barras");
 
   const toggleOpen = (key: string) => setOpenBlocks((current) => ({ ...current, [key]: !current[key] }));
+
+  const move = (blockId: string, dir: -1 | 1, position: number) => {
+    pendingFocus.current = { tipo, blockId, dir, position };
+    onChange((t) => moveListed(tipo, t, blockId, dir));
+  };
+
+  // Al reordenar, React mueve el nodo de la fila y el navegador suelta el foco del botón tocado: se lo devuelve a la
+  // misma flecha (o a la otra del bloque, si en un extremo esa quedó deshabilitada). Solo cuando el bloque ya cambió
+  // de lugar: una edición que no se aplicó no le quita el foco a nadie en un render posterior.
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending) return;
+    const position = pending.tipo === tipo ? rows.findIndex((row) => row.block.id === pending.blockId) : -1;
+    if (position < 0) {
+      pendingFocus.current = null;
+      return;
+    }
+    if (position === pending.position) return;
+    pendingFocus.current = null;
+    const arrow = pending.dir === -1 ? (position === 0 ? "down" : "up") : position === rows.length - 1 ? "up" : "down";
+    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-block]") ?? []).find((el) => el.dataset.block === pending.blockId);
+    row?.querySelector<HTMLElement>(`[data-move="${arrow}"]`)?.focus();
+  });
 
   return (
     <Card className="mb-4 gap-0 p-5">
@@ -264,7 +345,17 @@ export function BlocksPanel({ tipo, template, onChange }: BlocksPanelProps) {
         </div>
       )}
 
-      <div>
+      {requiredBy !== null && (
+        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-purple-50 p-3 text-[12.5px] leading-relaxed text-purple-800">
+          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <div>
+            Los campos en morado son <b>requeridos por {requiredBy}</b>: no se pueden desactivar en esta variante. Marca o desmarca un
+            campo como requerido con el candado.
+          </div>
+        </div>
+      )}
+
+      <div ref={listRef}>
         {rows.map((row, position) => {
           const key = `${tipo}.${row.block.id}`;
           return (
@@ -277,7 +368,9 @@ export function BlocksPanel({ tipo, template, onChange }: BlocksPanelProps) {
               last={position === rows.length - 1}
               open={openBlocks[key] === true}
               fieldsId={`${baseId}-${row.block.id}`}
+              requiredBy={requiredBy}
               onToggleOpen={() => toggleOpen(key)}
+              onMove={(dir) => move(row.block.id, dir, position)}
               onChange={onChange}
             />
           );

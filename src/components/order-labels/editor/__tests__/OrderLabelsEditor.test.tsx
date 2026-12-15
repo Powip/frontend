@@ -6,6 +6,8 @@
  *
  * FEAT-40 F4 T2 — variantes de despacho por courier: chips, `?courier=` (una vez, con el editor listo), un courier
  * que no está en la lista cuenta como General, crear/eliminar variante, restaurar y vista previa por courier.
+ *
+ * FEAT-40 F4 T3 — los candados de «requerido por el courier» solo existen al editar la variante de un courier.
  */
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -561,6 +563,73 @@ describe("OrderLabelsEditor", () => {
       ).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
       expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: null });
+    });
+
+    describe("candados de campos requeridos (solo en variantes)", () => {
+      const LOCK = /Marcar como requerido por el courier|Quitar requerido/;
+      const openBlock = (name: string) => userEvent.click(screen.getByRole("button", { name: `Campos y títulos de ${name}` }));
+
+      it("la General y picking no tienen candados; la variante de un courier sí, con su nombre", async () => {
+        withShalomVariant();
+        window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho");
+        render(<OrderLabelsEditor />);
+
+        // General.
+        await openBlock("Destinatario");
+        expect(screen.getByRole("checkbox", { name: "DNI" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: LOCK })).not.toBeInTheDocument();
+        expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+
+        // Variante de Shalom.
+        await userEvent.click(chip(/Shalom.*variante propia/i));
+        expect(screen.getByText("requeridos por Shalom")).toBeInTheDocument();
+        expect(screen.getAllByRole("button", { name: /^Marcar como requerido por el courier: / })).toHaveLength(5);
+        expect(screen.getByRole("checkbox", { name: "DNI" })).toBeInTheDocument();
+
+        // Picking: sin candados ni nota.
+        await userEvent.click(screen.getByRole("tab", { name: /Etiqueta de picking/ }));
+        await openBlock("Cliente");
+        expect(screen.getByRole("checkbox", { name: "DNI" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: LOCK })).not.toBeInTheDocument();
+        expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+
+        // De vuelta en Despacho · General: tampoco.
+        await userEvent.click(screen.getByRole("tab", { name: /Etiqueta de despacho/ }));
+        await userEvent.click(chip(/General.*base para todos/i));
+        expect(screen.queryByRole("button", { name: LOCK })).not.toBeInTheDocument();
+        expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+      });
+
+      it("cerrar el candado edita la variante de ese courier", async () => {
+        withShalomVariant();
+        window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
+        render(<OrderLabelsEditor />);
+        await openBlock("Destinatario");
+        await userEvent.click(screen.getByRole("button", { name: "Marcar como requerido por el courier: DNI" }));
+        expect(fake.update).toHaveBeenLastCalledWith({ tab: "despacho", courierId: "c-shalom" }, expect.any(Function));
+        const edit = jest.mocked(fake.update).mock.calls.at(-1)![1] as (t: LabelTemplate) => LabelTemplate;
+        expect(edit(fake.draft!.variants["c-shalom"]).config.required).toEqual({ dest: ["dni"] });
+      });
+
+      it("un courier sin variante, o que ya no está en la lista, no muestra candados", async () => {
+        withShalomVariant();
+        window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
+        const { rerender } = render(<OrderLabelsEditor />);
+        await openBlock("Destinatario");
+        expect(screen.getByText("requeridos por Shalom")).toBeInTheDocument();
+
+        // Shalom deja de estar entre los couriers: cuenta como General.
+        editor({ data: { ...fake.data!, couriers: [OLVA] } });
+        rerender(<OrderLabelsEditor />);
+        expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+        await openBlock("Destinatario");
+        expect(screen.queryByRole("button", { name: LOCK })).not.toBeInTheDocument();
+
+        // Olva no tiene variante: no hay paneles.
+        await userEvent.click(chip(/Olva Courier.*usa General/i));
+        expect(screen.queryByText("Contenido de la etiqueta")).not.toBeInTheDocument();
+        expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+      });
     });
 
     it("guardando no se crea ni se elimina una variante, pero se puede elegir el courier", async () => {

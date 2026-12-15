@@ -3,12 +3,16 @@
  * de cada bloque y títulos que se imprimen. Chip, interruptor y conteo siguen lo que se imprime (ruling R7a),
  * aviso sin QR ni código de barras en picking (R1), bajada de «Campos propios» (R6c) y bloques que el catálogo
  * del frontend no conoce (m5).
+ *
+ * FEAT-40 F4 T3 — candado «requerido por el courier» en las variantes (`requiredBy`), foco que se queda en la flecha
+ * del bloque movido y punto sólido del chip requerido (revisión final de F3).
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setBlock, withConfig } from "@/lib/order-labels/__tests__/fixtures";
 import { labelTitle } from "@/lib/order-labels/titles";
 import type { LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
+import { toggleRequired } from "../advancedEdits";
 import { BlocksPanel } from "../BlocksPanel";
 import { labelTemplateFixture } from "./fixtures";
 
@@ -257,6 +261,233 @@ describe("BlocksPanel", () => {
       const next = apply();
       expect(next.config.blocks[1]).toBe(unknown);
       expect(next.config.blocks.find((b) => b.id === "tot")!.on).toBe(false);
+    });
+  });
+
+  describe("candado de campo requerido (F4 T3)", () => {
+    const LOCK = "Marcar como requerido por el courier";
+    const UNLOCK = "Quitar requerido";
+    const dest = (t: LabelTemplate) => t.config.blocks.find((b) => b.id === "dest")!;
+    const openDest = () => userEvent.click(screen.getByRole("button", { name: "Campos y títulos de Destinatario" }));
+
+    it("en una variante, cerrar el candado fuerza el campo y bloquea el bloque", async () => {
+      const v = tpl("despacho", { courier_id: "c-shalom" });
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      expect(screen.getByText(/requeridos por Shalom/)).toBeInTheDocument();
+      await openDest();
+      await userEvent.click(screen.getByRole("button", { name: "Marcar como requerido por el courier: DNI" }));
+      const locked = apply(v);
+      expect(locked.config.required).toEqual({ dest: ["dni"] });
+      rerender(<BlocksPanel tipo="despacho" template={locked} onChange={onChange} requiredBy="Shalom" />);
+      const dni = screen.getByRole("checkbox", { name: "DNI" });
+      expect(dni).toHaveAttribute("aria-disabled", "true");
+      expect(dni.closest("[title]")).toHaveAttribute("title", "Requerido por Shalom");
+      onChange.mockClear();
+      await userEvent.click(dni);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).toBeDisabled();
+      expect(screen.getByText("Requerido")).toBeInTheDocument();
+    });
+
+    it("al quitar el último requerido, el interruptor vuelve a habilitarse", async () => {
+      const v = tpl("despacho", { courier_id: "c-shalom" });
+      const unlocked = toggleRequired(toggleRequired(v, "dest", "dni"), "dest", "dni");
+      render(<BlocksPanel tipo="despacho" template={unlocked} onChange={onChange} requiredBy="Shalom" />);
+      const sw = screen.getByRole("switch", { name: "Mostrar Destinatario" });
+      expect(sw).toBeEnabled();
+      expect(sw).toBeChecked();
+      expect(screen.queryByText("Requerido")).not.toBeInTheDocument();
+      await openDest();
+      expect(screen.getByRole("checkbox", { name: "DNI" })).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("abrir el candado desde la pantalla quita el requerido y deja el bloque encendido y habilitado", async () => {
+      const v = toggleRequired(setBlock(tpl("despacho", { courier_id: "c-shalom" }), "dest", { on: false }), "dest", "dni");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      await openDest();
+      await userEvent.click(screen.getByRole("button", { name: `${UNLOCK}: DNI` }));
+      const opened = apply(v);
+      expect(opened.config.required).toEqual({});
+      expect(dest(opened).on).toBe(true);
+      rerender(<BlocksPanel tipo="despacho" template={opened} onChange={onChange} requiredBy="Shalom" />);
+      expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).toBeEnabled();
+      expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).toBeChecked();
+      expect(screen.getByRole("button", { name: `${LOCK}: DNI` })).toBeInTheDocument();
+      onChange.mockClear();
+      await userEvent.click(screen.getByRole("checkbox", { name: "DNI" }));
+      expect(dest(apply(opened)).fields.dni).toBe(false);
+    });
+
+    it("en picking y en la General no hay candados, nota ni chip «Requerido»", async () => {
+      const { rerender } = render(<BlocksPanel tipo="picking" template={tpl("picking")} onChange={onChange} />);
+      await userEvent.click(screen.getByRole("button", { name: "Campos y títulos de Cliente" }));
+      expect(screen.queryByRole("button", { name: /requerido/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+
+      rerender(<BlocksPanel tipo="despacho" template={tpl("despacho")} onChange={onChange} requiredBy={null} />);
+      await openDest();
+      expect(screen.queryByRole("button", { name: /requerido/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/requeridos por/)).not.toBeInTheDocument();
+    });
+
+    it("sin requiredBy, un requerido que llegó igual se ve como en F3: encendido, sin título ni chip", async () => {
+      const t = toggleRequired(tpl("despacho"), "dest", "dni");
+      render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await openDest();
+      const dni = screen.getByRole("checkbox", { name: "DNI" });
+      expect(dni).toHaveAttribute("aria-disabled", "true");
+      expect(dni).not.toHaveAttribute("title");
+      expect(screen.queryByText("Requerido")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /requerido/ })).not.toBeInTheDocument();
+    });
+
+    it("cada chip lleva su candado: abierto o cerrado, con título, nombre accesible y sin anidar botones", async () => {
+      const v = toggleRequired(tpl("despacho", { courier_id: "c-shalom" }), "dest", "dni");
+      render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      await openDest();
+      const names = ["Nombre", "DNI", "Teléfono", "Dirección o agencia", "Distrito / provincia / depto."];
+      expect(screen.getAllByRole("checkbox").map((c) => c.textContent)).toEqual(names);
+      for (const name of names) {
+        const closed = name === "DNI";
+        const lock = screen.getByRole("button", { name: `${closed ? UNLOCK : LOCK}: ${name}` });
+        expect(lock).toHaveAttribute("title", closed ? UNLOCK : LOCK);
+        expect(lock).toHaveAttribute("type", "button");
+        const field = screen.getByRole("checkbox", { name });
+        // Hermanos dentro del chip: ningún botón dentro de otro.
+        expect(lock.parentElement).toBe(field.parentElement);
+        expect(field.contains(lock)).toBe(false);
+        expect(lock.contains(field)).toBe(false);
+      }
+    });
+
+    it("la nota morada lleva el nombre del courier y el chip «Requerido» solo está en el bloque con requeridos", async () => {
+      const v = toggleRequired(tpl("despacho", { courier_id: "c-shalom" }), "dest", "dni");
+      render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      const NOTE =
+        "Los campos en morado son requeridos por Shalom: no se pueden desactivar en esta variante. Marca o desmarca un campo como requerido con el candado.";
+      // El texto completo del mockup, en el `div` más interno de la nota (el externo trae además el ícono).
+      expect(screen.getByText((_, el) => el?.tagName === "DIV" && !el.querySelector("div") && el.textContent === NOTE)).toBeInTheDocument();
+      expect(screen.getByText("requeridos por Shalom").tagName).toBe("B");
+      const chips = screen.getAllByText("Requerido");
+      expect(chips).toHaveLength(1);
+      expect(chips[0].closest("[data-block]")).toHaveAttribute("data-block", "dest");
+    });
+
+    it("el conteo de campos incluye los requeridos aunque el bloque esté apagado", () => {
+      const v = toggleRequired(setBlock(tpl("despacho", { courier_id: "c-shalom" }), "dest", { on: false }), "dest", "dni");
+      // `toggleRequired` enciende el bloque: se vuelve a apagar para ver que el requerido sigue contando.
+      const off = setBlock(v, "dest", { on: false });
+      render(<BlocksPanel tipo="despacho" template={off} onChange={onChange} requiredBy="Shalom" />);
+      expect(screen.getByText("Quién recibe · 1/5 campos")).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).toBeDisabled();
+    });
+
+    it("cerrar el candado de un campo apagado en un bloque apagado enciende campo y bloque", async () => {
+      const v = setBlock(tpl("despacho", { courier_id: "c-shalom" }), "dest", { on: false, fields: { telefono: false } });
+      render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      await openDest();
+      await userEvent.click(screen.getByRole("button", { name: `${LOCK}: Teléfono` }));
+      const next = apply(v);
+      expect(dest(next).on).toBe(true);
+      expect(dest(next).fields.telefono).toBe(true);
+      expect(next.config.required).toEqual({ dest: ["telefono"] });
+    });
+
+    it("el punto del chip requerido es sólido; el centro blanco queda solo para encendido sin requerir", async () => {
+      const v = toggleRequired(setBlock(tpl("despacho", { courier_id: "c-shalom" }), "dest", { fields: { telefono: false } }), "dest", "dni");
+      render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
+      await openDest();
+      const dot = (name: string) => screen.getByRole("checkbox", { name }).querySelector('[aria-hidden="true"]') as HTMLElement;
+      expect(dot("DNI")).toBeEmptyDOMElement();                       // requerido: sólido
+      expect(dot("DNI")).toHaveClass("bg-purple-700");
+      expect(dot("Nombre")).not.toBeEmptyDOMElement();                // encendido: con centro blanco
+      expect(dot("Teléfono")).toBeEmptyDOMElement();                  // apagado: vacío
+    });
+  });
+
+  describe("el foco se queda en las flechas del bloque que se mueve (revisión final de F3)", () => {
+    const name = "Destinatario";
+    const arrow = (dir: "Subir" | "Bajar", block: string) => screen.getByRole("button", { name: `${dir} ${block}` });
+    // Al reordenar, React mueve nodos del DOM y los navegadores sueltan el foco del que se movió (jsdom no).
+    const browserDropsFocus = () => (document.activeElement as HTMLElement).blur();
+
+    it("«Bajar» con el clic: tras el cambio de orden, el foco sigue en «Bajar» del mismo bloque", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await userEvent.click(arrow("Bajar", name));
+      expect(arrow("Bajar", name)).toHaveFocus();
+      const moved = apply(t);
+      expect(ids(moved).slice(0, 4)).toEqual(["rem", "cour", "cobro", "dest"]);
+      browserDropsFocus();
+      rerender(<BlocksPanel tipo="despacho" template={moved} onChange={onChange} />);
+      expect(document.activeElement).toBe(arrow("Bajar", name));
+    });
+
+    it("«Subir» con el teclado: el foco sigue en «Subir» del mismo bloque", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      arrow("Subir", name).focus();
+      await userEvent.keyboard("{Enter}");
+      const moved = apply(t);
+      expect(ids(moved).slice(0, 3)).toEqual(["rem", "dest", "cour"]);
+      browserDropsFocus();
+      rerender(<BlocksPanel tipo="despacho" template={moved} onChange={onChange} />);
+      expect(document.activeElement).toBe(arrow("Subir", name));
+    });
+
+    it("varias bajadas seguidas con el teclado siguen al mismo bloque", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      arrow("Bajar", name).focus();
+      await userEvent.keyboard("{Enter}");
+      const once = apply(t);
+      browserDropsFocus();
+      rerender(<BlocksPanel tipo="despacho" template={once} onChange={onChange} />);
+      await userEvent.keyboard("{Enter}");
+      const twice = apply(once);
+      expect(ids(twice).slice(0, 5)).toEqual(["rem", "cour", "cobro", "ident", "dest"]);
+      browserDropsFocus();
+      rerender(<BlocksPanel tipo="despacho" template={twice} onChange={onChange} />);
+      expect(document.activeElement).toBe(arrow("Bajar", name));
+    });
+
+    it("si «Bajar» queda deshabilitada (llegó al final), el foco pasa a «Subir» del mismo bloque", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await userEvent.click(arrow("Bajar", "Pie"));
+      const moved = apply(t);
+      expect(ids(moved).slice(-2)).toEqual(["custom", "pie"]);
+      rerender(<BlocksPanel tipo="despacho" template={moved} onChange={onChange} />);
+      expect(arrow("Bajar", "Pie")).toBeDisabled();
+      expect(document.activeElement).toBe(arrow("Subir", "Pie"));
+    });
+
+    it("si «Subir» queda deshabilitada (llegó arriba), el foco pasa a «Bajar» del mismo bloque", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await userEvent.click(arrow("Subir", "Courier y zona"));
+      const moved = apply(t);
+      expect(ids(moved)[0]).toBe("cour");
+      rerender(<BlocksPanel tipo="despacho" template={moved} onChange={onChange} />);
+      expect(arrow("Subir", "Courier y zona")).toBeDisabled();
+      expect(document.activeElement).toBe(arrow("Bajar", "Courier y zona"));
+    });
+
+    it("una edición que no se aplicó no arrastra el foco a otra pestaña (picking ↔ despacho)", async () => {
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={tpl("despacho")} onChange={onChange} />);
+      await userEvent.click(arrow("Subir", "Cobro"));   // lugar 3 en despacho; no se aplica
+      rerender(<BlocksPanel tipo="picking" template={tpl("picking")} onChange={onChange} />);   // Cobro es el lugar 2
+      expect(document.body).toHaveFocus();
+    });
+
+    it("si la edición no se aplica, un render posterior no le quita el foco a otro control", async () => {
+      const t = tpl("despacho");
+      const { rerender } = render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
+      await userEvent.click(arrow("Bajar", name));
+      const other = screen.getByRole("switch", { name: "Mostrar Remitente" });
+      other.focus();
+      rerender(<BlocksPanel tipo="despacho" template={{ ...t }} onChange={onChange} />);
+      expect(document.activeElement).toBe(other);
     });
   });
 

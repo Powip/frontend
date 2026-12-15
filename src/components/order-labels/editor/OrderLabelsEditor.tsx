@@ -17,7 +17,8 @@
  * F4 — Despacho por courier (mockup `despVariantPanel`): `CourierVariantPanel` elige General o un courier activo. Un
  * courier sin variante usa la General: no se muestran los paneles de configuración y la vista previa es la General
  * con ese courier. `?courier=<id>` abre Despacho con ese courier una sola vez, cuando el editor está listo. Un courier
- * elegido que no está en la lista (borrado, desactivado o de la empresa anterior) cuenta como General en todo.
+ * elegido que no está en la lista (borrado, desactivado o de la empresa anterior) cuenta como General en todo. Solo
+ * al editar la variante de un courier, `BlocksPanel` ofrece el candado de campos requeridos (`requiredBy`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -234,6 +235,9 @@ export function OrderLabelsEditor() {
   // `null` = el courier elegido no tiene variante y usa la General.
   const template = draft ? templateOf(draft, target) : null;
   const usingGeneral = draft !== null && template === null;
+  // Los candados de «requerido» son solo de la variante de un courier (con la General o picking el backend da 400).
+  // `selectedName` ya es null con la General y con un courier que no está en la lista; `template` es null sin variante.
+  const requiredBy = tab === "despacho" && template !== null ? selectedName : null;
 
   const saveBar = ready && (
     <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-end">
@@ -365,7 +369,7 @@ export function OrderLabelsEditor() {
                     onPickLogo={pickLogo}
                     onRemoveLogo={removeLogo}
                   />
-                  <BlocksPanel tipo={tab} template={template} onChange={onChange} />
+                  <BlocksPanel tipo={tab} template={template} onChange={onChange} requiredBy={requiredBy} />
                   <RulesPanel template={template} onChange={onChange} />
                 </>
               )}
