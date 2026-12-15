@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
+import axiosAuth from "@/lib/axiosAuth";
 import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import { tokenStore } from "@/lib/tokenStore";
 import { fetchLabelTemplates } from "@/services/orderLabelsService";
 import { labelTemplatesQuery, orderLabelsKeys, useLabelTemplates, useOrderLabelsEnabled } from "../useOrderLabels";
 
@@ -10,6 +12,10 @@ jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ auth: mockCompanyId ? { company: { id: mockCompanyId } } : null }),
 }));
 jest.mock("@/services/orderLabelsService", () => ({ fetchLabelTemplates: jest.fn() }));
+jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn() } }));
+
+/** La sesión (tokenStore) con la empresa `companyId`, como la publica AuthContext. */
+const sessionOf = (companyId: string) => tokenStore.set("tok", JSON.stringify(["u-1", companyId]));
 
 const makeWrapper = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -19,7 +25,9 @@ const makeWrapper = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCompanyId = "co-1";
+  sessionOf("co-1");
 });
+afterEach(() => tokenStore.set(null));
 
 describe("useOrderLabels", () => {
   it("pide las plantillas con la clave [order-labels, templates, empresa]", async () => {
@@ -63,10 +71,28 @@ describe("useOrderLabels", () => {
 
   it("labelTemplatesQuery: clave por empresa, queryFn sin el contexto de React Query y 60 s de frescura", async () => {
     jest.mocked(fetchLabelTemplates).mockResolvedValue(templatesResponse());
+    sessionOf("co-9");
     const query = labelTemplatesQuery("co-9");
     expect(query.queryKey).toEqual(["order-labels", "templates", "co-9"]);
     expect(query.staleTime).toBe(60_000);
     await query.queryFn();
     expect(fetchLabelTemplates).toHaveBeenCalledWith();
+  });
+
+  it("la sesión ya es de otra empresa: la queryFn de la clave vieja falla sin pedir nada (no cachea datos ajenos)", async () => {
+    // El servicio de verdad sobre axiosAuth simulado: sin el corte, pediría las plantillas de «co-2» con la clave de «co-1».
+    const actual = jest.requireActual<typeof import("@/services/orderLabelsService")>("@/services/orderLabelsService");
+    jest.mocked(fetchLabelTemplates).mockImplementation(actual.fetchLabelTemplates);
+    try {
+      sessionOf("co-2");
+      await expect(labelTemplatesQuery("co-1").queryFn()).rejects.toThrow();
+      const { result } = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
+      await waitFor(() => expect(result.current.q.isError).toBe(true));
+      expect(result.current.on).toBe(false);
+      expect(fetchLabelTemplates).not.toHaveBeenCalled();
+      expect(axiosAuth.get).not.toHaveBeenCalled();
+    } finally {
+      jest.mocked(fetchLabelTemplates).mockReset();
+    }
   });
 });
