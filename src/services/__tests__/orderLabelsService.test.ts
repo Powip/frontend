@@ -89,6 +89,20 @@ describe("fetchLabelPayload", () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
+  it("404 con missingOrderIds vacío: toda esa tanda cuenta como faltante, en el orden pedido (no se pierde en silencio)", async () => {
+    const ids = Array.from({ length: 200 }, (_, i) => `o-${i}`);
+    get.mockImplementationOnce(echoOrders).mockRejectedValueOnce(notFound([])).mockImplementationOnce(echoOrders);
+    const error = await fetchLabelPayload(ids).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LabelPayloadError);
+    expect((error as LabelPayloadError).message).toBe("No encontrados");
+    expect((error as LabelPayloadError).missingOrderIds).toEqual(ids.slice(80, 160));
+    expect(get).toHaveBeenCalledTimes(3);
+
+    // Una lista que queda vacía al filtrar (sin ids de texto) vale lo mismo.
+    get.mockRejectedValueOnce(notFound([1, null] as unknown as string[]));
+    await expect(fetchLabelPayload(["o-2", "o-1"])).rejects.toMatchObject({ name: "LabelPayloadError", missingOrderIds: ["o-2", "o-1"] });
+  });
+
   it("un error que no es 404 corta de inmediato y se propaga tal cual", async () => {
     const boom = { isAxiosError: true, response: { status: 503, data: { message: "No se puede verificar" } } };
     get.mockImplementationOnce(echoOrders).mockRejectedValueOnce(boom);

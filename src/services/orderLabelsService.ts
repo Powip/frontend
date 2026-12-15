@@ -54,6 +54,8 @@ function missingFrom404(error: unknown): { message: string; missingOrderIds: str
  * Datos de los pedidos para imprimir. Pide de a 80 ids, uno tras otro, sin repetidos, y devuelve los pedidos en el
  * orden pedido. Si alguna tanda da 404 con pedidos que faltan, sigue con las demás y lanza UN `LabelPayloadError` al
  * final con todos los que faltan (en el orden pedido); cualquier otro error corta de inmediato y se propaga tal cual.
+ * Un 404 cuya lista de faltantes llega vacía (o queda vacía al filtrar) cuenta TODA esa tanda como faltante: si no,
+ * esos pedidos se perderían sin aviso.
  */
 export async function fetchLabelPayload(orderIds: string[]): Promise<LabelOrder[]> {
   const ids = [...new Set(orderIds)];
@@ -75,7 +77,7 @@ export async function fetchLabelPayload(orderIds: string[]): Promise<LabelOrder[
       const notFound = missingFrom404(error);
       if (!notFound) throw error;
       message ??= notFound.message;
-      notFound.missingOrderIds.forEach((id) => missing.add(id));
+      (notFound.missingOrderIds.length > 0 ? notFound.missingOrderIds : batch).forEach((id) => missing.add(id));
     }
   }
   if (missing.size > 0) throw new LabelPayloadError(message ?? "No se encontraron algunos pedidos", [...missing].sort((a, b) => rank(a) - rank(b)));
