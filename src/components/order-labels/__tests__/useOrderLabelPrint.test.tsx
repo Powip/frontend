@@ -1,0 +1,133 @@
+/**
+ * FEAT-40 F5 — `useOrderLabelPrint()`, el hook por pantalla (plan-F5 Tarea 3; rulings P2(a) y P5; preflight m6(d)).
+ * El modal se mockea: acá solo importa cuándo se monta, con qué pedido y cuándo se llama `onClose`.
+ */
+import type { ReactElement } from "react";
+import { act, render, renderHook, screen } from "@testing-library/react";
+import type { OrderLabelPrintDialogProps } from "../OrderLabelPrintDialog";
+import { useOrderLabelPrint } from "../useOrderLabelPrint";
+
+let mockEnabled = false;
+let mockAuth: { user: { id: string } | null; company: { id: string } | null } | null = null;
+
+jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: () => mockEnabled }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: mockAuth }) }));
+jest.mock("../OrderLabelPrintDialog", () => ({
+  OrderLabelPrintDialog: ({ orders, onClose }: OrderLabelPrintDialogProps) => (
+    <div>
+      <span>{orders.map((o) => o.orderNumber).join(",")}</span>
+      <button onClick={onClose}>cerrar</button>
+    </div>
+  ),
+}));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockEnabled = false;
+  mockAuth = { user: { id: "u-1" }, company: { id: "co-1" } };
+});
+afterEach(() => jest.restoreAllMocks());
+
+it("enabled copia la bandera; open monta el modal, close lo desmonta y llama onClose una vez", async () => {
+  mockEnabled = true;
+  const onClose = jest.fn();
+  const { result } = renderHook(() => useOrderLabelPrint());
+  expect(result.current.enabled).toBe(true);
+  expect(result.current.dialog).toBeNull();
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
+  render(<>{result.current.dialog}</>);
+  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  act(() => result.current.close());
+  act(() => result.current.close());
+  expect(result.current.dialog).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("abrir de nuevo monta un modal nuevo (clave distinta)", () => {
+  const { result } = renderHook(() => useOrderLabelPrint());
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+  const first = (result.current.dialog as ReactElement).key;
+  act(() => result.current.open({ orders: [{ id: "o-2", orderNumber: "ORD-2" }], initialTab: "despacho" }));
+  expect((result.current.dialog as ReactElement).key).not.toBe(first);
+});
+
+it("abrir otro pedido con uno abierto llama una vez al onClose del anterior y muestra el nuevo (m6(d))", () => {
+  const first = jest.fn();
+  const second = jest.fn();
+  const { result } = renderHook(() => useOrderLabelPrint());
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose: first }));
+  act(() => result.current.open({ orders: [{ id: "o-2", orderNumber: "ORD-2" }], initialTab: "despacho", onClose: second }));
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).not.toHaveBeenCalled();
+  expect((result.current.dialog as ReactElement<OrderLabelPrintDialogProps>).props.orders).toEqual([{ id: "o-2", orderNumber: "ORD-2" }]);
+  act(() => result.current.close());
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).toHaveBeenCalledTimes(1);
+});
+
+it("el «Cerrar» del modal pasa por close: lo desmonta y llama onClose una vez", async () => {
+  const onClose = jest.fn();
+  function Host() {
+    const labels = useOrderLabelPrint();
+    return (
+      <>
+        <button onClick={() => labels.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose })}>abrir</button>
+        {labels.dialog}
+      </>
+    );
+  }
+  render(<Host />);
+  act(() => screen.getByRole("button", { name: "abrir" }).click());
+  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  act(() => screen.getByRole("button", { name: "cerrar" }).click());
+  expect(screen.queryByText("ORD-1")).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("el modal sigue abierto aunque la bandera se apague mientras está abierto (la carga fresca de plantillas)", () => {
+  mockEnabled = true;
+  const { result, rerender } = renderHook(() => useOrderLabelPrint());
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+  mockEnabled = false;
+  rerender();
+  expect(result.current.enabled).toBe(false);
+  expect(result.current.dialog).not.toBeNull();
+});
+
+it("close es estable entre renders", () => {
+  const { result, rerender } = renderHook(() => useOrderLabelPrint());
+  const close = result.current.close;
+  const open = result.current.open;
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+  rerender();
+  expect(result.current.close).toBe(close);
+  expect(result.current.open).toBe(open);
+});
+
+it.each([
+  ["cambia la empresa", () => { mockAuth = { user: { id: "u-1" }, company: { id: "co-2" } }; }],
+  ["cambia el usuario", () => { mockAuth = { user: { id: "u-2" }, company: { id: "co-1" } }; }],
+  ["se cierra la sesión", () => { mockAuth = null; }],
+])("si %s con el modal abierto, se cierra solo y llama onClose una vez (P2(a))", (_label, change) => {
+  const onClose = jest.fn();
+  const { result, rerender } = renderHook(() => useOrderLabelPrint());
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
+  expect(result.current.dialog).not.toBeNull();
+  change();
+  rerender();
+  expect(result.current.dialog).toBeNull();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  rerender();
+  act(() => result.current.close());
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("con la misma sesión, volver a renderizar no cierra el modal", () => {
+  const onClose = jest.fn();
+  const { result, rerender } = renderHook(() => useOrderLabelPrint());
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
+  mockAuth = { user: { id: "u-1" }, company: { id: "co-1" } };
+  rerender();
+  expect(result.current.dialog).not.toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});

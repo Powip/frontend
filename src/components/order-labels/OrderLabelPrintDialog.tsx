@@ -16,12 +16,25 @@
  * - «Editar plantilla» (solo administradores) cierra el modal y lleva al editor, en la pestaña actual y, en Despacho,
  *   con el courier de la plantilla del primer lote si es una variante (m8: regla del mockup, «primer pedido»).
  * - Aviso de papel (design §11): la primera vez que la empresa abre el modal en este navegador, hasta «Entendido».
- * - Abrir, cambiar de pestaña o cerrar no cambia el estado de ningún pedido. Los ganchos de estado llegan en la
- *   Tarea 3.
+ * - Abrir, cambiar de pestaña o cerrar no cambia el estado de ningún pedido. Los ganchos de estado (plan-F5 Tarea 3,
+ *   contratos §10) se llaman SOLO al imprimir un lote de picking; en Despacho solo se imprime. Cada pedido pasa por
+ *   cada gancho a lo sumo una vez por apertura (los conjuntos viven en refs y mueren con el modal). Reciben los ids
+ *   como los tiene la pantalla (`OrderLabelRef.id`), en el orden del lote:
+ *   - `beforePrint` antes de imprimir, con los pedidos del lote que todavía no pasaron; `false` o un error → no se
+ *     imprime y esos pedidos se pueden reintentar.
+ *   - `afterPrint` después de imprimir, con los que todavía no pasaron.
+ *   - `afterPrintConfirm`: después de imprimir se abre el paso «¿Marcar como PREPARADO?» (copia del de
+ *     `BulkPrintPreviewDialog`) con los impresos sin confirmar. «Sí» los confirma; si ya se imprimieron todos los
+ *     lotes de picking cierra el modal, si no vuelve a la vista previa para el otro lote. «Volver» no cambia nada, y
+ *     cerrar con impresos sin confirmar lo avisa. Mientras confirma no se puede cerrar ni volver.
+ *   `current()` se vuelve a mirar después de cada espera (P2(f): una impresión cortada por `shouldPrint` también se
+ *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más.
+ *   Cerrar mientras `beforePrint` espera no imprime ni llama `afterPrint`, aunque la pantalla ya haya cambiado el
+ *   estado (como F0; preflight m4, aceptado).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Info, Loader2, Package, Printer, Settings, Truck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, Loader2, Package, Printer, Settings, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,6 +46,7 @@ import type { BuiltLabelGroup } from "@/lib/order-labels/build";
 import { labelDocument } from "@/lib/order-labels/document";
 import { printLabelDocument } from "@/lib/order-labels/print";
 import type { LabelTipo } from "@/lib/order-labels/types";
+import { cn } from "@/lib/utils";
 import { LabelPreviewStage } from "./LabelPreviewStage";
 import { markPaperNoticeSeen, paperNoticeSeen } from "./paperNotice";
 import { previewSheets } from "./previewSheets";
@@ -53,10 +67,27 @@ const STAGE_CLASS = "min-h-[300px]";
 /** Hasta cuántas etiquetas reparte el paginador un pedido de picking (`MAX_PAGES` de `paginator.ts`). */
 const PICKING_MAX_PAGES = 6;
 const PRINT_ERROR = "No se pudo abrir la impresión.";
+const CONFIRM_ERROR = "No se pudieron actualizar los estados. Reintenta.";
+const CLOSED_UNCONFIRMED = "Vista previa cerrada. Los estados no fueron modificados.";
 const EDITOR_PATH = "/configuracion/etiquetas";
 
 /** Los ids pueden volver del servidor en minúsculas: se comparan sin distinguirlas (como `useBuiltLabels`). */
 const idKey = (id: string) => id.trim().toLowerCase();
+
+/** Los ids de `ids` que no están en `done`, sin repetir y en el mismo orden. */
+function notIn(ids: string[], done: ReadonlySet<string>): string[] {
+  const seen = new Set<string>();
+  return ids.filter((id) => {
+    const key = idKey(id);
+    if (done.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function addAll(set: Set<string>, ids: string[]) {
+  for (const id of ids) set.add(idKey(id));
+}
 
 /** Título del documento (y de la ventana de impresión): el mismo en la vista previa y al imprimir. */
 function documentTitle(tipo: LabelTipo, singleOrderNumber: string | null, group: BuiltLabelGroup): string {
@@ -80,7 +111,7 @@ function editTemplateHref(tipo: LabelTipo, groups: BuiltLabelGroup[] | null): st
 }
 
 export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
-  const { orders, initialTab, onClose } = props;
+  const { orders, initialTab, onClose, beforePrint, afterPrint, afterPrintConfirm } = props;
   const { auth } = useAuth();
   const canEditTemplates = hasAdminAccess(auth?.user?.role);
   const companyId = auth?.company?.id ?? null;
@@ -107,10 +138,33 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
   const printingRef = useRef(false);
   const [printing, setPrinting] = useState(false);
 
+  // Ganchos: por qué pedidos ya pasó cada uno en esta apertura (ids en minúsculas). Duran lo que dura el modal.
+  const beforeDoneRef = useRef(new Set<string>());
+  const afterDoneRef = useRef(new Set<string>());
+  const confirmedRef = useRef(new Set<string>());
+  /** Lotes de picking impresos (`group.key`) y todos los lotes de picking, para cerrar al confirmar el último. */
+  const printedKeysRef = useRef(new Set<string>());
+  const pickingKeysRef = useRef<string[]>([]);
+  /** Impresos sin confirmar, como los tiene la pantalla y en el orden en que se imprimieron. */
+  const [pendingConfirm, setPendingConfirm] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  /** Como `printingRef`: dos clics en «Sí» antes de que se pinte el botón deshabilitado confirman una vez. */
+  const confirmingRef = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+
   // Sin `localStorage` (o si falla) cuenta como no visto: el aviso sale igual.
   const [noticeSeen, setNoticeSeen] = useState(() => companyId === null || paperNoticeSeen(companyId));
 
-  const close = () => onClose();
+  const refsByKey = useMemo(() => new Map(orders.map((o) => [idKey(o.id), o])), [orders]);
+  /** Los ids de un lote como los tiene la pantalla (el servidor puede devolverlos en minúsculas). */
+  const screenIds = (group: BuiltLabelGroup) => group.orderIds.map((id) => refsByKey.get(idKey(id))?.id ?? id);
+
+  // m6(c): mientras se confirma no se cierra (ni «Cerrar», ni la X, ni Escape, ni un clic afuera).
+  const close = () => {
+    if (confirmingRef.current) return;
+    if (pendingConfirm.length > 0) toast.info(CLOSED_UNCONFIRMED);
+    onClose();
+  };
 
   const singleOrderNumber = orders.length === 1 ? orders[0].orderNumber : null;
   const previews = useMemo(
@@ -127,16 +181,97 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
     if (printingRef.current || !current()) return;
     printingRef.current = true;
     setPrinting(true);
+    // m6(a): pase lo que pase con los ganchos, el candado se suelta.
     try {
-      const html = labelDocument(group.labels, group.template, group.size, documentTitle(tab, singleOrderNumber, group));
-      await printLabelDocument(html, { shouldPrint: current });
-    } catch {
-      // Cerrado o con otra sesión: no se avisa nada de una impresión que ya no es de esta pantalla.
-      if (current()) toast.error(PRINT_ERROR);
+      const picking = tab === "picking";
+      const ids = picking ? screenIds(group) : [];
+
+      if (picking && beforePrint) {
+        const pending = notIn(ids, beforeDoneRef.current);
+        if (pending.length > 0) {
+          let ok = false;
+          try {
+            ok = (await beforePrint(pending)) === true;
+          } catch (error) {
+            console.error("No se pudo preparar el cambio de estado antes de imprimir", error);
+          }
+          // Cerrado o con otra sesión mientras esperaba: no se imprime (m4).
+          if (!ok || !current()) return;
+          addAll(beforeDoneRef.current, pending);
+        }
+      }
+
+      try {
+        const html = labelDocument(group.labels, group.template, group.size, documentTitle(tab, singleOrderNumber, group));
+        await printLabelDocument(html, { shouldPrint: current });
+      } catch {
+        // Cerrado o con otra sesión: no se avisa nada de una impresión que ya no es de esta pantalla.
+        if (current()) toast.error(PRINT_ERROR);
+        return;
+      }
+
+      // P2(f): la promesa también se cumple si `shouldPrint` cortó la impresión; sin sesión, ningún gancho más.
+      if (!picking || !current()) return;
+      printedKeysRef.current.add(group.key);
+      pickingKeysRef.current = (groups ?? []).map((g) => g.key);
+
+      if (afterPrint) {
+        const pending = notIn(ids, afterDoneRef.current);
+        if (pending.length > 0) {
+          // Se marca antes de esperar: un segundo lote o una reimpresión no repite el PATCH aunque este falle.
+          addAll(afterDoneRef.current, pending);
+          try {
+            await afterPrint(pending);
+          } catch (error) {
+            console.error("No se pudo actualizar el estado después de imprimir", error);
+          }
+          if (!current()) return;
+        }
+      }
+
+      if (afterPrintConfirm) {
+        const toConfirm = notIn(ids, confirmedRef.current);
+        if (toConfirm.length > 0) {
+          setPendingConfirm((prev) => [...prev, ...notIn(toConfirm, new Set(prev.map(idKey)))]);
+          setConfirmOpen(true);
+        }
+      }
     } finally {
       printingRef.current = false;
       if (mountedRef.current) setPrinting(false);
     }
+  };
+
+  const backToPreview = () => {
+    if (confirmingRef.current) return;
+    setConfirmOpen(false);
+  };
+
+  const confirmPrinted = async () => {
+    // P2(b): con otra sesión no se cambia ningún estado.
+    if (confirmingRef.current || !afterPrintConfirm || !current()) return;
+    const ids = pendingConfirm;
+    if (ids.length === 0) return;
+    confirmingRef.current = true;
+    setConfirming(true);
+    let ok = false;
+    try {
+      await afterPrintConfirm(ids);
+      ok = true;
+    } catch (error) {
+      // m6(b): se queda en la confirmación, con el botón habilitado, para reintentar con los mismos pedidos.
+      console.error("No se pudieron marcar los pedidos como PREPARADO", error);
+      if (current()) toast.error(CONFIRM_ERROR);
+    } finally {
+      confirmingRef.current = false;
+      if (mountedRef.current) setConfirming(false);
+    }
+    if (!ok || !mountedRef.current) return;
+    addAll(confirmedRef.current, ids);
+    setPendingConfirm((prev) => notIn(prev, confirmedRef.current));
+    const pickingKeys = pickingKeysRef.current;
+    if (pickingKeys.length > 0 && pickingKeys.every((key) => printedKeysRef.current.has(key))) onClose();
+    else setConfirmOpen(false);
   };
 
   const dismissNotice = () => {
@@ -154,21 +289,51 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
       : "";
   const noticeSize = !noticeSeen && groups && groups.length > 0 ? groups[0].name : null;
   const multiple = previews.length > 1;
+  const confirmCount = pendingConfirm.length;
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>Vista previa de etiquetas</DialogTitle>
-          <DialogDescription>{subtitle}</DialogDescription>
-        </DialogHeader>
+      <DialogContent className={cn("flex max-h-[90vh] flex-col", confirmOpen ? "sm:max-w-lg" : "sm:max-w-4xl")}>
+        {confirmOpen ? (
+          <DialogHeader>
+            <DialogTitle>¿Marcar como PREPARADO?</DialogTitle>
+            <DialogDescription>Confirma solo si las etiquetas se imprimieron o se guardaron como PDF.</DialogDescription>
+          </DialogHeader>
+        ) : (
+          <DialogHeader>
+            <DialogTitle>Vista previa de etiquetas</DialogTitle>
+            <DialogDescription>{subtitle}</DialogDescription>
+          </DialogHeader>
+        )}
 
+        {confirmOpen && (
+          <section aria-label="Confirmar cambio de estado" className="space-y-3">
+            <div className="rounded-md border p-3">
+              <p className="mb-2 text-sm font-medium">
+                {`${confirmCount} ${confirmCount === 1 ? "pedido cambiará" : "pedidos cambiarán"} a PREPARADO`}
+              </p>
+              <ul aria-label="Pedidos a actualizar" className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                {pendingConfirm.map((id) => (
+                  <li key={id} className="rounded bg-muted px-2 py-0.5 font-mono text-xs">
+                    {refsByKey.get(idKey(id))?.orderNumber ?? id}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Si vuelves o cierras sin confirmar, ningún pedido cambia de estado.
+            </p>
+          </section>
+        )}
+
+        {/* Oculta (no desmontada) durante la confirmación, como en BulkPrintPreviewDialog: al volver no se recarga. */}
         <Tabs
           value={tab}
           onValueChange={(value) => {
             if (value === "picking" || value === "despacho") setTab(value);
           }}
-          className="min-h-0 flex-1 gap-3"
+          className={cn("min-h-0 flex-1 gap-3", confirmOpen && "hidden")}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <TabsList>
@@ -243,20 +408,45 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           </TabsContent>
         </Tabs>
 
-        <DialogFooter className="flex-wrap sm:items-center sm:justify-between">
-          <span className="text-[12.5px] text-muted-foreground">{sizeInfo}</span>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onClick={close}>
-              Cerrar
+        {confirmOpen ? (
+          <DialogFooter className="flex-wrap gap-2">
+            <Button variant="outline" onClick={backToPreview} disabled={confirming}>
+              <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
+              Volver
             </Button>
-            {groups?.map((group) => (
-              <Button key={group.key} disabled={printing} onClick={() => void printGroup(group)}>
-                <Printer aria-hidden="true" />
-                {groups.length > 1 ? `Imprimir lote ${group.name} (${group.labels.length})` : "Imprimir / Guardar PDF"}
+            <Button onClick={() => void confirmPrinted()} disabled={confirming}>
+              {confirming ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  Actualizando...
+                </>
+              ) : (
+                "Sí, marcar como PREPARADO"
+              )}
+            </Button>
+          </DialogFooter>
+        ) : (
+          <DialogFooter className="flex-wrap sm:items-center sm:justify-between">
+            <span className="text-[12.5px] text-muted-foreground">{sizeInfo}</span>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={close}>
+                Cerrar
               </Button>
-            ))}
-          </div>
-        </DialogFooter>
+              {confirmCount > 0 && (
+                <Button variant="secondary" onClick={() => setConfirmOpen(true)}>
+                  <CheckCircle2 aria-hidden="true" />
+                  Marcar como PREPARADO
+                </Button>
+              )}
+              {groups?.map((group) => (
+                <Button key={group.key} disabled={printing} onClick={() => void printGroup(group)}>
+                  <Printer aria-hidden="true" />
+                  {groups.length > 1 ? `Imprimir lote ${group.name} (${group.labels.length})` : "Imprimir / Guardar PDF"}
+                </Button>
+              ))}
+            </div>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
