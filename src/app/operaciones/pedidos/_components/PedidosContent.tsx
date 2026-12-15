@@ -39,6 +39,7 @@ import { isDispatchStatus, usePendingAdvanceGuard } from "@/components/shared/Pe
 import { exportSalesToExcel } from "@/utils/exportSalesExcel";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
 import { toLabelOrderContext } from "@/utils/printOrderLabel";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { describeReceiptError, summarizeReceiptFailures, type ReceiptFailure } from "@/utils/receipt-error-message";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
@@ -136,6 +137,8 @@ export function PedidosContent() {
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
   const printWindows = useRef(new Set<Window>());
+  const labels = useOrderLabelPrint();
+  const { enabled: labelsEnabled, open: openLabels } = labels;
   useEffect(() => {
     setIsBulkLoading(false);
     return () => {
@@ -676,6 +679,35 @@ export function PedidosContent() {
     toast.success(`Exportados ${selected.length} registros`);
   }, []);
 
+  // Imprimir la etiqueta de picking es la señal de que el pedido queda
+  // preparado para despacho — mismo criterio que "Imprimir" en
+  // CustomerServiceModal (handlePrint/handleConfirmPrintStatus), pero
+  // acá no hace falta el diálogo de confirmación: seleccionar e imprimir
+  // en lote ya es la confirmación explícita. La cola Pendientes avanza
+  // a PREPARADO; las etapas posteriores conservan su estado.
+  // Lo llaman la ruta vieja (después de `printReceipts`) y el modal nuevo (`afterPrint`).
+  const prepareAfterPrint = useCallback(async (printedSales: Sale[]) => {
+    const toPrepare = printedSales.filter(
+      (sale) => getStatusChainSteps(sale.status, "PREPARADO").length > 0,
+    );
+    if (toPrepare.length > 0) {
+      const uInfo = getUserInfo();
+      const patchResults = await Promise.allSettled(
+        toPrepare.map((sale) =>
+          patchOrderWithAssignment(`${API_VENTAS}/order-header/${sale.id}`, {
+            status: "PREPARADO",
+            ...uInfo,
+          }),
+        ),
+      );
+      const patchFailed = patchResults.filter((r) => r.status === "rejected").length;
+      if (patchFailed > 0) {
+        toast.error(`${patchFailed} pedido(s) se imprimieron pero no pudieron pasar a PREPARADO. Revisa sus estados antes de despachar.`);
+      }
+      fetchOrders();
+    }
+  }, [getUserInfo, fetchOrders, patchOrderWithAssignment]);
+
   const handleBulkPrint = useCallback(async (selected: Sale[]) => {
     if (selected.length === 0) {
       toast.warning("No hay pedidos seleccionados para imprimir");
@@ -687,6 +719,21 @@ export function PedidosContent() {
     // (así se veía el bug: "queda cargando y da error" con varios pedidos).
     const blocked = selected.map((sale) => salesPhysicalOperationBlockReason(sale) || assignmentBlockReason(sale, "PREPARADO")).find(Boolean);
     if (blocked) { toast.error(blocked); return; }
+
+    // FEAT-40 F5: con la bandera prendida, el modal nuevo imprime (sin ventana ni recibos de acá) y, al
+    // terminar el lote de picking, `afterPrint` pasa a PREPARADO como la ruta vieja.
+    if (labelsEnabled) {
+      const epoch = printEpoch.current;
+      const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
+      openLabels({
+        orders: selected.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
+        initialTab: "picking",
+        isCurrent,
+        afterPrint: (ids) => prepareAfterPrint(selected.filter((sale) => ids.includes(sale.id))),
+      });
+      return;
+    }
+
     const printWindow = openPrintWindow();
     if (!printWindow) {
       toast.error("No se pudo abrir la ventana de impresión. Verifica que los popups no estén bloqueados.");
@@ -733,31 +780,7 @@ export function PedidosContent() {
         toast.warning(`Se imprimieron ${receipts.length} etiqueta(s). No se pudo obtener el recibo de ${summarizeReceiptFailures(failures)}`);
       }
 
-      // Imprimir la etiqueta de picking es la señal de que el pedido queda
-      // preparado para despacho — mismo criterio que "Imprimir" en
-      // CustomerServiceModal (handlePrint/handleConfirmPrintStatus), pero
-      // acá no hace falta el diálogo de confirmación: seleccionar e imprimir
-      // en lote ya es la confirmación explícita. La cola Pendientes avanza
-      // a PREPARADO; las etapas posteriores conservan su estado.
-      const toPrepare = printedSales.filter(
-        (sale) => getStatusChainSteps(sale.status, "PREPARADO").length > 0,
-      );
-      if (toPrepare.length > 0) {
-        const uInfo = getUserInfo();
-        const patchResults = await Promise.allSettled(
-          toPrepare.map((sale) =>
-            patchOrderWithAssignment(`${API_VENTAS}/order-header/${sale.id}`, {
-              status: "PREPARADO",
-              ...uInfo,
-            }),
-          ),
-        );
-        const patchFailed = patchResults.filter((r) => r.status === "rejected").length;
-        if (patchFailed > 0) {
-          toast.error(`${patchFailed} pedido(s) se imprimieron pero no pudieron pasar a PREPARADO. Revisa sus estados antes de despachar.`);
-        }
-        fetchOrders();
-      }
+      await prepareAfterPrint(printedSales);
     } catch (error) {
       printWindow.close();
       if (!isCurrent()) return;
@@ -767,7 +790,7 @@ export function PedidosContent() {
       printWindows.current.delete(printWindow);
       if (isCurrent()) setIsBulkLoading(false);
     }
-  }, [auth?.company, printScope, getUserInfo, fetchOrders, patchOrderWithAssignment]);
+  }, [auth?.company, printScope, labelsEnabled, openLabels, prepareAfterPrint]);
 
   const handleBulkWhatsApp = useCallback((selected: Sale[]) => {
     if (selected.length === 0) {
@@ -1046,6 +1069,8 @@ export function PedidosContent() {
         />
 
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
+
+        {labels.dialog}
       </div>
     </OrderDetailModalProvider>
   );
