@@ -63,9 +63,22 @@ function PuntoVentaDialog({
   const [confirmaBorrar, setConfirmaBorrar] = useState(false);
   const [error, setError] = useState("");
   const tiendas = contexto.data?.stores ?? [];
-  const almacenes = (contexto.data?.inventories ?? []).filter(
-    (i) => !f.storeId || i.storeId === f.storeId,
-  );
+  // Almacenes propios de la tienda + almacenes activos vinculados a ella (otra tienda de la empresa).
+  const almacenes = useMemo(() => {
+    const vistos = new Set<string>();
+    const lista: { id: string; name: string; storeId: string }[] = [];
+    for (const i of [
+      ...(contexto.data?.inventories ?? []),
+      ...(contexto.data?.linkedInventories ?? []),
+    ]) {
+      if (f.storeId && i.storeId !== f.storeId) continue;
+      const clave = `${i.storeId}:${i.id}`;
+      if (vistos.has(clave)) continue;
+      vistos.add(clave);
+      lista.push(i);
+    }
+    return lista;
+  }, [contexto.data, f.storeId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia al abrir
   useEffect(() => {
@@ -192,11 +205,29 @@ function PuntoVentaDialog({
             >
               <option value="">Elige un almacén</option>
               {almacenes.map((i) => (
-                <option key={i.id} value={i.id}>
+                <option key={`${i.storeId}:${i.id}`} value={i.id}>
                   {i.name}
                 </option>
               ))}
             </select>
+            {f.storeId && almacenes.length === 0 && (
+              <div className="mt-2 space-y-2 text-sm">
+                <p data-testid="pos-pv-sin-almacen">
+                  Esta tienda no tiene un almacén activo. Activa o vincula un almacén para poder
+                  crear el punto de venta.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    window.location.href = "/configuracion/usuarios-almacenes";
+                  }}
+                >
+                  Ir a Usuarios y almacenes
+                </Button>
+              </div>
+            )}
           </Campo>
           <Campo label="Rubro">
             <select
