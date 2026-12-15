@@ -50,6 +50,7 @@ import {
   sugerenciasDeCierre,
 } from "../posCalc";
 import {
+  agruparPorProducto,
   armarVenta,
   type Carrito,
   type ItemCatalogo,
@@ -58,6 +59,7 @@ import {
   nombreItem,
   type useColaOffline,
 } from "./carrito";
+import { ProductoGrupo } from "./ProductoGrupo";
 import { ClienteNuevoDialog, RecetaDialog } from "./VentaModales";
 
 interface Props {
@@ -150,6 +152,8 @@ export function VentaPanel({
       )
       .slice(0, 120);
   }, [vendibles, q, categoria]);
+
+  const grupos = useMemo(() => agruparPorProducto(visibles), [visibles]);
 
   const agregarItem = (i: ItemCatalogo) => {
     if (cfg.get(i.variantId)?.requiereReceta && !e.receta) return setRecetaPara(i);
@@ -438,49 +442,15 @@ export function VentaPanel({
           </p>
         ) : visibles.length ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {visibles.map((i) => {
-              const stock = Number(i.availableStock) || 0;
-              const c = cfg.get(i.variantId);
-              return (
-                <button
-                  key={i.inventoryItemId}
-                  type="button"
-                  data-testid="pos-producto"
-                  onClick={() => agregarItem(i)}
-                  className="flex flex-col rounded-lg border p-2 text-left transition-colors hover:border-primary hover:bg-primary/5"
-                >
-                  {i.imageUrl ? (
-                    // biome-ignore lint/performance/noImgElement: miniatura externa del catálogo
-                    <img
-                      src={i.imageUrl}
-                      alt=""
-                      loading="lazy"
-                      className="mb-2 h-20 w-full rounded-md object-cover"
-                    />
-                  ) : (
-                    <div className="mb-2 flex h-20 w-full items-center justify-center rounded-md bg-muted font-montserrat text-2xl font-bold text-muted-foreground">
-                      {i.productName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="line-clamp-2 text-xs font-medium text-foreground">
-                    {nombreItem(i)}
-                  </span>
-                  <span className="mt-1 text-sm font-bold text-primary">
-                    {soles(i.price)}
-                    {c?.pesable ? ` / ${c.unidadMedida || "kg"}` : ""}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[11px]",
-                      stock > 0 ? "text-muted-foreground" : "text-destructive",
-                    )}
-                  >
-                    {stock > 0 ? `Stock: ${stock}` : "Sin stock"}
-                    {c?.requiereReceta ? " · Con receta" : ""}
-                  </span>
-                </button>
-              );
-            })}
+            {grupos.map((g) => (
+              <ProductoGrupo
+                key={g.clave}
+                grupo={g}
+                cfg={cfg}
+                abierto={grupos.length === 1 && !!q.trim()}
+                onElegir={agregarItem}
+              />
+            ))}
           </div>
         ) : (
           <p className="mt-6 text-sm text-muted-foreground">
