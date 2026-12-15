@@ -378,3 +378,96 @@ describe('CcPedidosTable — columna N° Externo (FEAT-31)', () => {
     expect(screen.queryByRole('columnheader', { name: 'N° Externo' })).not.toBeInTheDocument();
   });
 });
+
+describe('CcPedidosTable — aviso "Cliente ya tiene pedido"', () => {
+  beforeEach(() => {
+    jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+    jest.mocked(getEvaCredentials).mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('muestra el aviso con el número y el estado del pedido previo', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-164050',
+          status: 'DESPACHADO',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    const aviso = screen.getByTestId('cc-pedido-previo');
+    expect(aviso).toHaveTextContent('Cliente ya tiene pedido');
+    expect(screen.getByRole('button', { name: 'Ver detalle del pedido ORD-164050' })).toBeInTheDocument();
+    expect(aviso).toHaveTextContent('Despachado');
+  });
+
+  it('muestra "En camino" cuando el pedido previo está EN_ENVIO', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-167608',
+          status: 'EN_ENVIO',
+          createdAt: '2026-12-10T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId('cc-pedido-previo')).toHaveTextContent('En camino');
+  });
+
+  it('muestra "Entregado" cuando el pedido previo está ENTREGADO', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-165709',
+          status: 'ENTREGADO',
+          createdAt: '2026-11-20T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId('cc-pedido-previo')).toHaveTextContent('Entregado');
+  });
+
+  it('sin pedido previo no dibuja el aviso', () => {
+    renderTable([makeOrder()]);
+
+    expect(screen.queryByTestId('cc-pedido-previo')).toBeNull();
+  });
+
+  it('con ccPedidoPrevio=null no dibuja el aviso', () => {
+    renderTable([makeOrder({ ccPedidoPrevio: null })]);
+
+    expect(screen.queryByTestId('cc-pedido-previo')).toBeNull();
+  });
+
+  it('el aviso no bloquea la fila: el pedido se sigue pudiendo seleccionar', async () => {
+    const onToggle = jest.fn();
+    renderTable(
+      [
+        makeOrder({
+          ccPedidoPrevio: {
+            id: 'order-prev',
+            orderNumber: 'ORD-164050',
+            status: 'ENTREGADO',
+            createdAt: '2026-12-01T10:00:00.000Z',
+          },
+        }),
+      ],
+      { onToggle },
+    );
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    await userEvent.click(checkboxes[checkboxes.length - 1]);
+
+    expect(onToggle).toHaveBeenCalledWith('order-1');
+  });
+});
