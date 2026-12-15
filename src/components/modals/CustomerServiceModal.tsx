@@ -3342,6 +3342,7 @@ export default function CustomerServiceModal({
         onClose={() => setCancellationModalOpen(false)}
         orderNumber={receipt?.orderNumber || ""}
         orderId={orderId}
+        orderStatus={orderHeader?.status ?? receipt?.status}
         onConfirm={handleConfirmCancellation}
         isLoading={isCancelling}
       />
