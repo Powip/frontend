@@ -38,6 +38,8 @@ export interface Conversation {
   /** Último mensaje con señal de compra (zona, talla o color). */
   hotAt?: string | null;
   windowExpiresAt: string | null;
+  /** Aviso de ms-crm cuando la ventana vence (en Meta depende del permiso Human Agent). */
+  windowClosedNotice?: string;
   createdAt: string;
   /** Embudo y etapa actuales (null = aún sin etapa). */
   pipelineId: string | null;
