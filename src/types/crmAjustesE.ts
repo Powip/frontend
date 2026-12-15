@@ -46,6 +46,7 @@ export interface CrmSettingsE extends Omit<CrmSettings, "assignMode"> {
   assignMode: AssignModeE;
   stickySeller?: boolean;
   showPresence?: boolean;
+  sellersSeeCompanyNumber?: boolean;
   attributionDays?: number;
   attributionPau?: AttributionPau;
   attributionCod?: AttributionCod;

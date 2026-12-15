@@ -228,6 +228,7 @@ type AssignDraft = {
   assignUsers: TeamPerson[];
   stickySeller: boolean;
   showPresence: boolean;
+  sellersSeeCompanyNumber: boolean;
 };
 
 /** Mockup 152 › Cómo se reparten los chats. */
@@ -246,6 +247,7 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
     assignUsers: s.assignUsers,
     stickySeller: s.stickySeller ?? true,
     showPresence: s.showPresence ?? true,
+    sellersSeeCompanyNumber: s.sellersSeeCompanyNumber ?? true,
   };
   const { draft, setDraft, dirty } = useDraft(server);
   const selected = new Set(draft.assignUsers.map((u) => u.userId));
@@ -266,6 +268,9 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
     const input: Record<string, unknown> = { assignMode: draft.assignMode, assignUsers: draft.assignUsers };
     if (draft.stickySeller !== server.stickySeller) input.stickySeller = draft.stickySeller;
     if (draft.showPresence !== server.showPresence) input.showPresence = draft.showPresence;
+    if (draft.sellersSeeCompanyNumber !== server.sellersSeeCompanyNumber) {
+      input.sellersSeeCompanyNumber = draft.sellersSeeCompanyNumber;
+    }
     m.mutate(input as Parameters<typeof m.mutate>[0]);
   };
   return (
@@ -349,6 +354,19 @@ export function AssignCard({ settings }: { settings: CrmSettings }) {
             aria-label="Mostrar quién está viendo cada chat"
             checked={draft.showPresence}
             onCheckedChange={(v) => setDraft((c) => ({ ...c, showPresence: v }))}
+          />
+        </label>
+        <label className="flex items-start justify-between gap-3 text-sm">
+          <span>
+            Las vendedoras con número propio también ven y pueden tomar los leads del número de la empresa
+            <span className="block text-xs text-muted-foreground">
+              Apagado, ven solo su número. El administrador siempre ve todo.
+            </span>
+          </span>
+          <Switch
+            aria-label="Vendedoras con número propio ven los leads del número de la empresa"
+            checked={draft.sellersSeeCompanyNumber}
+            onCheckedChange={(v) => setDraft((c) => ({ ...c, sellersSeeCompanyNumber: v }))}
           />
         </label>
         <p className="text-xs text-muted-foreground">

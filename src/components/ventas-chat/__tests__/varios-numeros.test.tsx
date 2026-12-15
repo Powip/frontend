@@ -100,16 +100,17 @@ beforeEach(() => {
 });
 
 describe("Bandeja con varios números por tienda", () => {
-  it("la vendedora ve por defecto solo sus chats y puede pasar a todos", () => {
+  it("la vendedora entra viendo Todos los chats y puede pasar a Mis chats", () => {
     mockMe.level = "agent";
     render(<ConversationList selectedId={null} onSelect={jest.fn()} />);
-    expect(last()).toMatchObject({ assigned: "me" });
+    expect(last()).toMatchObject({ assigned: "all" });
+    expect(screen.getByLabelText("Ver chats")).toHaveValue("all");
     expect(last().assignedUserId).toBeUndefined();
     // La vendedora no filtra por otra vendedora.
     expect(screen.queryByLabelText("Vendedora")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Ver chats"), { target: { value: "all" } });
-    expect(last()).toMatchObject({ assigned: "all" });
+    fireEvent.change(screen.getByLabelText("Ver chats"), { target: { value: "mine" } });
+    expect(last()).toMatchObject({ assigned: "me" });
   });
 
   it("el jefe ve todo y filtra por número o por vendedora", () => {

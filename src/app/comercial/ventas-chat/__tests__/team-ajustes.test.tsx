@@ -571,7 +571,7 @@ describe("Ajustes · WhatsApp del negocio", () => {
     setup();
     const dialog = await openSignup();
     fireEvent.click(within(dialog).getByRole("radio", { name: /API oficial de WhatsApp/ }));
-    await chooseRole(dialog, /Número principal de la empresa/);
+    await chooseRole(dialog, /Empresa \(lo ve todo el equipo\)/);
     fireEvent.change(within(dialog).getByLabelText("Número que vas a conectar (opcional)"), {
       target: { value: "+51 900 000 001" },
     });
