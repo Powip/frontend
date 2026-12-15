@@ -63,7 +63,25 @@ function GuionBody() {
   );
 }
 
+/**
+ * La vendedora no edita el guion: ve el material de venta de los productos y agrega el suyo
+ * (fotos del catálogo, archivos desde la PC o enlaces). Solo cambia o quita lo que agregó.
+ */
+function SellerMaterialBody() {
+  return (
+    <div className="space-y-4">
+      <p role="note" className="rounded-md border bg-muted p-3 text-sm text-muted-foreground">
+        Agrega fotos, videos, audios o tablas de medidas a los productos de tus tiendas. Las fotos del catálogo ya
+        están listas para enviar. El guion lo edita la administradora.
+      </p>
+      <GuionProductMaterial />
+    </div>
+  );
+}
+
 export default function GuionView() {
+  const { isAdmin } = useCrmMe();
+  if (!isAdmin) return <SellerMaterialBody />;
   return (
     <ContentAdminGate>
       <GuionBody />

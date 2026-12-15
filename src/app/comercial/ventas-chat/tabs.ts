@@ -39,7 +39,8 @@ export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   { label: "Pau", href: PAU_TAB_HREF, icon: Sparkles },
   { label: "Objeciones", href: "/comercial/ventas-chat/objeciones", icon: TriangleAlert, adminOnly: true },
   { label: "Ficha de venta", href: "/comercial/ventas-chat/ficha", icon: Package },
-  { label: "Guion y material", href: "/comercial/ventas-chat/guion", icon: FileText, adminOnly: true },
+  // La vendedora también entra: ve y agrega material de venta; el guion solo lo edita la administradora.
+  { label: "Guion y material", href: "/comercial/ventas-chat/guion", icon: FileText },
   { label: "Auditoría", href: "/comercial/ventas-chat/auditoria", icon: ShieldCheck, adminOnly: true },
   { label: "Ajustes", href: "/comercial/ventas-chat/ajustes", icon: Settings, adminOnly: true },
 ];

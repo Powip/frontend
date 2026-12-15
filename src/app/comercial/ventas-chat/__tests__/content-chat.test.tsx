@@ -54,6 +54,7 @@ jest.mock("@/services/crmContentService", () => ({
   listMaterials: jest.fn(),
   listSheets: jest.fn(),
   registerObjectionUse: jest.fn(),
+  sendMaterialToChat: jest.fn(),
 }));
 const s = svc as jest.Mocked<typeof svc>;
 const c = content as jest.Mocked<typeof content>;
@@ -282,6 +283,34 @@ describe("Chat · guion y respuestas", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Material de venta" }));
     fireEvent.click(await screen.findByRole("button", { name: /Foto frontal/ }));
     expect(await box()).toHaveValue("Polo básico: S/ 50\nAlgodón pima\nFoto frontal: https://x.pe/f.jpg");
+  });
+
+  it("fotos del catálogo y archivos subidos se envían al cliente con un clic; la caja no cambia", async () => {
+    c.listSheets.mockResolvedValue([
+      {
+        ...SHEET,
+        coreProductId: "p1",
+        catalogPhotos: [{ id: "f1", url: "https://cdn.x.pe/polo-1.jpg" }, { id: null, url: "https://cdn.x.pe/polo-2.jpg" }],
+        materials: [
+          { id: "v1", sheetId: "s1", kind: "video", title: "Video del polo", url: "https://media.x.pe/v?exp=1", position: 0, storedMedia: true },
+        ],
+      },
+    ]);
+    c.sendMaterialToChat.mockResolvedValue({ ...msg, id: "m-out", direction: "out" } as Message);
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Material de venta" }));
+    const card = within(await screen.findByTestId("chat-sheet"));
+    expect(card.getAllByTestId("chat-catalog-photo")).toHaveLength(2);
+
+    fireEvent.click(card.getByRole("button", { name: "Enviar foto 2 de Polo básico" }));
+    await waitFor(() =>
+      expect(c.sendMaterialToChat).toHaveBeenCalledWith("c1", { sheetId: "s1", catalogPhotoUrl: "https://cdn.x.pe/polo-2.jpg" }),
+    );
+    await waitFor(() => expect(card.getByRole("button", { name: "Enviar Video del polo" })).toBeEnabled());
+    fireEvent.click(card.getByRole("button", { name: "Enviar Video del polo" }));
+    await waitFor(() => expect(c.sendMaterialToChat).toHaveBeenCalledWith("c1", { materialId: "v1" }));
+    expect(await box()).toHaveValue("");
+    expect(s.sendMessage).not.toHaveBeenCalled();
   });
 });
 
