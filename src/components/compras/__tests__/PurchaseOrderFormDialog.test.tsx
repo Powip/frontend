@@ -21,6 +21,7 @@ import {
   listPurchasableProducts,
   listPurchaseSuppliers,
   placePurchaseOrder,
+  searchProductIdsByVariant,
   updatePurchaseOrder,
   type PurchaseOrder,
 } from "@/services/purchasesService";
@@ -37,6 +38,7 @@ jest.mock("@/services/purchasesService", () => ({
   listProductVariants: jest.fn(),
   listPurchasableProducts: jest.fn(),
   listPurchaseSuppliers: jest.fn(),
+  searchProductIdsByVariant: jest.fn(),
 }));
 jest.mock("@/services/warehousesService", () => ({ listWarehouses: jest.fn(), getInventoryRules: jest.fn() }));
 jest.mock("@/services/suggestedPurchaseService", () => ({ getSupplierPrices: jest.fn() }));
@@ -101,6 +103,7 @@ beforeEach(() => {
   ]);
   jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "v-1", averageCost: 10 }]);
   jest.mocked(getSupplierPrices).mockResolvedValue({ items: [], total: 0, truncated: false });
+  jest.mocked(searchProductIdsByVariant).mockResolvedValue([]);
 });
 
 async function fillHeaderAndAddPolo(user: ReturnType<typeof userEvent.setup>) {

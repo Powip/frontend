@@ -525,6 +525,17 @@ export async function listPurchasableProducts(companyId: string, signal?: AbortS
     }));
 }
 
+/**
+ * Ids de los productos con alguna variante que coincide con las palabras buscadas (nombre, SKU, marca, atributos
+ * como «128 GB», color), en cualquier orden y sin tildes (`GET /product-variant/search-products`).
+ */
+export async function searchProductIdsByVariant(query: string, signal?: AbortSignal): Promise<string[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const { data } = await axiosAuth.get<{ productIds?: unknown }>(`${products()}/product-variant/search-products`, { params: { q }, signal });
+  return Array.isArray(data?.productIds) ? data.productIds.filter((value): value is string => typeof value === "string") : [];
+}
+
 /** Variantes de un producto (`GET /product-variant/by-product/:id`). */
 export async function listProductVariants(productId: string): Promise<PurchasableVariant[]> {
   const { data } = await axiosAuth.get<unknown[]>(`${products()}/product-variant/by-product/${id(productId)}`);

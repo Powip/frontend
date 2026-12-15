@@ -36,6 +36,7 @@ import {
   type OrderForm,
   type OrderFormLine,
 } from "@/lib/purchaseOrders";
+import { matchesSearch } from "@/lib/productSearch";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import {
   createPurchaseOrder,
@@ -44,6 +45,7 @@ import {
   listPurchasableProducts,
   listPurchaseSuppliers,
   placePurchaseOrder,
+  searchProductIdsByVariant,
   updatePurchaseOrder,
   type PurchasableProduct,
   type PurchaseOrder,
@@ -62,6 +64,8 @@ import { Money, SELECT_CLASS } from "./PurchaseBits";
 // Es solo un valor inicial: un precio que el usuario escribió no se toca.
 
 const MAX_PRODUCT_MATCHES = 30;
+/** Un producto con más variantes que esto pregunta cuáles agregar (no entran todas de golpe). */
+const CHOOSE_VARIANTS_OVER = 3;
 
 /** Se guardó (creó o editó) pero no se pudo emitir: el reintento edita esa misma OC. */
 class NotEmittedError extends Error {
@@ -83,11 +87,91 @@ interface Props {
   onSaved: (order: PurchaseOrder) => void;
 }
 
-const fold = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
+/** Elegir cuáles variantes de un producto con muchas entran a la compra (filtro, todas / ninguna, agregar las elegidas). */
+function VariantChooser({
+  productName,
+  lines,
+  filter,
+  picked,
+  onFilter,
+  onPicked,
+  onCancel,
+  onConfirm,
+}: {
+  productName: string;
+  lines: OrderFormLine[];
+  filter: string;
+  picked: Set<string>;
+  onFilter: (value: string) => void;
+  onPicked: (value: Set<string>) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const visible = lines.filter((line) => matchesSearch(filter, [line.label, line.sku]));
+  const allVisiblePicked = visible.length > 0 && visible.every((line) => picked.has(line.variantId));
+  const pickedCount = lines.filter((line) => picked.has(line.variantId)).length;
+  const toggle = (variantId: string) => {
+    const next = new Set(picked);
+    if (next.has(variantId)) next.delete(variantId);
+    else next.add(variantId);
+    onPicked(next);
+  };
+  const toggleVisible = () => {
+    const next = new Set(picked);
+    if (allVisiblePicked) for (const line of visible) next.delete(line.variantId);
+    else for (const line of visible) next.add(line.variantId);
+    onPicked(next);
+  };
+  return (
+    <div role="group" aria-label={`Variantes de ${productName}`} className="space-y-2 rounded-md border bg-muted/30 p-3">
+      <p className="text-sm font-medium">
+        {productName} tiene {lines.length} variantes. Elige cuáles agregar.
+      </p>
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        <div className="relative md:w-72">
+          <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <Input
+            aria-label="Filtrar variantes del producto"
+            className="pl-8"
+            placeholder="Filtrar (ej. 128 purple)"
+            value={filter}
+            onChange={(e) => onFilter(e.target.value)}
+          />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4" checked={allVisiblePicked} disabled={visible.length === 0} onChange={toggleVisible} />
+          Seleccionar todas{filter.trim() ? " las que se ven" : ""}
+        </label>
+        <span className="text-xs text-muted-foreground">
+          {pickedCount} de {lines.length} elegidas
+        </span>
+      </div>
+      <ul className="max-h-48 space-y-1 overflow-y-auto rounded border bg-background p-2 text-sm">
+        {visible.length === 0 ? (
+          <li className="text-muted-foreground">Ninguna variante coincide.</li>
+        ) : (
+          visible.map((line) => (
+            <li key={line.variantId}>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="h-4 w-4" checked={picked.has(line.variantId)} onChange={() => toggle(line.variantId)} />
+                <span>{line.label}</span>
+                <span className="font-mono text-xs text-muted-foreground">{line.sku}</span>
+              </label>
+            </li>
+          ))
+        )}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          Cancelar
+        </Button>
+        <Button type="button" size="sm" disabled={pickedCount === 0} onClick={onConfirm}>
+          Agregar {pickedCount} {pickedCount === 1 ? "elegida" : "elegidas"}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts, onClose, onSaved }: Props) {
   const [form, setForm] = useState<OrderForm>(() => (order ? formFromOrder(order) : emptyOrderForm()));
@@ -95,7 +179,15 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
   const [savedId, setSavedId] = useState<string | null>(order?.id ?? null);
   const [productQuery, setProductQuery] = useState("");
   const [productId, setProductId] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  // Producto con muchas variantes: se elige cuáles agregar antes de que entren a la compra.
+  const [chooser, setChooser] = useState<{ product: PurchasableProduct; lines: OrderFormLine[] } | null>(null);
+  const [chooserFilter, setChooserFilter] = useState("");
+  const [chooserPicked, setChooserPicked] = useState<Set<string>>(new Set());
+  // Filtro y selección múltiple de las líneas ya agregadas (para quitar varias de una vez).
+  const [lineFilter, setLineFilter] = useState("");
+  const [pickedLines, setPickedLines] = useState<Set<string>>(new Set());
   const [addInfo, setAddInfo] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
@@ -157,13 +249,26 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
     [warehousesQuery.data, allowCourier, order, myWarehouses],
   );
   const products = useMemo(() => (productsQuery.data ?? []).filter((product) => product.status), [productsQuery.data]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(productQuery.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [productQuery]);
+  // Palabras que están en las VARIANTES («128», «purple»): el servidor dice qué productos las tienen.
+  const variantSearch = useQuery({
+    queryKey: ["purchase-variant-search", companyId, debouncedQuery],
+    queryFn: ({ signal }) => searchProductIdsByVariant(debouncedQuery, signal),
+    enabled: !!companyId && debouncedQuery.length >= 2,
+    staleTime: 30_000,
+    retry: false,
+  });
   const matches = useMemo(() => {
-    const query = fold(productQuery.trim());
+    const query = productQuery.trim();
     if (!query) return products.slice(0, MAX_PRODUCT_MATCHES);
+    const byVariant = query === debouncedQuery ? new Set(variantSearch.data ?? []) : new Set<string>();
     return products
-      .filter((product) => [product.name, product.sku, product.companySku ?? ""].some((value) => fold(value).includes(query)))
+      .filter((product) => matchesSearch(query, [product.name, product.sku, product.companySku]) || byVariant.has(product.id))
       .slice(0, MAX_PRODUCT_MATCHES);
-  }, [products, productQuery]);
+  }, [products, productQuery, debouncedQuery, variantSearch.data]);
 
   // Último costo (sin IGV, por unidad de stock) de cada variante con el proveedor elegido.
   const supplierCosts = useMemo(() => {
@@ -207,9 +312,48 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
       lines: current.lines.map((line) => (line.variantId === variantId ? { ...line, ...patch } : line)),
     }));
   };
-  const removeLine = (variantId: string) => {
-    typedPrices.current.delete(variantId);
-    setForm((current) => ({ ...current, lines: current.lines.filter((line) => line.variantId !== variantId) }));
+  const removeLines = (variantIds: ReadonlySet<string>) => {
+    for (const id of variantIds) typedPrices.current.delete(id);
+    setForm((current) => ({ ...current, lines: current.lines.filter((line) => !variantIds.has(line.variantId)) }));
+    setPickedLines((current) => new Set([...current].filter((id) => !variantIds.has(id))));
+  };
+  const removeLine = (variantId: string) => removeLines(new Set([variantId]));
+
+  const visibleLines = useMemo(
+    () => form.lines.filter((line) => matchesSearch(lineFilter, [line.label, line.sku])),
+    [form.lines, lineFilter],
+  );
+  const pickedCount = form.lines.filter((line) => pickedLines.has(line.variantId)).length;
+  const allVisiblePicked = visibleLines.length > 0 && visibleLines.every((line) => pickedLines.has(line.variantId));
+  const toggleLine = (variantId: string) =>
+    setPickedLines((current) => {
+      const next = new Set(current);
+      if (next.has(variantId)) next.delete(variantId);
+      else next.add(variantId);
+      return next;
+    });
+  const toggleAllVisible = () =>
+    setPickedLines((current) => {
+      const next = new Set(current);
+      if (allVisiblePicked) for (const line of visibleLines) next.delete(line.variantId);
+      else for (const line of visibleLines) next.add(line.variantId);
+      return next;
+    });
+
+  const commitLines = (product: PurchasableProduct, lines: OrderFormLine[]) => {
+    const { added } = addFormLines(form, lines);
+    setForm((current) => addFormLines(current, lines).form);
+    setAddInfo(
+      added === 0
+        ? `Las variantes de ${product.name} ya están en la compra.`
+        : `${added === 1 ? "Se agregó 1 variante" : `Se agregaron ${added} variantes`} de ${product.name}.`,
+    );
+    setProductId("");
+  };
+  const closeChooser = () => {
+    setChooser(null);
+    setChooserFilter("");
+    setChooserPicked(new Set());
   };
 
   const addProduct = async (product: PurchasableProduct) => {
@@ -245,14 +389,14 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
           unitPrice: cost !== undefined ? String(roundTo(cost * (product.purchaseFactor || 1), 4)) : "0",
         };
       });
-      const { added } = addFormLines(form, lines);
-      setForm((current) => addFormLines(current, lines).form);
-      setAddInfo(
-        added === 0
-          ? `Las variantes de ${product.name} ya están en la compra.`
-          : `${added === 1 ? "Se agregó 1 variante" : `Se agregaron ${added} variantes`} de ${product.name}.`,
-      );
-      setProductId("");
+      // Pocas variantes entran directo; con muchas se pregunta cuáles (no se cargan 20 de golpe).
+      if (lines.length > CHOOSE_VARIANTS_OVER) {
+        setChooser({ product, lines });
+        setChooserFilter("");
+        setChooserPicked(new Set());
+        return;
+      }
+      commitLines(product, lines);
     } catch (error) {
       setAddInfo(warehouseErrorMessage(error, "No se pudieron traer las variantes. Inténtalo de nuevo."));
     } finally {
@@ -426,7 +570,7 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               <Input
                 id="oc-product-search"
                 className="pl-8"
-                placeholder="Busca por nombre o SKU"
+                placeholder="Busca por nombre, SKU, marca, capacidad o color"
                 value={productQuery}
                 disabled={busy}
                 onChange={(e) => {
@@ -469,12 +613,71 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               {addInfo}
             </p>
           ) : null}
+          {chooser ? (
+            <VariantChooser
+              productName={chooser.product.name}
+              lines={chooser.lines}
+              filter={chooserFilter}
+              picked={chooserPicked}
+              onFilter={setChooserFilter}
+              onPicked={setChooserPicked}
+              onCancel={closeChooser}
+              onConfirm={() => {
+                commitLines(
+                  chooser.product,
+                  chooser.lines.filter((line) => chooserPicked.has(line.variantId)),
+                );
+                closeChooser();
+              }}
+            />
+          ) : null}
         </div>
+
+        {form.lines.length > 0 ? (
+          <div className="flex flex-col gap-2 md:flex-row md:items-center">
+            <div className="relative md:w-72">
+              <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                aria-label="Filtrar las variantes de la compra"
+                className="pl-8"
+                placeholder="Filtrar variantes de la compra"
+                value={lineFilter}
+                onChange={(e) => setLineFilter(e.target.value)}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={allVisiblePicked}
+                disabled={busy || visibleLines.length === 0}
+                onChange={toggleAllVisible}
+              />
+              Seleccionar todas
+              {lineFilter.trim() ? " las que se ven" : ""}
+            </label>
+            <span className="text-xs text-muted-foreground" data-testid="oc-lines-count">
+              {pickedCount} de {form.lines.length} elegidas
+              {lineFilter.trim() ? ` · se ven ${visibleLines.length}` : ""}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || pickedCount === 0}
+              onClick={() => removeLines(pickedLines)}
+            >
+              <X className="mr-1 h-4 w-4" />
+              Quitar elegidas{pickedCount > 0 ? ` (${pickedCount})` : ""}
+            </Button>
+          </div>
+        ) : null}
 
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground">
               <tr>
+                <th className="w-8 p-2" />
                 <th className="p-2 text-left">Variante</th>
                 <th className="p-2 text-left">Unidad de compra</th>
                 <th
@@ -485,7 +688,12 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                 </th>
                 <th className="p-2 text-right">Cantidad</th>
                 <th className="p-2 text-right">Unidades</th>
-                <th className="p-2 text-right">Precio por unidad de compra</th>
+                <th className="p-2 text-right">
+                  Precio por unidad de compra
+                  <span className="block font-normal">
+                    {igvAffected && form.pricesIncludeIgv ? "con IGV" : "sin IGV"}
+                  </span>
+                </th>
                 <th className="p-2 text-right">Costo final unit.</th>
                 <th className="p-2 text-right">Subtotal sin IGV</th>
                 <th className="p-2" />
@@ -494,17 +702,34 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
             <tbody>
               {form.lines.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-6 text-center text-muted-foreground">
+                  <td colSpan={10} className="p-6 text-center text-muted-foreground">
                     Agrega productos.
+                  </td>
+                </tr>
+              ) : visibleLines.length === 0 ? (
+                <tr>
+                  <td colSpan={10} className="p-6 text-center text-muted-foreground">
+                    Ninguna variante de la compra coincide con «{lineFilter.trim()}».
                   </td>
                 </tr>
               ) : (
                 form.lines.map((line, index) => {
+                  if (!matchesSearch(lineFilter, [line.label, line.sku])) return null;
                   const lineProblem = parseOrderLine(line).problem;
                   const previewLine = preview.lines[index];
                   const lastPrice = supplierCosts.get(line.variantId);
                   return (
                     <tr key={line.variantId} className="border-t align-top">
+                      <td className="p-2">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4"
+                          aria-label={`Elegir ${line.label}`}
+                          checked={pickedLines.has(line.variantId)}
+                          disabled={busy}
+                          onChange={() => toggleLine(line.variantId)}
+                        />
+                      </td>
                       <td className="p-2">
                         <div className="font-medium">{line.label}</div>
                         <div className="font-mono text-xs text-muted-foreground">{line.sku}</div>
@@ -567,12 +792,12 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                             data-testid={`last-price-${line.variantId}`}
                             title="Último costo pagado a este proveedor, sin IGV, por unidad de stock"
                           >
-                            Último: {formatMoney(lastPrice.lastUnitCost, 4)} c/u · {formatDay(lastPrice.lastDate)}
+                            Último: {formatMoney(lastPrice.lastUnitCost)} c/u · {formatDay(lastPrice.lastDate)}
                           </p>
                         ) : null}
                       </td>
                       <td className="p-2 text-right" data-testid={`entry-cost-${line.variantId}`}>
-                        <Money value={previewLine?.entryCost ?? 0} decimals={4} />
+                        <Money value={previewLine?.entryCost ?? 0} />
                       </td>
                       <td className="p-2 text-right">
                         <Money value={roundTo(previewLine?.lineNet ?? 0, 2)} />
