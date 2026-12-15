@@ -31,7 +31,7 @@ import type { LabelTemplate } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { BlocksPanel } from "./BlocksPanel";
 import { templateOf, type EditorTab, type EditorTarget } from "./editorState";
-import { HeaderPanel } from "./HeaderPanel";
+import { HeaderPanel, isCommercialStore } from "./HeaderPanel";
 import { prepareLabelImage } from "./labelImage";
 import { LivePreview } from "./LivePreview";
 import { PaperSizePanel } from "./PaperSizePanel";
@@ -108,20 +108,22 @@ export function OrderLabelsEditor() {
 
   // La vista previa recalcula cuando cambia la identidad de `company`: solo con otra sesión o con otros logos.
   const logos = draft?.logos;
-  const labelCompany = useMemo<LabelCompanyContext | null>(
-    () =>
-      company
-        ? {
-            name: company.name,
-            cuit: company.cuit ?? null,
-            billingAddress: company.billingAddress ?? null,
-            phone: company.phone ?? null,
-            logoUrl: company.logoUrl ?? null,
-            stores: (company.stores ?? []).map((s) => ({ id: s.id, name: s.name, logo_url: logos?.[s.id] ?? null })),
-          }
-        : null,
-    [company, logos],
-  );
+  // Las tiendas comerciales (las de «Logos por tienda») van primero: la vista previa arma el pedido ficticio con la
+  // primera. El renderer busca las tiendas por id, así que el orden no le importa; las legadas y las desactivadas
+  // se quedan al final porque un pedido real puede ser de una de ellas.
+  const labelCompany = useMemo<LabelCompanyContext | null>(() => {
+    if (!company) return null;
+    const stores = company.stores ?? [];
+    const ordered = [...stores.filter(isCommercialStore), ...stores.filter((s) => !isCommercialStore(s))];
+    return {
+      name: company.name,
+      cuit: company.cuit ?? null,
+      billingAddress: company.billingAddress ?? null,
+      phone: company.phone ?? null,
+      logoUrl: company.logoUrl ?? null,
+      stores: ordered.map((s) => ({ id: s.id, name: s.name, logo_url: logos?.[s.id] ?? null })),
+    };
+  }, [company, logos]);
 
   const onChange = useCallback((edit: (t: LabelTemplate) => LabelTemplate) => update(target, edit), [update, target]);
 

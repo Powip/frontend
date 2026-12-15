@@ -4,9 +4,9 @@
  * FEAT-40 F3 — «Vista previa en vivo» del editor de etiquetas (mockup `.pv-card` y `preview`).
  *
  * - Pedido de ejemplo: hasta 5 pedidos recientes de la empresa (`/labels/sample-orders` + `/labels/payload`); sin
- *   pedidos, o si no se pudieron cargar, el ficticio ORD-158663 con la primera tienda de la sesión y, en F4, el courier
- *   de la variante (`sampleCourier`). La consulta va por empresa y no pide nada si la sesión ya es de otra: un cambio
- *   de empresa nunca muestra los pedidos de la anterior.
+ *   pedidos, o si no se pudieron cargar, el ficticio ORD-158663 con la primera tienda de `company.stores` (el editor
+ *   pone primero las comerciales) y, en F4, el courier de la variante (`sampleCourier`). La consulta va por empresa y
+ *   no pide nada si la sesión ya es de otra: un cambio de empresa nunca muestra los pedidos de la anterior.
  * - Cálculo: 150 ms después del último cambio de plantilla, medidas, pedido o empresa, con el paginador y el medidor de
  *   F2 (la misma paginación que se imprime). El medidor se crea y se libera en el mismo efecto: con StrictMode se
  *   vuelve a crear en vez de quedar liberado.

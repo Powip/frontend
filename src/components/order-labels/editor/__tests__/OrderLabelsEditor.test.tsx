@@ -24,7 +24,7 @@ jest.mock("../useLabelEditor", () => ({ useLabelEditor: jest.fn() }));
 jest.mock("../LivePreview", () => ({ LivePreview: jest.fn(() => <div>vista previa</div>) }));
 jest.mock("../labelImage", () => ({ ...jest.requireActual("../labelImage"), prepareLabelImage: jest.fn() }));
 
-interface TestStore { id: string; name: string; logo_url: string | null }
+interface TestStore { id: string; name: string; logo_url: string | null; is_legacy?: boolean; is_active?: boolean }
 interface TestCompany { id: string; name: string; cuit?: string; logoUrl?: string; stores: TestStore[] }
 
 const KUNCA_LOGO = "https://cdn.test/k.png";
@@ -307,6 +307,21 @@ describe("OrderLabelsEditor", () => {
     rerender(<OrderLabelsEditor />);
     expect(lastPreviewProps().company).not.toBe(first.company);
     expect(lastPreviewProps().company.stores![1].logo_url).toBe(NEW_LOGO);
+  });
+
+  it("la vista previa recibe primero las tiendas comerciales: el pedido ficticio no usa una legada ni una desactivada", () => {
+    company = {
+      ...ACME,
+      stores: [
+        { id: "s-vieja", name: "VIEJA", logo_url: null, is_legacy: true },
+        { id: "s-off", name: "OFF", logo_url: null, is_active: false },
+        { id: "s-kunca", name: "KUNCA", logo_url: KUNCA_LOGO },
+        { id: "s-livii", name: "LIVII", logo_url: null, is_active: true },
+      ],
+    };
+    render(<OrderLabelsEditor />);
+    // Las legadas y las desactivadas siguen en la lista (un pedido real puede ser de una de ellas), pero detrás.
+    expect(lastPreviewProps().company.stores!.map((s) => s.id)).toEqual(["s-kunca", "s-livii", "s-vieja", "s-off"]);
   });
 
   describe("logos por tienda", () => {

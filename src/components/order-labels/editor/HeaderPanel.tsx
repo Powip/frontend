@@ -44,7 +44,7 @@ const SMALL_BUTTON =
 const NO_STORES = "Todavía no tienes tiendas. Créalas en Gestión de Tiendas.";
 
 /** Igual que Gestión de Tiendas (`configuracion/tiendas`): sin las legadas ni las desactivadas. */
-const isCommercialStore = (store: HeaderPanelStore): boolean => !store.is_legacy && store.is_active !== false;
+export const isCommercialStore = (store: HeaderPanelStore): boolean => !store.is_legacy && store.is_active !== false;
 
 /** «KUNCA, LIVII…»: los dos primeros nombres y «…» si hay más. */
 const brandHint = (stores: HeaderPanelStore[]): string =>
