@@ -19,6 +19,12 @@
  * con ese courier. `?courier=<id>` abre Despacho con ese courier una sola vez, cuando el editor está listo. Un courier
  * elegido que no está en la lista (borrado, desactivado o de la empresa anterior) cuenta como General en todo. Solo
  * al editar la variante de un courier, `BlocksPanel` ofrece el candado de campos requeridos (`requiredBy`).
+ *
+ * F4 — Campos propios (`CustomFieldsPanel`, entre «Contenido» y «Reglas»): la imagen de un campo se prepara como un
+ * logo (cuenta en las ediciones pendientes) y se aplica a la plantilla y al campo donde se eligió, solo si ese campo
+ * sigue ahí y sigue siendo de imagen; si no, o si cambió la empresa o se salió de la pantalla, se descarta. La ayuda
+ * de «Dato del pedido» usa el pedido que avisa la vista previa (`onSampleOrderChange`), guardado por empresa: el de
+ * otra empresa no se muestra. Guardarlo no toca la empresa que recibe la vista previa (si no, volvería a avisar).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -32,13 +38,14 @@ import ConfirmDialog from "@/components/ventas-chat/ConfirmDialog";
 import { hasAdminAccess } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
-import type { LabelCompanyContext } from "@/lib/order-labels/enrich";
+import type { LabelCompanyContext, LabelRenderOrder } from "@/lib/order-labels/enrich";
 import { sizeName } from "@/lib/order-labels/sizes";
 import type { LabelTemplate } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { BlocksPanel } from "./BlocksPanel";
-import { makeVariant, setVariant } from "./advancedEdits";
+import { makeVariant, setVariant, updateCustomField } from "./advancedEdits";
 import { CourierVariantPanel, type CourierOption } from "./CourierVariantPanel";
+import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { templateOf, type EditorTab, type EditorTarget } from "./editorState";
 import { HeaderPanel, isCommercialStore } from "./HeaderPanel";
 import { prepareLabelImage } from "./labelImage";
@@ -90,12 +97,15 @@ export function OrderLabelsEditor() {
   const [tab, setTab] = useState<EditorTab>("picking");
   const [courierId, setCourierId] = useState<string | null>(null);   // Despacho: null = General
   const [restoreTarget, setRestoreTarget] = useState<EditorTarget | null>(null);
-  const [pendingEdits, setPendingEdits] = useState(0);   // logos preparándose y restauraciones en curso
+  const [pendingEdits, setPendingEdits] = useState(0);   // logos e imágenes preparándose y restauraciones en curso
+  // El pedido de la vista previa, con la empresa para la que se avisó.
+  const [sample, setSample] = useState<{ companyId: string; order: LabelRenderOrder | null } | null>(null);
 
   const redirectedRef = useRef(false);
   const requestedCourierRef = useRef<string | null>(null);   // `?courier=` hasta que el editor esté listo
   const mountedRef = useRef(true);
   const companyIdRef = useRef(companyId);
+  const draftRef = useRef(draft);   // el borrador del último render, para una imagen que termina de prepararse después
 
   useEffect(() => {
     mountedRef.current = true;
@@ -107,6 +117,10 @@ export function OrderLabelsEditor() {
   useEffect(() => {
     companyIdRef.current = companyId;
   }, [companyId]);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   // Una vez al montar, como Gestión de Tiendas. `?courier=` se aplica cuando el editor está listo (efecto siguiente).
   useEffect(() => {
@@ -198,6 +212,43 @@ export function OrderLabelsEditor() {
     },
     [company, track, stageFile, updateState],
   );
+
+  /**
+   * Imagen de un campo propio: va a la plantilla (`target` del momento de elegir) y al campo `index`, solo si al
+   * terminar ese campo sigue ahí y sigue siendo de imagen. Si no, se descarta sin aviso: aplicarla pondría la imagen
+   * en otro campo o en otra plantilla.
+   */
+  const pickImage = useCallback(
+    (index: number, file: File) => {
+      const pickedFor = companyIdRef.current;
+      const pickedTarget = target;
+      const stillHere = () => mountedRef.current && companyIdRef.current === pickedFor;
+      const isImageField = (t: LabelTemplate | null) => t?.config.custom?.[index]?.type === "img";
+      track(
+        prepareLabelImage(file).then(
+          ({ blob, previewUrl }) => {
+            const current = draftRef.current;
+            if (!stillHere() || !current || !isImageField(templateOf(current, pickedTarget))) return;
+            stageFile(previewUrl, blob);
+            update(pickedTarget, (t) => (isImageField(t) ? updateCustomField(t, index, { img_url: previewUrl }) : t));
+          },
+          (error: unknown) => {
+            if (stillHere()) toast.error(error instanceof Error && error.message ? error.message : UNREADABLE_IMAGE);
+          },
+        ),
+      );
+    },
+    [target, track, stageFile, update],
+  );
+
+  // Estable por empresa: la vista previa lo llama una vez por pedido. Guardar el pedido aquí no cambia `labelCompany`.
+  const onSampleOrderChange = useCallback(
+    (order: LabelRenderOrder | null) => {
+      if (companyId) setSample({ companyId, order });
+    },
+    [companyId],
+  );
+  const sampleOrder = sample !== null && sample.companyId === companyId ? sample.order : null;
 
   const removeLogo = useCallback(
     (storeId: string) => updateState((s) => ({ ...s, logos: { ...s.logos, [storeId]: null } })),
@@ -370,6 +421,7 @@ export function OrderLabelsEditor() {
                     onRemoveLogo={removeLogo}
                   />
                   <BlocksPanel tipo={tab} template={template} onChange={onChange} requiredBy={requiredBy} />
+                  <CustomFieldsPanel template={template} onChange={onChange} sampleOrder={sampleOrder} onPickImage={pickImage} />
                   <RulesPanel template={template} onChange={onChange} />
                 </>
               )}
@@ -385,6 +437,7 @@ export function OrderLabelsEditor() {
               company={labelCompany}
               subtitle={subtitle}
               sampleCourier={sampleCourier}
+              onSampleOrderChange={onSampleOrderChange}
             />
           </div>
         </div>

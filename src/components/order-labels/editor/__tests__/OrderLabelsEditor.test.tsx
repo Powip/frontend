@@ -8,16 +8,23 @@
  * que no está en la lista cuenta como General, crear/eliminar variante, restaurar y vista previa por courier.
  *
  * FEAT-40 F4 T3 — los candados de «requerido por el courier» solo existen al editar la variante de un courier.
+ *
+ * FEAT-40 F4 T4 — «Campos propios»: el panel va entre «Contenido» y «Reglas»; la imagen de un campo se aplica a la
+ * plantilla y al campo donde se eligió (si el campo ya no está o dejó de ser imagen, si cambió la empresa o se salió
+ * de la pantalla, se descarta); el pedido de ejemplo de la vista previa llega al panel sin volver a avisar.
  */
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import type { LabelTemplate } from "@/lib/order-labels/types";
-import { makeVariant } from "../advancedEdits";
+import { enrichLabelOrder } from "@/lib/order-labels/enrich";
+import type { CustomField, LabelTemplate } from "@/lib/order-labels/types";
+import { makeVariant, newCustomField } from "../advancedEdits";
 import { editorStateFrom, type EditorState } from "../editorState";
 import { prepareLabelImage } from "../labelImage";
-import { LivePreview } from "../LivePreview";
+import { LivePreview, type LivePreviewProps } from "../LivePreview";
+import { fictitiousSampleOrder } from "../sampleOrder";
 import { OrderLabelsEditor } from "../OrderLabelsEditor";
 import { useLabelEditor, type LabelEditor } from "../useLabelEditor";
 import { labelTemplateFixture, templatesResponseFixture } from "./fixtures";
@@ -103,6 +110,8 @@ beforeEach(() => {
     () => ({ auth: role ? { user: { id: "u-1", role }, company } : null }) as unknown as ReturnType<typeof useAuth>,
   );
   jest.mocked(useLabelEditor).mockImplementation(() => fake);
+  // Un test puede cambiar la vista previa falsa: cada uno empieza con la simple.
+  jest.mocked(LivePreview).mockImplementation(() => <div>vista previa</div>);
 });
 
 afterEach(() => window.history.replaceState({}, "", "/configuracion/etiquetas"));
@@ -645,6 +654,167 @@ describe("OrderLabelsEditor", () => {
       expect(chip(/Shalom.*variante propia/i)).toHaveAttribute("aria-pressed", "true");
       expect(screen.getByRole("button", { name: "Eliminar variante" })).toBeDisabled();
       expect(fake.updateState).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("campos propios", () => {
+    const IMAGE = "data:image/png;base64,CAMPO";
+    const imageBlob = () => new Blob(["x"], { type: "image/png" });
+
+    /** El borrador con estos campos propios en picking. */
+    const pickingWith = (custom: CustomField[]): EditorState => ({
+      ...fake.draft!,
+      picking: { ...fake.draft!.picking, config: { ...fake.draft!.picking.config, custom } },
+    });
+    const lastUpdate = () => jest.mocked(fake.update).mock.calls.at(-1)!;
+
+    it("el panel va entre «Contenido de la etiqueta» y «Reglas de visualización» y edita la plantilla de la pestaña", async () => {
+      render(<OrderLabelsEditor />);
+      const titles = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+      const content = titles.indexOf("Contenido de la etiqueta");
+      expect(titles.slice(content, content + 3)).toEqual(["Contenido de la etiqueta", "Campos propios", "Reglas de visualización"]);
+
+      await userEvent.click(screen.getByRole("button", { name: "Agregar texto" }));
+      const [target, edit] = lastUpdate();
+      expect(target).toEqual({ tab: "picking" });
+      expect(edit(fake.draft!.picking).config.custom).toEqual([newCustomField("text")]);
+    });
+
+    it("guardando, el panel queda deshabilitado", () => {
+      editor({ dirty: true, saving: true, draft: pickingWith([newCustomField("text"), newCustomField("img")]) });
+      render(<OrderLabelsEditor />);
+      expect(screen.getByRole("button", { name: "Agregar texto" })).toBeDisabled();
+      expect(screen.getByLabelText("Texto que se imprime")).toBeDisabled();
+      expect(screen.getByRole("combobox", { name: "Insertar dato del pedido" })).toBeDisabled();
+      expect(screen.getByLabelText("Subir imagen")).toBeDisabled();
+      expect(screen.getAllByRole("button", { name: "Eliminar campo" })[0]).toBeDisabled();
+    });
+
+    it("elegir una imagen la deja preparada en el campo hasta guardar", async () => {
+      const blob = imageBlob();
+      jest.mocked(prepareLabelImage).mockResolvedValue({ blob, previewUrl: IMAGE });
+      editor({ draft: pickingWith([newCustomField("text"), newCustomField("img")]) });
+      render(<OrderLabelsEditor />);
+      const file = pngFile();
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), file);
+      expect(prepareLabelImage).toHaveBeenCalledWith(file);
+      expect(fake.stageFile).toHaveBeenCalledWith(IMAGE, blob);
+      const [target, edit] = lastUpdate();
+      expect(target).toEqual({ tab: "picking" });
+      expect(edit(fake.draft!.picking).config.custom).toEqual([newCustomField("text"), { ...newCustomField("img"), img_url: IMAGE }]);
+    });
+
+    it("la imagen va a la plantilla donde se eligió aunque se cambie de pestaña", async () => {
+      const pending = deferred<{ blob: Blob; previewUrl: string }>();
+      jest.mocked(prepareLabelImage).mockReturnValue(pending.promise);
+      editor({ draft: pickingWith([newCustomField("img")]) });
+      render(<OrderLabelsEditor />);
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), pngFile());
+      await userEvent.click(screen.getByRole("tab", { name: /Etiqueta de despacho/ }));
+      await act(async () => pending.resolve({ blob: imageBlob(), previewUrl: IMAGE }));
+      const [target, edit] = lastUpdate();
+      expect(target).toEqual({ tab: "picking" });
+      expect(edit(fake.draft!.picking).config.custom[0].img_url).toBe(IMAGE);
+    });
+
+    it.each([
+      ["el campo se eliminó", [] as CustomField[]],
+      ["el campo pasó a ser texto", [{ ...newCustomField("img"), type: "text" as const }]],
+    ])("si mientras se prepara %s, la imagen se descarta", async (_case, custom) => {
+      const pending = deferred<{ blob: Blob; previewUrl: string }>();
+      jest.mocked(prepareLabelImage).mockReturnValue(pending.promise);
+      editor({ draft: pickingWith([newCustomField("img")]) });
+      const { rerender } = render(<OrderLabelsEditor />);
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), pngFile());
+      editor({ draft: pickingWith(custom) });
+      rerender(<OrderLabelsEditor />);
+      await act(async () => pending.resolve({ blob: imageBlob(), previewUrl: IMAGE }));
+      expect(fake.stageFile).not.toHaveBeenCalled();
+      expect(fake.update).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("una imagen que termina de prepararse después de salir no se usa (ni su error)", async () => {
+      const ok = deferred<{ blob: Blob; previewUrl: string }>();
+      const bad = deferred<{ blob: Blob; previewUrl: string }>();
+      jest.mocked(prepareLabelImage).mockReturnValueOnce(ok.promise).mockReturnValueOnce(bad.promise);
+      editor({ draft: pickingWith([newCustomField("img"), newCustomField("img")]) });
+      const { unmount } = render(<OrderLabelsEditor />);
+      const [first, second] = screen.getAllByLabelText("Subir imagen");
+      await userEvent.upload(first, pngFile());
+      await userEvent.upload(second, pngFile());
+      unmount();
+      await act(async () => {
+        ok.resolve({ blob: imageBlob(), previewUrl: IMAGE });
+        bad.reject(new Error("No se pudo leer la imagen. Usa un PNG o JPG."));
+      });
+      expect(fake.stageFile).not.toHaveBeenCalled();
+      expect(fake.update).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("una imagen que termina de prepararse después de cambiar de empresa no se usa", async () => {
+      const pending = deferred<{ blob: Blob; previewUrl: string }>();
+      jest.mocked(prepareLabelImage).mockReturnValue(pending.promise);
+      editor({ draft: pickingWith([newCustomField("img")]) });
+      const { rerender } = render(<OrderLabelsEditor />);
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), pngFile());
+      company = OTRA;
+      rerender(<OrderLabelsEditor />);
+      await act(async () => pending.resolve({ blob: imageBlob(), previewUrl: IMAGE }));
+      expect(fake.stageFile).not.toHaveBeenCalled();
+      expect(fake.update).not.toHaveBeenCalled();
+    });
+
+    it("una imagen que no sirve avisa con el mensaje y no cambia nada", async () => {
+      jest.mocked(prepareLabelImage).mockRejectedValue(new Error("La imagen pesa 1 MB o más. Usa una más liviana."));
+      editor({ draft: pickingWith([newCustomField("img")]) });
+      render(<OrderLabelsEditor />);
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), pngFile());
+      expect(toast.error).toHaveBeenCalledWith("La imagen pesa 1 MB o más. Usa una más liviana.");
+      expect(fake.stageFile).not.toHaveBeenCalled();
+      expect(fake.update).not.toHaveBeenCalled();
+    });
+
+    it("mientras se prepara una imagen no se puede guardar", async () => {
+      const pending = deferred<{ blob: Blob; previewUrl: string }>();
+      jest.mocked(prepareLabelImage).mockReturnValue(pending.promise);
+      editor({ dirty: true, draft: pickingWith([newCustomField("img")]) });
+      render(<OrderLabelsEditor />);
+      await userEvent.upload(screen.getByLabelText("Subir imagen"), pngFile());
+      expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeDisabled();
+      await act(async () => pending.resolve({ blob: imageBlob(), previewUrl: IMAGE }));
+      expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeEnabled();
+    });
+
+    it("el pedido de ejemplo de la vista previa llega al panel, y guardarlo no hace que la vista previa vuelva a avisar", () => {
+      let notices = 0;
+      // Como la real: avisa cuando cambia su pedido, que depende de la empresa que recibe.
+      function NotifyingPreview({ company: labelCompany, onSampleOrderChange }: LivePreviewProps) {
+        useEffect(() => {
+          notices += 1;
+          onSampleOrderChange?.(enrichLabelOrder(fictitiousSampleOrder(labelCompany.stores?.[0]?.id ?? null), labelCompany, ""));
+        }, [labelCompany, onSampleOrderChange]);
+        return <div>vista previa</div>;
+      }
+      jest.mocked(LivePreview).mockImplementation(NotifyingPreview);
+      editor({ draft: pickingWith([newCustomField("data")]) });
+      render(<OrderLabelsEditor />);
+      expect(screen.getByText("Se imprime como “Monto por cobrar: S/ 169.00” en el pedido de ejemplo.")).toBeInTheDocument();
+      expect(notices).toBe(1);
+    });
+
+    it("el pedido de ejemplo de otra empresa no se usa", () => {
+      editor({ draft: pickingWith([newCustomField("data")]) });
+      const { rerender } = render(<OrderLabelsEditor />);
+      expect(screen.getByText("Se imprime como “Monto por cobrar: —” en el pedido de ejemplo.")).toBeInTheDocument();
+      const props = lastPreviewProps();
+      act(() => props.onSampleOrderChange!(enrichLabelOrder(fictitiousSampleOrder("s-kunca"), props.company, "")));
+      expect(screen.getByText("Se imprime como “Monto por cobrar: S/ 169.00” en el pedido de ejemplo.")).toBeInTheDocument();
+
+      company = OTRA;
+      rerender(<OrderLabelsEditor />);
+      expect(screen.getByText("Se imprime como “Monto por cobrar: —” en el pedido de ejemplo.")).toBeInTheDocument();
     });
   });
 });
