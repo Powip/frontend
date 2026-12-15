@@ -4,13 +4,15 @@ import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Card, CardContent } from "@/components/ui/card";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import {
+  canSeePauSeguridad,
   canSeeTrackingBrand,
   canSeeWhatsAppTab,
+  PAU_SEGURIDAD_ROUTE,
   TRACKING_BRAND_ROUTE,
   WHATSAPP_TAB_ROUTE,
 } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette } from "lucide-react";
+import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { HelpHeaderLink, HelpSection } from "./_components/HelpSection";
 
@@ -91,6 +93,19 @@ export default function ConfiguracionPage() {
             description: "Logo, colores y dominio propio de la página de seguimiento",
             icon: Palette,
             href: TRACKING_BRAND_ROUTE,
+            color: "text-primary",
+            bgColor: "bg-primary/5",
+          },
+        ]
+      : []),
+    // Módulo en prueba: solo dueños o administradores de NEXT_PUBLIC_PAU_PANTALLAS_ACCESS_EMAILS.
+    ...(isAdmin && canSeePauSeguridad(auth?.user?.email)
+      ? [
+          {
+            title: "Seguridad de Pau",
+            description: "Consentimiento de datos, estado de Pau y registro de lo que hace",
+            icon: ShieldCheck,
+            href: PAU_SEGURIDAD_ROUTE,
             color: "text-primary",
             bgColor: "bg-primary/5",
           },

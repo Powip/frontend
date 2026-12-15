@@ -295,6 +295,28 @@ export const canSeeTrackingBrand = (
   return !!email && list.includes(email.trim().toLowerCase());
 };
 
+/** Seguridad de Pau (consentimiento, estado y registro): pantalla en Configuración. */
+export const PAU_SEGURIDAD_ROUTE = "/configuracion/pau";
+
+/**
+ * Módulo en prueba: mismo patrón que canSeeTrackingBrand (sin variable o vacía solo entra joel@aranni.com.pe;
+ * "*" la abre a todos). El consentimiento v1 sigue como borrador hasta que lo apruebe Powip. ms-crm decide
+ * por su cuenta quién puede firmar o apagar (dueño o administrador de la empresa).
+ */
+export const DEFAULT_PAU_SEGURIDAD_ACCESS_EMAILS = "joel@aranni.com.pe";
+
+export const canSeePauSeguridad = (
+  email?: string | null,
+  raw: string | undefined = process.env.NEXT_PUBLIC_PAU_PANTALLAS_ACCESS_EMAILS,
+): boolean => {
+  const list = (raw?.trim() ? raw : DEFAULT_PAU_SEGURIDAD_ACCESS_EMAILS)
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (list.includes("*")) return true;
+  return !!email && list.includes(email.trim().toLowerCase());
+};
+
 export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefined): boolean => {
   // Van antes que superadmin a propósito: los demás superadmins tampoco ven estas pestañas.
   if (underRoute(pathname, WHATSAPP_TAB_ROUTE) && !canSeeWhatsAppTab(user?.email)) return false;
@@ -304,6 +326,7 @@ export const hasRouteAccess = (pathname: string, user: RouteAccessUser | undefin
   )
     return false;
   if (underRoute(pathname, TRACKING_BRAND_ROUTE) && !canSeeTrackingBrand(user?.email)) return false;
+  if (underRoute(pathname, PAU_SEGURIDAD_ROUTE) && !canSeePauSeguridad(user?.email)) return false;
   if (isSuperadmin(user)) return true;
   if (isCourierRole(user?.role)) return isCourierRoute(pathname);
   const requiredPermissions = getRoutePermissions(pathname);
@@ -322,6 +345,7 @@ const SIDEBAR_HIDDEN_WITHOUT_ACCESS = [
   POS_MODULE_ROUTE,
   DELIVERY_REVIEW_ROUTE,
   TRACKING_BRAND_ROUTE,
+  PAU_SEGURIDAD_ROUTE,
 ];
 
 /**
