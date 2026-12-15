@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +28,15 @@ import {
   posApi,
 } from "@/services/posService";
 import { Campo, inputCls, POS_KEYS, PosFrame, RUBROS, rubroLabel, Tabla } from "./PosUi";
-import { type ItemCatalogo, nombreItem, useCatalogo, useProductoConfig } from "./vender/carrito";
+import {
+  agruparPorProducto,
+  type GrupoProducto,
+  type ItemCatalogo,
+  nombreItem,
+  nombreVariante,
+  useCatalogo,
+  useProductoConfig,
+} from "./vender/carrito";
 
 const refrescar = (qc: ReturnType<typeof useQueryClient>) =>
   qc.invalidateQueries({ queryKey: ["pos"] });
@@ -747,23 +755,48 @@ function ProductosPos({ catalogo, cargando }: { catalogo: ItemCatalogo[]; cargan
   const cfg = useProductoConfig();
   const [q, setQ] = useState("");
   const [edita, setEdita] = useState<ItemCatalogo | null>(null);
-  const filas = useMemo(() => {
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const buscando = !!q.trim();
+  const grupos = useMemo(() => {
     const t = q.trim().toLowerCase();
     const lista = t
       ? catalogo.filter((i) =>
           `${nombreItem(i)} ${i.sku} ${i.companySku ?? ""}`.toLowerCase().includes(t),
         )
-      : // Sin búsqueda se listan primero los que ya tienen ficha.
-        [...catalogo].sort(
-          (a, b) => Number(cfg.mapa.has(b.variantId)) - Number(cfg.mapa.has(a.variantId)),
-        );
-    return lista.slice(0, 30);
+      : catalogo;
+    const porProducto = agruparPorProducto(lista);
+    // Sin búsqueda se listan primero los productos que ya tienen alguna ficha.
+    const conFicha = (g: GrupoProducto) => g.variantes.some((v) => cfg.mapa.has(v.variantId));
+    return (
+      t ? porProducto : [...porProducto].sort((a, b) => Number(conFicha(b)) - Number(conFicha(a)))
+    ).slice(0, 30);
   }, [catalogo, q, cfg.mapa]);
+  const alternar = (clave: string) =>
+    setAbiertos((prev) => {
+      const sig = new Set(prev);
+      if (!sig.delete(clave)) sig.add(clave);
+      return sig;
+    });
+  const fichas = (v: ItemCatalogo) => {
+    const m = marcas(cfg.mapa.get(v.variantId));
+    return m.length ? (
+      <span className="flex flex-wrap gap-1">
+        {m.map((x) => (
+          <Badge key={x} variant="tag">
+            {x}
+          </Badge>
+        ))}
+      </span>
+    ) : (
+      <span className="text-muted-foreground">Sin ficha</span>
+    );
+  };
   return (
     <Seccion titulo="Productos: ficha por rubro">
       <p className="-mt-1 mb-3 text-sm text-muted-foreground">
         Los productos se crean en Inventario. Aquí se marca lo propio del mostrador: combustible,
-        receta médica, venta por peso, vencimiento, stock mínimo e insumos de cocina.
+        receta médica, venta por peso, vencimiento, stock mínimo e insumos de cocina. Abre un
+        producto para elegir su variante.
       </p>
       <input
         aria-label="Buscar producto"
@@ -774,37 +807,80 @@ function ProductosPos({ catalogo, cargando }: { catalogo: ItemCatalogo[]; cargan
       />
       {cargando ? (
         <p className="py-4 text-sm text-muted-foreground">Cargando…</p>
+      ) : !grupos.length ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">Sin productos.</p>
       ) : (
-        <Tabla
-          filas={filas}
-          clave={(i) => i.variantId}
-          onFila={setEdita}
-          vacio="Sin productos."
-          columnas={[
-            {
-              titulo: "Producto",
-              celda: (i) => <span data-testid="pos-ficha-fila">{nombreItem(i)}</span>,
-            },
-            { titulo: "SKU", celda: (i) => i.sku },
-            {
-              titulo: "Ficha POS",
-              celda: (i) => {
-                const m = marcas(cfg.mapa.get(i.variantId));
-                return m.length ? (
-                  <span className="flex flex-wrap gap-1">
-                    {m.map((x) => (
-                      <Badge key={x} variant="tag">
-                        {x}
-                      </Badge>
-                    ))}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">Sin ficha</span>
-                );
-              },
-            },
-          ]}
-        />
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" style={{ minWidth: 640 }}>
+            <thead>
+              <tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-2 py-2 font-semibold">Producto</th>
+                <th className="px-2 py-2 font-semibold">SKU</th>
+                <th className="px-2 py-2 font-semibold">Ficha POS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grupos.map((g) => {
+                const unica = g.variantes.length === 1 ? g.variantes[0] : null;
+                const abre = buscando || abiertos.has(g.clave);
+                if (unica)
+                  return (
+                    <tr
+                      key={g.clave}
+                      onClick={() => setEdita(unica)}
+                      className="cursor-pointer border-b last:border-0 hover:bg-muted/50"
+                    >
+                      <td className="px-2 py-2.5 text-foreground">
+                        <span data-testid="pos-ficha-fila">{nombreItem(unica)}</span>
+                      </td>
+                      <td className="px-2 py-2.5 text-foreground">{unica.sku}</td>
+                      <td className="px-2 py-2.5 text-foreground">{fichas(unica)}</td>
+                    </tr>
+                  );
+                const marcadas = g.variantes.filter((v) => cfg.mapa.has(v.variantId)).length;
+                return [
+                  <tr
+                    key={g.clave}
+                    data-testid="pos-ficha-producto"
+                    onClick={() => alternar(g.clave)}
+                    aria-expanded={abre}
+                    className="cursor-pointer border-b hover:bg-muted/50"
+                  >
+                    <td className="px-2 py-2.5 font-medium text-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <ChevronDown
+                          className={cn("h-4 w-4 transition-transform", !abre && "-rotate-90")}
+                        />
+                        {g.productName}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 text-muted-foreground">
+                      {g.variantes.length} variantes
+                    </td>
+                    <td className="px-2 py-2.5 text-muted-foreground">
+                      {marcadas ? `${marcadas} con ficha` : "Sin ficha"}
+                    </td>
+                  </tr>,
+                  ...(abre
+                    ? g.variantes.map((v) => (
+                        <tr
+                          key={v.inventoryItemId}
+                          onClick={() => setEdita(v)}
+                          className="cursor-pointer border-b bg-muted/20 last:border-0 hover:bg-muted/50"
+                        >
+                          <td className="py-2.5 pr-2 pl-8 text-foreground">
+                            <span data-testid="pos-ficha-fila">{nombreVariante(v)}</span>
+                          </td>
+                          <td className="px-2 py-2.5 text-foreground">{v.sku}</td>
+                          <td className="px-2 py-2.5 text-foreground">{fichas(v)}</td>
+                        </tr>
+                      ))
+                    : []),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <ProductoConfigDialog
         item={edita}
