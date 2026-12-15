@@ -19,7 +19,7 @@ import { errorTexto, Vacio } from "@/features/equipo/EquipoUi";
 import type { Client } from "@/interfaces/ICliente";
 import { createClient } from "@/services/clients.service";
 import { type PosProductoConfig, type PosVenta, posApi } from "@/services/posService";
-import { Campo, inputCls, PinDialog, POS_KEYS } from "../PosUi";
+import { Campo, inputCls, POS_KEYS } from "../PosUi";
 import { COMPROBANTES, fechaHora, metodoLabel, soles } from "../posCalc";
 import type { ItemCatalogo } from "./carrito";
 import { nombreItem } from "./carrito";
@@ -80,19 +80,16 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
   const qc = useQueryClient();
   const [anulando, setAnulando] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [pedirPin, setPedirPin] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia con cada venta
   useEffect(() => {
     setAnulando(false);
     setMotivo("");
   }, [venta?.id]);
   const anular = useMutation({
-    mutationFn: (pin: string) =>
-      posApi.anularVenta(venta?.id as string, { motivo: motivo.trim(), pin }),
+    mutationFn: () => posApi.anularVenta(venta?.id as string, { motivo: motivo.trim() }),
     onSuccess: () => {
       toast.success("Venta anulada.");
       qc.invalidateQueries({ queryKey: ["pos"] });
-      setPedirPin(false);
       onClose();
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudo anular la venta.")),
@@ -104,7 +101,7 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
   const mail = `mailto:${venta.cliente?.email ?? ""}?subject=${encodeURIComponent(`Comprobante ${numeroComprobante(venta)}`)}&body=${encodeURIComponent(texto)}`;
   return (
     <>
-      <Dialog open={!pedirPin} onOpenChange={(v) => !v && onClose()}>
+      <Dialog open onOpenChange={(v) => !v && onClose()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-montserrat">
@@ -153,14 +150,14 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
                   variant="destructive"
                   size="sm"
                   disabled={motivo.trim().length < 3 || anular.isPending}
-                  onClick={() => setPedirPin(true)}
+                  onClick={() => anular.mutate()}
                 >
                   {anular.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Ban className="h-4 w-4" />
                   )}{" "}
-                  Anular con PIN de supervisor
+                  Anular venta
                 </Button>
               </div>
             ) : (
@@ -169,7 +166,7 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
                 onClick={() => setAnulando(true)}
                 className="text-left text-xs font-medium text-destructive hover:underline"
               >
-                Anular esta venta (requiere PIN)
+                Anular esta venta
               </button>
             ))}
           <DialogFooter>
@@ -180,12 +177,6 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <PinDialog
-        open={pedirPin}
-        detalle={`Anular la venta ${venta.numero}.`}
-        onClose={() => setPedirPin(false)}
-        onOk={(pin) => anular.mutate(pin)}
-      />
     </>
   );
 }

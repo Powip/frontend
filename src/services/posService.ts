@@ -480,7 +480,7 @@ export const posApi = {
   crearVenta: (body: PosVentaInput) => post<PosVenta>("/ventas", body),
   ventas: (rango?: PosRango) => get<PosVenta[]>("/ventas", rango),
   venta: (id: string) => get<PosVenta>(`/ventas/${id}`),
-  anularVenta: (id: string, body: { motivo: string; pin: string }) =>
+  anularVenta: (id: string, body: { motivo: string }) =>
     post<PosVenta>(`/ventas/${id}/anular`, body),
 
   suspendidas: (puntoVentaId: string) => get<PosSuspendida[]>("/suspendidas", { puntoVentaId }),
