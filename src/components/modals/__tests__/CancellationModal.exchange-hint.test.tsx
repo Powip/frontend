@@ -13,7 +13,7 @@ it("venta entregada: sugiere «Cambiar producto» y avisa que anular devuelve el
   const note = screen.getByRole("note");
   expect(note.textContent).toContain("¿Es un cambio o una garantía?");
   expect(note.textContent).toContain("«Cambiar producto»");
-  expect(note.textContent).toContain("vuelve al stock como disponible");
+  expect(note.textContent).toContain("queda «por recibir» en Recepciones");
   expect(screen.getByRole("button", { name: "Confirmar Anulación" })).toBeTruthy();
 });
 
