@@ -114,7 +114,7 @@ import ScheduledDeliverySection from "./ScheduledDeliverySection";
 import { trackShalomGuide } from "@/services/shalomService";
 import { DatosIncompletosBlock } from "@/components/atencion-cliente/cc-v2/DatosIncompletosBlock";
 import { CcGestionPanel } from "@/components/atencion-cliente/cc-v2/CcGestionPanel";
-import { hasCompleteDeliveryLocation, shalomAgencyOptions } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
+import { hasCompleteDeliveryLocation, isAgencyDelivery, shalomAgencyOptions } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { CcScriptPanel } from "@/components/atencion-cliente/cc-v2/CcScriptPanel";
 import { effectiveSubEstadoCc } from "@/components/atencion-cliente/cc-v2/ccPedidoFields";
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
@@ -1871,6 +1871,7 @@ export default function CustomerServiceModal({
                       orderId={orderId}
                       dniCliente={dniCliente}
                       customer={receipt?.customer ?? null}
+                      addressOptional={isAgencyDelivery(orderHeader)}
                       onDatosCompletos={() => {
                         setDatosCompletos(true);
                         onOrderUpdated?.();
