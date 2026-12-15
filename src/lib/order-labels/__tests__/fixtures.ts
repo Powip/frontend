@@ -1,0 +1,74 @@
+import type { LabelOrder, LabelOrderItem, LabelTemplate, LabelTemplatesResponse, LabelTipo, TemplateConfig } from "@/lib/order-labels/types";
+
+const item = (nombre: string, variante: string | null, sku: string | null, precio_lista: number, cantidad = 1): LabelOrderItem =>
+  ({ cantidad, nombre, variante, sku, precio_lista, series: null });
+const NONE = { tracking: null, oficina: null, codigo_envio: null, clave: null, clave_oculta: false } as const;
+
+export const ORD_158663: LabelOrder = {
+  id: "o-158663", numero: "ORD-158663", fecha: "18/11/26", estado: "PREPARADO", store_id: "s-kunca", canal: "WhatsApp",
+  cliente: { nombre: "María Fernanda Quispe Huamán", telefono: "984 111 222", dni: "70123456" },
+  modalidad: "agencia", agencia: "Shalom Andahuaylas", direccion: null, distrito: "Andahuaylas", provincia: "Andahuaylas", departamento: "Apurímac",
+  courier_id: "cour-shalom", courier: "Shalom", almacen: "KUNCA", guia: "GE-202611-02552",
+  tracking: "SH-998877", oficina: "Shalom Andahuaylas", codigo_envio: "123456", clave: "4821", clave_oculta: false,
+  items: [item("Chompa Ovejera Kunca", "Beige / L", "SHOIMP-9NDOY4-BEI-L", 8900), item("Chompa Ovejera Kunca", "Beige / S", "SHOIMP-9NDOY4-BEI-S", 8900), item("Chompa Ovejera Kunca", "Beige / M", "SHOIMP-9NDOY4-BEI-M", 8900)],
+  unidades: 3,
+  montos: { productos: 26700, descuento: 6800, envio: 0, igv: 0, total: 19900, adelanto: 3000, por_cobrar: 16900 },
+  tax_mode: "INCLUIDO", adelanto_metodo: "Yape", metodo_pago: "Yape", nota: "Llamar antes de despachar.",
+};
+export const ORD_158962: LabelOrder = {
+  ...ORD_158663, ...NONE, id: "o-158962", numero: "ORD-158962", fecha: "19/11/26", store_id: "s-kcweb", canal: "Web",
+  cliente: { nombre: "César Rojas Llanos", telefono: "952 000 111", dni: "72000111" },
+  agencia: "Shalom Arequipa (Av. Pumacahua)", distrito: "Arequipa", provincia: "Arequipa", departamento: "Arequipa", guia: null,
+  items: [item("Chompa Ovejera Unisex", "Beige / L", null, 11500)], unidades: 1,
+  montos: { productos: 11500, descuento: 0, envio: 0, igv: 0, total: 11500, adelanto: 0, por_cobrar: 11500 },
+  adelanto_metodo: null, metodo_pago: "Yape", nota: null,
+};
+export const ORD_155373: LabelOrder = {
+  ...ORD_158663, ...NONE, id: "o-155373", numero: "ORD-155373", fecha: "13/11/26", store_id: "s-livii", canal: "Shopify",
+  cliente: { nombre: "Lucía Paredes Soto", telefono: "987 654 321", dni: "45678901" },
+  modalidad: "domicilio", agencia: null, direccion: "Av. Caminos del Inca 1250, Dpto 302", distrito: "Santiago de Surco", provincia: "Lima", departamento: "Lima",
+  courier_id: "cour-indriver", courier: "Indriver 1", almacen: "Central Breña", guia: "GE-202611-02481",
+  items: [item("Blusa Lino Livii", "Blanco / S", "LIV-BLU-BLA-S", 5900), item("Blusa Lino Livii", "Blanco / M", "LIV-BLU-BLA-M", 5900), item("Pantalón Palazzo Livii", "Negro / M", "LIV-PAL-NEG-M", 7900), item("Top Básico Livii", "Arena / S", "LIV-TOP-ARE-S", 4500, 2), item("Vestido Midi Livii", "Terracota / L", "LIV-VES-TER-L", 12000), item("Cinturón Trenzado Livii", "Camel", "LIV-CIN-CAM", 3500)],
+  unidades: 7,
+  montos: { productos: 44200, descuento: 4200, envio: 1000, igv: 0, total: 41000, adelanto: 41000, por_cobrar: 0 },
+  adelanto_metodo: "Mercado Pago", metodo_pago: null, nota: "Empaque de regalo.",
+};
+
+/** Bloques y campos de contratos §2, en su orden. Solo para tests: el frontend no guarda defaults. */
+const TEST_BLOCKS: Record<LabelTipo, [string, string[]][]> = {
+  picking: [["cab", ["logo", "nombre", "razon"]], ["ident", ["qr", "barras", "numero", "fecha", "estado"]], ["cobro", ["monto", "metodo", "adelanto"]],
+    ["cliente", ["nombre", "telefono", "dni", "direccion", "ubicacion", "canal"]], ["envio", ["courier", "modalidad", "almacen", "tracking", "oficina", "codigo", "clave"]],
+    ["prod", ["check", "cantidad", "variante", "sku", "precio", "resumen", "series"]], ["tot", ["sub", "desc", "envio", "igv", "total", "adelanto", "cobrar"]], ["nota", ["nota"]], ["custom", []]],
+  despacho: [["rem", ["logo", "nombre", "razon", "direccion", "telefono"]], ["cour", ["courier", "modalidad", "zona", "oficina", "codigo", "clave"]],
+    ["dest", ["nombre", "dni", "telefono", "direccion", "ubicacion"]], ["cobro", ["monto", "metodo"]], ["ident", ["qr", "barras", "numero", "guia", "items", "tracking"]],
+    ["pie", ["powip", "seguimiento"]], ["custom", []]],
+};
+const OFF: Record<LabelTipo, Record<string, string[]>> = { picking: { cab: ["razon"], cliente: ["dni"] }, despacho: { rem: ["razon"], cobro: ["metodo"] } };
+export function defaultTemplate(tipo: LabelTipo, over: Partial<LabelTemplate> = {}): LabelTemplate {
+  const blocks = TEST_BLOCKS[tipo].map(([id, fields]) => ({
+    id, on: !(tipo === "despacho" && id === "cobro"),
+    fields: Object.fromEntries(fields.map((k) => [k, !(OFF[tipo][id] ?? []).includes(k)])),
+  }));
+  return { id: null, tipo, courier_id: null, size: "10x15", a4_por_hoja: 4, header_mode: "tienda",
+    config: { blocks, required: {}, labels: {}, custom: [], opts: { hideZero: true, hideEmpty: true, loc: "dpd" } },
+    is_default: true, updated_at: null, ...over };
+}
+export const withConfig = (t: LabelTemplate, patch: Partial<TemplateConfig>): LabelTemplate => ({ ...t, config: { ...t.config, ...patch } });
+export const setBlock = (t: LabelTemplate, id: string, patch: { on?: boolean; fields?: Record<string, boolean> }): LabelTemplate =>
+  withConfig(t, { blocks: t.config.blocks.map((b) => b.id === id ? { ...b, on: patch.on ?? b.on, fields: { ...b.fields, ...patch.fields } } : b) });
+export const shalomVariant = (over: Partial<LabelTemplate> = {}): LabelTemplate =>
+  defaultTemplate("despacho", { id: "tpl-shalom", courier_id: "cour-shalom", is_default: false, size: "10x10", ...over });
+export const templatesResponse = (over: Partial<LabelTemplatesResponse> = {}): LabelTemplatesResponse => ({
+  enabled: true, picking: defaultTemplate("picking"), despacho: { general: defaultTemplate("despacho"), variants: [] },
+  couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-indriver", name: "Indriver 1" }],
+  paper_sizes: [{ id: "ps-100x120", nombre: "Rollo 10 × 12", ancho_mm: 100, alto_mm: 120 }], ...over,
+});
+export const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+/** Texto visible: une los nodos de texto con un espacio (así `A<br>B` o `<div>A</div><div>B</div>` dan «A B»). */
+export const text = (node: Node | null | undefined): string => {
+  if (!node) return "";
+  const walker = (node.ownerDocument ?? (node as Document)).createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  while (walker.nextNode()) parts.push(walker.currentNode.nodeValue ?? "");
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+};

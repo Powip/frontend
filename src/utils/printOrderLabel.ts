@@ -11,6 +11,7 @@ import {
   labelAgency,
   labelBrand,
   nonZeroTotalsSegments,
+  orderLabelStatus,
   printableSku,
   type LabelBrandCompany,
 } from "./orderLabelFormat";
@@ -134,23 +135,6 @@ export interface LabelEntry {
   receipt: LabelReceipt;
   context?: LabelOrderContext | null;
 }
-
-/**
- * Etiqueta de estado para la impresión — vocabulario de despacho, no el enum
- * crudo. Sin color (solo `label`): el `.status-badge` es borde + texto negro
- * para todos los estados, porque el relleno de color no se lee en impresoras
- * térmicas monocromas.
- */
-const PRINT_STATUS_LABEL: Record<string, { label: string }> = {
-  PENDIENTE: { label: "POR DESPACHAR" },
-  PREPARADO: { label: "POR DESPACHAR" },
-  LLAMADO: { label: "POR DESPACHAR" },
-  ASIGNADO_A_GUIA: { label: "ASIGNADO A GUÍA" },
-  EN_ENVIO: { label: "EN ENVÍO" },
-  DESPACHADO: { label: "DESPACHADO" },
-  ENTREGADO: { label: "ENTREGADO" },
-  ANULADO: { label: "ANULADO" },
-};
 
 export const PRINT_DELIVERY_TYPE_LABEL: Record<string, string> = {
   DOMICILIO: "Envío a domicilio",
@@ -412,7 +396,7 @@ async function buildOrderLabelHtml(
   const warehouseName = context?.stockStoreName || storeName;
   const hasTrackedItems = items.some(item => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI");
   const rawStatus = operationalStatus((hasTrackedItems ? receipt.status : context?.status ?? receipt.status) as OrderStatus);
-  const statusInfo = PRINT_STATUS_LABEL[rawStatus] ?? { label: rawStatus };
+  const statusLabel = orderLabelStatus(rawStatus);
   const deliveryLabel = receipt.delivery
     ? receipt.delivery.type === "AGENCY" ? "Recojo en tienda courier" : "Envío a domicilio"
     : PRINT_DELIVERY_TYPE_LABEL[context?.deliveryType ?? ""] ??
@@ -454,7 +438,7 @@ async function buildOrderLabelHtml(
             ${receipt.createdAt ? `<span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>` : ""}
             ${deliveryDate ? `<span>Entrega: <b>${fmtShort(deliveryDate)}</b></span>` : showMissing ? `<span>Entrega: <b>-</b></span>` : ""}
           </div>
-          <div class="status-badge">${escapePrintHtml(statusInfo.label)}</div>
+          <div class="status-badge">${escapePrintHtml(statusLabel)}</div>
         </div>
       </div>
 

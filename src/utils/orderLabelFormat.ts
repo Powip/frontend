@@ -83,6 +83,28 @@ export function formatLabelLocation(place: LabelPlace): string {
   return parts.join(" · ");
 }
 
+/**
+ * Etiqueta de estado para la impresión — vocabulario de despacho, no el enum
+ * crudo. Solo texto: el `.status-badge` es borde + texto negro para todos los
+ * estados, porque el relleno de color no se lee en impresoras térmicas monocromas.
+ */
+const ORDER_LABEL_STATUS: Record<string, string> = {
+  PENDIENTE: "POR DESPACHAR",
+  PREPARADO: "POR DESPACHAR",
+  LLAMADO: "POR DESPACHAR",
+  ASIGNADO_A_GUIA: "ASIGNADO A GUÍA",
+  EN_ENVIO: "EN ENVÍO",
+  DESPACHADO: "DESPACHADO",
+  ENTREGADO: "ENTREGADO",
+  ANULADO: "ANULADO",
+};
+
+/** Estado operativo del pedido → rótulo de la etiqueta. Un código desconocido se devuelve tal cual; nulo, `""`. */
+export function orderLabelStatus(code: string | null | undefined): string {
+  if (!code) return "";
+  return Object.prototype.hasOwnProperty.call(ORDER_LABEL_STATUS, code) ? ORDER_LABEL_STATUS[code] : code;
+}
+
 export interface LabelDelivery {
   type?: string | null;
   agency?: string | null;

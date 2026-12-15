@@ -4,6 +4,7 @@ import {
   labelBrand,
   labelInitials,
   nonZeroTotalsSegments,
+  orderLabelStatus,
   printableSku,
 } from "@/utils/orderLabelFormat";
 
@@ -101,5 +102,19 @@ describe("nonZeroTotalsSegments", () => {
       { label: "Desc", amount: 68, negative: true },
     ]);
     expect(nonZeroTotalsSegments({ productsTotal: 0, taxTotal: 0, shippingTotal: 0, discountTotal: 0 })).toEqual([]);
+  });
+});
+
+describe("orderLabelStatus", () => {
+  it.each([["PENDIENTE", "POR DESPACHAR"], ["PREPARADO", "POR DESPACHAR"], ["ASIGNADO_A_GUIA", "ASIGNADO A GUÍA"], ["EN_ENVIO", "EN ENVÍO"], ["RARO", "RARO"], [null, ""]])(
+    "orderLabelStatus(%p) → %p", (code, label) => expect(orderLabelStatus(code)).toBe(label));
+
+  it("conserva el resto del vocabulario de despacho y no confunde un código con una propiedad de Object", () => {
+    expect(["LLAMADO", "DESPACHADO", "ENTREGADO", "ANULADO"].map(orderLabelStatus)).toEqual([
+      "POR DESPACHAR", "DESPACHADO", "ENTREGADO", "ANULADO",
+    ]);
+    expect(orderLabelStatus(undefined)).toBe("");
+    expect(orderLabelStatus("")).toBe("");
+    expect(orderLabelStatus("constructor")).toBe("constructor");
   });
 });
