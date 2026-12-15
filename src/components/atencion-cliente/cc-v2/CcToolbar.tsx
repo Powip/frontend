@@ -34,7 +34,7 @@ interface Props {
   soloPropios?: boolean;
   /** Solo gestores: asignar la selección a una asesora o devolverla a la bolsa común. */
   asignacion?: {
-    asesoras: readonly { id: string; nombre: string | null; pendientes: number; tope: number }[];
+    asesoras: readonly { id: string; nombre: string | null; pendientes: number }[];
     onAsignar: (nuevoAgenteId: string | null) => void;
     loading?: boolean;
   };
@@ -156,7 +156,7 @@ export function CcToolbar({
             <option value="">Asignar a…</option>
             {asignacion.asesoras.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.nombre ?? a.id.slice(0, 8)} ({a.pendientes}/{a.tope} por confirmar)
+                {a.nombre ?? a.id.slice(0, 8)} ({a.pendientes} por confirmar)
               </option>
             ))}
             <option value={BOLSA}>Sin asesora (bolsa común)</option>

@@ -66,7 +66,6 @@ export async function getAgentesCC(
 export interface AsesoraActiva {
   id: string;
   nombre: string | null;
-  tope: number;
   pendientes: number;
 }
 
@@ -104,8 +103,15 @@ export async function setAsesoraActivaCc(
 }
 
 /** Enciende o apaga el reparto de Gestión CC de la empresa del token (solo administrador). */
-export async function setRepartoCc(activo: boolean): Promise<{ repartoActivo: boolean; asesorasActivas: number }> {
-  const res = await axiosAuth.patch<{ repartoActivo: boolean; asesorasActivas: number }>(
+/** Resultado de encender o apagar el reparto. `liberados` = pedidos que volvieron a la bolsa común al apagarlo. */
+export interface RepartoCcResultado {
+  repartoActivo: boolean;
+  asesorasActivas: number;
+  liberados: number;
+}
+
+export async function setRepartoCc(activo: boolean): Promise<RepartoCcResultado> {
+  const res = await axiosAuth.patch<RepartoCcResultado>(
     `${BASE_VENTAS}/atencion-al-cliente/agentes/reparto`,
     { activo },
   );

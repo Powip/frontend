@@ -15,7 +15,7 @@ const ctx = (over: Partial<ContextoAsignacionCc> = {}): ContextoAsignacionCc => 
   esAsesor: false,
   repartoActivo: false,
   soloPropios: false,
-  asesoras: [{ id: 'ana', nombre: 'Ana', tope: 10, pendientes: 0 }],
+  asesoras: [{ id: 'ana', nombre: 'Ana', pendientes: 0 }],
   asesorasSinActivar: 3,
   ...over,
 });
@@ -41,7 +41,7 @@ describe('CcRepartoSwitch', () => {
   });
 
   it('encender pide confirmación y avisa cuántas asesoras sin activar dejarán de ver la cola', async () => {
-    mockSetReparto.mockResolvedValue({ repartoActivo: true, asesorasActivas: 1 });
+    mockSetReparto.mockResolvedValue({ repartoActivo: true, asesorasActivas: 1, liberados: 0 });
     const { onCambio } = renderSwitch(ctx());
     expect(screen.getByText('Apagado')).toBeInTheDocument();
 
@@ -62,19 +62,43 @@ describe('CcRepartoSwitch', () => {
     expect(mockSetReparto).not.toHaveBeenCalled();
   });
 
-  it('apagar no pide confirmación (vuelve a como era antes)', async () => {
-    mockSetReparto.mockResolvedValue({ repartoActivo: false, asesorasActivas: 1 });
-    renderSwitch(ctx({ repartoActivo: true }));
+  it('apagar pide confirmación, avisa que los pedidos vuelven a la bolsa común y dice cuántos volvieron', async () => {
+    mockSetReparto.mockResolvedValue({ repartoActivo: false, asesorasActivas: 1, liberados: 12 });
+    const { onCambio } = renderSwitch(ctx({ repartoActivo: true }));
     expect(screen.getByText('Encendido · 1 asesora(s) activa(s)')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('switch', { name: 'Apagar reparto automático' }));
+    expect(mockSetReparto).not.toHaveBeenCalled();
+    expect(screen.getByTestId('cc-reparto-aviso-apagar')).toHaveTextContent(
+      'Los pedidos en gestión que tienen asesora volverán a la bolsa común (sin asesora).',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Apagar reparto' }));
     await waitFor(() => expect(mockSetReparto).toHaveBeenCalledWith(false));
-    expect(toast.success).toHaveBeenCalledWith('Reparto apagado: todas vuelven a ver la cola completa');
+    expect(onCambio).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith(
+      'Reparto apagado: 12 pedido(s) volvieron a la bolsa común y todas ven la cola completa',
+    );
+  });
+
+  it('apagar sin pedidos en gestión con asesora usa el mensaje corto', async () => {
+    mockSetReparto.mockResolvedValue({ repartoActivo: false, asesorasActivas: 1, liberados: 0 });
+    renderSwitch(ctx({ repartoActivo: true }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Apagar reparto automático' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Apagar reparto' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Reparto apagado: todas vuelven a ver la cola completa'));
+  });
+
+  it('cancelar el apagado no cambia nada', async () => {
+    renderSwitch(ctx({ repartoActivo: true }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Apagar reparto automático' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(mockSetReparto).not.toHaveBeenCalled();
   });
 
   it('si el servidor rechaza, muestra su mensaje', async () => {
     mockSetReparto.mockRejectedValue({ response: { data: { message: 'Solo un administrador puede asignar o cambiar asesoras.' } } });
     renderSwitch(ctx({ repartoActivo: true }));
     await userEvent.click(screen.getByRole('switch', { name: 'Apagar reparto automático' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Apagar reparto' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Solo un administrador puede asignar o cambiar asesoras.'));
   });
 });

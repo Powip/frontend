@@ -75,8 +75,8 @@ describe('CcToolbar — buscador', () => {
 
 describe('CcToolbar — asignación de asesoras', () => {
   const asesoras = [
-    { id: 'ana', nombre: 'Ana', tope: 10, pendientes: 2 },
-    { id: 'beto', nombre: 'Beto', tope: 10, pendientes: 0 },
+    { id: 'ana', nombre: 'Ana', pendientes: 2 },
+    { id: 'beto', nombre: 'Beto', pendientes: 0 },
   ];
 
   it('la asesora con reparto encendido ve el aviso en lugar del filtro de agentes', () => {
@@ -95,7 +95,7 @@ describe('CcToolbar — asignación de asesoras', () => {
     render(<CcToolbar {...base} selectedCount={2} asignacion={{ asesoras, onAsignar }} />);
     const boton = screen.getByRole('button', { name: 'Asignar (2)' });
     expect(boton).toBeDisabled();
-    expect(screen.getByRole('option', { name: 'Ana (2/10 por confirmar)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Ana (2 por confirmar)' })).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByTestId('cc-asignar-destino'), 'beto');
     await userEvent.click(boton);

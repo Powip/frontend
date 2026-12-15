@@ -26,11 +26,12 @@ interface Props {
 
 /**
  * Interruptor del reparto de Gestión CC de la empresa. Solo lo ve el administrador.
- * Apagado: todo como antes. Encendido: Powip reparte los pedidos nuevos y cada asesora ve solo los suyos.
+ * Encendido: Powip reparte los pedidos nuevos y cada asesora ve solo los suyos. Apagado: todas ven la cola completa;
+ * al apagarlo, los pedidos en gestión con asesora vuelven a la bolsa común. Encender y apagar piden confirmación.
  */
 export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
   const queryClient = useQueryClient();
-  const [confirmar, setConfirmar] = useState(false);
+  const [confirmar, setConfirmar] = useState<"encender" | "apagar" | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   if (!asignacion?.esGestor) return null;
@@ -42,10 +43,13 @@ export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
     setGuardando(true);
     try {
       const r = await setRepartoCc(valor);
+      const liberados = Number(r.liberados ?? 0);
       toast.success(
         valor
           ? `Reparto encendido: los pedidos nuevos se reparten entre ${r.asesorasActivas} asesora(s) activa(s)`
-          : "Reparto apagado: todas vuelven a ver la cola completa",
+          : liberados > 0
+            ? `Reparto apagado: ${liberados} pedido(s) volvieron a la bolsa común y todas ven la cola completa`
+            : "Reparto apagado: todas vuelven a ver la cola completa",
       );
       await queryClient.invalidateQueries({ queryKey: ["cc-asignacion"] });
       onCambio?.();
@@ -53,7 +57,7 @@ export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
       toast.error(apiErrorMessage(error, "No se pudo cambiar el reparto"));
     } finally {
       setGuardando(false);
-      setConfirmar(false);
+      setConfirmar(null);
     }
   }
 
@@ -69,14 +73,14 @@ export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
           aria-label={activo ? "Apagar reparto automático" : "Encender reparto automático"}
           checked={activo}
           disabled={guardando}
-          onCheckedChange={(valor) => (valor ? setConfirmar(true) : void guardar(false))}
+          onCheckedChange={(valor) => setConfirmar(valor ? "encender" : "apagar")}
         />
         <span className={activo ? "text-primary font-medium" : "text-gray-500"}>
           {activo ? `Encendido · ${activas} asesora(s) activa(s)` : "Apagado"}
         </span>
       </div>
 
-      <AlertDialog open={confirmar} onOpenChange={(open) => !guardando && setConfirmar(open)}>
+      <AlertDialog open={confirmar === "encender"} onOpenChange={(open) => !guardando && !open && setConfirmar(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>¿Encender el reparto automático?</AlertDialogTitle>
@@ -110,6 +114,35 @@ export function CcRepartoSwitch({ asignacion, onCambio }: Props) {
               }}
             >
               {guardando ? "Encendiendo..." : "Encender reparto"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmar === "apagar"} onOpenChange={(open) => !guardando && !open && setConfirmar(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Apagar el reparto automático?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>Todas las asesoras volverán a ver la cola completa y los pedidos nuevos ya no se repartirán.</p>
+                <p data-testid="cc-reparto-aviso-apagar" className="text-amber-700 font-medium">
+                  Los pedidos en gestión que tienen asesora volverán a la bolsa común (sin asesora).
+                </p>
+                <p>Los pedidos ya confirmados o que salieron de Gestión CC conservan su asesora.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={guardando}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={guardando}
+              onClick={(e) => {
+                e.preventDefault();
+                void guardar(false);
+              }}
+            >
+              {guardando ? "Apagando..." : "Apagar reparto"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
