@@ -124,7 +124,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { matchClientsByNameOrDocument } from "./clientLookup";
+import { documentFromSearchQuery, matchClientsByNameOrDocument } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -314,6 +314,7 @@ function RegistrarVentaContent() {
     .reduce((sum, p) => sum + Number(p.amount), 0);
   const [leadAttemptFrozen, setLeadAttemptFrozen] = useState(false);
   const leadRequestRef = useRef(0);
+  const searchedDocumentRef = useRef<{ documentType: "DNI" | "RUC"; documentNumber: string } | null>(null);
   const leadAttemptRef = useRef<ConfirmCommercialLeadInput | null>(null);
   const isPromo = searchParams.get("isPromo") === "true";
   // A dónde volver tras actualizar (p. ej. Por Despachar al editar el tipo de
@@ -928,7 +929,10 @@ function RegistrarVentaContent() {
       setClientForm({
         ...emptyClientForm,
         phoneNumber: clientForm.phoneNumber,
+        ...(searchedDocumentRef.current ?? {}),
       });
+    } else {
+      searchedDocumentRef.current = null;
     }
   }, [searchState, clientForm.phoneNumber]);
 
@@ -1200,7 +1204,15 @@ function RegistrarVentaContent() {
         setClientFound(null);
         setSearchState("not_found");
         if (matches.length > 1) toast.error(`Hay ${matches.length} clientes con ese dato. Escribe el DNI o el celular.`);
-        else toast.error("No hay ningún cliente con ese nombre o DNI.");
+        else {
+          toast.error("No hay ningún cliente con ese nombre o DNI.");
+          // Cliente nuevo: el documento buscado ya queda escrito en el formulario.
+          const searchedDocument = documentFromSearchQuery(query);
+          searchedDocumentRef.current = searchedDocument;
+          if (searchedDocument) {
+            setClientForm((prev) => ({ ...prev, ...searchedDocument }));
+          }
+        }
       }
     } catch {
       setClientFound(null);

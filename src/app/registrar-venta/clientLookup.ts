@@ -9,6 +9,17 @@ const normalize = (text: string) =>
     .trim();
 
 /**
+ * Si lo escrito en la búsqueda por nombre o DNI es un documento (7-8 dígitos = DNI, 11 = RUC),
+ * lo devuelve para precargar el formulario del cliente nuevo y no tener que escribirlo dos veces.
+ */
+export function documentFromSearchQuery(query: string): { documentType: "DNI" | "RUC"; documentNumber: string } | null {
+  const digits = query.replace(/\s+/g, "");
+  if (/^\d{7,8}$/.test(digits)) return { documentType: "DNI", documentNumber: digits };
+  if (/^\d{11}$/.test(digits)) return { documentType: "RUC", documentNumber: digits };
+  return null;
+}
+
+/**
  * Filtra clientes de la empresa por documento exacto o por nombre que contenga el texto.
  * Sin distinguir mayúsculas ni tildes. El campo de celular no usa esta búsqueda.
  */
