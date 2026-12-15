@@ -14,13 +14,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+const DEFAULT_DESCRIPTION = "Si sales ahora, se pierden los cambios del contenido del producto.";
+
 /**
  * FEAT-32 M1 — no dejar salir de la ficha con cambios sin guardar (spec: barra «Cambios sin guardar» que
  * bloquea la salida). Cubre cerrar o recargar la pestaña del navegador (`beforeunload`) y los links internos
  * (captura del clic antes que el `Link` de Next): pregunta con un diálogo propio y, si confirma, navega.
  * No cubre el botón «atrás» del navegador.
  */
-export function useUnsavedChangesGuard(dirty: boolean) {
+export function useUnsavedChangesGuard(dirty: boolean, options?: { description?: string }) {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const dirtyRef = useRef(dirty);
@@ -72,7 +74,7 @@ export function useUnsavedChangesGuard(dirty: boolean) {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Tienes cambios sin guardar</AlertDialogTitle>
-          <AlertDialogDescription>Si sales ahora, se pierden los cambios del contenido del producto.</AlertDialogDescription>
+          <AlertDialogDescription>{options?.description ?? DEFAULT_DESCRIPTION}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Seguir editando</AlertDialogCancel>
