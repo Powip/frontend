@@ -16,6 +16,7 @@
  * profundidad) y el padre puede leer su alto.
  */
 import { useState, type CSSProperties, type SyntheticEvent } from "react";
+import { cn } from "@/lib/utils";
 import type { PreviewSheet } from "./previewSheets";
 
 /** Píxeles CSS por milímetro (96 dpi). */
@@ -26,9 +27,10 @@ const MAX_SCALE = 1.6;
 /** Lugar para la leyenda debajo de la hoja. */
 const CAPTION_PX = 14;
 
-/** Fondo a cuadros y caja del escenario (mapa visual de F3, `.pv-stage`). */
-export const PREVIEW_STAGE_CLASS =
-  "flex min-h-[420px] max-h-[calc(100vh-230px)] flex-col items-center gap-3.5 overflow-auto rounded-xl border p-[18px]";
+/** Caja del escenario sin el alto máximo (mapa visual de F3, `.pv-stage`). */
+const STAGE_BASE_CLASS = "flex min-h-[420px] flex-col items-center gap-3.5 overflow-auto rounded-xl border p-[18px]";
+/** Fondo a cuadros y caja del escenario del editor: con alto máximo fijo, el escenario scrollea solo. */
+export const PREVIEW_STAGE_CLASS = `${STAGE_BASE_CLASS} max-h-[calc(100vh-230px)]`;
 export const PREVIEW_STAGE_STYLE: CSSProperties = {
   background: "repeating-conic-gradient(#EEF3F3 0% 25%, #F7FAFA 0% 50%) 50% / 18px 18px",
 };
@@ -37,6 +39,11 @@ export interface LabelPreviewStageProps {
   sheets: PreviewSheet[];
   sheetMm: { w: number; h: number | null };
   maxWidthPx: number;
+  /**
+   * Reemplaza el alto máximo fijo del editor (y puede pisar otras clases de la caja). El modal de impresión (F5) la
+   * usa para que scrollee el cuerpo del modal y no cada lote. Sin ella, `PREVIEW_STAGE_CLASS`.
+   */
+  className?: string;
 }
 
 interface SheetFrameProps {
@@ -93,9 +100,9 @@ function SheetFrame({ index, sheet, sheetMm, maxWidthPx }: SheetFrameProps) {
   );
 }
 
-export function LabelPreviewStage({ sheets, sheetMm, maxWidthPx }: LabelPreviewStageProps) {
+export function LabelPreviewStage({ sheets, sheetMm, maxWidthPx, className }: LabelPreviewStageProps) {
   return (
-    <div className={PREVIEW_STAGE_CLASS} style={PREVIEW_STAGE_STYLE}>
+    <div className={className === undefined ? PREVIEW_STAGE_CLASS : cn(STAGE_BASE_CLASS, className)} style={PREVIEW_STAGE_STYLE}>
       {sheets.map((sheet, index) => (
         <SheetFrame key={index} index={index} sheet={sheet} sheetMm={sheetMm} maxWidthPx={maxWidthPx} />
       ))}

@@ -2,9 +2,10 @@
  * FEAT-40 F3 — `LabelPreviewStage`: cada hoja en un iframe escalado al ancho disponible (mockup `placeScaled`).
  */
 import { fireEvent, render, screen } from "@testing-library/react";
-import { LabelPreviewStage, MM_TO_PX } from "../LabelPreviewStage";
+import { LabelPreviewStage, MM_TO_PX, PREVIEW_STAGE_CLASS } from "../LabelPreviewStage";
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => jest.restoreAllMocks());
 
 const sheetBox = (index = 0) => document.querySelectorAll("[data-sheet]")[index] as HTMLElement;
 
@@ -61,4 +62,15 @@ it("con alto fijo no mide el documento al cargar", () => {
   Object.defineProperty(frame.contentDocument!.body, "scrollHeight", { configurable: true, value: 999 });
   fireEvent.load(frame);
   expect(sheetBox().style.height).toBe(`${Math.round(80 * MM_TO_PX * 1.6)}px`);
+});
+
+it("className reemplaza el alto máximo fijo (modal de F5); sin ella queda el escenario de F3", () => {
+  const props = { sheets: [{ html: "a", caption: null }], sheetMm: { w: 100, h: 150 }, maxWidthPx: 400 };
+  const { container, rerender } = render(<LabelPreviewStage {...props} />);
+  const stage = container.firstElementChild as HTMLElement;
+  expect(stage.className).toBe(PREVIEW_STAGE_CLASS);
+  rerender(<LabelPreviewStage {...props} className="min-h-[300px]" />);
+  expect(stage).not.toHaveClass("max-h-[calc(100vh-230px)]");
+  expect(stage).not.toHaveClass("min-h-[420px]");
+  expect(stage).toHaveClass("min-h-[300px]", "flex", "flex-col", "items-center", "overflow-auto", "rounded-xl", "border");
 });
