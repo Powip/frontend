@@ -695,9 +695,12 @@ export default function GuideDetailsModal({
   const handleRemoveOrder = async (orderId: string) => {
     if (!guide) return;
 
+    const mercourierNote = isMercourierCourier(guide.courierName)
+      ? " Si MERCourier aún no lo recogió, su pedido allá también se anula (sin costo)."
+      : "";
     if (
       confirm(
-        "¿Estás seguro de desvincular este pedido de la guía? Se borran el courier y los datos de envío del pedido, y si ya imprimiste su ticket deja de servir.",
+        `¿Estás seguro de desvincular este pedido de la guía? Se borran el courier y los datos de envío del pedido, y si ya imprimiste su ticket deja de servir.${mercourierNote}`,
       )
     ) {
       try {

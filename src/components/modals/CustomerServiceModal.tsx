@@ -69,7 +69,7 @@ import { ShalomStatusBadge } from "@/components/tracking/ShalomStatusBadge";
 import { SHALOM_STEPS, SHALOM_STEP_ICONS } from "@/components/tracking/useShalomLiveStatus";
 import AliclikStatusBadge from "@/components/aliclik/AliclikStatusBadge";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
-import { isShalomCourier, isAliclikCourier, isEvaCourier } from "@/utils/courierNormalizer";
+import { isShalomCourier, isAliclikCourier, isEvaCourier, isMercourierCourier } from "@/utils/courierNormalizer";
 import { Textarea } from "../ui/textarea";
 import {
   DropdownMenu,
@@ -942,7 +942,10 @@ export default function CustomerServiceModal({
   };
 
   const handleReleaseFromGuide = async () => {
-    if (!confirm("¿Liberar este pedido de su guía actual? Vuelve a Preparado."))
+    const mercourierNote = isMercourierCourier(orderHeader?.courier)
+      ? " Si MERCourier aún no lo recogió, su pedido allá también se anula (sin costo)."
+      : "";
+    if (!confirm(`¿Liberar este pedido de su guía actual? Vuelve a Preparado.${mercourierNote}`))
       return;
     setReleasingGuide(true);
     try {

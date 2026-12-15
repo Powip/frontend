@@ -427,6 +427,24 @@ export async function cancelMercourierShipment(trackingCode: string, reason: str
   ).data;
 }
 
+export interface MercourierRescheduleResult {
+  /** Guía que se anuló para reprogramar; el pedido nuevo (`shipment`) trae otro número. */
+  previousTrackingCode: string;
+  replayed: boolean;
+  shipment: MercourierShipmentData;
+  salesSync?: "ok" | "pendiente" | "otro_numero" | "sin_cambios";
+}
+
+/**
+ * MERCourier no permite cambiar la fecha de un pedido: Powip lo anula (sin costo, solo si sigue pendiente)
+ * y registra uno nuevo con los mismos datos y la fecha elegida. El número de guía cambia.
+ */
+export async function rescheduleMercourierShipment(trackingCode: string, scheduledDeliveryDate: string): Promise<MercourierRescheduleResult> {
+  return (
+    await axiosAuth.post<MercourierRescheduleResult>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/reschedule`, { scheduledDeliveryDate })
+  ).data;
+}
+
 // ─── FINANZAS (solo lectura) ────────────────────────────
 
 /** Caja de un día en MERCourier. Los montos van en soles. */
