@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, HelpCircle, Loader2, MessageCircle, Search } from "lucide-react";
+import { Clock, HelpCircle, Loader2, MessageCircle, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
 
 function chipClass(on: boolean, tone?: "red" | "pur") {
   return cn(
-    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+    "inline-flex flex-none items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
     tone === "pur" && "border-primary/35",
     !on && "bg-card text-muted-foreground hover:text-foreground",
     on && !tone && "border-teal-600 bg-teal-50 text-teal-700 dark:border-teal-400 dark:bg-teal-950/40 dark:text-teal-300",
@@ -106,6 +106,7 @@ export default function ConversationList({
   const [search, setSearch] = useState("");
   // Entra viendo todos los chats que su alcance le permite (número y tienda); «Mis chats» es una opción.
   const [agentScope, setAgentScope] = useState<"mine" | "all">("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [numberId, setNumberId] = useState("");
   const [sellerId, setSellerId] = useState("");
   const filters = useInboxFilters(storeId).data;
@@ -114,6 +115,14 @@ export default function ConversationList({
   const manyNumbers = numbers.length > 1;
   const effNumberId = numbers.some((n) => n.channelAccountId === numberId) ? numberId : "";
   const effSellerId = isSupervisor && sellers.some((s) => s.userId === sellerId) ? sellerId : "";
+
+  // Filtros activos (sin contar la búsqueda ni el estado): el botón «Filtros» muestra cuántos hay.
+  const activeFilters =
+    (storeId ? 1 : 0) +
+    (channel !== "all" ? 1 : 0) +
+    (effNumberId ? 1 : 0) +
+    (effSellerId ? 1 : 0) +
+    (isAgent && agentScope === "mine" ? 1 : 0);
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput), 350);
@@ -170,17 +179,49 @@ export default function ConversationList({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="space-y-2 border-b p-3">
-        <Input
-          icon={Search}
-          type="search"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Buscar cliente o teléfono"
-          aria-label="Buscar conversación"
-        />
+      <div className="border-b p-2">
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <Input
+              icon={Search}
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Buscar cliente o teléfono"
+              aria-label="Buscar conversación"
+            />
+          </div>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls="inbox-filters"
+            onClick={() => setFiltersOpen((v) => !v)}
+            data-testid="filters-toggle"
+            className={cn(
+              "inline-flex h-10 flex-none items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors hover:bg-accent",
+              (filtersOpen || activeFilters > 0) && "border-primary/50 text-primary",
+            )}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden />
+            Filtros
+            {activeFilters > 0 && (
+              <span
+                data-testid="filters-count"
+                className="min-w-[1.1rem] rounded-full bg-primary px-1 text-center text-[11px] font-bold leading-[1.1rem] text-primary-foreground"
+              >
+                {activeFilters}
+              </span>
+            )}
+          </button>
+        </div>
+        {/* Los selectores quedan montados y solo se ocultan: así conservan su valor al plegar el panel. */}
+        <div
+          id="inbox-filters"
+          data-testid="filters-panel"
+          className={cn("mt-2 grid grid-cols-2 gap-2", !filtersOpen && "hidden")}
+        >
         {/* Mockup 152: tienda y canal en selectores, uno al lado del otro. */}
-        <div className="flex gap-2">
+        <>
           {stores.length > 1 && onStoreChange && (
             <select
               aria-label="Tienda"
@@ -208,9 +249,9 @@ export default function ConversationList({
               </option>
             ))}
           </select>
-        </div>
+        </>
         {(isAgent || manyNumbers || (isSupervisor && sellers.length > 0)) && (
-          <div className="flex gap-2" data-testid="number-filters">
+          <div className="col-span-2 flex gap-2" data-testid="number-filters">
             {isAgent && (
               <select
                 aria-label="Ver chats"
@@ -254,9 +295,14 @@ export default function ConversationList({
             )}
           </div>
         )}
+        </div>
         {/* B5: aviso de pedidos COD que van a Gestión CC (dato de ms-ventas). */}
         <CodNote storeIds={storeId ? [storeId] : stores.map((st) => st.id)} />
-        <div role="group" aria-label="Filtros" className="flex flex-wrap gap-1">
+        <div
+          role="group"
+          aria-label="Filtros"
+          className="-mx-2 mt-2 flex gap-1 overflow-x-auto px-2 pb-1 [scrollbar-width:thin]"
+        >
           {CHIPS.filter((c) => c.key !== "learned" || isSupervisor).map((c) => (
             <button
               key={c.key}
@@ -315,7 +361,7 @@ export default function ConversationList({
                 aria-current={c.id === selectedId ? "true" : undefined}
                 data-wait={tone ?? undefined}
                 className={cn(
-                  "grid w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] gap-x-2.5 border-b border-l-[3px] border-l-transparent px-3 py-2.5 text-left transition-colors hover:bg-accent/50",
+                  "grid w-full grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-2 border-b border-l-[3px] border-l-transparent px-2.5 py-1.5 text-left transition-colors hover:bg-accent/50",
                   c.id === selectedId && "border-l-primary bg-accent",
                   tone === "bad" && "border-l-red-500 bg-red-50/60 dark:bg-red-950/20",
                   tone === "warn" && c.id !== selectedId && "border-l-amber-400",
@@ -323,71 +369,68 @@ export default function ConversationList({
               >
                 <span
                   aria-hidden
-                  className="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
+                  className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-teal-100 text-[11px] font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
                 >
                   {initials(contactLabel(c, phoneMasked))}
                 </span>
-                <span className="flex min-w-0 flex-col gap-1">
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={cn("truncate text-sm", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>
                       {contactLabel(c, phoneMasked)}
                     </span>
                     <ChannelBadge channel={c.channel} />
                   </span>
-                </span>
-                <span className="flex items-center justify-between gap-2">
                   <span className="truncate text-xs text-muted-foreground">
                     {c.lastMessageDirection === "out" ? "Tú: " : ""}
                     {c.lastMessagePreview ?? "Sin mensajes"}
                   </span>
-                </span>
-                <span className="flex flex-wrap items-center gap-1">
-                  <ConversationPills conversation={c} />
-                  {store && <StoreBadge name={store} />}
-                  {manyNumbers && c.businessPhone && (
-                    <span
-                      data-testid="conv-number"
-                      title="Número de la tienda"
-                      className="rounded-full border border-primary/30 bg-primary/5 px-1.5 text-[10px] font-medium text-primary"
-                    >
-                      {c.businessPhone}
-                    </span>
-                  )}
-                </span>
-                <PresenceFlag viewers={viewers[c.id]} />
-                {c.pauHelpReason && (
-                  <span
-                    className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-                    title={c.pauHelpReason}
-                    data-testid="pau-help-flag"
-                  >
-                    <HelpCircle className="h-3 w-3" aria-hidden /> Pau pidió ayuda
-                  </span>
-                )}
-                {c.resumeAt && (
-                  <span
-                    className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-                    data-testid="thinking-flag"
-                  >
-                    <Clock className="h-3 w-3" aria-hidden /> Lo está pensando
-                  </span>
-                )}
-                {(c.tags ?? []).length > 0 && (
-                  <span className="flex flex-wrap gap-1" data-testid="conv-tags">
-                    {(c.tags ?? []).slice(0, 2).map((t) => (
-                      <span key={t} className="rounded-full border px-1.5 text-[10px] text-muted-foreground">
-                        {t}
+                  {/* Etiquetas chicas en una sola línea; si no hay ninguna, el chat ocupa solo dos. */}
+                  <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap empty:hidden [&>*]:flex-none">
+                    <ConversationPills conversation={c} />
+                    {store && <StoreBadge name={store} />}
+                    {manyNumbers && c.businessPhone && (
+                      <span
+                        data-testid="conv-number"
+                        title="Número de la tienda"
+                        className="rounded-full border border-primary/30 bg-primary/5 px-1.5 text-[10px] font-medium text-primary"
+                      >
+                        {c.businessPhone}
                       </span>
-                    ))}
+                    )}
+                    <PresenceFlag viewers={viewers[c.id]} />
+                    {c.pauHelpReason && (
+                      <span
+                        className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                        title={c.pauHelpReason}
+                        data-testid="pau-help-flag"
+                      >
+                        <HelpCircle className="h-3 w-3" aria-hidden /> Pau pidió ayuda
+                      </span>
+                    )}
+                    {c.resumeAt && (
+                      <span
+                        className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                        data-testid="thinking-flag"
+                      >
+                        <Clock className="h-3 w-3" aria-hidden /> Lo está pensando
+                      </span>
+                    )}
+                    {(c.tags ?? []).length > 0 && (
+                      <span className="flex gap-1" data-testid="conv-tags">
+                        {(c.tags ?? []).slice(0, 2).map((t) => (
+                          <span key={t} className="rounded-full border px-1.5 text-[10px] text-muted-foreground">
+                            {t}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {c.assignedUserName && (
+                      <span className="text-[11px] text-muted-foreground">
+                        {/* Si el nombre es un correo, solo la parte antes de @ (el mockup muestra nombres). */}
+                        Asignada a {c.assignedUserName.split("@")[0]}
+                      </span>
+                    )}
                   </span>
-                )}
-                {c.assignedUserName && (
-                  <span className="text-[11px] text-muted-foreground">
-                    {/* Si el nombre es un correo, solo la parte antes de @ (el mockup muestra nombres). */}
-                    Asignada a {c.assignedUserName.split("@")[0]}
-                  </span>
-                )}
                 </span>
                 <span className="flex flex-col items-end gap-1 text-[11px] text-muted-foreground">
                   {wait != null && tone ? (
@@ -414,16 +457,6 @@ export default function ConversationList({
                       {c.unreadCount}
                     </span>
                   )}
-                  <span
-                    title={c.assignedUserName ? c.assignedUserName.split("@")[0] : "Sin asignar"}
-                    className={cn(
-                      "flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-semibold",
-                      c.assignedUserName ? "bg-muted text-foreground" : "border border-dashed",
-                    )}
-                    aria-hidden
-                  >
-                    {c.assignedUserName ? initials(c.assignedUserName.split("@")[0]) : "?"}
-                  </span>
                 </span>
               </button>
             </li>
