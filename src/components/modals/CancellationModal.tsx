@@ -86,8 +86,8 @@ export function ExchangeInsteadOfCancelHint({ status }: { status?: string | null
         </p>
         {status === "ENTREGADO" ? (
           <p className="mt-1">
-            Si anulas una venta entregada, el producto vuelve al stock como disponible aunque siga en
-            manos del cliente.
+            Si anulas una venta entregada, el producto queda «por recibir» en Recepciones: el stock
+            solo sube cuando recibas la unidad de vuelta (buena o merma).
           </p>
         ) : null}
       </div>
