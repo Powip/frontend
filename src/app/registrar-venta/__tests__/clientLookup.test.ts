@@ -1,5 +1,5 @@
 import type { Client } from "@/interfaces/ICliente";
-import { matchClientsByNameOrDocument } from "../clientLookup";
+import { documentFromSearchQuery, matchClientsByNameOrDocument } from "../clientLookup";
 
 const client = (over: Partial<Client>): Client =>
   ({
@@ -39,5 +39,20 @@ describe("matchClientsByNameOrDocument", () => {
 
   it("no toma un DNI parcial como coincidencia exacta", () => {
     expect(matchClientsByNameOrDocument(clients, "4567")).toEqual([]);
+  });
+});
+
+describe("documentFromSearchQuery", () => {
+  it("DNI de 8 dígitos", () => {
+    expect(documentFromSearchQuery("45678912")).toEqual({ documentType: "DNI", documentNumber: "45678912" });
+  });
+
+  it("RUC de 11 dígitos", () => {
+    expect(documentFromSearchQuery(" 20123456789 ")).toEqual({ documentType: "RUC", documentNumber: "20123456789" });
+  });
+
+  it("un nombre o un número corto no es documento", () => {
+    expect(documentFromSearchQuery("Maria Perez")).toBeNull();
+    expect(documentFromSearchQuery("12345")).toBeNull();
   });
 });
