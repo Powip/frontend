@@ -29,7 +29,7 @@ jest.mock('axios', () => {
 jest.mock('@/lib/axiosAuth', () => ({ __esModule: true, default: jest.requireMock('axios') }));
 
 jest.mock('sonner', () => ({
-  toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
+  toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
 }));
 
 jest.mock('next/navigation', () => ({
@@ -278,7 +278,14 @@ describe('FEAT-40 F5 · modal nuevo', () => {
   const printOrderLabel = () => require('@/utils/printOrderLabel').printOrderLabel;
   const printShipping = () => require('@/utils/printCustomerShippingLabel').printCustomerShippingLabel;
 
+  const trackShalomGuide = () => require('@/services/shalomService').trackShalomGuide;
+  const guide = { id: 'guide-1', guideNumber: 'GS-1', courierName: 'Olva Courier', status: 'CREADA', chargeType: 'CONTRA_ENTREGA',
+    amountToCollect: 100, created_at: '2026-10-17T15:00:00.000Z' } as any;
+  const RELOADED = 'El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.';
+
   beforeEach(() => {
+    mockCloseLabels.mockReset();
+    trackShalomGuide().mockReset();
     printOrderLabel().mockReset().mockResolvedValue(undefined);
     printShipping().mockReset().mockResolvedValue(undefined);
     jest.mocked(useAuth).mockReturnValue(authOf('company-a'));
@@ -286,16 +293,51 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     mockLabelsEnabled = true;
   });
 
-  async function openOrder(header: Record<string, unknown> = pending) {
+  async function openOrder(header: Record<string, unknown> = pending, afterSetup?: () => void) {
     const view = setup(header, { ...header, status: 'PREPARADO' });
+    afterSetup?.();
     await screen.findByTitle('Imprimir');
     return view;
   }
   const clickPrint = () => fireEvent.click(screen.getByTitle('Imprimir'));
+  /** Abre el modal de etiquetas en la pestaña pedida; devuelve las props con las que quedó el modal del pedido. */
+  async function openLabelsOn(tab: 'picking' | 'despacho', header: Record<string, unknown> = pending, afterSetup?: () => void) {
+    const view = await openOrder(header, afterSetup);
+    if (tab === 'picking') {
+      clickPrint();
+      return { view, hostProps: props };
+    }
+    const hostProps = { ...props, shippingGuide: guide, initialTab: 'seguimiento' as const };
+    view.rerender(<CustomerServiceModal {...hostProps} />);
+    fireEvent.click(await screen.findByTitle('Imprimir Comprobante de Envío'));
+    return { view, hostProps };
+  }
+  /**
+   * Pedido con guía de Shalom: al abrirse, el modal sincroniza el seguimiento en silencio (`trackShalomGuide`, que acá
+   * queda esperando) y al terminar recarga el pedido. `routeGuide` va después de `setup` (que reemplaza los GET).
+   */
+  function holdShalomSync() {
+    const shalom = { ...pending, guideNumber: 'SH-1', courier: 'Shalom' };
+    let finish!: () => void;
+    trackShalomGuide().mockImplementation(() => new Promise((resolve) => { finish = () => resolve({}); }));
+    const routeGuide = () => {
+      const impl = axios.get.getMockImplementation();
+      axios.get.mockImplementation((url: string) =>
+        url.includes('/shipping-guides/order/') ? Promise.resolve({ data: { id: 'guide-1' } }) : impl(url));
+    };
+    return { shalom, routeGuide, finishSync: async () => {
+      const receiptReads = () => axios.get.mock.calls.filter(([url]: [string]) => url.endsWith('/receipt')).length;
+      const before = receiptReads();
+      await act(async () => finish());
+      await waitFor(() => expect(receiptReads()).toBe(before + 1));
+    } };
+  }
 
   it('«Imprimir» abre Picking sin preguntar ni PATCH; afterPrint cierra el modal de etiquetas y abre la pregunta de hoy', async () => {
+    mockLabelsDialog = <div data-testid="labels-dialog" />;
     await openOrder();
     clickPrint();
+    expect(screen.getByTestId('labels-dialog')).toBeInTheDocument();
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     const req = lastLabelsRequest();
     expect(req).toMatchObject({ initialTab: 'picking', orders: [{ id: 'order-1', orderNumber: 'ORD-0001' }] });
@@ -305,10 +347,15 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(printOrderLabel()).not.toHaveBeenCalled();
     expect(screen.queryByText(QUESTION)).not.toBeInTheDocument();
     expect(axios.patch).not.toHaveBeenCalled();
-    mockCloseLabels.mockClear();
+    // Como el hook real: `close` quita el modal de etiquetas y llama al `onClose` del pedido (libera la operación).
+    mockCloseLabels.mockClear().mockImplementation(() => {
+      mockLabelsDialog = null;
+      req.onClose?.();
+    });
     await act(async () => { await req.afterPrint!(['order-1']); });
     expect(mockCloseLabels).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    expect(screen.queryByTestId('labels-dialog')).not.toBeInTheDocument();
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
@@ -317,15 +364,22 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     ['modal nuevo', true],
   ])('confirmar la pregunta hace el mismo PATCH a PREPARADO (%s)', async (_name, enabled) => {
     mockLabelsEnabled = enabled;
+    // Como el hook real: `close` llama al `onClose` del pedido abierto.
+    mockCloseLabels.mockImplementation(() => mockOpenLabels.mock.calls.at(-1)?.[0].onClose?.());
     await openOrder();
     await act(async () => { clickPrint(); });
     if (enabled) await act(async () => { await lastLabelsRequest().afterPrint!(['order-1']); });
     expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    const receiptReads = () => axios.get.mock.calls.filter(([url]: [string]) => url.endsWith('/receipt')).length;
+    const before = receiptReads();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sí, confirmar' })); });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Pedido actualizado a PREPARADO'));
     expect(axios.patch).toHaveBeenCalledTimes(1);
     expect(axios.patch).toHaveBeenCalledWith('https://ventas.test/order-header/order-1', { status: 'PREPARADO' });
     expect(printOrderLabel()).toHaveBeenCalledTimes(enabled ? 0 : 1);
+    // La recarga después de confirmar no avisa «El pedido se actualizó…»: el modal de etiquetas ya estaba cerrado.
+    await waitFor(() => expect(receiptReads()).toBe(before + 1));
+    expect(toast.info).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -366,33 +420,62 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
-  it('cambio de empresa con el modal abierto: close llamado e isCurrent da false', async () => {
-    const view = await openOrder();
-    clickPrint();
+  it.each(['picking', 'despacho'] as const)('cambio de empresa con el modal de etiquetas abierto (%s): close llamado una vez', async (tab) => {
+    const { view, hostProps } = await openLabelsOn(tab);
     const req = lastLabelsRequest();
-    expect(req.isCurrent!()).toBe(true);
+    expect(req.initialTab).toBe(tab);
+    if (tab === 'picking') expect(req.isCurrent!()).toBe(true);
     mockCloseLabels.mockClear();
     axios.get.mockImplementation(() => new Promise(() => {}));
     jest.mocked(useAuth).mockReturnValue(authOf('company-b'));
-    view.rerender(<CustomerServiceModal {...props} />);
-    expect(mockCloseLabels).toHaveBeenCalled();
-    expect(req.isCurrent!()).toBe(false);
+    view.rerender(<CustomerServiceModal {...hostProps} />);
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    if (tab === 'picking') expect(req.isCurrent!()).toBe(false);
+    expect(toast.info).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['cerrar el modal del pedido', { open: false }],
-    ['cambiar de pedido', { orderId: 'order-2' }],
-  ])('%s → close llamado e isCurrent da false; un re-render sin cambios no lo cierra', async (_name, change) => {
-    const view = await openOrder();
-    clickPrint();
+    ['cerrar el modal del pedido', 'picking', { open: false }],
+    ['cerrar el modal del pedido', 'despacho', { open: false }],
+    ['cambiar de pedido', 'picking', { orderId: 'order-2' }],
+    ['cambiar de pedido', 'despacho', { orderId: 'order-2' }],
+  ] as const)('%s con %s abierto → close llamado una vez; un re-render sin cambios no lo cierra', async (_name, tab, change) => {
+    const { view, hostProps } = await openLabelsOn(tab);
     const req = lastLabelsRequest();
     mockCloseLabels.mockClear();
-    view.rerender(<CustomerServiceModal {...props} />);
+    view.rerender(<CustomerServiceModal {...hostProps} />);
     expect(mockCloseLabels).not.toHaveBeenCalled();
     axios.get.mockImplementation(() => new Promise(() => {}));
-    view.rerender(<CustomerServiceModal {...props} {...change} />);
-    expect(mockCloseLabels).toHaveBeenCalled();
+    view.rerender(<CustomerServiceModal {...hostProps} {...change} />);
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    if (tab === 'picking') expect(req.isCurrent!()).toBe(false);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('recarga del pedido (sincronización silenciosa de Shalom) con Picking abierto: lo cierra una vez y avisa', async () => {
+    const { shalom, routeGuide, finishSync } = holdShalomSync();
+    await openLabelsOn('picking', shalom, routeGuide);
+    expect(trackShalomGuide()).toHaveBeenCalledTimes(1);
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear().mockImplementation(() => req.onClose?.());
+    await finishSync();
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(RELOADED);
+    // Su operación ya no imprimiría: por eso se cierra en vez de quedar abierto sin imprimir.
     expect(req.isCurrent!()).toBe(false);
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('recarga del pedido (sincronización silenciosa de Shalom) con el rótulo abierto: no lo cierra', async () => {
+    const { shalom, routeGuide, finishSync } = holdShalomSync();
+    await openLabelsOn('despacho', shalom, routeGuide);
+    expect(trackShalomGuide()).toHaveBeenCalledTimes(1);
+    expect(lastLabelsRequest().initialTab).toBe('despacho');
+    mockCloseLabels.mockClear();
+    await finishSync();
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
   });
 
   it('onClose libera la operación (release): cerrar después el modal del pedido ya no la cancela', async () => {
@@ -427,15 +510,11 @@ describe('FEAT-40 F5 · modal nuevo', () => {
   });
 
   it('«Imprimir Comprobante de Envío» abre Despacho sin ganchos, con el courier de la guía como pista', async () => {
-    const view = await openOrder();
-    const shippingGuide = { id: 'guide-1', guideNumber: 'GS-1', courierName: 'Olva Courier', status: 'CREADA', chargeType: 'CONTRA_ENTREGA',
-      amountToCollect: 100, created_at: '2026-10-17T15:00:00.000Z' } as any;
-    view.rerender(<CustomerServiceModal {...props} shippingGuide={shippingGuide} initialTab="seguimiento" />);
-    fireEvent.click(await screen.findByTitle('Imprimir Comprobante de Envío'));
+    await openLabelsOn('despacho');
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     const req = lastLabelsRequest();
     expect(req).toMatchObject({ initialTab: 'despacho', orders: [{ id: 'order-1', orderNumber: 'ORD-0001', courier: 'Olva Courier' }] });
-    expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
+    expect([req.isCurrent, req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined, undefined]);
     expect(printShipping()).not.toHaveBeenCalled();
     expect(axios.patch).not.toHaveBeenCalled();
   });

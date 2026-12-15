@@ -21,6 +21,7 @@ import { CcLeadEditDialog } from "@/components/atencion-cliente/cc-v2/CcLeadEdit
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import { printCustomerShippingLabel } from "@/utils/printCustomerShippingLabel";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
@@ -249,15 +250,39 @@ export default function CustomerServiceModal({
   const [loading, setLoading] = useState(false);
   const receiptKey = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}:${orderId}`;
   const [receiptRevision, setReceiptRevision] = useState(0);
-  const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, Boolean(open && orderId && auth?.company?.id && auth?.user?.id));
+  const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
+  const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, printScopeEnabled);
   // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
-  // P2(c): el modal de etiquetas no sobrevive a su alcance de impresión. `beginPrint` cambia al cerrar este modal,
-  // al cambiar de pedido, empresa o usuario y al recargar el pedido: ahí su operación ya no imprimiría.
+  /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
+  const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
+  const openLabels = (request: OrderLabelPrintRequest) => {
+    const tracked: OrderLabelPrintRequest = {
+      ...request,
+      onClose: () => {
+        if (openLabelsRequest.current === tracked) openLabelsRequest.current = null;
+        request.onClose?.();
+      },
+    };
+    labels.open(tracked);
+    openLabelsRequest.current = tracked;
+  };
+  // P2(c): el modal de etiquetas (Picking o rótulo) no sobrevive a este modal ni a su pedido: se cierra al cerrar
+  // este modal y al cambiar de pedido, empresa o usuario.
   useEffect(() => {
+    openLabelsRequest.current = null;
     closeLabels();
-  }, [beginPrint, closeLabels]);
+  }, [receiptKey, printScopeEnabled, closeLabels]);
+  // Una recarga del mismo pedido (p. ej. la sincronización silenciosa de Shalom) deja sin efecto la operación de
+  // Picking, porque su `isCurrent` depende de la recarga, como en F0. Ese modal se cierra con un aviso, así no queda
+  // uno que no imprime. El rótulo no tiene ganchos y sigue abierto.
+  useEffect(() => {
+    if (openLabelsRequest.current?.initialTab !== "picking") return;
+    openLabelsRequest.current = null;
+    closeLabels();
+    toast.info("El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.");
+  }, [receiptRevision, closeLabels]);
   const activeReceiptKey = useRef(receiptKey);
   activeReceiptKey.current = receiptKey;
   const receiptReadSequence = useRef(0);
@@ -750,6 +775,17 @@ export default function CustomerServiceModal({
     } finally { operation.release(); }
   };
 
+  // Después de imprimir el recibo (ruta vieja y `afterPrint` del modal nuevo): la pregunta de hoy, solo si la operación
+  // sigue vigente y el pedido todavía puede pasar a PREPARADO.
+  const askPrintConfirmation = (operation: ReturnType<typeof beginPrint>, printed: CustomerServiceReceipt) => {
+    if (!operation.isCurrent?.()) return;
+
+    // El cobro completo todavía no equivale a la preparación del paquete.
+    if ((printed.status === "PENDIENTE" || printed.status === "PAGADO") && !salesStatusBlockReason(orderHeader ?? {}, "PREPARADO")) {
+      setPrintConfirmation({ key: receiptKey, orderId: printed.orderId, stockVersion: printed.stockVersion, status: printed.status });
+    }
+  };
+
   const handlePrint = async () => {
     if (!receipt || isPendingPurchase) return;
     if (orderHeader && canPrepareDeferredManualOrder(orderHeader)) {
@@ -761,18 +797,13 @@ export default function CustomerServiceModal({
       // `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de hoy (no quedan dos diálogos
       // superpuestos). Al cerrarse, la operación se libera.
       const operation = beginPrint();
-      labels.open({
+      openLabels({
         orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber }],
         initialTab: "picking",
         isCurrent: () => operation.isCurrent?.() ?? false,
         afterPrint: () => {
           closeLabels();
-          if (!operation.isCurrent?.()) return;
-
-          // El cobro completo todavía no equivale a la preparación del paquete.
-          if ((receipt.status === "PENDIENTE" || receipt.status === "PAGADO") && !salesStatusBlockReason(orderHeader ?? {}, "PREPARADO")) {
-            setPrintConfirmation({ key: receiptKey, orderId: receipt.orderId, stockVersion: receipt.stockVersion, status: receipt.status });
-          }
+          askPrintConfirmation(operation, receipt);
         },
         onClose: () => operation.release(),
       });
@@ -781,12 +812,7 @@ export default function CustomerServiceModal({
     const operation = beginPrint();
     try {
       await printOrderLabel(receipt, orderHeader, auth?.company, operation);
-      if (!operation.isCurrent?.()) return;
-
-      // El cobro completo todavía no equivale a la preparación del paquete.
-      if ((receipt.status === "PENDIENTE" || receipt.status === "PAGADO") && !salesStatusBlockReason(orderHeader ?? {}, "PREPARADO")) {
-        setPrintConfirmation({ key: receiptKey, orderId: receipt.orderId, stockVersion: receipt.stockVersion, status: receipt.status });
-      }
+      askPrintConfirmation(operation, receipt);
     } finally { operation.release(); }
   };
 
@@ -816,7 +842,7 @@ export default function CustomerServiceModal({
     if (labels.enabled) {
       // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho, sin ganchos (no cambia el estado). El courier de la
       // guía va como pista por si el pedido llega sin courier (P6).
-      labels.open({
+      openLabels({
         orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber, courier: shippingGuide.courierName ?? null }],
         initialTab: "despacho",
       });
@@ -1056,7 +1082,8 @@ export default function CustomerServiceModal({
   const orderNotes = customerNotes ?? internalNotes;
 
   // FEAT-40 F5: el modal de etiquetas va fuera de DialogContent y de este return temprano. Con la clave fija, React
-  // conserva el mismo nodo cuando el pedido recarga, falla o se cierra: un refetch nunca lo desmonta.
+  // conserva el mismo nodo mientras el pedido carga, falla o se cierra: esas ramas no lo desmontan. Cuándo se cierra
+  // lo deciden los efectos de P2(c) (cerrar este modal, otro pedido o sesión, y una recarga con Picking abierto).
   const labelsDialog = <Fragment key="order-labels-dialog">{labels.dialog}</Fragment>;
 
   if (!receipt && !loading && (loadedReceiptKey !== receiptKey || !isPendingPurchase)) return labelsDialog;
