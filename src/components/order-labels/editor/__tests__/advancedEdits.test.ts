@@ -225,6 +225,19 @@ describe("medidas propias", () => {
     expect(g.state.variants["c-shalom"]).toBe(s.variants["c-shalom"]);
     expect(JSON.stringify(s)).toBe(before);
   });
+  it("agregar: un `id` suelto en la medida no pisa el id provisorio", () => {
+    const s = seed();
+    const stray = { id: "intruso", nombre: "Olva", ancho_mm: 100, alto_mm: 120 } as Parameters<typeof addPaperSize>[1];
+    const a = addPaperSize(s, stray, { tab: "picking" });
+    expect(a.id).toBe("nuevo-1");
+    expect(a.state.paperSizes).toEqual([{ id: "nuevo-1", nombre: "Olva", ancho_mm: 100, alto_mm: 120 }]);
+    expect(a.state.picking.size).toBe("nuevo-1");
+  });
+  it("editar: un `id` suelto en la medida no cambia el id de la que se edita", () => {
+    const s = editorStateFrom(templatesResponseFixture({ paper_sizes: [{ id: "m1", nombre: "Uno", ancho_mm: 100, alto_mm: 100 }] }), []);
+    const stray = { id: "intruso", nombre: "Uno B", ancho_mm: 110, alto_mm: null } as Parameters<typeof updatePaperSize>[2];
+    expect(updatePaperSize(s, "m1", stray).paperSizes).toEqual([{ id: "m1", nombre: "Uno B", ancho_mm: 110, alto_mm: null }]);
+  });
   it("agregar para un courier sin variante agrega la medida y no inventa la variante", () => {
     const s = seed();
     const a = addPaperSize(s, { nombre: "Olva", ancho_mm: 100, alto_mm: 120 }, { tab: "despacho", courierId: "c-olva" });

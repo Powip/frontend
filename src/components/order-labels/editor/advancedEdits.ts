@@ -183,7 +183,7 @@ function nextPaperSizeId(sizes: LabelPaperSize[]): string {
 /** Agrega la medida (aún no creada en el servidor) y la elige en la plantilla `target`. */
 export function addPaperSize(state: EditorState, input: LabelPaperSizeInput, target: EditorTarget): { state: EditorState; id: string } {
   const id = nextPaperSizeId(state.paperSizes);
-  const added: EditorState = { ...state, paperSizes: [...state.paperSizes, { id, ...input }] };
+  const added: EditorState = { ...state, paperSizes: [...state.paperSizes, { ...input, id }] };
   return { state: withTemplate(added, target, (t) => setPaperSize(t, id)), id };
 }
 
@@ -191,7 +191,7 @@ export function addPaperSize(state: EditorState, input: LabelPaperSizeInput, tar
 export function updatePaperSize(state: EditorState, id: string, input: LabelPaperSizeInput): EditorState {
   const current = state.paperSizes.find((p) => p.id === id);
   if (!current || (current.nombre === input.nombre && current.ancho_mm === input.ancho_mm && current.alto_mm === input.alto_mm)) return state;
-  return { ...state, paperSizes: state.paperSizes.map((p) => (p === current ? { id, ...input } : p)) };
+  return { ...state, paperSizes: state.paperSizes.map((p) => (p === current ? { ...input, id } : p)) };
 }
 
 /** Quita una medida propia; toda plantilla que la usaba pasa a «10x15», como hace el servidor al borrarla. */
