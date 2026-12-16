@@ -3,6 +3,7 @@ import {
   Boxes,
   CalendarDays,
   ChartColumn,
+  Clock,
   FileText,
   Megaphone,
   MessageSquare,
@@ -39,12 +40,12 @@ export const VENTAS_CHAT_ROOT = "/comercial/ventas-chat";
 export const PAU_TAB_HREF = "/comercial/ventas-chat/pau";
 
 // Orden y grupos de la v16 (capítulo 5). «Ventas» no es pantalla del CRM: vive en Comercial › Ventas del Core.
-// Rompe vistos aún no existe: se agrega cuando se construya.
 export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   { label: "Bandeja", href: "/comercial/ventas-chat/bandeja", icon: MessageSquare, group: "Hoy" },
   { label: "Llamadas", href: "/comercial/ventas-chat/llamadas", icon: Phone, group: "Hoy" },
   { label: "Agenda", href: "/comercial/ventas-chat/agenda", icon: CalendarDays, group: "Hoy" },
   { label: "Embudo", href: "/comercial/ventas-chat/embudo", icon: ChartColumn, group: "Hoy" },
+  { label: "Rompe vistos", href: "/comercial/ventas-chat/rompe-vistos", icon: Clock, group: "Hoy" },
   // La vendedora también entra: ve y agrega material de venta; el guion solo lo edita la administradora.
   { label: "Guion y material", href: "/comercial/ventas-chat/guion", icon: FileText, group: "Qué vendemos" },
   {

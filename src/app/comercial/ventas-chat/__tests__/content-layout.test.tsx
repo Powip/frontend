@@ -82,6 +82,7 @@ describe("Ventas por chat · pantallas por rol", () => {
       "Hoy · Llamadas",
       "Hoy · Agenda",
       "Hoy · Embudo",
+      "Hoy · Rompe vistos",
       "Qué vendemos · Guion y material",
       "Qué vendemos · Objeciones",
       "Qué vendemos · Productos en venta",

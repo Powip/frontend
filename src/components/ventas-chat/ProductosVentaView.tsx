@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Boxes, Clock, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import { formatMoney } from "./format";
 import { AddProductsDialog, EditProductDialog, ProductThumb } from "./ProductosVentaDialogs";
+import RompeVistoConfigDialog from "./RompeVistoConfigDialog";
 import { PRODUCTS_BANNER, PRODUCTS_EMPTY, PRODUCTS_EMPTY_HINT, productKpis } from "./productosVenta";
 import { storeColor } from "@/types/crmQueues";
 
@@ -53,9 +54,10 @@ interface RowProps {
   onToggle: (on: boolean) => void;
   onEdit: () => void;
   onRemove: () => void;
+  onRompeVisto: () => void;
 }
 
-function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove }: RowProps) {
+function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove, onRompeVisto }: RowProps) {
   const name = p.name ?? "Producto sin nombre";
   return (
     <tr className="border-b last:border-0 align-top" data-testid="store-product-row">
@@ -98,6 +100,9 @@ function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove }: RowProps) 
             <Button type="button" size="sm" variant="outline" onClick={onEdit}>
               <Pencil /> Editar
             </Button>
+            <Button type="button" size="sm" variant="outline" onClick={onRompeVisto} aria-label={`Rompe visto de ${name}`}>
+              <Clock /> Rompe visto
+            </Button>
             <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${name}`} onClick={onRemove}>
               <Trash2 />
             </Button>
@@ -110,7 +115,7 @@ function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove }: RowProps) 
 
 /** «Productos en venta» (v16, capítulo 15): qué productos ofrecen la vendedora y Pau en cada tienda. */
 export default function ProductosVentaView() {
-  const { stores, isSupervisor } = useCrmMe();
+  const { stores, isSupervisor, isAdmin } = useCrmMe();
   const [storeId, setStoreId] = useState<string | null>(null);
   useEffect(() => {
     if (!storeId && stores.length) setStoreId(stores[0].id);
@@ -122,6 +127,7 @@ export default function ProductosVentaView() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StoreProduct | null>(null);
   const [removing, setRemoving] = useState<StoreProduct | null>(null);
+  const [rompeVisto, setRompeVisto] = useState<StoreProduct | null>(null);
   const items = useMemo(() => list.data ?? [], [list.data]);
   const kpis = productKpis(items);
   const existing = useMemo(() => new Set(items.map((p) => p.productId)), [items]);
@@ -219,6 +225,7 @@ export default function ProductosVentaView() {
                   onToggle={(on) => toggle(p, on)}
                   onEdit={() => setEditing(p)}
                   onRemove={() => setRemoving(p)}
+                  onRompeVisto={() => setRompeVisto(p)}
                 />
               ))}
             </tbody>
@@ -242,6 +249,14 @@ export default function ProductosVentaView() {
       )}
       {storeId && (
         <EditProductDialog product={editing} others={items} storeId={storeId} onClose={() => setEditing(null)} />
+      )}
+      {rompeVisto && (
+        <RompeVistoConfigDialog
+          product={rompeVisto}
+          others={items}
+          canEdit={isAdmin}
+          onClose={() => setRompeVisto(null)}
+        />
       )}
       <ConfirmDialog
         open={!!removing}
