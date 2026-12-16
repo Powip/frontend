@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import axios from "axios";
 import IntegracionesHubPage from "@/app/configuracion/integraciones/page";
 import { getAdvertisingSnapshot } from "@/services/advertisingService";
+import { getFlujosConnection } from "@/services/flujosService";
 import {
   getMerchantMercadoPagoAvailability,
   getMerchantMercadoPagoConnection,
@@ -46,6 +47,9 @@ jest.mock("@/services/shalomService", () => ({
 jest.mock("@/services/yavendioService", () => ({
   getYavendioConfig: jest.fn().mockResolvedValue(null),
 }));
+jest.mock("@/services/flujosService", () => ({
+  getFlujosConnection: jest.fn(),
+}));
 jest.mock("@/services/advertisingService", () => ({
   ...jest.requireActual("@/services/advertisingService"),
   getAdvertisingSnapshot: jest.fn(),
@@ -64,6 +68,7 @@ jest.mock("@/services/merchantMercadoPagoService", () => ({
 const availability = getMerchantMercadoPagoAvailability as jest.Mock;
 const connection = getMerchantMercadoPagoConnection as jest.Mock;
 const snapshot = getAdvertisingSnapshot as jest.Mock;
+const flujos = getFlujosConnection as jest.Mock;
 
 function ads(status: string, available = true) {
   return {
@@ -100,6 +105,7 @@ beforeEach(() => {
   availability.mockResolvedValue(true);
   connection.mockResolvedValue({ connected: false });
   snapshot.mockResolvedValue(ads("disconnected"));
+  flujos.mockResolvedValue({ connected: false, isActive: false, status: "NEEDS_SETUP" });
 });
 
 describe("Centro de Integraciones: Mercado Pago", () => {
@@ -164,8 +170,8 @@ describe("Centro de Integraciones: publicidad", () => {
 
     await waitFor(() => expect(card("Meta Ads")).toHaveTextContent("Conectado"));
     await waitFor(() => expect(counter("Conectadas")).toBe("1"));
-    // 12 integrations (MERCourier and Dinsides included) plus Meta Ads; TikTok is not offered yet.
-    expect(counter("Partners")).toBe("13");
+    // 13 integrations (MERCourier, Dinsides and Flujos Inteligentes included) plus Meta Ads; TikTok is not offered yet.
+    expect(counter("Partners")).toBe("14");
     expect(card("TikTok Ads")).toHaveTextContent("Próximamente");
   });
 
@@ -211,5 +217,67 @@ describe("Centro de Integraciones: Dinsides", () => {
 
     expect(card("Dinsides")).toHaveTextContent("OAuth");
     expect(card("Dinsides").querySelector("img")).toHaveAttribute("src", "/integrations/dinsides.svg");
+  });
+});
+
+describe("Centro de Integraciones: Flujos Inteligentes", () => {
+  it("shows the card in Canales de venta, with API Key and a link to its page", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "Flujos Inteligentes" });
+
+    expect(card("Flujos Inteligentes")).toHaveTextContent(
+      "Trae solos a Powip los pedidos que recibes en Flujos.",
+    );
+    expect(card("Flujos Inteligentes")).toHaveTextContent("Canal de venta · Pedidos por chat");
+    expect(card("Flujos Inteligentes")).toHaveTextContent("API Key");
+    expect(card("Flujos Inteligentes").closest("a")).toHaveAttribute(
+      "href",
+      "/configuracion/integraciones/flujos",
+    );
+  });
+
+  it("shows Conectado and counts it when the connection is active and the token works", async () => {
+    flujos.mockResolvedValue({ connected: true, isActive: true, status: "OK" });
+    renderPage();
+
+    await waitFor(() => expect(card("Flujos Inteligentes")).toHaveTextContent("Conectado"));
+    await waitFor(() => expect(counter("Conectadas")).toBe("1"));
+  });
+
+  it("does not show Conectado when the token expired (TOKEN_INVALID)", async () => {
+    flujos.mockResolvedValue({ connected: true, isActive: true, status: "TOKEN_INVALID" });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
+    expect(card("Flujos Inteligentes")).toHaveTextContent("Disponible");
+  });
+
+  it("does not show Conectado when Flujos rejected the connection (IP_NOT_ALLOWED)", async () => {
+    flujos.mockResolvedValue({ connected: true, isActive: true, status: "IP_NOT_ALLOWED" });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
+  });
+
+  it("does not show Conectado when the connection is paused", async () => {
+    flujos.mockResolvedValue({ connected: true, isActive: false, status: "OK" });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
+  });
+
+  it("never shows Conectado when the query fails (e.g. a user who is not an admin)", async () => {
+    flujos.mockRejectedValue({ response: { status: 403 } });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
   });
 });

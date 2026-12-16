@@ -1,0 +1,684 @@
+/**
+ * Tests: FlujosConfigPage (app/configuracion/integraciones/flujos/page.tsx) — FEAT-41, tarea F2.
+ *
+ * Comportamiento verificado:
+ * 1. Sin conexión: muestra la instrucción del token (vence; al renovarlo los pedidos que faltan entran
+ *    solos), NINGUNA IP (12-16: Flujos no las pide) y el botón «Guardar y activar».
+ * 2. Estado TOKEN_INVALID (12-16): aviso destacado con `lastError` y el campo de token listo para pegar
+ *    uno nuevo.
+ * 3. Conexión activa: «••••0000» (solo los últimos 4), «Activa», resumen del último ciclo y NUNCA un
+ *    texto «sk_live»; el campo de token queda vacío (el valor guardado no vuelve a la pantalla).
+ * 4. «Probar conexión»: manda el token escrito (o ninguno, si usa el guardado) y muestra el mensaje
+ *    que devuelve el backend (también `origin_not_allowed`).
+ * 5. «Guardar y activar»: `saveFlujosConnection(token, { token, storeId, inventoryId })`; sin token
+ *    nuevo no manda la clave `token`; limpia el campo; un 400 muestra el mensaje del backend.
+ * 6. Pedidos que no entraron: «Reintentar» llama `retryFlujosFailedOrder(token, id)` y vuelve a leer
+ *    la lista.
+ * 7. Pausar / Activar / Consultar ahora; «Desconectar» pide confirmación en un AlertDialog (nunca
+ *    `window.confirm`).
+ * 8. Usuario no administrador: ve el estado, pero no el formulario ni los botones.
+ *
+ * Mocks aplicados:
+ * - @/contexts/AuthContext → useAuth
+ * - sonner → toast
+ * - @/services/flujosService → todas las llamadas (nunca HTTP real)
+ * - @/lib/axiosAuth → tiendas (company) y almacenes por tienda (inventory), igual que YaVendió
+ * - AlertDialog (Radix) sin mockear: funciona en jsdom.
+ */
+
+import React from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+// ── Mocks ──────────────────────────────────────────────────────────────────────
+
+jest.mock('@/lib/axiosAuth', () => ({
+  __esModule: true,
+  default: { get: jest.fn(), post: jest.fn() },
+}));
+
+jest.mock('@/contexts/AuthContext', () => ({
+  useAuth: jest.fn(),
+}));
+
+jest.mock('sonner', () => ({
+  toast: {
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+  },
+}));
+
+jest.mock('@/services/flujosService', () => ({
+  getFlujosConnection: jest.fn(),
+  testFlujosConnection: jest.fn(),
+  saveFlujosConnection: jest.fn(),
+  pauseFlujos: jest.fn(),
+  resumeFlujos: jest.fn(),
+  disconnectFlujos: jest.fn(),
+  syncFlujosNow: jest.fn(),
+  getFlujosFailedOrders: jest.fn(),
+  retryFlujosFailedOrder: jest.fn(),
+}));
+
+// ── Imports bajo prueba ────────────────────────────────────────────────────────
+
+import axiosAuth from '@/lib/axiosAuth';
+import { toast } from 'sonner';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  getFlujosConnection,
+  testFlujosConnection,
+  saveFlujosConnection,
+  pauseFlujos,
+  resumeFlujos,
+  disconnectFlujos,
+  syncFlujosNow,
+  getFlujosFailedOrders,
+  retryFlujosFailedOrder,
+} from '@/services/flujosService';
+import type { FlujosConnectionView, FlujosFailedOrder } from '@/services/flujosService';
+import FlujosConfigPage from '../page';
+
+// ── Casts ──────────────────────────────────────────────────────────────────────
+
+const mockUseAuth = jest.mocked(useAuth);
+const mockGetConnection = jest.mocked(getFlujosConnection);
+const mockTestConnection = jest.mocked(testFlujosConnection);
+const mockSaveConnection = jest.mocked(saveFlujosConnection);
+const mockPause = jest.mocked(pauseFlujos);
+const mockResume = jest.mocked(resumeFlujos);
+const mockDisconnect = jest.mocked(disconnectFlujos);
+const mockSyncNow = jest.mocked(syncFlujosNow);
+const mockGetFailed = jest.mocked(getFlujosFailedOrders);
+const mockRetry = jest.mocked(retryFlujosFailedOrder);
+const mockAxiosGet = axiosAuth.get as jest.Mock;
+
+// ── Fixtures ───────────────────────────────────────────────────────────────────
+
+// Único token que usan las pruebas. Nunca uno real.
+const TEST_TOKEN = 'sk_live_test_0000';
+
+const MOCK_AUTH = {
+  auth: {
+    user: { id: 'user-1', email: 'admin@powip.com', role: 'ADMIN', permissions: [] },
+    company: { id: 'company-1', name: 'Powip Test', stores: [] },
+    accessToken: 'fake-token',
+    subscription: null,
+    exp: 9999999999,
+  },
+  loading: false,
+};
+
+const MOCK_AUTH_NON_ADMIN = {
+  ...MOCK_AUTH,
+  auth: { ...MOCK_AUTH.auth, user: { ...MOCK_AUTH.auth.user, role: 'VENDEDOR' } },
+};
+
+const MOCK_STORES = [
+  { id: 'store-1', name: 'Tienda Principal' },
+  { id: 'store-2', name: 'Tienda Secundaria' },
+];
+
+const MOCK_INVENTORIES_BY_STORE: Record<string, { id: string; name: string }[]> = {
+  'store-1': [{ id: 'inv-1', name: 'Almacén Central' }],
+  'store-2': [{ id: 'inv-2', name: 'Almacén Norte' }],
+};
+
+const VIEW_EMPTY: FlujosConnectionView = {
+  connected: false,
+  tokenLast4: null,
+  storeId: null,
+  inventoryId: null,
+  isActive: false,
+  status: 'NEEDS_SETUP',
+  connectedAt: null,
+  lastRunAt: null,
+  lastRunStatus: null,
+  lastRunSummary: null,
+  lastError: null,
+};
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+const VIEW_ACTIVE: FlujosConnectionView = {
+  connected: true,
+  tokenLast4: '0000',
+  storeId: 'store-1',
+  inventoryId: 'inv-1',
+  isActive: true,
+  status: 'OK',
+  connectedAt: '2026-12-10T15:00:00.000Z',
+  lastRunAt: minutesAgo(4),
+  lastRunStatus: 'partial',
+  lastRunSummary: { found: 6, created: 3, drafts: 1, duplicates: 2, skipped: 0, failed: 0 },
+  lastError: null,
+};
+
+const TOKEN_EXPIRED_MESSAGE =
+  'El token no es válido o ya venció. Crea uno nuevo en Flujos › Integraciones y pégalo aquí.';
+
+const VIEW_TOKEN_INVALID: FlujosConnectionView = {
+  ...VIEW_ACTIVE,
+  status: 'TOKEN_INVALID',
+  lastError: TOKEN_EXPIRED_MESSAGE,
+};
+
+const FAILED_ORDER_ID = 'c4b0a3f2-1d2e-4f5a-9b6c-7d8e9f0a1b2c';
+
+const FAILED_ORDER: FlujosFailedOrder = {
+  flujosOrderId: FAILED_ORDER_ID,
+  customerName: 'Juan Pérez',
+  flujosCreatedAt: '2026-12-14T15:00:00.000Z',
+  reason: 'Powip rechazó el pedido: falta el teléfono',
+  attempts: 2,
+  lastSeenAt: '2026-12-15T10:00:00.000Z',
+};
+
+// ── Setup ──────────────────────────────────────────────────────────────────────
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUseAuth.mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+
+  mockGetConnection.mockResolvedValue(VIEW_EMPTY);
+  mockGetFailed.mockResolvedValue({ items: [] });
+  mockTestConnection.mockResolvedValue({ ok: true, code: 'ok', message: 'Conexión correcta.' });
+  mockSaveConnection.mockResolvedValue(VIEW_ACTIVE);
+  mockPause.mockResolvedValue({ ...VIEW_ACTIVE, isActive: false });
+  mockResume.mockResolvedValue(VIEW_ACTIVE);
+  mockDisconnect.mockResolvedValue(VIEW_EMPTY);
+  mockSyncNow.mockResolvedValue({ started: true });
+  mockRetry.mockResolvedValue({ outcome: 'created' });
+
+  mockAxiosGet.mockImplementation((url: string) => {
+    const inventoryMatch = /\/inventory\/store\/([^/]+)$/.exec(url);
+    if (inventoryMatch) {
+      return Promise.resolve({ data: MOCK_INVENTORIES_BY_STORE[inventoryMatch[1]] ?? [] });
+    }
+    return Promise.resolve({ data: { stores: MOCK_STORES } });
+  });
+});
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+
+function renderPage() {
+  return render(<FlujosConfigPage />);
+}
+
+/** Espera a que las tiendas y almacenes estén en el selector y elige uno. */
+async function pickWarehouse(label: string) {
+  const user = userEvent.setup();
+  const select = await screen.findByLabelText(/tienda y almacén/i);
+  await screen.findByRole('option', { name: label });
+  await user.selectOptions(select, label);
+  return user;
+}
+
+// ── Tests ──────────────────────────────────────────────────────────────────────
+
+describe('FlujosConfigPage', () => {
+  describe('sin conexión', () => {
+    it('muestra la instrucción del token, ninguna IP y el botón «Guardar y activar»', async () => {
+      renderPage();
+
+      expect(await screen.findByText(/Crea tu token en Flujos › Integraciones y pégalo aquí\./)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /El token vence en la fecha que elijas: cuando venza, crea uno nuevo y pégalo aquí; los pedidos que falten entran solos\./,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain('162.220.232.251');
+      expect(document.body.textContent).not.toContain('152.55.176.240');
+      expect(document.body.textContent).not.toContain('152.55.177.181');
+      // Sin conexión no hay estado ni botones de una conexión existente.
+      expect(screen.queryByRole('button', { name: 'Pausar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Desconectar' })).not.toBeInTheDocument();
+    });
+
+    it('avisa que no se conecte por dos lados (entrarían dos veces)', async () => {
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          /Si estos pedidos también te llegan por Shopify o Sheets, no los conectes por los dos lados: entrarían dos veces\./,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('el token es un campo de contraseña y «Guardar y activar» espera token y almacén', async () => {
+      renderPage();
+
+      const tokenInput = await screen.findByLabelText(/^token$/i);
+      expect(tokenInput).toHaveAttribute('type', 'password');
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Probar conexión' })).toBeDisabled();
+
+      const user = userEvent.setup();
+      await user.type(tokenInput, TEST_TOKEN);
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Probar conexión' })).toBeEnabled();
+    });
+
+    it('arma el selector «Tienda — Almacén» con los almacenes de todas las tiendas', async () => {
+      renderPage();
+
+      expect(await screen.findByRole('option', { name: 'Tienda Principal — Almacén Central' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Tienda Secundaria — Almacén Norte' })).toBeInTheDocument();
+    });
+  });
+
+  describe('token vencido (TOKEN_INVALID)', () => {
+    it('muestra el aviso con lastError y el campo de token para pegar uno nuevo', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_TOKEN_INVALID);
+      renderPage();
+
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByText(TOKEN_EXPIRED_MESSAGE)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^token$/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeInTheDocument();
+      // No dice «Activa»: el token ya no sirve.
+      expect(screen.queryByText('Activa')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('otros estados de la conexión', () => {
+    it('IP_NOT_ALLOWED: avisa que Flujos rechazó la conexión desde Powip', async () => {
+      const lastError = 'Flujos rechazó la conexión desde Powip. Escríbenos para revisarlo con Flujos.';
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, status: 'IP_NOT_ALLOWED', lastError });
+      renderPage();
+
+      const alert = await screen.findByRole('alert');
+      expect(within(alert).getByText(lastError)).toBeInTheDocument();
+    });
+
+    it('UNAVAILABLE: sigue «Activa» y avisa que Flujos no respondió, sin alarma', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        status: 'UNAVAILABLE',
+        lastRunStatus: 'error',
+        lastError: 'Flujos no respondió. Prueba en unos minutos.',
+      });
+      renderPage();
+
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Flujos no respondió. Prueba en unos minutos.');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('conexión activa', () => {
+    it('muestra los últimos 4 del token, «Activa» y el resumen, sin ningún «sk_live»', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      expect(await screen.findByText(/••••0000/)).toBeInTheDocument();
+      expect(screen.getByText('Activa')).toBeInTheDocument();
+      expect(screen.getByText(/hace 4 minutos/)).toBeInTheDocument();
+      expect(screen.getByText(/3 nuevos/)).toBeInTheDocument();
+      expect(screen.getByText(/1 incompleto/)).toBeInTheDocument();
+      expect(screen.getByText(/0 errores/)).toBeInTheDocument();
+      expect(screen.getByText(/2 ya existían/)).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain('sk_live');
+      // El token guardado nunca vuelve al campo.
+      expect(screen.getByLabelText(/^token$/i)).toHaveValue('');
+      expect(screen.getByLabelText(/^token$/i)).toHaveAttribute('placeholder', '••••0000');
+    });
+
+    it('preselecciona el almacén guardado', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      await screen.findByRole('option', { name: 'Tienda Principal — Almacén Central' });
+      await waitFor(() => expect(screen.getByLabelText(/tienda y almacén/i)).toHaveValue('inv-1'));
+    });
+
+    it('un ciclo sin resultados todavía no muestra resumen', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunSummary: null,
+      });
+      renderPage();
+
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+      expect(screen.getByText(/Aún no hay consultas/i)).toBeInTheDocument();
+    });
+
+    it('«Pausada» cuando la conexión está inactiva, con botón «Activar»', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, isActive: false });
+      renderPage();
+
+      expect(await screen.findByText('Pausada')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Activar' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pausar' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('«Probar conexión»', () => {
+    it('manda el token escrito y muestra el mensaje del backend (origin_not_allowed)', async () => {
+      const message = 'Flujos rechazó la conexión desde Powip. Escríbenos para revisarlo con Flujos.';
+      mockTestConnection.mockResolvedValue({ ok: false, code: 'origin_not_allowed', message });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText(/^token$/i), TEST_TOKEN);
+      await user.click(screen.getByRole('button', { name: 'Probar conexión' }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(mockTestConnection).toHaveBeenCalledWith('fake-token', TEST_TOKEN);
+    });
+
+    it('con la conexión ya guardada y sin escribir nada, prueba el token guardado', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Probar conexión' }));
+
+      expect(await screen.findByText('Conexión correcta.')).toBeInTheDocument();
+      expect(mockTestConnection).toHaveBeenCalledWith('fake-token', undefined);
+    });
+
+    it('si la llamada falla, avisa sin mostrar ningún detalle técnico', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      mockTestConnection.mockRejectedValue(new Error('Network Error'));
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Probar conexión' }));
+
+      expect(await screen.findByText('No se pudo probar la conexión. Inténtalo de nuevo.')).toBeInTheDocument();
+    });
+  });
+
+  describe('«Guardar y activar»', () => {
+    it('guarda con { token, storeId, inventoryId }, limpia el campo y recarga el estado', async () => {
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Principal — Almacén Central');
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      await waitFor(() =>
+        expect(mockSaveConnection).toHaveBeenCalledWith('fake-token', {
+          token: TEST_TOKEN,
+          storeId: 'store-1',
+          inventoryId: 'inv-1',
+        }),
+      );
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+      expect(screen.getByLabelText(/^token$/i)).toHaveValue('');
+      expect(toast.success).toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain('sk_live');
+    });
+
+    it('con la conexión ya guardada, cambiar de almacén sin token no manda la clave token', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Secundaria — Almacén Norte');
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      await waitFor(() => expect(mockSaveConnection).toHaveBeenCalledTimes(1));
+      expect(mockSaveConnection).toHaveBeenCalledWith('fake-token', {
+        storeId: 'store-2',
+        inventoryId: 'inv-2',
+      });
+      const payload = mockSaveConnection.mock.calls[0][1];
+      expect('token' in payload).toBe(false);
+    });
+
+    it('renovar un token vencido: pega el nuevo y guarda', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_TOKEN_INVALID);
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Principal — Almacén Central');
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      await waitFor(() =>
+        expect(mockSaveConnection).toHaveBeenCalledWith('fake-token', {
+          token: TEST_TOKEN,
+          storeId: 'store-1',
+          inventoryId: 'inv-1',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
+
+    it('un 500 no muestra «Internal server error»: usa un texto en español', async () => {
+      mockSaveConnection.mockRejectedValue({
+        response: { status: 500, data: { message: 'Internal server error' } },
+      });
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Principal — Almacén Central');
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      expect(await screen.findByText('No se pudo guardar la conexión. Inténtalo de nuevo.')).toBeInTheDocument();
+      expect(screen.queryByText(/Internal server error/)).not.toBeInTheDocument();
+    });
+
+    it('con el token vencido no deja guardar sin pegar uno nuevo', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_TOKEN_INVALID);
+      renderPage();
+
+      await screen.findByRole('alert');
+      await waitFor(() => expect(screen.getByLabelText(/tienda y almacén/i)).toHaveValue('inv-1'));
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeDisabled();
+
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeEnabled();
+    });
+
+    it('un 400 del backend muestra su mensaje y no recarga el estado', async () => {
+      mockSaveConnection.mockRejectedValue({
+        response: { status: 400, data: { message: TOKEN_EXPIRED_MESSAGE } },
+      });
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Principal — Almacén Central');
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      expect(await screen.findByText(TOKEN_EXPIRED_MESSAGE)).toBeInTheDocument();
+      expect(mockGetConnection).toHaveBeenCalledTimes(1);
+      // El campo conserva lo escrito para que lo corrija.
+      expect(screen.getByLabelText(/^token$/i)).toHaveValue(TEST_TOKEN);
+    });
+  });
+
+  describe('pedidos que no entraron', () => {
+    beforeEach(() => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      mockGetFailed.mockResolvedValue({ items: [FAILED_ORDER] });
+    });
+
+    it('lista cada pedido con su motivo y «Reintentar» llama retryFlujosFailedOrder', async () => {
+      renderPage();
+
+      expect(await screen.findByText(/Pedidos que no entraron \(1\)/)).toBeInTheDocument();
+      expect(screen.getByText(/Juan Pérez/)).toBeInTheDocument();
+      expect(screen.getByText(/Powip rechazó el pedido: falta el teléfono/)).toBeInTheDocument();
+
+      mockGetFailed.mockResolvedValue({ items: [] });
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(mockRetry).toHaveBeenCalledWith('fake-token', FAILED_ORDER_ID));
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+      expect(toast.success).toHaveBeenCalled();
+    });
+
+    it('si Powip lo rechaza otra vez, muestra el motivo y deja el pedido en la lista', async () => {
+      mockRetry.mockResolvedValue({ outcome: 'rejected', message: 'Falta el teléfono del cliente.' });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Falta el teléfono del cliente.'));
+      expect(screen.getByText(/Pedidos que no entraron \(1\)/)).toBeInTheDocument();
+    });
+
+    it('si el pedido ya estaba en Powip, lo avisa y refresca la lista', async () => {
+      mockRetry.mockResolvedValue({ outcome: 'duplicate' });
+      mockGetFailed.mockResolvedValueOnce({ items: [FAILED_ORDER] }).mockResolvedValue({ items: [] });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Ese pedido ya estaba en Powip.'));
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+    });
+
+    it('sin pedidos fallidos no muestra la sección', async () => {
+      mockGetFailed.mockResolvedValue({ items: [] });
+      renderPage();
+
+      await screen.findByText('Activa');
+      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Pausar, Activar, Consultar ahora y Desconectar', () => {
+    it('«Pausar» llama pauseFlujos y pasa a «Pausada»', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Pausar' }));
+
+      await waitFor(() => expect(mockPause).toHaveBeenCalledWith('fake-token'));
+      expect(await screen.findByText('Pausada')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Activar' })).toBeInTheDocument();
+    });
+
+    it('«Activar» llama resumeFlujos y vuelve a «Activa»', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, isActive: false });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Activar' }));
+
+      await waitFor(() => expect(mockResume).toHaveBeenCalledWith('fake-token'));
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+    });
+
+    it('«Consultar ahora» llama syncFlujosNow y avisa', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Consultar ahora' }));
+
+      await waitFor(() => expect(mockSyncNow).toHaveBeenCalledWith('fake-token'));
+      expect(toast.success).toHaveBeenCalled();
+    });
+
+    it('«Desconectar» pide confirmación en un AlertDialog y no usa window.confirm', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      const confirmSpy = jest.spyOn(window, 'confirm');
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Desconectar' }));
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText(/borra el token/i)).toBeInTheDocument();
+      expect(mockDisconnect).not.toHaveBeenCalled();
+
+      mockGetConnection.mockResolvedValue(VIEW_EMPTY);
+      await user.click(within(dialog).getByRole('button', { name: 'Desconectar' }));
+
+      await waitFor(() => expect(mockDisconnect).toHaveBeenCalledWith('fake-token'));
+      expect(await screen.findByText(/Crea tu token en Flujos/)).toBeInTheDocument();
+      expect(screen.queryByText(/••••0000/)).not.toBeInTheDocument();
+      expect(confirmSpy).not.toHaveBeenCalled();
+      confirmSpy.mockRestore();
+    });
+
+    it('«Cancelar» en el diálogo no desconecta nada', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Desconectar' }));
+      const dialog = await screen.findByRole('alertdialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+      expect(mockDisconnect).not.toHaveBeenCalled();
+    });
+
+    it('si una acción falla, avisa con el mensaje del backend', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      mockPause.mockRejectedValue({ response: { data: { message: 'No se pudo pausar.' } } });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Pausar' }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudo pausar.'));
+    });
+  });
+
+  describe('usuario sin permiso de administrador', () => {
+    beforeEach(() => {
+      mockUseAuth.mockReturnValue(MOCK_AUTH_NON_ADMIN as unknown as ReturnType<typeof useAuth>);
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      mockGetFailed.mockResolvedValue({ items: [FAILED_ORDER] });
+    });
+
+    it('ve el estado, pero no el formulario ni los botones', async () => {
+      renderPage();
+
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+      expect(screen.getByText(/••••0000/)).toBeInTheDocument();
+      expect(screen.getByText(/3 nuevos/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Guardar y activar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Probar conexión' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pausar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Desconectar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Consultar ahora' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^token$/i)).not.toBeInTheDocument();
+    });
+
+    it('si el servidor responde 403 al leer el estado, explica que es solo para administradores', async () => {
+      mockGetConnection.mockRejectedValue({ response: { status: 403 } });
+      renderPage();
+
+      expect(await screen.findByText(/administrador/i)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Guardar y activar' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('errores de carga y sin sesión', () => {
+    it('si no se puede leer el estado, muestra un mensaje de error', async () => {
+      mockGetConnection.mockRejectedValue(new Error('Network Error'));
+      renderPage();
+
+      expect(await screen.findByText('No se pudo cargar la integración con Flujos.')).toBeInTheDocument();
+    });
+
+    it('sin companyId en el auth no renderiza nada', () => {
+      mockUseAuth.mockReturnValue({
+        ...MOCK_AUTH,
+        auth: { ...MOCK_AUTH.auth, company: undefined },
+      } as unknown as ReturnType<typeof useAuth>);
+      const { container } = renderPage();
+
+      expect(container).toBeEmptyDOMElement();
+      expect(mockGetConnection).not.toHaveBeenCalled();
+    });
+  });
+});
