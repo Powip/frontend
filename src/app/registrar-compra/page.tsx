@@ -1,6 +1,9 @@
 "use client";
 
 import { MAX_ITEM_UNITS, MAX_ITEM_UNITS_MESSAGE, largeQuantityConfirmText, needsQuantityConfirmation } from "@/lib/stockLimits";
+import { attributeTexts, matchesSearch } from "@/lib/productSearch";
+import { IGV_RATE, previewOrder } from "@/lib/purchaseOrders";
+import { getInventoryRules } from "@/services/warehousesService";
 import { formatVariantLabel } from "@/lib/variantAttributes";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -33,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -170,6 +174,11 @@ function RegistrarCompraForm() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [bulkCost, setBulkCost] = useState("");
+  // Filtro del carrito: mismas reglas de palabras sueltas que el buscador de productos.
+  const [cartFilter, setCartFilter] = useState("");
+  // IGV: por defecto los precios se escriben SIN IGV; con el interruptor se escriben CON IGV y el costo se guarda sin IGV.
+  const [pricesIncludeIgv, setPricesIncludeIgv] = useState(false);
+  const [igvAffected, setIgvAffected] = useState(true);
 
   // Submitting
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -199,10 +208,20 @@ function RegistrarCompraForm() {
       setPaymentMethod(String(saved.request.paymentMethod ?? "EFECTIVO"));
       setPurchaseDate(String(saved.request.purchaseDate ?? ""));
       setNotes(String(saved.request.notes ?? ""));
+      setPricesIncludeIgv(saved.request.pricesIncludeIgv === true);
       setCurrentStep(2);
       setSubmitError("Recuperé una solicitud pendiente. Reintenta la misma compra para confirmar su resultado sin duplicarla.");
     } catch { /* Invalid or unavailable storage must not alter the current form. */ }
   }, [recoveryKey, companyId, auth?.user?.id]);
+  // La regla «empresa afecta al IGV» sale de las reglas de inventario; si no carga, se asume afecta (igual que Nueva compra).
+  useEffect(() => {
+    if (!companyId) return;
+    let alive = true;
+    getInventoryRules()
+      .then((rules) => { if (alive && typeof rules?.igvAffected === "boolean") setIgvAffected(rules.igvAffected); })
+      .catch(() => { /* sin reglas se mantiene el valor por defecto */ });
+    return () => { alive = false; };
+  }, [companyId]);
   const formLocked = isSubmitting || !!pendingTracked;
   const codeError = validateUnitCodes(cart.map((item) => ({ trackingMode: item.trackingMode, quantity: item.quantity, codes: parseUnitCodes(item.codesText), label: item.productName })));
 
@@ -365,9 +384,13 @@ function RegistrarCompraForm() {
     );
   };
 
-  // Solo cuentan las líneas elegidas que siguen en el carrito.
-  const selectedInCart = cart.filter((item) => selectedLineIds.includes(item.id));
-  const allSelected = cart.length > 0 && selectedInCart.length === cart.length;
+  // Con filtro puesto, solo se ven (y solo cuentan) las líneas que coinciden: no se quita ni se cambia lo que no se ve.
+  const visibleCart = cart.filter((item) =>
+    matchesSearch(cartFilter, [item.productName, item.sku, item.brandName, ...attributeTexts(item.attributes)]),
+  );
+  const selectedInCart = visibleCart.filter((item) => selectedLineIds.includes(item.id));
+  const allSelected = visibleCart.length > 0 && selectedInCart.length === visibleCart.length;
+  const filtering = cartFilter.trim() !== "";
 
   const toggleLine = (cartItemId: string, checked: boolean) => {
     setSelectedLineIds((prev) =>
@@ -378,7 +401,20 @@ function RegistrarCompraForm() {
   };
 
   const toggleAllLines = (checked: boolean) => {
-    setSelectedLineIds(checked ? cart.map((item) => item.id) : []);
+    const visibleIds = new Set(visibleCart.map((item) => item.id));
+    setSelectedLineIds((prev) =>
+      checked
+        ? Array.from(new Set([...prev, ...visibleIds]))
+        : prev.filter((id) => !visibleIds.has(id)),
+    );
+  };
+
+  const removeSelected = () => {
+    if (formLocked || selectedInCart.length === 0) return;
+    const ids = new Set(selectedInCart.map((item) => item.id));
+    setCart((prev) => prev.filter((item) => !ids.has(item.id)));
+    setSelectedLineIds((prev) => prev.filter((id) => !ids.has(id)));
+    toast.success(`Se quitaron ${ids.size} línea${ids.size === 1 ? "" : "s"} del carrito`);
   };
 
   const applyBulkCost = () => {
@@ -405,9 +441,14 @@ function RegistrarCompraForm() {
     router.push("/productos");
   };
 
-  const calculateTotal = () => {
-    return cart.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
-  };
+  const includesIgv = igvAffected && pricesIncludeIgv;
+  const preview = previewOrder({
+    lines: cart.map((item) => ({ purchaseQuantity: item.quantity, purchaseFactor: 1, unitPrice: item.unitCost })),
+    pricesIncludeIgv: includesIgv,
+    igvAffected,
+    expenses: 0,
+  });
+  const calculateTotal = () => preview.total;
 
   const canProceedToStep2 = () => {
     return (
@@ -422,7 +463,7 @@ function RegistrarCompraForm() {
   const canSubmit = () => {
     if (cart.length === 0 || codeError) return false;
     if (!inventories.some((inv) => inv.id === selectedInventoryId)) return false;
-    return cart.every((item) => item.quantity > 0 && item.unitCost >= 0);
+    return cart.every((item) => item.quantity > 0 && Number.isFinite(item.unitCost) && item.unitCost >= 0);
   };
 
   const handleSubmit = async () => {
@@ -465,6 +506,7 @@ function RegistrarCompraForm() {
         purchaseDate,
         supplierId: selectedSupplierId,
         supplierName: getSelectedSupplierName(),
+        pricesIncludeIgv: includesIgv,
         items: cart.map((item) => purchaseLinePayload({ ...item, codes: parseUnitCodes(item.codesText) })),
       };
 
@@ -958,7 +1000,33 @@ function RegistrarCompraForm() {
                   </div>
                 ) : (
                   <>
+                  <div className="mb-3 flex flex-wrap items-center gap-3" data-testid="igv-bar">
+                    <Switch
+                      id="compra-includes-igv"
+                      checked={includesIgv}
+                      disabled={formLocked || !igvAffected}
+                      onCheckedChange={setPricesIncludeIgv}
+                    />
+                    <Label htmlFor="compra-includes-igv" className="font-normal">Los precios incluyen IGV</Label>
+                    <span className="text-xs text-muted-foreground">
+                      {igvAffected
+                        ? includesIgv
+                          ? "Escribes el precio con IGV. El costo se guarda sin IGV."
+                          : "Escribes el precio sin IGV. El IGV (18%) se suma al total."
+                        : "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."}
+                    </span>
+                  </div>
                   <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3" data-testid="bulk-cost-bar">
+                    <div className="relative w-full md:w-64">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={cartFilter}
+                        onChange={(e) => setCartFilter(e.target.value)}
+                        placeholder="Filtrar el carrito (ej. 128 purple)"
+                        aria-label="Filtrar el carrito"
+                        className="pl-9"
+                      />
+                    </div>
                     <div className="flex items-center gap-2 text-sm font-medium">
                       <Checkbox
                         checked={allSelected}
@@ -966,11 +1034,21 @@ function RegistrarCompraForm() {
                         id="bulk-select-all"
                         aria-label="Seleccionar todas las líneas"
                       />
-                      <Label htmlFor="bulk-select-all" className="cursor-pointer">Seleccionar todas</Label>
+                      <Label htmlFor="bulk-select-all" className="cursor-pointer">Seleccionar todas{filtering ? " las que se ven" : ""}</Label>
                     </div>
                     <span className="text-sm text-muted-foreground" aria-live="polite">
-                      {selectedInCart.length} de {cart.length} elegidas
+                      {selectedInCart.length} de {cart.length} elegidas{filtering ? ` · se ven ${visibleCart.length}` : ""}
                     </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={removeSelected}
+                      disabled={formLocked || selectedInCart.length === 0}
+                    >
+                      <Trash2 className="h-4 w-4 mr-1" />
+                      Quitar elegidas{selectedInCart.length > 0 ? ` (${selectedInCart.length})` : ""}
+                    </Button>
                     <div className="ml-auto flex items-center gap-2">
                       <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Aplicar costo</Label>
                       <Input
@@ -1007,20 +1085,32 @@ function RegistrarCompraForm() {
                           <TableHead className="w-8 px-2"></TableHead>
                           <TableHead>Producto</TableHead>
                           <TableHead>SKU</TableHead>
-                          <TableHead>Marca</TableHead>
-                          <TableHead>Stock Actual</TableHead>
+                          <TableHead className="hidden 2xl:table-cell">Marca</TableHead>
+                          <TableHead className="hidden 2xl:table-cell">Stock Actual</TableHead>
                           <TableHead className="text-center">
                             Cantidad
                           </TableHead>
                           <TableHead className="text-right">
                             Costo Unit.
+                            {igvAffected ? (
+                              <span className="block text-[11px] font-normal text-muted-foreground">
+                                {includesIgv ? "con IGV" : "sin IGV"}
+                              </span>
+                            ) : null}
                           </TableHead>
                           <TableHead className="text-right">Subtotal</TableHead>
                           <TableHead></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {cart.map((item) => (
+                        {visibleCart.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
+                              Ninguna línea del carrito coincide con «{cartFilter.trim()}».
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        {visibleCart.map((item) => (
                           <TableRow key={item.id}>
                             <TableCell>
                               <Checkbox
@@ -1040,6 +1130,7 @@ function RegistrarCompraForm() {
                                   <p className="text-xs">{parseUnitCodes(item.codesText).length} de {item.quantity} códigos</p>
                                   <p className="text-xs text-muted-foreground">Para ingresar otro equipo del mismo modelo, pulsa «Agregar otra unidad» y añade su código en una línea nueva.</p>
                                 </div> : null}
+                                <p className="text-xs text-muted-foreground 2xl:hidden">Stock: {item.currentStock}</p>
                                 {formatVariantLabel(item.attributes) && (
                                   <p className="text-xs text-muted-foreground">
                                     {formatVariantLabel(item.attributes, " / ")}
@@ -1048,8 +1139,8 @@ function RegistrarCompraForm() {
                               </div>
                             </TableCell>
                             <TableCell>{item.sku}</TableCell>
-                            <TableCell>{item.brandName || "—"}</TableCell>
-                            <TableCell>
+                            <TableCell className="hidden 2xl:table-cell">{item.brandName || "—"}</TableCell>
+                            <TableCell className="hidden 2xl:table-cell">
                               {item.currentStock < 0 ? (
                                 <Badge variant="destructive">
                                   {item.currentStock}
@@ -1087,8 +1178,15 @@ function RegistrarCompraForm() {
                                     parseFloat(e.target.value) || 0,
                                   )
                                 }
+                                aria-label={`Costo unitario de ${item.productName}`}
+                                aria-invalid={item.unitCost < 0}
                                 className="w-24 text-right"
                               />
+                              {item.unitCost < 0 ? (
+                                <p role="alert" className="mt-1 text-xs text-destructive">El costo no puede ser negativo.</p>
+                              ) : item.unitCost === 0 ? (
+                                <p className="mt-1 text-xs text-amber-600">Costo 0: revisa antes de registrar.</p>
+                              ) : null}
                             </TableCell>
                             <TableCell className="text-right font-medium">
                               {formatCurrency(item.quantity * item.unitCost)}
@@ -1153,9 +1251,21 @@ function RegistrarCompraForm() {
             <span>{cart.reduce((sum, item) => sum + item.quantity, 0)}</span>
           </div>
           <hr />
+          {igvAffected ? (
+            <>
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Subtotal (sin IGV):</span>
+                <span data-testid="compra-subtotal">{formatCurrency(preview.subtotal)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">{`IGV ${Math.round(IGV_RATE * 100)}%:`}</span>
+                <span data-testid="compra-igv">{formatCurrency(preview.igvAmount)}</span>
+              </div>
+            </>
+          ) : null}
           <div className="flex justify-between font-semibold text-lg">
             <span>Total:</span>
-            <span>{formatCurrency(calculateTotal())}</span>
+            <span data-testid="compra-total">{formatCurrency(calculateTotal())}</span>
           </div>
         </div>
 

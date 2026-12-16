@@ -330,7 +330,7 @@ export default function ReceivePurchaseOrderDialog({
                     {showCosts && source ? (
                       <>
                         {" "}
-                        · costo unit. <Money value={source.entryCost} decimals={4} />
+                        · costo unit. <Money value={source.entryCost} />
                       </>
                     ) : null}
                   </p>
