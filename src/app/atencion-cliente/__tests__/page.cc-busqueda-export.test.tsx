@@ -101,6 +101,14 @@ jest.mock('@/hooks/useCcPedidosAll', () => ({
   },
 }));
 
+/** Con reparto encendido la página muestra el filtro y la columna de asesora. */
+let mockRepartoActivo = true;
+jest.mock('@/hooks/useAsignacionCc', () => ({
+  useAsignacionCc: () => ({
+    data: { esGestor: false, esAsesor: false, repartoActivo: mockRepartoActivo, soloPropios: false, asesoras: [] },
+    refetch: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/useCcKpis', () => ({ useCcKpis: () => ({ data: undefined, isLoading: false }) }));
 jest.mock('@/hooks/useAgentes', () => ({
   useAgentes: () => ({
@@ -190,6 +198,7 @@ function exportedNumbers() {
 }
 
 beforeEach(() => {
+  mockRepartoActivo = true;
   db = Array.from({ length: 60 }, (_, i) => makeOrder(i + 1));
   db.push(
     makeOrder(100, { customer: { fullName: 'María López', phoneNumber: '987654321' } as any }),
@@ -326,6 +335,15 @@ describe('Gestión COD — buscador', () => {
     expect(expected.length).toBeGreaterThan(0);
     const shown = screen.getAllByText(/^ORD-\d+$/).map((el) => el.textContent);
     expect(shown.sort()).toEqual(expected.sort());
+  });
+
+  it('sin reparto encendido no hay filtro ni columna de asesora', async () => {
+    mockRepartoActivo = false;
+    render(<AtencionClientePage />);
+    await goToSubTab(/^Contactado\s*\d*$/);
+    expect(screen.queryByRole('option', { name: 'Todos los agentes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Asesora' })).not.toBeInTheDocument();
+    expect(pageHookCalls.at(-1)).not.toHaveProperty('agenteId', 'ag1');
   });
 
   it('estado vacío con opción de limpiar la búsqueda', async () => {

@@ -1107,6 +1107,7 @@ describe("RegistrarVentaPage — actualización parcial del cliente al confirmar
     expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       address: "Av. Nueva 456",
+      keepOrderAddresses: true,
     });
     expect(mockToast.success).toHaveBeenCalledWith("Venta registrada");
     expect(mockToast.error).not.toHaveBeenCalled();
@@ -1375,6 +1376,7 @@ describe("RegistrarVentaPage — distrito obligatorio para clientes encontrados"
     expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       district: "Miraflores",
+      keepOrderAddresses: true,
     });
     expect(mockToast.error).not.toHaveBeenCalled();
   });
@@ -1416,6 +1418,7 @@ describe("RegistrarVentaPage — distrito obligatorio para clientes encontrados"
       province: option,
       district,
       ...(field === "department" ? { city: option } : {}),
+      keepOrderAddresses: true,
     });
     expect(mockToast.error).not.toHaveBeenCalled();
   });
@@ -2119,6 +2122,7 @@ describe("RegistrarVentaPage — link de Google Maps del cliente", () => {
     await waitFor(() => expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       googleMapsUrl: "https://maps.app.goo.gl/abc123",
+      keepOrderAddresses: true,
     }));
   });
 });
