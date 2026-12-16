@@ -10,6 +10,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import FlowMigrationBanner from "@/components/subscription/FlowMigrationBanner";
 import { useAuth } from "@/contexts/AuthContext";
 import { BusinessScopeProvider, useBusinessScope } from "@/contexts/BusinessScopeContext";
+import AgenteChat from "@/features/agente/AgenteChat";
 import { isPublicLiveRoute } from "@/lib/liveRoutes";
 import { isBusinessScopeRoute, shouldResetBusinessView } from "@/lib/businessScopeRoutes";
 
@@ -98,6 +99,8 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
             <Fragment key={viewKey}>{children}</Fragment>
           </div>
         </main>
+        {/* Agente de IA: fuera de la vista con key para que el chat siga abierto al cambiar de página. */}
+        {!hideSidebar && <AgenteChat />}
       </div>
     </AuthGuard>
   );

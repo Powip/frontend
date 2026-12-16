@@ -12,6 +12,7 @@ import {
   WHATSAPP_TAB_ROUTE,
 } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
+import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
 import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { HelpHeaderLink, HelpSection } from "./_components/HelpSection";
@@ -121,6 +122,9 @@ export default function ConfiguracionPage() {
       >
         <HelpHeaderLink />
       </HeaderConfig>
+      <div className="px-6 pt-6">
+        <AgenteCostoAviso />
+      </div>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 p-6">
         {configSections.map((section) => {
           const Icon = section.icon;

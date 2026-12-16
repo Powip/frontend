@@ -1,0 +1,130 @@
+import axios from "axios";
+import axiosAuth from "@/lib/axiosAuth";
+import type { ContextoPantalla } from "./capturaPantalla";
+
+/** ms-agente en producción (Railway). Quién ve el agente lo decide ms-agente, no esta URL. */
+export const AGENTE_URL_PRODUCCION = "https://ms-agente-production.up.railway.app";
+
+/**
+ * URL de ms-agente (servicio propio del Agente de IA). Sin variable, la compilación de producción
+ * usa la de Railway; fuera de producción queda vacía. Vacía (NEXT_PUBLIC_API_AGENTE="") = el agente no se muestra.
+ */
+export const AGENTE_URL = (
+  process.env.NEXT_PUBLIC_API_AGENTE ?? (process.env.NODE_ENV === "production" ? AGENTE_URL_PRODUCCION : "")
+).replace(/\/+$/, "");
+
+export interface AgenteAcceso {
+  permitido: boolean;
+  privacidadAceptada?: boolean;
+  avisoPrivacidad?: string;
+  /** false = el servidor no tiene clave de IA configurada. */
+  listo?: boolean;
+}
+
+export interface AgenteAccion {
+  id: string;
+  nuevoEstado: string;
+  etiquetaEstado: string;
+  pedidos: { codigo: string; estado: string; cliente: string }[];
+  excluidos: { codigo: string; motivo: string }[];
+  expiraEn: string;
+}
+
+/** Falla guardada por el agente. Soporte la recibe cuando el usuario la envía por WhatsApp. */
+export interface AgenteReporte {
+  numero: string;
+  centroAyudaUrl: string;
+  /** Qué falló, en palabras del agente (sin montos). */
+  resumen: string;
+  pantalla: string;
+  urgente: boolean;
+  /** Lo que el agente vio en la pantalla y revisó (errores capturados, pedidos revisados). */
+  evidencia?: string[];
+}
+
+export interface AgenteRespuesta {
+  conversacionId: string;
+  texto: string;
+  /** seguir = cuando la pantalla cargue, el chat escribe solo al agente para que siga revisando. */
+  navegar: { ruta: string; nombre: string; seguir?: boolean } | null;
+  /** El agente pide recargar la página; al volver, el chat le escribe solo para que siga. */
+  recargar?: { motivo: string } | null;
+  accion: AgenteAccion | null;
+  reporte: AgenteReporte | null;
+  sugerencias: string[];
+}
+
+export interface AgenteConfirmacion {
+  actualizados: string[];
+  omitidos: { codigo: string; motivo: string }[];
+  mensaje: string;
+}
+
+export interface AgenteUso {
+  desde: string;
+  preguntasMes: number;
+  costoMesUsd: number;
+  costoEstimadoUsd: { simple: number; compleja: number };
+}
+
+export interface AgenteTurno {
+  rol: "usuario" | "agente";
+  texto: string;
+}
+
+export interface AgenteMensajeInput {
+  texto: string;
+  historial: AgenteTurno[];
+  storeIds: string[];
+  conversacionId?: string;
+  pantalla?: string;
+  /** Lo que se ve en la pantalla: errores recientes, título, pestañas y ventanas abiertas. */
+  contexto?: ContextoPantalla;
+  /** true = mensaje automático justo después de recargar la página por pedido del agente. */
+  trasRecarga?: boolean;
+}
+
+export async function getAgenteAcceso(): Promise<AgenteAcceso> {
+  const { data } = await axiosAuth.get<AgenteAcceso>(`${AGENTE_URL}/agente/acceso`);
+  return data;
+}
+
+export async function aceptarPrivacidad(): Promise<void> {
+  await axiosAuth.post(`${AGENTE_URL}/agente/privacidad`);
+}
+
+export async function enviarMensaje(input: AgenteMensajeInput): Promise<AgenteRespuesta> {
+  const { data } = await axiosAuth.post<AgenteRespuesta>(`${AGENTE_URL}/agente/mensaje`, input);
+  return data;
+}
+
+export async function confirmarAccion(id: string): Promise<AgenteConfirmacion> {
+  const { data } = await axiosAuth.post<AgenteConfirmacion>(
+    `${AGENTE_URL}/agente/acciones/${encodeURIComponent(id)}/confirmar`,
+  );
+  return data;
+}
+
+export async function cancelarAccion(id: string): Promise<void> {
+  await axiosAuth.post(`${AGENTE_URL}/agente/acciones/${encodeURIComponent(id)}/cancelar`);
+}
+
+export async function getAgenteUso(): Promise<AgenteUso> {
+  const { data } = await axiosAuth.get<AgenteUso>(`${AGENTE_URL}/agente/uso`);
+  return data;
+}
+
+/** Texto para el usuario a partir de un error de la API del agente. */
+export function mensajeDeError(error: unknown): string {
+  if (axios.isAxiosError<{ message?: unknown; code?: unknown }>(error)) {
+    const status = error.response?.status;
+    const message = error.response?.data?.message;
+    if (typeof message === "string" && message.trim()) return message;
+    if (Array.isArray(message) && typeof message[0] === "string") return message[0];
+    if (status === 429) return "Hiciste muchas preguntas seguidas. Espera unos minutos.";
+    if (status === 401) return "Tu sesión venció. Vuelve a iniciar sesión.";
+    if (status === 403) return "Tu cuenta no tiene acceso al Agente de IA.";
+    if (!error.response) return "No se pudo conectar con el Agente de IA.";
+  }
+  return "El agente no pudo responder. Intenta de nuevo.";
+}
