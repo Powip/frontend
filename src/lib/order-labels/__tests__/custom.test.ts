@@ -50,6 +50,9 @@ it("dataFieldValue: una clave que no existe da \"\" (ni «undefined» ni propied
 });
 it("{cobrar} y {metodo} imprimen los datos reales del pedido (doc §10.2)", () =>
   expect(text(parse(customFieldsHtml(tpl([{ ...base, type: "text", text: "Cobrar {cobrar} con {metodo}" }]), o)).body)).toBe("Cobrar S/ 169.00 con Yape"));
+it("{metodo} con medios combinados: cada uno con su nombre", () =>
+  expect(text(parse(customFieldsHtml(tpl([{ ...base, type: "text", text: "Cobrar {cobrar} con {metodo}" }]), renderOrder({ ...ORD_158663, metodo_pago: "YAPE / PLIN" }))).body))
+    .toBe("Cobrar S/ 169.00 con Yape / Plin"));
 it("el HTML del usuario y de los datos se imprime como texto; {abc} y {clave} quedan tal cual", () => {
   const html = customFieldsHtml(tpl([{ ...base, type: "text", text: "<script>x()</script> {abc} {clave} {cliente}" }]), renderOrder({ ...ORD_158663, cliente: { ...ORD_158663.cliente, nombre: "<img src=x onerror=y>" } }));
   const doc = parse(html);

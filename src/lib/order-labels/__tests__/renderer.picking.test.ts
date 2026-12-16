@@ -257,3 +257,13 @@ describe("retiro en tienda (adenda punto 1)", () => {
     }
   });
 });
+
+describe("medios de pago combinados (« / » de ms-ventas)", () => {
+  it("banda pendiente en mayúsculas y adelanto, cada medio con su nombre", () => {
+    const doc = render({ ...ORD_158663, metodo_pago: "MERCADO_PAGO / YAPE", adelanto_metodo: "YAPE / PLIN" });
+    expect(text(doc.querySelector(".band .l"))).toBe("POR COBRAR CONTRA ENTREGA PAGO: MERCADO PAGO / YAPE Adelanto ya pagado: S/ 30.00");
+    expect(totRows(doc)).toContainEqual(["Adelanto pagado (Yape / Plin)", "− S/ 30.00"]);
+  });
+  it("banda pagada con los medios del adelanto", () =>
+    expect(text(render({ ...ORD_155373, adelanto_metodo: "YAPE / PLIN" }).querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR YAPE / PLIN"));
+});

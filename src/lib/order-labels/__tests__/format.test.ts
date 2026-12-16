@@ -132,3 +132,9 @@ describe("QR y Code128 en SVG", () => {
     expect(parse(qrSvg(URL, 15)).querySelectorAll("svg")).toHaveLength(1);
   });
 });
+it("medios combinados (ms-ventas une varios con « / »): cada uno con su nombre, el desconocido tal cual", () => {
+  expect(["YAPE / PLIN", "MERCADO_PAGO / YAPE", "YAPE / XYZ", "yape/plin", " BANCO_NACION /  TRANSFERENCIA "].map(paymentMethodName))
+    .toEqual(["Yape / Plin", "Mercado Pago / Yape", "Yape / XYZ", "Yape / Plin", "Banco de la Nación / Transferencia"]);
+  // partes vacías se descartan; sin ninguna, null
+  expect([paymentMethodName("YAPE / "), paymentMethodName(" / "), paymentMethodName("/")]).toEqual(["Yape", null, null]);
+});

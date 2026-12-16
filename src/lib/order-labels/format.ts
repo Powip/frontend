@@ -98,9 +98,14 @@ function readableName(code: string | null | undefined, names: Readonly<Record<st
 
 /**
  * Medio de pago con su nombre (`MERCADO_PAGO` → «Mercado Pago»): ms-ventas manda el código (adenda punto 7). Mismo mapa
- * que el panel de medios de pago del pedido.
+ * que el panel de medios de pago del pedido. Varios medios llegan unidos con « / » («YAPE / PLIN»): cada uno se rotula
+ * por separado («Yape / Plin»), el desconocido tal cual, y las partes vacías se descartan.
  */
-export const paymentMethodName = (code: string | null | undefined): string | null => readableName(code, PAYMENT_METHOD_LABELS);
+export function paymentMethodName(code: string | null | undefined): string | null {
+  if (!hasText(code)) return null;
+  const names = code.split("/").map((part) => readableName(part, PAYMENT_METHOD_LABELS)).filter((name): name is string => name !== null);
+  return names.length ? names.join(" / ") : null;
+}
 
 /** Canal de venta con su nombre (`WHATSAPP` → «WhatsApp», `TIENDA_FISICA` → «Tienda física»). */
 export const salesChannelName = (code: string | null | undefined): string | null => readableName(code, SALES_CHANNEL_NAMES);

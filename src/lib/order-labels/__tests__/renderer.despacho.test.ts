@@ -233,3 +233,9 @@ describe("retiro en tienda (adenda punto 1)", () => {
     }
   });
 });
+
+it("medios de pago combinados (« / » de ms-ventas): banda pendiente y pagada con cada nombre, en mayúsculas", () => {
+  const v = setBlock(shalomVariant(), "cobro", { on: true, fields: { metodo: true } });
+  expect(text(render({ ...ORD_158663, metodo_pago: "MERCADO_PAGO / YAPE" }, v).querySelector('[data-blk="cobro"] .l'))).toBe("COBRAR AL ENTREGAR MERCADO PAGO / YAPE");
+  expect(text(render({ ...ORD_155373, adelanto_metodo: "YAPE / PLIN" }, v).querySelector('[data-blk="cobro"] .band.paid .l'))).toBe("PAGADO · NO COBRAR YAPE / PLIN");
+});
