@@ -343,23 +343,23 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
       else for (const line of visibleLines) next.add(line.variantId);
       return next;
     });
-  // Con filtro puesto solo cambian las elegidas que se ven: lo que no se ve no se toca.
-  const priceTargets = new Set(visibleLines.filter((line) => pickedLines.has(line.variantId)).map((line) => line.variantId));
+  // Con filtro puesto, «Quitar elegidas» y el precio para todas solo tocan las elegidas que se ven.
+  const visiblePicked = new Set(visibleLines.filter((line) => pickedLines.has(line.variantId)).map((line) => line.variantId));
   const applyBulkPrice = () => {
-    if (busy || priceTargets.size === 0) return;
+    if (busy || visiblePicked.size === 0) return;
     const price = parseAmount(bulkPrice, 4);
     if (price === null) {
       toast.error("Escribe un precio de 0 en adelante, con hasta 4 decimales.");
       return;
     }
     // Cuenta como escrito a mano: la sugerencia del proveedor no lo pisa.
-    for (const id of priceTargets) typedPrices.current.add(id);
+    for (const id of visiblePicked) typedPrices.current.add(id);
     setServerError(null);
     setForm((current) => ({
       ...current,
-      lines: current.lines.map((line) => (priceTargets.has(line.variantId) ? { ...line, unitPrice: String(price) } : line)),
+      lines: current.lines.map((line) => (visiblePicked.has(line.variantId) ? { ...line, unitPrice: String(price) } : line)),
     }));
-    toast.success(`Precio ${price} aplicado a ${priceTargets.size} ${priceTargets.size === 1 ? "variante" : "variantes"}`);
+    toast.success(`Precio ${price} aplicado a ${visiblePicked.size} ${visiblePicked.size === 1 ? "variante" : "variantes"}`);
   };
 
   const commitLines = (product: PurchasableProduct, lines: OrderFormLine[]) => {
@@ -701,11 +701,11 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               type="button"
               variant="outline"
               size="sm"
-              disabled={busy || pickedCount === 0}
-              onClick={() => removeLines(pickedLines)}
+              disabled={busy || visiblePicked.size === 0}
+              onClick={() => removeLines(visiblePicked)}
             >
               <X className="mr-1 h-4 w-4" />
-              Quitar elegidas{pickedCount > 0 ? ` (${pickedCount})` : ""}
+              Quitar elegidas{visiblePicked.size > 0 ? ` (${visiblePicked.size})` : ""}
             </Button>
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
               <Label htmlFor="oc-bulk-price" className="whitespace-nowrap text-sm">
@@ -727,8 +727,8 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                   }}
                 />
               </div>
-              <Button type="button" size="sm" disabled={busy || priceTargets.size === 0 || bulkPrice.trim() === ""} onClick={applyBulkPrice}>
-                Aplicar a {priceTargets.size} {priceTargets.size === 1 ? "elegida" : "elegidas"}
+              <Button type="button" size="sm" disabled={busy || visiblePicked.size === 0 || bulkPrice.trim() === ""} onClick={applyBulkPrice}>
+                Aplicar a {visiblePicked.size} {visiblePicked.size === 1 ? "elegida" : "elegidas"}
               </Button>
             </div>
           </div>
