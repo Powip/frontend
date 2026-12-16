@@ -45,6 +45,7 @@ function product(over: Partial<StoreProduct> = {}): StoreProduct {
     pautaPrice: 59,
     salePrice: 59,
     upsell: { productId: "p2", name: "Faja", price: 25 },
+    upsells: [{ productId: "p2", name: "Faja", price: 25 }],
     fallback: null,
     updatedByName: "Joel",
     updatedAt: "2026-12-16T10:00:00.000Z",
@@ -77,17 +78,28 @@ describe("productosVenta (reglas)", () => {
 
   it("arma el cambio del diálogo y valida precios y productos repetidos", () => {
     const d = draftOf(product());
-    expect(d).toEqual({ pautaPrice: "59", upsellProductId: "p2", upsellPrice: "25", fallbackProductId: "" });
+    expect(d).toEqual({
+      pautaPrice: "59",
+      upsells: [{ productId: "p2", name: "Faja", price: "25" }],
+      fallbackProductId: "",
+    });
     expect(patchFromDraft({ ...d, pautaPrice: "49,90" })).toEqual({
       pautaPrice: 49.9,
-      upsellProductId: "p2",
-      upsellPrice: 25,
+      upsells: [{ productId: "p2", price: 25 }],
       fallbackProductId: null,
     });
     expect(patchFromDraft({ ...d, pautaPrice: "" })).toMatchObject({ pautaPrice: null });
-    expect(patchFromDraft({ ...d, upsellProductId: "" })).toMatchObject({ upsellProductId: null, upsellPrice: null });
+    expect(patchFromDraft({ ...d, upsells: [] })).toMatchObject({ upsells: [] });
+    expect(patchFromDraft({ ...d, upsells: [{ productId: "p2", name: "Faja", price: "" }] })).toMatchObject({
+      upsells: [{ productId: "p2", price: null }],
+    });
     expect(patchFromDraft({ ...d, pautaPrice: "0" })).toBe("El precio de pauta debe ser mayor que 0.");
-    expect(patchFromDraft({ ...d, upsellPrice: "-1" })).toBe("El precio del upsell debe ser mayor que 0.");
+    expect(patchFromDraft({ ...d, upsells: [{ productId: "p2", name: "Faja", price: "-1" }] })).toBe(
+      "El precio de Faja debe ser mayor que 0.",
+    );
+    expect(patchFromDraft({ ...d, upsells: [...d.upsells, ...d.upsells] })).toBe("Un producto está dos veces en «Ofrece además».");
+    const six = Array.from({ length: 6 }, (_, i) => ({ productId: `x${i}`, name: null, price: "" }));
+    expect(patchFromDraft({ ...d, upsells: six })).toBe("Máximo 5 productos para ofrecer además.");
     expect(patchFromDraft({ ...d, fallbackProductId: "p2" })).toBe(
       "El upsell y el reemplazo deben ser productos distintos.",
     );
@@ -99,7 +111,7 @@ describe("ProductosVentaView", () => {
     jest.clearAllMocks();
     listCalls.length = 0;
     me.isSupervisor = true;
-    listState = { data: [product(), product({ id: "r2", productId: "p2", name: "Faja", pautaPrice: null, salePrice: 25, storePrice: 25, stock: 2, lastUnits: true, active: false, upsell: null })] };
+    listState = { data: [product(), product({ id: "r2", productId: "p2", name: "Faja", pautaPrice: null, salePrice: 25, storePrice: 25, stock: 2, lastUnits: true, active: false, upsell: null, upsells: [] })] };
   });
 
   it("pinta tabla, precio tachado, últimas unidades y KPIs de la primera tienda", () => {
@@ -158,7 +170,34 @@ describe("ProductosVentaView", () => {
     fireEvent.change(screen.getByLabelText("Precio de pauta (S/)"), { target: { value: "55" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar producto" }));
     expect(mutate).toHaveBeenCalledWith(
-      { id: "r1", patch: { pautaPrice: 55, upsellProductId: "p2", upsellPrice: 25, fallbackProductId: null } },
+      { id: "r1", patch: { pautaPrice: 55, upsells: [{ productId: "p2", price: 25 }], fallbackProductId: null } },
+      expect.any(Object),
+    );
+  });
+
+  it("Ofrece además: agrega varios con su precio llevándolo junto y quita", () => {
+    listState = {
+      data: [
+        product({ upsell: null, upsells: [] }),
+        product({ id: "r2", productId: "p2", name: "Faja", storePrice: 25, upsell: null, upsells: [] }),
+        product({ id: "r3", productId: "p3", name: "Medias", storePrice: 15, upsell: null, upsells: [] }),
+      ],
+    };
+    render(<ProductosVentaView />);
+    fireEvent.click(within(screen.getAllByTestId("store-product-row")[0]).getByRole("button", { name: /Editar/ }));
+    expect(screen.getByText("Sin upsell todavía.")).toBeInTheDocument();
+    const pick = screen.getByLabelText("Agregar producto para ofrecer");
+    fireEvent.change(pick, { target: { value: "p2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+    fireEvent.change(screen.getByLabelText("Agregar producto para ofrecer"), { target: { value: "p3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+    expect(screen.getAllByTestId("sp-upsell-row")).toHaveLength(2);
+    expect(screen.getByText("Precio normal S/ 15.00")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Precio de Faja llevándolo junto"), { target: { value: "19" } });
+    fireEvent.click(screen.getByRole("button", { name: "Quitar Medias" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guardar producto" }));
+    expect(mutate).toHaveBeenCalledWith(
+      { id: "r1", patch: { pautaPrice: 59, upsells: [{ productId: "p2", price: 19 }], fallbackProductId: null } },
       expect.any(Object),
     );
   });

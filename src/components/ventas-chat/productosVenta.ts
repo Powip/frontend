@@ -1,5 +1,5 @@
 import type { CatalogItem } from "@/types/crmSalesTools";
-import type { StoreProduct, StoreProductPatch } from "@/types/crmStoreProducts";
+import { UPSELLS_MAX, type StoreProduct, type StoreProductPatch } from "@/types/crmStoreProducts";
 
 export const PRODUCTS_BANNER =
   "Solo los productos activos aquí los ofrecen la vendedora y Pau. No hace falta configurar todo el catálogo: elige los que tienes en pauta.";
@@ -57,18 +57,27 @@ export function productKpis(list: StoreProduct[]): ProductKpis {
   };
 }
 
+export interface UpsellDraft {
+  productId: string;
+  name: string | null;
+  /** Precio llevándolo junto, como lo escribe la vendedora. Vacío = su precio de tienda. */
+  price: string;
+}
+
 export interface VentaDraft {
   pautaPrice: string;
-  upsellProductId: string;
-  upsellPrice: string;
+  upsells: UpsellDraft[];
   fallbackProductId: string;
 }
 
 export function draftOf(p: StoreProduct): VentaDraft {
   return {
     pautaPrice: p.pautaPrice === null ? "" : String(p.pautaPrice),
-    upsellProductId: p.upsell?.productId ?? "",
-    upsellPrice: p.upsell?.price === null || p.upsell?.price === undefined ? "" : String(p.upsell.price),
+    upsells: (p.upsells ?? (p.upsell ? [p.upsell] : [])).map((u) => ({
+      productId: u.productId,
+      name: u.name,
+      price: u.price === null ? "" : String(u.price),
+    })),
     fallbackProductId: p.fallback?.productId ?? "",
   };
 }
@@ -85,14 +94,18 @@ function price(raw: string): number | null | "bad" {
 export function patchFromDraft(d: VentaDraft): StoreProductPatch | string {
   const pauta = price(d.pautaPrice);
   if (pauta === "bad") return "El precio de pauta debe ser mayor que 0.";
-  const upsellPrice = price(d.upsellPrice);
-  if (upsellPrice === "bad") return "El precio del upsell debe ser mayor que 0.";
-  if (d.upsellProductId && d.upsellProductId === d.fallbackProductId)
-    return "El upsell y el reemplazo deben ser productos distintos.";
+  if (d.upsells.length > UPSELLS_MAX) return `Máximo ${UPSELLS_MAX} productos para ofrecer además.`;
+  const upsells: Array<{ productId: string; price: number | null }> = [];
+  for (const u of d.upsells) {
+    const p = price(u.price);
+    if (p === "bad") return `El precio de ${u.name ?? "un upsell"} debe ser mayor que 0.`;
+    if (upsells.some((x) => x.productId === u.productId)) return "Un producto está dos veces en «Ofrece además».";
+    if (u.productId === d.fallbackProductId) return "El upsell y el reemplazo deben ser productos distintos.";
+    upsells.push({ productId: u.productId, price: p });
+  }
   return {
     pautaPrice: pauta,
-    upsellProductId: d.upsellProductId || null,
-    upsellPrice: d.upsellProductId ? upsellPrice : null,
+    upsells,
     fallbackProductId: d.fallbackProductId || null,
   };
 }

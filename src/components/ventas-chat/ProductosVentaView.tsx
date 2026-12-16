@@ -84,7 +84,17 @@ function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove, onRompeVisto
           p.lastUnits && <p className="text-xs text-amber-600">últimas</p>
         )}
       </td>
-      <td className="p-2 text-xs">{linkedText(p.upsell)}</td>
+      <td className="p-2 text-xs">
+        {(p.upsells ?? []).length === 0 ? (
+          "—"
+        ) : (
+          <ul className="space-y-0.5">
+            {p.upsells.map((u) => (
+              <li key={u.productId}>{linkedText(u)}</li>
+            ))}
+          </ul>
+        )}
+      </td>
       <td className="p-2 text-xs">{linkedText(p.fallback)}</td>
       <td className="p-2">
         <Switch

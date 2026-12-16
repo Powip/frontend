@@ -8,6 +8,8 @@ export type ChatQuotePaymentType = Exclude<QuotationPaymentType, "ABONOS">;
 
 export interface CartLine {
   productVariantId: string;
+  /** Producto del Core (para upsells). Puede faltar en líneas viejas o de la IA. */
+  productId?: string;
   name: string;
   variant: string;
   sku: string;

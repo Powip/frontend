@@ -23,6 +23,7 @@ import type {
   QuotationInventory,
 } from "@/types/quotations";
 import ArmarPedidoTools from "./ArmarPedidoTools";
+import UpsellBox from "./UpsellBox";
 import CustomerPhoneField from "./CustomerPhoneField";
 import { NATIVE_SELECT_CLASS, phoneForCustomer, showPhone } from "./format";
 import {
@@ -160,6 +161,7 @@ export default function ArmarPedidoDialog({
         ...prev,
         {
           productVariantId: item.productVariantId,
+          productId: item.productId,
           name: item.name,
           variant: item.variant ?? "",
           sku: item.sku ?? "",
@@ -368,6 +370,7 @@ export default function ArmarPedidoDialog({
               <span>Total</span>
               <span data-testid="armar-total">{money(total)}</span>
             </p>
+            <UpsellBox storeId={storeId} inventoryId={inventoryId} cart={cart} setCart={setCart} />
           </div>
         </div>
 

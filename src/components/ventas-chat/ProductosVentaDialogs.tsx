@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Package, Search } from "lucide-react";
+import { Loader2, Package, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { crmError } from "@/services/crmService";
 import { useAddStoreProducts, useStoreCatalog, useUpdateStoreProduct } from "@/hooks/useCrmStoreProducts";
-import type { StoreProduct } from "@/types/crmStoreProducts";
+import { UPSELLS_MAX, type StoreProduct } from "@/types/crmStoreProducts";
 import { formatMoney, NATIVE_SELECT_CLASS } from "./format";
 import { draftOf, groupCatalog, patchFromDraft, type VentaDraft } from "./productosVenta";
 
@@ -149,6 +149,7 @@ interface EditProps {
 /** Pestaña «Venta» del producto: precio de pauta, qué ofrecer además y qué ofrecer si no hay stock. */
 export function EditProductDialog({ product, others, storeId, onClose }: EditProps) {
   const [draft, setDraft] = useState<VentaDraft | null>(null);
+  const [pick, setPick] = useState("");
   const update = useUpdateStoreProduct(storeId);
   useEffect(() => {
     setDraft(product ? draftOf(product) : null);
@@ -156,6 +157,16 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
   if (!product || !draft) return null;
   const set = (patch: Partial<VentaDraft>) => setDraft({ ...draft, ...patch });
   const options = others.filter((o) => o.productId !== product.productId && o.inCatalog);
+  const upsellOptions = options.filter((o) => !draft.upsells.some((u) => u.productId === o.productId));
+  const storePriceOf = (productId: string) => others.find((o) => o.productId === productId)?.storePrice ?? null;
+  const setUpsell = (i: number, price: string) =>
+    set({ upsells: draft.upsells.map((u, j) => (j === i ? { ...u, price } : u)) });
+  const addUpsell = () => {
+    const o = upsellOptions.find((x) => x.productId === pick);
+    if (!o || draft.upsells.length >= UPSELLS_MAX) return;
+    set({ upsells: [...draft.upsells, { productId: o.productId, name: o.name, price: "" }] });
+    setPick("");
+  };
   const result = patchFromDraft(draft);
   const error = typeof result === "string" ? result : null;
 
@@ -175,7 +186,7 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="break-words">{product.name ?? "Producto"}</DialogTitle>
           <DialogDescription>
@@ -204,38 +215,83 @@ export function EditProductDialog({ product, others, storeId, onClose }: EditPro
             <p className="text-xs text-muted-foreground">El que ofrecen la vendedora y Pau. Vacío = precio de tienda.</p>
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="sp-upsell">Ofrece además (upsell)</Label>
-            <select
-              id="sp-upsell"
-              className={NATIVE_SELECT_CLASS}
-              value={draft.upsellProductId}
-              onChange={(e) => set({ upsellProductId: e.target.value })}
-            >
-              <option value="">— Ninguno —</option>
-              {options.map((o) => (
-                <option key={o.productId} value={o.productId}>
-                  {o.name ?? o.productId}
-                </option>
-              ))}
-            </select>
+        <section aria-label="Ofrece además (upsell)" className="space-y-2">
+          <div>
+            <p className="text-sm font-medium">Ofrece además (upsell)</p>
+            <p className="text-xs text-muted-foreground">
+              Lo que se ofrece después de que el cliente elige {product.name ?? "este producto"}. Puedes poner varios, cada uno con su precio llevándolo junto.
+            </p>
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="sp-upsell-price">Precio del upsell (S/)</Label>
-            <Input
-              id="sp-upsell-price"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="0.01"
-              value={draft.upsellPrice}
-              disabled={!draft.upsellProductId}
-              placeholder="Su precio de tienda"
-              onChange={(e) => set({ upsellPrice: e.target.value })}
-            />
-          </div>
-        </div>
+          {draft.upsells.length === 0 && <p className="text-xs text-muted-foreground">Sin upsell todavía.</p>}
+          {draft.upsells.map((u, i) => {
+            const normal = storePriceOf(u.productId);
+            const label = u.name ?? "Producto";
+            return (
+              <div key={u.productId} className="space-y-1.5 rounded-md border p-2" data-testid="sp-upsell-row">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-medium">{label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {normal === null ? "Precio normal sin confirmar" : `Precio normal ${formatMoney(normal)}`}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0"
+                    aria-label={`Quitar ${label}`}
+                    onClick={() => set({ upsells: draft.upsells.filter((_, j) => j !== i) })}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor={`sp-upsell-price-${i}`} className="text-xs font-normal text-muted-foreground">
+                    Precio llevándolo junto (S/)
+                  </Label>
+                  <Input
+                    id={`sp-upsell-price-${i}`}
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    className="h-8 w-28"
+                    value={u.price}
+                    placeholder={normal === null ? "" : normal.toFixed(2)}
+                    aria-label={`Precio de ${label} llevándolo junto`}
+                    onChange={(e) => setUpsell(i, e.target.value)}
+                  />
+                </div>
+              </div>
+            );
+          })}
+          {draft.upsells.length < UPSELLS_MAX ? (
+            <div className="flex flex-wrap gap-2">
+              <select
+                id="sp-upsell"
+                aria-label="Agregar producto para ofrecer"
+                className={`${NATIVE_SELECT_CLASS} min-w-0 flex-1`}
+                value={pick}
+                onChange={(e) => setPick(e.target.value)}
+              >
+                <option value="">Agregar producto para ofrecer…</option>
+                {upsellOptions.map((o) => (
+                  <option key={o.productId} value={o.productId}>
+                    {o.name ?? o.productId}
+                    {o.storePrice === null ? "" : ` · ${formatMoney(o.storePrice)}`}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" size="sm" disabled={!pick} onClick={addUpsell}>
+                <Plus className="h-4 w-4" />
+                Agregar
+              </Button>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Máximo {UPSELLS_MAX} productos para ofrecer además.</p>
+          )}
+        </section>
         <div className="space-y-1">
           <Label htmlFor="sp-fallback">Si no hay stock, ofrece</Label>
           <select

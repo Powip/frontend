@@ -24,7 +24,10 @@ export interface StoreProduct {
   pautaPrice: number | null;
   /** Precio que ofrecen la vendedora y Pau: el de pauta, o el de tienda si no hay. */
   salePrice: number | null;
+  /** El primero de `upsells`. */
   upsell: LinkedStoreProduct | null;
+  /** Lo que se ofrece además, en orden, cada uno con su precio llevándolo junto. */
+  upsells: LinkedStoreProduct[];
   fallback: LinkedStoreProduct | null;
   updatedByName: string | null;
   updatedAt: string;
@@ -36,4 +39,9 @@ export interface StoreProductPatch {
   upsellProductId?: string | null;
   upsellPrice?: number | null;
   fallbackProductId?: string | null;
+  /** Lista completa de upsells (reemplaza la anterior). Null en `price` = su precio de tienda. */
+  upsells?: Array<{ productId: string; price: number | null }>;
 }
+
+/** Tope de upsells por producto (igual que ms-crm). */
+export const UPSELLS_MAX = 5;
