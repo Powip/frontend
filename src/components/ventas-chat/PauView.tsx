@@ -31,6 +31,7 @@ import {
   usePauProviderActions,
   usePauProviders,
   usePauSettings,
+  useSoloPauStores,
   useUpdatePauSettings,
 } from "@/hooks/useCrmPau";
 import { toast } from "sonner";
@@ -610,6 +611,40 @@ export function PauRescueBanner({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+/** CRM v16 17.5: Pau vende con todo lo del equipo; avisa qué tiendas venden solo con Pau. */
+export function PauOffersBanner({ isAdmin, onOpenPerm }: { isAdmin: boolean; onOpenPerm: () => void }) {
+  const { stores } = useCrmMe();
+  const solo = useSoloPauStores(stores.map((s) => s.id)).data?.storeIds ?? [];
+  const names = stores.filter((s) => solo.includes(s.id)).map((s) => s.name);
+  return (
+    <div
+      role="note"
+      data-testid="pau-offers-banner"
+      className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+    >
+      <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+      <p className="min-w-[14rem] flex-1">
+        <b>Pau vende con todo lo que usa tu equipo:</b> productos en venta y precio de pauta, rompe visto con sus
+        descuentos y adjuntos, packs, upsell, promos de Core, respuestas rápidas, agencias Shalom/Olva, pedido abierto y
+        cobro del adelanto.{" "}
+        {names.length > 0 ? (
+          <span data-testid="pau-solo-stores">
+            <b>{names.join(", ")}</b> {names.length === 1 ? "vende" : "venden"} solo con Pau: revisa «Si la tienda vende
+            solo con Pau» en Qué puede hacer.
+          </span>
+        ) : (
+          <span>Lo que Pau no puede hacer sola se configura en «Qué puede hacer».</span>
+        )}
+      </p>
+      {isAdmin && (
+        <Button size="sm" variant="outline" onClick={onOpenPerm}>
+          Qué puede hacer
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function PauView({ defaultTab = "modo" }: { defaultTab?: PauTab }) {
   const { isAdmin, level } = useCrmMe();
   const [tab, setTab] = useState<PauTab>(defaultTab);
@@ -627,6 +662,7 @@ export default function PauView({ defaultTab = "modo" }: { defaultTab?: PauTab }
     <div className="w-full space-y-4" data-testid="pau-view">
       <PauSummary isAdmin={isAdmin} />
       <PauRescueBanner isAdmin={isAdmin} />
+      <PauOffersBanner isAdmin={isAdmin} onOpenPerm={() => setTab("perm")} />
       <div role="tablist" aria-label="Secciones de Pau" className="flex flex-wrap gap-1 border-b">
         {tabs.map((t) => (
           <button

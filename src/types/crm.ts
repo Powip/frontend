@@ -589,7 +589,24 @@ export type PauCapability =
   | "documents"
   | "catalog"
   | "material"
-  | "discounts";
+  | "discounts"
+  // CRM v16 (17.5): Pau usa lo mismo que el equipo.
+  | "rompeVisto"
+  | "rompeVistoClose"
+  | "rompeVistoMin"
+  | "packsUpsell"
+  | "quickReplies"
+  | "codConfirm";
+
+/** «Si la tienda vende solo con Pau» (17.5). */
+export type SoloPauNotice = "pau_avisa" | "admin";
+export interface SoloPauConfig {
+  rescate: SoloPauNotice;
+  reclamo: SoloPauNotice;
+  /** Recordatorios por WhatsApp a un COD sin caller (1 a 5). */
+  codReminders: number;
+  codNoAnswer: "admin" | "anular";
+}
 export type PauModelTask = "chat" | "audio" | "summary" | "image";
 
 export interface PauConfig {
@@ -613,6 +630,8 @@ export interface PauConfig {
     collectionTo: string;
   };
   capabilities: Record<PauCapability, boolean>;
+  /** Un servidor anterior a 17.5 no lo envía: la pantalla usa los valores por defecto. */
+  soloPau: SoloPauConfig;
   reminders: Array<{ after: string; text: string }>;
   handoff: {
     asksPerson: boolean;

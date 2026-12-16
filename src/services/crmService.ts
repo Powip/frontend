@@ -496,6 +496,13 @@ export async function getPauSettings(): Promise<PauSettings> {
   return (await axiosAuth.get<PauSettings>(`${PAU}/settings`)).data;
 }
 
+/** Tiendas (de las enviadas) que venden solo con Pau: modo «Pau vende y cobra» y nadie en Ventas o Rescate. */
+export async function getSoloPauStores(storeIds: string[]): Promise<{ storeIds: string[] }> {
+  if (!storeIds.length) return { storeIds: [] };
+  const { data } = await axiosAuth.get<{ storeIds?: string[] }>(`${PAU}/solo-stores`, { params: { storeIds: storeIds.join(",") } });
+  return { storeIds: Array.isArray(data?.storeIds) ? data.storeIds : [] };
+}
+
 /** 409 `PAU_NO_PROVIDER` si se enciende sin proveedor. */
 export async function updatePauSettings(input: PauSettingsInput): Promise<PauSettings> {
   return (await axiosAuth.patch<PauSettings>(`${PAU}/settings`, input)).data;
