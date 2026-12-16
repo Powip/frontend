@@ -9,8 +9,8 @@
  * `isFieldVisible`/`isBlockVisible` (F2, ruling R7a): un bloque apagado se ve apagado y cuenta 0, y un bloque con
  * requeridos queda trabado. El chip muestra lo guardado en su campo aunque el bloque esté apagado, como el mockup
  * (`on = rq || b.f[k]`, auditoría #36): un requerido se ve encendido y no se apaga, y tocar un chip cambia solo ese
- * campo (`toggleField`, mockup `togF`). «Campos propios» no se despliega: su cuerpo dice cuántos hay y que se
- * editan en su panel (mockup `blkRow`).
+ * campo (`toggleField`, mockup `togF`). «Campos propios» no se despliega y solo lleva su bajada: en el mockup
+ * (`blkRow`) su cuerpo queda dentro de la parte desplegable, que ese bloque no puede abrir, así que nunca se ve.
  *
  * Un bloque que el catálogo del frontend no conoce (backend más nuevo) no se lista y se conserva tal cual (m5);
  * las flechas lo saltan. Qué bloques están abiertos es estado de la pantalla, no de la plantilla. No guarda
@@ -222,7 +222,7 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requir
   const visible = isBlockVisible(template, id);
   const locked = blockHasRequired(template, id);
   const keys = isCustom ? [] : titleKeys(tipo, id);
-  // «Campos propios»: solo la bajada del mockup; cuántos hay va en el cuerpo del bloque.
+  // «Campos propios»: solo la bajada del mockup, sin cantidad.
   const subtitle = isCustom
     ? display.description
     : `${display.description} · ${visibleFieldCount(template, row)}/${display.fields.length} campos`;
@@ -268,12 +268,6 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requir
           onCheckedChange={() => onChange((t) => toggleBlock(t, id))}
         />
       </div>
-
-      {isCustom && (
-        <div className="pb-3 pl-[46px] pr-3 pt-0.5 text-[12.5px] text-muted-foreground">
-          {`${template.config.custom?.length ?? 0} campo(s) · se editan abajo en “Campos propios”.`}
-        </div>
-      )}
 
       {open && !isCustom && (
         <div id={fieldsId}>

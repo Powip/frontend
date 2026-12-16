@@ -380,6 +380,12 @@ describe("OrderLabelsEditor", () => {
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(within(leaveDialog()).getByText(LEAVE_TEXT)).toBeInTheDocument();
       await userEvent.click(within(leaveDialog()).getByRole("button", { name: "Confirmar" }));
+      // Con cambios hay una centinela arriba del historial: primero se quita y después se cierra sesión.
+      expect(historyBack).toHaveBeenCalledTimes(1);
+      expect(proceed).toHaveBeenCalledTimes(1);
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      });
       expect(proceed).toHaveBeenCalledTimes(2);
     });
   });

@@ -2,7 +2,7 @@
  * FEAT-40 F3 — panel «Contenido de la etiqueta» del editor: bloques (interruptor y orden con flechas), campos
  * de cada bloque y títulos que se imprimen. Interruptor y conteo siguen lo que se imprime (ruling R7a); el chip, lo
  * guardado en el campo como el mockup (`on = rq || b.f[k]`, auditoría #36), aviso sin QR ni código de barras en
- * picking (R1), bajada y cuerpo de «Campos propios» como el mockup (auditoría #35) y bloques que el catálogo del
+ * picking (R1), bajada de «Campos propios» como el mockup, sin cuerpo (auditoría #35) y bloques que el catálogo del
  * frontend no conoce (m5).
  *
  * FEAT-40 F4 T3 — candado «requerido por el courier» en las variantes (`requiredBy`), foco que se queda en la flecha
@@ -63,12 +63,12 @@ describe("BlocksPanel", () => {
     expect(input).toHaveAttribute("maxLength", "120");
   });
 
-  it("campos propios: sin desplegar, bajada del mockup y su cantidad en el cuerpo del bloque", () => {
+  it("campos propios: sin desplegar, solo la bajada del mockup y sin cuerpo (el mockup nunca lo muestra)", () => {
     const { rerender } = render(<BlocksPanel tipo="picking" template={tpl("picking")} onChange={onChange} />);
     expect(screen.getByText("Campos propios")).toBeInTheDocument();
     expect(screen.getByText("Textos fijos que agrega el negocio")).toBeInTheDocument();
     expect(screen.queryByText(/Textos fijos que agrega el negocio ·/)).not.toBeInTheDocument();
-    expect(screen.getByText("0 campo(s) · se editan abajo en “Campos propios”.")).toBeInTheDocument();
+    expect(screen.queryByText(/campo\(s\)/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Campos y títulos de Campos propios" })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Mostrar Campos propios" })).toBeChecked();
 
@@ -79,7 +79,8 @@ describe("BlocksPanel", () => {
     const withCustom = withConfig(tpl("despacho"), { custom: [...custom] });
     rerender(<BlocksPanel tipo="despacho" template={withCustom} onChange={onChange} />);
     expect(screen.getByText("Textos fijos que agrega el negocio")).toBeInTheDocument();
-    expect(screen.getByText("2 campo(s) · se editan abajo en “Campos propios”.")).toBeInTheDocument();
+    expect(screen.queryByText(/campo\(s\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/se editan abajo/)).not.toBeInTheDocument();
   });
 
   it("textos del mockup, una fila por bloque en el orden de la plantilla", () => {

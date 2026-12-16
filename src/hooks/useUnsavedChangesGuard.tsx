@@ -84,7 +84,13 @@ function pushSentinel(): Sentinel {
  *   (se guardó) la centinela se quita con un `back()` propio, que no pregunta. Salir por un link con la centinela
  *   arriba la reemplaza (`router.replace`). Un salto de varias páginas a la vez desde el menú del botón «atrás» cae
  *   en otra URL: eso no se puede deshacer y no se pregunta.
- * - `guardLogout`: `confirmLeaveIfUnsaved` (el «Cerrar sesión» del Sidebar) abre el mismo diálogo.
+ * - `guardLogout`: `confirmLeaveIfUnsaved` (el «Cerrar sesión» del Sidebar) abre el mismo diálogo. Con la centinela
+ *   arriba, al confirmar primero se quita (`back()` propio) y la acción corre cuando el navegador termina, así no queda
+ *   una entrada de más debajo de la página siguiente.
+ *
+ * Confirmar una salida apaga la guardia hasta que la pantalla se desmonta. Si no se desmonta, vuelve: tras un link o
+ * una acción, cuando la pantalla se dibuja con otra URL (misma ruta con otra búsqueda); en cualquier caso, cuando vuelve
+ * a haber cambios. Tras el «atrás» no se mira la URL: el navegador ya está en la otra página antes de desmontarse.
  */
 export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesGuardOptions) {
   const router = useRouter();
@@ -96,7 +102,23 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
   const guardLogout = options?.guardLogout === true;
   const sentinelRef = useRef<Sentinel | null>(null);   // la centinela está arriba del historial
   const consumingRef = useRef(false);   // se pidió `back()` para quitar la centinela y falta su popstate
+  const afterSentinelRef = useRef<(() => void) | null>(null);   // lo que corre cuando ese `back()` termina
   const leavingRef = useRef(false);   // el usuario confirmó salir: nada más pregunta
+  const leftFromRef = useRef<string | null>(null);   // la URL desde la que salió por un link o una acción
+  const wasDirtyRef = useRef(dirty);
+
+  // Una salida confirmada que no desmontó la pantalla: la guardia vuelve (ver arriba), con su centinela si hay
+  // cambios. Corre en cada render: la URL puede cambiar sin que cambie `dirty`.
+  useEffect(() => {
+    const dirtyAgain = dirty && !wasDirtyRef.current;
+    wasDirtyRef.current = dirty;
+    if (!leavingRef.current) return;
+    const moved = leftFromRef.current !== null && currentPath() !== leftFromRef.current;
+    if (!dirtyAgain && !moved) return;
+    leavingRef.current = false;
+    leftFromRef.current = null;
+    if (guardHistory && dirty && !sentinelRef.current && !consumingRef.current) sentinelRef.current = pushSentinel();
+  });
 
   useEffect(() => {
     if (!dirty) return;
@@ -148,9 +170,13 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
     if (!guardHistory) return;
     const onPopState = () => {
       if (consumingRef.current) {
-        // El `back()` propio que quitó la centinela. Si mientras tanto volvió a haber cambios, se repone.
+        // El `back()` propio que quitó la centinela: corre lo que esperaba (cerrar sesión) o, si mientras tanto volvió
+        // a haber cambios, se repone.
         consumingRef.current = false;
-        if (dirtyRef.current && !leavingRef.current) sentinelRef.current = pushSentinel();
+        const after = afterSentinelRef.current;
+        afterSentinelRef.current = null;
+        if (after) after();
+        else if (dirtyRef.current && !leavingRef.current) sentinelRef.current = pushSentinel();
         return;
       }
       const sentinel = sentinelRef.current;
@@ -186,6 +212,8 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
     if (!leaving) return;
     dirtyRef.current = false;
     leavingRef.current = true;
+    // Tras el «atrás» la URL cambia antes de desmontarse: ahí no sirve para saber si la salida se fue.
+    leftFromRef.current = leaving.kind === "history" ? null : currentPath();
     if (leaving.kind === "link") {
       // Con la centinela arriba, el link la reemplaza: «atrás» desde el destino vuelve a la pantalla una sola vez.
       if (sentinelRef.current) {
@@ -201,6 +229,12 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
         sentinelRef.current = null;
         router.replace(fallbackHref);
       }
+    } else if (sentinelRef.current) {
+      // Primero se quita la centinela; la acción corre con el popstate de ese `back()`.
+      sentinelRef.current = null;
+      consumingRef.current = true;
+      afterSentinelRef.current = leaving.run;
+      window.history.back();
     } else {
       leaving.run();
     }

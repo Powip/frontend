@@ -56,6 +56,32 @@ describe("useUnsavedChangesGuard (FEAT-32 M1)", () => {
     expect(screen.getByText("Si sales ahora, se pierden los cambios de las plantillas, las medidas y los logos.")).toBeInTheDocument();
   });
 
+  it("una salida confirmada que no desmonta la pantalla (otra búsqueda) o que no se va: la guardia vuelve", async () => {
+    const unloadPrevented = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    window.history.replaceState({}, "", "/productos/1");
+    const { rerender } = render(<Page dirty />);
+    await userEvent.click(screen.getByText("Volver al catálogo"));
+    await userEvent.click(screen.getByRole("button", { name: "Salir sin guardar" }));
+    expect(unloadPrevented()).toBe(false);   // saliendo: el navegador no pregunta otra vez
+
+    // La navegación cambió la URL y la pantalla siguió montada (misma ruta con otra búsqueda): vuelve a avisar.
+    window.history.replaceState({}, "", "/productos/1?tab=contenido");
+    rerender(<Page dirty />);
+    expect(unloadPrevented()).toBe(true);
+
+    // Una salida que no se fue (misma URL): vuelve cuando hay cambios de nuevo.
+    await userEvent.click(screen.getByText("Volver al catálogo"));
+    await userEvent.click(screen.getByRole("button", { name: "Salir sin guardar" }));
+    rerender(<Page dirty={false} />);
+    rerender(<Page dirty />);
+    expect(unloadPrevented()).toBe(true);
+    window.history.replaceState({}, "", "/");
+  });
+
   it("los links a otro sitio no se interceptan; cerrar la pestaña del navegador avisa", async () => {
     render(<Page dirty />);
     await userEvent.click(screen.getByText("Afuera"));
@@ -212,6 +238,35 @@ describe("useUnsavedChangesGuard: opciones de FEAT-40", () => {
       expect(push).not.toHaveBeenCalledWith("/productos");
     });
 
+    it("si la salida por un link no desmonta la pantalla (misma ruta, otra búsqueda), la guardia vuelve con su centinela", async () => {
+      const { rerender } = render(<Page dirty options={EDITOR} />);
+      await userEvent.click(screen.getByText("Volver al catálogo"));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      expect(replace).toHaveBeenCalledWith("/productos");
+      window.history.replaceState({}, "", "/configuracion/etiquetas?tab=picking");   // la navegación terminó
+      rerender(<Page dirty options={EDITOR} />);
+      expect(pushState).toHaveBeenCalledTimes(2);   // centinela nueva arriba de la URL nueva
+      await pressBack();
+      expect(screen.getByText(LEAVE_TEXT)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      const proceed = jest.fn();
+      act(() => confirmLeaveIfUnsaved(proceed));
+      expect(proceed).not.toHaveBeenCalled();
+      expect(screen.getByText(LEAVE_TEXT)).toBeInTheDocument();
+    });
+
+    it("al salir con «atrás», nada repone la centinela mientras el navegador ya está en la otra página", async () => {
+      const { rerender } = render(<Page dirty options={EDITOR} />);
+      await pressBack();
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      expect(go).toHaveBeenCalledWith(-2);
+      window.history.replaceState({}, "", "/configuracion");   // ya en la página anterior, antes de desmontarse
+      await pressBack();
+      rerender(<Page dirty options={EDITOR} />);
+      expect(pushState).toHaveBeenCalledTimes(2);   // la del primer «atrás»; ninguna más
+      expect(screen.queryByText(LEAVE_TEXT)).not.toBeInTheDocument();
+    });
+
     it("un salto de varias páginas a la vez (otra URL) no se puede deshacer: no pregunta ni repone la centinela", async () => {
       render(<Page dirty options={EDITOR} />);
       window.history.replaceState({}, "", "/ventas");   // el navegador ya está en otra página
@@ -236,7 +291,7 @@ describe("useUnsavedChangesGuard: opciones de FEAT-40", () => {
     });
 
     it("con cambios abre el mismo diálogo: «Cancelar» no cierra sesión; «Confirmar» sí", async () => {
-      render(<Page dirty options={EDITOR} />);
+      render(<Page dirty options={{ ...EDITOR, guardHistory: undefined }} />);
       const proceed = jest.fn();
       act(() => confirmLeaveIfUnsaved(proceed));
       expect(proceed).not.toHaveBeenCalled();
@@ -247,8 +302,22 @@ describe("useUnsavedChangesGuard: opciones de FEAT-40", () => {
       act(() => confirmLeaveIfUnsaved(proceed));
       await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(proceed).toHaveBeenCalledTimes(1);
+      expect(back).not.toHaveBeenCalled();
       expect(push).not.toHaveBeenCalled();
       expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("con la centinela arriba, primero la quita y cierra sesión cuando el navegador termina (sin entrada de más)", async () => {
+      render(<Page dirty options={EDITOR} />);
+      const proceed = jest.fn();
+      act(() => confirmLeaveIfUnsaved(proceed));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(proceed).not.toHaveBeenCalled();
+      await pressBack();   // el popstate de ese `back()`
+      expect(proceed).toHaveBeenCalledTimes(1);
+      expect(pushState).toHaveBeenCalledTimes(1);   // no repone la centinela
+      expect(screen.queryByText(LEAVE_TEXT)).not.toBeInTheDocument();
     });
 
     it("sin pedirlo (FEAT-32) cierra sesión en el acto aunque haya cambios", () => {

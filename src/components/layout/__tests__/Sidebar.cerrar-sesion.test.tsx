@@ -4,7 +4,7 @@
  * sesión si el usuario confirma. Auth y navegación son dobles de prueba.
  */
 import type { ComponentProps } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { Sidebar } from "../Sidebar";
@@ -40,22 +40,23 @@ jest.mock("next/navigation", () => ({
 jest.mock("next-themes", () => ({ useTheme: () => ({ theme: "light", setTheme: jest.fn() }) }));
 jest.mock("next/link", () => ({ __esModule: true, default: (props: ComponentProps<"a">) => <a {...props} /> }));
 
-/** Una pantalla con la guardia del editor de etiquetas. */
-function Editor({ dirty }: { dirty: boolean }) {
+/** Una pantalla con la guardia del editor de etiquetas (con `history`, también la entrada centinela). */
+function Editor({ dirty, history = false }: { dirty: boolean; history?: boolean }) {
   const { dialog } = useUnsavedChangesGuard(dirty, {
     description: "Si sales ahora se pierden los cambios de la plantilla.",
     cancelLabel: "Cancelar",
     confirmLabel: "Confirmar",
     guardLogout: true,
+    guardHistory: history ? { fallbackHref: "/configuracion" } : undefined,
   });
   return dialog;
 }
 
-const renderWith = (dirty: boolean | null) =>
+const renderWith = (dirty: boolean | null, history = false) =>
   render(
     <>
       <Sidebar />
-      {dirty !== null && <Editor dirty={dirty} />}
+      {dirty !== null && <Editor dirty={dirty} history={history} />}
     </>,
   );
 
@@ -92,5 +93,23 @@ describe("Sidebar · «Cerrar sesión» con cambios sin guardar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(logout).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledWith("/login");
+  });
+
+  it("con la entrada centinela arriba, la quita antes de cerrar sesión: «/login» no queda encima de ella", async () => {
+    const back = jest.spyOn(window.history, "back").mockImplementation(() => undefined);
+    try {
+      renderWith(true, true);
+      await userEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate", { state: null }));   // el navegador quitó la centinela
+      });
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(push).toHaveBeenCalledWith("/login");
+    } finally {
+      back.mockRestore();
+    }
   });
 });
