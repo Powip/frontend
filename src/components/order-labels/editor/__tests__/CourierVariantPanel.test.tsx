@@ -79,7 +79,7 @@ describe("CourierVariantPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Eliminar variante" }));
     expect(screen.getByText("Eliminar variante de Shalom")).toBeInTheDocument();
     expect(screen.getByText("Shalom volverá a usar la plantilla General.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(handlers.onDelete).toHaveBeenCalledWith("c-shalom");
   });
 

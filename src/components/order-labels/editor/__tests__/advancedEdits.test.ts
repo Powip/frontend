@@ -163,24 +163,37 @@ describe("campos propios", () => {
 
 describe("medidas propias", () => {
   const form = (patch: Partial<Parameters<typeof paperSizeProblem>[0]>) => ({ nombre: "", ancho: "100", alto: "120", auto: false, ...patch });
-  const ANCHO = "El ancho debe ser un número entero entre 40 y 210 mm.";
-  const ALTO = "El alto debe ser un número entero entre 30 y 297 mm, o marca “Alto automático”.";
+  // Textos del mockup (`saveSize`); «Usa milímetros enteros.» cuando el valor está en rango pero no es entero (contratos §6.2).
+  const ANCHO = "El ancho debe estar entre 40 y 210 mm.";
+  const ALTO = "El alto debe estar entre 30 y 297 mm, o marca “Alto automático”.";
+  const ENTEROS = "Usa milímetros enteros.";
   it.each([
-    [{ nombre: "", ancho: "39", alto: "120", auto: false }, "El ancho debe ser un número entero entre 40 y 210 mm."],
-    [{ nombre: "", ancho: "100.5", alto: "120", auto: false }, "El ancho debe ser un número entero entre 40 y 210 mm."],
-    [{ nombre: "", ancho: "100", alto: "", auto: false }, "El alto debe ser un número entero entre 30 y 297 mm, o marca “Alto automático”."],
+    [{ nombre: "", ancho: "39", alto: "120", auto: false }, "El ancho debe estar entre 40 y 210 mm."],
+    [{ nombre: "", ancho: "100.5", alto: "120", auto: false }, "Usa milímetros enteros."],
+    [{ nombre: "", ancho: "100", alto: "", auto: false }, "El alto debe estar entre 30 y 297 mm, o marca “Alto automático”."],
+    [{ nombre: "", ancho: "100", alto: "120.5", auto: false }, "Usa milímetros enteros."],
     [{ nombre: "", ancho: "100", alto: "", auto: true }, null],
     [{ nombre: "", ancho: "210", alto: "297", auto: false }, null],
   ])("%j → %p", (f, expected) => expect(paperSizeProblem(f)).toBe(expected));
-  it("solo enteros dentro de los límites de contratos §6.2, sin importar los espacios", () => {
-    for (const ancho of ["", " ", "abc", "1e2", "-100", "+100", "100,5", "0x64", "39", "211", "0", "99999999999999999999"]) {
-      expect([ancho, paperSizeProblem(form({ ancho }))]).toEqual([ancho, ANCHO]);
+  it("fuera de rango (o sin número) avisa el rango; en rango pero sin ser un entero escrito con dígitos, «Usa milímetros enteros.»", () => {
+    for (const ancho of ["", " ", "abc", "-100", "100,5", "39", "211", "0", "39.5", "210.5", "99999999999999999999"]) {
+      expect([ancho, paperSizeProblem(form({ ancho })), paperSizeProblemField(form({ ancho }))]).toEqual([ancho, ANCHO, "ancho"]);
     }
-    for (const alto of ["", "29", "298", "1e2", "-50", "120.0", "12,5", "x"]) {
-      expect([alto, paperSizeProblem(form({ alto }))]).toEqual([alto, ALTO]);
+    for (const ancho of ["40.5", "100.5", "100.0", "1e2", "+100", "0x64"]) {
+      expect([ancho, paperSizeProblem(form({ ancho })), paperSizeProblemField(form({ ancho }))]).toEqual([ancho, ENTEROS, "ancho"]);
+    }
+    for (const alto of ["", "29", "298", "-50", "12,5", "x", "29.5"]) {
+      expect([alto, paperSizeProblem(form({ alto })), paperSizeProblemField(form({ alto }))]).toEqual([alto, ALTO, "alto"]);
+    }
+    for (const alto of ["120.0", "120.5", "1e2"]) {
+      expect([alto, paperSizeProblem(form({ alto })), paperSizeProblemField(form({ alto }))]).toEqual([alto, ENTEROS, "alto"]);
     }
     for (const ancho of ["40", "210", " 100 ", "0100"]) expect([ancho, paperSizeProblem(form({ ancho }))]).toEqual([ancho, null]);
     for (const alto of ["30", "297", " 120 "]) expect([alto, paperSizeProblem(form({ alto }))]).toEqual([alto, null]);
+  });
+  it("el ancho se revisa entero antes que el alto", () => {
+    expect(paperSizeProblem(form({ ancho: "100.5", alto: "5" }))).toBe(ENTEROS);
+    expect(paperSizeProblemField(form({ ancho: "100.5", alto: "5" }))).toBe("ancho");
   });
   it("con «Alto automático» el alto escrito no cuenta; el ancho se revisa primero", () => {
     expect(paperSizeProblem(form({ auto: true, alto: "abc" }))).toBeNull();

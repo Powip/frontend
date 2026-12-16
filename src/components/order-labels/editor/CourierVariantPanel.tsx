@@ -161,7 +161,7 @@ export function CourierVariantPanel({
         open={deleting !== null}
         title={`Eliminar variante de ${confirmName}`}
         description={`${confirmName} volverá a usar la plantilla General.`}
-        confirmLabel="Eliminar"
+        confirmLabel="Confirmar"
         onConfirm={confirmDelete}
         onCancel={() => setDeleting(null)}
       />

@@ -12,8 +12,9 @@ import { PaperSizeDialog } from "../PaperSizeDialog";
 const OLVA: LabelPaperSize = { id: "u1", nombre: "Olva", ancho_mm: 100, alto_mm: 120 };
 const ROLLO: LabelPaperSize = { id: "u2", nombre: "Rollo 5 × 8 cm", ancho_mm: 50, alto_mm: null };
 
-const WIDTH_ERROR = "El ancho debe ser un número entero entre 40 y 210 mm.";
-const HEIGHT_ERROR = "El alto debe ser un número entero entre 30 y 297 mm, o marca “Alto automático”.";
+const WIDTH_ERROR = "El ancho debe estar entre 40 y 210 mm.";
+const HEIGHT_ERROR = "El alto debe estar entre 30 y 297 mm, o marca “Alto automático”.";
+const WHOLE_MM_ERROR = "Usa milímetros enteros.";
 
 const onSave = jest.fn();
 const onDelete = jest.fn();
@@ -59,6 +60,16 @@ describe("PaperSizeDialog", () => {
     await userEvent.type(screen.getByLabelText("Ancho (mm)"), "300");
     await save();
     expect(screen.getByText(WIDTH_ERROR)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("en rango pero con decimales avisa «Usa milímetros enteros.» en el campo que lo tiene", async () => {
+    render(dialog());
+    await userEvent.type(screen.getByLabelText("Ancho (mm)"), "100.5");
+    await userEvent.type(screen.getByLabelText("Alto (mm)"), "120");
+    await save();
+    expect(screen.getByRole("alert")).toHaveTextContent(WHOLE_MM_ERROR);
+    expect(screen.getByLabelText("Ancho (mm)")).toHaveAttribute("aria-invalid", "true");
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -141,7 +152,7 @@ describe("PaperSizeDialog", () => {
     render(dialog());
     await userEvent.type(screen.getByLabelText("Ancho (mm)"), "50.5");
     await save();
-    expect(screen.getByText(WIDTH_ERROR)).toBeInTheDocument();
+    expect(screen.getByText(WHOLE_MM_ERROR)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 

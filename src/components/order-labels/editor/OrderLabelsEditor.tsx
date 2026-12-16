@@ -541,7 +541,7 @@ export function OrderLabelsEditor() {
           open={restoreTarget !== null}
           title="Restaurar predeterminado"
           description={`Se restablece ${restoreWhat(restoreTarget ?? target, courierName)} al diseño estándar de POWIP. Los logos de tus tiendas no cambian.`}
-          confirmLabel="Restaurar"
+          confirmLabel="Confirmar"
           onConfirm={confirmRestore}
           onCancel={() => setRestoreTarget(null)}
         />
@@ -563,7 +563,7 @@ export function OrderLabelsEditor() {
               ? `La usan ${sizeToDelete.count} plantilla(s): pasarán a 10 × 15 cm.`
               : "Ninguna plantilla la usa."
           }
-          confirmLabel="Eliminar"
+          confirmLabel="Confirmar"
           onConfirm={confirmDeleteSize}
           onCancel={() => setSizeToDelete((d) => (d ? { ...d, open: false } : d))}
           onCloseAutoFocus={focusSizeOpener}

@@ -229,7 +229,8 @@ describe("OrderLabelsEditor", () => {
     expect(
       screen.getByText("Se restablece la etiqueta de picking al diseño estándar de POWIP. Los logos de tus tiendas no cambian."),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeInTheDocument();   // botones del mockup (`#ovConf`)
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(fake.restore).toHaveBeenCalledWith({ tab: "picking" });
   });
 
@@ -238,7 +239,7 @@ describe("OrderLabelsEditor", () => {
     editor({ dirty: true, restore: jest.fn(() => pending.promise) });
     render(<OrderLabelsEditor />);
     await userEvent.click(screen.getByRole("button", { name: /Restaurar predeterminado/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeDisabled();
     await act(async () => pending.resolve());
     expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeEnabled();
@@ -253,7 +254,7 @@ describe("OrderLabelsEditor", () => {
         "Se restablece la plantilla General de despacho al diseño estándar de POWIP. Los logos de tus tiendas no cambian.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: null });
   });
 
@@ -542,7 +543,7 @@ describe("OrderLabelsEditor", () => {
       expect(
         screen.getByText("Se restablece la variante de Shalom al diseño estándar de POWIP. Los logos de tus tiendas no cambian."),
       ).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: "c-shalom" });
     });
 
@@ -551,7 +552,7 @@ describe("OrderLabelsEditor", () => {
       window.history.pushState({}, "", "/configuracion/etiquetas?tab=despacho&courier=c-shalom");
       render(<OrderLabelsEditor />);
       await userEvent.click(screen.getByRole("button", { name: "Eliminar variante" }));
-      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(appliedState().variants).toEqual({});
       expect(toast.success).toHaveBeenCalledWith("Shalom ahora usa la plantilla General");
     });
@@ -566,7 +567,7 @@ describe("OrderLabelsEditor", () => {
 
       editor({ data: { ...fake.data!, couriers: [OLVA] } });
       rerender(<OrderLabelsEditor />);
-      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(fake.restore).not.toHaveBeenCalled();
 
       expect(chip(/General.*base para todos/i)).toHaveAttribute("aria-pressed", "true");
@@ -579,7 +580,7 @@ describe("OrderLabelsEditor", () => {
       expect(
         screen.getByText("Se restablece la plantilla General de despacho al diseño estándar de POWIP. Los logos de tus tiendas no cambian."),
       ).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(fake.restore).toHaveBeenCalledWith({ tab: "despacho", courierId: null });
     });
 
@@ -909,7 +910,7 @@ describe("OrderLabelsEditor", () => {
       await userEvent.click(screen.getByRole("button", { name: /Otra medida/ }));
       await typeInto("Ancho (mm)", "300");
       await userEvent.click(screen.getByRole("button", { name: "Guardar medida" }));
-      expect(screen.getByText("El ancho debe ser un número entero entre 40 y 210 mm.")).toBeInTheDocument();
+      expect(screen.getByText("El ancho debe estar entre 40 y 210 mm.")).toBeInTheDocument();
       expect(fake.updateState).not.toHaveBeenCalled();
       expect(toast.success).not.toHaveBeenCalled();
       expect(dialogBox()).toBeInTheDocument();
@@ -982,7 +983,7 @@ describe("OrderLabelsEditor", () => {
       expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
       expect(fake.updateState).not.toHaveBeenCalled();
 
-      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(fake.updateState).toHaveBeenCalledTimes(1);
       const next = appliedState();
       expect(next.paperSizes).toEqual([]);
@@ -999,7 +1000,7 @@ describe("OrderLabelsEditor", () => {
       await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
       await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
       expect(screen.getByText("La usan 2 plantilla(s): pasarán a 10 × 15 cm.")).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       const next = appliedState();
       expect(next.picking.size).toBe("10x15");
       expect(next.variants["c-shalom"].size).toBe("10x15");
@@ -1012,7 +1013,7 @@ describe("OrderLabelsEditor", () => {
       await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
       expect(screen.getByText("Eliminar medida “Provisoria”")).toBeInTheDocument();
       expect(screen.getByText("Ninguna plantilla la usa.")).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+      await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
       expect(appliedState().paperSizes).toEqual([]);
     });
 
@@ -1067,7 +1068,7 @@ describe("OrderLabelsEditor", () => {
         company = ACME;
         rerender(<OrderLabelsEditor />);
         expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
         expect(fake.updateState).not.toHaveBeenCalled();
         expect(toast.success).not.toHaveBeenCalled();
       });
@@ -1160,7 +1161,7 @@ describe("OrderLabelsEditor", () => {
         render(<OrderLabelsEditor />);
         await userEvent.click(screen.getByRole("button", { name: "Editar medida Olva" }));
         await userEvent.click(screen.getByRole("button", { name: "Eliminar medida" }));
-        await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Eliminar" }));
+        await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Confirmar" }));
         expect(screen.queryByRole("button", { name: "Editar medida Olva" })).not.toBeInTheDocument();
         await focusOn(createButton);
       });
