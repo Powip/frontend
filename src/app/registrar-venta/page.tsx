@@ -962,6 +962,9 @@ function RegistrarVentaContent() {
             q: productQuery || undefined,
             page,
             limit: 12,
+            // Al buscar se traen todas las coincidencias: el backend pagina por variante y un producto
+            // con muchas variantes (un lote nuevo) tapaba a los demás.
+            all: productQuery ? true : undefined,
           },
           request.signal,
         );
@@ -3506,7 +3509,7 @@ function RegistrarVentaContent() {
                       activePacksForProduct={packsEngine.activePacksForProduct}
                       frequencies={productFrequencies}
                       onLoadMore={handleLoadMore}
-                      hasMore={productsMeta ? products.length < productsMeta.total : false}
+                      hasMore={productsMeta ? productsPage < productsMeta.totalPages : false}
                     />
                   </div>
                 </CardContent>
