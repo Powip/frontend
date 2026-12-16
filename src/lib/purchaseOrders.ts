@@ -180,10 +180,9 @@ export const canPayOrder = (order: Pick<PurchaseOrder, "status">) =>
 export const returnableQuantity = (line: Pick<PurchaseOrderLine, "receivedQuantity" | "returnedQuantity">): number =>
   Math.max(0, (Number(line.receivedQuantity) || 0) - (Number(line.returnedQuantity) || 0));
 
-/** Devolución a proveedor: de una compra recibida (o en parte), sin IMEI/serie y con algo por devolver. */
-export const canReturnOrder = (order: Pick<PurchaseOrder, "status" | "hasTrackedUnits" | "lines">) =>
+/** Devolución a proveedor: de una compra recibida (o en parte) con algo por devolver. Con IMEI/serie se eligen las unidades. */
+export const canReturnOrder = (order: Pick<PurchaseOrder, "status" | "lines">) =>
   (order.status === "RECIBIDA" || order.status === "RECIBIDA_PARCIAL") &&
-  !order.hasTrackedUnits &&
   order.lines.some((line) => returnableQuantity(line) > 0);
 
 /* ---------------------------------------------------------------------------

@@ -217,6 +217,23 @@ export async function getPurchaseOrder(orderId: string, signal?: AbortSignal): P
   return data;
 }
 
+export interface ReturnableUnit {
+  id: string;
+  /** IMEI o serie. */
+  code: string;
+}
+
+/** Por línea con IMEI/serie: las unidades que todavía se pueden devolver (libres y en el almacén de la compra). */
+export interface ReturnableUnitsLine {
+  itemId: string;
+  units: ReturnableUnit[];
+}
+
+export async function getReturnableUnits(orderId: string, signal?: AbortSignal): Promise<ReturnableUnitsLine[]> {
+  const { data } = await axiosAuth.get<{ lines?: ReturnableUnitsLine[] }>(`${orders()}/${id(orderId)}/returnable-units`, { signal });
+  return Array.isArray(data?.lines) ? data.lines : [];
+}
+
 export async function createPurchaseOrder(body: SavePurchaseOrderBody): Promise<PurchaseOrder> {
   const { data } = await axiosAuth.post<PurchaseOrder>(orders(), body);
   return data;
@@ -285,6 +302,8 @@ export interface SupplierReturnLine {
   unitCostNet?: number | null;
   movementId: string | null;
   cancelMovementId: string | null;
+  /** IMEI/serie elegidos para esta línea (vacío si el producto no los lleva). */
+  units?: ReturnableUnit[];
 }
 
 export interface SupplierReturn {
@@ -323,7 +342,8 @@ export interface SupplierReturnFilters {
 export interface CreateSupplierReturnBody {
   purchaseOrderId: string;
   reason: string | null;
-  lines: Array<{ itemId: string; quantity: number }>;
+  /** `unitIds`: con IMEI/serie, las unidades exactas que vuelven (una por unidad devuelta). */
+  lines: Array<{ itemId: string; quantity: number; unitIds?: string[] }>;
 }
 
 const returns = () => `${products()}/supplier-returns`;
