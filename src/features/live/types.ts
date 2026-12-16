@@ -356,8 +356,28 @@ export interface LiveCheckoutSnapshot extends LiveCheckout {
   manualPayment?: LiveManualPayment | null;
   canReview?: boolean;
 }
+/** Prendas con IMEI/serie del pedido Live: el negocio elige cada unidad al validar el Yape. */
+export interface LiveUnitLine {
+  orderItemId: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  attributes: Record<string, string>;
+  quantity: number;
+  trackingMode: "SERIAL" | "IMEI";
+  unitIds: string[];
+}
+export interface LiveOrderUnits {
+  orderId: string;
+  inventoryId: string;
+  assignmentStatus?: string | null;
+  assignmentError?: string | null;
+  ready: boolean;
+  lines: LiveUnitLine[];
+}
 export interface LiveYapeReview extends LiveCheckoutSnapshot {
   reviewFlags?: string[];
+  units?: LiveOrderUnits | null;
   quote: LiveQuote;
   customer: LiveCustomer;
   createdAt: string;

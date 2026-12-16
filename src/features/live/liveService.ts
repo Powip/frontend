@@ -595,7 +595,12 @@ export async function reviewLiveYapePayment(
   storeId: string,
   checkoutId: string,
   decision: "approve" | "reject" | "cancel",
-  input: { operationNumber?: string; reason?: string; idempotencyKey: string },
+  input: {
+    operationNumber?: string;
+    reason?: string;
+    idempotencyKey: string;
+    unitSelections?: { orderItemId: string; unitIds: string[] }[];
+  },
 ) {
   return (
     await axiosAuth.post<import("./types").LiveCheckoutSnapshot>(
