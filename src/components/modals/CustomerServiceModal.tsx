@@ -1520,6 +1520,18 @@ export default function CustomerServiceModal({
                               : "-")}
                         </span>
                       </div>
+                      {orderHeader?.pickupContact && orderHeader.deliveryType === "PUNTO_EXTERNO" && (
+                        <div className="col-span-full break-words" data-testid="detalle-persona-recoge">
+                          <span className="text-muted-foreground">Recoge otra persona: </span>
+                          <span className="font-medium">
+                            {[
+                              orderHeader.pickupContact.name,
+                              orderHeader.pickupContact.documentNumber && `DNI ${orderHeader.pickupContact.documentNumber}`,
+                              orderHeader.pickupContact.phoneNumber && `Tel. ${orderHeader.pickupContact.phoneNumber}`,
+                            ].filter(Boolean).join(" · ")}
+                          </span>
+                        </div>
+                      )}
                       <div className="col-span-full flex items-center gap-1">
                         <span className="text-muted-foreground">
                           Dirección:{" "}

@@ -171,6 +171,13 @@ export interface OrderDeliverySnapshot {
   zone: string | null;
 }
 
+/** Persona que recoge en agencia cuando no es el titular. Solo se guarda en Powip. */
+export interface OrderPickupContact {
+  name: string;
+  documentNumber: string | null;
+  phoneNumber: string | null;
+}
+
 export type OrderDeliveryPatch = Partial<Omit<OrderDeliverySnapshot, "version" | "type" | "zone">>;
 
 /** Destination accepted for this order, without internal delivery metadata. */
@@ -390,6 +397,7 @@ export interface OrderHeader extends UnitAssignmentState {
   syncErrors?: Record<string, string> | null;
   externalData?: Record<string, unknown> | null;
   deliverySnapshot?: OrderDeliverySnapshot | null;
+  pickupContact?: OrderPickupContact | null;
   created_at: string;
   updated_at: string;
 

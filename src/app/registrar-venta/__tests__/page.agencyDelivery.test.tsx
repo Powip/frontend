@@ -249,6 +249,9 @@ describe("Registrar venta — recojo en agencia al registrar una venta nueva", (
     await within(field(/^agencia$/i).getByRole("combobox")).findByRole("option", { name: /MIRAFLORES CENTRO/ });
     expect(screen.queryByRole("button", { name: "A domicilio" })).not.toBeInTheDocument();
     await waitFor(() => expect(submitButton()).toBeEnabled());
+    // La lista de pasos no pide una agencia que es opcional.
+    expect(screen.getByText("Agencia de Shalom por confirmar")).toBeInTheDocument();
+    expect(screen.queryByText("Elige la agencia de destino")).not.toBeInTheDocument();
     await user.click(submitButton());
     await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
     expect(postedOrder()).toEqual(expect.objectContaining({ deliveryType: "PUNTO_EXTERNO", courier: "Shalom", courierId: "courier-shalom" }));
