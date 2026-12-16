@@ -3,7 +3,11 @@ import { QuotationConvertDialog } from "../QuotationDialogs";
 import { convertQuotation } from "@/services/quotationService";
 import type { Quotation } from "@/types/quotations";
 
-jest.mock("@/services/quotationService", () => ({ convertQuotation: jest.fn() }));
+jest.mock("@/services/quotationService", () => ({
+  convertQuotation: jest.fn(),
+  getQuotationUnitRequirements: jest.fn().mockResolvedValue({ inventoryId: null, lines: [] }),
+}));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: null }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const quote = (overrides: Partial<Quotation> = {}): Quotation => ({
@@ -34,6 +38,7 @@ it("preserves the saved DNI, reference and geographic selection when converting"
     ["Canal de venta", "WHATSAPP"],
     ["Canal de cierre", "LLAMADA"], ["Tipo de pago", "CONTRAENTREGA"],
   ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar y crear venta" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Confirmar y crear venta" }));
 
   await waitFor(() => expect(convertQuotation).toHaveBeenCalledWith(quotation.id, expect.objectContaining({
@@ -79,6 +84,7 @@ it.each([
     ["Canal de venta", "WHATSAPP"],
     ["Canal de cierre", "LLAMADA"], ["Tipo de pago", "CONTRAENTREGA"],
   ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar y crear venta" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Confirmar y crear venta" }));
   await waitFor(() => expect(convertQuotation).toHaveBeenCalledWith(quotation.id, expect.objectContaining({ ...location, salesRegion, zone })));
 });
