@@ -130,10 +130,10 @@ it("regla de vacío sin hideEmpty: retiro, zona y tracking con «—»", () => {
   expect(text(conVacios.querySelector('[data-blk="cour"]'))).not.toContain("Zona");
   expect(text(conVacios.querySelector('[data-blk="cour"]'))).toContain("Andahuaylas");
 });
-it("cobro: pagado → «PAGADO · NO COBRAR S/ 0.00» y método en mayúsculas si está visible", () => {
+it("cobro: pagado → «PAGADO · NO COBRAR S/ 0.00» (con el medio del adelanto) y método en mayúsculas si está visible", () => {
   const v = setBlock(shalomVariant(), "cobro", { on: true, fields: { metodo: true } });
   const paid = render(ORD_155373, v);
-  expect(text(paid.querySelector('[data-blk="cobro"] .band.paid .l'))).toBe("PAGADO · NO COBRAR");
+  expect(text(paid.querySelector('[data-blk="cobro"] .band.paid .l'))).toBe("PAGADO · NO COBRAR MERCADO PAGO");
   expect(text(paid.querySelector('[data-blk="cobro"] .band.paid .a'))).toBe("S/ 0.00");
   expect(text(render(ORD_158663, v).querySelector('[data-blk="cobro"] .band:not(.paid) .l'))).toBe("COBRAR AL ENTREGAR YAPE");
   expect(text(render({ ...ORD_158663, montos: { ...ORD_158663.montos, por_cobrar: -500 } }, v).querySelector('[data-blk="cobro"] .a'))).toBe("S/ 0.00");
@@ -190,6 +190,30 @@ describe("referencia de la dirección (adenda punto 2)", () => {
     expect(destLineas(render(conRef, setBlock(desp, "dest", { fields: { referencia: false } })))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Santiago de Surco · Lima"]);
     expect(destLineas(render(ORD_155373))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Santiago de Surco · Lima"]);
     expect(destLineas(render(ORD_155373, sinOcultarVacios))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Ref: —", "Santiago de Surco · Lima"]);
+  });
+  it("solo a domicilio: con recojo en agencia no hay «Ref» (ni con referencia, ni «Ref: —» sin ocultar vacíos)", () => {
+    const agencia = { ...ORD_158663, referencia: "Frente al parque" };
+    for (const doc of [render(agencia), render(agencia, sinOcultarVacios)]) {
+      expect(destLineas(doc)).toEqual(["Agencia: Shalom Andahuaylas", "Andahuaylas · Apurímac"]);
+      expect(text(doc.body)).not.toMatch(/Ref:|Frente al parque/);
+    }
+  });
+});
+
+describe("banda pagada con el medio del adelanto (mockup L541)", () => {
+  const v = setBlock(shalomVariant(), "cobro", { on: true, fields: { metodo: true } });
+  const banda = (doc: Document) => text(doc.querySelector('[data-blk="cobro"] .band.paid .l'));
+  it("debajo de «PAGADO · NO COBRAR», en mayúsculas y con su nombre; el método de un pago pendiente no cuenta", () => {
+    const doc = render({ ...ORD_155373, adelanto_metodo: "BANCO_NACION" }, v);
+    expect(doc.querySelector('[data-blk="cobro"] .band.paid .l br')).not.toBeNull();
+    expect(banda(doc)).toBe("PAGADO · NO COBRAR BANCO DE LA NACIÓN");
+    expect(banda(render({ ...ORD_155373, metodo_pago: "YAPE" }, v))).toBe("PAGADO · NO COBRAR MERCADO PAGO");
+  });
+  it("sin medio del adelanto no sale nada (tampoco «—»); con el método apagado, tampoco", () => {
+    const sinMedio = { ...ORD_155373, adelanto_metodo: null };
+    expect(banda(render(sinMedio, v))).toBe("PAGADO · NO COBRAR");
+    expect(banda(render(sinMedio, withConfig(v, { opts: { ...v.config.opts, hideEmpty: false } })))).toBe("PAGADO · NO COBRAR");
+    expect(banda(render(ORD_155373, setBlock(v, "cobro", { fields: { metodo: false } })))).toBe("PAGADO · NO COBRAR");
   });
 });
 

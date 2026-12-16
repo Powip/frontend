@@ -62,7 +62,7 @@ const ORDER_CASES: Case[] = [
   { name: "distrito", order: { ...o, distrito: P }, shows: BOTH },
   { name: "provincia", order: { ...o, provincia: P }, shows: BOTH },
   { name: "departamento", order: { ...o, departamento: P }, shows: BOTH },
-  { name: "referencia", order: { ...o, referencia: P }, shows: BOTH },
+  { name: "referencia (a domicilio)", order: { ...o, modalidad: "domicilio", direccion: "Av. Otra 1", referencia: P }, shows: BOTH },
   { name: "courier_id", order: { ...o, courier_id: P }, shows: NONE },
   { name: "courier", order: { ...o, courier: P }, shows: BOTH },
   { name: "almacen", order: { ...o, almacen: P }, shows: PICKING },
@@ -73,6 +73,7 @@ const ORDER_CASES: Case[] = [
   { name: "clave", order: { ...o, clave: P }, shows: BOTH },
   { name: "tax_mode", order: { ...o, tax_mode: P }, shows: NONE },
   { name: "adelanto_metodo", order: { ...o, adelanto_metodo: P }, shows: PICKING },
+  { name: "adelanto_metodo (pedido pagado: banda en mayúsculas)", order: { ...ORD_155373, adelanto_metodo: P }, shows: BOTH, expected: P.toUpperCase() },
   { name: "metodo_pago (sale en mayúsculas)", order: { ...o, metodo_pago: P }, shows: BOTH, expected: P.toUpperCase() },
   { name: "nota", order: { ...o, nota: P }, shows: PICKING },
   // items[] (despacho solo imprime cuántos son)

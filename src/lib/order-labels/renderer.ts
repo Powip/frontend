@@ -11,7 +11,8 @@
  * - montos en céntimos con `money` / `negativeMoney`; el por cobrar nunca es negativo;
  * - regla de vacío: un campo con título y sin valor no se imprime con `opts.hideEmpty`; sin él, sale «—».
  * - adenda de la auditoría: canal y medios de pago llegan como códigos y salen con su nombre («WhatsApp», «Yape»);
- *   el retiro en tienda (`modalidad: "tienda"`) no imprime dirección, referencia, ubicación ni zona, ni siquiera «—».
+ *   el retiro en tienda (`modalidad: "tienda"`) no imprime dirección, referencia, ubicación ni zona, ni siquiera «—»;
+ *   la referencia de la dirección solo se imprime a domicilio; la banda pagada lleva el medio del adelanto.
  *
  * Marcado estable (lo leen los tests, el medidor falso del paginador y F3): raíz `.lbl` (despacho: `.lbl.desp` con
  * un único hijo `.frame`); cada bloque
@@ -235,7 +236,8 @@ function cliente(c: Ctx): string {
     ? titled(c, c.o.modalidad === "agencia" ? "cliente.agencia" : "cliente.dir", addressText(c.o))
     : null;
   if (direccion) left.push(`<div>${direccion}</div>`);
-  const referencia = on(c, "cliente", "referencia") && !tienda ? titled(c, "cliente.referencia", c.o.referencia) : null;
+  // La referencia es de la casa del cliente: solo a domicilio (en una agencia no es el destino).
+  const referencia = on(c, "cliente", "referencia") && c.o.modalidad === "domicilio" ? titled(c, "cliente.referencia", c.o.referencia) : null;
   if (referencia) left.push(`<div>${referencia}</div>`);
 
   const right: string[] = [];
@@ -400,7 +402,7 @@ function cour(c: Ctx): string {
 
 /**
  * Nombre grande, DNI y teléfono medianos, y la agencia o dirección y la ubicación en negrita (doc §10.2); entre las dos,
- * la referencia de la dirección. Un retiro en tienda no lleva dirección, referencia ni ubicación.
+ * la referencia de la dirección, solo a domicilio. Un retiro en tienda no lleva dirección, referencia ni ubicación.
  */
 function dest(c: Ctx): string {
   const rows: string[] = [];
@@ -422,7 +424,7 @@ function dest(c: Ctx): string {
     const agencia = c.o.modalidad === "agencia" ? `${title(c, "dest.agencia")}: ` : "";
     if (direccion !== null) rows.push(`<div class="t2" style="font-weight:700;margin-top:1mm">${agencia}${direccion}</div>`);
   }
-  if (on(c, "dest", "referencia") && !tienda) {
+  if (on(c, "dest", "referencia") && c.o.modalidad === "domicilio") {
     const referencia = titled(c, "dest.referencia", c.o.referencia);
     if (referencia !== null) rows.push(`<div class="t2">${referencia}</div>`);
   }
@@ -433,11 +435,14 @@ function dest(c: Ctx): string {
   return rows.length ? block("dest", "", rows.join("")) : "";
 }
 
-/** Banda del monto que cobra el courier; el método (sin título, con su nombre en mayúsculas) solo si el pedido lo tiene. */
+/**
+ * Banda del monto que cobra el courier; el método (sin título, con su nombre en mayúsculas) solo si el pedido lo tiene.
+ * Pagado: el medio del adelanto, como en picking (mockup L541).
+ */
 function despCobro(c: Ctx): string {
   if (!on(c, "cobro", "monto")) return "";
   const paid = c.porCobrar === 0;
-  const medio = on(c, "cobro", "metodo") ? paymentMethodName(c.o.metodo_pago) : null;
+  const medio = on(c, "cobro", "metodo") ? paymentMethodName(paid ? c.o.adelanto_metodo : c.o.metodo_pago) : null;
   const metodo = medio !== null ? `<br>${esc(medio.toUpperCase())}` : "";
   return block("cobro", "", `<div class="band${paid ? " paid" : ""}"><div class="l">${title(c, paid ? "cobro.paid" : "cobro.pend")}${metodo}</div><div class="a">${money(c.porCobrar)}</div></div>`);
 }

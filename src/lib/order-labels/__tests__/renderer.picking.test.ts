@@ -232,6 +232,13 @@ describe("referencia de la dirección (adenda punto 2)", () => {
     expect(clienteLineas(render(ORD_155373))).toEqual(["Cliente: Lucía Paredes Soto", "Tel: 987 654 321", "Dir: Av. Caminos del Inca 1250, Dpto 302"]);
     expect(clienteLineas(render(ORD_155373, sinOcultarVacios)).at(-1)).toBe("Ref: —");
   });
+  it("solo a domicilio: con recojo en agencia no hay «Ref» (ni con referencia, ni «Ref: —» sin ocultar vacíos)", () => {
+    const agencia = { ...ORD_158663, referencia: "Frente al parque" };
+    for (const doc of [render(agencia), render(agencia, sinOcultarVacios)]) {
+      expect(clienteLineas(doc).at(-1)).toBe("Agencia: Shalom Andahuaylas");
+      expect(text(doc.body)).not.toMatch(/Ref:|Frente al parque/);
+    }
+  });
 });
 
 describe("retiro en tienda (adenda punto 1)", () => {
