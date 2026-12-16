@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCrmEvents, useInboxSummary } from "@/hooks/useCrmChat";
-import type { ChatQueue } from "@/types/crmQueues";
+import { isChatQueue, type ChatQueue } from "@/types/crmQueues";
 import { activeQueue } from "./QueueBar";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import ConversationList from "./ConversationList";
@@ -18,7 +18,10 @@ import { useVista } from "./VistaContext";
 export default function Bandeja() {
   const router = useRouter();
   const pathname = usePathname();
-  const urlId = useSearchParams()?.get("c") || null;
+  const params = useSearchParams();
+  const urlId = params?.get("c") || null;
+  // «?cola=atencion» (Abrir en Bandeja desde WhatsApp): entra directo a esa cola.
+  const urlQueue = params?.get("cola") ?? "";
   const [selectedId, setSelectedId] = useState<string | null>(urlId);
   // Sigue a la URL (volver desde registrar-venta, atrás/adelante del navegador).
   useEffect(() => setSelectedId(urlId), [urlId]);
@@ -45,7 +48,9 @@ export default function Bandeja() {
   // Si la tienda elegida deja de existir, se vuelve a «todas».
   const storeId = stores.some((s) => s.id === storeChoice) ? storeChoice : undefined;
   // v16: con colas activas la Bandeja muestra una cola a la vez (entra por «Ventas»).
-  const [queueChoice, setQueueChoice] = useState<ChatQueue>("venta");
+  const [queueChoice, setQueueChoice] = useState<ChatQueue>(() =>
+    isChatQueue(urlQueue) ? urlQueue : "venta",
+  );
   const queue = activeQueue(useInboxSummary(storeId).data, queueChoice);
 
   return (

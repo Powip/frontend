@@ -468,7 +468,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Usuarios y roles", href: "/usuarios", icon: UserCog },
           { name: "Configuración", href: "/configuracion", icon: Settings },
           {
-            name: "WhatsApp",
+            name: "WhatsApp y canales",
             href: "/configuracion/whatsapp",
             icon: WhatsAppIcon,
             badge: "Nuevo",

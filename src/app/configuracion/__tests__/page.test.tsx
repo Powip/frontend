@@ -49,11 +49,11 @@ describe("Configuración (hub)", () => {
   it("solo joel@aranni.com.pe ve la tarjeta de WhatsApp", () => {
     asRole("ADMINISTRADOR", "joel@aranni.com.pe");
     const { unmount } = render(<ConfiguracionPage />);
-    expect(screen.getByText("Notificaciones por WhatsApp").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
+    expect(screen.getByText("WhatsApp y canales").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
     unmount();
     asRole("ADMINISTRADOR", "demo@tienda.pe");
     render(<ConfiguracionPage />);
-    expect(screen.queryByText("Notificaciones por WhatsApp")).not.toBeInTheDocument();
+    expect(screen.queryByText("WhatsApp y canales")).not.toBeInTheDocument();
   });
 
   it("solo joel@aranni.com.pe ve la tarjeta «Marca del rastreo»", () => {

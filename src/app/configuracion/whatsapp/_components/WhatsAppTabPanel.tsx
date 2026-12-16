@@ -9,6 +9,7 @@ import { SettingsTab } from "./ajustes/SettingsTab";
 import { ConnectionTab } from "./conexion/ConnectionTab";
 import { ConversationsTab } from "./conversaciones/ConversationsTab";
 import { HistoryTab } from "./historial/HistoryTab";
+import { HoursTab } from "./horarios/HoursTab";
 import { TemplatesTab } from "./plantillas/TemplatesTab";
 import { SchedulingTab } from "./programacion/SchedulingTab";
 
@@ -26,6 +27,7 @@ const TABS_WITH_OWN_CONTENT: string[] = [
   WHATSAPP_TABS.SCHEDULING,
   WHATSAPP_TABS.CONVERSATIONS,
   WHATSAPP_TABS.HISTORY,
+  WHATSAPP_TABS.HOURS,
   WHATSAPP_TABS.SETTINGS,
 ];
 
@@ -83,6 +85,8 @@ export function WhatsAppTabPanel({
       )}
 
       {definition.key === WHATSAPP_TABS.HISTORY && <HistoryTab />}
+
+      {definition.key === WHATSAPP_TABS.HOURS && <HoursTab canManage={access.canManageConfiguration} />}
 
       {definition.key === WHATSAPP_TABS.SETTINGS && (
         <SettingsTab

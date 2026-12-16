@@ -137,6 +137,18 @@ export async function getOrderConversation(orderId: string): Promise<Conversatio
   ).data.conversation;
 }
 
+/**
+ * Chat del cliente con ese teléfono (cap. 20.5: «Abrir en Bandeja» desde Conversaciones de
+ * WhatsApp). null = el cliente todavía no tiene chat en Ventas por chat.
+ */
+export async function getChatByPhone(phone: string): Promise<Conversation | null> {
+  return (
+    await axiosAuth.get<{ conversation: Conversation | null }>(`${BASE}/chat-by-phone`, {
+      params: { phone },
+    })
+  ).data.conversation;
+}
+
 /** Todo el historial de un chat, del más antiguo al más nuevo (con tope para chats enormes). */
 export async function listAllMessages(id: string, max = 1000): Promise<MessagePage> {
   const items: Message[] = [];

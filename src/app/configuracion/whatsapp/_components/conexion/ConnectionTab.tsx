@@ -54,6 +54,7 @@ import { getWhatsAppQrAccess } from "@/features/whatsapp/api/qr.api";
 import { StoreNotificationNumberSection } from "../programacion/StoreNotificationNumberSection";
 import { ConnectionView } from "./ConnectionView";
 import type { ConnectionMutations } from "./connection-types";
+import { OtherChannelsSection } from "./OtherChannelsSection";
 import { useSignupMutations } from "./use-signup-mutations";
 
 interface ConnectionTabProps {
@@ -415,6 +416,7 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
 
   return (
     <ConnectionView
+      otherChannels={<OtherChannelsSection />}
       renderNotificationNumber={(store) => (
         <StoreNotificationNumberSection
           key={`notice-number-${store.id}`}

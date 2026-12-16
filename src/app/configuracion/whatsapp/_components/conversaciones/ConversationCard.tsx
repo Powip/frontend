@@ -1,11 +1,16 @@
+import { Inbox } from "lucide-react";
 import { WaMini } from "@/components/whatsapp/ui/WaPill";
-import { waTemplateName } from "@/components/whatsapp/ui/wa-classes";
+import { waButton, waTemplateName } from "@/components/whatsapp/ui/wa-classes";
 import {
   WHATSAPP_THREAD_COLUMNS,
   type WhatsAppThreadColumn,
 } from "@/features/whatsapp/enums/whatsapp.enums";
 import type { WhatsAppConversationSummary } from "@/features/whatsapp/models/conversation.model";
-import { describeWaiting, getInitials } from "@/features/whatsapp/utils/conversation-state.util";
+import {
+  describeWaiting,
+  formatElapsed,
+  getInitials,
+} from "@/features/whatsapp/utils/conversation-state.util";
 import {
   formatLimaShortDate,
   formatLimaTime,
@@ -54,20 +59,42 @@ interface ConversationCardProps {
   column: WhatsAppThreadColumn;
   now: Date;
   onOpen: (conversationId: string) => void;
+  /**
+   * CRM v16 · cap. 20.5: con Ventas por chat, las tarjetas de «Respondió» se atienden en la
+   * Bandeja (cola Atención al cliente). Sin CRM no llega y la tarjeta queda como hoy.
+   */
+  onOpenInInbox?: (conversation: WhatsAppConversationSummary) => void;
 }
 
-export function ConversationCard({ conversation, column, now, onOpen }: ConversationCardProps) {
+export function ConversationCard({
+  conversation,
+  column,
+  now,
+  onOpen,
+  onOpenInInbox,
+}: ConversationCardProps) {
   const title = getConversationTitle(conversation);
   const time = formatConversationTime(conversation.lastMessageAt, now);
-  const waiting = describeWaiting(conversation, now);
   const isReplied = column === WHATSAPP_THREAD_COLUMNS.REPLIED;
   const isFailed = column === WHATSAPP_THREAD_COLUMNS.FAILED;
+  const inInbox = isReplied && !!onOpenInInbox;
+  const waitingSince = conversation.attention.waitingSince;
+  // En la Bandeja la espera se mide igual que en el CRM: «Sin atender hace {t}».
+  const waiting =
+    inInbox && conversation.attention.pendingReply && waitingSince
+      ? { text: `Sin atender hace ${formatElapsed(waitingSince, now)}`, overdue: true }
+      : describeWaiting(conversation, now);
 
-  return (
+  const card = (
     <button
       type="button"
       onClick={() => onOpen(conversation.id)}
-      className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border border-wa-border bg-wa-surface px-3 py-2.5 text-left text-[12.5px] text-wa-fg shadow-wa outline-none transition-colors hover:border-wa-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-wa-primary"
+      className={cn(
+        "flex w-full min-w-0 cursor-pointer flex-col gap-1.5 text-left text-[12.5px] text-wa-fg outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-wa-primary",
+        inInbox
+          ? "rounded-lg"
+          : "rounded-xl border border-wa-border bg-wa-surface px-3 py-2.5 shadow-wa hover:border-wa-primary",
+      )}
     >
       <span className="sr-only">
         {`Abrir conversación con ${title}, ${THREAD_COLUMN_LABELS[column]}.`}
@@ -107,5 +134,21 @@ export function ConversationCard({ conversation, column, now, onOpen }: Conversa
         <AssigneeAvatar name={conversation.assignee?.name ?? null} className="ml-auto" />
       </span>
     </button>
+  );
+
+  if (!inInbox) return card;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-wa-border bg-wa-surface px-3 py-2.5 shadow-wa transition-colors hover:border-wa-primary">
+      {card}
+      <button
+        type="button"
+        className={cn(waButton({ variant: "default", size: "sm" }), "w-full")}
+        onClick={() => onOpenInInbox?.(conversation)}
+        aria-label={`Abrir en Bandeja la conversación con ${title}`}
+      >
+        <Inbox aria-hidden="true" />
+        Abrir en Bandeja
+      </button>
+    </div>
   );
 }

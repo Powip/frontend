@@ -66,6 +66,11 @@ export interface SchedulingViewProps {
   onPauseCampaign?: (campaign: WhatsAppCampaign) => void;
   onResumeCampaign?: (campaign: WhatsAppCampaign) => void;
   onRetryCampaigns?: () => void;
+  /**
+   * CRM v16: el horario permitido vive en «Horarios y límites». La pestaña Programación lo
+   * oculta; por defecto se muestra (historias y pruebas).
+   */
+  showSendingHours?: boolean;
 }
 
 export function SchedulingView({
@@ -94,6 +99,7 @@ export function SchedulingView({
   onResumeCampaign,
   onRetryCampaigns,
   now,
+  showSendingHours = true,
 }: SchedulingViewProps) {
   return (
     <div className="space-y-5">
@@ -120,15 +126,19 @@ export function SchedulingView({
         onCorrectOrder={onCorrectOrder}
         onSave={onSaveSettings}
       />
-      <div className="grid gap-5 lg:grid-cols-2">
-        <SendingHoursSection
-          settings={settings}
-          canManage={canManage}
-          canPersist={canPersist.settings}
-          onSave={onSaveSettings}
-        />
+      {showSendingHours ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <SendingHoursSection
+            settings={settings}
+            canManage={canManage}
+            canPersist={canPersist.settings}
+            onSave={onSaveSettings}
+          />
+          <UpcomingQueueSection queue={queue} now={now?.()} />
+        </div>
+      ) : (
         <UpcomingQueueSection queue={queue} now={now?.()} />
-      </div>
+      )}
       <CampaignsSection
         campaigns={campaigns}
         templates={templates}

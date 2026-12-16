@@ -1,6 +1,7 @@
 "use client";
 
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -8,6 +9,8 @@ import {
   useOrderDetailModal,
 } from "@/components/orders/OrderDetailModal";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
+import { getChatByPhone } from "@/services/crmService";
 import { createWhatsAppOptOut } from "@/features/whatsapp/api/optouts.api";
 import { getWhatsAppSettings, updateWhatsAppSettings } from "@/features/whatsapp/api/settings.api";
 import { getMyWhatsAppPermissions, grantedCodes } from "@/features/whatsapp/api/settings-ops.api";
@@ -48,6 +51,7 @@ import type {
   WhatsAppConversationDetail,
   WhatsAppConversationFilters,
   WhatsAppConversationListPage,
+  WhatsAppConversationSummary,
 } from "@/features/whatsapp/models/conversation.model";
 import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
@@ -116,6 +120,9 @@ function ConversationsTabContent({
   const { auth, selectedStoreId } = useAuth();
   const queryClient = useQueryClient();
   const { openOrderDetail } = useOrderDetailModal();
+  const router = useRouter();
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
+  const hasCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
   const companyId = auth?.company?.id ?? auth?.user?.companyId ?? "none";
   const storesSource = auth?.company?.stores;
   const stores = useMemo(
@@ -364,6 +371,23 @@ function ConversationsTabContent({
     onNavigate(params.toString(), { replace: conversationId === null });
   };
 
+  // CRM v16 · cap. 20.5: con Ventas por chat, la respuesta se atiende en la Bandeja,
+  // cola Atención al cliente, con el pedido al lado.
+  const openInInbox = async (conversation: WhatsAppConversationSummary) => {
+    try {
+      const chat = await getChatByPhone(conversation.phone);
+      if (!chat) {
+        toast.error("Este cliente todavía no tiene chat en la Bandeja.");
+        return;
+      }
+      router.push(
+        `/comercial/ventas-chat/bandeja?c=${encodeURIComponent(chat.id)}&cola=atencion`,
+      );
+    } catch {
+      toast.error("No se pudo abrir la Bandeja. Intenta de nuevo.");
+    }
+  };
+
   const retryList = () => {
     setColumnExtra({});
     void (view === WHATSAPP_CONVERSATION_VIEWS.BOARD ? boardQuery.refetch() : listQuery.refetch());
@@ -396,6 +420,7 @@ function ConversationsTabContent({
         canConfigureAutoReply={canManage}
         canPersistAutoReply={settingsAvailable && !!settingsQuery.data}
         onSaveAutoReply={(values) => void saveAutoReply(values)}
+        onOpenInInbox={hasCrm ? (c) => void openInInbox(c) : undefined}
         onOpenOrder={(orderId) => openOrderDetail(orderId, { initialTab: "seguimiento" })}
       />
     </QuickRepliesProvider>

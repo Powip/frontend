@@ -101,8 +101,8 @@ export default function ConfiguracionPage() {
     ...(canSeeWhatsAppTab(auth?.user?.email)
       ? [
           {
-            title: "Notificaciones por WhatsApp",
-            description: "Avisos de envío por WhatsApp y conversaciones con tus clientes",
+            title: "WhatsApp y canales",
+            description: "Números, plantillas, avisos de envío, horarios y canales de mensajes",
             icon: WhatsAppIcon,
             href: WHATSAPP_TAB_ROUTE,
             color: "text-emerald-600",
