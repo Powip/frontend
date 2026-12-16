@@ -14,15 +14,11 @@ import {
 
 const PAGINA = 25;
 
-const AGENTES: { value: "" | PauAgente; label: string }[] = [
-  { value: "", label: "Las dos" },
-  { value: "interna", label: PAU_NOMBRE.interna },
-  { value: "crm", label: PAU_NOMBRE.crm },
-];
+/** Por ahora solo Pau CRM. La Pau principal aún no está disponible. */
+const AGENTE: PauAgente = "crm";
 
 /** Lo que Pau hizo o intentó hacer en la empresa. Solo lectura: el registro no se borra ni se edita. */
 export function PauRegistro({ version }: { version: number }) {
-  const [agente, setAgente] = useState<"" | PauAgente>("");
   const [filas, setFilas] = useState<PauFilaRegistro[]>([]);
   const [siguiente, setSiguiente] = useState<number | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -34,7 +30,7 @@ export function PauRegistro({ version }: { version: number }) {
       setError("");
       try {
         const page = await getPauRegistro(
-          { agente: agente || undefined, antesDeId, limite: PAGINA },
+          { agente: AGENTE, antesDeId, limite: PAGINA },
           signal,
         );
         setFilas((prev) => (antesDeId ? [...prev, ...page.filas] : page.filas));
@@ -45,7 +41,7 @@ export function PauRegistro({ version }: { version: number }) {
         if (!signal?.aborted) setCargando(false);
       }
     },
-    [agente],
+    [],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: version recarga cuando cambia algo
@@ -64,18 +60,6 @@ export function PauRegistro({ version }: { version: number }) {
             Cada acción que Pau hace o intenta queda aquí, con fecha y resultado. No se puede borrar.
           </p>
         </div>
-        <fieldset className="flex gap-2 border-0 p-0" aria-label="Filtrar por Pau">
-          {AGENTES.map((a) => (
-            <Button
-              key={a.value || "todas"}
-              size="sm"
-              variant={agente === a.value ? "default" : "outline"}
-              onClick={() => setAgente(a.value)}
-            >
-              {a.label}
-            </Button>
-          ))}
-        </fieldset>
       </div>
 
       {error ? (

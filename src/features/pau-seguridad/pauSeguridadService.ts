@@ -31,6 +31,8 @@ export interface PauEstadoResponse {
   leido: boolean;
   firma: PauFirma | null;
   agentes: PauResumen[];
+  /** La empresa trabaja con Pau CRM sin firmar consentimiento (lo decide ms-crm). */
+  consentimientoExento?: boolean;
 }
 
 export interface PauFilaRegistro {

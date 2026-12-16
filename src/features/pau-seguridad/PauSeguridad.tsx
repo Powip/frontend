@@ -302,36 +302,18 @@ function AgenteCard({
   const sinCambio =
     resumen.estado === "sin_consentimiento"
       ? "Primero firma el consentimiento."
-      : resumen.estado === "prueba_vencida"
-        ? "La prueba terminó."
-        : resumen.apagado?.nivel === "global"
-          ? "Powip la apagó para todas las empresas."
-          : "";
+      : resumen.apagado?.nivel === "global"
+        ? "Powip la apagó para todas las empresas."
+        : "";
 
   return (
     <Panel
       title={nombre}
       aside={<Badge variant={etiqueta.tono}>{etiqueta.label}</Badge>}
-      description={
-        resumen.agente === "interna"
-          ? "Consulta tus datos y cambia estados de pedidos con botón de confirmar. No maneja el CRM ni cierra ventas."
-          : "Atiende el CRM. Registra una venta solo como excepción, hasta S/ 600."
-      }
+      description="Atiende el CRM. Registra una venta solo como excepción, hasta S/ 600."
     >
       <div data-testid={`pau-${resumen.agente}`} className="space-y-4">
         <p className="text-sm">{pauExplicacion(resumen)}</p>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Plan</dt>
-          <dd className="font-medium">{resumen.dePago ? "De pago, sin prueba gratis" : "Prueba gratis de 3 días"}</dd>
-          {resumen.prueba ? (
-            <>
-              <dt className="text-muted-foreground">Prueba desde</dt>
-              <dd>{pauFecha(resumen.prueba.inicio)}</dd>
-              <dt className="text-muted-foreground">Termina</dt>
-              <dd>{pauFecha(resumen.prueba.vence)}</dd>
-            </>
-          ) : null}
-        </dl>
         <div className="flex items-center justify-between gap-4 rounded-xl bg-muted/50 p-3">
           <div className="text-sm">
             <p className="font-medium">{encendida ? "Encendida" : "Apagada"}</p>
@@ -374,19 +356,23 @@ function AgenteCard({
   );
 }
 
+/** Por ahora solo se muestra Pau CRM. La Pau principal aún no está disponible. */
+const AGENTES_VISIBLES: PauAgente[] = ["crm"];
+
 function EstadoTab({ data, onChanged }: { data: PauEstadoResponse; onChanged: () => void }) {
-  if (!data.leido || data.agentes.length === 0) {
+  const agentes = data.agentes.filter((a) => AGENTES_VISIBLES.includes(a.agente));
+  if (!data.leido || agentes.length === 0) {
     return (
       <Panel title="No pudimos leer el estado de Pau">
         <p className="text-sm text-muted-foreground">
-          Por seguridad, mientras no se pueda leer el estado, las dos Pau quedan apagadas. Recarga la página en un momento.
+          Por seguridad, mientras no se pueda leer el estado, Pau queda apagada. Recarga la página en un momento.
         </p>
       </Panel>
     );
   }
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      {data.agentes.map((a) => (
+      {agentes.map((a) => (
         <AgenteCard key={a.agente} resumen={a} onChanged={onChanged} />
       ))}
     </div>
@@ -394,8 +380,8 @@ function EstadoTab({ data, onChanged }: { data: PauEstadoResponse; onChanged: ()
 }
 
 /**
- * Seguridad de Pau para el dueño o administrador: consentimiento de datos, estado de la Pau principal
- * (prueba de 3 días) y de Pau CRM (de pago), con su interruptor, y el registro de lo que hace.
+ * Seguridad de Pau para el dueño o administrador: estado de Pau CRM con su interruptor, el registro de
+ * lo que hace y, si la empresa lo necesita, el consentimiento de datos.
  */
 export function PauSeguridad() {
   const [data, setData] = useState<PauEstadoResponse | null>(null);
@@ -421,7 +407,7 @@ export function PauSeguridad() {
 
   return (
     <main className="flex-1 p-4 md:p-8">
-      <HeaderConfig title="Seguridad de Pau" description="Consentimiento, estado y registro de lo que hace Pau" />
+      <HeaderConfig title="Seguridad de Pau" description="Estado y registro de lo que hace Pau" />
       <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
         {loadError ? (
           <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm font-medium text-red-700">
@@ -432,19 +418,23 @@ export function PauSeguridad() {
             <Loader2 className="size-4 animate-spin" /> Cargando…
           </div>
         ) : (
-          <Tabs defaultValue="consentimiento">
+          <Tabs defaultValue={data.consentimientoExento ? "estado" : "consentimiento"}>
             <TabsList>
-              <TabsTrigger value="consentimiento">
-                <ShieldCheck className="size-4" /> Consentimiento
-              </TabsTrigger>
+              {data.consentimientoExento ? null : (
+                <TabsTrigger value="consentimiento">
+                  <ShieldCheck className="size-4" /> Consentimiento
+                </TabsTrigger>
+              )}
               <TabsTrigger value="estado">
                 <CheckCircle2 className="size-4" /> Estado de Pau
               </TabsTrigger>
               <TabsTrigger value="registro">Registro</TabsTrigger>
             </TabsList>
-            <TabsContent value="consentimiento" className="mt-6">
-              <ConsentimientoTab data={data} onChanged={recargar} />
-            </TabsContent>
+            {data.consentimientoExento ? null : (
+              <TabsContent value="consentimiento" className="mt-6">
+                <ConsentimientoTab data={data} onChanged={recargar} />
+              </TabsContent>
+            )}
             <TabsContent value="estado" className="mt-6">
               <EstadoTab data={data} onChanged={recargar} />
             </TabsContent>

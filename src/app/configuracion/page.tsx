@@ -103,7 +103,7 @@ export default function ConfiguracionPage() {
       ? [
           {
             title: "Seguridad de Pau",
-            description: "Consentimiento de datos, estado de Pau y registro de lo que hace",
+            description: "Estado de Pau CRM y registro de lo que hace",
             icon: ShieldCheck,
             href: PAU_SEGURIDAD_ROUTE,
             color: "text-primary",
