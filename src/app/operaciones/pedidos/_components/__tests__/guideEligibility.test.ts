@@ -48,9 +48,10 @@ describe("getGuideBlockReason", () => {
   });
 
   it.each([
-    [{ courier: "Shalom" }],
+    [{ courier: "Shalom", deliveryAgency: "Shalom — Trujillo" }],
     [{ courierId: "c-1" }],
-    [{ courier: "Shalom", deliveryType: "PUNTO_EXTERNO" }],
+    [{ courier: "Shalom", deliveryType: "PUNTO_EXTERNO", deliveryAgency: "Shalom — Trujillo" }],
+    [{ courier: "Olva Courier", deliveryType: "PUNTO_EXTERNO" }],
   ])("PUNTO EXTERNO con courier (agencia) %o es elegible", (overrides) => {
     expect(
       getGuideBlockReason(sale({ deliveryType: "PUNTO EXTERNO", ...overrides })),
@@ -74,6 +75,31 @@ describe("getGuideBlockReason", () => {
         sale({ status: "PENDIENTE" as OrderStatus, deliveryType: "RETIRO TIENDA" }),
       ),
     ).toBe("STATUS_NOT_ALLOWED");
+  });
+});
+
+describe("agencia de Shalom por confirmar", () => {
+  const pending = { deliveryType: "PUNTO_EXTERNO", courier: "Shalom", deliveryAgency: null };
+
+  it("Shalom a agencia sin agencia de destino no arma guía", () => {
+    expect(getGuideBlockReason(sale(pending))).toBe("SHALOM_AGENCY_PENDING");
+    expect(getGuideBlockReason(sale({ ...pending, deliveryAgency: "  " }))).toBe("SHALOM_AGENCY_PENDING");
+    expect(guideBlockReasonLabel("SHALOM_AGENCY_PENDING", sale(pending))).toBe(
+      "Falta confirmar la agencia de Shalom de destino",
+    );
+  });
+
+  it("con la agencia elegida ya es elegible", () => {
+    expect(getGuideBlockReason(sale({ ...pending, deliveryAgency: "Shalom — Trujillo" }))).toBeNull();
+  });
+
+  it("no cambia para otros couriers ni para Shalom a domicilio", () => {
+    expect(getGuideBlockReason(sale({ ...pending, courier: "Olva Courier" }))).toBeNull();
+    expect(getGuideBlockReason(sale({ ...pending, deliveryType: "DOMICILIO" }))).toBeNull();
+  });
+
+  it("la guía y el estado se siguen mostrando primero", () => {
+    expect(getGuideBlockReason(sale({ ...pending, guideNumber: "G-1" }))).toBe("HAS_GUIDE");
   });
 });
 

@@ -66,7 +66,7 @@ import CustomerServiceModal from '@/components/modals/CustomerServiceModal';
 
 const axios = require('axios');
 
-function mockApi(opts: { courier?: string | null; agency?: string | null; snapshotAgency?: string | null }) {
+function mockApi(opts: { courier?: string | null; agency?: string | null; snapshotAgency?: string | null; deliveryType?: string }) {
   const receipt = {
     orderId: 'order-1',
     orderNumber: 'ORD-0001',
@@ -85,6 +85,7 @@ function mockApi(opts: { courier?: string | null; agency?: string | null; snapsh
     status: 'PENDIENTE',
     payments: [],
     courier: opts.courier ?? null,
+    ...(opts.deliveryType ? { deliveryType: opts.deliveryType } : {}),
     ...(opts.snapshotAgency ? { deliverySnapshot: { agency: opts.snapshotAgency } } : {}),
   };
   const impl = (url: string) => {
@@ -146,5 +147,19 @@ describe('CustomerServiceModal — Método de envío y Agencia de recojo', () =>
     renderModal();
 
     expect(await screen.findByTestId('detalle-agencia-recojo')).toHaveTextContent('Agencia de recojo: SHALOM - SURCO');
+  });
+
+  it('Shalom con recojo en agencia y sin agencia: muestra «Por confirmar»', async () => {
+    mockApi({ courier: 'Shalom', agency: null, deliveryType: 'PUNTO_EXTERNO' });
+    renderModal();
+
+    expect(await screen.findByTestId('detalle-agencia-recojo')).toHaveTextContent('Agencia de recojo: Por confirmar');
+  });
+
+  it('otro courier con recojo en agencia y sin agencia: sigue en «-»', async () => {
+    mockApi({ courier: 'Olva Courier', agency: null, deliveryType: 'PUNTO_EXTERNO' });
+    renderModal();
+
+    expect(await screen.findByTestId('detalle-agencia-recojo')).toHaveTextContent(/^Agencia de recojo:\s*-$/);
   });
 });

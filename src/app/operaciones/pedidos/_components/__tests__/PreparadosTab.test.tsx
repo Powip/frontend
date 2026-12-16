@@ -223,6 +223,13 @@ jest.mock("@/components/ventas/SalesTableFilters", () => {
 });
 
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() } }));
+jest.mock("@/components/atencion-cliente/cc-v2/CcShalomAgencyPicker", () => ({
+  CcShalomAgencyPicker: ({ orderId, onSaved }: { orderId: string; onSaved: () => void }) => (
+    <button type="button" data-testid={`picker-${orderId}`} onClick={onSaved}>
+      elegir agencia
+    </button>
+  ),
+}));
 // Qué parte de la selección cumple los filtros lo decide el servidor; aquí no hay filtros activos.
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/hooks/useOperationsPedidos", () => ({
@@ -504,6 +511,30 @@ describe("PreparadosTab — asignar a guía", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("No tiene tipo de entrega configurado")).toBeInTheDocument();
     expect(within(dialog).queryByText(/retiro en tienda/i)).not.toBeInTheDocument();
+  });
+
+  it("Shalom con recojo en agencia y sin agencia: la fila dice «Agencia por confirmar», la revisión pide elegirla y al guardar recarga", async () => {
+    const user = userEvent.setup();
+    const actions = makeActions({ onAgencySaved: jest.fn() });
+    renderTab([makeSale({ id: "sale-shalom", orderNumber: "ORD-SHALOM-1", deliveryType: "PUNTO_EXTERNO", courier: "Shalom", deliveryAgency: null })], actions);
+
+    expect(screen.getByTestId("agencia-por-confirmar")).toHaveTextContent("Agencia por confirmar");
+    await selectLastRow(user);
+    await user.click(bulkGuideButton("0 de 1"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Falta confirmar la agencia de Shalom de destino")).toBeInTheDocument();
+    await user.click(within(dialog).getByTestId("picker-sale-shalom"));
+    expect(actions.onAgencySaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("Shalom con agencia elegida u otro courier sin agencia: no se marcan «por confirmar»", () => {
+    renderTab([
+      makeSale({ id: "sale-a", orderNumber: "ORD-A", deliveryType: "PUNTO_EXTERNO", courier: "Shalom", deliveryAgency: "Shalom — LIMA - JESUS MARIA" }),
+      makeSale({ id: "sale-b", orderNumber: "ORD-B", deliveryType: "PUNTO_EXTERNO", courier: "Olva Courier", deliveryAgency: null }),
+    ]);
+
+    expect(screen.queryByTestId("agencia-por-confirmar")).not.toBeInTheDocument();
   });
 
   it("selección mixta: lista los bloqueados con motivo, permite editar solo el de retiro y genera explícitamente para los elegibles", async () => {

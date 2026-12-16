@@ -320,7 +320,7 @@ describe("Registrar venta — comportamiento degradado", () => {
     // Shalom sin ficha = recojo en agencia.
     await user.selectOptions(method(), "Shalom");
     expect(screen.getByText("Recojo en agencia")).toBeInTheDocument();
-    expect(screen.getByText("Agencia de Shalom (destino) *")).toBeInTheDocument();
+    expect(screen.getByText("Agencia de Shalom (destino) (opcional)")).toBeInTheDocument();
     // El resto, a domicilio; el id sale de la lista de la empresa.
     await user.selectOptions(method(), "Motorizado");
     expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();

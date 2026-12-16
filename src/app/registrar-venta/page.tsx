@@ -89,6 +89,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { PacksProvider, usePacks } from "@/contexts/PacksContext";
 import { DeliveryType, OrderType, type SalesChannel } from "@/enum/Order.enum";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
+import { PickupContactField } from "./PickupContactField";
+import { pickupContactError, pickupContactForm, pickupContactPayload, type PickupContactForm } from "./pickupContact";
 import type { ShalomAgencyOption } from "@/services/shalomService";
 import { usePacksEngine } from "@/hooks/usePacksEngine";
 import { useSaleEngine } from "@/hooks/useSaleEngine";
@@ -344,6 +346,8 @@ function RegistrarVentaContent() {
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
+  // Persona que recoge en agencia; `null` = recoge el titular.
+  const [pickupContact, setPickupContact] = useState<PickupContactForm | null>(null);
   // `api_name` de la agencia Shalom elegida en el buscador (solo para marcarla en el selector).
   const [shalomAgencyApiName, setShalomAgencyApiName] = useState("");
   // `id_agencia` (ter_id) de la agencia elegida en el catálogo; se borra si se escribe el nombre a mano.
@@ -772,6 +776,7 @@ function RegistrarVentaContent() {
     const loadedClientForm = clientToFormFields(cust);
     setClientForm(loadedClientForm);
     setOrderDeliveryAgency(orderData.deliverySnapshot?.agency ?? "");
+    setPickupContact(pickupContactForm(orderData.pickupContact));
     setShalomAgencyApiName("");
     setShalomAgencyId("");
     setShalomCatalogDown(false);
@@ -1257,6 +1262,7 @@ function RegistrarVentaContent() {
       customerNotes: "",
     });
     setOrderDeliveryAgency("");
+    setPickupContact(null);
     setShalomAgencyApiName("");
     setShalomAgencyId("");
     setShalomCatalogDown(false);
@@ -1701,6 +1707,9 @@ function RegistrarVentaContent() {
         ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim()
           ? { delivery: { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } }
           : {}),
+        ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && pickupContactPayload(pickupContact)
+          ? { pickupContact: pickupContactPayload(pickupContact) }
+          : {}),
         sellerName: sellerDisplayName || null,
 
         // --- Modo de impuestos ---
@@ -1904,6 +1913,7 @@ function RegistrarVentaContent() {
                   googleMapsUrl: (clientMapsLink.valid ? clientMapsLink.url : clientForm.googleMapsUrl) || null,
                 } }
               : deliveryChanges ? { delivery: deliveryChanges } : {}),
+            ...(pickupChanged ? { pickupContact: nextPickup } : {}),
             items: cart.map((item) => ({
               ...buildOrderItem(item),
               // Campos de promo del día (solo para items nuevos cuando isPromo=true)
@@ -2498,17 +2508,24 @@ function RegistrarVentaContent() {
   const hasValidCourier = Boolean(orderDetails.enviaPor) &&
     (Boolean(orderId) || chosenIsOther || !!chosenCourier);
   const hasDeliveryAgency = !!orderDeliveryAgency.trim();
+  // Shalom: la agencia de destino es opcional mientras el pedido no tenga entrega propia guardada. Sin agencia el
+  // pedido queda «Por confirmar» y se elige después (Gestión CC); sin agencia no se genera ni se envía la guía.
+  const shalomAgencyOptional = shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderData?.deliverySnapshot;
+  const shalomAgencyPending = shalomAgencyOptional && !hasDeliveryAgency;
 
   const hasValidDelivery = orderData?.deliverySnapshot
     ? orderDetails.deliveryType === DeliveryType.DOMICILIO ||
       (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && hasDeliveryAgency)
     : orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ||
     (orderDetails.deliveryType === DeliveryType.DOMICILIO && hasValidCourier) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && hasDeliveryAgency);
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && (hasDeliveryAgency || shalomChosen)) ||
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderId && shalomChosen);
   const deliveryChecklistMessage =
     !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
       ? "Elige el método de envío"
-      : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
+      : hasValidDelivery && shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
+        ? "Agencia de Shalom por confirmar"
+        : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !agencyDeliveryAllowed
         // Pedido antiguo guardado en agencia sin entrega propia: el campo de agencia no se ofrece (no se puede guardar).
         ? "Este pedido no admite recojo en agencia: elige «A domicilio» u otro método de envío"
         : orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !hasDeliveryAgency
@@ -2537,7 +2554,10 @@ function RegistrarVentaContent() {
     !!clientForm.address.trim();
   const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict && !clientDataBlocked;
 
+  const pickupError = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? pickupContactError(pickupContact) : null;
+
   const canSubmit =
+    !pickupError &&
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
     !!saleContext.data &&
     !saleContext.isError &&
@@ -2577,6 +2597,7 @@ function RegistrarVentaContent() {
         : "Completa los datos del cliente (nombre, dirección y distrito)",
     },
     ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular del cliente antes de continuar" }] : []),
+    ...(pickupError ? [{ ok: false, msg: pickupError }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -2601,6 +2622,8 @@ function RegistrarVentaContent() {
     ? { ...destinationChanges, agency: orderDeliveryAgency.trim() || null, ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) }
     : destinationChanges;
   const hasClientChanges = Object.keys(clientChanges).length > 0 || agencyChanged;
+  const nextPickup = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? pickupContactPayload(pickupContact) : null;
+  const pickupChanged = JSON.stringify(nextPickup) !== JSON.stringify(pickupContactPayload(pickupContactForm(orderData?.pickupContact)));
 
   if (!auth) return null;
 
@@ -4076,14 +4099,14 @@ function RegistrarVentaContent() {
                       <div className="md:col-span-2 space-y-1">
                         {shalomCatalogDown ? (
                           <>
-                            <Label htmlFor="order-shalom-agency-text">Agencia de Shalom (destino) *</Label>
+                            <Label htmlFor="order-shalom-agency-text">{shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}</Label>
                             <Input
                               id="order-shalom-agency-text"
                               value={orderDeliveryAgency.replace(/^Shalom — /, "")}
                               maxLength={140}
                               disabled={isSubmitting}
                               placeholder="Ej.: Trujillo Av. España"
-                              aria-invalid={!hasDeliveryAgency}
+                              aria-invalid={!shalomAgencyOptional && !hasDeliveryAgency}
                               onChange={(event) => {
                                 const text = event.target.value;
                                 setOrderDeliveryAgency(text.trim() ? `Shalom — ${text}`.slice(0, 150) : "");
@@ -4097,7 +4120,7 @@ function RegistrarVentaContent() {
                           </>
                         ) : (
                           <ShalomAgencyField
-                            label="Agencia de Shalom (destino) *"
+                            label={shalomAgencyOptional ? "Agencia de Shalom (destino) (opcional)" : "Agencia de Shalom (destino) *"}
                             selectedAgency={shalomAgencyApiName}
                             onSelect={handleShalomAgencySelect}
                             onClear={() => {
@@ -4112,7 +4135,7 @@ function RegistrarVentaContent() {
                               district: clientForm.district,
                             }}
                             disabled={isSubmitting}
-                            required={!hasDeliveryAgency}
+                            required={!shalomAgencyOptional && !hasDeliveryAgency}
                           />
                         )}
                         {hasDeliveryAgency && (
@@ -4120,7 +4143,26 @@ function RegistrarVentaContent() {
                             Agencia elegida: <span className="font-medium text-foreground">{orderDeliveryAgency}</span>
                           </p>
                         )}
+                        {shalomAgencyPending && (
+                          <p className="text-sm text-muted-foreground" data-testid="shalom-agencia-por-confirmar">
+                            Agencia: <span className="font-medium text-foreground">Por confirmar</span>. Puedes registrar la venta sin agencia y elegirla
+                            después; sin agencia no se podrá generar ni enviar la guía de Shalom.
+                          </p>
+                        )}
                       </div>
+                    )}
+                    {/* Pedido ya guardado sin entrega propia (p. ej. importado) con Shalom: la agencia se elige desde Gestión CC */}
+                    {!!orderId && !agencyDeliveryAllowed && shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && (
+                      <div className="md:col-span-2" data-testid="shalom-agencia-por-confirmar">
+                        <p className="text-sm text-muted-foreground">
+                          Agencia de Shalom: <span className="font-medium text-foreground">Por confirmar</span>. Elígela desde Gestión CC (tarjeta del pedido);
+                          sin agencia no se podrá generar ni enviar la guía de Shalom.
+                        </p>
+                      </div>
+                    )}
+
+                    {orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && (
+                      <PickupContactField value={pickupContact} onChange={setPickupContact} disabled={isSubmitting} shalom={shalomChosen} />
                     )}
 
                     {/* Envío cobrado al cliente (6.4): con domicilio o agencia */}
