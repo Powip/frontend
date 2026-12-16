@@ -31,7 +31,7 @@ import {
 import { listQuotations, quotationError } from "@/services/quotationService";
 import { adjustStock } from "@/services/stockAdjustmentService";
 import type { Quotation } from "@/types/quotations";
-import { Campo, inputCls, PinDialog, POS_KEYS, Tabla } from "../PosUi";
+import { Campo, inputCls, POS_KEYS, Tabla } from "../PosUi";
 import { fechaHora, type LineaCarrito, r2, r3, soles } from "../posCalc";
 import { CARRITO_VACIO, type Carrito, type ItemCatalogo, nombreItem, useCatalogo } from "./carrito";
 
@@ -504,13 +504,30 @@ const MOTIVOS_DEVOLUCION = [
   "Otro",
 ];
 
+const CANALES: Record<string, string> = {
+  POS: "Punto de venta",
+  TIENDA_FISICA: "Tienda física",
+  WHATSAPP: "WhatsApp",
+  WEB: "Web",
+  SHOPIFY: "Shopify",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook",
+  TIKTOK: "TikTok",
+  LLAMADA: "Llamada",
+};
+
+function canalCompra(canal: string | null | undefined) {
+  if (!canal) return "—";
+  const clave = canal.trim().toUpperCase().replace(/\s+/g, "_");
+  return CANALES[clave] ?? canal;
+}
+
 export function DevolucionPanel({
   caja,
-  acceso,
   filas,
 }: {
   caja: PosCaja;
-  acceso: PosAcceso;
+  acceso?: PosAcceso;
   filas: ItemCatalogo[];
 }) {
   const qc = useQueryClient();
@@ -520,13 +537,12 @@ export function DevolucionPanel({
   const [cantidades, setCantidades] = useState<Record<number, number>>({});
   const [tipo, setTipo] = useState<"REEMBOLSO" | "CAMBIO">("REEMBOLSO");
   const [motivo, setMotivo] = useState(MOTIVOS_DEVOLUCION[0]);
-  const [pedirPin, setPedirPin] = useState(false);
   const [hecha, setHecha] = useState<(PosDevolucion & { stockOk: boolean }) | null>(null);
 
   const busqueda = useQuery({
     queryKey: ["pos", "devolucion-buscar", buscado],
     queryFn: () => posApi.buscarDevolucion(buscado),
-    enabled: buscado.length >= 4,
+    enabled: buscado.length >= 3,
     retry: false,
   });
   const elegir = (r: PosDevolucionResultado) => {
@@ -540,11 +556,9 @@ export function DevolucionPanel({
     sel: cantidades[i.indice] ?? 0,
   }));
   const monto = r2(lineas.reduce((s, l) => s + l.precioNeto * l.sel, 0));
-  const conPin =
-    !!elegida && (!elegida.dentroDePolitica || monto > acceso.config.montoReembolsoPin);
 
   const devolver = useMutation({
-    mutationFn: async (pin?: string) => {
+    mutationFn: async () => {
       const origen = elegida as PosDevolucionResultado;
       const d = await posApi.crearDevolucion({
         cajaId: caja.id,
@@ -552,7 +566,6 @@ export function DevolucionPanel({
         items: lineas.filter((l) => l.sel > 0).map((l) => ({ indice: l.indice, cantidad: l.sel })),
         tipo,
         motivo,
-        ...(pin ? { pin } : {}),
       });
       // El stock vuelve al almacén del punto de venta con el ajuste de inventario que ya existe en Powip.
       let stockOk = true;
@@ -587,8 +600,7 @@ export function DevolucionPanel({
   });
   const confirmar = () => {
     if (monto <= 0) return toast.error("Indica cuántas unidades se devuelven.");
-    if (conPin) return setPedirPin(true);
-    devolver.mutate(undefined);
+    devolver.mutate();
   };
 
   return (
@@ -597,10 +609,10 @@ export function DevolucionPanel({
         valor={q}
         onValor={setQ}
         onBuscar={() => setBuscado(q.trim())}
-        placeholder="N° de orden (POS-0001 o ORD-118223)"
+        placeholder="Teléfono, nombre, DNI o N° de orden (POS-0001, ORD-118223)"
       />
-      {buscado.length > 0 && buscado.length < 4 && (
-        <p className="mt-2 text-sm text-muted-foreground">Escribe al menos 4 caracteres.</p>
+      {buscado.length > 0 && buscado.length < 3 && (
+        <p className="mt-2 text-sm text-muted-foreground">Escribe al menos 3 caracteres.</p>
       )}
       {busqueda.isFetching && <Cargando />}
       {busqueda.isError && (
@@ -629,7 +641,7 @@ export function DevolucionPanel({
           <Tabla
             filas={busqueda.data.resultados}
             clave={(r) => `${r.origen}-${r.ventaId ?? r.orderId}`}
-            vacio="No se encontró una venta entregada con ese número."
+            vacio="No se encontró una venta entregada para esa búsqueda."
             columnas={[
               { titulo: "Orden", celda: (r) => <b>{r.numero}</b> },
               {
@@ -637,6 +649,7 @@ export function DevolucionPanel({
                 celda: (r) => (r.origen === "POS" ? "Venta en mostrador" : "Pedido"),
               },
               { titulo: "Cliente", celda: (r) => r.cliente },
+              { titulo: "Canal", celda: (r) => canalCompra(r.canal) },
               { titulo: "Fecha", celda: (r) => fechaHora(r.fecha) },
               { titulo: "Total", celda: (r) => soles(r.total), derecha: true },
               {
@@ -645,7 +658,7 @@ export function DevolucionPanel({
                   r.dentroDePolitica ? (
                     <Badge variant="success">Dentro del plazo</Badge>
                   ) : (
-                    <Badge variant="warning">{r.dias} días · con PIN</Badge>
+                    <Badge variant="warning">{r.dias} días · fuera del plazo</Badge>
                   ),
               },
               {
@@ -729,12 +742,6 @@ export function DevolucionPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-foreground">
               Monto: <b data-testid="pos-devolucion-monto">{soles(monto)}</b>
-              {conPin && (
-                <span className="text-yellow-700 dark:text-yellow-400">
-                  {" "}
-                  · necesita PIN de supervisor
-                </span>
-              )}
             </p>
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setElegida(null)}>
@@ -752,19 +759,6 @@ export function DevolucionPanel({
           </div>
         </div>
       )}
-      <PinDialog
-        open={pedirPin}
-        detalle={
-          elegida?.dentroDePolitica
-            ? `El monto supera ${soles(acceso.config.montoReembolsoPin)}.`
-            : `La venta pasó el plazo de ${acceso.config.diasDevolucion} días para devoluciones.`
-        }
-        onClose={() => setPedirPin(false)}
-        onOk={(pin) => {
-          setPedirPin(false);
-          devolver.mutate(pin);
-        }}
-      />
     </Seccion>
   );
 }

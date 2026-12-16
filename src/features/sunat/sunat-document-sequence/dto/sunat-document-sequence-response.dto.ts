@@ -17,4 +17,6 @@ export interface SunatDocumentSequenceResponseDto {
   series: string;
   nextCorrelative: number;
   isDefault: boolean;
+  /** Punto de venta POS al que está asignada la serie; null/ausente = serie general. */
+  posPointId?: string | null;
 }

@@ -21,12 +21,7 @@ export interface PosConfig {
   addonActive: boolean;
   plan: PosPlanId;
   permitirStockCero: boolean;
-  descuentoMaxPct: number;
-  diferenciaMaxCaja: number;
-  montoReembolsoPin: number;
   diasDevolucion: number;
-  tienePin: boolean;
-  nombreSupervisor: string | null;
   activadoEn: string | null;
 }
 
@@ -209,7 +204,6 @@ export interface PosVentaInput {
   mesaId?: string;
   origen?: "VENTA" | "COTIZACION" | "MESA" | "OFFLINE";
   referencia?: string;
-  pin?: string;
   vendidaEn?: string;
 }
 
@@ -225,7 +219,13 @@ export interface PosVenta {
   comprobanteTipo: PosComprobante;
   comprobanteSerie: string;
   comprobanteNumero: number;
+  /** NO_APLICA (nota de venta) | PENDIENTE | ACEPTADO | RECHAZADO. */
   sunatEstado: string;
+  /** Número SUNAT real (lo pone ms-sunat al aceptar); null mientras no exista. */
+  sunatSerie?: string | null;
+  sunatCorrelativo?: string | null;
+  sunatError?: string | null;
+  sunatDocumentId?: string | null;
   cliente: (PosClienteVenta & { ruc?: string; razonSocial?: string }) | null;
   items: PosVentaItem[];
   pagos: PosPago[];
@@ -296,6 +296,8 @@ export interface PosDevolucionResultado {
   numero: string;
   comprobante: string | null;
   cliente: string;
+  /** Canal de compra (POS, WhatsApp, Web, Tienda física...). */
+  canal?: string | null;
   fecha: string;
   total: number;
   dias: number;
@@ -423,12 +425,25 @@ export interface PosRango {
   cajaId?: string;
   q?: string;
   mias?: "1";
+  sunatEstado?: "PENDIENTE" | "ACEPTADO" | "RECHAZADO";
+}
+
+export type PosSunatEstado = "ACEPTADO" | "RECHAZADO" | "PENDIENTE";
+
+export interface PosSunatResultado {
+  sunatDocumentId?: string;
+  serie?: string;
+  correlativo?: string;
+  estado: PosSunatEstado;
+  error?: string;
 }
 
 const get = async <T>(ruta: string, params?: object) =>
   (await axiosAuth.get<T>(`${POS}${ruta}`, { params })).data;
 const post = async <T>(ruta: string, body?: unknown) =>
   (await axiosAuth.post<T>(`${POS}${ruta}`, body)).data;
+const patch = async <T>(ruta: string, body?: unknown) =>
+  (await axiosAuth.patch<T>(`${POS}${ruta}`, body)).data;
 const put = async <T>(ruta: string, body?: unknown) =>
   (await axiosAuth.put<T>(`${POS}${ruta}`, body)).data;
 const del = async <T>(ruta: string) => (await axiosAuth.delete<T>(`${POS}${ruta}`)).data;
@@ -437,11 +452,8 @@ export const posApi = {
   acceso: () => get<PosAcceso>("/acceso"),
   activar: (plan: PosPlanId) => post<PosAcceso>("/activar", { plan }),
   guardarConfig: (
-    body: Partial<Omit<PosConfig, "companyId" | "addonActive" | "tienePin" | "activadoEn">> & {
-      pinSupervisor?: string;
-    },
+    body: Partial<Omit<PosConfig, "companyId" | "addonActive" | "activadoEn">>,
   ) => put<PosAcceso>("/config", body),
-  validarPin: (pin: string) => post<{ supervisor: string }>("/supervisor/validar-pin", { pin }),
   plan: () => get<PosPlanUso>("/plan"),
 
   puntosVenta: () => get<PosPuntoVenta[]>("/puntos-venta"),
@@ -466,7 +478,6 @@ export const posApi = {
       efectivoContado: number;
       conteo?: PosConteo;
       observacion?: string;
-      pin?: string;
       lecturas?: PosLectura[];
     },
   ) => post<PosCaja>(`/cajas/${id}/cerrar`, body),
@@ -480,7 +491,10 @@ export const posApi = {
   crearVenta: (body: PosVentaInput) => post<PosVenta>("/ventas", body),
   ventas: (rango?: PosRango) => get<PosVenta[]>("/ventas", rango),
   venta: (id: string) => get<PosVenta>(`/ventas/${id}`),
-  anularVenta: (id: string, body: { motivo: string; pin: string }) =>
+  /** Guarda en la venta el resultado de emitir su boleta/factura en SUNAT. */
+  registrarSunat: (id: string, body: PosSunatResultado) =>
+    patch<PosVenta>(`/ventas/${id}/sunat`, body),
+  anularVenta: (id: string, body: { motivo: string }) =>
     post<PosVenta>(`/ventas/${id}/anular`, body),
 
   suspendidas: (puntoVentaId: string) => get<PosSuspendida[]>("/suspendidas", { puntoVentaId }),
@@ -501,7 +515,6 @@ export const posApi = {
   buscarDevolucion: (q: string) =>
     get<{
       diasDevolucion: number;
-      montoReembolsoPin: number;
       resultados: PosDevolucionResultado[];
     }>("/devoluciones/buscar", { q }),
   devoluciones: (rango?: PosRango) => get<Array<Record<string, unknown>>>("/devoluciones", rango),
@@ -512,7 +525,6 @@ export const posApi = {
     items: Array<{ indice: number; cantidad: number }>;
     tipo: "REEMBOLSO" | "CAMBIO";
     motivo: string;
-    pin?: string;
   }) => post<PosDevolucion>("/devoluciones", body),
   marcarStockReingresado: (id: string) => post<unknown>(`/devoluciones/${id}/stock-reingresado`),
   vale: (codigo: string) => get<PosVale>(`/vales/${encodeURIComponent(codigo)}`),

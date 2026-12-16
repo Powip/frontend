@@ -43,6 +43,8 @@ export interface SunatDocumentRequestDto {
   series: string;
   /** Issuer SUNAT profile (RUC). Omitted = the company's default profile. */
   sunatProfileId?: string;
+  /** Punto de venta del POS que emite: ms-sunat lo usa para elegir y registrar la serie del punto. */
+  posPointId?: string;
   customer?: SunatDocumentCustomerRequestDto;
   totals: SunatDocumentTotalsRequestDto;
   items: SunatDocumentLineItemRequestDto[];

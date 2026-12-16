@@ -145,7 +145,8 @@ function VentasRechazadas({
           ? "1 venta hecha sin conexión no se registró."
           : `${rechazadas.length} ventas hechas sin conexión no se registraron.`}{" "}
         <span className="font-normal text-foreground">
-          El cliente ya pagó: corrige el motivo y reintenta, o descártala si ya la registraste de otra forma.
+          El cliente ya pagó: corrige el motivo y reintenta, o descártala si ya la registraste de
+          otra forma.
         </span>
       </p>
       <ul className="space-y-2">
@@ -169,7 +170,12 @@ function VentasRechazadas({
                 <p className="text-xs text-destructive">Motivo: {r.motivo}</p>
               </div>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={!enLinea} onClick={() => onReintentar(uuid)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!enLinea}
+                  onClick={() => onReintentar(uuid)}
+                >
                   Reintentar
                 </Button>
                 {porDescartar === uuid ? (
@@ -223,6 +229,13 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [ticket, setTicket] = useState<PosVenta | null>(null);
 
+  // Boletas y facturas de este punto que SUNAT aún no confirmó (se reintentan desde su ticket).
+  const pendientesSunat = useQuery({
+    queryKey: ["pos", "ventas", "sunat-pendientes", pv.id],
+    queryFn: () => posApi.ventas({ sunatEstado: "PENDIENTE", puntoVentaId: pv.id }),
+    staleTime: 15_000,
+    retry: false,
+  });
   const resumen = useQuery({
     queryKey: POS_KEYS.resumenCaja(caja.id),
     queryFn: () => posApi.resumenCaja(caja.id),
@@ -371,6 +384,25 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
             onClick={() => void cola.sincronizar()}
           >
             Enviar ahora
+          </Button>
+        </div>
+      )}
+
+      {(pendientesSunat.data?.length ?? 0) > 0 && (
+        <div
+          data-testid="pos-pendientes-sunat"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-300"
+        >
+          <span>
+            {pendientesSunat.data?.length} comprobante(s) pendientes en SUNAT. Abre el ticket y usa
+            «Reintentar SUNAT».
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setTicket(pendientesSunat.data?.[0] ?? null)}
+          >
+            Ver el primero
           </Button>
         </div>
       )}

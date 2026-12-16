@@ -41,6 +41,53 @@ export const nombreItem = (i: Pick<ItemCatalogo, "productName" | "attributes">) 
   return attrs ? `${i.productName} · ${attrs}` : i.productName;
 };
 
+/** Solo los atributos de la variante («Rojo · M»); si no tiene, el SKU. */
+export const nombreVariante = (i: Pick<ItemCatalogo, "attributes" | "sku">) => {
+  const attrs = Object.values(i.attributes ?? {})
+    .filter(Boolean)
+    .join(" · ");
+  return attrs || i.sku;
+};
+
+export interface GrupoProducto {
+  clave: string;
+  productName: string;
+  imageUrl?: string | null;
+  variantes: ItemCatalogo[];
+  precioMin: number;
+  precioMax: number;
+  stockTotal: number;
+}
+
+/** Una fila por producto: agrupa las variantes por productId (o por nombre si no lo trae). */
+export function agruparPorProducto(items: ItemCatalogo[]): GrupoProducto[] {
+  const mapa = new Map<string, GrupoProducto>();
+  for (const i of items) {
+    const clave = i.productId || `n:${i.productName.trim().toLowerCase()}`;
+    const precio = Number(i.price) || 0;
+    const stock = Number(i.availableStock) || 0;
+    const g = mapa.get(clave);
+    if (!g) {
+      mapa.set(clave, {
+        clave,
+        productName: i.productName,
+        imageUrl: i.imageUrl,
+        variantes: [i],
+        precioMin: precio,
+        precioMax: precio,
+        stockTotal: stock,
+      });
+      continue;
+    }
+    g.variantes.push(i);
+    g.precioMin = Math.min(g.precioMin, precio);
+    g.precioMax = Math.max(g.precioMax, precio);
+    g.stockTotal += stock;
+    if (!g.imageUrl && i.imageUrl) g.imageUrl = i.imageUrl;
+  }
+  return [...mapa.values()];
+}
+
 /** Almacenes de la empresa y stock por almacén. Vender usa el del punto de venta; «Buscar inventario», todos. */
 export function useCatalogo(pv: PosPuntoVenta | null | undefined, todos = false) {
   const { auth } = useAuth();
@@ -279,7 +326,7 @@ const uuid = () =>
       });
 
 /** Arma el cuerpo de POST /pos/ventas. El servidor recalcula totales, pagos y vuelto. */
-export function armarVenta(c: Carrito, caja: PosCaja, pin?: string): PosVentaInput {
+export function armarVenta(c: Carrito, caja: PosCaja): PosVentaInput {
   const { e, totales } = c;
   return {
     clientUuid: uuid(),
@@ -305,7 +352,6 @@ export function armarVenta(c: Carrito, caja: PosCaja, pin?: string): PosVentaInp
     ...(e.mesaId ? { mesaId: e.mesaId } : {}),
     origen: e.origen,
     ...(e.referencia ? { referencia: e.referencia } : {}),
-    ...(pin ? { pin } : {}),
   };
 }
 

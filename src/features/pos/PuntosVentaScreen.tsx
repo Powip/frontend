@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +28,15 @@ import {
   posApi,
 } from "@/services/posService";
 import { Campo, inputCls, POS_KEYS, PosFrame, RUBROS, rubroLabel, Tabla } from "./PosUi";
-import { type ItemCatalogo, nombreItem, useCatalogo, useProductoConfig } from "./vender/carrito";
+import {
+  agruparPorProducto,
+  type GrupoProducto,
+  type ItemCatalogo,
+  nombreItem,
+  nombreVariante,
+  useCatalogo,
+  useProductoConfig,
+} from "./vender/carrito";
 
 const refrescar = (qc: ReturnType<typeof useQueryClient>) =>
   qc.invalidateQueries({ queryKey: ["pos"] });
@@ -138,10 +146,6 @@ function PuntoVentaDialog({
   const confirmar = () => {
     if (f.nombre.trim().length < 2) return setError("Escribe el nombre del punto de venta.");
     if (!f.storeId || !f.inventoryId) return setError("Elige la tienda y el almacén vinculado.");
-    if (!/^B[A-Z0-9]{3}$/i.test(f.serieBoleta.trim()))
-      return setError("La serie de boleta empieza con B y tiene 4 caracteres.");
-    if (!/^F[A-Z0-9]{3}$/i.test(f.serieFactura.trim()))
-      return setError("La serie de factura empieza con F y tiene 4 caracteres.");
     setError("");
     guardar.mutate();
   };
@@ -278,20 +282,26 @@ function PuntoVentaDialog({
           </Campo>
           <Campo label="Serie de boleta">
             <input
-              value={f.serieBoleta}
-              maxLength={4}
-              onChange={(e) => setF({ ...f, serieBoleta: e.target.value })}
+              value=""
+              placeholder="Se asigna en Configuración SUNAT"
+              readOnly
+              disabled
               className={inputCls}
             />
           </Campo>
           <Campo label="Serie de factura">
             <input
-              value={f.serieFactura}
-              maxLength={4}
-              onChange={(e) => setF({ ...f, serieFactura: e.target.value })}
+              value=""
+              placeholder="Se asigna en Configuración SUNAT"
+              readOnly
+              disabled
               className={inputCls}
             />
           </Campo>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Se asigna en Configuración SUNAT (Series y Correlativos, columna «Punto de venta»). Sin
+            serie asignada, el punto emite con la serie general.
+          </p>
           <fieldset className="sm:col-span-2">
             <legend className="mb-1 text-xs font-medium text-muted-foreground">
               Cajeros que pueden abrir caja aquí (el dueño siempre puede)
@@ -412,88 +422,42 @@ function PuntosVenta({ puntos, cargando }: { puntos: PosPuntoVenta[]; cargando: 
   );
 }
 
-// ---------------------------------------------------------------- Reglas y supervisor
+// ---------------------------------------------------------------- Reglas
 
 function Reglas({ acceso }: { acceso: PosAcceso }) {
   const qc = useQueryClient();
   const c = acceso.config;
   const [f, setF] = useState({
-    nombreSupervisor: c.nombreSupervisor ?? "",
-    pinSupervisor: "",
-    descuentoMaxPct: String(c.descuentoMaxPct),
-    diferenciaMaxCaja: String(c.diferenciaMaxCaja),
-    montoReembolsoPin: String(c.montoReembolsoPin),
     diasDevolucion: String(c.diasDevolucion),
     permitirStockCero: c.permitirStockCero,
   });
   const guardar = useMutation({
     mutationFn: () =>
       posApi.guardarConfig({
-        nombreSupervisor: f.nombreSupervisor.trim() || undefined,
-        ...(f.pinSupervisor ? { pinSupervisor: f.pinSupervisor } : {}),
-        descuentoMaxPct: Number(f.descuentoMaxPct),
-        diferenciaMaxCaja: Number(f.diferenciaMaxCaja),
-        montoReembolsoPin: Number(f.montoReembolsoPin),
         diasDevolucion: Math.round(Number(f.diasDevolucion)),
         permitirStockCero: f.permitirStockCero,
       }),
     onSuccess: () => {
       toast.success("Reglas del POS guardadas.");
-      setF((x) => ({ ...x, pinSupervisor: "" }));
       refrescar(qc);
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudieron guardar las reglas.")),
   });
-  const confirmar = () => {
-    if (f.pinSupervisor && !/^\d{4}$/.test(f.pinSupervisor))
-      return toast.error("El PIN debe tener 4 dígitos.");
-    guardar.mutate();
-  };
-  const campo = (
-    k: "descuentoMaxPct" | "diferenciaMaxCaja" | "montoReembolsoPin" | "diasDevolucion",
-    label: string,
-  ) => (
-    <Campo label={label}>
-      <input
-        type="number"
-        min="0"
-        value={f[k]}
-        onChange={(e) => setF({ ...f, [k]: e.target.value })}
-        className={inputCls}
-      />
-    </Campo>
-  );
   return (
-    <Seccion titulo="Reglas y PIN de supervisor">
+    <Seccion titulo="Reglas del punto de venta">
       <p className="-mt-1 mb-3 text-sm text-muted-foreground">
-        El PIN autoriza descuentos altos, anulaciones, devoluciones grandes, diferencias de caja y
-        ventas sin stock. Todo queda en Auditoría.
+        Plazo de devoluciones y ventas sin stock. Todo queda en Auditoría.
       </p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Campo label="Nombre del supervisor">
+        <Campo label="Días para aceptar devoluciones">
           <input
-            value={f.nombreSupervisor}
-            onChange={(e) => setF({ ...f, nombreSupervisor: e.target.value })}
+            type="number"
+            min="0"
+            value={f.diasDevolucion}
+            onChange={(e) => setF({ ...f, diasDevolucion: e.target.value })}
             className={inputCls}
           />
         </Campo>
-        <Campo label={c.tienePin ? "Cambiar PIN (4 dígitos)" : "Crear PIN (4 dígitos)"}>
-          <input
-            data-testid="pos-pin-nuevo"
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            autoComplete="new-password"
-            value={f.pinSupervisor}
-            onChange={(e) => setF({ ...f, pinSupervisor: e.target.value.replace(/\D/g, "") })}
-            placeholder={c.tienePin ? "••••" : "Sin PIN todavía"}
-            className={inputCls}
-          />
-        </Campo>
-        {campo("descuentoMaxPct", "Descuento máximo sin PIN (%)")}
-        {campo("diferenciaMaxCaja", "Diferencia de caja sin PIN (S/)")}
-        {campo("montoReembolsoPin", "Reembolso sin PIN hasta (S/)")}
-        {campo("diasDevolucion", "Días para aceptar devoluciones")}
       </div>
       <label className="mt-3 flex items-center gap-2 text-sm text-foreground">
         <input
@@ -501,10 +465,14 @@ function Reglas({ acceso }: { acceso: PosAcceso }) {
           checked={f.permitirStockCero}
           onChange={(e) => setF({ ...f, permitirStockCero: e.target.checked })}
         />
-        Permitir vender con stock 0 sin pedir PIN (la venta queda marcada «sin stock»)
+        Permitir vender con stock 0 (la venta queda marcada «sin stock»)
       </label>
       <div className="mt-3 flex justify-end">
-        <Button data-testid="pos-reglas-guardar" onClick={confirmar} disabled={guardar.isPending}>
+        <Button
+          data-testid="pos-reglas-guardar"
+          onClick={() => guardar.mutate()}
+          disabled={guardar.isPending}
+        >
           {guardar.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Guardar reglas
         </Button>
       </div>
@@ -747,23 +715,48 @@ function ProductosPos({ catalogo, cargando }: { catalogo: ItemCatalogo[]; cargan
   const cfg = useProductoConfig();
   const [q, setQ] = useState("");
   const [edita, setEdita] = useState<ItemCatalogo | null>(null);
-  const filas = useMemo(() => {
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const buscando = !!q.trim();
+  const grupos = useMemo(() => {
     const t = q.trim().toLowerCase();
     const lista = t
       ? catalogo.filter((i) =>
           `${nombreItem(i)} ${i.sku} ${i.companySku ?? ""}`.toLowerCase().includes(t),
         )
-      : // Sin búsqueda se listan primero los que ya tienen ficha.
-        [...catalogo].sort(
-          (a, b) => Number(cfg.mapa.has(b.variantId)) - Number(cfg.mapa.has(a.variantId)),
-        );
-    return lista.slice(0, 30);
+      : catalogo;
+    const porProducto = agruparPorProducto(lista);
+    // Sin búsqueda se listan primero los productos que ya tienen alguna ficha.
+    const conFicha = (g: GrupoProducto) => g.variantes.some((v) => cfg.mapa.has(v.variantId));
+    return (
+      t ? porProducto : [...porProducto].sort((a, b) => Number(conFicha(b)) - Number(conFicha(a)))
+    ).slice(0, 30);
   }, [catalogo, q, cfg.mapa]);
+  const alternar = (clave: string) =>
+    setAbiertos((prev) => {
+      const sig = new Set(prev);
+      if (!sig.delete(clave)) sig.add(clave);
+      return sig;
+    });
+  const fichas = (v: ItemCatalogo) => {
+    const m = marcas(cfg.mapa.get(v.variantId));
+    return m.length ? (
+      <span className="flex flex-wrap gap-1">
+        {m.map((x) => (
+          <Badge key={x} variant="tag">
+            {x}
+          </Badge>
+        ))}
+      </span>
+    ) : (
+      <span className="text-muted-foreground">Sin ficha</span>
+    );
+  };
   return (
     <Seccion titulo="Productos: ficha por rubro">
       <p className="-mt-1 mb-3 text-sm text-muted-foreground">
         Los productos se crean en Inventario. Aquí se marca lo propio del mostrador: combustible,
-        receta médica, venta por peso, vencimiento, stock mínimo e insumos de cocina.
+        receta médica, venta por peso, vencimiento, stock mínimo e insumos de cocina. Abre un
+        producto para elegir su variante.
       </p>
       <input
         aria-label="Buscar producto"
@@ -774,37 +767,80 @@ function ProductosPos({ catalogo, cargando }: { catalogo: ItemCatalogo[]; cargan
       />
       {cargando ? (
         <p className="py-4 text-sm text-muted-foreground">Cargando…</p>
+      ) : !grupos.length ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">Sin productos.</p>
       ) : (
-        <Tabla
-          filas={filas}
-          clave={(i) => i.variantId}
-          onFila={setEdita}
-          vacio="Sin productos."
-          columnas={[
-            {
-              titulo: "Producto",
-              celda: (i) => <span data-testid="pos-ficha-fila">{nombreItem(i)}</span>,
-            },
-            { titulo: "SKU", celda: (i) => i.sku },
-            {
-              titulo: "Ficha POS",
-              celda: (i) => {
-                const m = marcas(cfg.mapa.get(i.variantId));
-                return m.length ? (
-                  <span className="flex flex-wrap gap-1">
-                    {m.map((x) => (
-                      <Badge key={x} variant="tag">
-                        {x}
-                      </Badge>
-                    ))}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">Sin ficha</span>
-                );
-              },
-            },
-          ]}
-        />
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" style={{ minWidth: 640 }}>
+            <thead>
+              <tr className="border-b text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-2 py-2 font-semibold">Producto</th>
+                <th className="px-2 py-2 font-semibold">SKU</th>
+                <th className="px-2 py-2 font-semibold">Ficha POS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grupos.map((g) => {
+                const unica = g.variantes.length === 1 ? g.variantes[0] : null;
+                const abre = buscando || abiertos.has(g.clave);
+                if (unica)
+                  return (
+                    <tr
+                      key={g.clave}
+                      onClick={() => setEdita(unica)}
+                      className="cursor-pointer border-b last:border-0 hover:bg-muted/50"
+                    >
+                      <td className="px-2 py-2.5 text-foreground">
+                        <span data-testid="pos-ficha-fila">{nombreItem(unica)}</span>
+                      </td>
+                      <td className="px-2 py-2.5 text-foreground">{unica.sku}</td>
+                      <td className="px-2 py-2.5 text-foreground">{fichas(unica)}</td>
+                    </tr>
+                  );
+                const marcadas = g.variantes.filter((v) => cfg.mapa.has(v.variantId)).length;
+                return [
+                  <tr
+                    key={g.clave}
+                    data-testid="pos-ficha-producto"
+                    onClick={() => alternar(g.clave)}
+                    aria-expanded={abre}
+                    className="cursor-pointer border-b hover:bg-muted/50"
+                  >
+                    <td className="px-2 py-2.5 font-medium text-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <ChevronDown
+                          className={cn("h-4 w-4 transition-transform", !abre && "-rotate-90")}
+                        />
+                        {g.productName}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 text-muted-foreground">
+                      {g.variantes.length} variantes
+                    </td>
+                    <td className="px-2 py-2.5 text-muted-foreground">
+                      {marcadas ? `${marcadas} con ficha` : "Sin ficha"}
+                    </td>
+                  </tr>,
+                  ...(abre
+                    ? g.variantes.map((v) => (
+                        <tr
+                          key={v.inventoryItemId}
+                          onClick={() => setEdita(v)}
+                          className="cursor-pointer border-b bg-muted/20 last:border-0 hover:bg-muted/50"
+                        >
+                          <td className="py-2.5 pr-2 pl-8 text-foreground">
+                            <span data-testid="pos-ficha-fila">{nombreVariante(v)}</span>
+                          </td>
+                          <td className="px-2 py-2.5 text-foreground">{v.sku}</td>
+                          <td className="px-2 py-2.5 text-foreground">{fichas(v)}</td>
+                        </tr>
+                      ))
+                    : []),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <ProductoConfigDialog
         item={edita}
@@ -1061,7 +1097,7 @@ export function PuntosVentaScreen() {
     <PacksProvider>
       <PosFrame
         titulo="Puntos de Venta"
-        descripcion="Cajas del negocio, reglas del supervisor y lo propio de cada rubro."
+        descripcion="Cajas del negocio, reglas del punto de venta y lo propio de cada rubro."
         soloAdmin
       >
         {(acceso) => <Contenido acceso={acceso} />}
