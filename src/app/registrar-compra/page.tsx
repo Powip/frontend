@@ -1051,23 +1051,25 @@ function RegistrarCompraForm() {
                     </Button>
                     <div className="ml-auto flex items-center gap-2">
                       <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Precio por unidad para todas</Label>
-                      <Input
-                        id="bulk-cost"
-                        type="number"
-                        min={0}
-                        step={0.01}
-                        inputMode="decimal"
-                        placeholder="0.00"
-                        value={bulkCost}
-                        onChange={(e) => setBulkCost(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            applyBulkCost();
-                          }
-                        }}
-                        className="w-24 text-right"
-                      />
+                      <div className="w-24">
+                        <Input
+                          id="bulk-cost"
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          inputMode="decimal"
+                          placeholder="0.00"
+                          value={bulkCost}
+                          onChange={(e) => setBulkCost(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              applyBulkCost();
+                            }
+                          }}
+                          className="text-right"
+                        />
+                      </div>
                       <Button
                         type="button"
                         size="sm"

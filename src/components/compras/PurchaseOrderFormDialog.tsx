@@ -711,20 +711,22 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               <Label htmlFor="oc-bulk-price" className="whitespace-nowrap text-sm">
                 Precio por unidad para todas
               </Label>
-              <Input
-                id="oc-bulk-price"
-                className="w-28 text-right"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={bulkPrice}
-                disabled={busy}
-                onChange={(e) => setBulkPrice(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  applyBulkPrice();
-                }}
-              />
+              <div className="w-28">
+                <Input
+                  id="oc-bulk-price"
+                  className="text-right"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={bulkPrice}
+                  disabled={busy}
+                  onChange={(e) => setBulkPrice(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    applyBulkPrice();
+                  }}
+                />
+              </div>
               <Button type="button" size="sm" disabled={busy || priceTargets.size === 0 || bulkPrice.trim() === ""} onClick={applyBulkPrice}>
                 Aplicar a {priceTargets.size} {priceTargets.size === 1 ? "elegida" : "elegidas"}
               </Button>
