@@ -237,6 +237,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   /** Llegó un mensaje mientras la persona leía más arriba: no se le mueve la pantalla, se le avisa. */
   const [newBelow, setNewBelow] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  // Caja de texto grande que crece al escribir (v16 cap. 14): de 84 px hasta 240 px; después hace scroll.
+  useLayoutEffect(() => {
+    for (const el of [boxRef.current, noteRef.current]) if (el) growComposer(el);
+  }, [text, noteText, mode]);
   /** Deja un texto en la caja (en línea nueva si ya hay algo) sin enviarlo. */
   const insertInMessage = (t: string) => {
     setMode("message");
@@ -551,10 +556,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   }
                 }}
                 maxLength={2000}
-                rows={2}
+                ref={noteRef}
+                rows={3}
                 placeholder="Escribe una nota para tu equipo (Enter guarda, Shift+Enter salto de línea)"
                 aria-label="Nota interna"
-                className="min-h-0 resize-none border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
+                className="max-h-[240px] min-h-[84px] resize-y leading-relaxed border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30"
               />
               <Button
                 onClick={submitNote}
@@ -585,7 +591,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
               }
             }}
             disabled={!canType}
-            rows={1}
+            rows={3}
             placeholder={
               readOnlyOther
                 ? "Chat de otra persona"
@@ -594,7 +600,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="max-h-32 min-h-[2.5rem] resize-none"
+            className="max-h-[240px] min-h-[84px] resize-y leading-relaxed"
           />
           <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
           {IMAGE_CHANNELS.includes(conversation.channel) && (
@@ -651,4 +657,12 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     </Sheet>
     </div>
   );
+}
+
+/** Alto de la caja según el texto, entre COMPOSER_MIN y COMPOSER_MAX (px). */
+export const COMPOSER_MIN = 84;
+export const COMPOSER_MAX = 240;
+export function growComposer(el: HTMLTextAreaElement) {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(COMPOSER_MAX, Math.max(COMPOSER_MIN, el.scrollHeight))}px`;
 }
