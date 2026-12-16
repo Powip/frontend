@@ -34,10 +34,10 @@
  *   `current()` se vuelve a mirar después de cada espera (P2(f): una impresión cortada por `shouldPrint` también se
  *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más. Si dio `false` con el
  *   modal todavía montado (al pulsar «Imprimir» o «Sí, marcar como PREPARADO», o después de una espera: `beforePrint`,
- *   la impresión que cortó `shouldPrint` o que falló, `afterPrint`, o un `afterPrintConfirm` que falló), se avisa («Los
- *   pedidos cambiaron…») y se cierra por el camino normal, en vez de dejar un clic sin efecto o un paso salteado en
- *   silencio. Desmontado no se avisa nada. Cerrar así suelta el pedido del anfitrión: su reapertura al terminar la
- *   recarga ya no lo vuelve a abrir.
+ *   aunque haya dado false, la impresión que cortó `shouldPrint` o que falló, `afterPrint`, o un `afterPrintConfirm` que
+ *   falló), se avisa («Los pedidos cambiaron…») y se cierra por el camino normal, en vez de dejar un clic sin efecto o
+ *   un paso salteado en silencio. Desmontado no se avisa nada. Cerrar así suelta el pedido del anfitrión: su reapertura
+ *   al terminar la recarga ya no lo vuelve a abrir.
  *   Cerrar mientras `beforePrint` espera no imprime ni llama `afterPrint`, aunque la pantalla ya haya cambiado el
  *   estado (como F0; preflight m4, aceptado).
  */
@@ -222,8 +222,13 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           } catch (error) {
             console.error("No se pudo preparar el cambio de estado antes de imprimir", error);
           }
-          // `false`: la pantalla ya avisó. Cerrado o con otra sesión mientras esperaba: no se imprime (m4).
-          if (!ok) return;
+          // Cerrado o con otra sesión mientras esperaba: no se imprime (m4). Montado y con la pantalla ya recargada, se
+          // avisa y se cierra, también si `beforePrint` dio false por eso (p. ej. el comprobante: su PATCH se hizo y
+          // devuelve false sin avisar). `false` con la pantalla vigente: la pantalla ya avisó.
+          if (!ok) {
+            if (!current()) closeStale();
+            return;
+          }
           if (!current()) {
             closeStale();
             return;

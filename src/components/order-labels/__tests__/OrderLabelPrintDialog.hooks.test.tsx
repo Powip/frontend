@@ -512,6 +512,33 @@ describe("la pantalla recarga durante una espera, con el modal montado", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("beforePrint da false porque la pantalla recargó después de su PATCH: no imprime, avisa y cierra", async () => {
+    let current = true;
+    const beforePrint = jest.fn(async () => {
+      current = false; // como orderReceiptModal: el PATCH se hizo, `isCurrent` cambió y devuelve false sin avisar
+      return false;
+    });
+    const afterPrint = jest.fn();
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} beforePrint={beforePrint} afterPrint={afterPrint} onClose={onClose} />);
+    await userEvent.click(lote1());
+    expect(beforePrint).toHaveBeenCalledTimes(1);
+    expect(printLabelDocument).not.toHaveBeenCalled();
+    expect(afterPrint).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(STALE);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("beforePrint da false con la pantalla vigente: el modal no avisa ni cierra (la pantalla ya avisó)", async () => {
+    const beforePrint = jest.fn().mockResolvedValue(false);
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => true} beforePrint={beforePrint} onClose={onClose} />);
+    await userEvent.click(lote1());
+    expect(printLabelDocument).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(lote1()).toBeEnabled();
+  });
+
   it("con la pantalla vigente nada de esto avisa ni cierra", async () => {
     const afterPrint = jest.fn();
     render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => true} afterPrint={afterPrint} onClose={onClose} />);
