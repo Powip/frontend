@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Bot,
@@ -22,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useInboxSummary } from "@/hooks/useCrmChat";
 import { useChannelAccounts } from "@/hooks/useCrmPlan";
 import { usePauLearning } from "@/hooks/useCrmPauLearning";
 import { crmError } from "@/services/crmService";
@@ -584,6 +586,30 @@ function PauSummary({ isAdmin }: { isAdmin: boolean }) {
 }
 
 /** Pestaña Pau: agente de ventas con IA de cada negocio. */
+/** CRM v16, capítulo 7: con colas activas, dónde se configura el rescate y el reparto. */
+export function PauRescueBanner({ isAdmin }: { isAdmin: boolean }) {
+  const summary = useInboxSummary().data;
+  if (!summary?.queuesEnabled) return null;
+  return (
+    <div
+      role="note"
+      data-testid="pau-rescue-banner"
+      className="flex flex-wrap items-center gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+    >
+      <Info className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+      <p className="min-w-[14rem] flex-1">
+        <b>Pau vende, tu equipo rescata.</b> Cuándo un chat pasa a la cola Rescate, el reparto y quién puede pausar a
+        Pau se configuran en Equipo y colas.
+      </p>
+      {isAdmin && (
+        <Button asChild size="sm" variant="outline">
+          <Link href="/comercial/ventas-chat/colas">Abrir Equipo y colas</Link>
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function PauView({ defaultTab = "modo" }: { defaultTab?: PauTab }) {
   const { isAdmin, level } = useCrmMe();
   const [tab, setTab] = useState<PauTab>(defaultTab);
@@ -600,6 +626,7 @@ export default function PauView({ defaultTab = "modo" }: { defaultTab?: PauTab }
     // Sección propia de Pau a todo el ancho (mockup 152), no una columna centrada.
     <div className="w-full space-y-4" data-testid="pau-view">
       <PauSummary isAdmin={isAdmin} />
+      <PauRescueBanner isAdmin={isAdmin} />
       <div role="tablist" aria-label="Secciones de Pau" className="flex flex-wrap gap-1 border-b">
         {tabs.map((t) => (
           <button

@@ -88,7 +88,7 @@ export default function Bandeja() {
           a todo el ancho, con tope de alto y scroll propio, para que el chat no quede angosto. */}
       <div
         className={cn(
-          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
+          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
           focused
             ? "md:grid-cols-[300px_minmax(0,1fr)]"
             : "md:grid-cols-[300px_minmax(0,1fr)] min-[87.5rem]:grid-cols-[330px_minmax(0,1fr)]",

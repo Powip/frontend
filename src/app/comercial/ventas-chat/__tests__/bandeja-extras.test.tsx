@@ -644,3 +644,71 @@ describe("Bandeja por colas (CRM v16)", () => {
     expect(lastListParams().queue).toBe("venta");
   });
 });
+
+describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
+  const queuesOn = () =>
+    summary({
+      queuesEnabled: true,
+      queues: [{ queue: "venta", name: "Ventas", hint: "", count: 1 }],
+      stores: [],
+    });
+
+  it("con colas activas y Pau en auto, la cabecera pausa a Pau solo en este chat", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    s.updateConversation.mockResolvedValue(conv({ pauEnabled: false, pauPausedAt: new Date().toISOString() }));
+    setup(conv({ pauEnabled: true }));
+    const btn = await screen.findByTestId("pau-pause-btn");
+    expect(btn).toHaveAccessibleName("Pau activo en este chat");
+    expect(btn).toHaveAttribute("title", "Pausa a Pau solo en este chat");
+    // El interruptor ya no se repite en la barra de Pau.
+    const pau = within(await screen.findByRole("region", { name: "Pau" }));
+    expect(pau.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
+    fireEvent.click(btn);
+    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { pauEnabled: false }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Pau pausado en este chat. Sigue activo en los demás."),
+    );
+  });
+
+  it("si el administrador no lo permite, avisa con el mensaje de ms-crm", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    s.updateConversation.mockRejectedValue(new Error("El administrador no permite pausar a Pau en el chat"));
+    setup(conv({ pauEnabled: true }));
+    fireEvent.click(await screen.findByTestId("pau-pause-btn"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("El administrador no permite pausar a Pau en el chat"),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("pausado: reactiva a Pau y la lista marca «Pau pausado»", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    setup(conv({ pauEnabled: false, pauPausedAt: new Date().toISOString(), pauPausedBy: "ana@tienda.pe" }));
+    expect(await screen.findByTestId("pau-paused-flag")).toHaveTextContent("Pau pausado");
+    expect(screen.getByTestId("pau-paused-flag")).toHaveAttribute("title", "Pausado por ana");
+    const btn = await screen.findByTestId("pau-pause-btn");
+    expect(btn).toHaveAccessibleName("Pau pausado en este chat");
+    fireEvent.click(btn);
+    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { pauEnabled: true }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pau vuelve a responder en este chat"));
+  });
+
+  it("sin colas o en copiloto no hay botón en la cabecera; sin pausa explícita no hay etiqueta", async () => {
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    setup(conv({ pauEnabled: false }));
+    await screen.findByRole("region", { name: "Pau" });
+    expect(screen.queryByTestId("pau-pause-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pau-paused-flag")).not.toBeInTheDocument();
+  });
+
+  it("en copiloto con colas tampoco hay botón de pausa", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("copilot"));
+    setup(conv());
+    await screen.findByRole("region", { name: "Pau" });
+    expect(screen.queryByTestId("pau-pause-btn")).not.toBeInTheDocument();
+  });
+});

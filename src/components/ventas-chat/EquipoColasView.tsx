@@ -15,6 +15,7 @@ import { CHAT_QUEUES, QUEUE_LABELS, type ChatQueue, type TeamScopeMember } from 
 import { CRM_UNREACHABLE } from "./ConversationList";
 import EquipoAdminGate from "./EquipoAdminGate";
 import { StoreDot } from "./QueueBar";
+import { PermisosChatCard, RepartoCard, RescateCard } from "./EquipoReglasCards";
 
 export const NEED_ONE_STORE = "Cada persona necesita al menos una tienda.";
 export const NEED_ONE_QUEUE = "Elige al menos una cola para esta persona.";
@@ -189,7 +190,22 @@ function ScopeMatrix() {
   );
 }
 
-/** «Equipo y colas» (CRM v16, capítulo 6): interruptor de colas y matriz persona × tiendas × colas. */
+/** Reparto, permisos y rescate (capítulo 7): solo con los ajustes ya cargados. */
+function RulesCards() {
+  const settings = useCrmSettings();
+  if (!settings.data) return null;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2" data-testid="team-rules">
+      <RepartoCard settings={settings.data} />
+      <PermisosChatCard settings={settings.data} />
+      <div className="lg:col-span-2">
+        <RescateCard settings={settings.data} />
+      </div>
+    </div>
+  );
+}
+
+/** «Equipo y colas» (CRM v16, capítulos 6-7): colas, matriz persona × tiendas × colas, reparto y rescate. */
 export default function EquipoColasView() {
   return (
     <EquipoAdminGate>
@@ -197,6 +213,7 @@ export default function EquipoColasView() {
         <h1 className="text-lg font-semibold">Equipo y colas</h1>
         <QueuesSwitch />
         <ScopeMatrix />
+        <RulesCards />
       </div>
     </EquipoAdminGate>
   );

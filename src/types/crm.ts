@@ -68,6 +68,13 @@ export interface Conversation {
   queueReasonCode?: string | null;
   queueReasonText?: string | null;
   queueChangedAt?: string | null;
+  /** v16: regla con la que Pau pasó el chat a Rescate y cuándo. */
+  rescueRule?: string | null;
+  rescuedAt?: string | null;
+  /** v16: quién pausó a Pau en este chat y cuándo (null = no hay pausa explícita). */
+  pauPausedBy?: string | null;
+  pauPausedAt?: string | null;
+  assignedAt?: string | null;
 }
 
 /** Nivel del usuario en el CRM; lo decide el servidor (`GET /crm/me`). */

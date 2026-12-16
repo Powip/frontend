@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, HelpCircle, Loader2, MessageCircle, Search, SlidersHorizontal } from "lucide-react";
+import { Clock, HelpCircle, Loader2, MessageCircle, Pause, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -441,6 +441,15 @@ export default function ConversationList({
                         data-testid="pau-help-flag"
                       >
                         <HelpCircle className="h-3 w-3" aria-hidden /> Pau pidió ayuda
+                      </span>
+                    )}
+                    {c.pauPausedAt && !c.pauEnabled && (
+                      <span
+                        className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                        title={c.pauPausedBy ? `Pausado por ${c.pauPausedBy.split("@")[0]}` : undefined}
+                        data-testid="pau-paused-flag"
+                      >
+                        <Pause className="h-3 w-3" aria-hidden /> Pau pausado
                       </span>
                     )}
                     {c.resumeAt && (
