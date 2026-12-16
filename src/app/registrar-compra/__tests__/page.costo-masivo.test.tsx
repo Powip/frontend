@@ -117,7 +117,7 @@ it("aplica un mismo costo a las líneas elegidas, luego a todas, y se puede corr
   create.mockResolvedValue({ id: "purchase" });
   render(<RegistrarCompraPage />);
   await fillCart();
-  const bulk = screen.getByLabelText("Aplicar costo");
+  const bulk = screen.getByLabelText("Precio por unidad para todas");
   const apply = () => screen.getByRole("button", { name: /^Aplicar a/ });
   expect(apply()).toBeDisabled();
 
@@ -151,7 +151,7 @@ it("aplica un mismo costo a las líneas elegidas, luego a todas, y se puede corr
 it("rechaza costos inválidos y no cambia nada sin líneas elegidas; quitar una línea la saca de la elección", async () => {
   render(<RegistrarCompraPage />);
   await fillCart();
-  const bulk = screen.getByLabelText("Aplicar costo");
+  const bulk = screen.getByLabelText("Precio por unidad para todas");
   fireEvent.change(bulk, { target: { value: "-5" } });
   fireEvent.click(screen.getByLabelText("Elegir Vestido 1"));
   fireEvent.click(screen.getByRole("button", { name: /^Aplicar a/ }));

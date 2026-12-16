@@ -27,6 +27,7 @@ import {
   formFromOrder,
   IGV_RATE,
   orderFormProblem,
+  parseAmount,
   PAYMENT_TERMS_LABEL,
   parseLineFactor,
   parseOrderLine,
@@ -188,6 +189,7 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
   // Filtro y selección múltiple de las líneas ya agregadas (para quitar varias de una vez).
   const [lineFilter, setLineFilter] = useState("");
   const [pickedLines, setPickedLines] = useState<Set<string>>(new Set());
+  const [bulkPrice, setBulkPrice] = useState("");
   const [addInfo, setAddInfo] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
@@ -341,6 +343,24 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
       else for (const line of visibleLines) next.add(line.variantId);
       return next;
     });
+  // Con filtro puesto solo cambian las elegidas que se ven: lo que no se ve no se toca.
+  const priceTargets = new Set(visibleLines.filter((line) => pickedLines.has(line.variantId)).map((line) => line.variantId));
+  const applyBulkPrice = () => {
+    if (busy || priceTargets.size === 0) return;
+    const price = parseAmount(bulkPrice, 4);
+    if (price === null) {
+      toast.error("Escribe un precio de 0 en adelante, con hasta 4 decimales.");
+      return;
+    }
+    // Cuenta como escrito a mano: la sugerencia del proveedor no lo pisa.
+    for (const id of priceTargets) typedPrices.current.add(id);
+    setServerError(null);
+    setForm((current) => ({
+      ...current,
+      lines: current.lines.map((line) => (priceTargets.has(line.variantId) ? { ...line, unitPrice: String(price) } : line)),
+    }));
+    toast.success(`Precio ${price} aplicado a ${priceTargets.size} ${priceTargets.size === 1 ? "variante" : "variantes"}`);
+  };
 
   const commitLines = (product: PurchasableProduct, lines: OrderFormLine[]) => {
     const { added } = addFormLines(form, lines);
@@ -651,7 +671,7 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
         </div>
 
         {form.lines.length > 0 ? (
-          <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
             <div className="relative md:w-72">
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <Input
@@ -687,6 +707,28 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
               <X className="mr-1 h-4 w-4" />
               Quitar elegidas{pickedCount > 0 ? ` (${pickedCount})` : ""}
             </Button>
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+              <Label htmlFor="oc-bulk-price" className="whitespace-nowrap text-sm">
+                Precio por unidad para todas
+              </Label>
+              <Input
+                id="oc-bulk-price"
+                className="w-28 text-right"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={bulkPrice}
+                disabled={busy}
+                onChange={(e) => setBulkPrice(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  applyBulkPrice();
+                }}
+              />
+              <Button type="button" size="sm" disabled={busy || priceTargets.size === 0 || bulkPrice.trim() === ""} onClick={applyBulkPrice}>
+                Aplicar a {priceTargets.size} {priceTargets.size === 1 ? "elegida" : "elegidas"}
+              </Button>
+            </div>
           </div>
         ) : null}
 

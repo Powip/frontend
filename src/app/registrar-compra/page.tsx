@@ -1050,7 +1050,7 @@ function RegistrarCompraForm() {
                       Quitar elegidas{selectedInCart.length > 0 ? ` (${selectedInCart.length})` : ""}
                     </Button>
                     <div className="ml-auto flex items-center gap-2">
-                      <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Aplicar costo</Label>
+                      <Label htmlFor="bulk-cost" className="whitespace-nowrap text-sm">Precio por unidad para todas</Label>
                       <Input
                         id="bulk-cost"
                         type="number"
