@@ -175,6 +175,23 @@ describe("formulario de la OC", () => {
     expect(screen.getByTestId("oc-total")).toHaveTextContent(/118\.00/);
   });
 
+  it("IGV mezclado: al cambiar el interruptor con un precio escrito a mano avisa que no se convierte", async () => {
+    const user = userEvent.setup();
+    await fillHeaderAndAddPolo(user);
+    // Sin precio escrito a mano el cambio es seguro: no hay aviso.
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.queryByTestId("oc-igv-notice")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    const price = screen.getByLabelText("Precio: Polo · Talla: M");
+    await user.clear(price);
+    await user.type(price, "118");
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/CON IGV/);
+    expect(price).toHaveValue("118");
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/SIN IGV/);
+  });
+
   it("empresa no afecta al IGV: el interruptor queda apagado y no hay IGV", async () => {
     rules(false);
     const user = userEvent.setup();

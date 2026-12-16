@@ -193,6 +193,8 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
   const [touched, setTouched] = useState(false);
   // Variantes con precio escrito a mano (o guardado en el borrador): la sugerencia no las pisa.
   const typedPrices = useRef<Set<string>>(new Set(order?.lines.map((line) => line.variantId) ?? []));
+  // Aviso al cambiar «Incluyen IGV» con precios ya escritos a mano: esos precios no se convierten solos.
+  const [igvNotice, setIgvNotice] = useState<string | null>(null);
   // Costo promedio por unidad de stock de cada variante agregada (la sugerencia de respaldo).
   const averageCosts = useRef<Map<string, number>>(new Map());
   // FEAT-24 H6: la OC llega solo a un almacén que el usuario opera (el borrador conserva el suyo).
@@ -548,7 +550,17 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                 id="oc-includes-igv"
                 checked={igvAffected && form.pricesIncludeIgv}
                 disabled={busy || !igvAffected}
-                onCheckedChange={(pricesIncludeIgv) => change({ pricesIncludeIgv })}
+                onCheckedChange={(pricesIncludeIgv) => {
+                  const typed = form.lines.some((line) => typedPrices.current.has(line.variantId) && Number(line.unitPrice) > 0);
+                  setIgvNotice(
+                    typed
+                      ? pricesIncludeIgv
+                        ? "Cambiaste a «con IGV»: los precios que escribiste a mano se quedan como están y ahora se leen CON IGV. Revísalos."
+                        : "Cambiaste a «sin IGV»: los precios que escribiste a mano se quedan como están y ahora se leen SIN IGV. Revísalos."
+                      : null,
+                  );
+                  change({ pricesIncludeIgv });
+                }}
               />
               <Label htmlFor="oc-includes-igv" className="font-normal">
                 Incluyen IGV
@@ -559,6 +571,11 @@ export default function PurchaseOrderFormDialog({ companyId, order, canSeeCosts,
                 ? "El costo se guarda sin IGV."
                 : "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."}
             </p>
+            {igvNotice ? (
+              <p role="status" data-testid="oc-igv-notice" className="text-xs text-amber-700">
+                {igvNotice}
+              </p>
+            ) : null}
           </div>
         </div>
 
