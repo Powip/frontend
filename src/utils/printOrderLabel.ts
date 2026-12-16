@@ -12,7 +12,9 @@ import {
   labelBrand,
   nonZeroTotalsSegments,
   orderLabelStatus,
+  printablePaymentMethods,
   printableSku,
+  printableText,
   type LabelBrandCompany,
 } from "./orderLabelFormat";
 import {
@@ -371,7 +373,6 @@ async function buildOrderLabelHtml(
   context: LabelOrderContext | null | undefined,
   company?: PrintLabelCompany | null,
   pageBreakAfter = false,
-  showMissing = false,
 ): Promise<string> {
   // El QR apunta al link público de rastreo (mismo que "Copiar link de
   // rastreo" en el modal) — antes codificaba el orderId crudo (un UUID), que
@@ -402,8 +403,15 @@ async function buildOrderLabelHtml(
     : PRINT_DELIVERY_TYPE_LABEL[context?.deliveryType ?? ""] ??
     context?.deliveryType ??
     "-";
-  const paymentMethods =
-    Array.from(new Set(payments.map((p) => p.paymentMethod))).join(" / ") || "-";
+  // FEAT-40 auditoría #78: «Pago:» solo con medios reales y sin repetir contra entrega (el banner ya lo dice).
+  const paymentMethods = printablePaymentMethods(payments.map((p) => p.paymentMethod));
+  const phone = printableText(receipt.customer.phoneNumber);
+  const dni = printableText(receipt.customer.dni);
+  const contact = [phone ? `<b>Tel:</b> ${escapePrintHtml(phone)}` : "", dni ? `<b>DNI:</b> ${escapePrintHtml(dni)}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const reference = printableText(receipt.customer.reference);
+  const shippingCode = printableText(receipt.shippingCode);
   const totalUnidades = items.reduce((s, it) => s + it.quantity, 0);
   const fmtShort = (d: string | Date) => format(new Date(d), "dd/MM/yy");
   const deliveryDate = context?.callbackAt ?? receipt.callbackAt;
@@ -426,7 +434,7 @@ async function buildOrderLabelHtml(
         </div>
         <div>
           <div class="company-name">${escapePrintHtml(brand.name || "-")}</div>
-          ${brand.ruc || (showMissing && !brand.fromStore) ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc || "-")}</div>` : ""}
+          ${brand.ruc ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc)}</div>` : ""}
         </div>
       </div>
 
@@ -436,7 +444,7 @@ async function buildOrderLabelHtml(
           <div class="order-number">${escapePrintHtml(receipt.orderNumber)}</div>
           <div class="order-dates">
             ${receipt.createdAt ? `<span>Creado: <b>${fmtShort(receipt.createdAt)}</b></span>` : ""}
-            ${deliveryDate ? `<span>Entrega: <b>${fmtShort(deliveryDate)}</b></span>` : showMissing ? `<span>Entrega: <b>-</b></span>` : ""}
+            ${deliveryDate ? `<span>Entrega: <b>${fmtShort(deliveryDate)}</b></span>` : ""}
           </div>
           <div class="status-badge">${escapePrintHtml(statusLabel)}</div>
         </div>
@@ -448,7 +456,7 @@ async function buildOrderLabelHtml(
         !isPaid
           ? `
       <div class="cod-banner">
-        <div class="cod-label">Por cobrar contra entrega<br/>Pago: ${escapePrintHtml(paymentMethods)}</div>
+        <div class="cod-label">Por cobrar contra entrega${paymentMethods ? `<br/>Pago: ${escapePrintHtml(paymentMethods)}` : ""}</div>
         <div class="cod-amount">${Number.isFinite(pendingAmount) ? money(pendingAmount) : "Pago por verificar"}</div>
       </div>`
           : `
@@ -461,11 +469,11 @@ async function buildOrderLabelHtml(
       <div class="info-row">
         <div class="customer-info">
           <div><b>Cliente:</b> ${escapePrintHtml(receipt.customer.fullName)}</div>
-          <div><b>Tel:</b> ${escapePrintHtml(receipt.customer.phoneNumber || "-")} · <b>DNI:</b> ${escapePrintHtml(receipt.customer.dni || "-")}</div>
+          ${contact ? `<div>${contact}</div>` : ""}
           ${agency
             ? `<div><b>Agencia:</b> ${escapePrintHtml(agency)}</div>`
             : `<div><b>Dir:</b> ${escapePrintHtml(destination.address || "-")}</div>`}
-          ${receipt.customer.reference || showMissing ? `<div><b>Ref:</b> ${escapePrintHtml(receipt.customer.reference || "-")}</div>` : ""}
+          ${reference ? `<div><b>Ref:</b> ${escapePrintHtml(reference)}</div>` : ""}
         </div>
         <div class="location-info">
           ${destination.district ? `<div class="district-pill">${escapePrintHtml(destination.district)}</div>` : ""}
@@ -481,7 +489,7 @@ async function buildOrderLabelHtml(
 
       <div class="picking-header">
         <div class="picking-title">Preparar / Picking</div>
-        ${warehouseName || showMissing ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(warehouseName || "-")}</b></div>` : ""}
+        ${warehouseName ? `<div class="picking-almacen">Almacén<br/><b>${escapePrintHtml(warehouseName)}</b></div>` : ""}
       </div>
 
       ${items
@@ -528,9 +536,8 @@ async function buildOrderLabelHtml(
       </div>
 
       ${
-        showMissing ||
         receipt.externalTrackingNumber ||
-        receipt.shippingCode ||
+        shippingCode ||
         receipt.shippingKey ||
         receipt.shippingOffice
           ? `
@@ -555,11 +562,11 @@ async function buildOrderLabelHtml(
               : ""
           }
           ${
-            receipt.shippingCode || showMissing
+            shippingCode
               ? `
           <div class="tracking-item">
             <span class="tracking-label">Código:</span>
-            <span class="tracking-value">${escapePrintHtml(receipt.shippingCode || "-")}</span>
+            <span class="tracking-value">${escapePrintHtml(shippingCode)}</span>
           </div>`
               : ""
           }
@@ -606,11 +613,10 @@ export async function buildOrderLabelDocument(
   entries: LabelEntry[],
   company?: PrintLabelCompany | null,
   title = "Etiquetas",
-  { showMissing = false }: { showMissing?: boolean } = {},
 ): Promise<string> {
   const labels = await Promise.all(
     entries.map(({ receipt, context }, index) =>
-      buildOrderLabelHtml(receipt, context, company, index < entries.length - 1, showMissing),
+      buildOrderLabelHtml(receipt, context, company, index < entries.length - 1),
     ),
   );
   return `<!DOCTYPE html>
@@ -734,8 +740,8 @@ export async function printOrderLabelsBatch(
 
 /**
  * «Imprimir etiquetas» de Detalles de Guía: la misma etiqueta, pero los datos se
- * cargan con la ventana ya abierta (si no, el navegador la bloquea) y los campos
- * sin dato salen con «-».
+ * cargan con la ventana ya abierta (si no, el navegador la bloquea). Un campo sin
+ * dato no imprime su línea, igual que en las demás etiquetas (FEAT-40 auditoría #78).
  */
 export async function printGuideOrderLabels(
   load: () => Promise<{ receipt: LabelReceipt; orderHeader: LabelOrderContext | null }[]>,
@@ -749,7 +755,6 @@ export async function printGuideOrderLabels(
         items.map(({ receipt, orderHeader }) => ({ receipt, context: orderHeader })),
         company,
         "Etiquetas de pedidos",
-        { showMissing: true },
       );
     },
     options,

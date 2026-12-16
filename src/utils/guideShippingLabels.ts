@@ -6,7 +6,7 @@
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import type { PrintLabelCompany } from "./printOrderLabel";
 import { escapePrintHtml, renderPrintableUnitCodesHtml } from "./receiptUnitCodes";
-import { formatLabelLocation, labelAgency, labelBrand } from "./orderLabelFormat";
+import { formatLabelLocation, labelAgency, labelBrand, printableText } from "./orderLabelFormat";
 
 export interface GuideLabelEntry {
   order: OrderDetail;
@@ -86,6 +86,19 @@ function buildGuideShippingLabelHtml(
     ? { district: order.delivery.district, province: order.delivery.province, department: order.delivery.department }
     : { district: order.customer.district, province: order.customer.province, department: order.customer.city };
   const location = formatLabelLocation(destination);
+  // FEAT-40 auditoría #78: DNI y teléfono vacíos no se imprimen con «—»; sin ninguno, tampoco el bloque.
+  const recipientFields = [
+    { label: "DNI", value: printableText(order.customer.dni) },
+    { label: "Teléfono", value: printableText(order.customer.phoneNumber) },
+  ].filter((field) => field.value);
+  const recipientFieldsHtml = recipientFields.length
+    ? `<div class="lc-dest-fields">
+            <div>${recipientFields
+              .map((field, index) => `<span class="lc-label"${index > 0 ? ' style="margin-left:32px"' : ""}>${field.label}</span>`)
+              .join("")}</div>
+            <div class="lc-dest-values">${recipientFields.map((field) => `<span>${escapePrintHtml(field.value)}</span>`).join("")}</div>
+          </div>`
+    : "";
   const itemsCount = order.items?.length ?? 0;
   const unitDetails = (order.items ?? [])
     .filter((item) => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI")
@@ -126,10 +139,7 @@ function buildGuideShippingLabelHtml(
         <div class="lc-row">
           <div class="lc-label">Destinatario</div>
           <div class="lc-dest-name">${escapePrintHtml(order.customer.fullName)}</div>
-          <div class="lc-dest-fields">
-            <div><span class="lc-label">DNI</span><span class="lc-label" style="margin-left:32px">Teléfono</span></div>
-            <div class="lc-dest-values"><span>${escapePrintHtml(order.customer.dni || "—")}</span><span>${escapePrintHtml(order.customer.phoneNumber || "—")}</span></div>
-          </div>
+          ${recipientFieldsHtml}
           <div class="lc-dest-location">${escapePrintHtml(location || "-")}</div>
           <div class="lc-dest-address">${
             agency

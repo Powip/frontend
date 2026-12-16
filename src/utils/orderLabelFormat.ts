@@ -56,6 +56,36 @@ export function labelBrand(
   };
 }
 
+/** Rellenos que la ruta vieja ponía donde faltaba un dato: nunca se imprimen como si fueran el dato. */
+const PLACEHOLDERS = new Set(["-", "–", "—"]);
+
+/**
+ * Valor imprimible de un campo de la ruta vieja (FEAT-40 auditoría #78): recortado, y `""` si está vacío, en blanco o
+ * es un relleno («-», «–», «—»). Con `""` la línea del campo no se imprime (doc L76–78: «si un campo está vacío, no
+ * imprimir la línea»).
+ */
+export function printableText(value: string | number | null | undefined): string {
+  const text = clean(value == null ? "" : String(value));
+  return PLACEHOLDERS.has(text) ? "" : text;
+}
+
+/** «CONTRAENTREGA», «CONTRA_ENTREGA», «contra entrega»…: el cobro contra entrega, sin importar cómo venga escrito. */
+const isCashOnDelivery = (method: string) => method.toUpperCase().replace(/[\s_-]/g, "") === "CONTRAENTREGA";
+
+/**
+ * Medios del «Pago:» de la etiqueta vieja: en orden, sin repetidos, sin vacíos ni rellenos y sin contra entrega (la
+ * etiqueta ya dice «Por cobrar contra entrega»; doc L534: «no repetir contra entrega»). Los códigos salen tal cual
+ * (la etiqueta vieja no los traduce). `""` si no queda ninguno: la línea «Pago:» no se imprime.
+ */
+export function printablePaymentMethods(methods: ReadonlyArray<string | null | undefined> | null | undefined): string {
+  const seen = new Set<string>();
+  for (const method of methods ?? []) {
+    const value = printableText(method);
+    if (value && !isCashOnDelivery(value)) seen.add(value);
+  }
+  return Array.from(seen).join(" / ");
+}
+
 /** Shopify guarda «S/SKU» cuando el producto no tiene SKU: eso no se imprime. */
 export function printableSku(sku: string | null | undefined): string | null {
   const value = clean(sku);

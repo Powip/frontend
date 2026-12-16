@@ -5,7 +5,9 @@ import {
   labelInitials,
   nonZeroTotalsSegments,
   orderLabelStatus,
+  printablePaymentMethods,
   printableSku,
+  printableText,
 } from "@/utils/orderLabelFormat";
 
 const company = {
@@ -116,5 +118,38 @@ describe("orderLabelStatus", () => {
     expect(orderLabelStatus(undefined)).toBe("");
     expect(orderLabelStatus("")).toBe("");
     expect(orderLabelStatus("constructor")).toBe("constructor");
+  });
+});
+
+describe("printableText (ruta vieja: un campo vacío no imprime su línea)", () => {
+  it.each([
+    ["  984111222 ", "984111222"],
+    ["", ""],
+    ["   ", ""],
+    ["-", ""],
+    ["—", ""],
+    [" – ", ""],
+    [null, ""],
+    [undefined, ""],
+    [12345678, "12345678"],
+  ])("%p → %p", (value, expected) => {
+    expect(printableText(value as string | null | undefined)).toBe(expected);
+  });
+});
+
+describe("printablePaymentMethods (el «Pago:» no repite contra entrega)", () => {
+  it("deja los medios en orden, sin repetidos y sin contra entrega", () => {
+    expect(printablePaymentMethods(["YAPE", "CONTRAENTREGA", "YAPE", "PLIN"])).toBe("YAPE / PLIN");
+  });
+
+  it.each([["CONTRAENTREGA"], ["CONTRA_ENTREGA"], ["contra_entrega"], [" Contra Entrega "], ["CONTRA-ENTREGA"]])(
+    "%p solo no deja nada",
+    (code) => expect(printablePaymentMethods([code])).toBe(""),
+  );
+
+  it("sin medios, con vacíos o con relleno devuelve vacío", () => {
+    expect(printablePaymentMethods([])).toBe("");
+    expect(printablePaymentMethods(undefined)).toBe("");
+    expect(printablePaymentMethods(["", "  ", "-", null, undefined])).toBe("");
   });
 });

@@ -134,7 +134,7 @@ test("sin pedidos marcados avisa y no abre ventana", async () => {
   expect(open).not.toHaveBeenCalled();
 });
 
-test("una etiqueta por pedido marcado, con courier de la guía y «-» en lo que falta", async () => {
+test("una etiqueta por pedido marcado, con courier de la guía y sin líneas de relleno en lo que falta", async () => {
   setup();
   const { html, win } = popup();
   await button();
@@ -143,7 +143,11 @@ test("una etiqueta por pedido marcado, con courier de la guía y «-» en lo que
   await waitFor(() => expect(win.onload).not.toBeNull());
   win.onload!();
   const out = html.join("");
-    expect(out.match(/class="tracking-value">-</g)).toHaveLength(2);
+  // FEAT-40 auditoría #78: lo que falta no se imprime (ni «Código: -», ni «Entrega: -», ni «Ref: -», ni «Tel/DNI: -»).
+  expect(out).not.toContain('class="tracking-section"');
+  expect(out).not.toMatch(/class="tracking-value">-</);
+  expect(out).not.toMatch(/Entrega:|<b>Ref:<\/b>|<b>DNI:<\/b>|<b>-<\/b>/);
+  expect(out).toContain("<b>Tel:</b> 999999999");
     expect(html[html.length - 1]).toContain("size: 100mm 150mm");
   expect(out.match(/class="label-page"/g)).toHaveLength(2);
   expect(out.match(/page-break-after: always/g)).toHaveLength(1);
@@ -151,7 +155,7 @@ test("una etiqueta por pedido marcado, con courier de la guía y «-» en lo que
   expect(out.match(/<div class="company-name">Central<\/div>/g)).toHaveLength(2);
   expect(out).not.toContain("AMA SAC");
   expect(out).not.toContain("RUC ");
-  for (const text of ["ORD-1", "ORD-2", "COURIER MIKE", "Almacén<br/><b>Central</b>", "Entrega: <b>-</b>", "<b>Ref:</b> -"]) {
+  for (const text of ["ORD-1", "ORD-2", "COURIER MIKE", "Almacén<br/><b>Central</b>"]) {
     expect(out).toContain(text);
   }
   expect(win.print).toHaveBeenCalledTimes(1);

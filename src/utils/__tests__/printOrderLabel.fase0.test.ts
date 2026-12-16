@@ -114,3 +114,89 @@ it("una página por etiqueta y @page de hoy", async () => {
   expect(html.match(/page-break-after: always/g)).toHaveLength(1);
   expect(html).toContain("@page { margin: 5mm; size: 100mm auto; }");
 });
+
+// FEAT-40 auditoría #78 — la ruta vieja (bandera apagada) no imprime campos vacíos ni repite contra entrega
+// (doc L76–78 y L534).
+describe("ruta vieja sin campos vacíos", () => {
+  const build = async (over: Partial<LabelReceipt> = {}, context: Record<string, unknown> = ctx) =>
+    parse(await buildOrderLabelDocument([{ receipt: { ...ord158663(), ...over }, context }], company));
+  const text = (doc: Document) => doc.body.textContent!.replace(/\s+/g, " ");
+
+  it("Tel y DNI llenos salen en una sola línea, como hoy", async () => {
+    const doc = await build();
+    expect(doc.querySelector(".customer-info")!.textContent).toContain("Tel: 984111222 · DNI: 70123456");
+  });
+
+  it("sin teléfono ni DNI no hay línea «Tel»/«DNI» ni «-» suelto", async () => {
+    const doc = await build({ customer: { fullName: "María Quispe", address: "Jr. Cliente 123" } });
+    expect(text(doc)).not.toMatch(/Tel:|DNI:/);
+    expect(text(doc)).not.toMatch(/ - | · -/);
+    expect(doc.querySelector(".customer-info")!.textContent).toContain("Cliente: María Quispe");
+  });
+
+  it("sin DNI imprime solo el teléfono, sin separador", async () => {
+    const doc = await build({ customer: { fullName: "M", phoneNumber: "984111222", dni: "  " } });
+    const info = doc.querySelector(".customer-info")!.textContent!;
+    expect(info).toContain("Tel: 984111222");
+    expect(info).not.toMatch(/DNI|·/);
+  });
+
+  it("sin teléfono imprime solo el DNI, sin separador", async () => {
+    const doc = await build({ customer: { fullName: "M", dni: "70123456", phoneNumber: "-" } });
+    const info = doc.querySelector(".customer-info")!.textContent!;
+    expect(info).toContain("DNI: 70123456");
+    expect(info).not.toMatch(/Tel|·/);
+  });
+
+  it("«Ref:» solo con referencia y «Entrega:» solo con fecha", async () => {
+    const none = await build();
+    expect(text(none)).not.toMatch(/Ref:|Entrega:/);
+    const full = await build(
+      { customer: { fullName: "M", phoneNumber: "1", reference: " Frente al parque " }, callbackAt: "2026-12-20T15:00:00Z" },
+    );
+    expect(text(full)).toContain("Ref: Frente al parque");
+    expect(text(full)).toContain("Entrega: 20/12/26");
+  });
+
+  it("«Ref:» en blanco no imprime la línea", async () => {
+    const doc = await build({ customer: { fullName: "M", reference: "   " } });
+    expect(text(doc)).not.toContain("Ref:");
+  });
+
+  it("sin código de envío ni otros datos de retiro no hay bloque de retiro ni «Código: -»", async () => {
+    const doc = await build();
+    expect(doc.querySelector(".tracking-section")).toBeNull();
+    expect(text(doc)).not.toContain("Código:");
+  });
+
+  it("con código de envío lo imprime", async () => {
+    const doc = await build({ shippingCode: "AB123" });
+    expect(doc.querySelector(".tracking-section")!.textContent).toContain("Código:");
+    expect(doc.querySelector(".tracking-value")!.textContent).toBe("AB123");
+  });
+
+  it("el cobro pendiente imprime «Pago: YAPE» sin repetir contra entrega", async () => {
+    const doc = await build({
+      payments: [
+        { id: "p1", paymentMethod: "YAPE", amount: 30, paymentDate: "2026-11-18", status: "PAID" },
+        { id: "p2", paymentMethod: "CONTRAENTREGA", amount: 169, paymentDate: "2026-11-18", status: "PENDING" },
+      ],
+    });
+    const label = doc.querySelector(".cod-label")!.textContent!;
+    expect(label).toContain("Por cobrar contra entrega");
+    expect(label).toContain("Pago: YAPE");
+    expect(label).not.toMatch(/CONTRA_?ENTREGA/);
+  });
+
+  it.each([["CONTRAENTREGA"], ["CONTRA_ENTREGA"]])("si solo queda %s no hay línea «Pago:»", async (code) => {
+    const doc = await build({ payments: [{ id: "p", paymentMethod: code, amount: 0, paymentDate: "2026-11-18", status: "PENDING" }] });
+    expect(doc.querySelector(".cod-label")!.textContent).toBe("Por cobrar contra entrega");
+    expect(text(doc)).not.toContain("Pago:");
+  });
+
+  it("sin pagos tampoco hay «Pago: -»", async () => {
+    const doc = await build({ payments: [] });
+    expect(doc.querySelector(".cod-label")!.textContent).toBe("Por cobrar contra entrega");
+    expect(text(doc)).not.toContain("Pago:");
+  });
+});

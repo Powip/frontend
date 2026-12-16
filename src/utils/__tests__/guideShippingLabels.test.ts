@@ -63,3 +63,38 @@ it("a domicilio muestra la dirección y no la agencia", () => {
   expect(text).toContain("Av. Caminos del Inca 1250");
   expect(text).not.toContain("Agencia:");
 });
+
+// FEAT-40 auditoría #78 — el rótulo de guía no imprime DNI ni teléfono vacíos con «—».
+describe("DNI y teléfono del destinatario", () => {
+  const customer = (over: Record<string, unknown>) =>
+    ({ customer: { fullName: "María Quispe", address: "Jr. Cliente 123", ...over } }) as unknown as Partial<OrderDetail>;
+  const fields = (doc: Document) => doc.querySelector(".lc-dest-fields");
+
+  it("con los dos imprime DNI y Teléfono con sus valores", () => {
+    const doc = build();
+    expect(fields(doc)!.textContent).toContain("DNI");
+    expect(fields(doc)!.textContent).toContain("Teléfono");
+    expect([...doc.querySelectorAll(".lc-dest-values span")].map((n) => n.textContent)).toEqual(["70123456", "984111222"]);
+  });
+
+  it("sin ninguno no imprime el bloque ni «—»", () => {
+    const doc = build(order(customer({ dni: "", phoneNumber: undefined })));
+    expect(fields(doc)).toBeNull();
+    expect(doc.body.textContent).not.toMatch(/DNI|Teléfono|—/);
+  });
+
+  it("sin DNI imprime solo el teléfono", () => {
+    const doc = build(order(customer({ dni: "  ", phoneNumber: "984111222" })));
+    expect(fields(doc)!.textContent).toContain("Teléfono");
+    expect(fields(doc)!.textContent).not.toContain("DNI");
+    expect([...doc.querySelectorAll(".lc-dest-values span")].map((n) => n.textContent)).toEqual(["984111222"]);
+    expect(doc.body.textContent).not.toContain("—");
+  });
+
+  it("sin teléfono imprime solo el DNI", () => {
+    const doc = build(order(customer({ dni: "70123456", phoneNumber: "-" })));
+    expect(fields(doc)!.textContent).toContain("DNI");
+    expect(fields(doc)!.textContent).not.toContain("Teléfono");
+    expect([...doc.querySelectorAll(".lc-dest-values span")].map((n) => n.textContent)).toEqual(["70123456"]);
+  });
+});

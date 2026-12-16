@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
 import { waitFor } from "@testing-library/react";
 import type { OrderHeader } from "@/interfaces/IOrder";
-import { printOrderLabel, printOrderLabelsBatch, type OrderReceipt } from "../printOrderLabel";
+import { printGuideOrderLabels, printOrderLabel, printOrderLabelsBatch, type OrderReceipt } from "../printOrderLabel";
 
 jest.mock("qrcode", () => ({ toDataURL: jest.fn().mockResolvedValue("") }));
 jest.mock("jsbarcode", () => jest.fn());
@@ -349,4 +349,31 @@ it("closes the popup and rejects cleanly if the browser print callback fails", a
   expect(view.popup.close).toHaveBeenCalledTimes(1);
   controller.abort();
   expect(view.popup.close).toHaveBeenCalledTimes(1);
+});
+
+// FEAT-40 auditoría #78 — «Imprimir etiquetas» del detalle de guía ya no rellena con «-» lo que falta.
+it("printGuideOrderLabels no imprime «-» en Tel, DNI, Entrega, Ref ni Código cuando faltan", async () => {
+  const written: string[] = [];
+  const style = () => ({ textContent: "" });
+  const popup = {
+    document: {
+      write: jest.fn((content: string) => { written.push(content); }),
+      close: jest.fn(() => queueMicrotask(() => popup.onload?.())),
+      createElement: jest.fn(style),
+      head: { appendChild: jest.fn() },
+      querySelectorAll: jest.fn(() => []),
+    },
+    onload: null as (() => void) | null,
+    focus: jest.fn(), print: jest.fn(), close: jest.fn(),
+  };
+  jest.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  await printGuideOrderLabels(async () => [{ receipt: baseReceipt(), orderHeader: null }], { name: "Empresa SAC" });
+  const html = written.join("");
+  const text = new DOMParser().parseFromString(html, "text/html").body.textContent!;
+  expect(text).toContain("PED-1");
+  expect(text).not.toMatch(/Tel:|DNI:|Entrega:|Ref:|Código:|Almacén|RUC/);
+  expect(html).not.toContain("<b>-</b>");
+  expect(html).not.toContain('class="tracking-value">-<');
+  expect(html).not.toContain('class="tracking-section"');
+  expect(popup.print).toHaveBeenCalledTimes(1);
 });
