@@ -29,7 +29,9 @@
  *     lotes de picking cierra el modal, si no vuelve a la vista previa para el otro lote. «Volver» no cambia nada, y
  *     cerrar con impresos sin confirmar lo avisa. Mientras confirma no se puede cerrar ni volver.
  *   `current()` se vuelve a mirar después de cada espera (P2(f): una impresión cortada por `shouldPrint` también se
- *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más.
+ *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más. Si dio `false` al
+ *   pulsar «Imprimir» o «Sí, marcar como PREPARADO» con el modal todavía montado, se avisa («Los pedidos cambiaron…») y
+ *   se cierra por el camino normal, en vez de dejar un clic sin efecto.
  *   Cerrar mientras `beforePrint` espera no imprime ni llama `afterPrint`, aunque la pantalla ya haya cambiado el
  *   estado (como F0; preflight m4, aceptado).
  */
@@ -70,6 +72,7 @@ const PICKING_MAX_PAGES = 6;
 const PRINT_ERROR = "No se pudo abrir la impresión.";
 const CONFIRM_ERROR = "No se pudieron actualizar los estados. Reintenta.";
 const CLOSED_UNCONFIRMED = "Vista previa cerrada. Los estados no fueron modificados.";
+const STALE_ORDERS = "Los pedidos cambiaron. Vuelve a abrir la vista previa para imprimir.";
 const EDITOR_PATH = "/configuracion/etiquetas";
 
 /** Los ids pueden volver del servidor en minúsculas: se comparan sin distinguirlas (como `useBuiltLabels`). */
@@ -167,6 +170,14 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
     onClose();
   };
 
+  // La pantalla ya no es la de esta vista previa (`isCurrent` dio false): un clic que no hiciera nada se vería roto, así
+  // que se avisa y se cierra por el camino normal. Ya desmontado no hay nada que avisar.
+  const closeStale = () => {
+    if (!mountedRef.current) return;
+    toast.info(STALE_ORDERS);
+    close();
+  };
+
   const singleOrderNumber = orders.length === 1 ? orders[0].orderNumber : null;
   const previews = useMemo(
     () =>
@@ -179,7 +190,11 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
   );
 
   const printGroup = async (group: BuiltLabelGroup) => {
-    if (printingRef.current || !current()) return;
+    if (printingRef.current) return;
+    if (!current()) {
+      closeStale();
+      return;
+    }
     printingRef.current = true;
     setPrinting(true);
     // m6(a): pase lo que pase con los ganchos, el candado se suelta.
@@ -249,8 +264,12 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
   };
 
   const confirmPrinted = async () => {
+    if (confirmingRef.current || !afterPrintConfirm) return;
     // P2(b): con otra sesión no se cambia ningún estado.
-    if (confirmingRef.current || !afterPrintConfirm || !current()) return;
+    if (!current()) {
+      closeStale();
+      return;
+    }
     const ids = pendingConfirm;
     if (ids.length === 0) return;
     confirmingRef.current = true;

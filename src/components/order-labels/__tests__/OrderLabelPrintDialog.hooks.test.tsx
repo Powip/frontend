@@ -347,7 +347,8 @@ it("la sesión cambia en la confirmación (P2(b)): «Sí» no llama afterPrintCo
   current = false;
   await userEvent.click(confirmButton());
   expect(afterPrintConfirm).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
+  // Antes el clic no hacía nada y no avisaba; ahora cierra y dice por qué (ver el test de «los pedidos cambiaron»).
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it("«Marcar como PREPARADO» no se puede pulsar mientras un lote imprime", async () => {
@@ -375,4 +376,68 @@ it("«Marcar como PREPARADO» vuelve a poder pulsarse si la impresión falla", a
   jest.mocked(printLabelDocument).mockRejectedValueOnce(new Error("x"));
   await userEvent.click(lote2());
   expect(screen.getByRole("button", { name: "Marcar como PREPARADO" })).toBeEnabled();
+});
+
+const STALE = "Los pedidos cambiaron. Vuelve a abrir la vista previa para imprimir.";
+
+it("«Imprimir» con otra sesión de impresión: no imprime ni llama ganchos, avisa y cierra", async () => {
+  const hooks = { beforePrint: jest.fn().mockResolvedValue(true), afterPrint: jest.fn(), afterPrintConfirm: jest.fn() };
+  render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => false} {...hooks} onClose={onClose} />);
+  await userEvent.click(lote1());
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(printLabelDocument).not.toHaveBeenCalled();
+  for (const h of Object.values(hooks)) expect(h).not.toHaveBeenCalled();
+  expect(confirmHeading()).toBeNull();
+  expect(lote1()).toBeEnabled();                 // el candado no queda puesto
+});
+
+it("«Imprimir» de despacho con otra sesión de impresión también avisa y cierra", async () => {
+  render(<OrderLabelPrintDialog orders={three} initialTab="despacho" isCurrent={() => false} onClose={onClose} />);
+  await userEvent.click(screen.getByRole("button", { name: "Imprimir / Guardar PDF" }));
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(printLabelDocument).not.toHaveBeenCalled();
+});
+
+it("la sesión cambia después de abrir y antes del clic: avisa y cierra; con la sesión vigente no avisa", async () => {
+  let current = true;
+  const afterPrint = jest.fn();
+  render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} afterPrint={afterPrint} onClose={onClose} />);
+  await userEvent.click(lote1());
+  expect(printLabelDocument).toHaveBeenCalledTimes(1);
+  expect(toast.info).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  current = false;
+  await userEvent.click(lote2());
+  expect(printLabelDocument).toHaveBeenCalledTimes(1);
+  expect(afterPrint).toHaveBeenCalledTimes(1);
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("«Sí, marcar como PREPARADO» con otra sesión de impresión: no llama afterPrintConfirm, avisa y cierra (los estados no cambian)", async () => {
+  let current = true;
+  const afterPrintConfirm = jest.fn().mockResolvedValue(undefined);
+  render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} afterPrintConfirm={afterPrintConfirm} onClose={onClose} />);
+  await userEvent.click(lote1());
+  current = false;
+  await userEvent.click(confirmButton());
+  expect(afterPrintConfirm).not.toHaveBeenCalled();
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(toast.info).toHaveBeenCalledWith("Vista previa cerrada. Los estados no fueron modificados.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("con el modal ya desmontado el clic que llega tarde no avisa ni cierra", async () => {
+  let current = true;
+  const printed = deferred();
+  jest.mocked(printLabelDocument).mockReturnValueOnce(printed.promise);
+  const { unmount } = render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} onClose={onClose} />);
+  await userEvent.click(lote1());
+  current = false;
+  unmount();
+  await act(async () => printed.resolve());
+  expect(toast.info).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });
