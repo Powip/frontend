@@ -1,0 +1,275 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Package, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { crmError } from "@/services/crmService";
+import { useAddStoreProducts, useStoreCatalog, useUpdateStoreProduct } from "@/hooks/useCrmStoreProducts";
+import type { StoreProduct } from "@/types/crmStoreProducts";
+import { formatMoney, NATIVE_SELECT_CLASS } from "./format";
+import { draftOf, groupCatalog, patchFromDraft, type VentaDraft } from "./productosVenta";
+
+export function ProductThumb({ url, name }: { url: string | null; name: string }) {
+  if (!url)
+    return (
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted text-primary">
+        <Package className="h-4 w-4" aria-hidden />
+      </span>
+    );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt={name} className="h-9 w-9 shrink-0 rounded-md border object-cover" loading="lazy" />;
+}
+
+interface AddProps {
+  open: boolean;
+  storeId: string;
+  storeName: string;
+  /** Productos que ya están en la lista: se muestran marcados y no se vuelven a agregar. */
+  existing: Set<string>;
+  onClose: () => void;
+}
+
+/** «Agregar productos»: busca en el catálogo de Powip y agrega varios a la vez. */
+export function AddProductsDialog({ open, storeId, storeName, existing, onClose }: AddProps) {
+  const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+  useEffect(() => {
+    if (!open) {
+      setSearch("");
+      setPicked([]);
+    }
+  }, [open]);
+  const catalog = useStoreCatalog(debounced, storeId, open);
+  const products = useMemo(() => groupCatalog(catalog.data?.items ?? []), [catalog.data]);
+  const add = useAddStoreProducts(storeId);
+  const toggle = (id: string, on: boolean) =>
+    setPicked((cur) => (on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id)));
+
+  const save = () =>
+    add.mutate(picked, {
+      onSuccess: () => {
+        toast.success(picked.length === 1 ? "Producto agregado" : `${picked.length} productos agregados`);
+        onClose();
+      },
+      onError: (err) => toast.error(crmError(err).message),
+    });
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Agregar productos · {storeName}</DialogTitle>
+          <DialogDescription>Elige los productos que tienes en pauta. El precio y el stock vienen de Powip.</DialogDescription>
+        </DialogHeader>
+        <Input
+          icon={Search}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar por nombre o SKU"
+          aria-label="Buscar producto"
+          autoFocus
+        />
+        <div className="max-h-[50vh] space-y-1 overflow-y-auto" data-testid="add-products-list">
+          {catalog.isLoading && (
+            <p className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Buscando…
+            </p>
+          )}
+          {catalog.isError && <p className="p-2 text-sm text-destructive">{crmError(catalog.error).message}</p>}
+          {!catalog.isLoading && !catalog.isError && products.length === 0 && (
+            <p className="p-2 text-sm text-muted-foreground">No hay productos con ese nombre.</p>
+          )}
+          {products.map((p) => {
+            const already = existing.has(p.productId);
+            const id = `add-${p.productId}`;
+            return (
+              <label
+                key={p.productId}
+                htmlFor={id}
+                className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-sm"
+              >
+                <Checkbox
+                  id={id}
+                  checked={already || picked.includes(p.productId)}
+                  disabled={already}
+                  onCheckedChange={(v) => toggle(p.productId, v === true)}
+                  aria-label={p.name}
+                />
+                <ProductThumb url={p.imageUrl} name={p.name} />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words font-medium">{p.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {p.variants} {p.variants === 1 ? "variante" : "variantes"} · desde {formatMoney(p.from)}
+                    {p.stock !== null && ` · ${p.stock} disponibles`}
+                    {already && " · ya está en la lista"}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="button" disabled={picked.length === 0 || add.isPending} onClick={save}>
+            {add.isPending && <Loader2 className="animate-spin" />}
+            Agregar {picked.length > 0 ? picked.length : ""}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface EditProps {
+  product: StoreProduct | null;
+  /** Otros productos de la lista de la tienda (para upsell y reemplazo). */
+  others: StoreProduct[];
+  storeId: string;
+  onClose: () => void;
+}
+
+/** Pestaña «Venta» del producto: precio de pauta, qué ofrecer además y qué ofrecer si no hay stock. */
+export function EditProductDialog({ product, others, storeId, onClose }: EditProps) {
+  const [draft, setDraft] = useState<VentaDraft | null>(null);
+  const update = useUpdateStoreProduct(storeId);
+  useEffect(() => {
+    setDraft(product ? draftOf(product) : null);
+  }, [product]);
+  if (!product || !draft) return null;
+  const set = (patch: Partial<VentaDraft>) => setDraft({ ...draft, ...patch });
+  const options = others.filter((o) => o.productId !== product.productId && o.inCatalog);
+  const result = patchFromDraft(draft);
+  const error = typeof result === "string" ? result : null;
+
+  const save = () => {
+    if (typeof result === "string") return;
+    update.mutate(
+      { id: product.id, patch: result },
+      {
+        onSuccess: () => {
+          toast.success("Producto guardado");
+          onClose();
+        },
+        onError: (err) => toast.error(crmError(err).message),
+      },
+    );
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="break-words">{product.name ?? "Producto"}</DialogTitle>
+          <DialogDescription>
+            {product.stock === null ? "Stock sin confirmar" : `${product.stock} disponibles`} · {product.variants}{" "}
+            {product.variants === 1 ? "variante" : "variantes"}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="sp-store-price">Precio de tienda</Label>
+            <Input id="sp-store-price" value={product.storePrice === null ? "—" : product.storePrice.toFixed(2)} disabled />
+            <p className="text-xs text-muted-foreground">Viene de Productos · se muestra tachado</p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="sp-pauta">Precio de pauta (S/)</Label>
+            <Input
+              id="sp-pauta"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              value={draft.pautaPrice}
+              placeholder={product.storePrice === null ? "" : product.storePrice.toFixed(2)}
+              onChange={(e) => set({ pautaPrice: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">El que ofrecen la vendedora y Pau. Vacío = precio de tienda.</p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="sp-upsell">Ofrece además (upsell)</Label>
+            <select
+              id="sp-upsell"
+              className={NATIVE_SELECT_CLASS}
+              value={draft.upsellProductId}
+              onChange={(e) => set({ upsellProductId: e.target.value })}
+            >
+              <option value="">— Ninguno —</option>
+              {options.map((o) => (
+                <option key={o.productId} value={o.productId}>
+                  {o.name ?? o.productId}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="sp-upsell-price">Precio del upsell (S/)</Label>
+            <Input
+              id="sp-upsell-price"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              value={draft.upsellPrice}
+              disabled={!draft.upsellProductId}
+              placeholder="Su precio de tienda"
+              onChange={(e) => set({ upsellPrice: e.target.value })}
+            />
+          </div>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="sp-fallback">Si no hay stock, ofrece</Label>
+          <select
+            id="sp-fallback"
+            className={NATIVE_SELECT_CLASS}
+            value={draft.fallbackProductId}
+            onChange={(e) => set({ fallbackProductId: e.target.value })}
+          >
+            <option value="">— Ninguno —</option>
+            {options.map((o) => (
+              <option key={o.productId} value={o.productId}>
+                {o.name ?? o.productId}
+              </option>
+            ))}
+          </select>
+          {options.length === 0 && (
+            <p className="text-xs text-muted-foreground">Agrega más productos a la lista para elegir upsell o reemplazo.</p>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="button" disabled={!!error || update.isPending} onClick={save}>
+            {update.isPending && <Loader2 className="animate-spin" />}
+            Guardar producto
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

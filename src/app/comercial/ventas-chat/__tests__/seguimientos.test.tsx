@@ -195,6 +195,7 @@ describe("pestañas", () => {
       "Hoy · Embudo",
       "Qué vendemos · Guion y material",
       "Qué vendemos · Objeciones",
+      "Qué vendemos · Productos en venta",
       "Qué vendemos · Ficha de venta",
       "Automático · Seguimientos",
       "Automático · Difusiones",
@@ -204,8 +205,8 @@ describe("pestañas", () => {
       "Ajustes · Equipo y colas",
       "Ajustes · Ajustes",
     ]);
-    expect(VENTAS_CHAT_TABS[7].href).toBe("/comercial/ventas-chat/seguimientos");
-    expect(VENTAS_CHAT_TABS[8].href).toBe("/comercial/ventas-chat/difusiones");
+    expect(VENTAS_CHAT_TABS[8].href).toBe("/comercial/ventas-chat/seguimientos");
+    expect(VENTAS_CHAT_TABS[9].href).toBe("/comercial/ventas-chat/difusiones");
   });
 });
 

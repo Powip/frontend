@@ -1,0 +1,264 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { Boxes, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { crmError } from "@/services/crmService";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { useRemoveStoreProduct, useStoreProducts, useUpdateStoreProduct } from "@/hooks/useCrmStoreProducts";
+import type { StoreProduct } from "@/types/crmStoreProducts";
+import ConfirmDialog from "./ConfirmDialog";
+import { CRM_UNREACHABLE } from "./ConversationList";
+import { formatMoney } from "./format";
+import { AddProductsDialog, EditProductDialog, ProductThumb } from "./ProductosVentaDialogs";
+import { PRODUCTS_BANNER, PRODUCTS_EMPTY, PRODUCTS_EMPTY_HINT, productKpis } from "./productosVenta";
+import { storeColor } from "@/types/crmQueues";
+
+function Kpi({ label, value, hint, tone }: { label: string; value: number; hint: string; tone?: "amber" }) {
+  return (
+    <div className="min-w-0 rounded-md border bg-card p-2 sm:p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={cn("text-xl font-semibold tabular-nums sm:text-2xl", tone === "amber" && "text-amber-600")}>{value}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
+function PriceCell({ p }: { p: StoreProduct }) {
+  const differs = p.pautaPrice !== null && p.pautaPrice !== p.storePrice;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      {differs && p.storePrice !== null && (
+        <span className="whitespace-nowrap text-xs text-muted-foreground line-through" data-testid="store-price-struck">
+          {formatMoney(p.storePrice)}
+        </span>
+      )}
+      <span className="whitespace-nowrap font-semibold text-red-600">{p.salePrice === null ? "—" : formatMoney(p.salePrice)}</span>
+    </div>
+  );
+}
+
+function linkedText(l: StoreProduct["upsell"]) {
+  if (!l) return "—";
+  return `${l.name ?? "Producto"}${l.price !== null ? ` a ${formatMoney(l.price)}` : ""}`;
+}
+
+interface RowProps {
+  p: StoreProduct;
+  canEdit: boolean;
+  busy: boolean;
+  onToggle: (on: boolean) => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}
+
+function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove }: RowProps) {
+  const name = p.name ?? "Producto sin nombre";
+  return (
+    <tr className="border-b last:border-0 align-top" data-testid="store-product-row">
+      <td className="p-2">
+        <div className="flex min-w-[12rem] items-center gap-2">
+          <ProductThumb url={p.imageUrl} name={name} />
+          <div className="min-w-0">
+            <p className="break-words font-medium">{name}</p>
+            <p className="text-xs text-muted-foreground">
+              {p.variants} {p.variants === 1 ? "variante" : "variantes"}
+              {!p.inCatalog && " · ya no está en el catálogo"}
+            </p>
+          </div>
+        </div>
+      </td>
+      <td className="p-2">
+        <PriceCell p={p} />
+      </td>
+      <td className="p-2 text-right">
+        <span className="font-semibold tabular-nums">{p.stock === null ? "—" : p.stock}</span>
+        {p.stock === 0 ? (
+          <p className="text-xs text-red-600">agotado</p>
+        ) : (
+          p.lastUnits && <p className="text-xs text-amber-600">últimas</p>
+        )}
+      </td>
+      <td className="p-2 text-xs">{linkedText(p.upsell)}</td>
+      <td className="p-2 text-xs">{linkedText(p.fallback)}</td>
+      <td className="p-2">
+        <Switch
+          checked={p.active}
+          disabled={!canEdit || busy || !p.inCatalog}
+          onCheckedChange={onToggle}
+          aria-label={`${name} activo en el chat`}
+        />
+      </td>
+      <td className="p-2">
+        {canEdit && (
+          <div className="flex justify-end gap-1">
+            <Button type="button" size="sm" variant="outline" onClick={onEdit}>
+              <Pencil /> Editar
+            </Button>
+            <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${name}`} onClick={onRemove}>
+              <Trash2 />
+            </Button>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** «Productos en venta» (v16, capítulo 15): qué productos ofrecen la vendedora y Pau en cada tienda. */
+export default function ProductosVentaView() {
+  const { stores, isSupervisor } = useCrmMe();
+  const [storeId, setStoreId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!storeId && stores.length) setStoreId(stores[0].id);
+  }, [stores, storeId]);
+  const store = stores.find((s) => s.id === storeId) ?? null;
+  const list = useStoreProducts(storeId);
+  const update = useUpdateStoreProduct(storeId);
+  const remove = useRemoveStoreProduct(storeId);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<StoreProduct | null>(null);
+  const [removing, setRemoving] = useState<StoreProduct | null>(null);
+  const items = useMemo(() => list.data ?? [], [list.data]);
+  const kpis = productKpis(items);
+  const existing = useMemo(() => new Set(items.map((p) => p.productId)), [items]);
+
+  const toggle = (p: StoreProduct, active: boolean) =>
+    update.mutate({ id: p.id, patch: { active } }, { onError: (err) => toast.error(crmError(err).message) });
+
+  if (!stores.length) {
+    return (
+      <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" /> Cargando tiendas…
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="productos-venta">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label="Tienda" className="flex flex-wrap gap-1">
+          {stores.map((s) => (
+            <Button
+              key={s.id}
+              type="button"
+              size="sm"
+              variant={s.id === storeId ? "default" : "outline"}
+              aria-pressed={s.id === storeId}
+              onClick={() => setStoreId(s.id)}
+            >
+              <span
+                aria-hidden
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: storeColor(s.name) }}
+              />
+              <span className="max-w-[14rem] truncate">{s.name}</span>
+            </Button>
+          ))}
+        </div>
+        {isSupervisor && (
+          <Button type="button" onClick={() => setAdding(true)} disabled={!storeId}>
+            <Plus /> Agregar productos
+          </Button>
+        )}
+      </div>
+
+      <div className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+        <Boxes className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+        <p>
+          <b>{PRODUCTS_BANNER.split(".")[0]}.</b>
+          {PRODUCTS_BANNER.slice(PRODUCTS_BANNER.indexOf(".") + 1)} El precio y el stock vienen de Productos y del
+          almacén de la tienda.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <Kpi label="Activos en el chat" value={kpis.active} hint={`de ${kpis.total} elegidos · ${store?.name ?? ""}`} />
+        <Kpi label="Últimas unidades" value={kpis.lastUnits} hint="3 o menos en stock" tone="amber" />
+        <Kpi label="Precio de pauta distinto" value={kpis.pautaDiff} hint="al precio de tienda" />
+      </div>
+
+      <div className="overflow-x-auto rounded-md border bg-card">
+        {list.isLoading ? (
+          <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Cargando productos…
+          </p>
+        ) : list.isError ? (
+          <p role="alert" className="p-4 text-sm text-destructive">
+            {crmError(list.error).unreachable ? CRM_UNREACHABLE : crmError(list.error).message}
+          </p>
+        ) : items.length === 0 ? (
+          <div className="flex flex-col items-center gap-1 p-8 text-center text-sm">
+            <Boxes className="h-6 w-6 text-muted-foreground" aria-hidden />
+            <b>{PRODUCTS_EMPTY}</b>
+            <span className="max-w-md text-muted-foreground">{PRODUCTS_EMPTY_HINT}</span>
+          </div>
+        ) : (
+          <table className="w-full min-w-[52rem] text-sm">
+            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="p-2 font-medium">Producto</th>
+                <th className="p-2 font-medium">Tienda / pauta</th>
+                <th className="p-2 text-right font-medium">Disponible</th>
+                <th className="p-2 font-medium">Ofrece además</th>
+                <th className="p-2 font-medium">Si no hay stock</th>
+                <th className="p-2 font-medium">En el chat</th>
+                <th className="p-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((p) => (
+                <ProductRow
+                  key={p.id}
+                  p={p}
+                  canEdit={isSupervisor}
+                  busy={update.isPending}
+                  onToggle={(on) => toggle(p, on)}
+                  onEdit={() => setEditing(p)}
+                  onRemove={() => setRemoving(p)}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {!isSupervisor && (
+        <p className="text-xs text-muted-foreground">
+          <Badge variant="outline">Solo lectura</Badge> La lista la cambia una supervisora o la administradora.
+        </p>
+      )}
+
+      {storeId && (
+        <AddProductsDialog
+          open={adding}
+          storeId={storeId}
+          storeName={store?.name ?? ""}
+          existing={existing}
+          onClose={() => setAdding(false)}
+        />
+      )}
+      {storeId && (
+        <EditProductDialog product={editing} others={items} storeId={storeId} onClose={() => setEditing(null)} />
+      )}
+      <ConfirmDialog
+        open={!!removing}
+        title="Quitar de Productos en venta"
+        description={`«${removing?.name ?? "Producto"}» deja de ofrecerse en el chat de esta tienda. No se borra del catálogo.`}
+        confirmLabel="Quitar"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          const target = removing;
+          setRemoving(null);
+          if (target)
+            remove.mutate(target.id, {
+              onSuccess: () => toast.success("Producto quitado"),
+              onError: (err) => toast.error(crmError(err).message),
+            });
+        }}
+      />
+    </div>
+  );
+}
