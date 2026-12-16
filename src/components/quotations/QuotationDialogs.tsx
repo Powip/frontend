@@ -24,10 +24,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import SaleUnitSelection from "@/components/registrar-venta/SaleUnitSelection";
+import { useAuth } from "@/contexts/AuthContext";
+import type { CartItem } from "@/interfaces/IOrder";
 import { getLeadPaymentCapabilities } from "@/services/leadPaymentsService";
 import {
   commentQuotation,
   convertQuotation,
+  getQuotationUnitRequirements,
   reconcileQuotationLeadPayment,
   registerQuotationPayment,
   reviewQuotationPayment,
@@ -869,6 +873,40 @@ export function QuotationConvertDialog({
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { auth } = useAuth();
+  // Productos con IMEI/serie: se elige una unidad libre por cantidad antes de crear la venta.
+  const [unitInventoryId, setUnitInventoryId] = useState("");
+  const [unitLines, setUnitLines] = useState<CartItem[]>([]);
+  const [unitsState, setUnitsState] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    setUnitsState("loading");
+    getQuotationUnitRequirements(quotation.id, controller.signal)
+      .then((result) => {
+        setUnitInventoryId(result.inventoryId ?? "");
+        setUnitLines(
+          result.lines.map((line) => ({
+            id: line.productVariantId,
+            inventoryItemId: "",
+            variantId: line.productVariantId,
+            productName: line.name,
+            sku: line.sku,
+            quantity: line.quantity,
+            price: 0,
+            discount: 0,
+            trackingMode: line.trackingMode,
+            unitIds: [],
+            units: [],
+          })),
+        );
+        setUnitsState("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUnitsState("error");
+      });
+    return () => controller.abort();
+  }, [quotation.id]);
+  const missingUnits = unitLines.filter((line) => (line.unitIds?.length ?? 0) !== line.quantity);
   const update = (key: keyof typeof fields, value: string) =>
     setFields((previous) => ({ ...previous, [key]: value }));
   const shipping = fields.deliveryType === "DOMICILIO" ? Number(fields.shippingTotal) || 0 : 0;
@@ -889,6 +927,12 @@ export function QuotationConvertDialog({
       return setError("El DNI debe tener 8 dígitos.");
     if (!Number.isFinite(Number(fields.shippingTotal)) || Number(fields.shippingTotal) < 0)
       return setError("Ingresa un costo de envío válido.");
+    if (!hasUnlinkedLines && unitsState !== "ready")
+      return setError("No se pudo revisar qué productos llevan IMEI o serie. Cierra y vuelve a abrir.");
+    if (!hasUnlinkedLines && missingUnits.length)
+      return setError(
+        `${missingUnits[0].sku}: selecciona exactamente ${missingUnits[0].quantity} IMEI/series, uno por unidad.`,
+      );
     setSaving(true);
     setError("");
     const payload: ConvertQuotationInput = {
@@ -905,6 +949,14 @@ export function QuotationConvertDialog({
         | "YAPE_QR"
         | "MERCADO_PAGO"
         | "TRANSFERENCIA",
+      ...(unitLines.length
+        ? {
+            units: unitLines.map((line) => ({
+              productVariantId: line.variantId,
+              unitIds: line.unitIds ?? [],
+            })),
+          }
+        : {}),
     };
     try {
       const saved = await convertQuotation(quotation.id, payload);
@@ -1100,6 +1152,30 @@ export function QuotationConvertDialog({
               )}
             </div>
           </div>
+          {!hasUnlinkedLines && unitsState === "error" && (
+            <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+              No se pudo revisar qué productos llevan IMEI o serie. Cierra y vuelve a abrir.
+            </p>
+          )}
+          {!hasUnlinkedLines && unitsState === "ready" && unitLines.length > 0 && (
+            <div className="rounded-xl border p-4">
+              <SaleUnitSelection
+                companyId={auth?.company?.id ?? quotation.storeId}
+                inventoryId={unitInventoryId}
+                cart={unitLines}
+                disabled={saving}
+                onChange={(lineId, units) =>
+                  setUnitLines((lines) =>
+                    lines.map((line) =>
+                      line.id === lineId
+                        ? { ...line, units, unitIds: units.map((unit) => unit.id) }
+                        : line,
+                    ),
+                  )
+                }
+              />
+            </div>
+          )}
           {error && (
             <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
               {error}
@@ -1111,7 +1187,13 @@ export function QuotationConvertDialog({
             </Button>
             <Button
               type="submit"
-              disabled={saving || (!hasUnlinkedLines && quotationHasStockIssue(quotation))}
+              disabled={
+                saving ||
+                (!hasUnlinkedLines &&
+                  (quotationHasStockIssue(quotation) ||
+                    unitsState !== "ready" ||
+                    missingUnits.length > 0))
+              }
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
