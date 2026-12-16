@@ -23,22 +23,32 @@ import { LOT_COMMENT_MAX, LOT_NUMBER_MAX, isLotReceiveConflict, lotWriteErrorMes
 import { useLotTrackedVariants, type LotTracking } from "@/hooks/useLotTrackedVariants";
 import {
   addOneToLine,
+  addReceiveCodeSlot,
   addReceiveLot,
   applyLotTracking,
+  applyUnitTracking,
   buildReceiveLines,
   fillPending,
   httpStatus,
   newOperationId,
+  normalizeReceiveCode,
+  pasteReceiveCodes,
   PURCHASE_STATUS_LABEL,
+  receiveCodeProblem,
+  receiveCodeSlots,
   receiveDraft,
   receiveDraftValid,
+  receiveDuplicateCodes,
   receiveLineProblem,
   receiveScanMessage,
   receiveTotal,
   removeReceiveLot,
   resolveReceiveScan,
+  setReceiveCode,
   setReceiveLot,
   setReceiveQuantity,
+  splitPastedCodes,
+  unitModeName,
   type ReceiveDraftLine,
 } from "@/lib/purchaseOrders";
 import {
@@ -66,6 +76,11 @@ const SUPPLIER_GUIDE_MAX = 50;
 // vencimiento (obligatorios) y se puede partir en varios lotes. Qué productos
 // manejan lotes lo dice el catálogo (`product.tracksLots`); el celular lo pasa
 // con lo descargado (`lotTracking`) para recibir sin señal.
+//
+// Productos con serie o IMEI (`product.trackingMode`): cada unidad que se recibe
+// ahora pide su código (una casilla por unidad, obligatoria, sin repetir). Enter
+// pasa a la siguiente casilla (sirve con el lector) y se pueden pegar varias de
+// una vez. El servidor rechaza las que ya están registradas en la empresa.
 
 export type ReceiveFeedbackKind = "ok" | "error";
 
@@ -132,6 +147,16 @@ export default function ReceivePurchaseOrderDialog({
       setLinesState(next);
     }
   }, [trackedIds]);
+  // Serie / IMEI: las líneas de esos productos piden una casilla por unidad.
+  const unitModes = tracking.status === "ready" ? tracking.unitModes : null;
+  useEffect(() => {
+    if (!unitModes) return;
+    const next = applyUnitTracking(linesRef.current, unitModes);
+    if (next !== linesRef.current) {
+      linesRef.current = next;
+      setLinesState(next);
+    }
+  }, [unitModes]);
 
   const fail = (message: string) => {
     setScanInfo(null);
@@ -213,6 +238,7 @@ export default function ReceivePurchaseOrderDialog({
   const checkingLots = tracking.status === "loading";
   const valid = receiveDraftValid(lines) && !checkingLots;
   const total = receiveTotal(lines);
+  const duplicates = receiveDuplicateCodes(lines);
 
   return (
     <Dialog
@@ -268,11 +294,11 @@ export default function ReceivePurchaseOrderDialog({
 
         {checkingLots ? (
           <p role="status" className="text-xs text-muted-foreground">
-            Revisando qué productos manejan lotes…
+            Revisando qué productos manejan lotes, serie o IMEI…
           </p>
         ) : tracking.status === "error" ? (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-            <span>No se pudo revisar qué productos manejan lotes: si alguno los maneja, la recepción pedirá el lote.</span>
+            <span>No se pudo revisar qué productos manejan lotes, serie o IMEI: si alguno los maneja, la recepción los pedirá.</span>
             <Button type="button" variant="outline" size="sm" className="h-7" onClick={tracking.retry}>
               Reintentar
             </Button>
@@ -304,7 +330,7 @@ export default function ReceivePurchaseOrderDialog({
                     {showCosts && source ? (
                       <>
                         {" "}
-                        · costo unit. <Money value={source.entryCost} decimals={4} />
+                        · costo unit. <Money value={source.entryCost} />
                       </>
                     ) : null}
                   </p>
@@ -321,6 +347,7 @@ export default function ReceivePurchaseOrderDialog({
                     onRemove={(key) => setLines(removeReceiveLot(linesRef.current, line.itemId, key))}
                   />
                 ) : (
+                  <>
                   <div className="flex flex-wrap items-center gap-3">
                     <Label htmlFor={`receive-${line.itemId}`} className="text-xs">
                       Recibe ahora
@@ -338,8 +365,30 @@ export default function ReceivePurchaseOrderDialog({
                       aria-invalid={problem ? true : undefined}
                       onChange={(e) => setLines(setReceiveQuantity(linesRef.current, line.itemId, e.target.value))}
                     />
-                    {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+                    {problem && !line.unitMode ? <p className="text-xs text-destructive">{problem}</p> : null}
                   </div>
+                  {line.unitMode ? (
+                    <ReceiveUnitCodes
+                      line={line}
+                      disabled={busy}
+                      problem={problem}
+                      duplicates={duplicates}
+                      onChange={(index, value) => setLines(setReceiveCode(linesRef.current, line.itemId, index, value))}
+                      onPaste={(index, codes) => {
+                        const pasted = pasteReceiveCodes(linesRef.current, line.itemId, index, codes);
+                        setLines(pasted.draft);
+                        setScanError(null);
+                        setScanInfo(
+                          pasted.dropped > 0
+                            ? `Pegaste ${codes.length}: entraron ${pasted.placed}; ${pasted.dropped} pasan de lo pendiente (${line.pending}) y no se agregaron.`
+                            : `Pegaste ${pasted.placed} ${unitModeName(line.unitMode ?? "SERIAL", pasted.placed !== 1)} en ${line.label}.`,
+                        );
+                        return pasted.placed;
+                      }}
+                      onAddSlot={() => setLines(addReceiveCodeSlot(linesRef.current, line.itemId))}
+                    />
+                  ) : null}
+                  </>
                 )}
               </li>
             );
@@ -367,6 +416,12 @@ export default function ReceivePurchaseOrderDialog({
           </span>
         </div>
 
+        {duplicates.size > 0 ? (
+          <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/5 p-2 text-sm text-destructive">
+            Serie o IMEI repetido en esta recepción: {[...duplicates].slice(0, 5).join(", ")}. Cada unidad lleva el suyo.
+          </p>
+        ) : null}
+
         {submitError ? (
           <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/5 p-3 text-sm text-destructive">
             {submitError}
@@ -383,6 +438,126 @@ export default function ReceivePurchaseOrderDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const codeInputId = (itemId: string, index: number) => `receive-code-${itemId}-${index}`;
+
+/**
+ * Serie / IMEI de una línea: una casilla por unidad que se recibe ahora (como «*Serie 1…N» de Bsale). Enter pasa a la
+ * siguiente (en la última, abre otra si queda pendiente); pegar varias las reparte desde la casilla donde se pega.
+ */
+function ReceiveUnitCodes({
+  line,
+  disabled,
+  problem,
+  duplicates,
+  onChange,
+  onPaste,
+  onAddSlot,
+}: {
+  line: ReceiveDraftLine;
+  disabled: boolean;
+  problem: string | null;
+  duplicates: ReadonlySet<string>;
+  onChange: (index: number, value: string) => void;
+  /** Devuelve cuántas entraron. */
+  onPaste: (index: number, codes: string[]) => number;
+  onAddSlot: () => void;
+}) {
+  const mode = line.unitMode ?? "SERIAL";
+  const slots = receiveCodeSlots(line);
+  const title = mode === "IMEI" ? "IMEI" : "Serie";
+  const filled = slots.filter((code) => code.trim()).length;
+  const focus = (index: number) => {
+    // Después de pintar: la casilla puede ser nueva.
+    setTimeout(() => document.getElementById(codeInputId(line.itemId, index))?.focus(), 0);
+  };
+  if (slots.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Lleva {unitModeName(mode)}: escribe cuántas unidades llegan y sale una casilla por unidad.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2" role="group" aria-label={`${title}: ${line.label}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-muted-foreground">
+          {mode === "IMEI" ? "IMEI obligatorio" : "Serie obligatoria"}: una casilla por unidad. Enter pasa a la siguiente; puedes pegar varias.
+        </span>
+        <span className={filled === slots.length ? "text-teal-700 dark:text-teal-300" : "text-muted-foreground"}>
+          {filled} de {slots.length}
+        </span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {slots.map((code, index) => {
+          const own = receiveCodeProblem(mode, code);
+          const repeated = code.trim() !== "" && duplicates.has(normalizeReceiveCode(code));
+          const error = own ?? (repeated ? "Repetido en esta recepción." : null);
+          const id = codeInputId(line.itemId, index);
+          return (
+            <div key={index} className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Label htmlFor={id} className="w-16 shrink-0 text-xs text-muted-foreground">
+                  {title} {index + 1}
+                </Label>
+                <Input
+                  id={id}
+                  aria-label={`${title} ${index + 1} de ${slots.length}: ${line.label}`}
+                  className="font-mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                  inputMode={mode === "IMEI" ? "numeric" : undefined}
+                  maxLength={100}
+                  placeholder={mode === "IMEI" ? "Escanea o escribe el IMEI" : "Escanea o escribe la serie"}
+                  value={code}
+                  disabled={disabled}
+                  aria-invalid={error ? true : undefined}
+                  onChange={(e) => onChange(index, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (index + 1 < slots.length) focus(index + 1);
+                    else if (code.trim() && slots.length < line.pending) {
+                      onAddSlot();
+                      focus(index + 1);
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const codes = splitPastedCodes(e.clipboardData.getData("text"));
+                    if (codes.length < 2) return;
+                    e.preventDefault();
+                    const placed = onPaste(index, codes);
+                    focus(Math.min(index + placed, line.pending - 1));
+                  }}
+                />
+                {code ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0"
+                    aria-label={`Quitar ${title.toLowerCase()} ${index + 1} de ${line.label}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      onChange(index, "");
+                      focus(index);
+                    }}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                ) : (
+                  <span className="w-8 shrink-0" />
+                )}
+              </div>
+              {error ? <p className="pl-[4.5rem] text-xs text-destructive">{error}</p> : null}
+            </div>
+          );
+        })}
+      </div>
+      {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+    </div>
   );
 }
 

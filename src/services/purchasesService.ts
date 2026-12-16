@@ -176,6 +176,11 @@ export interface ReceivePurchaseOrderLineInput {
   lotNumber?: string;
   expiresAt?: string;
   lotComment?: string;
+  /**
+   * Productos con serie o IMEI: un código por unidad que llega (tantos como `quantity`). El servidor rechaza repetidos
+   * en la recepción o ya registrados en la empresa.
+   */
+  codes?: string[];
 }
 
 export interface ReceivePurchaseOrderBody {
@@ -210,6 +215,23 @@ export async function listPurchaseOrders(filters: PurchaseOrderFilters = {}, sig
 export async function getPurchaseOrder(orderId: string, signal?: AbortSignal): Promise<PurchaseOrderDetail> {
   const { data } = await axiosAuth.get<PurchaseOrderDetail>(`${orders()}/${id(orderId)}`, { signal });
   return data;
+}
+
+export interface ReturnableUnit {
+  id: string;
+  /** IMEI o serie. */
+  code: string;
+}
+
+/** Por línea con IMEI/serie: las unidades que todavía se pueden devolver (libres y en el almacén de la compra). */
+export interface ReturnableUnitsLine {
+  itemId: string;
+  units: ReturnableUnit[];
+}
+
+export async function getReturnableUnits(orderId: string, signal?: AbortSignal): Promise<ReturnableUnitsLine[]> {
+  const { data } = await axiosAuth.get<{ lines?: ReturnableUnitsLine[] }>(`${orders()}/${id(orderId)}/returnable-units`, { signal });
+  return Array.isArray(data?.lines) ? data.lines : [];
 }
 
 export async function createPurchaseOrder(body: SavePurchaseOrderBody): Promise<PurchaseOrder> {
@@ -280,6 +302,8 @@ export interface SupplierReturnLine {
   unitCostNet?: number | null;
   movementId: string | null;
   cancelMovementId: string | null;
+  /** IMEI/serie elegidos para esta línea (vacío si el producto no los lleva). */
+  units?: ReturnableUnit[];
 }
 
 export interface SupplierReturn {
@@ -318,7 +342,8 @@ export interface SupplierReturnFilters {
 export interface CreateSupplierReturnBody {
   purchaseOrderId: string;
   reason: string | null;
-  lines: Array<{ itemId: string; quantity: number }>;
+  /** `unitIds`: con IMEI/serie, las unidades exactas que vuelven (una por unidad devuelta). */
+  lines: Array<{ itemId: string; quantity: number; unitIds?: string[] }>;
 }
 
 const returns = () => `${products()}/supplier-returns`;
@@ -520,6 +545,17 @@ export async function listPurchasableProducts(companyId: string, signal?: AbortS
     }));
 }
 
+/**
+ * Ids de los productos con alguna variante que coincide con las palabras buscadas (nombre, SKU, marca, atributos
+ * como «128 GB», color), en cualquier orden y sin tildes (`GET /product-variant/search-products`).
+ */
+export async function searchProductIdsByVariant(query: string, signal?: AbortSignal): Promise<string[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const { data } = await axiosAuth.get<{ productIds?: unknown }>(`${products()}/product-variant/search-products`, { params: { q }, signal });
+  return Array.isArray(data?.productIds) ? data.productIds.filter((value): value is string => typeof value === "string") : [];
+}
+
 /** Variantes de un producto (`GET /product-variant/by-product/:id`). */
 export async function listProductVariants(productId: string): Promise<PurchasableVariant[]> {
   const { data } = await axiosAuth.get<unknown[]>(`${products()}/product-variant/by-product/${id(productId)}`);
@@ -535,4 +571,150 @@ export async function listProductVariants(productId: string): Promise<Purchasabl
       isActive: raw.isActive !== false,
       mergedInto: text(raw.mergedInto),
     }));
+}
+
+/* ---------------------------------------------------------------------------
+   Actualizar costos (corrección del costo de entrada de compras recibidas)
+--------------------------------------------------------------------------- */
+
+export interface PurchaseCostLine {
+  purchaseItemId: string;
+  purchaseId: string;
+  purchaseNumber: string;
+  origin: PurchaseOrigin;
+  receptionNumbers: string[];
+  supplierName: string | null;
+  receivedAt: string | null;
+  variantId: string;
+  sku: string;
+  productName: string;
+  attributes: Record<string, string> | null;
+  receivedQuantity: number;
+  returnedQuantity: number;
+  /** Costo de entrada sin IGV. `null` = compra anterior al costo de entrada (no se corrige). */
+  entryCost: number | null;
+  unitPrice: number | null;
+  pricesIncludeIgv: boolean;
+  /** Veces que ya se corrigió esta línea. */
+  changes: number;
+  editable: boolean;
+  blockedReason: string | null;
+}
+
+export interface PurchaseCostPage {
+  items: PurchaseCostLine[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface PurchaseCostFilters {
+  variantIds?: string[];
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface PurchaseCostChangeItem {
+  purchaseItemId: string;
+  purchaseId: string;
+  purchaseNumber: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  quantity: number;
+  previousCost: number;
+  newCost: number;
+  unchanged: boolean;
+  averageBefore: number | null;
+  averageAfter: number | null;
+  averageKept: boolean;
+}
+
+export interface PurchaseCostCorrection {
+  items: PurchaseCostChangeItem[];
+  variants: Array<{ variantId: string; sku: string; averageBefore: number | null; averageAfter: number | null }>;
+  duplicate: boolean;
+  dryRun: boolean;
+}
+
+export interface PurchaseCostHistoryEntry {
+  id: string;
+  purchaseItemId: string;
+  purchaseId: string;
+  purchaseNumber: string | null;
+  variantId: string;
+  sku: string | null;
+  productName: string | null;
+  quantity: number;
+  previousCost: number;
+  newCost: number;
+  averageBefore: number | null;
+  averageAfter: number | null;
+  averageKept: boolean;
+  reason: string | null;
+  userEmail: string | null;
+  userName: string | null;
+  createdAt: string;
+}
+
+/** Máximo de variantes que acepta el filtro (lo fija el servicio). */
+export const PURCHASE_COST_MAX_VARIANTS = 200;
+
+/** Líneas de compra recibidas con su costo de entrada. Administrador u Operaciones. */
+export async function listPurchaseCosts(filters: PurchaseCostFilters = {}, signal?: AbortSignal): Promise<PurchaseCostPage> {
+  const { data } = await axiosAuth.get<PurchaseCostPage>(`${products()}/purchase-costs`, {
+    params: {
+      ...(filters.variantIds?.length ? { variantIds: filters.variantIds.join(",") } : {}),
+      ...(filters.from ? { from: filters.from } : {}),
+      ...(filters.to ? { to: filters.to } : {}),
+      page: filters.page ?? 1,
+      limit: filters.limit ?? 50,
+    },
+    signal,
+  });
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    total: Number(data?.total) || 0,
+    page: Number(data?.page) || 1,
+    limit: Number(data?.limit) || filters.limit || 50,
+  };
+}
+
+/** Correcciones ya hechas, la más reciente primero. */
+export async function listPurchaseCostHistory(
+  filters: { variantId?: string; purchaseItemId?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<PurchaseCostHistoryEntry[]> {
+  const { data } = await axiosAuth.get<{ items?: PurchaseCostHistoryEntry[] }>(`${products()}/purchase-costs/history`, {
+    params: { ...filters },
+    signal,
+  });
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+/**
+ * Corrige el costo de entrada (sin IGV) de varias líneas en una sola operación. Solo Administrador.
+ * Con `dryRun` solo calcula el efecto en el costo promedio y no guarda nada. `operationId` (uuid por envío)
+ * hace que reintentar el mismo envío no lo duplique.
+ */
+export async function correctPurchaseCosts(input: {
+  items: Array<{ purchaseItemId: string; newCost: number }>;
+  reason?: string;
+  dryRun?: boolean;
+  operationId?: string;
+}): Promise<PurchaseCostCorrection> {
+  const { data } = await axiosAuth.post<PurchaseCostCorrection>(`${products()}/purchase-costs`, {
+    items: input.items,
+    ...(input.reason ? { reason: input.reason } : {}),
+    ...(input.dryRun ? { dryRun: true } : {}),
+    ...(!input.dryRun && input.operationId ? { operationId: input.operationId } : {}),
+  });
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    variants: Array.isArray(data?.variants) ? data.variants : [],
+    duplicate: data?.duplicate === true,
+    dryRun: data?.dryRun === true,
+  };
 }

@@ -17,6 +17,8 @@ export interface CatalogVariant {
   productName: string;
   /** FEAT-24 H5-L: el producto maneja lotes («Maneja lotes»). Falta en lo descargado antes de H5-L: se toma como no. */
   tracksLots?: boolean;
+  /** El producto se controla por unidad («N.º de serie» o «IMEI»): cada unidad que entra lleva su código. */
+  unitMode?: "SERIAL" | "IMEI";
 }
 
 interface RawVariant {
@@ -26,7 +28,7 @@ interface RawVariant {
   barcode?: unknown;
   powipEan?: unknown;
   attributeValues?: unknown;
-  product?: { name?: unknown; companyId?: unknown; tracksLots?: unknown } | null;
+  product?: { name?: unknown; companyId?: unknown; tracksLots?: unknown; trackingMode?: unknown } | null;
 }
 
 const BY_IDS_CHUNK = 200;
@@ -62,7 +64,13 @@ export async function fetchVariantsByIds(ids: string[], companyId: string): Prom
           : {},
       productName: text(raw.product?.name) ?? "",
       ...(raw.product?.tracksLots === true ? { tracksLots: true } : {}),
+      ...unitModeOf(raw.product?.trackingMode),
     }));
+}
+
+function unitModeOf(value: unknown): { unitMode?: "SERIAL" | "IMEI" } {
+  const mode = typeof value === "string" ? value.toUpperCase() : "";
+  return mode === "SERIAL" || mode === "IMEI" ? { unitMode: mode } : {};
 }
 
 export interface VariantCodeMatch {

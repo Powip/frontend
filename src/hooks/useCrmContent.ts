@@ -21,9 +21,11 @@ import {
   saveScript,
   saveScriptOverride,
   saveScriptPlaybook,
+  sendMaterialToChat,
   updateMaterial,
   updateObjection,
   updateSheet,
+  uploadMaterialFile,
 } from "@/services/crmContentService";
 import type {
   MaterialInput,
@@ -36,7 +38,10 @@ import type {
   ScriptPlaybookInput,
   SheetInput,
   SheetUpdate,
+  UploadMaterialInput,
 } from "@/types/crmContent";
+import type { Message, MessagePage } from "@/types/crm";
+import { crmKeys } from "@/lib/crmSse";
 
 export const contentKeys = {
   all: ["crm", "content"] as const,
@@ -271,5 +276,31 @@ export function useMaterialActions() {
       onSuccess: refresh,
       onError,
     }),
+    upload: useMutation({
+      mutationFn: (input: UploadMaterialInput) => uploadMaterialFile(input),
+      onSuccess: refresh,
+      onError,
+    }),
   };
+}
+
+/** Envía desde el chat un material o una foto del catálogo; refresca los mensajes de la conversación. */
+export function useSendMaterialToChat(conversationId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { materialId?: string; sheetId?: string; catalogPhotoUrl?: string; caption?: string }) => {
+      if (!conversationId) throw new Error("Abre un chat para enviar el material");
+      return sendMaterialToChat(conversationId, input);
+    },
+    onSuccess: (real: Message) => {
+      if (!conversationId) return;
+      qc.setQueryData<MessagePage>(crmKeys.messages(conversationId), (old) =>
+        old && !old.items.some((m) => m.id === real.id) ? { ...old, items: [...old.items, real] } : old,
+      );
+      qc.invalidateQueries({ queryKey: crmKeys.conversations });
+      qc.invalidateQueries({ queryKey: crmKeys.conversation(conversationId) });
+      toast.success("Material enviado al cliente");
+    },
+    onError,
+  });
 }

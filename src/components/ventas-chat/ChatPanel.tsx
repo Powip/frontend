@@ -351,7 +351,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const canCall = canTemplate && !!callPermission.data?.canCall;
 
   return (
-    <div className={cn("flex h-full min-h-0", !focused && "md:contents min-[87.5rem]:flex")}>
+    <div className="flex h-full min-h-0">
     <div
       className={cn(
         "flex h-full min-h-0 min-w-0 flex-1 flex-col",
@@ -362,7 +362,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         conversation={conversation}
         onBack={onBack}
         onOpenPanel={() => setPanelOpen(true)}
-        panelButtonClassName={focused ? "xl:hidden" : "md:hidden"}
+        panelButtonClassName={focused ? "xl:hidden" : "min-[87.5rem]:hidden"}
       />
 
       {conversation.resumeAt && (
@@ -462,7 +462,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
       )}
       </div>
 
-      <div className={cn("border-t p-3", isNote && "bg-amber-50/60 dark:bg-amber-950/20")}>
+      <div className={cn("border-t px-3 py-2", isNote && "bg-amber-50/60 dark:bg-amber-950/20")}>
         {!isNote && suggestion && (
           <SuggestionCard
             conversationId={conversation.id}
@@ -476,14 +476,14 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
             onInsert={insertInMessage}
           />
         )}
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <div role="group" aria-label="Tipo de escritura" className="inline-flex rounded-lg border bg-muted p-0.5">
             <button
               type="button"
               aria-pressed={!isNote}
               onClick={() => setMode("message")}
               className={cn(
-                "rounded-md px-3 py-1 text-xs font-semibold",
+                "rounded-md px-2.5 py-0.5 text-xs font-semibold",
                 !isNote ? "bg-background text-foreground shadow-xs" : "text-muted-foreground",
               )}
             >
@@ -494,13 +494,16 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
               aria-pressed={isNote}
               onClick={() => setMode("note")}
               className={cn(
-                "inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-semibold",
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold",
                 isNote ? "bg-crm-note text-crm-note-fg shadow-xs" : "text-muted-foreground",
               )}
             >
               <StickyNote className="h-3.5 w-3.5" aria-hidden /> Nota interna
             </button>
           </div>
+          {!isNote && (
+            <PauChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
+          )}
           {!isNote && <QuickChips conversation={conversation} client={clientQuery.data} onInsert={insertInMessage} disabled={!windowOpen} />}
         </div>
         {!isNote && readOnlyOther && (
@@ -565,7 +568,6 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         ) : (
         <>
         {isSocialChannel(conversation) && <SocialComposer conversationId={conversation.id} disabled={!canType} />}
-        <PauChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} />
         <div className="flex items-end gap-2">
           <Textarea
             ref={boxRef}
@@ -583,7 +585,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
               }
             }}
             disabled={!canType}
-            rows={2}
+            rows={1}
             placeholder={
               readOnlyOther
                 ? "Chat de otra persona"
@@ -592,7 +594,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
                   : "Respuesta bloqueada"
             }
             aria-label="Mensaje"
-            className="min-h-0 resize-none"
+            className="max-h-32 min-h-[2.5rem] resize-none"
           />
           <ContentChatBar conversation={conversation} text={text} onFill={setText} windowOpen={canType} compact />
           {IMAGE_CHANNELS.includes(conversation.channel) && (
@@ -615,7 +617,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         focused
           ? cn("border-l xl:block", collapsedRail ? "w-16" : "w-[22rem]")
           : // Vista completa: bajo 1400 px el panel va debajo, a todo el ancho (mockup 152).
-            "md:col-span-2 md:block md:max-h-[38vh] md:border-t min-[87.5rem]:col-span-1 min-[87.5rem]:max-h-none min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l min-[87.5rem]:border-t-0",
+            "min-[87.5rem]:block min-[87.5rem]:w-[22.5rem] min-[87.5rem]:border-l",
       )}
       data-testid="chat-side-panel"
     >
@@ -629,7 +631,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
     </aside>
     {templateOpen && <TemplateDialog conversation={conversation} onClose={() => setTemplateOpen(false)} />}
     <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
-      <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "md:hidden")}>
+      <SheetContent side="right" className={cn("w-full max-w-sm p-0", focused ? "xl:hidden" : "min-[87.5rem]:hidden")}>
         <SheetHeader className="border-b p-3">
           <SheetTitle className="text-base">Cliente y pedido</SheetTitle>
           <SheetDescription className="sr-only">

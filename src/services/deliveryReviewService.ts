@@ -204,6 +204,7 @@ export const DELIVERY_REVIEW_STATUS: Record<
 export const DELIVERED_VIA_LABEL: Record<string, string> = {
   CODE: "Con el código del cliente",
   OWNER_RELEASE: "Liberada por la tienda (sin código)",
+  NO_CODE: "Sin código (la tienda no lo pide)",
 };
 
 export const CASH_DEPOSIT_STATUS: Record<

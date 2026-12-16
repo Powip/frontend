@@ -31,7 +31,9 @@ jest.mock("@/services/quotationService", () => ({
   reviewQuotationPayment: jest.fn(),
   uploadQuotationProof: jest.fn(),
   reconcileQuotationLeadPayment: jest.fn(),
+  getQuotationUnitRequirements: jest.fn().mockResolvedValue({ inventoryId: null, lines: [] }),
 }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: null }) }));
 jest.mock("@/services/leadPaymentsService", () => ({
   getLeadPaymentCapabilities: jest.fn(),
 }));
@@ -321,6 +323,10 @@ test("conversion requires dispatch details and deducts pending deposit with ship
       onClose={jest.fn()}
       onSaved={onSaved}
     />,
+  );
+  // Primero carga los requisitos de IMEI/serie (aquí ninguno); hasta entonces el botón espera.
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Confirmar y crear venta" })).toBeEnabled(),
   );
   fireEvent.click(
     screen.getByRole("button", { name: "Confirmar y crear venta" }),

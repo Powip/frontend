@@ -249,6 +249,14 @@ export interface OrderPayment {
 /* -----------------------------------------
    OrderHeader (principal)
 ----------------------------------------- */
+/** Pedido del mismo cliente ya en camino, despachado o entregado (aviso en Gestión CC). */
+export interface CcPedidoPrevio {
+  id: string;
+  orderNumber: string;
+  status: "EN_ENVIO" | "DESPACHADO" | "ENTREGADO";
+  createdAt: string;
+}
+
 export interface OrderHeader extends UnitAssignmentState {
   id: string;
   waLastNotice?: unknown;
@@ -392,6 +400,8 @@ export interface OrderHeader extends UnitAssignmentState {
   subEstadoCc?: SubEstadoCc | null;
   /** Solo respuesta de Atención al cliente: venta confirmada que falta confirmar el despacho. */
   ccEtiqueta?: "compra_confirmada_pendiente_despacho" | null;
+  /** Solo respuesta de Atención al cliente: el mismo cliente ya tiene un pedido en camino, despachado o entregado. */
+  ccPedidoPrevio?: CcPedidoPrevio | null;
   ccAgenteId?: string | null;
   ccConfirmadoAt?: string | null;
   ccConfirmadoBy?: string | null;

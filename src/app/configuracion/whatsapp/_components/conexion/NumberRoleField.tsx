@@ -36,18 +36,18 @@ import type { NumberRole } from "./connection-types";
 const ROLE_OPTIONS: Array<{ value: NumberRole; label: string; hint: string }> = [
   {
     value: "company",
-    label: "Número principal de la empresa",
-    hint: "Lo usan todas las tiendas que no tienen número propio.",
+    label: "Empresa (lo ve todo el equipo)",
+    hint: "Lo ven todas las vendedoras, también las que tienen número propio. Lo usan las tiendas sin número propio.",
   },
   {
     value: "store",
     label: "Número principal de la tienda",
-    hint: "Envía los avisos automáticos de esta tienda. Sus chats quedan en cola para el equipo.",
+    hint: "Envía los avisos automáticos de esta tienda. Sus chats los ven las vendedoras de esa tienda, tengan o no número propio.",
   },
   {
     value: "seller",
     label: "Número de vendedora",
-    hint: "Los chats de este número le llegan a la vendedora que elijas.",
+    hint: "Solo la vendedora que elijas (y el administrador) ve los chats de este número.",
   },
 ];
 

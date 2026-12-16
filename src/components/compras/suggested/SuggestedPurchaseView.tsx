@@ -587,7 +587,7 @@ function GroupRows({ group, edits, supplierId, suppliers, targetDays, onSupplier
               {units ?? "—"}
             </td>
             <td className="p-2 text-right">
-              <Money value={item.lastUnitCost} decimals={4} />
+              <Money value={item.lastUnitCost} />
             </td>
             <td className="p-2 text-right" data-testid={`sg-amount-${item.variantId}`}>
               <Money value={lineAmount(item, units)} />

@@ -8,8 +8,8 @@ import {
   Loader2,
   Minus,
   PackagePlus,
-  PauseCircle,
   Paperclip,
+  PauseCircle,
   Plus,
   QrCode,
   Search,
@@ -36,14 +36,17 @@ import {
   posApi,
 } from "@/services/posService";
 import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
+import { requiereSunat } from "../emisionSunat";
 import { inputCls, POS_KEYS } from "../PosUi";
 import {
   COMPROBANTES,
   esQr,
   estadoCobro,
+  faltaSerie,
   type LineaCarrito,
   METODOS,
   metodoLabel,
+  nombreSerie,
   r2,
   r3,
   type Sugerencia,
@@ -67,7 +70,7 @@ import {
   validarComprobante,
 } from "./comprobantePago";
 import { ProductoGrupo } from "./ProductoGrupo";
-import { requiereSunat } from "../emisionSunat";
+import { SeriesDialog } from "./SeriesDialog";
 import { avisarEmision, useEmisionSunat } from "./useEmisionSunat";
 import { ClienteNuevoDialog, RecetaDialog } from "./VentaModales";
 
@@ -119,6 +122,8 @@ export function VentaPanel({
   const [recetaPara, setRecetaPara] = useState<ItemCatalogo | null>(null);
   const [qr, setQr] = useState<{ metodo: PosMetodo; monto: number } | null>(null);
   const [vale, setVale] = useState<string | null>(null);
+  /** Línea del carrito a la que se le eligen series o IMEI. */
+  const [seriesDe, setSeriesDe] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [enviandoSunat, setEnviandoSunat] = useState(false);
   const [cobroPendiente, setCobroPendiente] = useState(false);
@@ -169,8 +174,18 @@ export function VentaPanel({
 
   const agregarItem = (i: ItemCatalogo) => {
     if (cfg.get(i.variantId)?.requiereReceta && !e.receta) return setRecetaPara(i);
-    carrito.agregar(lineaDeItem(i, cfg.get(i.variantId)));
+    meterLinea(lineaDeItem(i, cfg.get(i.variantId)));
   };
+  /** Un producto con serie o IMEI abre de una vez la ventana para elegir la unidad. */
+  const meterLinea = (linea: LineaCarrito) => {
+    carrito.agregar(linea);
+    if (linea.trackingMode) setSeriesDe(linea.id);
+  };
+  const lineaSeries = e.lineas.find((l) => l.id === seriesDe && l.trackingMode) ?? null;
+  const seriesUsadas = useMemo(
+    () => new Set(e.lineas.filter((l) => l.id !== seriesDe).flatMap((l) => l.unitIds ?? [])),
+    [e.lineas, seriesDe],
+  );
   const agregarPorCodigo = (codigo: string) => {
     const item = vendibles.find((i) => igual(i.sku, codigo) || igual(i.companySku, codigo));
     if (!item) return toast.error(`Código «${codigo}» no encontrado en este punto de venta.`);
@@ -363,6 +378,8 @@ export function VentaPanel({
 
   const validar = () => {
     if (!e.lineas.length) return "Agrega productos a la venta.";
+    const sinSerie = faltaSerie(e.lineas);
+    if (sinSerie) return sinSerie;
     if (e.comprobante === "FACTURA" && (!/^\d{11}$/.test(e.ruc) || e.razonSocial.trim().length < 2))
       return "La factura necesita RUC de 11 dígitos y razón social.";
     if (e.credito !== "NO" && !e.cliente?.id)
@@ -376,6 +393,12 @@ export function VentaPanel({
   const enviar = async () => {
     const body = armarVenta(carrito, caja);
     const encolar = () => {
+      // Sin red no se puede confirmar que el IMEI o la serie sigan libres: otra caja pudo venderla y, al sincronizar,
+      // la venta se rechazaría cuando el cliente ya se fue con el producto.
+      if (body.items.some((i) => i.unitIds?.length))
+        return void toast.error(
+          "Sin conexión no se puede vender un producto con IMEI o serie. Espera a que vuelva la red para cobrar.",
+        );
       cola.encolar(body);
       toast.warning(
         "Sin conexión: la venta quedó guardada en este equipo y se enviará al volver la red.",
@@ -421,6 +444,8 @@ export function VentaPanel({
     } catch (error) {
       if (!isAxiosError(error) || !error.response) return encolar();
       if (esCobroPendiente(error)) setCobroPendiente(true);
+      // Otra caja vendió la serie elegida: la lista se vuelve a pedir al abrir la ventana.
+      qc.invalidateQueries({ queryKey: ["pos", "series"] });
       const mensaje = errorTexto(error, "No se pudo registrar la venta.");
       // Si el servidor no deja vender sin stock, se explica cómo habilitarlo.
       if (error.response.status === 409 && mensaje.startsWith("Sin stock suficiente"))
@@ -767,6 +792,26 @@ export function VentaPanel({
                           <span className="text-destructive"> · stock {l.stock}</span>
                         )}
                       </p>
+                      {l.trackingMode && (
+                        <button
+                          type="button"
+                          data-testid="pos-elegir-serie"
+                          onClick={() => setSeriesDe(l.id)}
+                          className={cn(
+                            "mt-0.5 max-w-full truncate text-left text-xs font-medium underline-offset-2 hover:underline",
+                            (l.unitIds?.length ?? 0) < l.qty
+                              ? "text-destructive"
+                              : "text-[#4C2FB5]",
+                          )}
+                        >
+                          {l.unitCodes?.length
+                            ? `${nombreSerie(l) === "IMEI" ? "IMEI" : "Serie"}: ${l.unitCodes.join(", ")}`
+                            : `Elegir ${nombreSerie(l)}`}
+                          {(l.unitIds?.length ?? 0) < l.qty
+                            ? ` · faltan ${l.qty - (l.unitIds?.length ?? 0)}`
+                            : ""}
+                        </button>
+                      )}
                     </div>
                     {l.tipo === "REGALO" ? (
                       <Badge variant="success">Gratis</Badge>
@@ -1127,7 +1172,7 @@ export function VentaPanel({
         onClose={() => setRecetaPara(null)}
         onOk={(receta) => {
           set({ receta });
-          if (recetaPara) carrito.agregar(lineaDeItem(recetaPara, cfg.get(recetaPara.variantId)));
+          if (recetaPara) meterLinea(lineaDeItem(recetaPara, cfg.get(recetaPara.variantId)));
           setRecetaPara(null);
         }}
       />
@@ -1145,6 +1190,13 @@ export function VentaPanel({
             },
           })
         }
+      />
+      <SeriesDialog
+        linea={lineaSeries}
+        inventoryId={pv.inventoryId}
+        usadas={seriesUsadas}
+        onGuardar={(unidades) => lineaSeries && carrito.ponerSeries(lineaSeries.id, unidades)}
+        onClose={() => setSeriesDe(null)}
       />
     </div>
   );

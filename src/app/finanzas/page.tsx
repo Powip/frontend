@@ -1585,6 +1585,7 @@ Estado: ${sale.status}
             setSaleToCancel(null);
           }}
           orderNumber={saleToCancel?.orderNumber || ""}
+          orderStatus={saleToCancel?.status}
           onConfirm={handleConfirmCancellation}
           isLoading={isCancelling}
         />

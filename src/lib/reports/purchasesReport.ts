@@ -154,7 +154,7 @@ export function purchasesReportPdfSpec(report: PurchasesReport, options: { range
           row.productName || "Producto fuera del catálogo",
           String(row.units),
           money(row.amount),
-          typeof row.amount === "number" && row.units > 0 ? formatMoney(row.amount / row.units, 4) : amounts ? "—" : "••••",
+          typeof row.amount === "number" && row.units > 0 ? formatMoney(row.amount / row.units) : amounts ? "—" : "••••",
         ]),
         align: ["left", "right", "right", "right"],
       },

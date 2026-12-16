@@ -188,6 +188,8 @@ export interface DinsidesShipmentRow {
   paymentMethod: string | null;
   collectAmount: number | string | null;
   shippingCost: number | string | null;
+  /** `registro`: precio que Dinsides dio al registrar. `cotizado`: cotizado al «Traer de Dinsides» (su detalle no trae precio). */
+  shippingCostSource?: "registro" | "cotizado" | null;
   agencyNumber: number | null;
   cancelReason: string | null;
   mode: string | null;
@@ -475,6 +477,31 @@ export async function listDinsidesShipments(params: {
   const { orderIds, ...rest } = params;
   const query = orderIds?.length ? { ...rest, orderIds: orderIds.join(",") } : rest;
   return (await axiosAuth.get<DinsidesShipmentList>(`${BASE}/shipments`, { params: query })).data;
+}
+
+export type DinsidesPullOutcome =
+  | "enlazado"
+  | "actualizado"
+  | "sin_envio"
+  | "ambiguo"
+  | "ya_enlazado"
+  | "otro_numero"
+  | "venta_no_disponible";
+
+export interface DinsidesPullItem {
+  orderId: string;
+  outcome: DinsidesPullOutcome;
+  trackingCode?: string;
+  status?: string;
+  shippingCost?: number | null;
+  costSource?: "registro" | "cotizado" | null;
+}
+
+/** «Traer de Dinsides»: enlaza a cada venta su envío de Dinsides (también los del portal) y trae estado y costo. */
+export async function pullDinsidesShipments(orderIds: string[]): Promise<DinsidesPullItem[]> {
+  return (
+    await axiosAuth.post<{ results: DinsidesPullItem[] }>(`${BASE}/shipments/pull`, { orderIds })
+  ).data.results;
 }
 
 export async function getDinsidesShipment(trackingCode: string): Promise<DinsidesShipmentData> {

@@ -20,6 +20,8 @@ interface Props {
   orderId: string;
   dniCliente: string | null | undefined;
   customer: CustomerData | null | undefined;
+  /** Envío a agencia: la dirección de calle es opcional (el cliente recoge en la oficina). */
+  addressOptional?: boolean;
   onDatosCompletos: () => void;
 }
 
@@ -93,7 +95,7 @@ function getInitialValues(
   };
 }
 
-export function DatosIncompletosBlock({ orderId, dniCliente, customer, onDatosCompletos }: Props) {
+export function DatosIncompletosBlock({ orderId, dniCliente, customer, addressOptional = false, onDatosCompletos }: Props) {
   const initialValues = useMemo(
     () => getInitialValues(dniCliente, {
       province: customer?.province,
@@ -122,6 +124,7 @@ export function DatosIncompletosBlock({ orderId, dniCliente, customer, onDatosCo
   // Solo campos de ubicación que realmente tienen valores inválidos
   const locationConProblemas = customer
     ? LOCATION_FIELDS.filter((f) =>
+        !(addressOptional && f.key === "address") &&
         isJunk(customer[f.key as keyof CustomerData] as string | null | undefined)
       )
     : [];
@@ -177,7 +180,10 @@ export function DatosIncompletosBlock({ orderId, dniCliente, customer, onDatosCo
   const errores: Record<string, string | null> = {};
   for (const campo of camposActivos) {
     const v = values[campo.key] ?? "";
-    errores[campo.key] = campo.validate ? campo.validate(v) : (v.trim().length === 0 ? "Campo requerido" : null);
+    errores[campo.key] =
+      addressOptional && campo.key === "address" && v.trim().length === 0
+        ? null
+        : campo.validate ? campo.validate(v) : (v.trim().length === 0 ? "Campo requerido" : null);
   }
   const todosValidos = camposActivos.every((f) => errores[f.key] === null);
 
@@ -276,6 +282,7 @@ export function DatosIncompletosBlock({ orderId, dniCliente, customer, onDatosCo
               <div className="flex items-center gap-2 mb-1">
                 <label htmlFor={`cc-${orderId}-${campo.key}`} className={labelClass}>
                   {campo.label}
+                  {addressOptional && campo.key === "address" ? " (opcional)" : ""}
                 </label>
                 {originalEsBasura && (
                   <span className="text-[10px] bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 rounded font-mono">

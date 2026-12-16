@@ -21,6 +21,7 @@ import {
   listPurchasableProducts,
   listPurchaseSuppliers,
   placePurchaseOrder,
+  searchProductIdsByVariant,
   updatePurchaseOrder,
   type PurchaseOrder,
 } from "@/services/purchasesService";
@@ -37,6 +38,7 @@ jest.mock("@/services/purchasesService", () => ({
   listProductVariants: jest.fn(),
   listPurchasableProducts: jest.fn(),
   listPurchaseSuppliers: jest.fn(),
+  searchProductIdsByVariant: jest.fn(),
 }));
 jest.mock("@/services/warehousesService", () => ({ listWarehouses: jest.fn(), getInventoryRules: jest.fn() }));
 jest.mock("@/services/suggestedPurchaseService", () => ({ getSupplierPrices: jest.fn() }));
@@ -101,6 +103,7 @@ beforeEach(() => {
   ]);
   jest.mocked(getVariantCosts).mockResolvedValue([{ variantId: "v-1", averageCost: 10 }]);
   jest.mocked(getSupplierPrices).mockResolvedValue({ items: [], total: 0, truncated: false });
+  jest.mocked(searchProductIdsByVariant).mockResolvedValue([]);
 });
 
 async function fillHeaderAndAddPolo(user: ReturnType<typeof userEvent.setup>) {
@@ -170,6 +173,23 @@ describe("formulario de la OC", () => {
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent(/100\.00/);
     expect(screen.getByTestId("oc-igv")).toHaveTextContent(/18\.00/);
     expect(screen.getByTestId("oc-total")).toHaveTextContent(/118\.00/);
+  });
+
+  it("IGV mezclado: al cambiar el interruptor con un precio escrito a mano avisa que no se convierte", async () => {
+    const user = userEvent.setup();
+    await fillHeaderAndAddPolo(user);
+    // Sin precio escrito a mano el cambio es seguro: no hay aviso.
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.queryByTestId("oc-igv-notice")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    const price = screen.getByLabelText("Precio: Polo · Talla: M");
+    await user.clear(price);
+    await user.type(price, "118");
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/CON IGV/);
+    expect(price).toHaveValue("118");
+    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/SIN IGV/);
   });
 
   it("empresa no afecta al IGV: el interruptor queda apagado y no hay IGV", async () => {

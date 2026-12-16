@@ -69,7 +69,7 @@ import { ShalomStatusBadge } from "@/components/tracking/ShalomStatusBadge";
 import { SHALOM_STEPS, SHALOM_STEP_ICONS } from "@/components/tracking/useShalomLiveStatus";
 import AliclikStatusBadge from "@/components/aliclik/AliclikStatusBadge";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
-import { isShalomCourier, isAliclikCourier, isEvaCourier } from "@/utils/courierNormalizer";
+import { isShalomCourier, isAliclikCourier, isEvaCourier, isMercourierCourier } from "@/utils/courierNormalizer";
 import { Textarea } from "../ui/textarea";
 import {
   DropdownMenu,
@@ -114,7 +114,7 @@ import ScheduledDeliverySection from "./ScheduledDeliverySection";
 import { trackShalomGuide } from "@/services/shalomService";
 import { DatosIncompletosBlock } from "@/components/atencion-cliente/cc-v2/DatosIncompletosBlock";
 import { CcGestionPanel } from "@/components/atencion-cliente/cc-v2/CcGestionPanel";
-import { hasCompleteDeliveryLocation, shalomAgencyOptions } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
+import { hasCompleteDeliveryLocation, isAgencyDelivery, shalomAgencyOptions } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { CcScriptPanel } from "@/components/atencion-cliente/cc-v2/CcScriptPanel";
 import { effectiveSubEstadoCc } from "@/components/atencion-cliente/cc-v2/ccPedidoFields";
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
@@ -942,7 +942,10 @@ export default function CustomerServiceModal({
   };
 
   const handleReleaseFromGuide = async () => {
-    if (!confirm("¿Liberar este pedido de su guía actual? Vuelve a Preparado."))
+    const mercourierNote = isMercourierCourier(orderHeader?.courier)
+      ? " Si MERCourier aún no lo recogió, su pedido allá también se anula (sin costo)."
+      : "";
+    if (!confirm(`¿Liberar este pedido de su guía actual? Vuelve a Preparado.${mercourierNote}`))
       return;
     setReleasingGuide(true);
     try {
@@ -1868,6 +1871,7 @@ export default function CustomerServiceModal({
                       orderId={orderId}
                       dniCliente={dniCliente}
                       customer={receipt?.customer ?? null}
+                      addressOptional={isAgencyDelivery(orderHeader)}
                       onDatosCompletos={() => {
                         setDatosCompletos(true);
                         onOrderUpdated?.();
@@ -3339,6 +3343,7 @@ export default function CustomerServiceModal({
         onClose={() => setCancellationModalOpen(false)}
         orderNumber={receipt?.orderNumber || ""}
         orderId={orderId}
+        orderStatus={orderHeader?.status ?? receipt?.status}
         onConfirm={handleConfirmCancellation}
         isLoading={isCancelling}
       />

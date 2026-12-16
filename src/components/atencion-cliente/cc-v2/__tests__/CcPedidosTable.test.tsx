@@ -378,3 +378,168 @@ describe('CcPedidosTable — columna N° Externo (FEAT-31)', () => {
     expect(screen.queryByRole('columnheader', { name: 'N° Externo' })).not.toBeInTheDocument();
   });
 });
+
+describe('CcPedidosTable — aviso "Cliente ya tiene pedido"', () => {
+  beforeEach(() => {
+    jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+    jest.mocked(getEvaCredentials).mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('muestra el aviso con el número y el estado del pedido previo', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-164050',
+          status: 'DESPACHADO',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    const aviso = screen.getByTestId('cc-pedido-previo');
+    expect(aviso).toHaveTextContent('Cliente ya tiene pedido');
+    expect(screen.getByRole('button', { name: 'Ver detalle del pedido ORD-164050' })).toBeInTheDocument();
+    expect(aviso).toHaveTextContent('Despachado');
+  });
+
+  it('muestra "En camino" cuando el pedido previo está EN_ENVIO', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-167608',
+          status: 'EN_ENVIO',
+          createdAt: '2026-12-10T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId('cc-pedido-previo')).toHaveTextContent('En camino');
+  });
+
+  it('muestra "Entregado" cuando el pedido previo está ENTREGADO', () => {
+    renderTable([
+      makeOrder({
+        ccPedidoPrevio: {
+          id: 'order-prev',
+          orderNumber: 'ORD-165709',
+          status: 'ENTREGADO',
+          createdAt: '2026-11-20T10:00:00.000Z',
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId('cc-pedido-previo')).toHaveTextContent('Entregado');
+  });
+
+  it('sin pedido previo no dibuja el aviso', () => {
+    renderTable([makeOrder()]);
+
+    expect(screen.queryByTestId('cc-pedido-previo')).toBeNull();
+  });
+
+  it('con ccPedidoPrevio=null no dibuja el aviso', () => {
+    renderTable([makeOrder({ ccPedidoPrevio: null })]);
+
+    expect(screen.queryByTestId('cc-pedido-previo')).toBeNull();
+  });
+
+  it('el aviso no bloquea la fila: el pedido se sigue pudiendo seleccionar', async () => {
+    const onToggle = jest.fn();
+    renderTable(
+      [
+        makeOrder({
+          ccPedidoPrevio: {
+            id: 'order-prev',
+            orderNumber: 'ORD-164050',
+            status: 'ENTREGADO',
+            createdAt: '2026-12-01T10:00:00.000Z',
+          },
+        }),
+      ],
+      { onToggle },
+    );
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    await userEvent.click(checkboxes[checkboxes.length - 1]);
+
+    expect(onToggle).toHaveBeenCalledWith('order-1');
+  });
+});
+
+describe('CcPedidosTable — columna Asesora', () => {
+  beforeEach(() => {
+    jest.mocked(useAuth).mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
+    jest.mocked(getEvaCredentials).mockReturnValue(new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const nombres = new Map([
+    ['ana', 'Ana'],
+    ['beto', 'Beto'],
+  ]);
+
+  it('sin mapa de nombres no muestra la columna', () => {
+    renderTable([makeOrder()]);
+    expect(screen.queryByRole('columnheader', { name: 'Asesora' })).not.toBeInTheDocument();
+  });
+
+  it('asesora (sin selector) ve el nombre o «Sin asesora»', () => {
+    render(
+      <CcPedidosTable
+        data={[makeOrder({ id: 'o1', ccAgenteId: 'ana' }), makeOrder({ id: 'o2', orderNumber: 'ORD-002', ccAgenteId: null })]}
+        {...baseProps}
+        asesoraNombres={nombres}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    expect(screen.getByRole('columnheader', { name: 'Asesora' })).toBeInTheDocument();
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(screen.getByText('Sin asesora')).toBeInTheDocument();
+    expect(screen.queryByTestId('cc-asesora-select')).not.toBeInTheDocument();
+  });
+
+  it('gestor cambia la asesora y puede devolver el pedido a la bolsa', async () => {
+    const user = userEvent.setup();
+    const onAsignarAsesora = jest.fn();
+    const order = makeOrder({ id: 'o1', ccAgenteId: 'ana' });
+    render(
+      <CcPedidosTable
+        data={[order]}
+        {...baseProps}
+        asesoraNombres={nombres}
+        asesorasActivas={[{ id: 'ana', nombre: 'Ana' }, { id: 'beto', nombre: 'Beto' }]}
+        onAsignarAsesora={onAsignarAsesora}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    const select = screen.getByTestId('cc-asesora-select');
+    await user.selectOptions(select, 'beto');
+    expect(onAsignarAsesora).toHaveBeenLastCalledWith(order, 'beto');
+    await user.selectOptions(select, 'Sin asesora');
+    expect(onAsignarAsesora).toHaveBeenLastCalledWith(order, null);
+  });
+
+  it('asesora pausada aparece marcada y no se puede elegir', () => {
+    render(
+      <CcPedidosTable
+        data={[makeOrder({ id: 'o1', ccAgenteId: 'ana' })]}
+        {...baseProps}
+        asesoraNombres={nombres}
+        asesorasActivas={[{ id: 'beto', nombre: 'Beto' }]}
+        onAsignarAsesora={jest.fn()}
+      />,
+      { wrapper: OrderDetailModalProvider },
+    );
+    const pausada = screen.getByRole('option', { name: 'Ana (pausada)' }) as HTMLOptionElement;
+    expect(pausada.disabled).toBe(true);
+  });
+});

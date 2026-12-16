@@ -5,6 +5,8 @@ import { DateRange } from "react-day-picker";
 import { useBusinessScope } from "@/contexts/BusinessScopeContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAgentePerformance } from "@/hooks/useAgentePerformance";
+import { useAsignacionCc } from "@/hooks/useAsignacionCc";
+import { CcRepartoSwitch } from "@/components/atencion-cliente/cc-v2/CcRepartoSwitch";
 import { AgentPerformanceCard } from "@/components/atencion-cliente/AgentPerformanceCard";
 import { CcLeaderboard } from "@/components/atencion-cliente/cc-v2/CcLeaderboard";
 import { HeaderConfig } from "@/components/header/HeaderConfig";
@@ -82,6 +84,8 @@ export default function AgentesPage() {
     companyId,
     range,
   );
+  // ms-ventas decide quién administra la asignación (ADMIN/Owner o supervisora CC).
+  const { data: asignacion } = useAsignacionCc();
 
   if (!auth) return null;
   if (isError) return <main className="p-6 space-y-4"><HeaderConfig title="Gestión de Agentes CC" /><div role="alert">No se pudo cargar el desempeño de los agentes.</div><Button onClick={() => void refetch()}>Reintentar</Button></main>;
@@ -98,6 +102,9 @@ export default function AgentesPage() {
       <HeaderConfig title="Gestión de Agentes CC" />
 
       <div className="flex-1 p-6 space-y-6 overflow-auto">
+        {/* ── Reparto automático (solo administrador) ── */}
+        <CcRepartoSwitch asignacion={asignacion} />
+
         {/* ── Selector de período ────────────────────── */}
         <div className="flex flex-wrap items-center gap-2">
           {PRESETS.map((preset) => (
@@ -173,6 +180,7 @@ export default function AgentesPage() {
                 agente={agente}
                 currentUserId={currentUserId}
                 isSupervisor={isSupervisor}
+                esGestor={!!asignacion?.esGestor}
                 accessToken={auth.accessToken}
                 storeId={selectedStoreId!}
               />

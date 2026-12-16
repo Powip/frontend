@@ -41,6 +41,7 @@ import { deliveryLinkError, whatsappUrl } from "@/services/deliveryLinksService"
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { channelLabel } from "@/utils/saleLabels";
 import { DELIVERY_POLL_OPTIONS } from "../delivery-links/delivery-polling";
+import { DeliveryCodeSettingsCard } from "./DeliveryCodeSettingsCard";
 import { LiberarCodigoDialog } from "./LiberarCodigoDialog";
 
 const TABS: Array<{ value: DeliveryCodesTab; label: string }> = [
@@ -177,6 +178,8 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
 
   return (
     <div className="space-y-4">
+      <DeliveryCodeSettingsCard />
+
       <div className="flex items-start gap-3 rounded-lg border border-secondary/30 bg-secondary/10 p-4 text-sm text-foreground">
         <Info className="mt-0.5 size-4 shrink-0 text-secondary" />
         <p>
@@ -466,7 +469,7 @@ export function DeliveryCodesView({ companyId, initialTab = "active" }: Delivery
                         </div>
                       ) : (
                         <p className="text-right text-xs text-muted-foreground">
-                          {row.deliveredVia === "OWNER_RELEASE"
+                          {row.deliveredVia === "OWNER_RELEASE" || row.deliveredVia === "NO_CODE"
                             ? "Entregado sin código"
                             : row.status === "VALIDATED"
                               ? "Entregado con código"

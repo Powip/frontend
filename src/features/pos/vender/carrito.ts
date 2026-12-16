@@ -2,7 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { errorTexto } from "@/features/equipo/EquipoUi";
 import {
   type BusinessInventoryItem,
   fetchBusinessInventoryItems,
@@ -179,8 +181,21 @@ export const lineaDeItem = (i: ItemCatalogo, cfg?: PosProductoConfig, qty = 1): 
   tipo: cfg?.pesable ? "PESABLE" : "NORMAL",
   ...(cfg?.pesable ? { unidad: cfg.unidadMedida || "kg" } : {}),
   ...(i.imageUrl ? { imageUrl: i.imageUrl } : {}),
+  ...(i.trackingMode === "SERIAL" || i.trackingMode === "IMEI"
+    ? { trackingMode: i.trackingMode }
+    : {}),
   stock: Number(i.availableStock) || 0,
 });
+
+/** Deja en la línea solo tantas series como unidades tenga. */
+const recortarSeries = (l: LineaCarrito): LineaCarrito =>
+  l.unitIds && l.unitIds.length > l.qty
+    ? {
+        ...l,
+        unitIds: l.unitIds.slice(0, Math.max(0, Math.trunc(l.qty))),
+        unitCodes: l.unitCodes?.slice(0, Math.max(0, Math.trunc(l.qty))),
+      }
+    : l;
 
 export function useCarrito() {
   const [e, setE] = useState<CarritoEstado>(CARRITO_VACIO);
@@ -198,7 +213,20 @@ export function useCarrito() {
         const i = base.findIndex((l) => l.id === linea.id && l.tipo === linea.tipo);
         const lineas =
           i >= 0 && linea.tipo !== "DESPACHO"
-            ? base.map((l, k) => (k === i ? { ...l, qty: r3(l.qty + linea.qty) } : l))
+            ? base.map((l, k) =>
+                k === i
+                  ? {
+                      ...l,
+                      qty: r3(l.qty + linea.qty),
+                      ...(l.trackingMode
+                        ? {
+                            unitIds: [...(l.unitIds ?? []), ...(linea.unitIds ?? [])],
+                            unitCodes: [...(l.unitCodes ?? []), ...(linea.unitCodes ?? [])],
+                          }
+                        : {}),
+                    }
+                  : l,
+              )
             : [...base, linea];
         return { ...a, lineas, ajustes: [], pagos: [] };
       }),
@@ -212,10 +240,10 @@ export function useCarrito() {
         lineas: (qty > 0
           ? a.lineas.map((l) =>
               l.id === id
-                ? {
+                ? recortarSeries({
                     ...l,
                     qty: l.tipo === "PESABLE" || l.tipo === "DESPACHO" ? r3(qty) : Math.trunc(qty),
-                  }
+                  })
                 : l,
             )
           : a.lineas.filter((l) => l.id !== id)
@@ -254,9 +282,38 @@ export function useCarrito() {
     [],
   );
 
+  /** Series o IMEI elegidas para una línea (una por unidad). No toca packs ni pagos. */
+  const ponerSeries = useCallback(
+    (id: string, unidades: { id: string; code: string }[]) =>
+      setE((a) => ({
+        ...a,
+        lineas: a.lineas.map((l) =>
+          l.id === id
+            ? recortarSeries({
+                ...l,
+                unitIds: unidades.map((u) => u.id),
+                unitCodes: unidades.map((u) => u.code),
+              })
+            : l,
+        ),
+      })),
+    [],
+  );
+
   const vaciar = useCallback(() => setE(CARRITO_VACIO), []);
 
-  return { e, set, setE, totales, agregar, cambiarQty, aplicarPack, agregarRegalo, vaciar };
+  return {
+    e,
+    set,
+    setE,
+    totales,
+    agregar,
+    cambiarQty,
+    aplicarPack,
+    agregarRegalo,
+    ponerSeries,
+    vaciar,
+  };
 }
 export type Carrito = ReturnType<typeof useCarrito>;
 
@@ -301,45 +358,102 @@ export function armarVenta(c: Carrito, caja: PosCaja): PosVentaInput {
 /* ---------- Ventas sin conexión: se guardan en este navegador y se envían al volver la red ---------- */
 
 const COLA = "powip-pos-cola-offline";
-const leerCola = (): PosVentaInput[] => {
+/** Ventas sin conexión que el servidor rechazó: se guardan aparte para que la caja las vea y decida. */
+const RECHAZADAS = "powip-pos-cola-rechazadas";
+
+export interface VentaRechazada {
+  venta: PosVentaInput;
+  motivo: string;
+  rechazadaEn: string;
+}
+
+const leerLista = <T,>(clave: string): T[] => {
   try {
-    return JSON.parse(localStorage.getItem(COLA) ?? "[]");
+    const valor = JSON.parse(localStorage.getItem(clave) ?? "[]");
+    return Array.isArray(valor) ? valor : [];
   } catch {
     return [];
   }
 };
-const guardarCola = (cola: PosVentaInput[]) => {
+const guardarLista = (clave: string, lista: unknown[]) => {
   try {
-    localStorage.setItem(COLA, JSON.stringify(cola));
+    localStorage.setItem(clave, JSON.stringify(lista));
   } catch {
     // Sin almacenamiento local no hay cola; la venta ya se avisó como no enviada.
   }
 };
+const leerCola = () => leerLista<PosVentaInput>(COLA);
+const guardarCola = (cola: PosVentaInput[]) => guardarLista(COLA, cola);
+const leerRechazadas = () => leerLista<VentaRechazada>(RECHAZADAS);
+const guardarRechazadas = (lista: VentaRechazada[]) => guardarLista(RECHAZADAS, lista);
+
+/**
+ * Sin respuesta, sesión vencida, permiso, límite de pedidos o falla del servidor: la venta sigue en la cola y se
+ * reintenta. Solo un rechazo del servidor sobre la venta misma (datos, stock, caja cerrada…) la saca de la cola.
+ */
+export function esRechazoDefinitivo(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } }).response?.status;
+  if (!status) return false;
+  if (status === 401 || status === 403 || status === 408 || status === 429) return false;
+  return status >= 400 && status < 500;
+}
 
 export function useColaOffline(onSincronizada: () => void) {
   const [pendientes, setPendientes] = useState(0);
+  const [rechazadas, setRechazadas] = useState<VentaRechazada[]>([]);
   const [enLinea, setEnLinea] = useState(true);
+  const enviando = useRef(false);
+  // El aviso a la pantalla va por referencia: un callback nuevo en cada render no debe recrear el sincronizador.
+  const avisar = useRef(onSincronizada);
+  avisar.current = onSincronizada;
 
   const sincronizar = useCallback(async () => {
+    // Dos «online» seguidos o «Enviar ahora» durante un envío no deben mandar la misma venta dos veces a la vez.
+    if (enviando.current) return;
+    enviando.current = true;
     let cola = leerCola();
-    for (const venta of [...cola]) {
-      try {
-        await posApi.crearVenta(venta);
-        cola = cola.filter((v) => v.clientUuid !== venta.clientUuid);
-        guardarCola(cola);
-      } catch (error) {
-        // Sin respuesta = sigue sin red: se reintenta luego. Con respuesta = el servidor la rechazó y no se reintenta sola.
-        if (!(error as { response?: unknown }).response) break;
-        cola = cola.filter((v) => v.clientUuid !== venta.clientUuid);
-        guardarCola(cola);
+    const nuevas: VentaRechazada[] = [];
+    try {
+      for (const venta of [...cola]) {
+        try {
+          await posApi.crearVenta(venta);
+          cola = cola.filter((v) => v.clientUuid !== venta.clientUuid);
+          guardarCola(cola);
+        } catch (error) {
+          if (!esRechazoDefinitivo(error)) break;
+          // El servidor la rechazó: no se reintenta sola, pero tampoco se borra sin avisar.
+          const rechazo = {
+            venta,
+            motivo: errorTexto(error, "El servidor rechazó la venta."),
+            rechazadaEn: new Date().toISOString(),
+          };
+          nuevas.push(rechazo);
+          guardarRechazadas([
+            ...leerRechazadas().filter((r) => r.venta.clientUuid !== venta.clientUuid),
+            rechazo,
+          ]);
+          cola = cola.filter((v) => v.clientUuid !== venta.clientUuid);
+          guardarCola(cola);
+        }
       }
+    } finally {
+      enviando.current = false;
     }
     setPendientes(cola.length);
-    onSincronizada();
-  }, [onSincronizada]);
+    setRechazadas(leerRechazadas());
+    if (nuevas.length)
+      toast.error(
+        nuevas.length === 1
+          ? `Una venta guardada sin conexión no se pudo registrar: ${nuevas[0].motivo}`
+          : `${nuevas.length} ventas guardadas sin conexión no se pudieron registrar. Revísalas en el aviso rojo.`,
+        { duration: 15000 },
+      );
+    avisar.current();
+  }, []);
 
   useEffect(() => {
     setPendientes(leerCola().length);
+    setRechazadas(leerRechazadas());
     setEnLinea(navigator.onLine);
     const on = () => {
       setEnLinea(true);
@@ -363,7 +477,29 @@ export function useColaOffline(onSincronizada: () => void) {
     setPendientes(cola.length);
   }, []);
 
-  return { pendientes, enLinea, encolar, sincronizar };
+  /** Devuelve la venta rechazada a la cola (por ejemplo, tras abrir la caja o reponer stock) y la reenvía. */
+  const reintentar = useCallback(
+    (clientUuid: string) => {
+      const lista = leerRechazadas();
+      const item = lista.find((r) => r.venta.clientUuid === clientUuid);
+      if (!item) return;
+      guardarRechazadas(lista.filter((r) => r.venta.clientUuid !== clientUuid));
+      const cola = [...leerCola().filter((v) => v.clientUuid !== clientUuid), item.venta];
+      guardarCola(cola);
+      setPendientes(cola.length);
+      setRechazadas(leerRechazadas());
+      if (navigator.onLine) void sincronizar();
+    },
+    [sincronizar],
+  );
+
+  /** La caja decide no registrar esa venta (ya la cobró de otra forma o la anuló con el cliente). */
+  const descartar = useCallback((clientUuid: string) => {
+    guardarRechazadas(leerRechazadas().filter((r) => r.venta.clientUuid !== clientUuid));
+    setRechazadas(leerRechazadas());
+  }, []);
+
+  return { pendientes, rechazadas, enLinea, encolar, sincronizar, reintentar, descartar };
 }
 
 /* ---------- Pantalla del cliente y escáner del celular: mismo navegador, por BroadcastChannel ---------- */

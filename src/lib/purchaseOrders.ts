@@ -180,10 +180,9 @@ export const canPayOrder = (order: Pick<PurchaseOrder, "status">) =>
 export const returnableQuantity = (line: Pick<PurchaseOrderLine, "receivedQuantity" | "returnedQuantity">): number =>
   Math.max(0, (Number(line.receivedQuantity) || 0) - (Number(line.returnedQuantity) || 0));
 
-/** Devolución a proveedor: de una compra recibida (o en parte), sin IMEI/serie y con algo por devolver. */
-export const canReturnOrder = (order: Pick<PurchaseOrder, "status" | "hasTrackedUnits" | "lines">) =>
+/** Devolución a proveedor: de una compra recibida (o en parte) con algo por devolver. Con IMEI/serie se eligen las unidades. */
+export const canReturnOrder = (order: Pick<PurchaseOrder, "status" | "lines">) =>
   (order.status === "RECIBIDA" || order.status === "RECIBIDA_PARCIAL") &&
-  !order.hasTrackedUnits &&
   order.lines.some((line) => returnableQuantity(line) > 0);
 
 /* ---------------------------------------------------------------------------
@@ -495,7 +494,15 @@ export interface ReceiveDraftLine {
    * puede partir en varios lotes (al menos uno). Sin la clave, la línea no lleva lote.
    */
   lots?: ReceiveLotDraft[];
+  /**
+   * El producto se controla por unidad: cada unidad que se recibe ahora lleva su serie o IMEI (obligatorio). Se usan
+   * las primeras `receiveCodeSlots` de `codes`: bajar la cantidad no borra lo ya escrito.
+   */
+  unitMode?: ReceiveUnitMode;
+  codes?: string[];
 }
+
+export type ReceiveUnitMode = "SERIAL" | "IMEI";
 
 /** FEAT-24 H5-L: un lote de lo que se recibe en una línea de la OC. */
 export interface ReceiveLotDraft {
@@ -576,6 +583,7 @@ export function receiveLineProblem(line: ReceiveDraftLine): string | null {
   const quantity = receiveQuantity(line);
   if (quantity === null) return "Escribe un número entero.";
   if (quantity > line.pending) return `No puedes recibir más de lo pendiente (${line.pending}).`;
+  if (line.unitMode && !line.lots) return receiveCodesProblem(line.unitMode, receiveCodeSlots(line));
   if (line.lots) {
     const dates = new Map<string, string>();
     for (const lot of line.lots) {
@@ -614,6 +622,136 @@ export function applyLotTracking(draft: ReceiveDraftLine[], tracked: ReadonlySet
   return changed ? next : draft;
 }
 
+/* Series / IMEI por unidad ------------------------------------------------ */
+
+/** Con lo que dice el catálogo (`product.trackingMode`), las líneas de productos con serie o IMEI piden una casilla por unidad. Idempotente. */
+export function applyUnitTracking(draft: ReceiveDraftLine[], modes: ReadonlyMap<string, ReceiveUnitMode>): ReceiveDraftLine[] {
+  let changed = false;
+  const next = draft.map((line) => {
+    const mode = modes.get(line.variantId);
+    if (mode === line.unitMode) return line;
+    changed = true;
+    if (mode) return { ...line, unitMode: mode, codes: line.codes ?? [] };
+    const plain: ReceiveDraftLine = { ...line };
+    delete plain.unitMode;
+    delete plain.codes;
+    return plain;
+  });
+  return changed ? next : draft;
+}
+
+/** Las casillas de serie de lo que se recibe ahora (una por unidad, sin pasar de lo pendiente). */
+export function receiveCodeSlots(line: ReceiveDraftLine): string[] {
+  if (!line.unitMode) return [];
+  const count = Math.min(line.pending, receiveQuantity(line) ?? 0);
+  const codes = (line.codes ?? []).slice(0, count);
+  while (codes.length < count) codes.push("");
+  return codes;
+}
+
+/** Como la guarda el servidor: sin espacios a los lados y en mayúsculas (así se comparan los repetidos). */
+export const normalizeReceiveCode = (raw: string): string => raw.trim().toUpperCase();
+
+export const unitModeName = (mode: ReceiveUnitMode, plural = false): string => (mode === "IMEI" ? "IMEI" : plural ? "series" : "serie");
+
+/** Por qué el código no vale (o `null`). Las mismas reglas que ms-logistics. */
+export function receiveCodeProblem(mode: ReceiveUnitMode, raw: string): string | null {
+  const code = normalizeReceiveCode(raw);
+  if (!code) return null;
+  if (code.length > 100) return "Máximo 100 caracteres.";
+  if (mode === "IMEI") return /^[0-9]+$/.test(code) ? null : "El IMEI lleva solo números.";
+  return /^[A-Z0-9._/-]+$/.test(code) ? null : "Usa letras, números, puntos, guiones, barras o guiones bajos (sin espacios).";
+}
+
+function receiveCodesProblem(mode: ReceiveUnitMode, slots: string[]): string | null {
+  const missing = slots.filter((code) => !code.trim()).length;
+  if (missing > 0) {
+    return missing === 1
+      ? `Falta 1 ${unitModeName(mode)} de ${slots.length}: ${mode === "IMEI" ? "uno" : "una"} por unidad que llega.`
+      : `Faltan ${missing} ${unitModeName(mode, true)} de ${slots.length}: ${mode === "IMEI" ? "uno" : "una"} por unidad que llega.`;
+  }
+  const seen = new Set<string>();
+  for (const raw of slots) {
+    const problem = receiveCodeProblem(mode, raw);
+    if (problem) return `«${raw.trim()}»: ${problem}`;
+    const code = normalizeReceiveCode(raw);
+    if (seen.has(code)) return `«${raw.trim()}» está repetido: cada unidad lleva ${mode === "IMEI" ? "su propio IMEI" : "su propia serie"}.`;
+    seen.add(code);
+  }
+  return null;
+}
+
+/** Códigos que aparecen más de una vez en toda la recepción (normalizados). */
+export function receiveDuplicateCodes(draft: ReceiveDraftLine[]): Set<string> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const line of draft) {
+    for (const raw of receiveCodeSlots(line)) {
+      const code = normalizeReceiveCode(raw);
+      if (!code) continue;
+      if (seen.has(code)) repeated.add(code);
+      seen.add(code);
+    }
+  }
+  return repeated;
+}
+
+/** Escribe la serie de la casilla `index`. */
+export function setReceiveCode(draft: ReceiveDraftLine[], itemId: string, index: number, value: string): ReceiveDraftLine[] {
+  return draft.map((line) => {
+    if (line.itemId !== itemId || !line.unitMode) return line;
+    const codes = [...(line.codes ?? [])];
+    while (codes.length < index) codes.push("");
+    codes[index] = value;
+    return { ...line, codes };
+  });
+}
+
+/** Lo pegado o escaneado de una vez: un código por renglón (también separados por tab, coma o punto y coma). */
+export const splitPastedCodes = (text: string): string[] =>
+  text
+    .split(/[\r\n\t,;]+/)
+    .map((code) => code.trim())
+    .filter(Boolean);
+
+/**
+ * Pega varios códigos desde la casilla `index`, uno por casilla. Si no alcanzan las casillas, sube lo que se recibe
+ * ahora hasta lo pendiente; lo que pase de lo pendiente no entra (`dropped`).
+ */
+export function pasteReceiveCodes(
+  draft: ReceiveDraftLine[],
+  itemId: string,
+  index: number,
+  codes: string[],
+): { draft: ReceiveDraftLine[]; placed: number; dropped: number } {
+  let placed = 0;
+  let dropped = 0;
+  const next = draft.map((line) => {
+    if (line.itemId !== itemId || !line.unitMode || line.lots) return line;
+    const room = Math.max(0, line.pending - index);
+    placed = Math.min(room, codes.length);
+    dropped = codes.length - placed;
+    const stored = [...(line.codes ?? [])];
+    while (stored.length < index) stored.push("");
+    codes.slice(0, placed).forEach((code, offset) => {
+      stored[index + offset] = code;
+    });
+    const current = Math.min(line.pending, receiveQuantity(line) ?? 0);
+    const quantity = Math.max(current, index + placed);
+    return { ...line, codes: stored, quantity: String(quantity) };
+  });
+  return { draft: next, placed, dropped };
+}
+
+/** Una casilla más (Enter en la última), si todavía hay pendiente. */
+export function addReceiveCodeSlot(draft: ReceiveDraftLine[], itemId: string): ReceiveDraftLine[] {
+  return draft.map((line) => {
+    if (line.itemId !== itemId || !line.unitMode || line.lots) return line;
+    const current = receiveQuantity(line) ?? 0;
+    return current < line.pending ? { ...line, quantity: String(current + 1) } : line;
+  });
+}
+
 /** Cambia un campo de un lote de la línea. */
 export function setReceiveLot(draft: ReceiveDraftLine[], itemId: string, key: string, patch: Partial<Omit<ReceiveLotDraft, "key">>): ReceiveDraftLine[] {
   return draft.map((line) =>
@@ -641,12 +779,15 @@ export const receiveTotal = (draft: ReceiveDraftLine[]): number =>
   draft.reduce((sum, line) => sum + (receiveQuantity(line) ?? 0), 0);
 
 export const receiveDraftValid = (draft: ReceiveDraftLine[]): boolean =>
-  draft.every((line) => receiveLineProblem(line) === null) && receiveTotal(draft) > 0;
+  draft.every((line) => receiveLineProblem(line) === null) && receiveTotal(draft) > 0 && receiveDuplicateCodes(draft).size === 0;
 
 /** Solo las líneas con algo por recibir ahora. FEAT-24 H5-L: una línea por lote (la misma línea de la OC puede repetirse). */
 export function buildReceiveLines(draft: ReceiveDraftLine[]): ReceivePurchaseOrderLineInput[] {
-  return draft.flatMap((line) => {
-    if (!line.lots) return [{ itemId: line.itemId, quantity: receiveQuantity(line) ?? 0 }];
+  return draft.flatMap((line): ReceivePurchaseOrderLineInput[] => {
+    if (!line.lots) {
+      const codes = receiveCodeSlots(line).map((code) => code.trim());
+      return [{ itemId: line.itemId, quantity: receiveQuantity(line) ?? 0, ...(line.unitMode ? { codes } : {}) }];
+    }
     return line.lots.map((lot) => ({
       itemId: line.itemId,
       quantity: wholeOrZero(lot.quantity) ?? 0,

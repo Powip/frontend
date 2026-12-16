@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import CoreProductPicker from "./CoreProductPicker";
+import CoreProductPicker, { type CoreProductPick } from "./CoreProductPicker";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useSheetActions, useSheets } from "@/hooks/useCrmContent";
@@ -84,9 +84,24 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
       <DialogHeader>
         <DialogTitle>{sheet ? "Editar producto" : "Nuevo producto"}</DialogTitle>
         <DialogDescription>
-          Describe el producto como lo cuentas en el chat. Vincúlalo al Core para mostrar precios y stock reales.
+          Elige el producto del catálogo de Powip: trae nombre, precio y fotos. Luego descríbelo como lo cuentas en el chat.
         </DialogDescription>
       </DialogHeader>
+      <CoreProductPicker
+        value={coreProductId}
+        onChange={(id, product?: CoreProductPick) => {
+          setCoreProductId(id);
+          // Al elegir del catálogo se rellenan nombre y precio vacíos (se pueden editar).
+          if (!product) return;
+          if (!name.trim()) setName(product.name.slice(0, SHEET_NAME_MAX));
+          if (!price.trim()) setPrice(`${product.variants > 1 ? "Desde " : ""}S/ ${product.from.toFixed(2)}`);
+        }}
+      />
+      {coreProductId && !sheet && (
+        <p className="text-xs text-muted-foreground">
+          Las fotos del catálogo de este producto salen solas en «Material de venta» al guardar.
+        </p>
+      )}
       <div className="space-y-1">
         <Label htmlFor="sh-name">Nombre</Label>
         <Input id="sh-name" maxLength={SHEET_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
@@ -95,7 +110,6 @@ function SheetForm({ sheet, busy, onClose, onSave }: Omit<DialogProps, "open">) 
         <Label htmlFor="sh-price">Precio</Label>
         <Input id="sh-price" maxLength={SHEET_TEXT_MAX} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Ej.: S/ 89" />
       </div>
-      <CoreProductPicker value={coreProductId} onChange={setCoreProductId} />
       {TEXT_FIELDS.map((f) => (
         <div key={f.key} className="space-y-1">
           <Label htmlFor={`sh-${f.key}`}>{f.label}</Label>
@@ -190,7 +204,13 @@ export default function GuionSheetsManager() {
               </Button>
             </div>
             {openMaterial === s.id && (
-              <GuionMaterialList sheetId={s.id} items={s.materials} label={`Material de ${s.name}`} />
+              <GuionMaterialList
+                sheetId={s.id}
+                items={s.materials}
+                label={`Material de ${s.name}`}
+                catalogPhotos={s.coreProductId ? (s.catalogPhotos ?? []) : undefined}
+                productName={s.name}
+              />
             )}
           </li>
         ))}

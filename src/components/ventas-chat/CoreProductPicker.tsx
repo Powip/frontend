@@ -7,10 +7,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCoreCatalog } from "@/hooks/useCrmSalesTools";
 
+/** Datos del producto elegido para rellenar la ficha (nombre, precio desde y foto). */
+export interface CoreProductPick {
+  productId: string;
+  name: string;
+  variants: number;
+  from: number;
+  imageUrl: string | null;
+}
+
 interface Props {
   /** productId del Core vinculado; vacío = sin vínculo. */
   value: string;
-  onChange: (productId: string) => void;
+  /** `product` solo al elegir uno; al quitar el vínculo llega `""` sin producto. */
+  onChange: (productId: string, product?: CoreProductPick) => void;
+}
+
+function Thumb({ url, name }: { url: string | null; name: string }) {
+  if (!url) return <Package className="h-4 w-4 shrink-0 text-primary" aria-hidden />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt={name} className="h-8 w-8 shrink-0 rounded border object-cover" loading="lazy" />;
 }
 
 /** Vincula una ficha a un producto de Powip Core (fila 49). */
@@ -26,13 +42,21 @@ export default function CoreProductPicker({ value, onChange }: Props) {
 
   // Una fila por producto (las variantes se ven en la Ficha).
   const products = useMemo(() => {
-    const map = new Map<string, { productId: string; name: string; variants: number; from: number }>();
+    const map = new Map<string, CoreProductPick>();
     for (const it of catalog.data?.items ?? []) {
       const cur = map.get(it.productId);
       if (cur) {
         cur.variants += 1;
         cur.from = Math.min(cur.from, it.unitPrice);
-      } else map.set(it.productId, { productId: it.productId, name: it.name, variants: 1, from: it.unitPrice });
+        cur.imageUrl = cur.imageUrl ?? it.imageUrl ?? null;
+      } else
+        map.set(it.productId, {
+          productId: it.productId,
+          name: it.name,
+          variants: 1,
+          from: it.unitPrice,
+          imageUrl: it.imageUrl ?? null,
+        });
     }
     return [...map.values()];
   }, [catalog.data]);
@@ -40,10 +64,10 @@ export default function CoreProductPicker({ value, onChange }: Props) {
 
   return (
     <div className="space-y-1">
-      <Label htmlFor="sh-core-search">Producto del Core (precios y stock en vivo)</Label>
+      <Label htmlFor="sh-core-search">Producto del catálogo de Powip (nombre, precio, fotos y stock en vivo)</Label>
       {value ? (
         <div className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm" data-testid="core-linked">
-          <Package className="h-4 w-4 text-primary" aria-hidden />
+          <Thumb url={current?.imageUrl ?? null} name={current?.name ?? ""} />
           <span className="min-w-0 flex-1 break-words sm:truncate">{current?.name ?? `Producto ${value}`}</span>
           <Button type="button" size="sm" variant="ghost" aria-label="Quitar vínculo con el Core" onClick={() => onChange("")}>
             <X />
@@ -78,12 +102,13 @@ export default function CoreProductPicker({ value, onChange }: Props) {
                   <button
                     type="button"
                     onClick={() => {
-                      onChange(p.productId);
+                      onChange(p.productId, p);
                       setOpen(false);
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-xs hover:bg-accent/50"
                   >
-                    <span className="min-w-0 break-words sm:truncate font-medium">{p.name}</span>
+                    <Thumb url={p.imageUrl} name={p.name} />
+                    <span className="min-w-0 flex-1 break-words sm:truncate font-medium">{p.name}</span>
                     <span className="shrink-0 text-muted-foreground">
                       {p.variants} var. · desde S/ {p.from.toFixed(2)}
                     </span>

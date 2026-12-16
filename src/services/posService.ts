@@ -167,6 +167,8 @@ export interface PosVentaItem {
   imageUrl?: string;
   surtidorId?: string;
   placa?: string;
+  /** Producto con serie o IMEI: las unidades exactas que se venden. */
+  unitIds?: string[];
 }
 
 export interface PosPago {
