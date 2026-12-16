@@ -3,7 +3,7 @@
  */
 import { labelDocument } from "@/lib/order-labels/document";
 import type { LabelSize } from "@/lib/order-labels/sizes";
-import { previewSheets } from "../previewSheets";
+import { numberSheets, previewSheets, type PreviewSheet } from "../previewSheets";
 
 jest.mock("@/lib/order-labels/document", () => ({
   labelDocument: jest.fn((labels: string[]) => `<html>${labels.join("")}</html>`),
@@ -41,4 +41,17 @@ it("medida propia: la hoja mide lo que la etiqueta", () => {
   const r = previewSheets({ size: "ps-1", a4_por_hoja: 4 }, { ...size, w_mm: 50, h_mm: 80 }, ["a"], "t");
   expect(r.sheetMm).toEqual({ w: 50, h: 80 });
   expect(labelDocument).toHaveBeenCalledWith(["a"], { size: "ps-1", a4_por_hoja: 4 }, { ...size, w_mm: 50, h_mm: 80 }, "t");
+});
+
+it("numberSheets (modal de impresión, mockup `${i+1} de ${all.length}`): «i de N» sobre las hojas de todos los lotes, también con una sola", () => {
+  const sheet = (html: string, caption: string | null): PreviewSheet => ({ html, caption });
+  const captions = (batches: PreviewSheet[][]) => batches.map((b) => b.map((s) => s.caption));
+  expect(captions(numberSheets([[sheet("a", null)]]))).toEqual([["1 de 1"]]);
+  const batches = [[sheet("a", "Etiqueta 1/2"), sheet("b", "Etiqueta 2/2")], [sheet("c", "Hoja A4 1 · 4 por hoja")]];
+  const numbered = numberSheets(batches);
+  expect(captions(numbered)).toEqual([["1 de 3", "2 de 3"], ["3 de 3"]]);
+  // El documento de cada hoja no cambia, y las hojas de entrada tampoco.
+  expect(numbered.flat().map((s) => s.html)).toEqual(["a", "b", "c"]);
+  expect(batches[0][0].caption).toBe("Etiqueta 1/2");
+  expect(numberSheets([])).toEqual([]);
 });

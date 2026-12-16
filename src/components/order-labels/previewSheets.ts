@@ -5,6 +5,8 @@
  * Cada hoja es un documento completo de `labelDocument` (F2), el mismo que se imprime: la vista previa no arma HTML
  * propio. En A4 se agrupan las etiquetas de a `a4_por_hoja` (las mismas hojas que arma `labelDocument`); en el resto,
  * una hoja por etiqueta.
+ *
+ * La leyenda de `previewSheets` es la del editor. El modal de impresión la reemplaza con `numberSheets`.
  */
 import { labelDocument } from "@/lib/order-labels/document";
 import { perSheet, type LabelSize } from "@/lib/order-labels/sizes";
@@ -45,4 +47,14 @@ export function previewSheets(
     })),
     sheetMm: { w: size.w_mm, h: size.h_mm },
   };
+}
+
+/**
+ * Leyenda del modal de impresión (mockup `renderPP`: `${i+1} de ${all.length}`): «i de N» contando las hojas de todos
+ * los lotes de la pestaña, en orden, también con una sola hoja. Devuelve hojas nuevas; el documento de cada una no cambia.
+ */
+export function numberSheets(batches: PreviewSheet[][]): PreviewSheet[][] {
+  const total = batches.reduce((n, sheets) => n + sheets.length, 0);
+  let index = 0;
+  return batches.map((sheets) => sheets.map((sheet) => ({ ...sheet, caption: `${++index} de ${total}` })));
 }

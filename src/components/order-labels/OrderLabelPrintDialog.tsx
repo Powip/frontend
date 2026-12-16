@@ -10,12 +10,15 @@
  *   (puede ser el uuid de una medida borrada; nota de F2/T11).
  * - La vista previa muestra como mucho `PREVIEW_SHEET_LIMIT` hojas por lote (un lote de 100 pedidos no monta 100
  *   iframes); la impresión lleva todas.
+ * - Debajo de cada hoja, «i de N» (mockup L834): cuenta todas las hojas de la pestaña, de todos los lotes, aunque la
+ *   vista previa de un lote esté recortada.
  * - Un botón por lote. Mientras uno imprime, todos quedan deshabilitados (un clic = una impresión), también «Marcar como
  *   PREPARADO»: la confirmación se abre sola al terminar de imprimir.
  * - No imprime fuera de su sesión (rulings P2(b) y P2(f)): `current()` (montado y `isCurrent` del anfitrión) se mira
  *   antes de imprimir y se pasa como `shouldPrint`, que `printLabelDocument` consulta justo antes de `print()`.
  * - «Editar plantilla» (solo administradores) cierra el modal y lleva al editor, en la pestaña actual y, en Despacho,
- *   con el courier de la plantilla del primer lote si es una variante (m8: regla del mockup, «primer pedido»).
+ *   con el courier de la plantilla del primer lote si es una variante (m8: regla del mockup, «primer pedido»). En
+ *   Despacho queda deshabilitado hasta que los lotes estén listos: antes no se sabe si el primero usa una variante.
  * - Aviso de papel (design §11): la primera vez que la empresa abre el modal en este navegador, hasta «Entendido».
  * - Abrir, cambiar de pestaña o cerrar no cambia el estado de ningún pedido. Los ganchos de estado (plan-F5 Tarea 3,
  *   contratos §10) se llaman SOLO al imprimir un lote de picking; en Despacho solo se imprime. Cada pedido pasa por
@@ -54,7 +57,7 @@ import type { LabelTipo } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { LabelPreviewStage } from "./LabelPreviewStage";
 import { markPaperNoticeSeen, paperNoticeSeen } from "./paperNotice";
-import { previewSheets } from "./previewSheets";
+import { numberSheets, previewSheets } from "./previewSheets";
 import type { OrderLabelPrintRequest, OrderLabelRef } from "./types";
 import { useBuiltLabels } from "./useBuiltLabels";
 
@@ -176,15 +179,21 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
   };
 
   const singleOrderNumber = orders.length === 1 ? orders[0].orderNumber : null;
-  const previews = useMemo(
-    () =>
-      (groups ?? []).map((group) => {
-        const { sheets, sheetMm } = previewSheets(group.template, group.size, group.labels, documentTitle(tab, singleOrderNumber, group));
-        // m14: se arman todas (es HTML, barato) y se recorta a las primeras; el aviso cuenta el total de hojas.
-        return { group, sheets: sheets.slice(0, PREVIEW_SHEET_LIMIT), totalSheets: sheets.length, sheetMm };
-      }),
-    [groups, tab, singleOrderNumber],
-  );
+  const previews = useMemo(() => {
+    const built = (groups ?? []).map((group) => ({
+      group,
+      ...previewSheets(group.template, group.size, group.labels, documentTitle(tab, singleOrderNumber, group)),
+    }));
+    // «i de N» sobre todas las hojas de la pestaña, antes de recortar: un lote recortado no corre la cuenta del siguiente.
+    const numbered = numberSheets(built.map((b) => b.sheets));
+    // m14: se arman todas (es HTML, barato) y se recorta a las primeras; el aviso cuenta el total de hojas.
+    return built.map(({ group, sheetMm }, i) => ({
+      group,
+      sheets: numbered[i].slice(0, PREVIEW_SHEET_LIMIT),
+      totalSheets: numbered[i].length,
+      sheetMm,
+    }));
+  }, [groups, tab, singleOrderNumber]);
 
   const printGroup = async (group: BuiltLabelGroup) => {
     if (printingRef.current) return;
@@ -363,14 +372,21 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
                 Despacho
               </TabsTrigger>
             </TabsList>
-            {canEditTemplates && (
-              <Button asChild variant="ghost" size="sm">
-                <Link href={editTemplateHref(tab, groups)} onClick={close}>
+            {canEditTemplates &&
+              (tab === "despacho" && groups === null ? (
+                // Mientras se genera (o si falló) no se sabe la plantilla del primer lote: no lleva a la General por error.
+                <Button variant="ghost" size="sm" disabled>
                   <Settings aria-hidden="true" />
                   Editar plantilla
-                </Link>
-              </Button>
-            )}
+                </Button>
+              ) : (
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={editTemplateHref(tab, groups)} onClick={close}>
+                    <Settings aria-hidden="true" />
+                    Editar plantilla
+                  </Link>
+                </Button>
+              ))}
           </div>
 
           {noticeSize !== null && (

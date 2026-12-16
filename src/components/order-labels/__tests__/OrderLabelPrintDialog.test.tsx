@@ -138,6 +138,35 @@ it("vista previa limitada a 12 hojas por lote", () => {
   expect(screen.getByText("Vista previa de las primeras 12 hojas de 30. Se imprimen todas.")).toBeInTheDocument();
 });
 
+it("leyenda «i de N» bajo cada hoja (mockup L834), también con una sola hoja", () => {
+  ready("picking", [group("10x15", "10 × 15 cm", ["o-1"], ["x"])]);
+  render(<OrderLabelPrintDialog {...two} initialTab="picking" onClose={onClose} />);
+  expect(screen.getByTestId("stage")).toHaveTextContent(/^1 de 1$/);
+});
+
+it("la leyenda cuenta todas las hojas de la pestaña, de todos los lotes (A4 cuenta hojas, no etiquetas)", async () => {
+  const a4 = defaultTemplate("despacho", { size: "a4", a4_por_hoja: 4 });
+  ready("picking", [group("10x15", "10 × 15 cm", ["o-1"], ["x"])]);
+  ready("despacho", [
+    group("10x10", "10 × 10 cm", ["o-1"], ["a", "b"]),
+    group("a4:4", "A4 · 4 por hoja", ["o-2"], ["c", "d", "e", "f", "g"], a4),
+  ]);
+  render(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} />);
+  expect(screen.getAllByTestId("stage").map((s) => s.textContent)).toEqual(["1 de 4|2 de 4", "3 de 4|4 de 4"]);
+  // Cambiar de pestaña cuenta solo las hojas de esa pestaña.
+  await userEvent.click(screen.getByRole("tab", { name: "Picking" }));
+  expect(screen.getAllByTestId("stage").map((s) => s.textContent)).toEqual(["1 de 1"]);
+});
+
+it("con un lote recortado, el lote siguiente sigue contando desde el total de hojas, no desde las que se ven", () => {
+  const many = Array.from({ length: 14 }, (_, i) => `<i>${i}</i>`);
+  ready("despacho", [group("10x10", "10 × 10 cm", ["o-1"], many), group("10x15", "10 × 15 cm", ["o-2"], ["z"])]);
+  render(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} />);
+  const [first, second] = screen.getAllByTestId("stage").map((s) => s.textContent!.split("|"));
+  expect(first).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1} de 15`));
+  expect(second).toEqual(["15 de 15"]);
+});
+
 it("el recorte cuenta hojas, no etiquetas: A4 · 4 por hoja con 30 etiquetas son 8 hojas y no se recorta", () => {
   const a4 = defaultTemplate("picking", { size: "a4", a4_por_hoja: 4 });
   ready("picking", [group("a4:4", "A4 · 4 por hoja", ["o-1"], Array.from({ length: 30 }, (_, i) => `<i>${i}</i>`), a4)]);
@@ -230,6 +259,31 @@ it("«Editar plantilla»: la General de despacho va sin courier y picking va a s
   expect(screen.getByRole("link", { name: "Editar plantilla" })).toHaveAttribute("href", "/configuracion/etiquetas?tab=picking");
   await userEvent.click(screen.getByRole("tab", { name: "Despacho" }));
   expect(screen.getByRole("link", { name: "Editar plantilla" })).toHaveAttribute("href", "/configuracion/etiquetas?tab=despacho");
+});
+
+it("«Editar plantilla» en Despacho queda deshabilitado mientras se genera (no lleva a la General si el primero usa variante)", () => {
+  ready("picking", [group("10x15", "10 × 15 cm", ["o-1"], ["x"])]);
+  loading("despacho", 0, 2);
+  const { rerender } = render(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} />);
+  expect(screen.queryByRole("link", { name: "Editar plantilla" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Editar plantilla" })).toBeDisabled();
+  // Listo: el enlace lleva a la variante del primer lote.
+  ready("despacho", [group("10x10", "10 × 10 cm", ["o-1"], ["y"], shalomVariant())]);
+  rerender(<OrderLabelPrintDialog {...two} initialTab="despacho" onClose={onClose} />);
+  expect(screen.getByRole("link", { name: "Editar plantilla" })).toHaveAttribute("href", "/configuracion/etiquetas?tab=despacho&courier=cour-shalom");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("«Editar plantilla» en Despacho con error también queda deshabilitado; Picking cargando sigue habilitado", async () => {
+  loading("picking", 0, 2);
+  failed("despacho", "No se pudieron cargar las etiquetas. Revisa tu conexión y reintenta.");
+  render(<OrderLabelPrintDialog {...two} initialTab="picking" onClose={onClose} />);
+  // Picking tiene una sola plantilla: el enlace no depende de lo que se esté generando.
+  expect(screen.getByRole("link", { name: "Editar plantilla" })).toHaveAttribute("href", "/configuracion/etiquetas?tab=picking");
+  await userEvent.click(screen.getByRole("tab", { name: "Despacho" }));
+  expect(screen.queryByRole("link", { name: "Editar plantilla" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Editar plantilla" }));
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it("sin rol de administrador no hay «Editar plantilla»", () => {
