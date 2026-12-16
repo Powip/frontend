@@ -1085,13 +1085,18 @@ function RegistrarCompraForm() {
                           <TableHead className="w-8 px-2"></TableHead>
                           <TableHead>Producto</TableHead>
                           <TableHead>SKU</TableHead>
-                          <TableHead>Marca</TableHead>
-                          <TableHead>Stock Actual</TableHead>
+                          <TableHead className="hidden 2xl:table-cell">Marca</TableHead>
+                          <TableHead className="hidden 2xl:table-cell">Stock Actual</TableHead>
                           <TableHead className="text-center">
                             Cantidad
                           </TableHead>
                           <TableHead className="text-right">
-                            {igvAffected ? `Costo Unit. (${includesIgv ? "con IGV" : "sin IGV"})` : "Costo Unit."}
+                            Costo Unit.
+                            {igvAffected ? (
+                              <span className="block text-[11px] font-normal text-muted-foreground">
+                                {includesIgv ? "con IGV" : "sin IGV"}
+                              </span>
+                            ) : null}
                           </TableHead>
                           <TableHead className="text-right">Subtotal</TableHead>
                           <TableHead></TableHead>
@@ -1125,6 +1130,7 @@ function RegistrarCompraForm() {
                                   <p className="text-xs">{parseUnitCodes(item.codesText).length} de {item.quantity} códigos</p>
                                   <p className="text-xs text-muted-foreground">Para ingresar otro equipo del mismo modelo, pulsa «Agregar otra unidad» y añade su código en una línea nueva.</p>
                                 </div> : null}
+                                <p className="text-xs text-muted-foreground 2xl:hidden">Stock: {item.currentStock}</p>
                                 {formatVariantLabel(item.attributes) && (
                                   <p className="text-xs text-muted-foreground">
                                     {formatVariantLabel(item.attributes, " / ")}
@@ -1133,8 +1139,8 @@ function RegistrarCompraForm() {
                               </div>
                             </TableCell>
                             <TableCell>{item.sku}</TableCell>
-                            <TableCell>{item.brandName || "—"}</TableCell>
-                            <TableCell>
+                            <TableCell className="hidden 2xl:table-cell">{item.brandName || "—"}</TableCell>
+                            <TableCell className="hidden 2xl:table-cell">
                               {item.currentStock < 0 ? (
                                 <Badge variant="destructive">
                                   {item.currentStock}
