@@ -16,6 +16,7 @@ import { useBuiltLabels, type BuiltLabelsState } from "../useBuiltLabels";
 
 const mockDispose = jest.fn();
 const mockOverflows = jest.fn(() => false);
+const mockCreateMeasurer = jest.fn(() => ({ overflows: mockOverflows, dispose: mockDispose }));
 
 jest.mock("@/services/orderLabelsService", () => ({
   LabelPayloadError: jest.requireActual<typeof import("@/services/orderLabelsService")>("@/services/orderLabelsService").LabelPayloadError,
@@ -23,7 +24,7 @@ jest.mock("@/services/orderLabelsService", () => ({
   fetchLabelPayload: jest.fn(),
 }));
 jest.mock("@/lib/order-labels/measure", () => ({
-  createIframeMeasurer: () => ({ overflows: mockOverflows, dispose: mockDispose }),
+  createIframeMeasurer: () => mockCreateMeasurer(),
 }));
 // El armado real, espiado: así se ve si se llama (o no) y se puede frenar una corrida.
 jest.mock("@/lib/order-labels/build", () => {
@@ -37,6 +38,7 @@ jest.mock("@/contexts/AuthContext", () => {
   return { useAuth: () => ({ auth }) };
 });
 
+const BUILD_ERROR = "No se pudieron armar las etiquetas. Reintenta; si sigue, avisa a soporte.";
 const TEMPLATES = templatesResponse({ despacho: { general: defaultTemplate("despacho"), variants: [shalomVariant()] } });
 const orders: OrderLabelRef[] = [
   { id: "o-158663", orderNumber: "ORD-158663" },
@@ -109,10 +111,94 @@ it("404: los ids que faltan se comparan sin distinguir mayúsculas", async () =>
     message: "No se encontraron estos pedidos: ORD-1, ORD-3. Puede que se hayan anulado o que sean de otra empresa." }));
 });
 
-it("otro error: mensaje genérico", async () => {
-  jest.mocked(fetchLabelTemplates).mockRejectedValueOnce(new Error("caído"));
+it("otro error: mensaje genérico y queda en la consola con el motivo", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  const failure = new Error("caído");
+  jest.mocked(fetchLabelTemplates).mockRejectedValueOnce(failure);
   const { result } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
   await waitFor(() => expect(result.current.state).toEqual({ status: "error", message: "No se pudieron cargar las etiquetas. Revisa tu conexión y reintenta." }));
+  expect(consoleError).toHaveBeenCalledTimes(1);
+  expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("cargar"), failure);
+});
+
+it("404 con pedidos que faltan: tiene su propio aviso y no se registra en la consola", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(fetchLabelPayload).mockRejectedValueOnce(new LabelPayloadError("No encontrados", ["o-155373"]));
+  const { result } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  await waitFor(() => expect(result.current.state.status).toBe("error"));
+  expect(consoleError).not.toHaveBeenCalled();
+});
+
+it("un armado que rechaza (renderer o paginador) dice que no se pudieron armar, no «revisa tu conexión», y queda en la consola", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  const failure = new Error("pedido raro");
+  jest.mocked(buildLabelGroups).mockRejectedValueOnce(failure);
+  const { result } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  await waitFor(() => expect(result.current.state).toEqual({ status: "error", message: BUILD_ERROR }));
+  expect(consoleError).toHaveBeenCalledTimes(1);
+  expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("armar"), failure);
+  // «Reintentar» vuelve a cargar y a armar la pestaña.
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.state.status).toBe("ready"));
+});
+
+it("el error de armado de la pestaña de despacho también lo dice con su tipo", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(buildLabelGroups).mockRejectedValueOnce(new Error("x"));
+  const { result } = renderHook(() => useBuiltLabels(orders, "despacho"), { wrapper });
+  await waitFor(() => expect(result.current.state).toEqual({ status: "error", message: BUILD_ERROR }));
+  expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("despacho"), expect.any(Error));
+});
+
+it("no se pudo crear el medidor: es un error de armado y queda en la consola", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  const failure = new Error("sin iframe");
+  mockCreateMeasurer.mockImplementationOnce(() => { throw failure; });
+  const { result } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  await waitFor(() => expect(result.current.state).toEqual({ status: "error", message: BUILD_ERROR }));
+  expect(consoleError).toHaveBeenCalledTimes(1);
+  expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("medidor"), failure);
+  expect(fetchLabelPayload).not.toHaveBeenCalled();
+});
+
+it("una carga descartada (cerrar o Reintentar) que rechaza tarde no se registra en la consola", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  let rejectFirst!: (e: Error) => void;
+  jest.mocked(fetchLabelPayload).mockReturnValueOnce(new Promise((_, r) => { rejectFirst = r; }));
+  const { result, unmount } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  act(() => result.current.retry());                       // la carga vieja queda descartada por el turno nuevo
+  await waitFor(() => expect(result.current.state.status).toBe("ready"));
+  await act(async () => rejectFirst(new Error("tarde")));
+  expect(result.current.state.status).toBe("ready");
+  unmount();
+  expect(consoleError).not.toHaveBeenCalled();
+
+  let rejectSecond!: (e: Error) => void;
+  jest.mocked(fetchLabelPayload).mockReturnValueOnce(new Promise((_, r) => { rejectSecond = r; }));
+  const closed = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  closed.unmount();                                        // cerrar mientras carga
+  await act(async () => rejectSecond(new Error("tarde")));
+  expect(consoleError).not.toHaveBeenCalled();
+});
+
+it("un armado descartado (cerrar o Reintentar) que rechaza tarde no se registra en la consola", async () => {
+  const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
+  let rejectFirst!: (e: Error) => void;
+  jest.mocked(buildLabelGroups).mockImplementationOnce(() => new Promise((_, r) => { rejectFirst = r; }));
+  const { result } = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  await waitFor(() => expect(buildLabelGroups).toHaveBeenCalledTimes(1));
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.state.status).toBe("ready"));
+  await act(async () => rejectFirst(new Error("El medidor de etiquetas ya se cerró")));
+  expect(consoleError).not.toHaveBeenCalled();
+
+  let rejectSecond!: (e: Error) => void;
+  jest.mocked(buildLabelGroups).mockImplementationOnce(() => new Promise((_, r) => { rejectSecond = r; }));
+  const closed = renderHook(() => useBuiltLabels(orders, "picking"), { wrapper });
+  await waitFor(() => expect(buildLabelGroups).toHaveBeenCalledTimes(3));
+  closed.unmount();
+  await act(async () => rejectSecond(new Error("El medidor de etiquetas ya se cerró")));
+  expect(consoleError).not.toHaveBeenCalled();
 });
 
 it("cerrar mientras carga: libera el medidor y no actualiza nada después", async () => {

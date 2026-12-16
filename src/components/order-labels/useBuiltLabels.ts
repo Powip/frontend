@@ -11,6 +11,9 @@
  * - Cada carga lleva un turno. Lo que llega de un turno viejo («Reintentar») o después de cerrar se descarta sin tocar
  *   el estado. Eso incluye el rechazo «el medidor ya se cerró» de un armado que siguió corriendo (no se puede
  *   cancelar): es lo esperado tras cerrar y no se avisa.
+ * - Errores: cada fallo vigente queda en la consola con qué paso falló (carga, armado de una pestaña o medidor), salvo el
+ *   404 con pedidos que faltan (ya tiene su aviso) y lo descartado por el turno. La carga que falla dice «Revisa tu
+ *   conexión»; el armado (renderer, paginador o medidor) dice «No se pudieron armar las etiquetas» y avisa a soporte.
  * - Pista de courier del anfitrión (ruling P6): un pedido que llega sin courier toma el de su `OrderLabelRef`; uno que
  *   ya trae courier se queda con el suyo.
  */
@@ -31,6 +34,8 @@ export type BuiltLabelsState =
   | { status: "ready"; groups: BuiltLabelGroup[] };
 
 const GENERIC_ERROR = "No se pudieron cargar las etiquetas. Revisa tu conexión y reintenta.";
+/** El renderer, el paginador o el medidor fallaron con estos pedidos: no es la red, y «Reintentar» solo no lo arregla siempre. */
+const BUILD_ERROR = "No se pudieron armar las etiquetas. Reintenta; si sigue, avisa a soporte.";
 
 type Measurer = ReturnType<typeof createIframeMeasurer>;
 type SessionCompany = LabelCompanyContext & { id: string };
@@ -76,6 +81,9 @@ function loadErrorMessage(error: unknown, refs: OrderLabelRef[]): string {
   return `No se encontraron estos pedidos: ${missing.join(", ")}. Puede que se hayan anulado o que sean de otra empresa.`;
 }
 
+/** El 404 con pedidos que faltan ya tiene su propio aviso (con los números); los demás errores de carga se registran. */
+const isMissingOrdersError = (error: unknown) => error instanceof LabelPayloadError && error.missingOrderIds.length > 0;
+
 export function useBuiltLabels(orders: OrderLabelRef[], tipo: LabelTipo): { state: BuiltLabelsState; retry: () => void } {
   const queryClient = useQueryClient();
   const { auth } = useAuth();
@@ -105,8 +113,9 @@ export function useBuiltLabels(orders: OrderLabelRef[], tipo: LabelTipo): { stat
     let measurer: Measurer;
     try {
       measurer = createIframeMeasurer();
-    } catch {
-      setLoad({ status: "error", message: GENERIC_ERROR });
+    } catch (error) {
+      console.error("No se pudo crear el medidor de las etiquetas", error);
+      setLoad({ status: "error", message: BUILD_ERROR });
       return () => {
         turnRef.current += 1;
       };
@@ -116,7 +125,9 @@ export function useBuiltLabels(orders: OrderLabelRef[], tipo: LabelTipo): { stat
         if (live()) setLoad({ status: "loaded", turn, data, orders: loaded, measurer });
       },
       (error: unknown) => {
-        if (live()) setLoad({ status: "error", message: loadErrorMessage(error, refs) });
+        if (!live()) return; // una carga descartada (cerrar o «Reintentar») no avisa ni se registra
+        if (!isMissingOrdersError(error)) console.error("No se pudieron cargar las plantillas o los pedidos de las etiquetas", error);
+        setLoad({ status: "error", message: loadErrorMessage(error, refs) });
       },
     );
     return () => {
@@ -137,8 +148,12 @@ export function useBuiltLabels(orders: OrderLabelRef[], tipo: LabelTipo): { stat
     };
     buildLabelGroups(tipo, loaded, data, measurer, (done, total) => save({ status: "building", done, total })).then(
       (groups) => save({ status: "ready", groups }),
-      // Tras cerrar o «Reintentar», el armado viejo rechaza con «el medidor ya se cerró»: `save` lo descarta sin avisar.
-      () => save({ status: "error" }),
+      (error: unknown) => {
+        // Tras cerrar o «Reintentar», el armado viejo rechaza con «el medidor ya se cerró»: se descarta sin avisar ni registrar.
+        if (turnRef.current !== turn) return;
+        console.error(`No se pudieron armar las etiquetas de ${tipo}`, error);
+        save({ status: "error" });
+      },
     );
   }, [load, tipo]);
 
@@ -157,7 +172,7 @@ export function useBuiltLabels(orders: OrderLabelRef[], tipo: LabelTipo): { stat
     if (!build) return { status: "loading", done: 0, total: load.orders.length };
     if (build.status === "building") return { status: "loading", done: build.done, total: build.total };
     if (build.status === "ready") return { status: "ready", groups: build.groups };
-    return { status: "error", message: GENERIC_ERROR };
+    return { status: "error", message: BUILD_ERROR };
   }, [builds, load, tipo, total]);
 
   return { state, retry };
