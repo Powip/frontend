@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { useChatStore } from "@/hooks/useChatStore";
 import { useCreateChatQuote } from "@/hooks/useCreateChatQuote";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useStoreProducts } from "@/hooks/useCrmStoreProducts";
 import { getCrmSalesCatalog, getCrmSalesInventories } from "@/services/crmService";
 import { errorMessage, money } from "@/components/quotations/quotationHelpers";
 import type { Client } from "@/interfaces/ICliente";
@@ -24,6 +25,7 @@ import type {
 } from "@/types/quotations";
 import ArmarPedidoTools from "./ArmarPedidoTools";
 import UpsellBox from "./UpsellBox";
+import { notInPauta } from "./upsellOffers";
 import CorePromosBox from "./CorePromosBox";
 import CustomerPhoneField from "./CustomerPhoneField";
 import { NATIVE_SELECT_CLASS, phoneForCustomer, showPhone } from "./format";
@@ -70,6 +72,7 @@ export default function ArmarPedidoDialog({
 
   const [storeChoice, setStoreId] = useState("");
   const { stores, storeId } = useChatStore(conversation, storeChoice);
+  const isOffPauta = notInPauta(useStoreProducts(storeId || null).data ?? []);
   const [inventories, setInventories] = useState<QuotationInventory[]>([]);
   const [inventoryId, setInventoryId] = useState("");
   const [inventoryLoading, setInventoryLoading] = useState(false);
@@ -240,7 +243,7 @@ export default function ArmarPedidoDialog({
         </div>
 
         <div className={inline ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <Label htmlFor="armar-buscar">Buscar producto</Label>
             <div className="relative">
               <Search className="absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
@@ -276,7 +279,17 @@ export default function ArmarPedidoDialog({
                     data-testid="catalog-item"
                   >
                     <div className="min-w-0">
-                      <p className="break-words sm:truncate font-medium">{item.name}</p>
+                      <p className="flex min-w-0 items-center gap-1.5 font-medium">
+                        <span className="min-w-0 break-words sm:truncate">{item.name}</span>
+                        {isOffPauta(item.productId) && (
+                          <span
+                            className="shrink-0 rounded-full bg-muted px-1.5 py-0 text-[10.5px] font-medium text-muted-foreground"
+                            data-testid="off-pauta-tag"
+                          >
+                            No está en pauta
+                          </span>
+                        )}
+                      </p>
                       <p className="break-words sm:truncate text-xs text-muted-foreground">
                         {[item.variant, money(item.unitPrice)].filter(Boolean).join(" · ")} ·{" "}
                         {stock > 0 ? `Stock ${stock}` : "Sin stock"}
@@ -298,7 +311,7 @@ export default function ArmarPedidoDialog({
             </ul>
           </div>
 
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <p className="text-sm font-medium">Pedido</p>
             {cart.length === 0 && (
               <p className="text-sm text-muted-foreground">Aún no agregaste productos.</p>

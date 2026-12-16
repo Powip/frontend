@@ -40,3 +40,13 @@ export function upsellOffers(products: StoreProduct[], cart: CartLine[]): Upsell
   }
   return out;
 }
+
+/**
+ * Supuesto A9 (v16, 15.2): con «Productos en venta» configurados en la tienda, lo que no está
+ * activo ahí se puede vender igual, pero con la etiqueta «No está en pauta». Sin lista, nada se marca.
+ */
+export function notInPauta(products: StoreProduct[]): (productId?: string) => boolean {
+  if (!products.length) return () => false;
+  const active = new Set(products.filter((p) => p.active && p.inCatalog).map((p) => p.productId.toLowerCase()));
+  return (productId) => !!productId && !active.has(productId.toLowerCase());
+}

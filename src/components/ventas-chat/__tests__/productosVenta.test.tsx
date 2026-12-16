@@ -9,6 +9,8 @@ import {
   productKpis,
 } from "@/components/ventas-chat/productosVenta";
 import type { StoreProduct } from "@/types/crmStoreProducts";
+import type { Material, Sheet } from "@/types/crmContent";
+import { materialSummary, sheetForProduct } from "@/components/ventas-chat/productMaterial";
 
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() } }));
 
@@ -28,6 +30,25 @@ jest.mock("@/hooks/useCrmStoreProducts", () => ({
   useAddStoreProducts: () => ({ mutate: jest.fn(), isPending: false }),
   useStoreCatalog: () => ({ data: { source: "core", items: [] }, isLoading: false, isError: false }),
 }));
+
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { user: { id: "u1" } } }) }));
+jest.mock("next/link", () => ({ __esModule: true, default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+const noop = () => ({ mutate: jest.fn(), mutateAsync: jest.fn(), isPending: false });
+let mockSheets: Sheet[] = [];
+jest.mock("@/hooks/useCrmContent", () => ({
+  useSheets: () => ({ data: mockSheets }),
+  useMaterialActions: () => ({ create: noop(), update: noop(), remove: noop(), upload: noop() }),
+}));
+
+function mat(id: string, kind: Material["kind"], over: Partial<Material> = {}): Material {
+  return { id, sheetId: "sh1", kind, title: `M ${id}`, url: `https://x/${id}`, position: 0, ...over };
+}
+function sheet(over: Partial<Sheet> = {}): Sheet {
+  return {
+    id: "sh1", name: "Corrector", price: null, coreProductId: "P1", forWhom: "", highlights: "", alternatives: "",
+    complements: "", storeId: null, active: true, materials: [], updatedAt: "2026-12-16T10:00:00.000Z", ...over,
+  };
+}
 
 function product(over: Partial<StoreProduct> = {}): StoreProduct {
   return {
@@ -111,6 +132,7 @@ describe("ProductosVentaView", () => {
     jest.clearAllMocks();
     listCalls.length = 0;
     me.isSupervisor = true;
+    mockSheets = [];
     listState = { data: [product(), product({ id: "r2", productId: "p2", name: "Faja", pautaPrice: null, salePrice: 25, storePrice: 25, stock: 2, lastUnits: true, active: false, upsell: null, upsells: [] })] };
   });
 
@@ -200,5 +222,54 @@ describe("ProductosVentaView", () => {
       { id: "r1", patch: { pautaPrice: 59, upsells: [{ productId: "p2", price: 19 }], fallbackProductId: null } },
       expect.any(Object),
     );
+  });
+});
+
+describe("Material de venta por producto (capítulo 16)", () => {
+  beforeEach(() => {
+    me.isSupervisor = true;
+    listState = { data: [product(), product({ id: "r2", productId: "p2", name: "Faja", upsells: [] })] };
+  });
+
+  it("elige la ficha de la tienda y, si no hay, la de todas las tiendas", () => {
+    const all = sheet({ id: "a" });
+    const own = sheet({ id: "b", storeId: "s1" });
+    expect(sheetForProduct([all, own], "p1", "s1")?.id).toBe("b");
+    expect(sheetForProduct([all, own], "p1", "s2")?.id).toBe("a");
+    expect(sheetForProduct([own], "p1", "s2")).toBeNull();
+    expect(sheetForProduct([all], "p9", "s1")).toBeNull();
+  });
+
+  it("resume el material por tipo sin contar métodos de pago", () => {
+    expect(
+      materialSummary([mat("1", "photo"), mat("2", "photo"), mat("3", "video"), mat("4", "photo", { payment: true })]),
+    ).toBe("2 fotos · 1 video");
+    expect(materialSummary([mat("5", "testimony" as Material["kind"]), mat("6", "testimony" as Material["kind"]), mat("7", "sizes" as Material["kind"])])).toBe(
+      "2 testimonios · 1 tabla de medidas",
+    );
+    expect(materialSummary([])).toBe("");
+  });
+
+  it("cada fila muestra cuánto material tiene y lo abre sin salir de la lista", () => {
+    mockSheets = [sheet({ materials: [mat("1", "photo"), mat("2", "video"), mat("3", "pdf", { payment: true })] })];
+    render(<ProductosVentaView />);
+    const links = screen.getAllByTestId("product-material-link");
+    expect(links[0]).toHaveTextContent("Material de venta (2)");
+    expect(links[1]).toHaveTextContent("Material de venta (0)");
+    fireEvent.click(links[0]);
+    const dlg = screen.getByTestId("product-material-dialog");
+    expect(within(dlg).getByTestId("product-material-summary")).toHaveTextContent("1 foto · 1 video");
+    expect(within(dlg).getByText("M 1")).toBeInTheDocument();
+    expect(within(dlg).queryByText("M 3")).not.toBeInTheDocument();
+    expect(within(dlg).getByRole("link", { name: /Abrir en Guion y material/ })).toHaveAttribute(
+      "href",
+      "/comercial/ventas-chat/guion",
+    );
+  });
+
+  it("sin ficha explica dónde crearla", () => {
+    render(<ProductosVentaView />);
+    fireEvent.click(screen.getAllByTestId("product-material-link")[1]);
+    expect(screen.getByTestId("product-material-no-sheet")).toHaveTextContent("aún no tiene ficha de venta");
   });
 });

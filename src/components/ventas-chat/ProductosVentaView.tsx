@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Boxes, Clock, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Boxes, Clock, Images, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
+import { useSheets } from "@/hooks/useCrmContent";
+import type { Sheet } from "@/types/crmContent";
 import {
   useRemoveStoreProduct,
   useStoreProducts,
@@ -23,6 +25,8 @@ import {
   ProductThumb,
 } from "./ProductosVentaDialogs";
 import RompeVistoConfigDialog from "./RompeVistoConfigDialog";
+import ProductMaterialDialog from "./ProductMaterialDialog";
+import { materialCount, sheetForProduct } from "./productMaterial";
 import CorePromosTab from "./CorePromosTab";
 import {
   PRODUCTS_BANNER,
@@ -91,6 +95,8 @@ interface RowProps {
   onEdit: () => void;
   onRemove: () => void;
   onRompeVisto: () => void;
+  materials: number;
+  onMaterial: () => void;
 }
 
 function ProductRow({
@@ -101,6 +107,8 @@ function ProductRow({
   onEdit,
   onRemove,
   onRompeVisto,
+  materials,
+  onMaterial,
 }: RowProps) {
   const name = p.name ?? "Producto sin nombre";
   return (
@@ -117,6 +125,14 @@ function ProductRow({
               {p.variants} {p.variants === 1 ? "variante" : "variantes"}
               {!p.inCatalog && " · ya no está en el catálogo"}
             </p>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              onClick={onMaterial}
+              data-testid="product-material-link"
+            >
+              <Images className="h-3 w-3" aria-hidden /> Material de venta ({materials})
+            </button>
           </div>
         </div>
       </td>
@@ -198,6 +214,8 @@ export default function ProductosVentaView() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<StoreProduct | null>(null);
   const [removing, setRemoving] = useState<StoreProduct | null>(null);
+  const sheets = useSheets("").data ?? [];
+  const [material, setMaterial] = useState<{ p: StoreProduct; sheet: Sheet | null } | null>(null);
   const [rompeVisto, setRompeVisto] = useState<StoreProduct | null>(null);
   const [view, setView] = useState<"prod" | "promos">("prod");
   const items = useMemo(() => list.data ?? [], [list.data]);
@@ -364,6 +382,8 @@ export default function ProductosVentaView() {
                       onEdit={() => setEditing(p)}
                       onRemove={() => setRemoving(p)}
                       onRompeVisto={() => setRompeVisto(p)}
+                      materials={materialCount(sheetForProduct(sheets, p.productId, storeId))}
+                      onMaterial={() => setMaterial({ p, sheet: sheetForProduct(sheets, p.productId, storeId) })}
                     />
                   ))}
                 </tbody>
@@ -394,6 +414,13 @@ export default function ProductosVentaView() {
           others={items}
           storeId={storeId}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {material && (
+        <ProductMaterialDialog
+          name={material.p.name ?? "Producto sin nombre"}
+          sheet={sheets.find((s) => s.id === material.sheet?.id) ?? material.sheet}
+          onClose={() => setMaterial(null)}
         />
       )}
       {rompeVisto && (

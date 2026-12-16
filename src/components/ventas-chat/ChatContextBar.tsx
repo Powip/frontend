@@ -15,8 +15,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useAgencies, useConversationContext, useSetAgency, useSetZone } from "@/hooks/useCrmContext";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { useStorePolicy } from "@/hooks/useCrmOrderPanel";
 import type { Conversation } from "@/types/crm";
 import type { AgencyCourier, AgencyOption, ChatZone, ConversationContext, OpenOrder } from "@/types/crmContext";
+import type { StorePolicy } from "@/types/crmOrderPanel";
 
 const PILL = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap";
 const PILL_NEUTRAL = `${PILL} border-border bg-muted/50 text-muted-foreground`;
@@ -48,6 +51,19 @@ export function agencyMessage(name: string, agency: string): string {
   return `Perfecto${name ? ` ${name}` : ""} 🙌 Te lo envío a ${agency}. Para registrar tu pedido me confirmas tu nombre completo y DNI.`;
 }
 
+/** Pastilla de provincia (mockup v16, cap. 11): cómo cobra la tienda, según su política del panel de pedido. */
+export function provinciaPolicyText(p: Pick<StorePolicy, "firstOffer" | "depositEnabled" | "depositAmount">, store: string) {
+  const dep = money(p.depositAmount);
+  const first =
+    p.firstOffer === "dep" && p.depositEnabled
+      ? `adelanto ${dep} primero`
+      : p.firstOffer === "cod"
+        ? "contraentrega primero"
+        : "pago completo primero";
+  const extra = p.firstOffer !== "dep" && p.depositEnabled ? ` · adelanto ${dep} si lo pide` : "";
+  return `Política ${store}: ${first}${extra}`;
+}
+
 function zoneText(z: NonNullable<ConversationContext["zone"]>) {
   return z.zone === "lima" ? `Lima · ${z.label}` : `Provincia${z.city ? ` · ${z.city}` : ""} · ${z.label}`;
 }
@@ -70,6 +86,10 @@ export default function ChatContextBar({
   const [orderOpen, setOrderOpen] = useState(false);
   const [zoneOpen, setZoneOpen] = useState(false);
   const [agencyCourier, setAgencyCourier] = useState<AgencyCourier | null>(null);
+  const { stores } = useCrmMe();
+  const storeId = conversation.storeId ?? null;
+  const provincia = q.data?.zone?.zone === "provincia";
+  const policy = useStorePolicy(storeId, provincia && !!storeId).data;
   const ctx = q.data;
   if (!ctx) return null;
   const order = ctx.openOrder;
@@ -135,6 +155,11 @@ export default function ChatContextBar({
           </button>
         )}
         {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
+        {provincia && policy && (
+          <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
+            {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
+          </span>
+        )}
         {ctx.adProduct?.name && (
           <span className={PILL_PURPLE}>
             Producto del anuncio: {ctx.adProduct.name}

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import UpsellBox from "../UpsellBox";
-import { upsellOffers } from "../upsellOffers";
+import { notInPauta, upsellOffers } from "../upsellOffers";
 import type { CartLine } from "../chatQuote";
 import type { StoreProduct } from "@/types/crmStoreProducts";
 
@@ -122,5 +122,24 @@ describe("UpsellBox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agregar Gorro" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin stock en este almacén.");
     expect(box.setCart).not.toHaveBeenCalled();
+  });
+});
+
+describe("notInPauta (supuesto A9)", () => {
+  it("sin «Productos en venta» configurados no marca nada", () => {
+    expect(notInPauta([])("p1")).toBe(false);
+  });
+
+  it("marca lo apagado, lo que ya no está en el catálogo y lo que no está en la lista", () => {
+    const off = notInPauta([
+      sp({ productId: "P1" }),
+      sp({ productId: "p2", active: false }),
+      sp({ productId: "p3", inCatalog: false }),
+    ]);
+    expect(off("p1")).toBe(false);
+    expect(off("p2")).toBe(true);
+    expect(off("p3")).toBe(true);
+    expect(off("p9")).toBe(true);
+    expect(off(undefined)).toBe(false);
   });
 });

@@ -2,7 +2,12 @@ import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
-import ChatContextBar, { agencyMessage, money, orderStatusLabel } from "@/components/ventas-chat/ChatContextBar";
+import ChatContextBar, {
+  agencyMessage,
+  money,
+  orderStatusLabel,
+  provinciaPolicyText,
+} from "@/components/ventas-chat/ChatContextBar";
 import * as svc from "@/services/crmContext";
 import type { Conversation } from "@/types/crm";
 import type { ConversationContext, OpenOrder } from "@/types/crmContext";
@@ -19,8 +24,20 @@ jest.mock("@/services/crmContext", () => ({
   getAgenciesForCity: jest.fn(),
 }));
 const s = svc as jest.Mocked<typeof svc>;
+jest.mock("@/hooks/useCrmMe", () => ({ useCrmMe: () => ({ stores: [{ id: "s1", name: "KUNCA" }] }) }));
+const mockPolicy = { firstOffer: "full", depositEnabled: true, depositAmount: 30 };
+const mockUseStorePolicy = jest.fn((_id: string | null, enabled: boolean) => ({ data: enabled ? mockPolicy : undefined }));
+jest.mock("@/hooks/useCrmOrderPanel", () => ({
+  useStorePolicy: (id: string | null, enabled: boolean) => mockUseStorePolicy(id, enabled),
+}));
 
-const conv = { id: "c1", contactName: "María López", contactPhone: "51913871507", channel: "whatsapp" } as Conversation;
+const conv = {
+  id: "c1",
+  contactName: "María López",
+  contactPhone: "51913871507",
+  channel: "whatsapp",
+  storeId: "s1",
+} as Conversation;
 
 const order = (over: Partial<OpenOrder> = {}): OpenOrder => ({
   id: "o1",
@@ -66,6 +83,44 @@ function setup(windowOpen = true) {
 }
 
 beforeEach(() => jest.clearAllMocks());
+
+describe("pastilla de provincia con la política de la tienda (cap. 11)", () => {
+  it("arma el texto según lo primero que ofrece la tienda", () => {
+    expect(provinciaPolicyText({ firstOffer: "full", depositEnabled: true, depositAmount: 30 }, "KUNCA")).toBe(
+      "Política KUNCA: pago completo primero · adelanto S/ 30.00 si lo pide",
+    );
+    expect(provinciaPolicyText({ firstOffer: "full", depositEnabled: false, depositAmount: 30 }, "LIVII")).toBe(
+      "Política LIVII: pago completo primero",
+    );
+    expect(provinciaPolicyText({ firstOffer: "dep", depositEnabled: true, depositAmount: 20 }, "X")).toBe(
+      "Política X: adelanto S/ 20.00 primero",
+    );
+    expect(provinciaPolicyText({ firstOffer: "cod", depositEnabled: true, depositAmount: 30 }, "X")).toBe(
+      "Política X: contraentrega primero · adelanto S/ 30.00 si lo pide",
+    );
+  });
+
+  it("solo en provincia: lee la política de la tienda del chat", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ zone: { zone: "provincia", city: "Arequipa", source: "cliente", label: "lo dijo el cliente" } }),
+    );
+    setup();
+    expect(await screen.findByTestId("provincia-policy-pill")).toHaveTextContent(
+      "Política KUNCA: pago completo primero · adelanto S/ 30.00 si lo pide",
+    );
+    expect(mockUseStorePolicy).toHaveBeenLastCalledWith("s1", true);
+  });
+
+  it("en Lima no la muestra ni pide la política", async () => {
+    s.getConversationContext.mockResolvedValue(
+      ctx({ zone: { zone: "lima", city: null, source: "cliente", label: "lo dijo el cliente" } }),
+    );
+    setup();
+    await screen.findByText(/Lima: contraentrega/);
+    expect(screen.queryByTestId("provincia-policy-pill")).not.toBeInTheDocument();
+    expect(mockUseStorePolicy).toHaveBeenLastCalledWith("s1", false);
+  });
+});
 
 describe("ChatContextBar (CRM v16 fase 3)", () => {
   it("pedido abierto: muestra lo que debe y «Enviar estado» llena la caja sin enviar", async () => {
