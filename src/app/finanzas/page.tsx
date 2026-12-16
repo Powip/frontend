@@ -1299,7 +1299,7 @@ Estado: ${sale.status}
                             : `${bulkSelected.length} pedido(s) · ${bulkSelectedPayments} pago(s) · ${bulkApprovalTotals(bulkSelected)}`}
                         </span>
                         <Button
-                          className="w-full sm:w-auto"
+                          className="h-auto min-h-9 w-full whitespace-normal sm:w-auto"
                           disabled={bulkSelected.length === 0}
                           onClick={() => setBulkRows(bulkSelected)}
                         >
