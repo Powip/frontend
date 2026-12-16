@@ -203,10 +203,15 @@ describe("ediciones", () => {
     expect(block(on, "cliente")).toMatchObject({ on: true, fields: expect.objectContaining({ dni: true }) });
     expect(block(off, "cliente").on).toBe(false);
   });
-  it("con el bloque apagado el chip se ve apagado: tocarlo lo enciende junto con el bloque", () => {
+  it("con el bloque apagado, tocar un campo encendido lo apaga y el bloque sigue apagado (mockup `togF`)", () => {
     const off = toggleBlock(tpl("picking"), "cliente");               // nombre sigue en true pero no se imprime
-    const on = toggleField(off, "cliente", "nombre");
-    expect(block(on, "cliente")).toMatchObject({ on: true, fields: expect.objectContaining({ nombre: true, dni: false }) });
+    const next = toggleField(off, "cliente", "nombre");
+    expect(block(next, "cliente")).toEqual({ ...block(off, "cliente"), fields: { ...block(off, "cliente").fields, nombre: false } });
+  });
+  it("con el bloque apagado, encender un campo enciende el bloque y deja los demás campos como estaban", () => {
+    const off = toggleBlock(tpl("picking"), "cliente");
+    const next = toggleField(off, "cliente", "dni");
+    expect(block(next, "cliente")).toEqual({ ...block(off, "cliente"), on: true, fields: { ...block(off, "cliente").fields, dni: true } });
   });
   it("no apaga un campo requerido ni un bloque con requeridos", () => {
     const base = tpl("despacho");

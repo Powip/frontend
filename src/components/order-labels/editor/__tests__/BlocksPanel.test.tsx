@@ -1,8 +1,9 @@
 /**
  * FEAT-40 F3 — panel «Contenido de la etiqueta» del editor: bloques (interruptor y orden con flechas), campos
- * de cada bloque y títulos que se imprimen. Chip, interruptor y conteo siguen lo que se imprime (ruling R7a),
- * aviso sin QR ni código de barras en picking (R1), bajada de «Campos propios» (R6c) y bloques que el catálogo
- * del frontend no conoce (m5).
+ * de cada bloque y títulos que se imprimen. Interruptor y conteo siguen lo que se imprime (ruling R7a); el chip, lo
+ * guardado en el campo como el mockup (`on = rq || b.f[k]`, auditoría #36), aviso sin QR ni código de barras en
+ * picking (R1), bajada y cuerpo de «Campos propios» como el mockup (auditoría #35) y bloques que el catálogo del
+ * frontend no conoce (m5).
  *
  * FEAT-40 F4 T3 — candado «requerido por el courier» en las variantes (`requiredBy`), foco que se queda en la flecha
  * del bloque movido y punto sólido del chip requerido (revisión final de F3).
@@ -62,10 +63,12 @@ describe("BlocksPanel", () => {
     expect(input).toHaveAttribute("maxLength", "120");
   });
 
-  it("campos propios: sin desplegar y con su cantidad", () => {
+  it("campos propios: sin desplegar, bajada del mockup y su cantidad en el cuerpo del bloque", () => {
     const { rerender } = render(<BlocksPanel tipo="picking" template={tpl("picking")} onChange={onChange} />);
     expect(screen.getByText("Campos propios")).toBeInTheDocument();
-    expect(screen.getByText("Textos fijos que agrega el negocio · 0 campo(s)")).toBeInTheDocument();
+    expect(screen.getByText("Textos fijos que agrega el negocio")).toBeInTheDocument();
+    expect(screen.queryByText(/Textos fijos que agrega el negocio ·/)).not.toBeInTheDocument();
+    expect(screen.getByText("0 campo(s) · se editan abajo en “Campos propios”.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Campos y títulos de Campos propios" })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Mostrar Campos propios" })).toBeChecked();
 
@@ -75,7 +78,8 @@ describe("BlocksPanel", () => {
     ] as const;
     const withCustom = withConfig(tpl("despacho"), { custom: [...custom] });
     rerender(<BlocksPanel tipo="despacho" template={withCustom} onChange={onChange} />);
-    expect(screen.getByText("Textos fijos que agrega el negocio · 2 campo(s)")).toBeInTheDocument();
+    expect(screen.getByText("Textos fijos que agrega el negocio")).toBeInTheDocument();
+    expect(screen.getByText("2 campo(s) · se editan abajo en “Campos propios”.")).toBeInTheDocument();
   });
 
   it("textos del mockup, una fila por bloque en el orden de la plantilla", () => {
@@ -111,16 +115,30 @@ describe("BlocksPanel", () => {
     expect(apply(off).config.blocks.find((b) => b.id === "cobro")!.on).toBe(true);
   });
 
-  it("con el bloque apagado los chips se ven apagados y tocar uno enciende campo y bloque", async () => {
-    const off = setBlock(tpl("despacho"), "dest", { on: false });
+  it("con el bloque apagado cada chip muestra su propio estado y tocarlo cambia solo ese campo (mockup `togF`)", async () => {
+    const off = setBlock(tpl("despacho"), "dest", { on: false, fields: { telefono: false } });
     render(<BlocksPanel tipo="despacho" template={off} onChange={onChange} />);
     await userEvent.click(screen.getByRole("button", { name: "Campos y títulos de Destinatario" }));
-    const nombre = screen.getByRole("checkbox", { name: "Nombre" });
-    expect(nombre).toHaveAttribute("aria-checked", "false");
-    await userEvent.click(nombre);
-    const dest = apply(off).config.blocks.find((b) => b.id === "dest")!;
-    expect(dest.on).toBe(true);
-    expect(dest.fields.nombre).toBe(true);
+    // El bloque se sigue viendo apagado: fondo gris, interruptor sin marcar y 0 campos que se imprimen.
+    const row = screen.getByRole("switch", { name: "Mostrar Destinatario" }).closest("[data-block]");
+    expect(row).toHaveClass("bg-muted/40");
+    expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).not.toBeChecked();
+    expect(screen.getByText("Quién recibe · 0/5 campos")).toBeInTheDocument();
+    // Los chips muestran lo guardado en cada campo (`on = rq || b.f[k]`).
+    expect(screen.getByRole("checkbox", { name: "Nombre" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("checkbox", { name: "Teléfono" })).toHaveAttribute("aria-checked", "false");
+
+    // Apagar uno encendido: solo ese campo; el bloque sigue apagado.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Nombre" }));
+    const apagado = apply(off).config.blocks.find((b) => b.id === "dest")!;
+    expect(apagado.on).toBe(false);
+    expect(apagado.fields).toEqual({ ...off.config.blocks.find((b) => b.id === "dest")!.fields, nombre: false });
+
+    // Encender uno apagado: ese campo y el bloque; los demás quedan como estaban.
+    await userEvent.click(screen.getByRole("checkbox", { name: "Teléfono" }));
+    const encendido = apply(off).config.blocks.find((b) => b.id === "dest")!;
+    expect(encendido.on).toBe(true);
+    expect(encendido.fields).toEqual({ ...off.config.blocks.find((b) => b.id === "dest")!.fields, telefono: true });
   });
 
   it("chips en el orden del catálogo, apagados por defecto sin marcar", async () => {
@@ -179,7 +197,8 @@ describe("BlocksPanel", () => {
     const dni = screen.getByRole("checkbox", { name: "DNI" });
     expect(dni).toHaveAttribute("aria-checked", "true");
     expect(dni).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("checkbox", { name: "Nombre" })).toHaveAttribute("aria-checked", "false");
+    // El resto de los chips muestran lo guardado (mockup `on = rq || b.f[k]`), aunque con el bloque apagado no se imprimen.
+    expect(screen.getByRole("checkbox", { name: "Nombre" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("checkbox", { name: "Nombre" })).not.toHaveAttribute("aria-disabled");
     await userEvent.click(dni);
     await userEvent.click(sw);

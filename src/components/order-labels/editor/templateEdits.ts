@@ -2,11 +2,12 @@
  * FEAT-40 F3 — ediciones de una plantilla de etiqueta (módulo puro). Todas son inmutables: devuelven
  * una plantilla nueva, o la misma referencia si no hay nada que cambiar.
  *
- * Chip e interruptor siguen lo que se imprime (`isFieldVisible`/`isBlockVisible` de F2): un campo
- * requerido por el courier no se apaga y un bloque con requeridos no se apaga. Los bloques que el
- * catálogo del frontend no conoce (backend más nuevo) se conservan tal cual en cada edición.
+ * El interruptor sigue lo que se imprime (`isBlockVisible` de F2) y el chip, lo guardado en el campo
+ * (mockup `togF`, auditoría #36): un campo requerido por el courier no se apaga y un bloque con
+ * requeridos no se apaga. Los bloques que el catálogo del frontend no conoce (backend más nuevo) se
+ * conservan tal cual en cada edición.
  */
-import { isBlockVisible, isFieldVisible, requiredFields } from "@/lib/order-labels/visibility";
+import { isBlockVisible, requiredFields } from "@/lib/order-labels/visibility";
 import type { HeaderMode, LabelBlock, LabelTemplate, LabelTemplateInput, SizeKey, TemplateConfig } from "@/lib/order-labels/types";
 
 /** El courier exige el campo (`config.required`, solo variantes de despacho). */
@@ -55,13 +56,16 @@ export function toggleBlock(t: LabelTemplate, blockId: string): LabelTemplate {
 }
 
 /**
- * Prende o apaga el campo según se imprima o no. No apaga un requerido. Encenderlo enciende también
- * el bloque (mockup `togF`): con el bloque apagado el chip se ve apagado y tocarlo lo muestra.
+ * Invierte lo guardado en el campo y nada más (mockup `togF`): con el bloque apagado, un campo encendido
+ * se apaga y el bloque sigue apagado. Si el campo queda encendido, enciende también el bloque. No apaga
+ * un requerido.
  */
 export function toggleField(t: LabelTemplate, blockId: string, field: string): LabelTemplate {
   if (!hasBlock(t, blockId) || isRequired(t, blockId, field)) return t;
-  if (isFieldVisible(t, blockId, field)) return editBlock(t, blockId, (b) => ({ ...b, fields: { ...b.fields, [field]: false } }));
-  return editBlock(t, blockId, (b) => ({ ...b, on: true, fields: { ...b.fields, [field]: true } }));
+  return editBlock(t, blockId, (b) => {
+    const on = b.fields?.[field] !== true;
+    return { ...b, ...(on ? { on: true } : {}), fields: { ...b.fields, [field]: on } };
+  });
 }
 
 /** Cambia el bloque `index` con su vecino de arriba (-1) o de abajo (1). Fuera de rango, sin cambio. */
