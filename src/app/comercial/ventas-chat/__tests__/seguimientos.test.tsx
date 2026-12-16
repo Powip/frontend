@@ -201,6 +201,7 @@ describe("pestañas", () => {
       "Automático · Pau",
       "Resultados · Equipo",
       "Resultados · Auditoría",
+      "Ajustes · Equipo y colas",
       "Ajustes · Ajustes",
     ]);
     expect(VENTAS_CHAT_TABS[7].href).toBe("/comercial/ventas-chat/seguimientos");

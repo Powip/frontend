@@ -104,6 +104,7 @@ describe("Sidebar · módulo Ventas por chat", () => {
       "/comercial/ventas-chat/pau",
       "/comercial/ventas-chat/equipo",
       "/comercial/ventas-chat/auditoria",
+      "/comercial/ventas-chat/colas",
       "/comercial/ventas-chat/ajustes",
     ]);
     for (const grupo of ["Hoy", "Qué vendemos", "Automático", "Resultados"]) {

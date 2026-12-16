@@ -1,3 +1,5 @@
+import type { ChatQueue, QueueCount, StoreCount } from "./crmQueues";
+
 export type ConversationStatus = "open" | "closed";
 export type MessageDirection = "in" | "out";
 export type MessageStatus =
@@ -61,6 +63,11 @@ export interface Conversation {
   tags: string[];
   /** Tienda del canal por el que entró el chat (null = canal sin tienda). */
   storeId?: string | null;
+  /** Cola de la Bandeja (v16) y «Por qué te llegó». Sin colas activas viene «venta». */
+  queue?: ChatQueue;
+  queueReasonCode?: string | null;
+  queueReasonText?: string | null;
+  queueChangedAt?: string | null;
 }
 
 /** Nivel del usuario en el CRM; lo decide el servidor (`GET /crm/me`). */
@@ -134,6 +141,8 @@ export interface ConversationListParams {
   tag?: string;
   /** Sin valor = todas las tiendas. */
   storeId?: string;
+  /** Cola de la Bandeja (solo con colas activas). */
+  queue?: ChatQueue;
   /** Varios números por tienda: un número o una vendedora. */
   channelAccountId?: string;
   assignedUserId?: string;
@@ -157,6 +166,12 @@ export interface InboxSummary {
   /** POWIP Links sin pagar y su monto. */
   pendingLinks?: number;
   pendingLinksAmount?: number;
+  /** Colas por negocio (v16): apagadas = sin botones de cola ni pestañas de tienda. */
+  queuesEnabled?: boolean;
+  /** Colas que este usuario puede ver, con sus chats abiertos (en la tienda elegida). */
+  queues?: QueueCount[];
+  /** Chats abiertos por tienda (en la cola elegida). */
+  stores?: StoreCount[];
   /** Cobrado hoy en pedidos nacidos del chat. */
   collectedToday?: number;
   /** Ventas distintas cobradas hoy por chat. */

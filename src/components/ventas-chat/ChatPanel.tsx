@@ -47,6 +47,7 @@ import { appendLine } from "./quotes";
 import ContentChatBar from "./ContentChatBar";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
+import QueueReasonBar from "./QueueReasonBar";
 import { QuickChips, SaleStepsBar } from "./ChatSaleGuide";
 import SendLinkButton from "./SendLinkButton";
 import SuggestionCard from "./SuggestionCard";
@@ -394,6 +395,7 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         </div>
       )}
 
+      <QueueReasonBar conversation={conversation} />
       <SaleStepsBar conversation={conversation} text={text} onFill={setText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
       <ChatBanners

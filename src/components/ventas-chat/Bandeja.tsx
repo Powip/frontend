@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useCrmEvents } from "@/hooks/useCrmChat";
+import { useCrmEvents, useInboxSummary } from "@/hooks/useCrmChat";
+import type { ChatQueue } from "@/types/crmQueues";
+import { activeQueue } from "./QueueBar";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import ConversationList from "./ConversationList";
 import InboxIndicators, { type InboxIndicator } from "./InboxIndicators";
@@ -42,6 +44,9 @@ export default function Bandeja() {
   const [storeChoice, setStoreChoice] = useState("");
   // Si la tienda elegida deja de existir, se vuelve a «todas».
   const storeId = stores.some((s) => s.id === storeChoice) ? storeChoice : undefined;
+  // v16: con colas activas la Bandeja muestra una cola a la vez (entra por «Ventas»).
+  const [queueChoice, setQueueChoice] = useState<ChatQueue>("venta");
+  const queue = activeQueue(useInboxSummary(storeId).data, queueChoice);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -71,7 +76,7 @@ export default function Bandeja() {
         <MyDay onOpenChat={(id) => select(id)} compact={focused} />
 
         {!focused && (
-          <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} />
+          <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} queue={queue} />
         )}
       </div>
 
@@ -104,6 +109,8 @@ export default function Bandeja() {
             onIndicatorChange={setIndicator}
             storeId={storeId}
             onStoreChange={setStoreChoice}
+            queue={queue}
+            onQueueChange={setQueueChoice}
           />
         </div>
         <div

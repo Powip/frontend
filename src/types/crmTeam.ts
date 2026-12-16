@@ -137,6 +137,8 @@ export interface CrmSettings {
   followupSendEnd: string;
   /** Las vendedoras ven el teléfono del cliente como «951 *** 245». */
   maskPhone: boolean;
+  /** v16: Bandeja por colas (Ventas, Rescate, Atención, COD). Apagado por defecto. */
+  queuesEnabled?: boolean;
   /** Grabar llamadas de WhatsApp. */
   callRecording?: boolean;
   /** Comentarios públicos: responder en público y seguir por privado. */

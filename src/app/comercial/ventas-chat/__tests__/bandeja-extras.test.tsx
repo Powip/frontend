@@ -39,7 +39,7 @@ jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
 }));
-jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
 jest.mock("@/services/crmCallsService", () => ({
   listCalls: jest.fn().mockResolvedValue([]),
   getCallStats: jest.fn(),
@@ -578,5 +578,63 @@ describe("Próximos seguimientos en el panel", () => {
     expect(
       await p.findByText("No hay seguimientos automáticos programados para este chat."),
     ).toBeInTheDocument();
+  });
+});
+
+jest.mock("@/services/crmQueues", () => ({
+  moveConversationQueue: jest.fn(),
+  getTeamScope: jest.fn(),
+  setUserScope: jest.fn(),
+}));
+
+describe("Bandeja por colas (CRM v16)", () => {
+  const queuesOn = (over: Partial<InboxSummary> = {}) =>
+    summary({
+      queuesEnabled: true,
+      queues: [
+        { queue: "venta", name: "Ventas", hint: "Leads nuevos · Pau primero", count: 6 },
+        { queue: "rescate", name: "Rescate", hint: "Lo que Pau no cerró", count: 1 },
+      ],
+      stores: [],
+      ...over,
+    });
+
+  it("con colas apagadas no pinta la franja ni filtra por cola", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Indicadores de la bandeja" });
+    expect(screen.queryByTestId("queue-bar")).not.toBeInTheDocument();
+    await waitFor(() => expect(s.listConversations).toHaveBeenCalled());
+    expect(lastListParams().queue).toBeUndefined();
+    expect(screen.queryByTestId("queue-reason-bar")).not.toBeInTheDocument();
+  });
+
+  it("filtra la lista por la cola elegida y explica por qué llegó el chat", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup(conv({ queue: "rescate", queueReasonText: "Pau no cerró en 24 h" }));
+    await screen.findByTestId("queue-bar");
+    await waitFor(() => expect(lastListParams().queue).toBe("venta"));
+    fireEvent.click(screen.getByTestId("queue-rescate"));
+    await waitFor(() => expect(lastListParams().queue).toBe("rescate"));
+    expect(s.getInboxSummary).toHaveBeenCalledWith(undefined, "rescate");
+    expect(await screen.findByTestId("queue-reason")).toHaveTextContent("Pau no cerró en 24 h");
+    const bar = await screen.findByTestId("queue-reason-bar");
+    expect(bar).toHaveTextContent("Rescate");
+    expect(bar).toHaveTextContent("Por qué te llegó: Pau no cerró en 24 h");
+  });
+
+  it("«Tomar» asigna el chat sin dueño a quien lo toca", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup(conv({ queue: "venta" }));
+    const bar = within(await screen.findByTestId("queue-reason-bar"));
+    fireEvent.click(bar.getByRole("button", { name: "Tomar" }));
+    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { assignedUserId: "u1" }));
+  });
+
+  it("una cola sin permiso avisa y no cambia la lista", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup();
+    fireEvent.click(await screen.findByTestId("queue-cod"));
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("«Confirmación COD»"));
+    expect(lastListParams().queue).toBe("venta");
   });
 });

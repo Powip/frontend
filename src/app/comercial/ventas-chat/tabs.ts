@@ -12,6 +12,7 @@ import {
   Sparkles,
   TriangleAlert,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,7 +38,7 @@ export const VENTAS_CHAT_ROOT = "/comercial/ventas-chat";
 export const PAU_TAB_HREF = "/comercial/ventas-chat/pau";
 
 // Orden y grupos de la v16 (capítulo 5). «Ventas» no es pantalla del CRM: vive en Comercial › Ventas del Core.
-// Rompe vistos, Productos en venta y Equipo y colas aún no existen: se agregan cuando se construyan.
+// Rompe vistos y Productos en venta aún no existen: se agregan cuando se construyan.
 export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   { label: "Bandeja", href: "/comercial/ventas-chat/bandeja", icon: MessageSquare, group: "Hoy" },
   { label: "Llamadas", href: "/comercial/ventas-chat/llamadas", icon: Phone, group: "Hoy" },
@@ -58,6 +59,8 @@ export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   { label: "Pau", href: PAU_TAB_HREF, icon: Sparkles, group: "Automático" },
   { label: "Equipo", href: "/comercial/ventas-chat/equipo", icon: Users, group: "Resultados", adminOnly: true },
   { label: "Auditoría", href: "/comercial/ventas-chat/auditoria", icon: ShieldCheck, group: "Resultados", adminOnly: true },
+  // v16 capítulo 6: quién atiende qué (persona × tiendas × colas).
+  { label: "Equipo y colas", href: "/comercial/ventas-chat/colas", icon: UsersRound, group: "Ajustes", adminOnly: true },
   { label: "Ajustes", href: "/comercial/ventas-chat/ajustes", icon: Settings, group: "Ajustes", adminOnly: true },
 ];
 

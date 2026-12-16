@@ -74,6 +74,7 @@ export async function listConversations(
   if (params.comments) query.comments = "true";
   if (params.tag?.trim()) query.tag = params.tag.trim();
   if (params.storeId) query.storeId = params.storeId;
+  if (params.queue) query.queue = params.queue;
   if (params.channelAccountId) query.channelAccountId = params.channelAccountId;
   if (params.assignedUserId) query.assignedUserId = params.assignedUserId;
   return (
@@ -187,10 +188,13 @@ export async function getInboxFilters(storeId?: string): Promise<InboxFilters> {
   return { numbers: res.data?.numbers ?? [], sellers: res.data?.sellers ?? [] };
 }
 
-export async function getInboxSummary(storeId?: string): Promise<InboxSummary> {
+export async function getInboxSummary(storeId?: string, queue?: string): Promise<InboxSummary> {
   const url = `${BASE}/inbox/summary`;
-  const res = storeId
-    ? await axiosAuth.get<InboxSummary>(url, { params: { storeId } })
+  const params: Record<string, string> = {};
+  if (storeId) params.storeId = storeId;
+  if (queue) params.queue = queue;
+  const res = Object.keys(params).length
+    ? await axiosAuth.get<InboxSummary>(url, { params })
     : await axiosAuth.get<InboxSummary>(url);
   return res.data;
 }
