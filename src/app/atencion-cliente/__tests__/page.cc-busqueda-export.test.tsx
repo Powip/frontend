@@ -148,6 +148,9 @@ jest.mock('@/components/atencion-cliente/cc-v2/CcMovimientosTab', () => stub('Cc
 jest.mock('@/components/atencion-cliente/cc-v2/cierre-dia/CcCierreDiaTab', () => stub('CcCierreDiaTab'));
 jest.mock('@/components/atencion-cliente/IncompleteOrdersTab', () => stub('IncompleteOrdersTab'));
 jest.mock('@/components/eva/SendToEvaButton', () => stub('SendToEvaButton'));
+// La Mesa (fase 5) se prueba aparte; estos flujos usan la Lista.
+jest.mock('@/components/atencion-cliente/cc-v2/mesa/CcMesaView', () => ({ CcMesaView: () => <div data-testid='cc-mesa-view' /> }));
+jest.mock('@/hooks/useCcMesa', () => ({ readCcCodVista: jest.fn(() => 'lista'), saveCcCodVista: jest.fn() }));
 jest.mock('@/components/ui/date-range-picker', () => ({
   DateRangePicker: ({ onDateChange }: { onDateChange: (d: unknown) => void }) => {
     const React = require('react');
@@ -439,5 +442,24 @@ describe('Atención al cliente — pedidos legacy', () => {
     expect(useBusinessOrders).toHaveBeenCalledWith(undefined, undefined, { includeCcLeads: true, statuses: ['INCOMPLETE', 'PREVENTA'], enabled: true });
     await userEvent.click(screen.getByRole('tab', { name: /Call Center v2/ }));
     expect(useBusinessOrders).toHaveBeenLastCalledWith(undefined, undefined, { includeCcLeads: true, statuses: ['INCOMPLETE', 'PREVENTA'], enabled: false });
+  });
+});
+
+/* ---------------- CRM v16 fase 5: selector Mesa | Lista ---------------- */
+describe('Gestión COD — Mesa de trabajo', () => {
+  it('abre en la Mesa si el usuario la eligió y la Lista se guarda por usuario', async () => {
+    const vista = require('@/hooks/useCcMesa');
+    jest.mocked(vista.readCcCodVista).mockReturnValueOnce('mesa').mockReturnValueOnce('mesa');
+    render(<AtencionClientePage />);
+    expect(await screen.findByTestId('cc-mesa-view')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mesa de trabajo' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Toda la gestión es por WhatsApp/)).toBeInTheDocument();
+    // En la Mesa no se ven las sub-pestañas ni la tabla.
+    expect(screen.queryByRole('button', { name: /^Contactado\s*\d*$/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lista (como hoy)' }));
+    expect(vista.saveCcCodVista).toHaveBeenCalledWith('u1', 'lista');
+    expect(screen.queryByTestId('cc-mesa-view')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Contactado\s*\d*$/ })).toBeInTheDocument();
   });
 });

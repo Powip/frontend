@@ -44,6 +44,9 @@ jest.mock("@/components/atencion-cliente/cc-v2/CcKpiBar", () => ({ CcKpiBar: () 
 jest.mock("@/components/atencion-cliente/cc-v2/CcToolbar", () => ({ CcToolbar: () => null, AGENTE_UNASSIGNED: "UNASSIGNED" }));
 jest.mock("@/components/atencion-cliente/IncompleteOrdersTab", () => ({ IncompleteOrdersTab: () => null }));
 jest.mock("@/components/eva/SendToEvaButton", () => ({ __esModule: true, default: () => null }));
+// La Mesa (fase 5) se prueba aparte; estos flujos usan la Lista.
+jest.mock("@/components/atencion-cliente/cc-v2/mesa/CcMesaView", () => ({ CcMesaView: () => <div data-testid="cc-mesa-view" /> }));
+jest.mock("@/hooks/useCcMesa", () => ({ readCcCodVista: jest.fn(() => "lista"), saveCcCodVista: jest.fn() }));
 jest.mock("@/components/modals/ReassignSellerModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({
   __esModule: true,
