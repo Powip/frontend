@@ -261,6 +261,18 @@ describe('FlujosConfigPage', () => {
       expect(screen.getByRole('button', { name: 'Probar conexión' })).toBeEnabled();
     });
 
+    it('el token no deja que el navegador ni un gestor de contraseñas lo autocomplete ni lo guarde', async () => {
+      renderPage();
+
+      // Mismo dominio que el login de Powip: con autocomplete="off" Chrome y Firefox igual ofrecen la
+      // contraseña de Powip (y «Probar conexión» la mandaría a Flujos) o guardan el token como login.
+      const tokenInput = await screen.findByLabelText(/^token$/i);
+      expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
+      expect(tokenInput).toHaveAttribute('data-1p-ignore');
+      expect(tokenInput).toHaveAttribute('data-lpignore', 'true');
+      expect(tokenInput).toHaveAttribute('data-form-type', 'other');
+    });
+
     it('arma el selector «Tienda — Almacén» con los almacenes de todas las tiendas', async () => {
       renderPage();
 
@@ -281,6 +293,19 @@ describe('FlujosConfigPage', () => {
       // No dice «Activa»: el token ya no sirve.
       expect(screen.queryByText('Activa')).not.toBeInTheDocument();
     });
+
+    it('«Consultar ahora» queda deshabilitado: el servidor no consulta con un token que no sirve', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_TOKEN_INVALID);
+      renderPage();
+
+      await screen.findByRole('alert');
+      expect(screen.getByRole('button', { name: 'Consultar ahora' })).toBeDisabled();
+      // Sin el aviso falso de éxito: no se dispara nada.
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Consultar ahora' }));
+      expect(mockSyncNow).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+    });
   });
 
   describe('otros estados de la conexión', () => {
@@ -291,6 +316,9 @@ describe('FlujosConfigPage', () => {
 
       const alert = await screen.findByRole('alert');
       expect(within(alert).getByText(lastError)).toBeInTheDocument();
+      // No puede decir «Activa» junto al aviso rojo de que Flujos rechazó la conexión.
+      expect(screen.queryByText('Activa')).not.toBeInTheDocument();
+      expect(screen.getByText('Rechazada por Flujos')).toBeInTheDocument();
     });
 
     it('UNAVAILABLE: sigue «Activa» y avisa que Flujos no respondió, sin alarma', async () => {
@@ -391,6 +419,19 @@ describe('FlujosConfigPage', () => {
       await user.click(await screen.findByRole('button', { name: 'Probar conexión' }));
 
       expect(await screen.findByText('No se pudo probar la conexión. Inténtalo de nuevo.')).toBeInTheDocument();
+    });
+
+    it('un 400 del backend (token con «Bearer» o espacios) muestra su mensaje, no el genérico', async () => {
+      const message = 'Pega solo el token, sin la palabra «Bearer» ni espacios.';
+      mockTestConnection.mockRejectedValue({ response: { status: 400, data: { message } } });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.type(await screen.findByLabelText(/^token$/i), TEST_TOKEN);
+      await user.click(screen.getByRole('button', { name: 'Probar conexión' }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText('No se pudo probar la conexión. Inténtalo de nuevo.')).not.toBeInTheDocument();
     });
   });
 
@@ -540,6 +581,29 @@ describe('FlujosConfigPage', () => {
       await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
     });
 
+    it('un 503 con mensaje al reintentar muestra ese mensaje (Flujos o Powip no disponibles)', async () => {
+      const message = 'Flujos no responde en este momento. Inténtalo en unos minutos.';
+      mockRetry.mockRejectedValue({ response: { status: 503, data: { message } } });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    });
+
+    it('un 500 al reintentar no muestra «Internal server error»: usa el texto en español', async () => {
+      mockRetry.mockRejectedValue({ response: { status: 500, data: { message: 'Internal server error' } } });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('No se pudo reintentar el pedido. Inténtalo de nuevo.'),
+      );
+    });
+
     it('sin pedidos fallidos no muestra la sección', async () => {
       mockGetFailed.mockResolvedValue({ items: [] });
       renderPage();
@@ -635,7 +699,6 @@ describe('FlujosConfigPage', () => {
     beforeEach(() => {
       mockUseAuth.mockReturnValue(MOCK_AUTH_NON_ADMIN as unknown as ReturnType<typeof useAuth>);
       mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
-      mockGetFailed.mockResolvedValue({ items: [FAILED_ORDER] });
     });
 
     it('ve el estado, pero no el formulario ni los botones', async () => {
@@ -651,6 +714,14 @@ describe('FlujosConfigPage', () => {
       expect(screen.queryByRole('button', { name: 'Consultar ahora' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/^token$/i)).not.toBeInTheDocument();
+    });
+
+    it('no pide la lista de pedidos que no entraron (el servidor la reserva al administrador)', async () => {
+      renderPage();
+
+      expect(await screen.findByText('Activa')).toBeInTheDocument();
+      expect(mockGetFailed).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
     });
 
     it('si el servidor responde 403 al leer el estado, explica que es solo para administradores', async () => {

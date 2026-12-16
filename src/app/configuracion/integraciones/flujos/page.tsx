@@ -49,11 +49,13 @@ type Action = "pause" | "resume" | "sync" | "disconnect";
 
 /**
  * Texto para el usuario de un error de la API. Se usa el mensaje del backend (ya viene en español y
- * sin datos internos) salvo en un 5xx, donde Nest solo dice «Internal server error».
+ * sin datos internos) salvo en un 5xx, donde Nest solo dice «Internal server error». El 503 es la
+ * excepción: el backend lo usa a propósito para decir que Flujos o Powip no están disponibles.
  */
 const apiMessage = (err: unknown, fallback: string): string => {
   const e = err as { response?: { status?: number; data?: { message?: string | string[] } } };
-  if ((e?.response?.status ?? 0) >= 500) return fallback;
+  const status = e?.response?.status ?? 0;
+  if (status >= 500 && status !== 503) return fallback;
   const message = e?.response?.data?.message;
   if (Array.isArray(message) && message.length > 0) return message.join(" ");
   return typeof message === "string" && message ? message : fallback;
@@ -198,20 +200,21 @@ export default function FlujosConfigPage() {
       setFailedError(null);
     } catch {
       setFailedOrders([]);
-      // Quien no es administrador no puede pedir esta lista: no es un error para él.
-      setFailedError(isAdmin ? "No se pudo cargar la lista de pedidos que no entraron." : null);
+      setFailedError("No se pudo cargar la lista de pedidos que no entraron.");
     }
-  }, [token, isAdmin]);
+  }, [token]);
 
   const connected = view?.connected === true;
   useEffect(() => {
-    if (!connected) {
+    // La lista (con nombres de clientes) es solo de un administrador: ms-integrations responde 403 al
+    // resto, así que ni se pide.
+    if (!connected || !isAdmin) {
       setFailedOrders([]);
       setFailedError(null);
       return;
     }
     void loadFailedOrders();
-  }, [connected, loadFailedOrders]);
+  }, [connected, isAdmin, loadFailedOrders]);
 
   const typedToken = flujosToken.trim();
   const status = view?.status;
@@ -231,11 +234,12 @@ export default function FlujosConfigPage() {
     setTestResult(null);
     try {
       setTestResult(await testFlujosConnection(token, typedToken || undefined));
-    } catch {
+    } catch (err: unknown) {
+      // Un 400 del backend explica qué corregir (p. ej. el token pegado con «Bearer» o con espacios).
       setTestResult({
         ok: false,
         code: "unavailable",
-        message: "No se pudo probar la conexión. Inténtalo de nuevo.",
+        message: apiMessage(err, "No se pudo probar la conexión. Inténtalo de nuevo."),
       });
     } finally {
       setTesting(false);
@@ -341,7 +345,13 @@ export default function FlujosConfigPage() {
     );
   }
 
-  const stateLabel = !view.isActive ? "Pausada" : status === "TOKEN_INVALID" ? "Token vencido" : "Activa";
+  const stateLabel = !view.isActive
+    ? "Pausada"
+    : status === "TOKEN_INVALID"
+      ? "Token vencido"
+      : status === "IP_NOT_ALLOWED"
+        ? "Rechazada por Flujos"
+        : "Activa";
   const stateTone =
     stateLabel === "Activa"
       ? "text-green-700 dark:text-emerald-400"
@@ -469,7 +479,8 @@ export default function FlujosConfigPage() {
               )}
               <button
                 type="button"
-                disabled={busy || !view.isActive}
+                // Con el token vencido el servidor no consulta: el aviso de arriba dice qué hacer.
+                disabled={busy || !view.isActive || needsNewToken}
                 onClick={() =>
                   runAction("sync", syncFlujosNow, {
                     success: "Consultando Flujos. Los pedidos nuevos entrarán a Powip en unos minutos.",
@@ -560,7 +571,12 @@ export default function FlujosConfigPage() {
             <input
               id="flujos-token"
               type="password"
-              autoComplete="off"
+              // Mismo dominio que el login de Powip: con «off» Chrome y Firefox ofrecen la contraseña de
+              // Powip aquí (y «Probar conexión» la mandaría a Flujos) o guardan el token como login.
+              autoComplete="new-password"
+              data-1p-ignore
+              data-lpignore="true"
+              data-form-type="other"
               spellCheck={false}
               value={flujosToken}
               onChange={(e) => {
