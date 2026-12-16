@@ -221,3 +221,63 @@ describe("Equipo y colas · reparto, permisos y rescate", () => {
     expect(clampInt("99", 1, 10)).toBe(10);
   });
 });
+
+describe("Equipo y colas · atención, Lima o provincia y agencias (fase 3)", () => {
+  const base = { queuesEnabled: true, assignMode: "round_robin", assignUsers: [{ userId: "a1", userName: "Ana" }] };
+
+  it("pinta las tres tarjetas con los valores por defecto de ms-crm", async () => {
+    team.getCrmSettings.mockResolvedValue(base as CrmSettings);
+    setup();
+    const atencion = within(await screen.findByTestId("card-atencion"));
+    expect(
+      atencion.getByRole("switch", { name: "Activar: Si pregunta por su pedido, Pau responde el estado con el rastreo" }),
+    ).toBeChecked();
+    expect(atencion.getByRole("switch", { name: "Activar: Reclamo, cambio o devolución → cola Atención" })).toBeChecked();
+    const zona = within(screen.getByTestId("card-zona"));
+    expect(zona.getByRole("switch", { name: "Activar: Por su historial de pedidos" })).toBeChecked();
+    expect(zona.getByTestId("zona-meta-note")).toHaveTextContent("Meta envía el anuncio pero no la ciudad");
+    const agencias = within(screen.getByTestId("card-agencias"));
+    expect(agencias.getByLabelText("Cuántas agencias mostrar")).toHaveValue(3);
+    expect(agencias.getByRole("switch", { name: "Activar: Olva" })).toBeChecked();
+  });
+
+  it("guarda solo el grupo de la tarjeta cambiada", async () => {
+    team.getCrmSettings.mockResolvedValue({
+      ...base,
+      contextRules: { atencion: { estado: true, reclamo: true, aviso: false } },
+    } as CrmSettings);
+    team.updateCrmSettings.mockResolvedValue(base as CrmSettings);
+    setup();
+    const atencion = within(await screen.findByTestId("card-atencion"));
+    expect(atencion.getByRole("switch", { name: "Activar: Respuestas a los avisos de envío → cola Atención" })).not.toBeChecked();
+    fireEvent.click(atencion.getByRole("switch", { name: "Activar: Reclamo, cambio o devolución → cola Atención" }));
+    fireEvent.click(atencion.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(team.updateCrmSettings).toHaveBeenCalledWith({
+        contextRules: { atencion: { estado: true, reclamo: false, aviso: false } },
+      }),
+    );
+  });
+
+  it("agencias: acota a 10 y apagado bloquea Shalom, Olva y el número", async () => {
+    team.getCrmSettings.mockResolvedValue(base as CrmSettings);
+    team.updateCrmSettings.mockResolvedValue(base as CrmSettings);
+    setup();
+    const agencias = within(await screen.findByTestId("card-agencias"));
+    const n = agencias.getByLabelText("Cuántas agencias mostrar");
+    fireEvent.change(n, { target: { value: "25" } });
+    fireEvent.blur(n);
+    expect(n).toHaveValue(10);
+    fireEvent.click(agencias.getByRole("button", { name: "Guardar" }));
+    await waitFor(() =>
+      expect(team.updateCrmSettings).toHaveBeenCalledWith({
+        contextRules: { agencias: { sugerir: true, shalom: true, olva: true, n: 10 } },
+      }),
+    );
+    fireEvent.click(
+      agencias.getByRole("switch", { name: "Activar: Pau y la vendedora sugieren agencias cuando el cliente es de provincia" }),
+    );
+    expect(agencias.getByRole("switch", { name: "Activar: Shalom" })).toBeDisabled();
+    expect(n).toBeDisabled();
+  });
+});

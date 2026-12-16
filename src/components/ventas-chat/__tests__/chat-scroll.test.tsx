@@ -41,6 +41,7 @@ jest.mock("../SendLinkButton", () => ({ __esModule: true, default: () => null })
 jest.mock("../SuggestionCard", () => ({ __esModule: true, default: () => null }));
 jest.mock("../PauChatBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../QueueReasonBar", () => ({ __esModule: true, default: () => null }));
+jest.mock("../ChatContextBar", () => ({ __esModule: true, default: () => null }));
 jest.mock("../TemplateDialog", () => ({ __esModule: true, default: () => null }));
 jest.mock("../SocialParts", () => ({
   ReactButton: () => null,

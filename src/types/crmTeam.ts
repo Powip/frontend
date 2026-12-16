@@ -1,3 +1,4 @@
+import type { ContextRules } from "./crmContext";
 import type { Conversation } from "@/types/crm";
 
 // --- Equipo ---
@@ -161,6 +162,8 @@ export interface CrmSettings {
   assignmentRules?: AssignmentRules;
   /** v16: la vendedora puede pausar a Pau en el chat del cliente. */
   sellersCanPausePau?: boolean;
+  /** v16: atención al cliente, Lima o provincia y agencias (contexto del chat). */
+  contextRules?: ContextRules;
 }
 
 export type AbsentTaskMode = "wait" | "reassign";

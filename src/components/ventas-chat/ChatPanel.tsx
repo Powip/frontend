@@ -48,6 +48,7 @@ import ContentChatBar from "./ContentChatBar";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
 import QueueReasonBar from "./QueueReasonBar";
+import ChatContextBar from "./ChatContextBar";
 import { QuickChips, SaleStepsBar } from "./ChatSaleGuide";
 import SendLinkButton from "./SendLinkButton";
 import SuggestionCard from "./SuggestionCard";
@@ -396,6 +397,14 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
       )}
 
       <QueueReasonBar conversation={conversation} />
+      <ChatContextBar
+        conversation={conversation}
+        windowOpen={canType && !closed}
+        onFill={(t) => {
+          setMode("message");
+          setText(t);
+        }}
+      />
       <SaleStepsBar conversation={conversation} text={text} onFill={setText} windowOpen={windowOpen && !closed} />
       <PresenceBanner conversation={conversation} />
       <ChatBanners

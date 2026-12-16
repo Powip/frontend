@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { crmError } from "@/services/crmService";
 import { useUpdateCrmSettings } from "@/hooks/useCrmTeam";
 import type { AssignMode, AssignmentRules, CrmSettings, RescueRules } from "@/types/crmTeam";
+import type { ContextRules } from "@/types/crmContext";
 import AjustesCard, { useDraft } from "./AjustesCard";
 import { NATIVE_SELECT_CLASS } from "./format";
 
@@ -329,6 +330,171 @@ export function RescateCard({ settings }: { settings: CrmSettings }) {
             {r.note && <span className="block text-xs text-muted-foreground">{r.note}</span>}
           </Row>
         ))}
+      </div>
+    </AjustesCard>
+  );
+}
+
+/** Mismos valores por defecto que ms-crm (context.rules.ts). */
+export const DEFAULT_CONTEXT_RULES: ContextRules = {
+  atencion: { estado: true, reclamo: true, aviso: true },
+  zona: { anuncio: true, cliente: true, hist: true },
+  agencias: { sugerir: true, shalom: true, olva: true, n: 3 },
+};
+export const AGENCIES_MAX = 10;
+
+export function contextRulesFrom(settings: CrmSettings): ContextRules {
+  const s = settings.contextRules;
+  const d = DEFAULT_CONTEXT_RULES;
+  return {
+    atencion: { ...d.atencion, ...s?.atencion },
+    zona: { ...d.zona, ...s?.zona },
+    agencias: { ...d.agencias, ...s?.agencias },
+  };
+}
+
+type Group = keyof ContextRules;
+
+function useContextCard<G extends Group>(settings: CrmSettings, group: G) {
+  const m = useUpdateCrmSettings();
+  const server = contextRulesFrom(settings)[group];
+  const { draft, setDraft, dirty } = useDraft(server);
+  const set = (k: keyof ContextRules[G], v: ContextRules[G][keyof ContextRules[G]]) =>
+    setDraft((c) => ({ ...c, [k]: v }));
+  // Solo se manda el grupo de esta tarjeta; ms-crm junta con lo guardado.
+  const save = () => m.mutate({ contextRules: { [group]: draft } as unknown as ContextRules });
+  return { m, draft, set, dirty, save };
+}
+
+function SwitchRow({
+  label,
+  note,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  note?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Row control={<Switch aria-label={`Activar: ${label}`} checked={checked} disabled={disabled} onCheckedChange={onChange} />}>
+      {label}
+      {note && <span className="block text-xs text-muted-foreground">{note}</span>}
+    </Row>
+  );
+}
+
+/** Mockup v16 › Ajustes › «Atención al cliente». */
+export function AtencionCard({ settings }: { settings: CrmSettings }) {
+  const { m, draft, set, dirty, save } = useContextCard(settings, "atencion");
+  return (
+    <AjustesCard
+      id="atencion"
+      title="Atención al cliente"
+      description="Qué hace el CRM cuando el que escribe ya compró."
+      canSave={dirty}
+      saving={m.isPending}
+      onSave={save}
+      error={errMsg(m)}
+    >
+      <div>
+        <SwitchRow
+          label="Si pregunta por su pedido, Pau responde el estado con el rastreo"
+          note="Lee el pedido abierto por teléfono, de cualquier tienda"
+          checked={draft.estado}
+          onChange={(v) => set("estado", v)}
+        />
+        <SwitchRow
+          label="Reclamo, cambio o devolución → cola Atención"
+          checked={draft.reclamo}
+          onChange={(v) => set("reclamo", v)}
+        />
+        <SwitchRow
+          label="Respuestas a los avisos de envío → cola Atención"
+          note="Las que hoy caen en Configuración › WhatsApp › Conversaciones"
+          checked={draft.aviso}
+          onChange={(v) => set("aviso", v)}
+        />
+      </div>
+    </AjustesCard>
+  );
+}
+
+/** Mockup v16 › Ajustes › «Lima o provincia». */
+export function ZonaCard({ settings }: { settings: CrmSettings }) {
+  const { m, draft, set, dirty, save } = useContextCard(settings, "zona");
+  return (
+    <AjustesCard
+      id="zona"
+      title="Lima o provincia"
+      description="Se muestra en cada chat con su fuente."
+      canSave={dirty}
+      saving={m.isPending}
+      onSave={save}
+      error={errMsg(m)}
+    >
+      <div>
+        <SwitchRow
+          label="Por la ubicación del anuncio (Publicidad)"
+          note="Ej.: anuncio dirigido solo a Lima"
+          checked={draft.anuncio}
+          onChange={(v) => set("anuncio", v)}
+        />
+        <SwitchRow
+          label="Por lo que dice el cliente (Pau lo pregunta en el paso 2)"
+          checked={draft.cliente}
+          onChange={(v) => set("cliente", v)}
+        />
+        <SwitchRow label="Por su historial de pedidos" checked={draft.hist} onChange={(v) => set("hist", v)} />
+      </div>
+      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="zona-meta-note">
+        En los chats que llegan de un anuncio a WhatsApp, Meta envía el anuncio pero no la ciudad del cliente. La
+        ciudad sí llega en formularios de Meta.
+      </p>
+    </AjustesCard>
+  );
+}
+
+/** Mockup v16 › Ajustes › «Agencias Shalom y Olva». */
+export function AgenciasCard({ settings }: { settings: CrmSettings }) {
+  const { m, draft, set, dirty, save } = useContextCard(settings, "agencias");
+  const off = !draft.sugerir;
+  return (
+    <AjustesCard
+      id="agencias"
+      title="Agencias Shalom y Olva"
+      description="APIs conectadas en Configuración › Couriers."
+      canSave={dirty}
+      saving={m.isPending}
+      onSave={save}
+      error={errMsg(m)}
+    >
+      <div>
+        <SwitchRow
+          label="Pau y la vendedora sugieren agencias cuando el cliente es de provincia"
+          note="Al elegir, la agencia queda en el pedido"
+          checked={draft.sugerir}
+          onChange={(v) => set("sugerir", v)}
+        />
+        <SwitchRow label="Shalom" checked={draft.shalom} disabled={off} onChange={(v) => set("shalom", v)} />
+        <SwitchRow label="Olva" checked={draft.olva} disabled={off} onChange={(v) => set("olva", v)} />
+        <Row
+          control={
+            <NumberField
+              label="Cuántas agencias mostrar"
+              value={draft.n}
+              min={1}
+              max={AGENCIES_MAX}
+              disabled={off}
+              onChange={(n) => set("n", n)}
+            />
+          }
+        >
+          Cuántas agencias mostrar
+        </Row>
       </div>
     </AjustesCard>
   );
