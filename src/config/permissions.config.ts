@@ -41,6 +41,8 @@ export const ROUTE_PERMISSIONS: Record<string, string[]> = {
   "/ventas": [],
   "/comercial/ventas-chat": [],
   "/cotizaciones": [],
+  // Anticipos: el acceso real lo decide ms-ventas (GET /anticipos/acceso)
+  "/anticipos": [],
   "/leads-comerciales": ["VIEW_LEADS", "MANAGE_LEADS", "MANAGE_LEAD_TYPES"],
   "/metricas/leads": ["VIEW_LEADS", "MANAGE_LEADS"],
   "/registrar-venta": [],

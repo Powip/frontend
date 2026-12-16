@@ -55,6 +55,7 @@ import {
   StickyNote,
   SlidersHorizontal,
   TrendingUp,
+  PiggyBank,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -96,6 +97,7 @@ import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
+import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
@@ -297,6 +299,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             badge: "Nuevo",
             badgeUntil: "2026-11-28T23:59:59-05:00",
           },
+          // Anticipos: módulo en prueba; lo muestra ms-ventas (GET /anticipos/acceso).
+          { name: "Anticipos", href: "/anticipos", icon: PiggyBank, badge: "Nuevo", badgeUntil: "2027-01-31T23:59:59-05:00" },
           {
             name: "Registrar venta",
             href: "/registrar-venta",
@@ -590,6 +594,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
   // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
   const posAcceso = usePosAcceso(!courierOnly);
+  // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
+  const anticiposAcceso = useAnticiposAcceso(!courierOnly);
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
@@ -637,6 +643,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 !!posAcceso.data &&
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
+            if (child.href === "/anticipos") return anticiposAcceso.data?.acceso === true;
             if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
@@ -829,7 +836,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                           </Link>
                         </DropdownMenuItem>,
                       ])}
@@ -927,7 +934,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                               </Button>
                             </Link>
                           </div>

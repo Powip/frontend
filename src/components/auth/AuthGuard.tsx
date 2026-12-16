@@ -24,6 +24,8 @@ const PUBLIC_ROUTES = [
   "/subscriptions",
   "/rastreo",
   "/c/",
+  // link del cliente de Anticipos
+  "/a/",
   "/onboarding",
   "/p/",
   // maneja la sesión en la página para conservar el código del enlace
