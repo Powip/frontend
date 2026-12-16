@@ -258,4 +258,48 @@ describe("ruta vieja sin campos vacíos", () => {
     expect(doc.querySelector(".total-main .value")!.textContent).toBe("-");
     expect((await build()).querySelector(".total-main .value")!.textContent).toBe("S/ 199.00");
   });
+  // Bloque de retiro: no se abre vacío (revisión de la Task 6).
+  describe("bloque de retiro", () => {
+    const items = (doc: Document) =>
+      [...doc.querySelectorAll(".tracking-item")].map((n) => n.textContent!.replace(/\s+/g, " ").trim());
+
+    it("oficina igual a la agencia y nada más: no hay bloque (ni caja vacía)", async () => {
+      for (const shippingOffice of ["Shalom Andahuaylas", "  Shalom Andahuaylas  "]) {
+        const doc = await build({ shippingOffice });
+        expect(doc.querySelector(".tracking-section")).toBeNull();
+        expect(doc.querySelector(".tracking-grid")).toBeNull();
+        expect(text(doc).match(/Shalom Andahuaylas/g)).toHaveLength(1);
+      }
+    });
+
+    it("oficina distinta a la agencia: el bloque lleva «Oficina:»", async () => {
+      const doc = await build({ shippingOffice: "Shalom Lima Centro" });
+      expect(items(doc)).toEqual(["Oficina: Shalom Lima Centro"]);
+    });
+
+    it("oficina igual a la agencia más un código: el bloque lleva solo el código", async () => {
+      const doc = await build({ shippingOffice: "Shalom Andahuaylas", shippingCode: "AB123" });
+      expect(items(doc)).toEqual(["Código: AB123"]);
+    });
+
+    it("tracking, oficina, código y clave salen en ese orden", async () => {
+      const paid = [{ id: "p", paymentMethod: "YAPE", amount: 199, paymentDate: "2026-11-18", status: "PAID" }];
+      const totals = { ...ord158663().totals, totalPaid: 199, pendingAmount: 0 };
+      const doc = await build({
+        payments: paid, totals, externalTrackingNumber: "T-1", shippingOffice: "Shalom Lima Centro", shippingCode: "AB123", shippingKey: "9988",
+      });
+      expect(items(doc)).toEqual(["Tracking: T-1", "Oficina: Shalom Lima Centro", "Código: AB123", "Clave: 9988"]);
+    });
+
+    it("la clave se oculta mientras el pedido tiene pago pendiente", async () => {
+      const doc = await build({ shippingKey: "9988" });
+      expect(items(doc)).toEqual(["Clave: CLAVE OCULTA (Pago Pendiente)"]);
+      expect(text(doc)).not.toContain("9988");
+    });
+
+    it("oficina, tracking o clave en blanco o con «-» no abren el bloque", async () => {
+      const doc = await build({ shippingOffice: "-", externalTrackingNumber: "  ", shippingKey: "—", shippingCode: " " });
+      expect(doc.querySelector(".tracking-section")).toBeNull();
+    });
+  });
 });

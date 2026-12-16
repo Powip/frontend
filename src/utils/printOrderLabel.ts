@@ -430,6 +430,24 @@ async function buildOrderLabelHtml(
   const location = formatLabelLocation(destination);
   const address = printableText(destination.address);
   const totalsSegments = receipt.totals ? nonZeroTotalsSegments(receipt.totals) : [];
+  // Bloque de retiro: una sola lista decide qué se imprime y si el bloque se abre, así no puede quedar una caja vacía
+  // (p. ej. con la oficina igual a la agencia, que ya sale en «Agencia:», y sin tracking, código ni clave).
+  const trackingNumber = printableText(receipt.externalTrackingNumber);
+  const office = printableText(receipt.shippingOffice);
+  const shippingKey = printableText(receipt.shippingKey);
+  const trackingItems: { label: string; valueHtml: string }[] = [
+    trackingNumber ? { label: "Tracking:", valueHtml: escapePrintHtml(trackingNumber) } : null,
+    office && office !== agency ? { label: "Oficina:", valueHtml: escapePrintHtml(office) } : null,
+    shippingCode ? { label: "Código:", valueHtml: escapePrintHtml(shippingCode) } : null,
+    shippingKey
+      ? {
+          label: "Clave:",
+          valueHtml: keyLocked
+            ? '<span style="color:red; font-weight:bold;">CLAVE OCULTA (Pago Pendiente)</span>'
+            : escapePrintHtml(shippingKey),
+        }
+      : null,
+  ].filter((item): item is { label: string; valueHtml: string } => item !== null);
 
   return `
     <div class="label-page" style="${pageBreakAfter ? "page-break-after: always;" : ""}">
@@ -543,53 +561,19 @@ async function buildOrderLabelHtml(
       </div>
 
       ${
-        receipt.externalTrackingNumber ||
-        shippingCode ||
-        receipt.shippingKey ||
-        receipt.shippingOffice
+        trackingItems.length
           ? `
       <div class="tracking-section">
         <div class="tracking-grid">
-          ${
-            receipt.externalTrackingNumber
-              ? `
+          ${trackingItems
+            .map(
+              (item) => `
           <div class="tracking-item">
-            <span class="tracking-label">Tracking:</span>
-            <span class="tracking-value">${escapePrintHtml(receipt.externalTrackingNumber)}</span>
-          </div>`
-              : ""
-          }
-          ${
-            receipt.shippingOffice && receipt.shippingOffice.trim() !== agency
-              ? `
-          <div class="tracking-item">
-            <span class="tracking-label">Oficina:</span>
-            <span class="tracking-value">${escapePrintHtml(receipt.shippingOffice)}</span>
-          </div>`
-              : ""
-          }
-          ${
-            shippingCode
-              ? `
-          <div class="tracking-item">
-            <span class="tracking-label">Código:</span>
-            <span class="tracking-value">${escapePrintHtml(shippingCode)}</span>
-          </div>`
-              : ""
-          }
-          ${
-            receipt.shippingKey
-              ? `
-          <div class="tracking-item">
-            <span class="tracking-label">Clave:</span>
-            <span class="tracking-value">${
-              keyLocked
-                ? '<span style="color:red; font-weight:bold;">CLAVE OCULTA (Pago Pendiente)</span>'
-                : escapePrintHtml(receipt.shippingKey)
-            }</span>
-          </div>`
-              : ""
-          }
+            <span class="tracking-label">${item.label}</span>
+            <span class="tracking-value">${item.valueHtml}</span>
+          </div>`,
+            )
+            .join("")}
         </div>
       </div>
       `
