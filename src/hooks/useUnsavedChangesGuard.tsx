@@ -19,6 +19,8 @@ const DEFAULT_DESCRIPTION = "Si sales ahora, se pierden los cambios del contenid
 const DEFAULT_CANCEL = "Seguir editando";
 const DEFAULT_CONFIRM = "Salir sin guardar";
 const DESTRUCTIVE = "bg-destructive text-white hover:bg-destructive/90";
+/** Si el popstate del `back()` que quita la centinela no llega en este tiempo, la acción que lo esperaba corre igual. */
+const AFTER_SENTINEL_TIMEOUT_MS = 1000;
 
 export interface UnsavedChangesGuardOptions {
   /** Textos del diálogo. Sin ellos, los de la ficha de producto (FEAT-32). */
@@ -86,7 +88,8 @@ function pushSentinel(): Sentinel {
  *   en otra URL: eso no se puede deshacer y no se pregunta.
  * - `guardLogout`: `confirmLeaveIfUnsaved` (el «Cerrar sesión» del Sidebar) abre el mismo diálogo. Con la centinela
  *   arriba, al confirmar primero se quita (`back()` propio) y la acción corre cuando el navegador termina, así no queda
- *   una entrada de más debajo de la página siguiente.
+ *   una entrada de más debajo de la página siguiente. Nunca se queda colgada: si ese popstate no llega en 1 s, o si la
+ *   pantalla se desmonta antes, la acción corre igual; siempre una sola vez.
  *
  * Confirmar una salida apaga la guardia hasta que la pantalla se desmonta. Si no se desmonta, vuelve: tras un link o
  * una acción, cuando la pantalla se dibuja con otra URL (misma ruta con otra búsqueda); en cualquier caso, cuando vuelve
@@ -103,6 +106,7 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
   const sentinelRef = useRef<Sentinel | null>(null);   // la centinela está arriba del historial
   const consumingRef = useRef(false);   // se pidió `back()` para quitar la centinela y falta su popstate
   const afterSentinelRef = useRef<(() => void) | null>(null);   // lo que corre cuando ese `back()` termina
+  const afterTimerRef = useRef<number | null>(null);   // el respaldo por si ese popstate no llega
   const leavingRef = useRef(false);   // el usuario confirmó salir: nada más pregunta
   const leftFromRef = useRef<string | null>(null);   // la URL desde la que salió por un link o una acción
   const wasDirtyRef = useRef(dirty);
@@ -119,6 +123,22 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
     leftFromRef.current = null;
     if (guardHistory && dirty && !sentinelRef.current && !consumingRef.current) sentinelRef.current = pushSentinel();
   });
+
+  /** Corre una sola vez la acción que esperaba que se quitara la centinela (si sigue pendiente) y apaga el respaldo. */
+  const runAfterSentinel = useCallback(() => {
+    if (afterTimerRef.current !== null) {
+      window.clearTimeout(afterTimerRef.current);
+      afterTimerRef.current = null;
+    }
+    const after = afterSentinelRef.current;
+    if (!after) return;
+    afterSentinelRef.current = null;
+    consumingRef.current = false;
+    after();
+  }, []);
+
+  // Al desmontarse con una acción pendiente (cerrar sesión ya confirmado), corre ahora: nunca se pierde.
+  useEffect(() => () => runAfterSentinel(), [runAfterSentinel]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -173,9 +193,7 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
         // El `back()` propio que quitó la centinela: corre lo que esperaba (cerrar sesión) o, si mientras tanto volvió
         // a haber cambios, se repone.
         consumingRef.current = false;
-        const after = afterSentinelRef.current;
-        afterSentinelRef.current = null;
-        if (after) after();
+        if (afterSentinelRef.current) runAfterSentinel();
         else if (dirtyRef.current && !leavingRef.current) sentinelRef.current = pushSentinel();
         return;
       }
@@ -190,7 +208,7 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [guardHistory]);
+  }, [guardHistory, runAfterSentinel]);
 
   useEffect(() => {
     if (!guardLogout) return;
@@ -230,15 +248,16 @@ export function useUnsavedChangesGuard(dirty: boolean, options?: UnsavedChangesG
         router.replace(fallbackHref);
       }
     } else if (sentinelRef.current) {
-      // Primero se quita la centinela; la acción corre con el popstate de ese `back()`.
+      // Primero se quita la centinela; la acción corre con el popstate de ese `back()` o, si no llega, con el respaldo.
       sentinelRef.current = null;
       consumingRef.current = true;
       afterSentinelRef.current = leaving.run;
+      afterTimerRef.current = window.setTimeout(runAfterSentinel, AFTER_SENTINEL_TIMEOUT_MS);
       window.history.back();
     } else {
       leaving.run();
     }
-  }, [pending, router, fallbackHref]);
+  }, [pending, router, fallbackHref, runAfterSentinel]);
 
   const tone = options?.confirmTone ?? "destructive";
   const dialog = (

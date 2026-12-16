@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   confirmLeaveIfUnsaved,
@@ -318,6 +318,58 @@ describe("useUnsavedChangesGuard: opciones de FEAT-40", () => {
       expect(proceed).toHaveBeenCalledTimes(1);
       expect(pushState).toHaveBeenCalledTimes(1);   // no repone la centinela
       expect(screen.queryByText(LEAVE_TEXT)).not.toBeInTheDocument();
+    });
+
+    describe("nunca se queda colgado esperando el popstate (respaldo de 1 s)", () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      /** Confirma «Cerrar sesión» con la centinela arriba (sin `userEvent`: los relojes son falsos). */
+      const confirmLogout = (proceed: () => void) => {
+        act(() => confirmLeaveIfUnsaved(proceed));
+        fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+        expect(back).toHaveBeenCalledTimes(1);
+      };
+
+      it("si llega el popstate, cierra sesión una vez y el respaldo no hace nada", () => {
+        render(<Page dirty options={EDITOR} />);
+        const proceed = jest.fn();
+        confirmLogout(proceed);
+        act(() => {
+          window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        });
+        expect(proceed).toHaveBeenCalledTimes(1);
+        act(() => jest.advanceTimersByTime(5000));
+        expect(proceed).toHaveBeenCalledTimes(1);
+      });
+
+      it("si el popstate no llega, cierra sesión una vez al segundo; uno tardío no la repite ni pregunta", () => {
+        render(<Page dirty options={EDITOR} />);
+        const proceed = jest.fn();
+        confirmLogout(proceed);
+        act(() => jest.advanceTimersByTime(999));
+        expect(proceed).not.toHaveBeenCalled();
+        act(() => jest.advanceTimersByTime(1));
+        expect(proceed).toHaveBeenCalledTimes(1);
+        act(() => {
+          window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        });
+        act(() => jest.advanceTimersByTime(5000));
+        expect(proceed).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText(LEAVE_TEXT)).not.toBeInTheDocument();
+        expect(pushState).toHaveBeenCalledTimes(1);   // no repone la centinela
+      });
+
+      it("si la pantalla se desmonta antes, cierra sesión una vez al desmontarse y el respaldo ya no corre", () => {
+        const { unmount } = render(<Page dirty options={EDITOR} />);
+        const proceed = jest.fn();
+        confirmLogout(proceed);
+        unmount();
+        expect(proceed).toHaveBeenCalledTimes(1);
+        act(() => jest.advanceTimersByTime(5000));
+        window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+        expect(proceed).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("sin pedirlo (FEAT-32) cierra sesión en el acto aunque haya cambios", () => {
