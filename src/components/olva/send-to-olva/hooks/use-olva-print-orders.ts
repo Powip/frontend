@@ -12,12 +12,15 @@ import {
 } from "../utils/fetch-order-receipts";
 import { usePrintScopeGuard } from "./use-print-scope-guard";
 
-type UseOlvaPrintOrdersParams = Parameters<typeof usePrintScopeGuard>[0];
+type UseOlvaPrintOrdersParams = Parameters<typeof usePrintScopeGuard>[0] & {
+  /** Several guides at once (no single `guide`): order id → the courier of the guide it goes out with. */
+  courierIdByOrder?: ReadonlyMap<string, string>;
+};
 
 /** The two documents the team prints once orders are registered: dispatch labels and the departure guide. */
 export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
   const { auth } = useAuth();
-  const { guide, open, companyId, guideId } = params;
+  const { guide, open, companyId, guideId, courierIdByOrder } = params;
   const { isPrinting, run } = usePrintScopeGuard(params);
   // FEAT-40 F5: with the flag on, the dispatch labels go through the shared preview/print modal.
   const labels = useOrderLabelPrint();
@@ -58,9 +61,16 @@ export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
         if (labels.enabled) {
           // Same guards as before (nothing to print, session or company changed) and the same messages; the modal
           // loads the orders and the templates itself, so no receipts here. Dispatch has no status hooks.
+          // P6: the guide's courier is only a hint, for an order added to the guide without a courier of its own
+          // (it would otherwise print with the General template); an order that has one keeps it.
           labels.open({
             initialTab: "despacho",
-            orders: orders.map(({ id, orderNumber }) => ({ id, orderNumber })),
+            orders: orders.map(({ id, orderNumber }) => ({
+              id,
+              orderNumber,
+              courierId: courierIdByOrder?.get(id) ?? guide?.courierId ?? null,
+              courier: guide?.courierName ?? null,
+            })),
           });
           return;
         }

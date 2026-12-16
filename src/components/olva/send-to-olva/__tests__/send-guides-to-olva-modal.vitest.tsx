@@ -90,7 +90,9 @@ const labels = vi.hoisted(() => ({
   close: vi.fn(),
   dialog: null as ReactNode,
 }));
-vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({ useOrderLabelPrint: () => labels }));
+vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => labels,
+}));
 
 type BulkInput = { items: { itemKey: string }[] };
 
@@ -553,6 +555,28 @@ describe("SendGuidesToOlvaModal", () => {
 
       // The very same node: it was never unmounted by the view changing under it
       expect(screen.getByTestId(TESTID)).toBe(mounted);
+    });
+
+    it("opens Dispatch with the courier of each order's guide as the hint (P6)", async () => {
+      // A guide with a courier reads its card (not needed here)
+      services.getCourierCard.mockRejectedValue(new Error("no card"));
+      const { user } = renderModal([
+        buildGuide({ id: "guide-1", orderIds: ["order-1"], courierId: "courier-olva" }),
+        buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
+      ]);
+
+      await chooseCommonCategory(user);
+      await user.click(await submitButton(2));
+      await user.click(await screen.findByRole("button", { name: /Imprimir etiquetas/ }));
+
+      expect(labels.open).toHaveBeenCalledTimes(1);
+      expect(labels.open.mock.calls[0][0]).toMatchObject({
+        initialTab: "despacho",
+        orders: [
+          { id: "order-1", courierId: "courier-olva", courier: null },
+          { id: "order-2", courierId: null, courier: null },
+        ],
+      });
     });
 
     it("closes it when the modal closes, and not before", async () => {

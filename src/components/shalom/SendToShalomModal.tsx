@@ -1368,9 +1368,16 @@ export default function SendToShalomModal({
     if (labels.enabled) {
       // FEAT-40 F5: Despacho con los pedidos que salieron bien, en el orden de la pantalla. Sin ganchos (imprimir
       // despacho no cambia el estado de ningún pedido) y sin `isCurrent`: la sesión la cubre el hook del modal.
+      // P6: el courier de la guía va como pista, para un pedido agregado a la guía sin courier propio (si no, saldría
+      // con la plantilla General); uno que ya trae courier se queda con el suyo.
       labels.open({
         initialTab: "despacho",
-        orders: successfulOrders.map(({ id, orderNumber }) => ({ id, orderNumber })),
+        orders: successfulOrders.map(({ id, orderNumber }) => ({
+          id,
+          orderNumber,
+          courierId: guide?.courierId ?? null,
+          courier: guide?.courierName ?? null,
+        })),
       });
       return;
     }

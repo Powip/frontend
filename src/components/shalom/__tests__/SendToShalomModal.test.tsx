@@ -2434,11 +2434,15 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
   const printButton = () => screen.getByRole('button', { name: /imprimir etiquetas de despacho/i });
 
   /** Envía los pedidos con la respuesta dada y espera la pantalla de éxito (la parcial incluida). */
-  async function sendAndFinish(orders: unknown[] = [MOCK_ORDER, FAILED_ORDER], response: unknown = PARTIAL_RESPONSE) {
+  async function sendAndFinish(
+    orders: unknown[] = [MOCK_ORDER, FAILED_ORDER],
+    response: unknown = PARTIAL_RESPONSE,
+    extraProps: Record<string, unknown> = {},
+  ) {
     (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
     mockAxiosPost.mockResolvedValue(response);
     const user = userEvent.setup();
-    const props = { ...BASE_PROPS, orders: orders as typeof BASE_PROPS.orders };
+    const props = { ...BASE_PROPS, orders: orders as typeof BASE_PROPS.orders, ...extraProps };
     const view = render(<SendToShalomModal {...props} />);
     await waitFor(() => {
       const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
@@ -2477,6 +2481,23 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
       expect(printOrderLabelsBatch).not.toHaveBeenCalled();
       expect(mockToast.success).not.toHaveBeenCalled();
       expect(mockToast.error).not.toHaveBeenCalled();
+    });
+
+    it('pasa el courier de la guía como pista de cada pedido; sin guía la pista queda vacía (P6)', async () => {
+      // La guía trae courierId: el formulario pide su ficha (sin ficha, queda como siempre).
+      (jest.requireMock('@/features/shipping/shippingService') as { getCourierCard: jest.Mock }).getCourierCard.mockResolvedValue(null);
+      const guide = { id: 'guide-1', guideNumber: 'G-1', courierId: 'courier-shalom', courierName: 'Shalom' };
+      const withGuide = await sendAndFinish([MOCK_ORDER, FAILED_ORDER], PARTIAL_RESPONSE, { guide });
+      await withGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({
+        orders: [{ id: MOCK_ORDER.id, courierId: 'courier-shalom', courier: 'Shalom' }],
+      });
+      withGuide.view.unmount();
+      mockOpenLabels.mockClear();
+
+      const withoutGuide = await sendAndFinish();
+      await withoutGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({ orders: [{ id: MOCK_ORDER.id, courierId: null, courier: null }] });
     });
 
     it('con todos los pedidos exitosos los lleva todos, en el orden de la pantalla', async () => {

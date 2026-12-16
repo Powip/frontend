@@ -32,7 +32,9 @@ vi.mock("@/lib/axiosAuth", () => ({ default: {} }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: auth.current }) }));
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch }));
-vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({ useOrderLabelPrint: () => labels }));
+vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => labels,
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 const order = buildOrderDetail();
@@ -188,6 +190,40 @@ describe("useOlvaPrintOrders · FEAT-40 F5 modal nuevo", () => {
     expect(result.current.isPrinting).toBe(false);
   });
 
+  it("una guía: pasa el courier de la guía como pista de cada pedido (P6)", async () => {
+    const { result } = renderHost(
+      hostProps({ guide: buildGuide({ courierId: "courier-olva", courierName: "Olva Courier" }) }),
+    );
+
+    await act(() => result.current.printLabels([first, second]));
+
+    expect(lastRequest()).toMatchObject({
+      orders: [
+        { id: "o-1", courierId: "courier-olva", courier: "Olva Courier" },
+        { id: "o-2", courierId: "courier-olva", courier: "Olva Courier" },
+      ],
+    });
+  });
+
+  it("varias guías: pasa el courier de la guía de cada pedido y deja vacía la pista de los que no tienen", async () => {
+    const { result } = renderHost(
+      hostProps({
+        guide: undefined,
+        guideId: undefined,
+        courierIdByOrder: new Map([["o-1", "courier-olva"]]),
+      }),
+    );
+
+    await act(() => result.current.printLabels([first, second]));
+
+    expect(lastRequest()).toMatchObject({
+      orders: [
+        { id: "o-1", courierId: "courier-olva", courier: null },
+        { id: "o-2", courierId: null, courier: null },
+      ],
+    });
+  });
+
   it("Despacho no lleva ganchos de estado ni isCurrent (la sesión la cubre el modal)", async () => {
     const { result } = renderHost();
 
@@ -234,7 +270,11 @@ describe("useOlvaPrintOrders · FEAT-40 F5 modal nuevo", () => {
   });
 
   it("un pedido de otra empresa frena igual y no abre el modal", async () => {
-    const foreign = buildOrderDetail({ id: "o-9", orderNumber: "ORD-9", companyId: "another-company" });
+    const foreign = buildOrderDetail({
+      id: "o-9",
+      orderNumber: "ORD-9",
+      companyId: "another-company",
+    });
     const { result } = renderHost(hostProps({ orders: [first, foreign] }));
 
     await act(() => result.current.printLabels([first, foreign]));
@@ -283,7 +323,16 @@ describe("useOlvaPrintOrders · FEAT-40 F5 modal nuevo", () => {
       expect(labels.close).toHaveBeenCalledTimes(1);
     });
 
-    it("cambiar la empresa o el usuario de la sesión → close", () => {
+    it("cambiar la empresa de la sesión → close", () => {
+      const { rerender } = renderHost();
+
+      auth.current = { ...auth.current, company: { id: "company-2", name: "Otra Empresa" } };
+      rerender(hostProps());
+
+      expect(labels.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("cambiar el usuario de la sesión → close", () => {
       const { rerender } = renderHost();
 
       auth.current = { ...auth.current, user: { id: "user-2" } };
@@ -296,7 +345,12 @@ describe("useOlvaPrintOrders · FEAT-40 F5 modal nuevo", () => {
       const { rerender } = renderHost();
 
       rerender(hostProps());
-      rerender(hostProps({ orders: [{ ...first, status: "EN_ENVIO" }, second], guide: buildGuide({ status: "DESPACHADA" }) }));
+      rerender(
+        hostProps({
+          orders: [{ ...first, status: "EN_ENVIO" }, second],
+          guide: buildGuide({ status: "DESPACHADA" }),
+        }),
+      );
 
       expect(labels.close).not.toHaveBeenCalled();
     });

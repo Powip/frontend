@@ -81,6 +81,7 @@ export function OlvaBulkBody({
     guideId: undefined,
     guide: undefined,
     orders,
+    courierIdByOrder,
   });
   const shareWhatsApp = useOlvaWhatsappShare();
   const olvaLabels = usePrintOlvaLabels();

@@ -98,7 +98,9 @@ const labels = vi.hoisted(() => ({
   close: vi.fn(),
   dialog: null as ReactNode,
 }));
-vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({ useOrderLabelPrint: () => labels }));
+vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => labels,
+}));
 const CATEGORY_FOR_ALL = "Usar esta categoría en todos los pedidos";
 const CATEGORIES = [
   { id: 396, name: "Documentos", code: "DOC", groupCode: null },
