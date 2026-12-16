@@ -283,13 +283,17 @@ export async function buildQuotationPdf(quote: PublicQuotation, publicUrl: strin
   heading("Condiciones");
   const conditions = [
     "Precios en soles (PEN), con impuestos incluidos.",
-    quote.customerConfirmed
-      ? "Cotización confirmada por el cliente: ya no vence."
-      : `Válida hasta ${dateText(quote.expiresAt).replace(/\.$/, "")}. Al confirmarla desde el link deja de vencer.`,
+    quote.paymentType === "ABONOS" && quote.customerConfirmed && quote.layaway?.dueAt
+      ? `Apartado: completar el pago hasta ${dateText(quote.layaway.dueAt).replace(/\.$/, "")}.`
+      : quote.customerConfirmed
+        ? "Cotización confirmada por el cliente: ya no vence."
+        : `Válida hasta ${dateText(quote.expiresAt).replace(/\.$/, "")}. Al confirmarla desde el link deja de vencer.`,
     "El stock se reserva al crear la venta. Los pagos reportados se validan antes de aplicarse.",
     quote.paymentType === "COMPLETO"
       ? "Forma de pago acordada: pago completo antes del despacho."
-      : "Forma de pago acordada: adelanto y saldo según lo coordinado con el vendedor.",
+      : quote.paymentType === "ABONOS"
+        ? "Forma de pago acordada: abonos hasta completar el total; el pedido se entrega pagado."
+        : "Forma de pago acordada: adelanto y saldo según lo coordinado con el vendedor.",
   ];
   for (const row of conditions) paragraph(`• ${row}`);
 

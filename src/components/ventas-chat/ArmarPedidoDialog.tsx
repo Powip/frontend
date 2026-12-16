@@ -21,12 +21,18 @@ import type { Conversation } from "@/types/crm";
 import type {
   QuotationCatalogItem,
   QuotationInventory,
-  QuotationPaymentType,
 } from "@/types/quotations";
 import ArmarPedidoTools from "./ArmarPedidoTools";
 import CustomerPhoneField from "./CustomerPhoneField";
 import { NATIVE_SELECT_CLASS, phoneForCustomer, showPhone } from "./format";
-import { cartTotal, defaultDeposit, paymentFromPolicy, quoteDraftError, type CartLine } from "./chatQuote";
+import {
+  cartTotal,
+  defaultDeposit,
+  paymentFromPolicy,
+  quoteDraftError,
+  type CartLine,
+  type ChatQuotePaymentType,
+} from "./chatQuote";
 
 interface Props {
   conversation: Conversation;
@@ -72,7 +78,7 @@ export default function ArmarPedidoDialog({
   const [catalogError, setCatalogError] = useState("");
   const [cart, setCart] = useState<CartLine[]>(initialCart);
   const [name, setName] = useState(client?.fullName || conversation.contactName || "");
-  const [paymentType, setPaymentType] = useState<QuotationPaymentType>("COMPLETO");
+  const [paymentType, setPaymentType] = useState<ChatQuotePaymentType>("COMPLETO");
   const [deposit, setDeposit] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -397,7 +403,7 @@ export default function ArmarPedidoDialog({
               id="armar-pago"
               className={NATIVE_SELECT_CLASS}
               value={paymentType}
-              onChange={(e) => setPaymentType(e.target.value as QuotationPaymentType)}
+              onChange={(e) => setPaymentType(e.target.value as ChatQuotePaymentType)}
             >
               <option value="COMPLETO">Pago completo</option>
               <option value="ADELANTO">Adelanto</option>

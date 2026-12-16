@@ -4,10 +4,21 @@ import type { Quotation, QuotationLine } from "@/types/quotations";
 export const money = (value: number | string | null | undefined) =>
   `S/${Number(value || 0).toFixed(2)}`;
 
-type StatusInput = Pick<Quotation, "status" | "expiresAt"> & { customerConfirmed?: boolean };
+type StatusInput = Pick<Quotation, "status" | "expiresAt"> & {
+  customerConfirmed?: boolean;
+  paymentType?: Quotation["paymentType"];
+  layaway?: Quotation["layaway"];
+};
 
-/** Confirmada por el cliente = ya no vence (pasa a «Por convertir»). */
+/** Apartado por abonos con el cliente ya comprometido (primer abono o confirmación) y saldo por pagar. */
+export const isOpenLayaway = (quotation: StatusInput) =>
+  quotation.paymentType === "ABONOS" &&
+  Boolean(quotation.customerConfirmed) &&
+  !quotation.layaway?.fullyPaid;
+
+/** Confirmada por el cliente = ya no vence (pasa a «Por convertir»); un apartado vence por su plazo. */
 export function quotationStatus(quotation: StatusInput) {
+  if (quotation.status === "PREVENTA" && quotation.layaway?.overdue) return "VENCIDA";
   return quotation.status === "PREVENTA" &&
     !quotation.customerConfirmed &&
     new Date(quotation.expiresAt).getTime() <= Date.now()
@@ -20,8 +31,19 @@ export function quotationTab(quotation: StatusInput) {
   const status = quotationStatus(quotation);
   if (status === "CONVERTIDA") return "CONVERTIDAS" as const;
   if (status === "VENCIDA") return "VENCIDAS" as const;
+  if (isOpenLayaway(quotation)) return "APARTADOS" as const;
   return quotation.customerConfirmed ? ("POR_CONVERTIR" as const) : ("PENDIENTES" as const);
 }
+
+/** Fecha corta del plazo de un apartado. */
+export const layawayDueLabel = (dueAt?: string | null) =>
+  dueAt
+    ? new Date(dueAt).toLocaleDateString("es-PE", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
 
 export function lineHasStockIssue(line: QuotationLine) {
   if (line.isManual) return false;
@@ -53,6 +75,12 @@ export function quotationHttpUrl(value?: string | null): string | null {
 
 export function formatExpiry(quotation: StatusInput) {
   if (quotation.status === "CONVERTIDA") return "—";
+  if (isOpenLayaway(quotation)) {
+    if (quotationStatus(quotation) === "VENCIDA") return "Plazo vencido";
+    return quotation.layaway?.dueAt
+      ? `Apartado hasta ${layawayDueLabel(quotation.layaway.dueAt)}`
+      : "Apartado";
+  }
   if (quotation.customerConfirmed) return "Confirmada · no vence";
   const minutes = Math.ceil((new Date(quotation.expiresAt).getTime() - Date.now()) / 60000);
   if (minutes <= 0 || quotation.status === "VENCIDA") return "Venció";

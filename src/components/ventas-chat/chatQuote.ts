@@ -4,6 +4,8 @@ import type { CreateChatQuoteInput } from "@/types/crm";
 import type { AiCartLine, StorePolicy } from "@/types/crmOrderPanel";
 import type { QuotationAddress, QuotationPaymentType } from "@/types/quotations";
 
+export type ChatQuotePaymentType = Exclude<QuotationPaymentType, "ABONOS">;
+
 export interface CartLine {
   productVariantId: string;
   name: string;
@@ -23,7 +25,8 @@ export interface QuoteDraft {
   storeId: string;
   inventoryId: string;
   cart: CartLine[];
-  paymentType: QuotationPaymentType;
+  // El chat solo arma pago completo o adelanto; los abonos se crean desde Cotizaciones.
+  paymentType: ChatQuotePaymentType;
   /** Adelanto escrito; vacío sugiere el 30 % del total. */
   deposit: string;
   client: Client | null | undefined;
