@@ -41,6 +41,7 @@ import {
   useCatalogo,
   useColaOffline,
   useProductoConfig,
+  type VentaRechazada,
 } from "./carrito";
 import {
   CotizacionPanel,
@@ -118,6 +119,86 @@ function Vender({ acceso }: { acceso: PosAcceso }) {
         acceso={acceso}
       />
     </>
+  );
+}
+
+/** Ventas hechas sin conexión que el servidor rechazó al volver la red: quedan a la vista hasta que la caja decida. */
+function VentasRechazadas({
+  rechazadas,
+  enLinea,
+  onReintentar,
+  onDescartar,
+}: {
+  rechazadas: VentaRechazada[];
+  enLinea: boolean;
+  onReintentar: (clientUuid: string) => void;
+  onDescartar: (clientUuid: string) => void;
+}) {
+  const [porDescartar, setPorDescartar] = useState<string | null>(null);
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground"
+    >
+      <p className="font-semibold text-destructive">
+        {rechazadas.length === 1
+          ? "1 venta hecha sin conexión no se registró."
+          : `${rechazadas.length} ventas hechas sin conexión no se registraron.`}{" "}
+        <span className="font-normal text-foreground">
+          El cliente ya pagó: corrige el motivo y reintenta, o descártala si ya la registraste de otra forma.
+        </span>
+      </p>
+      <ul className="space-y-2">
+        {rechazadas.map((r) => {
+          const v = r.venta;
+          const total = v.items.reduce((t, i) => t + i.cantidad * i.precio, 0) - (v.descuento ?? 0);
+          const uuid = v.clientUuid;
+          return (
+            <li
+              key={uuid}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">
+                  {soloHora(v.vendidaEn)} · {soles(total)} · {v.items.length} producto(s)
+                  {v.cliente?.nombre ? ` · ${v.cliente.nombre}` : ""}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {v.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(", ")}
+                </p>
+                <p className="text-xs text-destructive">Motivo: {r.motivo}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={!enLinea} onClick={() => onReintentar(uuid)}>
+                  Reintentar
+                </Button>
+                {porDescartar === uuid ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => {
+                        setPorDescartar(null);
+                        onDescartar(uuid);
+                      }}
+                    >
+                      Sí, descartar
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPorDescartar(null)}>
+                      No
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setPorDescartar(uuid)}>
+                    Descartar
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -292,6 +373,15 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
             Enviar ahora
           </Button>
         </div>
+      )}
+
+      {cola.rechazadas.length > 0 && (
+        <VentasRechazadas
+          rechazadas={cola.rechazadas}
+          enLinea={cola.enLinea}
+          onReintentar={cola.reintentar}
+          onDescartar={cola.descartar}
+        />
       )}
 
       <div className="flex flex-wrap gap-2">

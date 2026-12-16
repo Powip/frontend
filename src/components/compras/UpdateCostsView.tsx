@@ -237,7 +237,7 @@ export default function UpdateCostsView() {
         <p>
           <strong className="text-foreground">Corrige el costo de entrada de lo ya recibido</strong> (sin IGV). Cambia el costo de esa
           compra y recalcula el costo promedio de la variante. No cambia el total de la compra, lo pagado ni los movimientos de stock.
-          Las compras con IMEI o serie todavía no se corrigen acá.
+          Con IMEI o serie, el costo nuevo vale para todas las unidades de esa línea.
         </p>
       </div>
 

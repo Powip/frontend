@@ -4,6 +4,7 @@
  * 1. Botones por estado y rol: Operaciones envía y registra la NC; solo el Administrador anula.
  * 2. Registrar la nota de crédito manda su número.
  * 3. Nueva devolución: se elige una compra recibida y se devuelve hasta lo recibido sin devolver.
+ * 4. Con IMEI/serie se marcan las unidades exactas y se mandan sus ids; la lista muestra los códigos.
  */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -12,6 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   cancelSupplierReturn,
   createSupplierReturn,
+  getReturnableUnits,
   listPurchaseOrders,
   listSupplierReturns,
   registerCreditNote,
@@ -28,6 +30,7 @@ jest.mock("@/services/purchasesService", () => ({
   listSupplierReturns: jest.fn(),
   listPurchaseOrders: jest.fn(),
   createSupplierReturn: jest.fn(),
+  getReturnableUnits: jest.fn(),
   sendSupplierReturn: jest.fn(),
   registerCreditNote: jest.fn(),
   cancelSupplierReturn: jest.fn(),
@@ -150,6 +153,67 @@ describe("Devoluciones a proveedor", () => {
         lines: [{ itemId: "item-1", quantity: 3 }],
       }),
     );
+  });
+
+  it("con IMEI/serie se marcan las unidades y la cantidad es lo marcado", async () => {
+    loginAs("OPERACIONES");
+    const received = {
+      id: "oc-2",
+      number: "OC-0002",
+      status: "RECIBIDA",
+      supplierName: "Celulares SAC",
+      purchaseDate: "2026-12-10",
+      createdAt: "2026-12-10T15:00:00Z",
+      hasTrackedUnits: true,
+      lines: [
+        { id: "item-cel", variantId: "v-cel", sku: "IPH-15", productName: "iPhone 15", attributes: null, receivedQuantity: 3, returnedQuantity: 0 },
+        { id: "item-funda", variantId: "v-funda", sku: "FUNDA", productName: "Funda", attributes: null, receivedQuantity: 5, returnedQuantity: 0 },
+      ],
+    } as unknown as PurchaseOrder;
+    jest.mocked(listPurchaseOrders).mockImplementation(async (filters) => ({
+      items: filters?.status === "RECIBIDA" ? [received] : [],
+      total: 1,
+      page: 1,
+      limit: 100,
+    }));
+    jest.mocked(getReturnableUnits).mockResolvedValue([
+      { itemId: "item-cel", units: [{ id: "u-1", code: "359737626839601" }, { id: "u-2", code: "359737626839602" }] },
+    ]);
+    jest.mocked(createSupplierReturn).mockResolvedValue({ ...draft, id: "d-4", number: "DEV-0004" });
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: /Nueva devolución/ }));
+    await screen.findByRole("option", { name: /OC-0002 · Celulares SAC/ });
+    fireEvent.change(screen.getByLabelText("Compra"), { target: { value: "oc-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    const imei = await screen.findByRole("checkbox", { name: "359737626839602" });
+    // El celular no tiene casilla de cantidad: solo la funda (sin IMEI) la tiene.
+    expect(screen.queryByLabelText("Devolver: iPhone 15")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Devolver: Funda")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Crear devolución" })).toBeDisabled();
+    fireEvent.click(imei);
+    expect(screen.getByText(/elegidos 1/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Devolver: Funda"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Crear devolución" }));
+    await waitFor(() =>
+      expect(createSupplierReturn).toHaveBeenCalledWith({
+        purchaseOrderId: "oc-2",
+        reason: null,
+        lines: [
+          { itemId: "item-cel", quantity: 1, unitIds: ["u-2"] },
+          { itemId: "item-funda", quantity: 2 },
+        ],
+      }),
+    );
+    expect(getReturnableUnits).toHaveBeenCalledWith("oc-2", expect.anything());
+  });
+
+  it("la lista muestra los IMEI/serie de cada línea devuelta", async () => {
+    loginAs("VENTAS");
+    jest.mocked(listSupplierReturns).mockResolvedValue([
+      { ...draft, lines: [{ ...base.lines[0], quantity: 1, units: [{ id: "u-2", code: "359737626839602" }] }] },
+    ]);
+    setup();
+    expect(await screen.findByText("IMEI/serie: 359737626839602")).toBeInTheDocument();
   });
 
   it("cada devolución descarga su PDF con el encabezado común (FEAT-24 H10)", async () => {

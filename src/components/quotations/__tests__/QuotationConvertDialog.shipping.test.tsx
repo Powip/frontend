@@ -3,7 +3,11 @@ import { QuotationConvertDialog, QuotationDetailDialog } from "../QuotationDialo
 import { convertQuotation } from "@/services/quotationService";
 import type { Quotation } from "@/types/quotations";
 
-jest.mock("@/services/quotationService", () => ({ convertQuotation: jest.fn() }));
+jest.mock("@/services/quotationService", () => ({
+  convertQuotation: jest.fn(),
+  getQuotationUnitRequirements: jest.fn().mockResolvedValue({ inventoryId: null, lines: [] }),
+}));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: null }) }));
 jest.mock("@/services/leadPaymentsService", () => ({ getLeadPaymentCapabilities: jest.fn().mockResolvedValue(null) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -28,6 +32,7 @@ it("al convertir en venta, el costo de envío arranca con el flete de la cotizac
   expect(screen.getByTestId("quotation-summary-shipping")).toHaveTextContent(/18\.00/);
   for (const [label, value] of [["Canal de venta", "WHATSAPP"], ["Tipo de pago", "TRANSFERENCIA"]])
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar y crear venta" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Confirmar y crear venta" }));
   await waitFor(() => expect(convertQuotation).toHaveBeenCalledWith(quotation.id, expect.objectContaining({ shippingTotal: 18 })));
 });

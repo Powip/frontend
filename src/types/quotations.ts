@@ -215,6 +215,20 @@ export interface ConvertQuotationInput extends QuotationAddress {
   shippingTotal?: number;
   salesRegion?: string;
   paymentMethod?: string;
+  /** IMEI/series elegidos por variante (uno por unidad) para productos con seguimiento. */
+  units?: { productVariantId: string; unitIds: string[] }[];
+}
+
+/** Productos de la cotización que piden IMEI/serie al crear la venta. */
+export interface QuotationUnitRequirements {
+  inventoryId: string | null;
+  lines: {
+    productVariantId: string;
+    sku: string;
+    name: string;
+    quantity: number;
+    trackingMode: "IMEI" | "SERIAL";
+  }[];
 }
 
 export interface QuotationListParams {

@@ -164,8 +164,17 @@ describe("Contar (modo almacén)", () => {
     setup();
     await openCount(user);
     await user.type(screen.getByLabelText("Escanea cada unidad del estante"), "999{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("El código 999 no es parte de este conteo (TI-0004).");
+    expect(await screen.findByRole("alert")).toHaveTextContent("El código 999 no es parte de este conteo; si tiene IMEI o serie, no se cuenta aquí (TI-0004).");
     expect(scanFeedback).toHaveBeenCalledWith("error");
+  });
+
+  it("avisa que los productos con IMEI o serie no entran al conteo", async () => {
+    const user = userEvent.setup();
+    setup();
+    await openCount(user);
+    expect(await screen.findByTestId("almacen-count-tracked-note")).toHaveTextContent(
+      "Los productos con IMEI o serie no entran a este conteo: se revisan por unidad en la computadora (Inventario › Buscar IMEI/serie).",
+    );
   });
 
   it("sin señal: guarda el escaneo, lo muestra sin enviar, no deja terminar y lo envía al volver", async () => {
