@@ -8,7 +8,7 @@ import {
   type PrintDocumentOptions,
   renderPrintableUnitCodesHtml,
 } from "./receiptUnitCodes";
-import { formatLabelLocation, labelAgency, labelBrand } from "./orderLabelFormat";
+import { formatLabelLocation, labelAgency, labelBrand, printableText } from "./orderLabelFormat";
 
 export interface CustomerShippingReceipt extends PrintableReceiptTracking {
   orderNumber: string;
@@ -64,9 +64,12 @@ export function buildCustomerShippingLabelHtml(
   // Agencia una sola vez: la oficina ya trae el nombre completo («Shalom
   // Nazca»); antes se le anteponía el courier («Shalom Shalom Nazca»).
   const agency = labelAgency(receipt.delivery, shippingGuide.shippingOffice);
+  // FEAT-40 auditoría (revisión final M1), como el rótulo de guía: un dato vacío o con «-» de relleno no se imprime.
   const customerAddress = agency
     ? `Agencia: ${agency}`
-    : receipt.delivery?.address || receipt.customer.address || "-";
+    : printableText(receipt.delivery?.address) || printableText(receipt.customer.address);
+  const dni = printableText(receipt.customer.dni);
+  const phone = printableText(receipt.customer.phoneNumber);
   const location = formatLabelLocation(receipt.delivery ? {
     district: receipt.delivery.district, province: receipt.delivery.province, department: receipt.delivery.department,
   } : {
@@ -224,23 +227,23 @@ export function buildCustomerShippingLabelHtml(
             <div class="consignado-title">CONSIGNADO</div>
             <div class="customer-name">${escapePrintHtml(receipt.customer.fullName)}</div>
             
-            <div class="dni-row">
+            ${dni ? `<div class="dni-row">
               <span class="dni-label">DNI</span> 
-              <span class="info-value">${escapePrintHtml(receipt.customer.dni || "-")}</span>
-            </div>
+              <span class="info-value">${escapePrintHtml(dni)}</span>
+            </div>` : ""}
             
-            <div class="dni-row">
+            ${phone ? `<div class="dni-row">
               <span class="dni-label">TELEFONO</span> 
-              <span class="info-value">${escapePrintHtml(receipt.customer.phoneNumber || "-")}</span>
-            </div>
+              <span class="info-value">${escapePrintHtml(phone)}</span>
+            </div>` : ""}
             
-            <div class="location">
-              ${escapePrintHtml(location || "-")}
-            </div>
+            ${location ? `<div class="location">
+              ${escapePrintHtml(location)}
+            </div>` : ""}
             
-            <div class="address-line">
+            ${customerAddress ? `<div class="address-line">
               ${escapePrintHtml(customerAddress)}
-            </div>
+            </div>` : ""}
           </div>
 
           ${trackedProducts}

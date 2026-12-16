@@ -139,6 +139,37 @@ describe("FEAT-40 F0 — rótulo de Atención al cliente", () => {
     expect(doc.querySelector(".location")?.textContent?.trim()).toBe("Surco · Lima");
   });
 });
+// FEAT-40 auditoría (revisión final M1) — como el rótulo de guía: DNI, teléfono, ubicación y dirección vacíos (o con
+// «-» de relleno) no se imprimen; con datos, sí.
+describe("campos vacíos del consignado", () => {
+  const build = (customer: Partial<CustomerShippingReceipt["customer"]>, shippingGuide: { courierName: string; shippingOffice?: string | null } = { courierName: "Olva" }) =>
+    new DOMParser().parseFromString(
+      buildCustomerShippingLabelHtml({ ...receipt("NONE"), customer: { ...receipt("NONE").customer, ...customer } }, shippingGuide, company),
+      "text/html",
+    );
+  const rows = (doc: Document) => Array.from(doc.querySelectorAll(".dni-row")).map((row) => row.textContent!.replace(/\s+/g, " ").trim());
+
+  test("con todos los datos imprime DNI, teléfono, ubicación y dirección", () => {
+    const doc = build({});
+    expect(rows(doc)).toEqual(["DNI 12345678", "TELEFONO 999111222"]);
+    expect(doc.querySelector(".location")?.textContent?.trim()).toBe("Centro · Lima");
+    expect(doc.querySelector(".address-line")?.textContent?.trim()).toBe("Jr. Cliente 123");
+  });
+  test("sin ninguno no imprime las filas ni «-»", () => {
+    const doc = build({ dni: null, phoneNumber: "  ", address: "-", district: null, province: null, city: "" });
+    expect(rows(doc)).toEqual([]);
+    expect(doc.querySelector(".location")).toBeNull();
+    expect(doc.querySelector(".address-line")).toBeNull();
+    expect(doc.querySelector(".container")!.textContent).not.toMatch(/DNI|TELEFONO|(^|\s)-(\s|$)/);
+    expect(doc.querySelector(".customer-name")?.textContent).toBe("Cliente Uno");
+  });
+  test("sin DNI imprime solo el teléfono; sin teléfono, solo el DNI", () => {
+    expect(rows(build({ dni: "-" }))).toEqual(["TELEFONO 999111222"]);
+    expect(rows(build({ phoneNumber: null }))).toEqual(["DNI 12345678"]);
+  });
+  test("con agencia la imprime aunque no haya dirección", () =>
+    expect(build({ address: null }, { courierName: "Shalom", shippingOffice: "Shalom Nazca" }).querySelector(".address-line")?.textContent?.trim()).toBe("Agencia: Shalom Nazca"));
+});
 test("prints complete confirmed leading-zero codes under their product with quantity and attributes", () => {
   const doc = new DOMParser().parseFromString(
     buildCustomerShippingLabelHtml(receipt(), guide, company),
