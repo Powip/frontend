@@ -143,6 +143,7 @@ import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFreq
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
 import { linesSignature, orderLinesLockReason } from "@/utils/orderLinesLock";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
@@ -558,8 +559,8 @@ function RegistrarVentaContent() {
 
   const { auth, hasPermission } = useAuth();
   const usesLeadPayments = !!leadId || orderData?.commercialStage === "LEAD";
-  const isEditingShopifyCodOrder =
-    !!orderId && orderData?.canalOrigen === "shopify_cod";
+  const isEditingCcCodOrder =
+    !!orderId && isCcConfirmableCod(orderData?.canalOrigen);
   const canRecordOrderPayment = hasPermission("CREATE_SALE") || hasPermission("APPROVE_PAYMENTS");
 
   const companyId = auth?.company?.id;
@@ -1396,7 +1397,7 @@ function RegistrarVentaContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productQuery, selectedInventory]);
 
-  const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingShopifyCodOrder);
+  const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingCcCodOrder);
   const saleZone = saleZoneOf(destination.department, destination.province);
   // Edición sin cambiar el lugar: si la región guardada no es la que da hoy la regla, se muestra la guardada.
   const keptSavedRegion =
@@ -1590,7 +1591,7 @@ function RegistrarVentaContent() {
           toast.success("Comprobante guardado correctamente. El pedido ya estaba registrado.");
           const savedOrderId = pendingProofUpload.orderId;
           const savedLeadId = pendingProofUpload.commercialLeadId;
-          if (isEditingShopifyCodOrder) {
+          if (isEditingCcCodOrder) {
             setPendingProofUpload(null);
             setCustomerServiceOpen(true);
             return;
@@ -2025,7 +2026,7 @@ function RegistrarVentaContent() {
           }
 
           const updatedId = orderData.id;
-          if (isEditingShopifyCodOrder) {
+          if (isEditingCcCodOrder) {
             if (orderData.commercialStage === "LEAD") {
               notifyCommercialChange(companyId, orderData.commercialLeadId ?? undefined);
             }
@@ -2729,7 +2730,7 @@ function RegistrarVentaContent() {
         <div className="mx-auto max-w-[1400px] p-6 space-y-6 lg:p-8">
           {/* Header */}
           <div className="flex items-center gap-4">
-            {isEditingShopifyCodOrder ? (
+            {isEditingCcCodOrder ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -2747,10 +2748,10 @@ function RegistrarVentaContent() {
                 </Button>
               </Link>
             )}
-            <HeaderConfig title={leadId ? "Confirmar compra del Lead" : isEditingShopifyCodOrder ? "Editar pedido" : orderData?.commercialStage === "LEAD" ? "Editar pedido del Lead" : "Registrar pedido"} description={leadId ? "Confirma la compra acordada con el cliente" : isEditingShopifyCodOrder ? "Actualiza los datos y continúa en la ficha del pedido" : "La venta requiere confirmación de compra del vendedor"} />
+            <HeaderConfig title={leadId ? "Confirmar compra del Lead" : isEditingCcCodOrder ? "Editar pedido" : orderData?.commercialStage === "LEAD" ? "Editar pedido del Lead" : "Registrar pedido"} description={leadId ? "Confirma la compra acordada con el cliente" : isEditingCcCodOrder ? "Actualiza los datos y continúa en la ficha del pedido" : "La venta requiere confirmación de compra del vendedor"} />
           </div>
 
-          {returnTo && !isEditingShopifyCodOrder && (
+          {returnTo && !isEditingCcCodOrder && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -2870,13 +2871,13 @@ function RegistrarVentaContent() {
               )}
             </div>
           )}
-          {isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" && (
+          {isEditingCcCodOrder && orderData?.commercialStage === "LEAD" && (
             <p role="status" className="rounded-xl border p-4 text-sm">
               Guarda los datos para continuar con la confirmación desde la ficha
               del pedido.
             </p>
           )}
-          {!isEditingShopifyCodOrder && orderData?.commercialStage === "LEAD" &&
+          {!isEditingCcCodOrder && orderData?.commercialStage === "LEAD" &&
             orderData.commercialLeadId && (
               <p role="status" className="rounded-xl border p-4 text-sm">
                 Este documento pertenece a un Lead. Guardar sus datos no
@@ -4488,7 +4489,7 @@ function RegistrarVentaContent() {
                     ) : pendingProofUpload ? (
                       "Reintentar comprobante"
                     ) : orderId ? (
-                      isEditingShopifyCodOrder ? "Guardar datos del pedido" : "Actualizar venta"
+                      isEditingCcCodOrder ? "Guardar datos del pedido" : "Actualizar venta"
                     ) : (
                       leadId ? "Confirmar compra" : "Registrar pedido"
                     )}
@@ -4500,7 +4501,7 @@ function RegistrarVentaContent() {
         </div>
         </fieldset>
       </main>
-      {isEditingShopifyCodOrder && orderId && customerServiceOpen && (
+      {isEditingCcCodOrder && orderId && customerServiceOpen && (
         <CustomerServiceModal
           open={customerServiceOpen}
           orderId={orderId}

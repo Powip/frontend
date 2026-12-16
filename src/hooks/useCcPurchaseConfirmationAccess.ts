@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { canConfirmCustomerServicePurchase } from "@/utils/customerServiceOrderAccess";
+import { canConfirmCustomerServicePurchase, isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { getCommercialLeadConfirmationCapabilities } from "@/services/commercialLeadsService";
 import { getCcOrderConfirmationCapabilities } from "@/services/atencionClienteService";
 
@@ -13,11 +13,11 @@ export function useCcPurchaseConfirmationAccess(
   const { auth, hasPermission } = useAuth();
   const companyId = auth?.company?.id;
   const userId = auth?.user?.id;
-  const isShopifyCod = canalOrigen === "shopify_cod";
+  const isCcCod = isCcConfirmableCod(canalOrigen);
   const canRequestConfirmation = canConfirmCustomerServicePurchase(hasPermission, canalOrigen);
   const capabilities = useQuery({
-    queryKey: ["cc-sale-confirmation-capabilities", companyId, userId, isShopifyCod ? orderId : null],
-    queryFn: () => isShopifyCod
+    queryKey: ["cc-sale-confirmation-capabilities", companyId, userId, isCcCod ? orderId : null],
+    queryFn: () => isCcCod
       ? getCcOrderConfirmationCapabilities(orderId)
       : getCommercialLeadConfirmationCapabilities(),
     enabled: enabled && canRequestConfirmation && !!companyId && !!userId,

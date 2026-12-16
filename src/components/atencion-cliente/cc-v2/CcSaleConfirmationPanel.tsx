@@ -15,6 +15,7 @@ import {
 import type { ConfirmCommercialOrderPurchaseInput } from "@/types/leads";
 import { commercialLeadHref, notifyCommercialChange } from "@/utils/commercialOrders";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import {
   confirmarVentaCc,
 } from "@/services/atencionClienteService";
@@ -54,7 +55,7 @@ export function CcSaleConfirmationPanel({
   const { auth } = useAuth();
   const companyId = auth?.company?.id;
   const userId = auth?.user?.id;
-  const isShopifyCod = canalOrigen === "shopify_cod";
+  const isCcCod = isCcConfirmableCod(canalOrigen);
   const canAcceptSale = deliveryDataComplete ?? datosCompletos;
   const queryClient = useQueryClient();
   const { capabilities, canRequestConfirmation, canConfirm } = useCcPurchaseConfirmationAccess(orderId, canalOrigen);
@@ -64,7 +65,7 @@ export function CcSaleConfirmationPanel({
     orderId,
     commercialLeadId,
     orderUpdatedAt,
-    isShopifyCod,
+    isCcCod,
   ]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -125,7 +126,7 @@ export function CcSaleConfirmationPanel({
     setPending(true);
     setFailure(null);
     try {
-      const result = await (isShopifyCod ? confirmarVentaCc : confirmCommercialOrderPurchase)(
+      const result = await (isCcCod ? confirmarVentaCc : confirmCommercialOrderPurchase)(
         orderId,
         command.current.input,
       );
@@ -248,7 +249,7 @@ export function CcSaleConfirmationPanel({
         </Button>
       ) : null}
 
-      {!isShopifyCod && !hideLeadLink ? (
+      {!isCcCod && !hideLeadLink ? (
         <div>
           <Button asChild variant="outline" size="sm">
             <Link
