@@ -31,7 +31,8 @@ export async function searchInventoryItems(params: {
 }, signal?: AbortSignal): Promise<SearchInventoryItemsResponse> {
   const res = await axiosAuth.get<SearchInventoryItemsResponse>(
     `${API_INVENTORY}/inventory-item/search`,
-    { params, signal },
+    // Esta búsqueda solo se usa para vender o cotizar: un producto archivado no sale.
+    { params: { ...params, excludeArchived: true }, signal },
   );
 
   return res.data;
