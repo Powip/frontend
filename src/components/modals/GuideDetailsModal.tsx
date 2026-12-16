@@ -57,6 +57,8 @@ import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import type { OrderLabelPrintRequest, OrderLabelRef } from "@/components/order-labels/types";
 import { canSeeDeliveryModule } from "@/config/permissions.config";
 import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
 import {
@@ -324,6 +326,41 @@ export default function GuideDetailsModal({
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
+  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy; la
+  // vista pública no tiene empresa en la sesión, así que también imprime como hoy).
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
+  /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
+  const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
+  const openLabels = (request: OrderLabelPrintRequest) => {
+    const tracked: OrderLabelPrintRequest = {
+      ...request,
+      onClose: () => {
+        if (openLabelsRequest.current === tracked) openLabelsRequest.current = null;
+        request.onClose?.();
+      },
+    };
+    labels.open(tracked);
+    openLabelsRequest.current = tracked;
+  };
+  const closeOpenLabels = useCallback(() => {
+    openLabelsRequest.current = null;
+    closeLabels();
+  }, [closeLabels]);
+  // P2(c): el modal de etiquetas (Picking o Despacho) no sobrevive a este modal ni a su guía: se cierra al cerrar este
+  // modal y al cambiar de guía, empresa o usuario. No mira el token: renovarlo solo recarga la misma guía.
+  const labelsHostKey = JSON.stringify([open, companyId, userId, guideId, orderId]);
+  useEffect(() => {
+    closeOpenLabels();
+  }, [labelsHostKey, closeOpenLabels]);
+  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto la operación de Picking:
+  // su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la ruta vieja. Ese modal
+  // se cierra con un aviso, así no queda uno que no imprime. Despacho no lleva `isCurrent` ni ganchos y sigue abierto.
+  useEffect(() => {
+    if (openLabelsRequest.current?.initialTab !== "picking") return;
+    closeOpenLabels();
+    toast.info("El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.");
+  }, [beginPrint, closeOpenLabels]);
 
   // FEAT-26: costo de envío de los pedidos que ya están en EVA — el modal de
   // envío lo suma a los nuevos al actualizar quotedAmount de la guía.
@@ -723,6 +760,7 @@ export default function GuideDetailsModal({
   };
 
   const handleClose = () => {
+    closeOpenLabels();
     ++readSequence.current;
     setLoadedScope(null);
     setGuide(null);
@@ -1031,12 +1069,34 @@ export default function GuideDetailsModal({
     }
   };
 
+  // FEAT-40 F5 (P6): el courier de la guía va como pista en cada pedido; el modal la usa solo si el pedido llega sin
+  // courier (p. ej. uno agregado a una guía CREADA).
+  const labelRefOf = (order: OrderDetail): OrderLabelRef => ({
+    id: order.id,
+    orderNumber: order.orderNumber,
+    courierId: guide?.courierId ?? null,
+    courier: guide?.courierName ?? null,
+  });
+
   // «Imprimir etiquetas»: ticket de 100 mm por pedido seleccionado (preparar y
   // entregar). El comprobante ya está cargado; del pedido se leen courier y tienda.
   const handlePrintOrderLabels = async () => {
     const selected = ordersDetails.filter((o) => selectedOrderIds.has(o.id));
     if (selected.length === 0) {
       toast.warning("Selecciona al menos un pedido para imprimir");
+      return;
+    }
+    if (labels.enabled) {
+      // FEAT-40 F5: Picking con los pedidos marcados, en el orden de la pantalla. Sin ganchos: imprimir desde la guía
+      // no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de la guía (P2(d)); al cerrarse,
+      // la operación se libera.
+      const operation = beginPrint();
+      openLabels({
+        orders: selected.map(labelRefOf),
+        initialTab: "picking",
+        isCurrent: () => operation.isCurrent?.() ?? false,
+        onClose: () => operation.release(),
+      });
       return;
     }
     const operation = beginPrint();
@@ -1070,6 +1130,12 @@ export default function GuideDetailsModal({
   const handlePrintShippingLabels = async () => {
     if (ordersDetails.length === 0) {
       toast.warning("No hay pedidos para imprimir");
+      return;
+    }
+    if (labels.enabled) {
+      // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho con todos los pedidos de la guía, sin ventana emergente
+      // y sin ganchos (no cambia el estado).
+      openLabels({ orders: ordersDetails.map(labelRefOf), initialTab: "despacho" });
       return;
     }
 
@@ -2355,6 +2421,8 @@ export default function GuideDetailsModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* FEAT-40 F5: fuera de DialogContent y de la carga o el error de la guía: una recarga no lo desmonta. */}
+      {labels.dialog}
 
       <ShalomShippingLabelsModal
         open={loaded && shalomLabelsOpen && isShalomCourier(guide?.courierName)}
