@@ -199,4 +199,63 @@ describe("ruta vieja sin campos vacíos", () => {
     expect(doc.querySelector(".cod-label")!.textContent).toBe("Por cobrar contra entrega");
     expect(text(doc)).not.toContain("Pago:");
   });
+
+  // Resto de rellenos de la ruta vieja (controller, auditoría #78): misma regla, salvo «Total», que no cambia.
+  it("«Dir:» solo con dirección (sin agencia)", async () => {
+    const home = { customer: { fullName: "M", phoneNumber: "1", address: "Av. Los Olivos 45" }, delivery: undefined };
+    expect(text(await build(home))).toContain("Dir: Av. Los Olivos 45");
+    for (const address of [undefined, "", "  ", "-", "—"]) {
+      const doc = await build({ ...home, customer: { fullName: "M", phoneNumber: "1", address } });
+      expect(text(doc)).not.toContain("Dir:");
+    }
+  });
+
+  it("«Canal:» solo con canal de venta", async () => {
+    expect(text(await build({ salesChannel: "WHATSAPP" }))).toContain("Canal: WHATSAPP");
+    for (const salesChannel of [undefined, "", "  ", "-"]) {
+      expect(text(await build({ salesChannel }))).not.toContain("Canal:");
+    }
+  });
+
+  it("fila del courier: cada dato solo si existe y sin fila si no hay ninguno", async () => {
+    const bare = { storeId: "s-kunca", status: "PREPARADO" };
+    const both = await build({ delivery: undefined }, { ...bare, courier: "Shalom", deliveryType: "DOMICILIO" });
+    expect(both.querySelector(".courier-row")!.textContent!.replace(/\s+/g, " ").trim()).toBe("Courier: Shalom Envío a domicilio");
+
+    const courierOnly = await build({ delivery: undefined }, { ...bare, courier: "Shalom" });
+    expect(courierOnly.querySelectorAll(".courier-row span")).toHaveLength(1);
+    expect(courierOnly.querySelector(".courier-row")!.textContent).toContain("Courier: Shalom");
+
+    const deliveryOnly = await build({ delivery: undefined }, { ...bare, deliveryType: "RETIRO_TIENDA" });
+    expect(deliveryOnly.querySelector(".courier-row")!.textContent!.trim()).toBe("Retiro en tienda negocio");
+    expect(text(deliveryOnly)).not.toContain("Courier:");
+
+    // con delivery del pedido el tipo de entrega siempre se conoce, aunque no haya courier
+    const agencyOnly = await build({}, bare);
+    expect(agencyOnly.querySelector(".courier-row")!.textContent!.trim()).toBe("Recojo en tienda courier");
+
+    const none = await build({ delivery: undefined }, { ...bare, courier: " - ", deliveryType: null });
+    expect(none.querySelector(".courier-row")).toBeNull();
+    expect(text(none)).not.toContain("Courier:");
+  });
+
+  it("un tipo de entrega que no se conoce se imprime como viene, nunca como «-»", async () => {
+    const doc = await build({ delivery: undefined }, { storeId: "s-kunca", status: "PREPARADO", deliveryType: "OTRO" });
+    expect(doc.querySelector(".courier-row")!.textContent!.trim()).toBe("OTRO");
+  });
+
+  it("sin nombre de empresa ni tienda no hay línea de nombre ni «-» en su lugar", async () => {
+    const doc = parse(await buildOrderLabelDocument([{ receipt: ord158663(), context: { ...ctx, storeId: "x" } }], { name: "  ", logoUrl: "" }));
+    expect(doc.querySelector(".company-name")).toBeNull();
+    expect(doc.querySelector(".company-header")!.textContent!.replace(/\s+/g, "")).not.toContain("-");
+    const noCompany = parse(await buildOrderLabelDocument([{ receipt: ord158663(), context: ctx }], null));
+    expect(noCompany.querySelector(".company-name")).toBeNull();
+  });
+
+  it("«Total» no cambia: sin totales sigue saliendo «-» y con totales el monto", async () => {
+    const doc = await build({ totals: undefined });
+    expect(doc.querySelector(".total-main .label")!.textContent).toBe("Total");
+    expect(doc.querySelector(".total-main .value")!.textContent).toBe("-");
+    expect((await build()).querySelector(".total-main .value")!.textContent).toBe("S/ 199.00");
+  });
 });

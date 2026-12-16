@@ -98,3 +98,52 @@ describe("DNI y teléfono del destinatario", () => {
     expect([...doc.querySelectorAll(".lc-dest-values span")].map((n) => n.textContent)).toEqual(["70123456"]);
   });
 });
+
+// Controller (auditoría #78): la ubicación y la dirección del rótulo tampoco se rellenan con «-».
+describe("ubicación y dirección del destinatario", () => {
+  const sinDestino = () =>
+    build(order({
+      delivery: undefined,
+      shippingOffice: null,
+      customer: { fullName: "María Quispe", dni: "70123456", phoneNumber: "984111222" },
+    } as unknown as Partial<OrderDetail>));
+
+  it("sin ubicación ni dirección no hay esas líneas ni «-»", () => {
+    const doc = sinDestino();
+    expect(doc.querySelector(".lc-dest-location")).toBeNull();
+    expect(doc.querySelector(".lc-dest-address")).toBeNull();
+    // El bloque del destinatario (el remitente puede traer guiones propios, como «Jr. Iquique 807 - Breña»).
+    const recipient = doc.querySelector(".lc-dest-name")!.parentElement!.textContent!;
+    expect(recipient).toContain("María Quispe");
+    expect(recipient).not.toMatch(/(^|\s)-(\s|$)/);
+  });
+
+  it("con dirección pero sin ubicación imprime solo la dirección", () => {
+    const doc = build(order({
+      delivery: undefined,
+      shippingOffice: null,
+      customer: { fullName: "X", address: "Av. Caminos del Inca 1250" },
+    } as unknown as Partial<OrderDetail>));
+    expect(doc.querySelector(".lc-dest-location")).toBeNull();
+    expect(doc.querySelector(".lc-dest-address")!.textContent).toBe("Av. Caminos del Inca 1250");
+  });
+
+  it("con ubicación pero sin dirección ni agencia imprime solo la ubicación", () => {
+    const doc = build(order({
+      delivery: undefined,
+      shippingOffice: null,
+      customer: { fullName: "X", district: "Surco", province: "Lima", city: "Lima" },
+    } as unknown as Partial<OrderDetail>));
+    expect(doc.querySelector(".lc-dest-location")!.textContent).toBe("Surco · Lima");
+    expect(doc.querySelector(".lc-dest-address")).toBeNull();
+  });
+
+  it("la dirección con relleno «-» tampoco se imprime", () => {
+    const doc = build(order({
+      delivery: undefined,
+      shippingOffice: null,
+      customer: { fullName: "X", address: " - " },
+    } as unknown as Partial<OrderDetail>));
+    expect(doc.querySelector(".lc-dest-address")).toBeNull();
+  });
+});

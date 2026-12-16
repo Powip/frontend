@@ -398,11 +398,15 @@ async function buildOrderLabelHtml(
   const hasTrackedItems = items.some(item => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI");
   const rawStatus = operationalStatus((hasTrackedItems ? receipt.status : context?.status ?? receipt.status) as OrderStatus);
   const statusLabel = orderLabelStatus(rawStatus);
-  const deliveryLabel = receipt.delivery
-    ? receipt.delivery.type === "AGENCY" ? "Recojo en tienda courier" : "Envío a domicilio"
-    : PRINT_DELIVERY_TYPE_LABEL[context?.deliveryType ?? ""] ??
-    context?.deliveryType ??
-    "-";
+  // Un tipo de entrega que no se conoce sale como viene; sin ninguno (o con relleno) no se imprime nada.
+  const deliveryLabel = printableText(
+    receipt.delivery
+      ? receipt.delivery.type === "AGENCY" ? "Recojo en tienda courier" : "Envío a domicilio"
+      : PRINT_DELIVERY_TYPE_LABEL[context?.deliveryType ?? ""] ?? context?.deliveryType,
+  );
+  const courier = printableText(context?.courier);
+  const channel = printableText(receipt.salesChannel);
+  const brandName = printableText(brand.name);
   // FEAT-40 auditoría #78: «Pago:» solo con medios reales y sin repetir contra entrega (el banner ya lo dice).
   const paymentMethods = printablePaymentMethods(payments.map((p) => p.paymentMethod));
   const phone = printableText(receipt.customer.phoneNumber);
@@ -424,6 +428,7 @@ async function buildOrderLabelHtml(
   };
   const agency = labelAgency(receipt.delivery, receipt.shippingOffice);
   const location = formatLabelLocation(destination);
+  const address = printableText(destination.address);
   const totalsSegments = receipt.totals ? nonZeroTotalsSegments(receipt.totals) : [];
 
   return `
@@ -433,7 +438,7 @@ async function buildOrderLabelHtml(
           ${brand.logoUrl ? `<img src="${escapePrintHtml(brand.logoUrl)}" alt="Logo">` : escapePrintHtml(brand.initials)}
         </div>
         <div>
-          <div class="company-name">${escapePrintHtml(brand.name || "-")}</div>
+          ${brandName ? `<div class="company-name">${escapePrintHtml(brandName)}</div>` : ""}
           ${brand.ruc ? `<div class="company-meta">RUC ${escapePrintHtml(brand.ruc)}</div>` : ""}
         </div>
       </div>
@@ -472,20 +477,22 @@ async function buildOrderLabelHtml(
           ${contact ? `<div>${contact}</div>` : ""}
           ${agency
             ? `<div><b>Agencia:</b> ${escapePrintHtml(agency)}</div>`
-            : `<div><b>Dir:</b> ${escapePrintHtml(destination.address || "-")}</div>`}
+            : address ? `<div><b>Dir:</b> ${escapePrintHtml(address)}</div>` : ""}
           ${reference ? `<div><b>Ref:</b> ${escapePrintHtml(reference)}</div>` : ""}
         </div>
         <div class="location-info">
           ${destination.district ? `<div class="district-pill">${escapePrintHtml(destination.district)}</div>` : ""}
           ${location ? `<div class="location-line">${escapePrintHtml(location)}</div>` : ""}
-          <div>Canal: ${escapePrintHtml(receipt.salesChannel || "-")}</div>
+          ${channel ? `<div>Canal: ${escapePrintHtml(channel)}</div>` : ""}
         </div>
       </div>
 
-      <div class="courier-row">
-        <span><b>Courier:</b> ${escapePrintHtml(context?.courier || "-")}</span>
-        <span>${escapePrintHtml(deliveryLabel)}</span>
-      </div>
+      ${courier || deliveryLabel
+        ? `<div class="courier-row">
+        ${courier ? `<span><b>Courier:</b> ${escapePrintHtml(courier)}</span>` : ""}
+        ${deliveryLabel ? `<span>${escapePrintHtml(deliveryLabel)}</span>` : ""}
+      </div>`
+        : ""}
 
       <div class="picking-header">
         <div class="picking-title">Preparar / Picking</div>

@@ -86,6 +86,7 @@ function buildGuideShippingLabelHtml(
     ? { district: order.delivery.district, province: order.delivery.province, department: order.delivery.department }
     : { district: order.customer.district, province: order.customer.province, department: order.customer.city };
   const location = formatLabelLocation(destination);
+  const address = printableText(order.delivery?.address) || printableText(order.customer.address);
   // FEAT-40 auditoría #78: DNI y teléfono vacíos no se imprimen con «—»; sin ninguno, tampoco el bloque.
   const recipientFields = [
     { label: "DNI", value: printableText(order.customer.dni) },
@@ -140,12 +141,10 @@ function buildGuideShippingLabelHtml(
           <div class="lc-label">Destinatario</div>
           <div class="lc-dest-name">${escapePrintHtml(order.customer.fullName)}</div>
           ${recipientFieldsHtml}
-          <div class="lc-dest-location">${escapePrintHtml(location || "-")}</div>
-          <div class="lc-dest-address">${
-            agency
-              ? `Agencia: ${escapePrintHtml(agency)}`
-              : escapePrintHtml(order.delivery?.address || order.customer.address || "-")
-          }</div>
+          ${location ? `<div class="lc-dest-location">${escapePrintHtml(location)}</div>` : ""}
+          ${agency
+            ? `<div class="lc-dest-address">Agencia: ${escapePrintHtml(agency)}</div>`
+            : address ? `<div class="lc-dest-address">${escapePrintHtml(address)}</div>` : ""}
         </div>
 
         <div class="lc-row lc-order">
