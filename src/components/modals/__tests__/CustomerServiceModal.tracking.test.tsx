@@ -515,6 +515,30 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
+  it('si el modal de etiquetas se cierra con «Los pedidos cambiaron…» mientras el pedido recarga, al terminar no se reabre ni avisa (sin bucle)', async () => {
+    const { shalom, routeGuide } = holdShalomSync();
+    let finish!: () => void;
+    trackShalomGuide().mockImplementation(() => new Promise((resolve) => { finish = () => resolve({}); }));
+    await openLabelsOn('picking', shalom, routeGuide);
+    mockLabelsTab = 'picking';
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear();
+    // La recarga queda esperando el pedido hasta `release`.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const impl = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url: string) => (url.includes('/order-header/') ? gate.then(() => impl(url)) : impl(url)));
+    await act(async () => finish());
+    await waitFor(() => expect(req.isCurrent!()).toBe(false));
+    // Un clic en «Imprimir» en esa ventana: el modal avisa y se cierra por su camino normal (el hook llama a onClose).
+    act(() => req.onClose!());
+    await act(async () => release());
+    await screen.findByTitle('Imprimir');
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
   it('recarga del pedido con Picking abierto que falla (el pedido no cargó) → se cierra con el aviso de hoy', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const { shalom, routeGuide } = holdShalomSync();

@@ -52,6 +52,7 @@ function group(key: string, name: string, orderIds: string[], labels: string[], 
   return { key, name, template: t, size: labelSize(t, []), labels, orderIds, overflowOrderIds: [] };
 }
 
+const STALE = "Los pedidos cambiaron. Vuelve a abrir la vista previa para imprimir.";
 const onClose = jest.fn();
 const three = [{ id: "o-1", orderNumber: "ORD-1" }, { id: "o-2", orderNumber: "ORD-2" }, { id: "o-3", orderNumber: "ORD-3" }];
 const lote1 = () => screen.getByRole("button", { name: "Imprimir lote 10 × 10 cm (2)" });
@@ -199,6 +200,9 @@ it("la sesión cambia mientras beforePrint espera: no imprime ni llama afterPrin
   expect(printLabelDocument).not.toHaveBeenCalled();
   expect(afterPrint).not.toHaveBeenCalled();
   expect(confirmHeading()).toBeNull();
+  // Montado: no se queda callado (auditoría, ronda de ajustes).
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it("la sesión cambia mientras imprime (P2(f)): sin afterPrint ni paso de confirmación", async () => {
@@ -224,6 +228,9 @@ it("la sesión cambia mientras imprime (P2(f)): sin afterPrint ni paso de confir
   expect(confirmHeading()).toBeNull();
   expect(screen.queryByRole("button", { name: "Marcar como PREPARADO" })).toBeNull();
   expect(afterPrintConfirm).not.toHaveBeenCalled();
+  // La pantalla recargó con la impresión en curso y el modal sigue montado: avisa y cierra, sin afterPrint.
+  expect(toast.info).toHaveBeenCalledWith(STALE);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it("despacho, abrir y cerrar no llaman ningún gancho", async () => {
@@ -378,8 +385,6 @@ it("«Marcar como PREPARADO» vuelve a poder pulsarse si la impresión falla", a
   expect(screen.getByRole("button", { name: "Marcar como PREPARADO" })).toBeEnabled();
 });
 
-const STALE = "Los pedidos cambiaron. Vuelve a abrir la vista previa para imprimir.";
-
 it("«Imprimir» con otra sesión de impresión: no imprime ni llama ganchos, avisa y cierra", async () => {
   const hooks = { beforePrint: jest.fn().mockResolvedValue(true), afterPrint: jest.fn(), afterPrintConfirm: jest.fn() };
   render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => false} {...hooks} onClose={onClose} />);
@@ -440,4 +445,79 @@ it("con el modal ya desmontado el clic que llega tarde no avisa ni cierra", asyn
   await act(async () => printed.resolve());
   expect(toast.info).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+// Auditoría (ronda de ajustes): con el modal montado, que la pantalla recargue (`isCurrent` false) durante una espera no
+// deja un clic sin efecto ni un paso salteado en silencio: se avisa «Los pedidos cambiaron…» y se cierra (`closeStale`).
+// Desmontado, nada (lo cubre «con el modal ya desmontado…»).
+describe("la pantalla recarga durante una espera, con el modal montado", () => {
+  it.each(["picking", "despacho"] as const)("shouldPrint corta la impresión (%s): avisa y cierra, sin ganchos", async (tab) => {
+    let current = true;
+    jest.mocked(printLabelDocument).mockImplementationOnce(async (_html, opts) => {
+      current = false; // la pantalla recargó mientras se preparaba el documento
+      if (opts?.shouldPrint && !opts.shouldPrint()) return; // como el real: no imprime y se cumple
+      throw new Error("no debería imprimir");
+    });
+    const hooks = { afterPrint: jest.fn(), afterPrintConfirm: jest.fn() };
+    render(<OrderLabelPrintDialog orders={three} initialTab={tab} isCurrent={() => current} {...hooks} onClose={onClose} />);
+    await userEvent.click(tab === "picking" ? lote1() : screen.getByRole("button", { name: "Imprimir / Guardar PDF" }));
+    expect(toast.info).toHaveBeenCalledWith(STALE);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(hooks.afterPrint).not.toHaveBeenCalled();
+    expect(confirmHeading()).toBeNull();
+  });
+
+  it("afterPrint termina con la pantalla ya recargada: sin «¿Marcar como PREPARADO?», avisa y cierra", async () => {
+    let current = true;
+    const afterPrint = jest.fn(async () => {
+      current = false;
+    });
+    const afterPrintConfirm = jest.fn();
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} afterPrint={afterPrint} afterPrintConfirm={afterPrintConfirm} onClose={onClose} />);
+    await userEvent.click(lote1());
+    expect(afterPrint).toHaveBeenCalledTimes(1);
+    expect(confirmHeading()).toBeNull();
+    expect(afterPrintConfirm).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(STALE);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("la impresión falla con la pantalla ya recargada: el aviso es el de los pedidos que cambiaron, no el de imprimir", async () => {
+    let current = true;
+    jest.mocked(printLabelDocument).mockImplementationOnce(async () => {
+      current = false;
+      throw new Error("x");
+    });
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} onClose={onClose} />);
+    await userEvent.click(lote1());
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(STALE);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("«Sí, marcar como PREPARADO» falla con la pantalla ya recargada: avisa y cierra en vez de pedir reintentar", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    let current = true;
+    const afterPrintConfirm = jest.fn(async () => {
+      current = false;
+      throw new Error("x");
+    });
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => current} afterPrintConfirm={afterPrintConfirm} onClose={onClose} />);
+    await userEvent.click(lote1());
+    await userEvent.click(confirmButton());
+    expect(afterPrintConfirm).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(STALE);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("con la pantalla vigente nada de esto avisa ni cierra", async () => {
+    const afterPrint = jest.fn();
+    render(<OrderLabelPrintDialog orders={three} initialTab="picking" isCurrent={() => true} afterPrint={afterPrint} onClose={onClose} />);
+    await userEvent.click(lote1());
+    expect(afterPrint).toHaveBeenCalledTimes(1);
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

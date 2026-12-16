@@ -433,6 +433,25 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
+  it("si el modal de etiquetas se cierra con «Los pedidos cambiaron…» mientras la guía recarga, al terminar no se reabre ni avisa (sin bucle)", async () => {
+    const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "picking";
+    const impl = jest.mocked(axios.get).getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    jest.mocked(axios.get).mockImplementation((url, config) => gate.then(() => impl(url, config)));
+    jest.mocked(useAuth).mockReturnValue(sessionOf("company-1", "token-2"));
+    view.rerender(<GuideDetailsModal {...props} />);
+    await waitFor(() => expect(req.isCurrent!()).toBe(false));
+    // Un clic en «Imprimir» en esa ventana: el modal avisa y se cierra por su camino normal (el hook llama a onClose).
+    act(() => req.onClose!());
+    await act(async () => release());
+    await screen.findByText("ORD-3");
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
   it("recarga de la misma guía con el rótulo abierto: no lo cierra ni avisa", async () => {
     const { view } = await openLabelsOn("despacho");
     await renewToken(view);

@@ -32,9 +32,12 @@
  *     lotes de picking cierra el modal, si no vuelve a la vista previa para el otro lote. «Volver» no cambia nada, y
  *     cerrar con impresos sin confirmar lo avisa. Mientras confirma no se puede cerrar ni volver.
  *   `current()` se vuelve a mirar después de cada espera (P2(f): una impresión cortada por `shouldPrint` también se
- *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más. Si dio `false` al
- *   pulsar «Imprimir» o «Sí, marcar como PREPARADO» con el modal todavía montado, se avisa («Los pedidos cambiaron…») y
- *   se cierra por el camino normal, en vez de dejar un clic sin efecto.
+ *   cumple) y antes de `afterPrintConfirm` (P2(b)): si dio `false`, no se llama ningún gancho más. Si dio `false` con el
+ *   modal todavía montado (al pulsar «Imprimir» o «Sí, marcar como PREPARADO», o después de una espera: `beforePrint`,
+ *   la impresión que cortó `shouldPrint` o que falló, `afterPrint`, o un `afterPrintConfirm` que falló), se avisa («Los
+ *   pedidos cambiaron…») y se cierra por el camino normal, en vez de dejar un clic sin efecto o un paso salteado en
+ *   silencio. Desmontado no se avisa nada. Cerrar así suelta el pedido del anfitrión: su reapertura al terminar la
+ *   recarga ya no lo vuelve a abrir.
  *   Cerrar mientras `beforePrint` espera no imprime ni llama `afterPrint`, aunque la pantalla ya haya cambiado el
  *   estado (como F0; preflight m4, aceptado).
  */
@@ -219,8 +222,12 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           } catch (error) {
             console.error("No se pudo preparar el cambio de estado antes de imprimir", error);
           }
-          // Cerrado o con otra sesión mientras esperaba: no se imprime (m4).
-          if (!ok || !current()) return;
+          // `false`: la pantalla ya avisó. Cerrado o con otra sesión mientras esperaba: no se imprime (m4).
+          if (!ok) return;
+          if (!current()) {
+            closeStale();
+            return;
+          }
           addAll(beforeDoneRef.current, pending);
         }
       }
@@ -229,13 +236,19 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
         const html = labelDocument(group.labels, group.template, group.size, documentTitle(tab, singleOrderNumber, group));
         await printLabelDocument(html, { shouldPrint: current });
       } catch {
-        // Cerrado o con otra sesión: no se avisa nada de una impresión que ya no es de esta pantalla.
+        // Con otra sesión no se avisa del error de una impresión que ya no es de esta pantalla, sino que los pedidos
+        // cambiaron (cerrado: nada).
         if (current()) toast.error(PRINT_ERROR);
+        else closeStale();
         return;
       }
 
       // P2(f): la promesa también se cumple si `shouldPrint` cortó la impresión; sin sesión, ningún gancho más.
-      if (!picking || !current()) return;
+      if (!current()) {
+        closeStale();
+        return;
+      }
+      if (!picking) return;
       printedKeysRef.current.add(group.key);
       pickingKeysRef.current = (groups ?? []).map((g) => g.key);
 
@@ -249,7 +262,10 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           } catch (error) {
             console.error("No se pudo actualizar el estado después de imprimir", error);
           }
-          if (!current()) return;
+          if (!current()) {
+            closeStale();
+            return;
+          }
         }
       }
 
@@ -294,6 +310,8 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
       confirmingRef.current = false;
       if (mountedRef.current) setConfirming(false);
     }
+    // Falló con otra sesión: no se pide reintentar algo que ya no es de esta pantalla; se avisa y se cierra.
+    if (!ok && !current()) closeStale();
     if (!ok || !mountedRef.current) return;
     addAll(confirmedRef.current, ids);
     setPendingConfirm((prev) => notIn(prev, confirmedRef.current));
