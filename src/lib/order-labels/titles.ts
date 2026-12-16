@@ -1,5 +1,7 @@
 /**
- * FEAT-40 F2 — títulos editables de la etiqueta (contratos §3). Módulo puro.
+ * FEAT-40 F2 — títulos editables de la etiqueta (contratos §3). Módulo puro. Mismas claves y orden que
+ * `LABEL_TITLE_KEYS` de ms-courier, con las de la adenda de la auditoría (punto 5): `ident.entrega`,
+ * `cliente.referencia` y `dest.referencia`. El editor los lista en este orden.
  *
  * El texto por defecto vive aquí (no en ms-courier): la plantilla solo guarda
  * los que el negocio cambió, en `config.labels`, con clave `"bloque.clave"`.
@@ -9,6 +11,7 @@ import type { LabelTipo } from "./types";
 export const DEFAULT_TITLES: Record<LabelTipo, Record<string, string>> = {
   picking: {
     "ident.fecha": "Creado",
+    "ident.entrega": "Entrega",
     "cobro.pend": "POR COBRAR CONTRA ENTREGA",
     "cobro.paid": "PAGADO · NO COBRAR",
     "cobro.metodo": "PAGO",
@@ -18,6 +21,7 @@ export const DEFAULT_TITLES: Record<LabelTipo, Record<string, string>> = {
     "cliente.dni": "DNI",
     "cliente.dir": "Dir",
     "cliente.agencia": "Agencia",
+    "cliente.referencia": "Ref",
     "cliente.canal": "Canal",
     "envio.courier": "Courier",
     "envio.almacen": "Almacén",
@@ -47,6 +51,7 @@ export const DEFAULT_TITLES: Record<LabelTipo, Record<string, string>> = {
     "dest.dni": "DNI",
     "dest.telefono": "Teléfono",
     "dest.agencia": "Agencia",
+    "dest.referencia": "Ref",
     "cobro.pend": "COBRAR AL ENTREGAR",
     "cobro.paid": "PAGADO · NO COBRAR",
     "ident.numero": "Pedido",

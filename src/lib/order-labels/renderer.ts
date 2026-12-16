@@ -10,6 +10,8 @@
  * - títulos editables (`labelTitle`) y todo dato del pedido escapados con `escapePrintHtml`;
  * - montos en céntimos con `money` / `negativeMoney`; el por cobrar nunca es negativo;
  * - regla de vacío: un campo con título y sin valor no se imprime con `opts.hideEmpty`; sin él, sale «—».
+ * - adenda de la auditoría: canal y medios de pago llegan como códigos y salen con su nombre («WhatsApp», «Yape»);
+ *   el retiro en tienda (`modalidad: "tienda"`) no imprime dirección, referencia, ubicación ni zona, ni siquiera «—».
  *
  * Marcado estable (lo leen los tests, el medidor falso del paginador y F3): raíz `.lbl` (despacho: `.lbl.desp` con
  * un único hijo `.frame`); cada bloque
@@ -21,7 +23,10 @@ import { labelInitials, orderLabelStatus } from "@/utils/orderLabelFormat";
 import { escapePrintHtml } from "@/utils/receiptUnitCodes";
 import { customFieldsHtml } from "./custom";
 import type { LabelRenderOrder } from "./enrich";
-import { addressText, hasText, isSafeImageUrl, labelLocation, labelZona, modalidadText, money, negativeMoney } from "./format";
+import {
+  addressText, hasText, isSafeImageUrl, isStorePickup, labelLocation, labelZona, modalidadText, money, negativeMoney, paymentMethodName,
+  salesChannelName,
+} from "./format";
 import { num, type LabelSize } from "./sizes";
 import { barcodeSvg, qrSvg } from "./svg";
 import { labelTitle } from "./titles";
@@ -166,6 +171,13 @@ function cab(c: Ctx): string {
   return parts.length ? block("cab", "solid cab", parts.join("")) : "";
 }
 
+/** «Creado: <b>dd/mm/aa</b>» o «Entrega: <b>dd/mm/aa</b>» con la regla de vacío; `null` si no se imprime. */
+function identDate(c: Ctx, field: "fecha" | "entrega"): string | null {
+  if (!on(c, "ident", field)) return null;
+  const value = shown(c, c.o[field]);
+  return value === null ? null : `${title(c, `ident.${field}`)}: <b>${value}</b>`;
+}
+
 function ident(c: Ctx): string {
   if (!c.first) return "";
   const w = c.size.w_mm;
@@ -173,10 +185,9 @@ function ident(c: Ctx): string {
   const bc = on(c, "ident", "barras") ? barcodeSvg(c.numero, Math.min(60, w * 0.62), Math.min(8, w * 0.08)) : "";
   const info: string[] = [];
   if (on(c, "ident", "numero") && c.numero) info.push(`<div class="num">${esc(c.numero)}</div>`);
-  if (on(c, "ident", "fecha")) {
-    const fecha = shown(c, c.o.fecha);
-    if (fecha !== null) info.push(`<div class="t2">${title(c, "ident.fecha")}: <b>${fecha}</b></div>`);
-  }
+  // La entrega programada va junto a «Creado», en la misma línea (como la etiqueta de hoy).
+  const fechas = [identDate(c, "fecha"), identDate(c, "entrega")].filter(isString).join(" · ");
+  if (fechas) info.push(`<div class="t2">${fechas}</div>`);
   const estado = on(c, "ident", "estado") ? orderLabelStatus(c.o.estado) : "";
   if (hasText(estado)) info.push(`<div class="stt">${esc(estado)}</div>`);
   return identBlock(c, qr, bc, info);
@@ -193,8 +204,14 @@ function cobro(c: Ctx): string {
   const paid = c.porCobrar === 0;
   let label = paid ? title(c, "cobro.paid") : title(c, "cobro.pend");
   if (on(c, "cobro", "metodo")) {
-    const metodo = shown(c, c.o.metodo_pago?.toUpperCase());
-    if (metodo !== null) label += `<br>${paid ? "" : `${title(c, "cobro.metodo")}: `}${metodo}`;
+    if (paid) {
+      // Pagado: el medio del adelanto debajo, sin «PAGO:» (mockup L500); sin medio no sale nada (tampoco «—»).
+      const medio = paymentMethodName(c.o.adelanto_metodo);
+      if (medio !== null) label += `<br>${esc(medio.toUpperCase())}`;
+    } else {
+      const metodo = shown(c, paymentMethodName(c.o.metodo_pago)?.toUpperCase());
+      if (metodo !== null) label += `<br>${title(c, "cobro.metodo")}: ${metodo}`;
+    }
   }
   if (!paid && on(c, "cobro", "adelanto") && c.o.montos.adelanto > 0) {
     label += `<br><span style="font-weight:400">${title(c, "cobro.adelanto")}: ${money(c.o.montos.adelanto)}</span>`;
@@ -212,19 +229,23 @@ function cliente(c: Ctx): string {
     on(c, "cliente", "dni") ? titled(c, "cliente.dni", c.o.cliente?.dni) : null,
   ].filter(isString).join(" · ");
   if (contacto) left.push(`<div>${contacto}</div>`);
-  const direccion = on(c, "cliente", "direccion")
+  // Retiro en tienda: la dirección del cliente no es destino; ni dirección, ni referencia, ni ubicación (tampoco «—»).
+  const tienda = isStorePickup(c.o);
+  const direccion = on(c, "cliente", "direccion") && !tienda
     ? titled(c, c.o.modalidad === "agencia" ? "cliente.agencia" : "cliente.dir", addressText(c.o))
     : null;
   if (direccion) left.push(`<div>${direccion}</div>`);
+  const referencia = on(c, "cliente", "referencia") && !tienda ? titled(c, "cliente.referencia", c.o.referencia) : null;
+  if (referencia) left.push(`<div>${referencia}</div>`);
 
   const right: string[] = [];
-  if (on(c, "cliente", "ubicacion")) {
+  if (on(c, "cliente", "ubicacion") && !tienda) {
     if (hasText(c.o.distrito)) right.push(`<div class="zchip">${esc(c.o.distrito.trim())}</div>`);
     const lugar = labelLocation(c.o, c.loc);
     if (hasText(lugar)) right.push(`<div class="xs" style="margin-top:.5mm">${esc(lugar)}</div>`);
   }
   if (on(c, "cliente", "canal")) {
-    const canal = shown(c, c.o.canal);
+    const canal = shown(c, salesChannelName(c.o.canal));
     if (canal !== null) right.push(`<div class="xs">${title(c, "cliente.canal")}: ${canal}</div>`);
   }
   if (!left.length && !right.length) return "";
@@ -303,7 +324,8 @@ function tot(c: Ctx): string {
   // IGV incluido: se rotula para que no parezca sumado al total (design §3.4).
   line("igv", c.o.tax_mode === "INCLUIDO" && m.igv > 0 ? `${title(c, "tot.igv")} (incluido)` : title(c, "tot.igv"), m.igv);
   line("total", title(c, "tot.total"), m.total, { big: true });
-  const metodo = hasText(c.o.adelanto_metodo) ? ` (${esc(c.o.adelanto_metodo.trim())})` : "";
+  const medio = paymentMethodName(c.o.adelanto_metodo);
+  const metodo = medio !== null ? ` (${esc(medio)})` : "";
   line("adelanto", `${title(c, "tot.adelanto")}${metodo}`, m.adelanto, { negative: true });
   line("cobrar", title(c, "tot.cobrar"), c.porCobrar, { big: true });
   return rows.length ? block("tot", "", rows.join("")) : "";
@@ -348,7 +370,10 @@ function rem(c: Ctx): string {
     + `<div class="k" style="align-self:flex-start">${title(c, "rem.tag")}</div>`);
 }
 
-/** Izquierda: courier, modalidad y una línea por oficina, código y clave. Derecha: zona (Lima / Provincias) y distrito. */
+/**
+ * Izquierda: courier, modalidad y una línea por oficina, código y clave. Derecha: zona (Lima / Provincias) y distrito,
+ * salvo en un retiro en tienda (no hay zona de courier).
+ */
 function cour(c: Ctx): string {
   const left: string[] = [];
   if (on(c, "cour", "courier")) {
@@ -364,7 +389,7 @@ function cour(c: Ctx): string {
   for (const line of retiro) left.push(`<div class="xs">${line}</div>`);
 
   const right: string[] = [];
-  if (on(c, "cour", "zona")) {
+  if (on(c, "cour", "zona") && !isStorePickup(c.o)) {
     const zona = shown(c, labelZona(c.o));
     if (zona !== null) right.push(`<div class="k">${title(c, "cour.zona")}</div><div class="mid">${zona}</div>`);
     if (hasText(c.o.distrito)) right.push(`<div class="xs" style="font-weight:700">${esc(c.o.distrito.trim())}</div>`);
@@ -373,9 +398,13 @@ function cour(c: Ctx): string {
   return cols.length ? block("cour", cols.length === 2 ? "grid2" : "", cols.join("")) : "";
 }
 
-/** Nombre grande, DNI y teléfono medianos, y la agencia o dirección y la ubicación en negrita (doc §10.2). */
+/**
+ * Nombre grande, DNI y teléfono medianos, y la agencia o dirección y la ubicación en negrita (doc §10.2); entre las dos,
+ * la referencia de la dirección. Un retiro en tienda no lleva dirección, referencia ni ubicación.
+ */
 function dest(c: Ctx): string {
   const rows: string[] = [];
+  const tienda = isStorePickup(c.o);
   if (on(c, "dest", "nombre")) {
     const nombre = shown(c, c.o.cliente?.nombre);
     if (nombre !== null) rows.push(`<div class="k">${title(c, "dest.nombre")}</div><div class="big">${nombre}</div>`);
@@ -388,23 +417,28 @@ function dest(c: Ctx): string {
       + (telefono !== null ? `<div style="text-align:right"><div class="k">${title(c, "dest.telefono")}</div><div class="mid">${telefono}</div></div>` : "")
       + "</div>");
   }
-  if (on(c, "dest", "direccion")) {
+  if (on(c, "dest", "direccion") && !tienda) {
     const direccion = shown(c, addressText(c.o));
     const agencia = c.o.modalidad === "agencia" ? `${title(c, "dest.agencia")}: ` : "";
     if (direccion !== null) rows.push(`<div class="t2" style="font-weight:700;margin-top:1mm">${agencia}${direccion}</div>`);
   }
-  if (on(c, "dest", "ubicacion")) {
+  if (on(c, "dest", "referencia") && !tienda) {
+    const referencia = titled(c, "dest.referencia", c.o.referencia);
+    if (referencia !== null) rows.push(`<div class="t2">${referencia}</div>`);
+  }
+  if (on(c, "dest", "ubicacion") && !tienda) {
     const lugar = shown(c, labelLocation(c.o, c.loc));
     if (lugar !== null) rows.push(`<div class="t2" style="font-weight:700">${lugar}</div>`);
   }
   return rows.length ? block("dest", "", rows.join("")) : "";
 }
 
-/** Banda del monto que cobra el courier; el método (sin título) solo si el pedido lo tiene. */
+/** Banda del monto que cobra el courier; el método (sin título, con su nombre en mayúsculas) solo si el pedido lo tiene. */
 function despCobro(c: Ctx): string {
   if (!on(c, "cobro", "monto")) return "";
   const paid = c.porCobrar === 0;
-  const metodo = on(c, "cobro", "metodo") && hasText(c.o.metodo_pago) ? `<br>${esc(c.o.metodo_pago.trim().toUpperCase())}` : "";
+  const medio = on(c, "cobro", "metodo") ? paymentMethodName(c.o.metodo_pago) : null;
+  const metodo = medio !== null ? `<br>${esc(medio.toUpperCase())}` : "";
   return block("cobro", "", `<div class="band${paid ? " paid" : ""}"><div class="l">${title(c, paid ? "cobro.paid" : "cobro.pend")}${metodo}</div><div class="a">${money(c.porCobrar)}</div></div>`);
 }
 

@@ -24,16 +24,21 @@ const byId = (entries: Record<string, LabelBlockDisplay>): Record<string, LabelB
 
 const customBlock = (): LabelBlockDisplay => blockDisplay("Campos propios", "Textos fijos que agrega el negocio", []);
 
-/** Nombres de contratos §2, en el orden por defecto. Sin defaults. */
+/**
+ * Nombres de contratos §2, en el orden por defecto. Sin defaults. La adenda de la auditoría (punto 4) suma, en el orden
+ * de `LABEL_CATALOG` de ms-courier: `ident.entrega` (después de `fecha`), `cliente.referencia` y `dest.referencia`
+ * (después de `direccion`).
+ */
 export const LABEL_BLOCK_CATALOG: Record<LabelTipo, Record<string, LabelBlockDisplay>> = {
   picking: byId({
     cab: blockDisplay("Encabezado", "Logo y nombre de la tienda del pedido", [["logo", "Logo"], ["nombre", "Nombre"], ["razon", "Razón social y RUC"]]),
     ident: blockDisplay("Identificación", "Para escanear y cambiar de estado", [
-      ["qr", "QR"], ["barras", "Código de barras"], ["numero", "Nº de pedido"], ["fecha", "Fecha de creación"], ["estado", "Estado"],
+      ["qr", "QR"], ["barras", "Código de barras"], ["numero", "Nº de pedido"], ["fecha", "Fecha de creación"],
+      ["entrega", "Entrega programada"], ["estado", "Estado"],
     ]),
     cobro: blockDisplay("Banda de cobro", "Monto que el courier debe cobrar", [["monto", "Monto por cobrar"], ["metodo", "Método de pago"], ["adelanto", "Adelanto descontado"]]),
     cliente: blockDisplay("Cliente", "Datos de contacto y destino", [
-      ["nombre", "Nombre"], ["telefono", "Teléfono"], ["dni", "DNI"], ["direccion", "Dirección o agencia"],
+      ["nombre", "Nombre"], ["telefono", "Teléfono"], ["dni", "DNI"], ["direccion", "Dirección o agencia"], ["referencia", "Referencia"],
       ["ubicacion", "Distrito / provincia / depto."], ["canal", "Canal de venta"],
     ]),
     envio: blockDisplay("Envío", "Cómo y desde dónde sale", [
@@ -60,7 +65,7 @@ export const LABEL_BLOCK_CATALOG: Record<LabelTipo, Record<string, LabelBlockDis
       ["oficina", "Oficina"], ["codigo", "Código de envío"], ["clave", "Clave de retiro"],
     ]),
     dest: blockDisplay("Destinatario", "Quién recibe", [
-      ["nombre", "Nombre"], ["dni", "DNI"], ["telefono", "Teléfono"], ["direccion", "Dirección o agencia"],
+      ["nombre", "Nombre"], ["dni", "DNI"], ["telefono", "Teléfono"], ["direccion", "Dirección o agencia"], ["referencia", "Referencia"],
       ["ubicacion", "Distrito / provincia / depto."],
     ]),
     cobro: blockDisplay("Cobro", "Visible para el courier y para quien vea el paquete", [["monto", "Monto por cobrar"], ["metodo", "Método de pago"]]),

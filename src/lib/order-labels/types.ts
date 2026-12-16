@@ -1,6 +1,7 @@
 /**
  * FEAT-40 F2 — tipos del motor de etiquetas de pedido. Copia literal de
- * contratos.md §1 (plantilla), §5 (`LabelOrder`) y §6.1 (`LabelTemplatesResponse`).
+ * contratos.md §1 (plantilla), §5 (`LabelOrder`) y §6.1 (`LabelTemplatesResponse`), con la adenda
+ * de la auditoría (`constraints-ajustes.md`, puntos 1–7), que manda sobre contratos §2–§5.
  * Si algo cambia, se cambia primero el contrato.
  *
  * Ojo: `src/lib/labels/` es el módulo (distinto) de etiquetas de producto y
@@ -20,9 +21,9 @@ export interface LabelBlock {
 }
 
 export type CustomFieldType = "text" | "img" | "data";
-/** Claves de contratos §4, en ese orden */
+/** Claves de contratos §4 más `entrega` y `referencia` de la adenda de la auditoría (punto 6), en ese orden */
 export type DataFieldKey =
-  | "numero" | "fecha" | "estado" | "tienda" | "canal" | "cliente" | "telefono" | "dni" | "direccion"
+  | "numero" | "fecha" | "entrega" | "estado" | "tienda" | "canal" | "cliente" | "telefono" | "dni" | "direccion" | "referencia"
   | "distrito" | "provincia" | "departamento" | "courier" | "modalidad" | "almacen" | "guia" | "tracking"
   | "oficina" | "codigo_envio" | "metodo" | "total" | "adelanto" | "cobrar" | "items" | "unidades" | "nota";
 export interface CustomField {
@@ -90,16 +91,20 @@ export interface LabelOrder {
   id: string;
   numero: string;               // orderNumber
   fecha: string;                // "dd/mm/aa", created_at en America/Lima
+  entrega: string | null;       // "dd/mm/aa", callbackAt (entrega programada) en America/Lima; null si no hay fecha
   estado: string;               // estado operativo (código, p. ej. "PENDIENTE"); el renderer lo rotula
   store_id: string | null;
-  canal: string | null;
+  canal: string | null;         // código del sistema (WHATSAPP, TIENDA_FISICA…); el renderer lo rotula
   cliente: { nombre: string; telefono: string | null; dni: string | null };
-  modalidad: "agencia" | "domicilio";
+  // "tienda" = retiro en la tienda del negocio (RETIRO_TIENDA, sin agencia): la dirección del cliente no es destino,
+  // así que agencia, dirección, ubicación y referencia van en null.
+  modalidad: "agencia" | "domicilio" | "tienda";
   agencia: string | null;       // solo si modalidad = agencia
   direccion: string | null;
   distrito: string | null;
   provincia: string | null;
   departamento: string | null;
+  referencia: string | null;    // referencia de la dirección del cliente («Ref:»); vacía → null
   courier_id: string | null;
   courier: string | null;
   almacen: string | null;       // nombre del almacén de salida
@@ -113,8 +118,8 @@ export interface LabelOrder {
   unidades: number;
   montos: LabelOrderMontos;
   tax_mode: string | null;
-  adelanto_metodo: string | null;
-  metodo_pago: string | null;   // sin «contra entrega»
+  adelanto_metodo: string | null; // código del sistema (YAPE, MERCADO_PAGO…); el renderer lo rotula
+  metodo_pago: string | null;   // ídem; sin «contra entrega»
   nota: string | null;          // customerNotes: la nota que hoy imprime la etiqueta (F0); NUNCA `notes` (nota interna)
 }
 

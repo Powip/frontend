@@ -42,7 +42,7 @@ beforeEach(() => jest.clearAllMocks());
 describe("BlocksPanel", () => {
   it("apagar un bloque, moverlo y ver el conteo", async () => {
     render(<BlocksPanel tipo="picking" template={tpl("picking")} onChange={onChange} />);
-    expect(screen.getByText(/Datos de contacto y destino · 5\/6 campos/)).toBeInTheDocument();
+    expect(screen.getByText(/Datos de contacto y destino · 6\/7 campos/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("switch", { name: "Mostrar Cliente" }));
     expect(apply().config.blocks.find((b) => b.id === "cliente")!.on).toBe(false);
     expect(screen.getByRole("button", { name: "Subir Encabezado" })).toBeDisabled();
@@ -123,7 +123,7 @@ describe("BlocksPanel", () => {
     const row = screen.getByRole("switch", { name: "Mostrar Destinatario" }).closest("[data-block]");
     expect(row).toHaveClass("bg-muted/40");
     expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).not.toBeChecked();
-    expect(screen.getByText("Quién recibe · 0/5 campos")).toBeInTheDocument();
+    expect(screen.getByText("Quién recibe · 0/6 campos")).toBeInTheDocument();
     // Los chips muestran lo guardado en cada campo (`on = rq || b.f[k]`).
     expect(screen.getByRole("checkbox", { name: "Nombre" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("checkbox", { name: "Teléfono" })).toHaveAttribute("aria-checked", "false");
@@ -173,7 +173,7 @@ describe("BlocksPanel", () => {
     expect(screen.getByText("Títulos que se imprimen")).toBeInTheDocument();
     expect(screen.getByText("· deja vacío para usar el de POWIP")).toBeInTheDocument();
     expect(screen.getAllByRole("textbox").map((i) => i.getAttribute("placeholder"))).toEqual([
-      "Destinatario", "DNI", "Teléfono", "Agencia",
+      "Destinatario", "DNI", "Teléfono", "Agencia", "Ref",
     ]);
     const nombre = screen.getByRole("textbox", { name: "Destinatario" });
     expect(nombre).toHaveValue("Para");
@@ -188,7 +188,7 @@ describe("BlocksPanel", () => {
     const t = withConfig(base, { required: { dest: ["dni"] } });
     render(<BlocksPanel tipo="despacho" template={t} onChange={onChange} />);
     // Bloque apagado con un requerido: se imprime solo el DNI.
-    expect(screen.getByText("Quién recibe · 1/5 campos")).toBeInTheDocument();
+    expect(screen.getByText("Quién recibe · 1/6 campos")).toBeInTheDocument();
     const sw = screen.getByRole("switch", { name: "Mostrar Destinatario" });
     expect(sw).toBeChecked();
     expect(sw).toBeDisabled();
@@ -364,7 +364,7 @@ describe("BlocksPanel", () => {
       const v = toggleRequired(tpl("despacho", { courier_id: "c-shalom" }), "dest", "dni");
       render(<BlocksPanel tipo="despacho" template={v} onChange={onChange} requiredBy="Shalom" />);
       await openDest();
-      const names = ["Nombre", "DNI", "Teléfono", "Dirección o agencia", "Distrito / provincia / depto."];
+      const names = ["Nombre", "DNI", "Teléfono", "Dirección o agencia", "Referencia", "Distrito / provincia / depto."];
       expect(screen.getAllByRole("checkbox").map((c) => c.textContent)).toEqual(names);
       for (const name of names) {
         const closed = name === "DNI";
@@ -397,7 +397,7 @@ describe("BlocksPanel", () => {
       // `toggleRequired` enciende el bloque: se vuelve a apagar para ver que el requerido sigue contando.
       const off = setBlock(v, "dest", { on: false });
       render(<BlocksPanel tipo="despacho" template={off} onChange={onChange} requiredBy="Shalom" />);
-      expect(screen.getByText("Quién recibe · 1/5 campos")).toBeInTheDocument();
+      expect(screen.getByText("Quién recibe · 1/6 campos")).toBeInTheDocument();
       expect(screen.getByRole("switch", { name: "Mostrar Destinatario" })).toBeDisabled();
     });
 

@@ -1,7 +1,8 @@
 /**
  * FEAT-40 F3 — pedido de ejemplo de la vista previa del editor cuando la empresa no tiene pedidos (o no se pudieron
  * cargar). Copia el ORD-158663 del mockup y del fixture de F2 (doc §10.1), sin tracking, oficina, código ni clave:
- * son datos ficticios y así no parece una guía real.
+ * son datos ficticios y así no parece una guía real. Canal y medios de pago van como códigos, igual que los manda
+ * ms-ventas (la etiqueta los rotula); sin entrega programada ni referencia, como el pedido del mockup.
  */
 import type { LabelOrder, LabelOrderItem } from "@/lib/order-labels/types";
 
@@ -26,9 +27,10 @@ export function fictitiousSampleOrder(storeId: string | null, courier?: { id: st
     id: FICTITIOUS_ORDER_ID,
     numero: "ORD-158663",
     fecha: "18/11/26",
+    entrega: null,
     estado: "PREPARADO",
     store_id: storeId,
-    canal: "WhatsApp",
+    canal: "WHATSAPP",
     cliente: { nombre: "María Fernanda Quispe Huamán", telefono: "984111222", dni: "70123456" },
     modalidad: "agencia",
     agencia: "Shalom Andahuaylas",
@@ -36,6 +38,7 @@ export function fictitiousSampleOrder(storeId: string | null, courier?: { id: st
     distrito: "Andahuaylas",
     provincia: "Andahuaylas",
     departamento: "Apurímac",
+    referencia: null,
     courier_id: courier?.id ?? null,
     courier: courier?.name ?? "Shalom",
     almacen: "Almacén principal",
@@ -49,8 +52,8 @@ export function fictitiousSampleOrder(storeId: string | null, courier?: { id: st
     unidades: 3,
     montos: { productos: 26700, descuento: 6800, envio: 0, igv: 0, total: 19900, adelanto: 3000, por_cobrar: 16900 },
     tax_mode: "INCLUIDO",
-    adelanto_metodo: "Yape",
-    metodo_pago: "Yape",
+    adelanto_metodo: "YAPE",
+    metodo_pago: "YAPE",
     nota: "Llamar antes de despachar.",
   };
 }

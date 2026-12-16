@@ -693,7 +693,7 @@ describe("OrderLabelsEditor", () => {
         // Variante de Shalom.
         await userEvent.click(chip(/Shalom.*variante propia/i));
         expect(screen.getByText("requeridos por Shalom")).toBeInTheDocument();
-        expect(screen.getAllByRole("button", { name: /^Marcar como requerido por el courier: / })).toHaveLength(5);
+        expect(screen.getAllByRole("button", { name: /^Marcar como requerido por el courier: / })).toHaveLength(6);
         expect(screen.getByRole("checkbox", { name: "DNI" })).toBeInTheDocument();
 
         // Picking: sin candados ni nota.

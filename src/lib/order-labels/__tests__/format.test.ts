@@ -1,7 +1,9 @@
 import { barRuns, barcodeModules, qrMatrix } from "@/lib/labels/codes";
-import { addressText, hasText, isSafeImageUrl, labelLocation, labelZona, modalidadText, money, negativeMoney } from "@/lib/order-labels/format";
+import {
+  addressText, hasText, isSafeImageUrl, isStorePickup, labelLocation, labelZona, modalidadText, money, negativeMoney, paymentMethodName, salesChannelName,
+} from "@/lib/order-labels/format";
 import { barcodeSvg, qrSvg } from "@/lib/order-labels/svg";
-import { ORD_155373, ORD_158663, ORD_158962, parse } from "./fixtures";
+import { ORD_155373, ORD_158663, ORD_158962, ORD_TIENDA, parse } from "./fixtures";
 
 it("montos en es-PE", () => {
   expect([money(26700), money(123450), money(0)]).toEqual(["S/ 267.00", "S/ 1,234.50", "S/ 0.00"]);
@@ -38,15 +40,33 @@ it("zona", () => {
   expect(labelZona({ provincia: "Lima", departamento: "Callao" })).toBe("Provincias");
   expect(labelZona({ provincia: "Huaral", departamento: "Lima" })).toBe("Provincias");
 });
-it("modalidad: rótulo de agencia o domicilio", () => {
+it("modalidad: rótulo de agencia, domicilio o retiro en tienda", () => {
   expect(modalidadText(ORD_158663)).toBe("Recojo en agencia");
   expect(modalidadText(ORD_155373)).toBe("Envío a domicilio");
+  expect(modalidadText(ORD_TIENDA)).toBe("Retiro en tienda");
+  expect([isStorePickup(ORD_TIENDA), isStorePickup(ORD_158663), isStorePickup(ORD_155373)]).toEqual([true, false, false]);
 });
-it("dirección: agencia o domicilio, nunca courier + agencia", () => {
+it("dirección: agencia o domicilio, nunca courier + agencia; el retiro en tienda no tiene", () => {
   expect(addressText(ORD_158663)).toBe("Shalom Andahuaylas");
   expect(addressText(ORD_155373)).toBe("Av. Caminos del Inca 1250, Dpto 302");
   expect(addressText({ modalidad: "agencia", agencia: "  ", direccion: "Av. Otra 1" })).toBeNull(); // agencia sin nombre: no cae a la dirección
   expect(addressText({ modalidad: "domicilio", agencia: "Shalom X", direccion: null })).toBeNull();
+  // la dirección del cliente no es destino de un retiro en tienda, aunque llegue una
+  expect(addressText({ modalidad: "tienda", agencia: "Shalom X", direccion: "Av. Otra 1" })).toBeNull();
+});
+it("medio de pago con su nombre: todos los códigos de PaymentMethod de ms-ventas", () => {
+  const codes = ["YAPE", "PLIN", "CONTRAENTREGA", "CONTRA_ENTREGA", "BCP", "BANCO_NACION", "MERCADO_PAGO", "POS", "TRANSFERENCIA", "EFECTIVO"];
+  expect(codes.map(paymentMethodName)).toEqual(["Yape", "Plin", "Contraentrega", "Contraentrega", "BCP", "Banco de la Nación", "Mercado Pago", "POS", "Transferencia", "Efectivo"]);
+});
+it("canal con su nombre: todos los códigos de SalesChannel de ms-ventas", () => {
+  const codes = ["TIENDA_FISICA", "WHATSAPP", "INSTAGRAM", "FACEBOOK", "MARKETPLACE", "MERCADOLIBRE", "WEB", "SHEETS", "OTRO"];
+  expect(codes.map(salesChannelName)).toEqual(["Tienda física", "WhatsApp", "Instagram", "Facebook", "Marketplace", "Mercado Libre", "Web", "Google Sheets", "Otro"]);
+});
+it("nombres legibles: código desconocido tal cual (recortado), sin distinguir mayúsculas; vacío → null; nada heredado del objeto", () => {
+  expect([paymentMethodName(" mercado_pago "), salesChannelName("WhatsApp"), salesChannelName("whatsapp")]).toEqual(["Mercado Pago", "WhatsApp", "WhatsApp"]);
+  expect([paymentMethodName(" GIFT_CARD "), salesChannelName("LIVE TIKTOK"), salesChannelName("Shopify")]).toEqual(["GIFT_CARD", "LIVE TIKTOK", "Shopify"]);
+  expect([paymentMethodName(null), paymentMethodName(undefined), paymentMethodName("  "), salesChannelName(""), salesChannelName(null)]).toEqual([null, null, null, null, null]);
+  expect([paymentMethodName("constructor"), salesChannelName("toString"), salesChannelName("__proto__")]).toEqual(["constructor", "toString", "__proto__"]);
 });
 it("solo imágenes con esquemas seguros", () => {
   expect(["https://x/a.png", "blob:https://app/1", "data:image/png;base64,AA"].every(isSafeImageUrl)).toBe(true);

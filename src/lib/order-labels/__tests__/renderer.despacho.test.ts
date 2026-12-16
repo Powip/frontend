@@ -3,7 +3,7 @@ import { fullPart, renderLabel } from "@/lib/order-labels/renderer";
 import { labelSize } from "@/lib/order-labels/sizes";
 import { qrSvg } from "@/lib/order-labels/svg";
 import type { LabelOrder } from "@/lib/order-labels/types";
-import { COMPANY, ORD_155373, ORD_158663, ORD_158962, defaultTemplate, parse, renderOrder, setBlock, shalomVariant, text, withConfig } from "./fixtures";
+import { COMPANY, ORD_155373, ORD_158663, ORD_158962, ORD_TIENDA, defaultTemplate, parse, renderOrder, setBlock, shalomVariant, text, withConfig } from "./fixtures";
 
 const desp = defaultTemplate("despacho");
 const size = labelSize({ size: "10x15", a4_por_hoja: 4 }, []);
@@ -168,4 +168,44 @@ it("escapa los datos del pedido y los títulos de la plantilla", () => {
   expect(text(doc.querySelector('[data-blk="dest"] .k'))).toBe("<em>Para</em>");
   expect(text(doc.querySelector('[data-blk="cour"] .mid'))).toBe("<i>Sh</i>");
   expect(text(doc.querySelector('[data-blk="rem"] .k'))).toBe('"><script>x</script>');
+});
+
+// Adenda de la auditoría (FEAT-40): nombres legibles, referencia y retiro en tienda
+const sinOcultarVacios = withConfig(desp, { opts: { ...desp.config.opts, hideEmpty: false } });
+const destLineas = (doc: Document) => Array.from(doc.querySelectorAll('[data-blk="dest"] .t2')).map(text);
+
+it("cobro: el medio de pago llega como código y sale con su nombre, en mayúsculas; uno desconocido, tal cual", () => {
+  const v = setBlock(shalomVariant(), "cobro", { on: true, fields: { metodo: true } });
+  const banda = (metodo_pago: string) => text(render({ ...ORD_158663, metodo_pago }, v).querySelector('[data-blk="cobro"] .l'));
+  expect([banda("MERCADO_PAGO"), banda("BANCO_NACION"), banda("GIFT_CARD")]).toEqual(["COBRAR AL ENTREGAR MERCADO PAGO", "COBRAR AL ENTREGAR BANCO DE LA NACIÓN", "COBRAR AL ENTREGAR GIFT_CARD"]);
+});
+
+describe("referencia de la dirección (adenda punto 2)", () => {
+  const conRef = { ...ORD_155373, referencia: "Frente al parque" };
+  it("«Ref: …» debajo de la dirección del destinatario", () => {
+    expect(destLineas(render(conRef))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Ref: Frente al parque", "Santiago de Surco · Lima"]);
+    expect(destLineas(render(conRef, withConfig(desp, { labels: { "dest.referencia": "Referencia" } })))).toContain("Referencia: Frente al parque");
+  });
+  it("campo apagado no sale; sin referencia, con «ocultar vacíos» no sale y sin él, «Ref: —»", () => {
+    expect(destLineas(render(conRef, setBlock(desp, "dest", { fields: { referencia: false } })))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Santiago de Surco · Lima"]);
+    expect(destLineas(render(ORD_155373))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Santiago de Surco · Lima"]);
+    expect(destLineas(render(ORD_155373, sinOcultarVacios))).toEqual(["Av. Caminos del Inca 1250, Dpto 302", "Ref: —", "Santiago de Surco · Lima"]);
+  });
+});
+
+describe("retiro en tienda (adenda punto 1)", () => {
+  const conDatos = { ...ORD_TIENDA, direccion: "Av. Otra 1", referencia: "Frente al parque", distrito: "Miraflores", provincia: "Lima", departamento: "Lima" };
+  it("«Retiro en tienda» sin zona; el destinatario sin dirección, referencia ni ubicación", () => {
+    const doc = render(ORD_TIENDA);
+    expect(text(doc.querySelector('[data-blk="cour"]'))).toBe("Retiro en tienda");
+    expect(text(doc.querySelector('[data-blk="dest"]'))).toBe("Destinatario César Rojas Llanos DNI 72000111 Teléfono 952 000 111");
+    expect(text(render(ORD_TIENDA, sinOcultarVacios).querySelector('[data-blk="cour"]'))).toBe("Courier — Retiro en tienda Oficina: — Código: — Clave: —");
+  });
+  it("tampoco con «—» sin ocultar vacíos, ni si el pedido trajera dirección, referencia o ubicación", () => {
+    for (const doc of [render(ORD_TIENDA, sinOcultarVacios), render(conDatos), render(conDatos, sinOcultarVacios)]) {
+      expect(text(doc.querySelector('[data-blk="cour"]'))).not.toMatch(/Zona|Lima|Provincias|Miraflores/);
+      expect(destLineas(doc)).toEqual([]);
+      expect(text(doc.body)).not.toMatch(/Av\. Otra|Frente al parque|Miraflores/);
+    }
+  });
 });

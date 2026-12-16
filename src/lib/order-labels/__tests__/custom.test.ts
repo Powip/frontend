@@ -1,7 +1,7 @@
 import { DATA_FIELD_KEYS, dataFieldValue } from "@/lib/order-labels/dataFields";
 import { customFieldsHtml, fillVariables } from "@/lib/order-labels/custom";
 import type { CustomField, DataFieldKey } from "@/lib/order-labels/types";
-import { ORD_155373, ORD_158663, ORD_158962, defaultTemplate, parse, renderOrder, text, withConfig } from "./fixtures";
+import { ORD_155373, ORD_158663, ORD_158962, ORD_TIENDA, defaultTemplate, parse, renderOrder, text, withConfig } from "./fixtures";
 
 const o = renderOrder(ORD_158663);
 const tpl = (custom: CustomField[], opts = {}) => withConfig(defaultTemplate("picking"), { custom, opts: { hideZero: true, hideEmpty: true, loc: "dpd", ...opts } });
@@ -11,7 +11,7 @@ const loose = (f: Record<string, unknown>) => ({ ...base, ...f }) as unknown as 
 
 it("dataFieldValue: el mismo texto que imprime la etiqueta; vacío = \"\"", () => {
   expect(DATA_FIELD_KEYS.map((k) => dataFieldValue(k, o))).toEqual([
-    "ORD-158663", "18/11/26", "POR DESPACHAR", "KUNCA", "WhatsApp", "María Fernanda Quispe Huamán", "984 111 222", "70123456", "Shalom Andahuaylas",
+    "ORD-158663", "18/11/26", "", "POR DESPACHAR", "KUNCA", "WhatsApp", "María Fernanda Quispe Huamán", "984 111 222", "70123456", "Shalom Andahuaylas", "",
     "Andahuaylas", "Andahuaylas", "Apurímac", "Shalom", "Recojo en agencia", "KUNCA", "GE-202611-02552", "SH-998877", "Shalom Andahuaylas",
     "123456", "Yape", "S/ 199.00", "S/ 30.00", "S/ 169.00", "3", "3", "Llamar antes de despachar."]);
   const p = renderOrder(ORD_158962);
@@ -31,6 +31,19 @@ it("dataFieldValue: pedido entregado a domicilio, sin adelanto ni por cobrar, co
   expect([dataFieldValue("canal", blank), dataFieldValue("cliente", blank), dataFieldValue("telefono", blank), dataFieldValue("dni", blank), dataFieldValue("courier", blank)]).toEqual(["", "Ana", "", "", ""]);
   expect([dataFieldValue("items", blank), dataFieldValue("unidades", blank)]).toEqual(["0", "0"]);
 });
+it("dataFieldValue: entrega, referencia y nombres legibles del canal y del medio de pago (adenda de la auditoría)", () => {
+  const r = renderOrder({ ...ORD_155373, entrega: "20/11/26", referencia: " Frente al parque ", canal: "TIENDA_FISICA", metodo_pago: "MERCADO_PAGO" });
+  expect((["entrega", "referencia", "canal", "metodo"] as DataFieldKey[]).map((k) => dataFieldValue(k, r))).toEqual(["20/11/26", "Frente al parque", "Tienda física", "Mercado Pago"]);
+  const raros = renderOrder({ ...ORD_158663, canal: "LIVE TIKTOK", metodo_pago: "GIFT_CARD" });
+  expect([dataFieldValue("canal", raros), dataFieldValue("metodo", raros)]).toEqual(["LIVE TIKTOK", "GIFT_CARD"]);
+});
+it("dataFieldValue: retiro en tienda → modalidad «Retiro en tienda», sin dirección ni referencia aunque llegaran", () => {
+  const t = renderOrder({ ...ORD_TIENDA, direccion: "Av. Otra 1", referencia: "Frente al parque" });
+  expect((["modalidad", "direccion", "referencia", "canal"] as DataFieldKey[]).map((k) => dataFieldValue(k, t))).toEqual(["Retiro en tienda", "", "", "Tienda física"]);
+});
+it("{entrega} y {referencia} como variables", () =>
+  expect(text(parse(customFieldsHtml(tpl([{ ...base, type: "text", text: "Entregar el {entrega} · {referencia}" }]), renderOrder({ ...ORD_155373, entrega: "20/11/26", referencia: "Frente al parque" }))).body))
+    .toBe("Entregar el 20/11/26 · Frente al parque"));
 it("dataFieldValue: una clave que no existe da \"\" (ni «undefined» ni propiedades heredadas)", () => {
   expect(dataFieldValue("clave" as DataFieldKey, o)).toBe("");
   expect(dataFieldValue("constructor" as DataFieldKey, o)).toBe("");

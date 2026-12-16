@@ -3,6 +3,7 @@
  * Lo usan el renderer (picking y despacho), los campos propios y el editor.
  */
 import { formatLabelLocation } from "@/utils/orderLabelFormat";
+import { PAYMENT_METHOD_LABELS } from "@/utils/paymentMethodLabel";
 import type { LabelOrder } from "./types";
 
 const MINUS = "−";
@@ -53,18 +54,56 @@ export function labelZona(o: Pick<LabelOrder, "provincia" | "departamento">): "L
   return provincia === "lima" && departamento === "lima" ? "Lima" : "Provincias";
 }
 
+/**
+ * Retiro en la tienda del negocio (adenda de la auditoría, punto 1): la dirección del cliente no es destino, así que la
+ * etiqueta no imprime dirección, referencia, ubicación ni zona, aunque el pedido las trajera.
+ */
+export const isStorePickup = (o: Pick<LabelOrder, "modalidad">): boolean => o.modalidad === "tienda";
+
 export function modalidadText(o: Pick<LabelOrder, "modalidad">): string {
-  return o.modalidad === "agencia" ? "Recojo en agencia" : "Envío a domicilio";
+  if (o.modalidad === "agencia") return "Recojo en agencia";
+  return isStorePickup(o) ? "Retiro en tienda" : "Envío a domicilio";
 }
 
 /**
- * La agencia (recojo en agencia) o la dirección (domicilio): una sola, nunca courier + agencia.
- * Vacío o en blanco → `null`.
+ * La agencia (recojo en agencia) o la dirección (domicilio): una sola, nunca courier + agencia. El retiro en tienda no
+ * tiene. Vacío o en blanco → `null`.
  */
 export function addressText(o: Pick<LabelOrder, "modalidad" | "agencia" | "direccion">): string | null {
+  if (isStorePickup(o)) return null;
   const value = o.modalidad === "agencia" ? o.agencia : o.direccion;
   return hasText(value) ? value.trim() : null;
 }
+
+/** Nombres de los canales de venta de ms-ventas (`SalesChannel`). */
+const SALES_CHANNEL_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  TIENDA_FISICA: "Tienda física",
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook",
+  MARKETPLACE: "Marketplace",
+  MERCADOLIBRE: "Mercado Libre",
+  WEB: "Web",
+  SHEETS: "Google Sheets",
+  OTRO: "Otro",
+});
+
+/** El nombre del código (sin distinguir mayúsculas); uno que el mapa no conoce, recortado y tal cual; vacío → `null`. */
+function readableName(code: string | null | undefined, names: Readonly<Record<string, string>>): string | null {
+  if (!hasText(code)) return null;
+  const trimmed = code.trim();
+  const key = trimmed.toUpperCase();
+  return Object.prototype.hasOwnProperty.call(names, key) ? names[key] : trimmed;
+}
+
+/**
+ * Medio de pago con su nombre (`MERCADO_PAGO` → «Mercado Pago»): ms-ventas manda el código (adenda punto 7). Mismo mapa
+ * que el panel de medios de pago del pedido.
+ */
+export const paymentMethodName = (code: string | null | undefined): string | null => readableName(code, PAYMENT_METHOD_LABELS);
+
+/** Canal de venta con su nombre (`WHATSAPP` → «WhatsApp», `TIENDA_FISICA` → «Tienda física»). */
+export const salesChannelName = (code: string | null | undefined): string | null => readableName(code, SALES_CHANNEL_NAMES);
 
 /**
  * Imágenes que la etiqueta acepta: `https:`, `http:`, `blob:` y `data:image/png|jpeg`. Nada de `javascript:`,

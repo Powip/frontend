@@ -3,7 +3,7 @@ import { fullPart, renderLabel, type LabelPart } from "@/lib/order-labels/render
 import { labelSize } from "@/lib/order-labels/sizes";
 import { qrSvg } from "@/lib/order-labels/svg";
 import type { LabelOrder } from "@/lib/order-labels/types";
-import { COMPANY, ORD_155373, ORD_158663, ORD_158962, defaultTemplate, parse, renderOrder, setBlock, text, withConfig } from "./fixtures";
+import { COMPANY, ORD_155373, ORD_158663, ORD_158962, ORD_TIENDA, defaultTemplate, parse, renderOrder, setBlock, text, withConfig } from "./fixtures";
 
 const size10x15 = labelSize({ size: "10x15", a4_por_hoja: 4 }, []);
 const pick = defaultTemplate("picking");
@@ -58,9 +58,9 @@ it("ORD-158962: sin «SKU», iniciales «KC» de la tienda sin logo", () => {
 it("cadena del logo: tienda → empresa → iniciales", () => {
   expect(render(ORD_158962, pick, undefined, { ...COMPANY, logoUrl: "https://cdn.test/empresa.png" }).querySelector('[data-blk="cab"] .lg img')!.getAttribute("src")).toBe("https://cdn.test/empresa.png");
 });
-it("ORD-155373: pagado completo → banda «PAGADO · NO COBRAR S/ 0.00» y Envío visible", () => {
+it("ORD-155373: pagado completo → banda «PAGADO · NO COBRAR S/ 0.00» (con el medio del adelanto debajo) y Envío visible", () => {
   const doc = render(ORD_155373);
-  expect(text(doc.querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR");
+  expect(text(doc.querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR MERCADO PAGO");
   expect(text(doc.querySelector(".band.paid .a"))).toBe("S/ 0.00");
   expect(totRows(doc)).toContainEqual(["Envío", "S/ 10.00"]);
 });
@@ -161,4 +161,92 @@ it("oficina igual a la agencia: sale en el envío si el cliente no imprime la ag
   const sinCliente = render(ORD_158663, setBlock(pick, "cliente", { on: false }));
   expect(text(sinCliente.querySelector('[data-sub="retiro"]'))).toContain("Oficina: Shalom Andahuaylas");
   expect(text(sinCliente.body).match(/Shalom Andahuaylas/g)).toHaveLength(1);
+});
+
+// Adenda de la auditoría (FEAT-40): nombres legibles, banda pagada con su medio, entrega programada, referencia y retiro en tienda
+const sinOcultarVacios = withConfig(pick, { opts: { ...pick.config.opts, hideEmpty: false } });
+const identFechas = (doc: Document) => text(doc.querySelector('[data-blk="ident"] .t2'));
+const clienteLineas = (doc: Document) => Array.from(doc.querySelectorAll('[data-blk="cliente"] > div:first-child > div')).map(text);
+
+describe("nombres legibles: canal y medios de pago llegan como códigos (adenda punto 7)", () => {
+  it("banda en mayúsculas, adelanto y canal con su nombre (mockup L362–379, L500, L518)", () => {
+    const doc = render({ ...ORD_158663, metodo_pago: "MERCADO_PAGO", adelanto_metodo: "BANCO_NACION" });
+    expect(text(doc.querySelector(".band .l"))).toBe("POR COBRAR CONTRA ENTREGA PAGO: MERCADO PAGO Adelanto ya pagado: S/ 30.00");
+    expect(totRows(doc)).toContainEqual(["Adelanto pagado (Banco de la Nación)", "− S/ 30.00"]);
+    expect(text(render(ORD_158663).querySelector('[data-blk="cliente"]'))).toContain("Canal: WhatsApp");
+    expect(text(render(ORD_TIENDA).querySelector('[data-blk="cliente"]'))).toContain("Canal: Tienda física");
+    expect(text(render(ORD_158663).body)).not.toMatch(/WHATSAPP|\(YAPE\)/);
+  });
+  it("un código que no se conoce se imprime tal cual", () => {
+    const doc = render({ ...ORD_158663, canal: "LIVE TIKTOK", metodo_pago: "GIFT_CARD", adelanto_metodo: "Cupón" });
+    expect(text(doc.querySelector(".band .l"))).toContain("PAGO: GIFT_CARD");
+    expect(totRows(doc)).toContainEqual(["Adelanto pagado (Cupón)", "− S/ 30.00"]);
+    expect(text(doc.querySelector('[data-blk="cliente"]'))).toContain("Canal: LIVE TIKTOK");
+  });
+});
+
+describe("banda pagada con el medio del adelanto (mockup L499–501)", () => {
+  it("debajo de «PAGADO · NO COBRAR», en mayúsculas y sin «PAGO:»", () => {
+    const doc = render(ORD_155373);
+    expect(doc.querySelector(".band.paid .l br")).not.toBeNull();
+    expect(text(doc.querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR MERCADO PAGO");
+    expect(text(doc.querySelector(".band.paid .a"))).toBe("S/ 0.00");
+    // el de un pago pendiente no cuenta: el medio sale del adelanto
+    expect(text(render({ ...ORD_155373, metodo_pago: "YAPE" }).querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR MERCADO PAGO");
+  });
+  it("sin medio del adelanto no sale nada (tampoco «—»); con el método apagado, tampoco", () => {
+    const sinMedio = { ...ORD_155373, adelanto_metodo: null };
+    expect(text(render(sinMedio).querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR");
+    expect(text(render(sinMedio, sinOcultarVacios).querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR");
+    expect(render(sinMedio).querySelector(".band.paid .l br")).toBeNull();
+    expect(text(render(ORD_155373, setBlock(pick, "cobro", { fields: { metodo: false } })).querySelector(".band.paid .l"))).toBe("PAGADO · NO COBRAR");
+  });
+});
+
+describe("entrega programada (adenda punto 3)", () => {
+  const conEntrega = { ...ORD_158663, entrega: "20/11/26" };
+  it("«Entrega: <b>dd/mm/aa</b>» junto a «Creado:»", () => {
+    const doc = render(conEntrega);
+    expect(identFechas(doc)).toBe("Creado: 18/11/26 · Entrega: 20/11/26");
+    expect(Array.from(doc.querySelectorAll('[data-blk="ident"] .t2 b')).map(text)).toEqual(["18/11/26", "20/11/26"]);
+  });
+  it("título propio, campo apagado y la entrega sola sin la fecha de creación", () => {
+    expect(identFechas(render(conEntrega, withConfig(pick, { labels: { "ident.entrega": "Despachar el" } })))).toBe("Creado: 18/11/26 · Despachar el: 20/11/26");
+    expect(identFechas(render(conEntrega, setBlock(pick, "ident", { fields: { entrega: false } })))).toBe("Creado: 18/11/26");
+    expect(identFechas(render(conEntrega, setBlock(pick, "ident", { fields: { fecha: false } })))).toBe("Entrega: 20/11/26");
+  });
+  it("sin fecha: con «ocultar vacíos» no sale; sin él, «—»", () => {
+    expect(identFechas(render(ORD_158663))).toBe("Creado: 18/11/26");
+    expect(identFechas(render(ORD_158663, sinOcultarVacios))).toBe("Creado: 18/11/26 · Entrega: —");
+  });
+});
+
+describe("referencia de la dirección (adenda punto 2)", () => {
+  const conRef = { ...ORD_155373, referencia: "Frente al parque" };
+  it("«Ref: …» debajo de la dirección del cliente", () => {
+    expect(clienteLineas(render(conRef))).toEqual(["Cliente: Lucía Paredes Soto", "Tel: 987 654 321", "Dir: Av. Caminos del Inca 1250, Dpto 302", "Ref: Frente al parque"]);
+    expect(clienteLineas(render(conRef, withConfig(pick, { labels: { "cliente.referencia": "Referencia" } }))).at(-1)).toBe("Referencia: Frente al parque");
+  });
+  it("campo apagado no sale; sin referencia, con «ocultar vacíos» no sale y sin él, «Ref: —»", () => {
+    expect(clienteLineas(render(conRef, setBlock(pick, "cliente", { fields: { referencia: false } })))).not.toContain("Ref: Frente al parque");
+    expect(clienteLineas(render(ORD_155373))).toEqual(["Cliente: Lucía Paredes Soto", "Tel: 987 654 321", "Dir: Av. Caminos del Inca 1250, Dpto 302"]);
+    expect(clienteLineas(render(ORD_155373, sinOcultarVacios)).at(-1)).toBe("Ref: —");
+  });
+});
+
+describe("retiro en tienda (adenda punto 1)", () => {
+  const conDatos = { ...ORD_TIENDA, direccion: "Av. Otra 1", referencia: "Frente al parque", distrito: "Miraflores", provincia: "Lima", departamento: "Lima" };
+  it("«Retiro en tienda» como modalidad; sin dirección, ubicación ni referencia", () => {
+    const doc = render(ORD_TIENDA);
+    expect(text(doc.querySelector('[data-blk="envio"]'))).toBe("Retiro en tienda · Almacén: KUNCA");
+    expect(text(doc.querySelector('[data-blk="cliente"]'))).toBe("Cliente: César Rojas Llanos Tel: 952 000 111 Canal: Tienda física");
+    expect(doc.querySelector('[data-blk="cliente"] .zchip')).toBeNull();
+  });
+  it("tampoco con «—» sin ocultar vacíos, ni si el pedido trajera dirección, referencia o ubicación", () => {
+    for (const doc of [render(ORD_TIENDA, sinOcultarVacios), render(conDatos), render(conDatos, sinOcultarVacios)]) {
+      expect(text(doc.querySelector('[data-blk="cliente"]'))).not.toMatch(/Dir:|Agencia:|Ref:|Av\. Otra|Frente al parque|Miraflores|Lima/);
+      expect(doc.querySelector('[data-blk="cliente"] .zchip')).toBeNull();
+      expect(text(doc.querySelector('[data-blk="envio"]'))).toContain("Retiro en tienda");
+    }
+  });
 });

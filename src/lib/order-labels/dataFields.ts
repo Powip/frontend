@@ -7,12 +7,15 @@
  */
 import { orderLabelStatus } from "@/utils/orderLabelFormat";
 import type { LabelRenderOrder } from "./enrich";
-import { addressText, hasText, modalidadText, money } from "./format";
+import { addressText, hasText, isStorePickup, modalidadText, money, paymentMethodName, salesChannelName } from "./format";
 import type { DataFieldKey } from "./types";
 
-/** Claves en el orden de contratos §4 (es también el del selector del editor). */
+/**
+ * Claves en el orden de contratos §4 (es también el del selector del editor), con `entrega` y `referencia` de la adenda
+ * de la auditoría (punto 6): el mismo orden que `DATA_FIELD_KEYS` de ms-courier.
+ */
 export const DATA_FIELD_KEYS: readonly DataFieldKey[] = [
-  "numero", "fecha", "estado", "tienda", "canal", "cliente", "telefono", "dni", "direccion",
+  "numero", "fecha", "entrega", "estado", "tienda", "canal", "cliente", "telefono", "dni", "direccion", "referencia",
   "distrito", "provincia", "departamento", "courier", "modalidad", "almacen", "guia", "tracking",
   "oficina", "codigo_envio", "metodo", "total", "adelanto", "cobrar", "items", "unidades", "nota",
 ];
@@ -21,6 +24,7 @@ export const DATA_FIELD_KEYS: readonly DataFieldKey[] = [
 export const DATA_FIELD_NAMES: Record<DataFieldKey, string> = {
   numero: "Nº de pedido",
   fecha: "Fecha de creación",
+  entrega: "Fecha de entrega",
   estado: "Estado",
   tienda: "Tienda",
   canal: "Canal de venta",
@@ -28,6 +32,7 @@ export const DATA_FIELD_NAMES: Record<DataFieldKey, string> = {
   telefono: "Teléfono",
   dni: "DNI",
   direccion: "Dirección o agencia",
+  referencia: "Referencia de la dirección",
   distrito: "Distrito",
   provincia: "Provincia",
   departamento: "Departamento",
@@ -56,19 +61,22 @@ const count = (n: number): string => (Number.isFinite(n) ? String(Math.trunc(n))
 /**
  * Lo que imprime la etiqueta para el dato `key` del pedido (contratos §4 y §8): lo usan los campos propios
  * de tipo «dato», las variables `{clave}` de los textos y la ayuda del editor. Vacío o ausente → "".
- * Los montos salen formateados (`S/ 199.00`); el adelanto solo si hubo uno. No hay dato «clave».
+ * Los montos salen formateados (`S/ 199.00`); el adelanto solo si hubo uno. No hay dato «clave». Canal y medio de pago
+ * salen con su nombre («WhatsApp», «Yape»); un retiro en tienda no tiene dirección ni referencia.
  */
 export function dataFieldValue(key: DataFieldKey, order: LabelRenderOrder): string {
   switch (key) {
     case "numero": return str(order.numero);
     case "fecha": return str(order.fecha);
+    case "entrega": return str(order.entrega);
     case "estado": return orderLabelStatus(str(order.estado));
     case "tienda": return str(order.tienda?.nombre);
-    case "canal": return str(order.canal);
+    case "canal": return salesChannelName(order.canal) ?? "";
     case "cliente": return str(order.cliente?.nombre);
     case "telefono": return str(order.cliente?.telefono);
     case "dni": return str(order.cliente?.dni);
     case "direccion": return addressText(order) ?? "";
+    case "referencia": return isStorePickup(order) ? "" : str(order.referencia);
     case "distrito": return str(order.distrito);
     case "provincia": return str(order.provincia);
     case "departamento": return str(order.departamento);
@@ -79,7 +87,7 @@ export function dataFieldValue(key: DataFieldKey, order: LabelRenderOrder): stri
     case "tracking": return str(order.tracking);
     case "oficina": return str(order.oficina);
     case "codigo_envio": return str(order.codigo_envio);
-    case "metodo": return str(order.metodo_pago);
+    case "metodo": return paymentMethodName(order.metodo_pago) ?? "";
     case "total": return money(order.montos.total);
     case "adelanto": return order.montos.adelanto > 0 ? money(order.montos.adelanto) : "";
     case "cobrar": return money(Math.max(0, order.montos.por_cobrar));
