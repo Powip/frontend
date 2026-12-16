@@ -33,6 +33,8 @@ import {
 } from "@/hooks/useCrmChat";
 import { useCallPermission } from "@/hooks/useCallSessions";
 import { useChatSuggestion } from "@/hooks/useChatSuggestion";
+import { useSendMaterialToChat } from "@/hooks/useCrmContent";
+import type { QuickReplyMaterial } from "@/types/crmQuickReplies";
 import type { Conversation, Message } from "@/types/crm";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import ChatHeader from "./ChatHeader";
@@ -45,6 +47,7 @@ import SaveTestimonyButton, { canSaveAsTestimony } from "./SaveTestimonyButton";
 import { SendImageButton } from "./SendImageButton";
 import { appendLine } from "./quotes";
 import ContentChatBar from "./ContentChatBar";
+import QuickRepliesBar from "./QuickRepliesBar";
 import { PresenceBanner } from "./Presence";
 import ChatBanners from "./ChatBanners";
 import QueueReasonBar from "./QueueReasonBar";
@@ -229,6 +232,10 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
   const older = useLoadOlder(conversationId);
 
   const [text, setText] = useState("");
+  /** Adjunto de una respuesta rápida: viaja con el próximo mensaje (texto como pie). */
+  const [pendingMedia, setPendingMedia] = useState<QuickReplyMaterial | null>(null);
+  const sendMaterial = useSendMaterialToChat(conversationId);
+  useEffect(() => setPendingMedia(null), [conversationId]);
   const [mode, setMode] = useState<"message" | "note">("message");
   const [noteText, setNoteText] = useState("");
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -338,9 +345,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
 
   const submit = () => {
     const body = text.trim();
-    if (!body || !canType || send.isPending) return;
+    if (!body || !canType || send.isPending || sendMaterial.isPending) return;
     // Lo que uno mismo envía siempre se ve: baja al final.
     pinned.current = true;
+    if (pendingMedia) {
+      // Respuesta rápida con adjunto: el material sale con el texto como pie de foto.
+      const media = pendingMedia;
+      sendMaterial.mutate(
+        { materialId: media.id, caption: body },
+        { onSuccess: () => { setText(""); setPendingMedia(null); } },
+      );
+      return;
+    }
     setText("");
     send.mutate({ body, tempId: `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
   };
@@ -585,6 +601,18 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
         ) : (
         <>
         {isSocialChannel(conversation) && <SocialComposer conversationId={conversation.id} disabled={!canType} />}
+        <QuickRepliesBar
+          storeId={conversation.storeId ?? null}
+          text={text}
+          disabled={!canType}
+          pending={pendingMedia}
+          onPick={(reply) => {
+            setText(reply.body);
+            setPendingMedia(reply.material);
+            boxRef.current?.focus();
+          }}
+          onClearPending={() => setPendingMedia(null)}
+        />
         <div className="flex items-end gap-2">
           <Textarea
             ref={boxRef}
@@ -617,7 +645,11 @@ export default function ChatPanel({ conversationId, onBack }: Props) {
           {IMAGE_CHANNELS.includes(conversation.channel) && (
             <SendImageButton conversationId={conversation.id} disabled={!canType || closed} />
           )}
-          <Button onClick={submit} disabled={!canType || !text.trim()} aria-label="Enviar mensaje">
+          <Button
+            onClick={submit}
+            disabled={!canType || !text.trim() || sendMaterial.isPending}
+            aria-label="Enviar mensaje"
+          >
             <Send />
           </Button>
         </div>
