@@ -1,6 +1,6 @@
 import axiosAuth from "@/lib/axiosAuth";
 import { API } from "@/lib/api";
-import type { StoreProduct, StoreProductPatch } from "@/types/crmStoreProducts";
+import type { CorePromosResponse, StoreProduct, StoreProductPatch } from "@/types/crmStoreProducts";
 
 const BASE = `${API.crm}/crm/store-products`;
 const enc = encodeURIComponent;
@@ -23,4 +23,13 @@ export async function updateStoreProduct(id: string, patch: StoreProductPatch): 
 /** Supervisor o administrador: quita el producto de la lista (no lo borra del catálogo). */
 export async function removeStoreProduct(id: string): Promise<void> {
   await axiosAuth.delete(`${BASE}/${enc(id)}`);
+}
+
+/** Promociones vigentes de Core para la tienda (todas; `inCrm` dice cuáles aplica el chat) y la regla de precio. */
+export async function getStorePromos(storeId: string): Promise<CorePromosResponse> {
+  const data = (await axiosAuth.get<CorePromosResponse>(`${BASE}/promos`, { params: { storeId } })).data;
+  return {
+    promos: Array.isArray(data?.promos) ? data.promos : [],
+    priceRule: data?.priceRule === "promo" || data?.priceRule === "pauta" ? data.priceRule : "menor",
+  };
 }

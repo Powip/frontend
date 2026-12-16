@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addStoreProducts,
+  getStorePromos,
   listStoreProducts,
   removeStoreProduct,
   updateStoreProduct,
@@ -12,6 +13,7 @@ import type { StoreProductPatch } from "@/types/crmStoreProducts";
 export const storeProductKeys = {
   all: ["crm", "store-products"] as const,
   list: (storeId: string) => ["crm", "store-products", storeId] as const,
+  promos: (storeId: string) => ["crm", "store-products", "promos", storeId] as const,
 };
 
 export function useStoreProducts(storeId: string | null) {
@@ -55,5 +57,16 @@ export function useStoreCatalog(search: string, storeId: string | null, enabled:
     enabled: enabled && !!storeId,
     retry: false,
     staleTime: 30_000,
+  });
+}
+
+/** Promociones de Core de la tienda y la regla de precio (v16, 17.2). */
+export function useStorePromos(storeId: string | null) {
+  return useQuery({
+    queryKey: storeProductKeys.promos(storeId ?? ""),
+    queryFn: () => getStorePromos(storeId as string),
+    enabled: !!storeId,
+    retry: false,
+    staleTime: 60_000,
   });
 }

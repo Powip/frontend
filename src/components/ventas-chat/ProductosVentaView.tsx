@@ -8,21 +8,52 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { crmError } from "@/services/crmService";
 import { useCrmMe } from "@/hooks/useCrmMe";
-import { useRemoveStoreProduct, useStoreProducts, useUpdateStoreProduct } from "@/hooks/useCrmStoreProducts";
+import {
+  useRemoveStoreProduct,
+  useStoreProducts,
+  useUpdateStoreProduct,
+} from "@/hooks/useCrmStoreProducts";
 import type { StoreProduct } from "@/types/crmStoreProducts";
 import ConfirmDialog from "./ConfirmDialog";
 import { CRM_UNREACHABLE } from "./ConversationList";
 import { formatMoney } from "./format";
-import { AddProductsDialog, EditProductDialog, ProductThumb } from "./ProductosVentaDialogs";
+import {
+  AddProductsDialog,
+  EditProductDialog,
+  ProductThumb,
+} from "./ProductosVentaDialogs";
 import RompeVistoConfigDialog from "./RompeVistoConfigDialog";
-import { PRODUCTS_BANNER, PRODUCTS_EMPTY, PRODUCTS_EMPTY_HINT, productKpis } from "./productosVenta";
+import CorePromosTab from "./CorePromosTab";
+import {
+  PRODUCTS_BANNER,
+  PRODUCTS_EMPTY,
+  PRODUCTS_EMPTY_HINT,
+  productKpis,
+} from "./productosVenta";
 import { storeColor } from "@/types/crmQueues";
 
-function Kpi({ label, value, hint, tone }: { label: string; value: number; hint: string; tone?: "amber" }) {
+function Kpi({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  tone?: "amber";
+}) {
   return (
     <div className="min-w-0 rounded-md border bg-card p-2 sm:p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("text-xl font-semibold tabular-nums sm:text-2xl", tone === "amber" && "text-amber-600")}>{value}</p>
+      <p
+        className={cn(
+          "text-xl font-semibold tabular-nums sm:text-2xl",
+          tone === "amber" && "text-amber-600",
+        )}
+      >
+        {value}
+      </p>
       <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
@@ -33,11 +64,16 @@ function PriceCell({ p }: { p: StoreProduct }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
       {differs && p.storePrice !== null && (
-        <span className="whitespace-nowrap text-xs text-muted-foreground line-through" data-testid="store-price-struck">
+        <span
+          className="whitespace-nowrap text-xs text-muted-foreground line-through"
+          data-testid="store-price-struck"
+        >
           {formatMoney(p.storePrice)}
         </span>
       )}
-      <span className="whitespace-nowrap font-semibold text-red-600">{p.salePrice === null ? "—" : formatMoney(p.salePrice)}</span>
+      <span className="whitespace-nowrap font-semibold text-red-600">
+        {p.salePrice === null ? "—" : formatMoney(p.salePrice)}
+      </span>
     </div>
   );
 }
@@ -57,10 +93,21 @@ interface RowProps {
   onRompeVisto: () => void;
 }
 
-function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove, onRompeVisto }: RowProps) {
+function ProductRow({
+  p,
+  canEdit,
+  busy,
+  onToggle,
+  onEdit,
+  onRemove,
+  onRompeVisto,
+}: RowProps) {
   const name = p.name ?? "Producto sin nombre";
   return (
-    <tr className="border-b last:border-0 align-top" data-testid="store-product-row">
+    <tr
+      className="border-b last:border-0 align-top"
+      data-testid="store-product-row"
+    >
       <td className="p-2">
         <div className="flex min-w-[12rem] items-center gap-2">
           <ProductThumb url={p.imageUrl} name={name} />
@@ -77,7 +124,9 @@ function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove, onRompeVisto
         <PriceCell p={p} />
       </td>
       <td className="p-2 text-right">
-        <span className="font-semibold tabular-nums">{p.stock === null ? "—" : p.stock}</span>
+        <span className="font-semibold tabular-nums">
+          {p.stock === null ? "—" : p.stock}
+        </span>
         {p.stock === 0 ? (
           <p className="text-xs text-red-600">agotado</p>
         ) : (
@@ -110,10 +159,22 @@ function ProductRow({ p, canEdit, busy, onToggle, onEdit, onRemove, onRompeVisto
             <Button type="button" size="sm" variant="outline" onClick={onEdit}>
               <Pencil /> Editar
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={onRompeVisto} aria-label={`Rompe visto de ${name}`}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onRompeVisto}
+              aria-label={`Rompe visto de ${name}`}
+            >
               <Clock /> Rompe visto
             </Button>
-            <Button type="button" size="sm" variant="ghost" aria-label={`Quitar ${name}`} onClick={onRemove}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={`Quitar ${name}`}
+              onClick={onRemove}
+            >
               <Trash2 />
             </Button>
           </div>
@@ -138,12 +199,19 @@ export default function ProductosVentaView() {
   const [editing, setEditing] = useState<StoreProduct | null>(null);
   const [removing, setRemoving] = useState<StoreProduct | null>(null);
   const [rompeVisto, setRompeVisto] = useState<StoreProduct | null>(null);
+  const [view, setView] = useState<"prod" | "promos">("prod");
   const items = useMemo(() => list.data ?? [], [list.data]);
   const kpis = productKpis(items);
-  const existing = useMemo(() => new Set(items.map((p) => p.productId)), [items]);
+  const existing = useMemo(
+    () => new Set(items.map((p) => p.productId)),
+    [items],
+  );
 
   const toggle = (p: StoreProduct, active: boolean) =>
-    update.mutate({ id: p.id, patch: { active } }, { onError: (err) => toast.error(crmError(err).message) });
+    update.mutate(
+      { id: p.id, patch: { active } },
+      { onError: (err) => toast.error(crmError(err).message) },
+    );
 
   if (!stores.length) {
     return (
@@ -175,77 +243,140 @@ export default function ProductosVentaView() {
             </Button>
           ))}
         </div>
-        {isSupervisor && (
-          <Button type="button" onClick={() => setAdding(true)} disabled={!storeId}>
+        {isSupervisor && view === "prod" && (
+          <Button
+            type="button"
+            onClick={() => setAdding(true)}
+            disabled={!storeId}
+          >
             <Plus /> Agregar productos
           </Button>
         )}
       </div>
 
-      <div className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-        <Boxes className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-        <p>
-          <b>{PRODUCTS_BANNER.split(".")[0]}.</b>
-          {PRODUCTS_BANNER.slice(PRODUCTS_BANNER.indexOf(".") + 1)} El precio y el stock vienen de Productos y del
-          almacén de la tienda.
-        </p>
+      <div
+        role="group"
+        aria-label="Vista"
+        className="inline-flex rounded-md border bg-muted/40 p-0.5"
+      >
+        {(
+          [
+            ["prod", "Productos"],
+            ["promos", "Promociones de Core"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={view === k}
+            onClick={() => setView(k)}
+            className={cn(
+              "rounded px-3 py-1 text-sm",
+              view === k
+                ? "bg-background font-semibold shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <Kpi label="Activos en el chat" value={kpis.active} hint={`de ${kpis.total} elegidos · ${store?.name ?? ""}`} />
-        <Kpi label="Últimas unidades" value={kpis.lastUnits} hint="3 o menos en stock" tone="amber" />
-        <Kpi label="Precio de pauta distinto" value={kpis.pautaDiff} hint="al precio de tienda" />
-      </div>
-
-      <div className="overflow-x-auto rounded-md border bg-card">
-        {list.isLoading ? (
-          <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Cargando productos…
-          </p>
-        ) : list.isError ? (
-          <p role="alert" className="p-4 text-sm text-destructive">
-            {crmError(list.error).unreachable ? CRM_UNREACHABLE : crmError(list.error).message}
-          </p>
-        ) : items.length === 0 ? (
-          <div className="flex flex-col items-center gap-1 p-8 text-center text-sm">
-            <Boxes className="h-6 w-6 text-muted-foreground" aria-hidden />
-            <b>{PRODUCTS_EMPTY}</b>
-            <span className="max-w-md text-muted-foreground">{PRODUCTS_EMPTY_HINT}</span>
+      {view === "promos" && storeId ? (
+        <CorePromosTab
+          storeId={storeId}
+          storeName={store?.name ?? ""}
+          canEdit={isSupervisor}
+        />
+      ) : (
+        <>
+          <div className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
+            <Boxes
+              className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+              aria-hidden
+            />
+            <p>
+              <b>{PRODUCTS_BANNER.split(".")[0]}.</b>
+              {PRODUCTS_BANNER.slice(PRODUCTS_BANNER.indexOf(".") + 1)} El
+              precio y el stock vienen de Productos y del almacén de la tienda.
+            </p>
           </div>
-        ) : (
-          <table className="w-full min-w-[52rem] text-sm">
-            <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="p-2 font-medium">Producto</th>
-                <th className="p-2 font-medium">Tienda / pauta</th>
-                <th className="p-2 text-right font-medium">Disponible</th>
-                <th className="p-2 font-medium">Ofrece además</th>
-                <th className="p-2 font-medium">Si no hay stock</th>
-                <th className="p-2 font-medium">En el chat</th>
-                <th className="p-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((p) => (
-                <ProductRow
-                  key={p.id}
-                  p={p}
-                  canEdit={isSupervisor}
-                  busy={update.isPending}
-                  onToggle={(on) => toggle(p, on)}
-                  onEdit={() => setEditing(p)}
-                  onRemove={() => setRemoving(p)}
-                  onRompeVisto={() => setRompeVisto(p)}
-                />
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      {!isSupervisor && (
-        <p className="text-xs text-muted-foreground">
-          <Badge variant="outline">Solo lectura</Badge> La lista la cambia una supervisora o la administradora.
-        </p>
+
+          <div className="grid grid-cols-3 gap-2">
+            <Kpi
+              label="Activos en el chat"
+              value={kpis.active}
+              hint={`de ${kpis.total} elegidos · ${store?.name ?? ""}`}
+            />
+            <Kpi
+              label="Últimas unidades"
+              value={kpis.lastUnits}
+              hint="3 o menos en stock"
+              tone="amber"
+            />
+            <Kpi
+              label="Precio de pauta distinto"
+              value={kpis.pautaDiff}
+              hint="al precio de tienda"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-md border bg-card">
+            {list.isLoading ? (
+              <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Cargando productos…
+              </p>
+            ) : list.isError ? (
+              <p role="alert" className="p-4 text-sm text-destructive">
+                {crmError(list.error).unreachable
+                  ? CRM_UNREACHABLE
+                  : crmError(list.error).message}
+              </p>
+            ) : items.length === 0 ? (
+              <div className="flex flex-col items-center gap-1 p-8 text-center text-sm">
+                <Boxes className="h-6 w-6 text-muted-foreground" aria-hidden />
+                <b>{PRODUCTS_EMPTY}</b>
+                <span className="max-w-md text-muted-foreground">
+                  {PRODUCTS_EMPTY_HINT}
+                </span>
+              </div>
+            ) : (
+              <table className="w-full min-w-[52rem] text-sm">
+                <thead className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="p-2 font-medium">Producto</th>
+                    <th className="p-2 font-medium">Tienda / pauta</th>
+                    <th className="p-2 text-right font-medium">Disponible</th>
+                    <th className="p-2 font-medium">Ofrece además</th>
+                    <th className="p-2 font-medium">Si no hay stock</th>
+                    <th className="p-2 font-medium">En el chat</th>
+                    <th className="p-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((p) => (
+                    <ProductRow
+                      key={p.id}
+                      p={p}
+                      canEdit={isSupervisor}
+                      busy={update.isPending}
+                      onToggle={(on) => toggle(p, on)}
+                      onEdit={() => setEditing(p)}
+                      onRemove={() => setRemoving(p)}
+                      onRompeVisto={() => setRompeVisto(p)}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          {!isSupervisor && (
+            <p className="text-xs text-muted-foreground">
+              <Badge variant="outline">Solo lectura</Badge> La lista la cambia
+              una supervisora o la administradora.
+            </p>
+          )}
+        </>
       )}
 
       {storeId && (
@@ -258,7 +389,12 @@ export default function ProductosVentaView() {
         />
       )}
       {storeId && (
-        <EditProductDialog product={editing} others={items} storeId={storeId} onClose={() => setEditing(null)} />
+        <EditProductDialog
+          product={editing}
+          others={items}
+          storeId={storeId}
+          onClose={() => setEditing(null)}
+        />
       )}
       {rompeVisto && (
         <RompeVistoConfigDialog

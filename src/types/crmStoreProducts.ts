@@ -45,3 +45,38 @@ export interface StoreProductPatch {
 
 /** Tope de upsells por producto (igual que ms-crm). */
 export const UPSELLS_MAX = 5;
+
+/** Qué precio se cobra si hay precio de pauta y una promoción de Core a la vez (v16, 17.2). */
+export type PromoPriceRule = "menor" | "promo" | "pauta";
+
+/** Promoción de Core › Packs y promociones vista desde el chat (v16, 17.2). Igual que ms-crm. */
+export interface CorePromo {
+  id: string;
+  name: string;
+  /** VOLUME, GIFT o CAMPAIGN. */
+  type: string;
+  typeLabel: string;
+  rule: string;
+  detail: string;
+  combinable: boolean;
+  /** Códigos de canal de Core; vacío = todos los canales. */
+  channels: string[];
+  /** La aplica el chat: tiene el canal POWIP CRM o no tiene canales. */
+  inCrm: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  productIds: string[];
+  variantIds: string[];
+  allProducts: boolean;
+  minQty: number | null;
+  packPrice: number | null;
+  unitPrice: number | null;
+  discountType: string | null;
+  discountValue: number | null;
+  productDiscounts: Array<{ productId: string; discountType: string | null; discountValue: number | null }>;
+}
+
+export interface CorePromosResponse {
+  promos: CorePromo[];
+  priceRule: PromoPriceRule;
+}

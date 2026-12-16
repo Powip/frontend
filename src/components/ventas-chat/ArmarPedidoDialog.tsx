@@ -24,6 +24,7 @@ import type {
 } from "@/types/quotations";
 import ArmarPedidoTools from "./ArmarPedidoTools";
 import UpsellBox from "./UpsellBox";
+import CorePromosBox from "./CorePromosBox";
 import CustomerPhoneField from "./CustomerPhoneField";
 import { NATIVE_SELECT_CLASS, phoneForCustomer, showPhone } from "./format";
 import {
@@ -371,6 +372,7 @@ export default function ArmarPedidoDialog({
               <span data-testid="armar-total">{money(total)}</span>
             </p>
             <UpsellBox storeId={storeId} inventoryId={inventoryId} cart={cart} setCart={setCart} />
+            <CorePromosBox storeId={storeId} cart={cart} setCart={setCart} />
           </div>
         </div>
 

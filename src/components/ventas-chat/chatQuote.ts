@@ -17,6 +17,10 @@ export interface CartLine {
   unitPrice: number;
   quantity: number;
   stock: number;
+  /** Precio antes de aplicar una promo de Core (para devolverlo si la promo se cae). */
+  listPrice?: number;
+  /** Promo de Core aplicada a la línea (v16, 17.2). */
+  promoId?: string;
 }
 
 /** Lo que hace falta para crear un POWIP Link desde el chat. */
