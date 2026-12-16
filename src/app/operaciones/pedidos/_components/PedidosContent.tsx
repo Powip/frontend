@@ -40,6 +40,7 @@ import { exportSalesToExcel } from "@/utils/exportSalesExcel";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
 import { toLabelOrderContext } from "@/utils/printOrderLabel";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import { useLabelTemplates } from "@/hooks/useOrderLabels";
 import { describeReceiptError, summarizeReceiptFailures, type ReceiptFailure } from "@/utils/receipt-error-message";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
@@ -139,6 +140,12 @@ export function PedidosContent() {
   const printWindows = useRef(new Set<Window>());
   const labels = useOrderLabelPrint();
   const { enabled: labelsEnabled, open: openLabels } = labels;
+  // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados, solo con la bandera prendida. Mismas
+  // plantillas que la bandera (una sola consulta); si la última carga falló, la columna muestra «—».
+  const labelTemplates = useLabelTemplates();
+  const dispatchLabels = labelsEnabled
+    ? { templates: labelTemplates.isSuccess ? labelTemplates.data : null }
+    : null;
   useEffect(() => {
     setIsBulkLoading(false);
     return () => {
@@ -958,6 +965,7 @@ export function PedidosContent() {
               guideReturn={guideReturn}
               onGuideReturnHandled={clearGuideReturn}
               assignedToGuide={assignedToGuide}
+              dispatchLabels={dispatchLabels}
             />
           )}
           {(activeTab === "camino" || activeTab === "despachados") && (

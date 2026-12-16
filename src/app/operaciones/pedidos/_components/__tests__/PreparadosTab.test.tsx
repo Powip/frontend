@@ -246,6 +246,8 @@ import { emptyTabState, type OperationsTabData } from "../tabState";
 import type { GuideReviewReturn } from "../guideReviewReturn";
 import type { PedidosActions, Sale } from "../types";
 import type { OrderStatus } from "@/interfaces/IOrder";
+import { defaultTemplate, shalomVariant, templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -330,7 +332,10 @@ function makeData(sales: Sale[], overrides: Partial<OperationsTabData> = {}): Op
 function renderTab(
   sales: Sale[],
   actions: PedidosActions = makeActions(),
-  extra: { guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState> } = {},
+  extra: {
+    guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState>;
+    dispatchLabels?: { templates: LabelTemplatesResponse | null } | null;
+  } = {},
 ) {
   const onState = extra.onState ?? jest.fn();
   const state = extra.state ?? emptyTabState();
@@ -344,6 +349,7 @@ function renderTab(
       guideReturn={extra.guideReturn}
       onGuideReturnHandled={extra.onGuideReturnHandled}
       assignedToGuide={assignedToGuide}
+      dispatchLabels={extra.dispatchLabels}
     />
   );
   const view = render(ui(sales), { wrapper: OrderDetailModalProvider });
@@ -827,5 +833,67 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
   it("sin zona calculada no la inventa", () => {
     renderTab([makeSale({ id: "a", orderNumber: "ORD-A", district: "Miraflores", city: "Lima", province: "Lima", deliveryZone: null })]);
     expect(cell("ORD-A", "Distrito")).toHaveTextContent(/^Miraflores$/);
+  });
+});
+
+// FEAT-40 (auditoría #19, mockup L810–819): con la bandera prendida, cada pedido por despachar muestra qué etiqueta de
+// despacho le toca, resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
+describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => {
+  const BASE_HEADERS = ["", "N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Courier de la venta", "Envío cobrado", "Total / Saldo", "Subestado", "Acciones"];
+  const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+  const cell = (orderNumber: string, header: string) => {
+    const row = screen.getByText(orderNumber).closest("tr") as HTMLElement;
+    return within(row).getAllByRole("cell")[headers().indexOf(header)];
+  };
+  const templates = templatesResponse({
+    couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-olva", name: "Olva Courier" }, { id: "cour-indriver", name: "Indriver 1" }],
+    despacho: {
+      general: defaultTemplate("despacho"),
+      // La de un courier desactivado no vale (vuelve a la General), como al imprimir.
+      variants: [shalomVariant(), shalomVariant({ id: "tpl-olva", courier_id: "cour-olva" }), shalomVariant({ id: "tpl-x", courier_id: "cour-inactivo" })],
+    },
+  });
+  const sales = () => [
+    makeSale({ id: "a", orderNumber: "ORD-A", courierId: "COUR-SHALOM", courier: "Otro nombre" }),
+    makeSale({ id: "b", orderNumber: "ORD-B", courierId: null, courier: "olva" }),
+    makeSale({ id: "c", orderNumber: "ORD-C", courierId: "cour-indriver", courier: "Indriver 1" }),
+    makeSale({ id: "d", orderNumber: "ORD-D", courierId: null, courier: null }),
+    makeSale({ id: "e", orderNumber: "ORD-E", courierId: "cour-inactivo", courier: "Shalom" }),
+  ];
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("con la bandera apagada (sin la columna) la tabla queda idéntica", () => {
+    renderTab(sales());
+    expect(headers()).toEqual(BASE_HEADERS);
+    expect(screen.queryByText("General")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Variante /)).not.toBeInTheDocument();
+  });
+
+  it("chip «General» o «Variante <courier>» por pedido, resuelto como la impresión", () => {
+    renderTab(sales(), makeActions(), { dispatchLabels: { templates } });
+    expect(headers()).toEqual([...BASE_HEADERS.slice(0, -1), "Etiqueta de despacho", "Acciones"]);
+    // Con id manda el id (sin mirar el nombre); sin id, el nombre normalizado («olva» = «Olva Courier»).
+    expect(cell("ORD-A", "Etiqueta de despacho")).toHaveTextContent(/^Variante Shalom$/);
+    expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^Variante Olva Courier$/);
+    // Sin variante propia, sin courier o con un courier desactivado: la General.
+    expect(cell("ORD-C", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+    expect(cell("ORD-D", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+    expect(cell("ORD-E", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+  });
+
+  it("si las plantillas todavía no cargaron o fallaron, «—»", () => {
+    renderTab(sales().slice(0, 2), makeActions(), { dispatchLabels: { templates: null } });
+    expect(headers()).toContain("Etiqueta de despacho");
+    expect(cell("ORD-A", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
+    expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
+  });
+
+  it("sin pedidos, el aviso ocupa también la columna nueva (y sin ella, las de hoy)", () => {
+    const { unmount } = renderTab([], makeActions(), { dispatchLabels: { templates } });
+    expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "11");
+    unmount();
+    renderTab([]);
+    expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "10");
   });
 });
