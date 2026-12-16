@@ -6,7 +6,9 @@
  *
  * - **Texto:** con «Insertar dato del pedido», que pone `{clave}` en el cursor (o en lugar de la selección; sin tocar
  *   el campo, al final) y devuelve el foco con el cursor después del dato. Si pasaría de 120 caracteres, avisa.
- * - **Imagen:** el archivo elegido lo prepara la pantalla (`onPickImage`); aquí solo se ve la miniatura y el tamaño.
+ * - **Imagen:** el archivo elegido lo prepara la pantalla (`onPickImage`); aquí solo se ve la miniatura y el tamaño. Sin
+ *   imagen, «Usar ejemplo “Frágil”» (mockup L733) manda por el mismo `onPickImage` el sello del mockup ya pasado a PNG
+ *   (`fragileSampleFile`, que todavía se está armando): queda pendiente y se sube al guardar, como un archivo elegido.
  * - **Dato del pedido:** el dato y su título; la ayuda muestra cómo sale en el pedido de la vista previa, o por qué no
  *   sale (no cumple «Mostrar en»; está vacío y la plantilla oculta los vacíos), con la misma regla del renderer.
  * - **Alineación:** el recuadro y el destacado se imprimen siempre centrados (`custom.ts`), así que con ellos el
@@ -36,13 +38,15 @@ import {
   removeCustomField,
   updateCustomField,
 } from "./advancedEdits";
+import { fragileSampleFile } from "./sampleImage";
 
 export interface CustomFieldsPanelProps {
   template: LabelTemplate;
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
   /** El pedido que muestra la vista previa (para la ayuda de «Dato del pedido»); null mientras no hay uno. */
   sampleOrder: LabelRenderOrder | null;
-  onPickImage(index: number, file: File): void;
+  /** Imagen del campo `index`: el archivo elegido, o el ejemplo «Frágil» mientras se arma (`fragileSampleFile`). */
+  onPickImage(index: number, file: File | Promise<File>): void;
 }
 
 const TEXT_TOO_LONG = `El texto puede tener hasta ${CUSTOM_TEXT_MAX} caracteres.`;
@@ -91,6 +95,9 @@ const GRID = "grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5";
 const HINT = "text-xs text-muted-foreground";
 const SMALL_BUTTON =
   "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border bg-white px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
+/** `.btn.ghost.sm` del mockup: sin borde ni fondo, en el color principal. */
+const GHOST_SMALL_BUTTON =
+  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-transparent bg-transparent px-[11px] py-1.5 text-[12.5px] font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
 
 const isDataKey = (value: string): value is DataFieldKey => (DATA_FIELD_KEYS as readonly string[]).includes(value);
 
@@ -105,7 +112,7 @@ interface FieldProps {
   /** `opts.hideEmpty` de la plantilla: un dato vacío no se imprime. */
   hideEmpty: boolean;
   onChange(edit: (t: LabelTemplate) => LabelTemplate): void;
-  onPickImage(index: number, file: File): void;
+  onPickImage(index: number, file: File | Promise<File>): void;
 }
 
 /** Un `<select>` con su rótulo (`.lbf`) y, si hace falta, una ayuda debajo que lo describe. */
@@ -262,6 +269,11 @@ function ImageBody({ field, index, onChange, onPickImage }: FieldProps) {
           {src ? "Cambiar imagen" : "Subir imagen"}
           <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={choose} />
         </label>
+        {!src && (
+          <button type="button" onClick={() => onPickImage(index, fragileSampleFile())} className={GHOST_SMALL_BUTTON}>
+            Usar ejemplo “Frágil”
+          </button>
+        )}
         <select
           aria-label="Tamaño de la imagen"
           value={field.img_size ?? "m"}

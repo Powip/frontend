@@ -16,9 +16,11 @@ import type { CustomField, LabelTemplate, LabelTipo } from "@/lib/order-labels/t
 import { CUSTOM_TEXT_MAX, newCustomField } from "../advancedEdits";
 import { CustomFieldsPanel } from "../CustomFieldsPanel";
 import { fictitiousSampleOrder } from "../sampleOrder";
+import { fragileSampleFile } from "../sampleImage";
 import { labelTemplateFixture } from "./fixtures";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("../sampleImage", () => ({ ...jest.requireActual("../sampleImage"), fragileSampleFile: jest.fn() }));
 
 const tpl = (tipo: LabelTipo): LabelTemplate => labelTemplateFixture(tipo);
 const withCustom = (...c: CustomField[]) => { const t = tpl("despacho"); return { ...t, config: { ...t.config, custom: c } }; };
@@ -213,6 +215,52 @@ describe("CustomFieldsPanel", () => {
     expect(within(card(2)).getByRole("img")).toHaveAttribute("src", "data:image/png;base64,AA");
     expect(within(card(2)).getByLabelText("Cambiar imagen")).toBeInTheDocument();
     expect(within(card(2)).queryByText("Sin imagen")).not.toBeInTheDocument();
+  });
+
+  describe("«Usar ejemplo “Frágil”» (mockup L733)", () => {
+    const SAMPLE = "Usar ejemplo “Frágil”";
+
+    it("solo en un campo de imagen sin imagen; deja el ejemplo en ese campo por el mismo camino que un archivo elegido", async () => {
+      const sample = new File(["png"], "fragil.png", { type: "image/png" });
+      jest.mocked(fragileSampleFile).mockResolvedValue(sample);
+      const onPickImage = jest.fn();
+      const base = withCustom(newCustomField("text"), newCustomField("img"), newCustomField("data"));
+      const { rerender } = render(<CustomFieldsPanel template={base} onChange={jest.fn()} sampleOrder={null} onPickImage={onPickImage} />);
+      expect(within(card(1)).queryByRole("button", { name: SAMPLE })).not.toBeInTheDocument();
+      expect(within(card(3)).queryByRole("button", { name: SAMPLE })).not.toBeInTheDocument();
+
+      const button = within(card(2)).getByRole("button", { name: SAMPLE });
+      expect(button).toHaveAttribute("type", "button");
+      await userEvent.click(button);
+      expect(fragileSampleFile).toHaveBeenCalledTimes(1);
+      expect(onPickImage).toHaveBeenCalledTimes(1);
+      const [index, file] = onPickImage.mock.calls[0];
+      expect(index).toBe(1);
+      await expect(file).resolves.toBe(sample);
+
+      // Con una imagen ya puesta, el botón no está (como el mockup: `c.img ? '' : …`).
+      const withImage = withCustom(newCustomField("text"), { ...newCustomField("img"), img_url: "data:image/png;base64,AA" });
+      rerender(<CustomFieldsPanel template={withImage} onChange={jest.fn()} sampleOrder={null} onPickImage={onPickImage} />);
+      expect(within(card(2)).queryByRole("button", { name: SAMPLE })).not.toBeInTheDocument();
+    });
+
+    it("va entre «Subir imagen» y el tamaño, como el mockup", () => {
+      render(<CustomFieldsPanel template={withCustom(newCustomField("img"))} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />);
+      const row = screen.getByRole("group", { name: "Imagen" });
+      const order = Array.from(row.querySelectorAll("label, button, select")).map((el) =>
+        el.tagName === "SELECT" ? el.getAttribute("aria-label") : el.textContent?.trim(),
+      );
+      expect(order).toEqual(["Subir imagen", SAMPLE, "Tamaño de la imagen"]);
+    });
+
+    it("con el panel deshabilitado por el fieldset, tampoco se puede usar", () => {
+      render(
+        <fieldset disabled>
+          <CustomFieldsPanel template={withCustom(newCustomField("img"))} onChange={jest.fn()} sampleOrder={null} onPickImage={jest.fn()} />
+        </fieldset>,
+      );
+      expect(screen.getByRole("button", { name: SAMPLE })).toBeDisabled();
+    });
   });
 
   it("imagen con una URL que la etiqueta no acepta: no se muestra", () => {

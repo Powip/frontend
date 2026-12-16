@@ -25,6 +25,7 @@ import { editorStateFrom, type EditorState } from "../editorState";
 import { prepareLabelImage } from "../labelImage";
 import { LivePreview, type LivePreviewProps } from "../LivePreview";
 import { fictitiousSampleOrder } from "../sampleOrder";
+import { fragileSampleFile } from "../sampleImage";
 import { OrderLabelsEditor } from "../OrderLabelsEditor";
 import { useLabelEditor, type LabelEditor } from "../useLabelEditor";
 import { labelTemplateFixture, templatesResponseFixture } from "./fixtures";
@@ -36,6 +37,7 @@ jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("../useLabelEditor", () => ({ useLabelEditor: jest.fn() }));
 jest.mock("../LivePreview", () => ({ LivePreview: jest.fn(() => <div>vista previa</div>) }));
 jest.mock("../labelImage", () => ({ ...jest.requireActual("../labelImage"), prepareLabelImage: jest.fn() }));
+jest.mock("../sampleImage", () => ({ ...jest.requireActual("../sampleImage"), fragileSampleFile: jest.fn() }));
 
 interface TestStore { id: string; name: string; logo_url: string | null; is_legacy?: boolean; is_active?: boolean }
 interface TestCompany { id: string; name: string; cuit?: string; logoUrl?: string; stores: TestStore[] }
@@ -795,6 +797,65 @@ describe("OrderLabelsEditor", () => {
       expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeDisabled();
       await act(async () => pending.resolve({ blob: imageBlob(), previewUrl: IMAGE }));
       expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeEnabled();
+    });
+
+    describe("«Usar ejemplo “Frágil”» (auditoría #49)", () => {
+      const SAMPLE = "Usar ejemplo “Frágil”";
+      const sampleFile = () => new File(["png"], "fragil.png", { type: "image/png" });
+
+      it("pasa por la misma preparación que un archivo elegido y queda pendiente en el campo hasta guardar", async () => {
+        const file = sampleFile();
+        const blob = imageBlob();
+        jest.mocked(fragileSampleFile).mockResolvedValue(file);
+        jest.mocked(prepareLabelImage).mockResolvedValue({ blob, previewUrl: IMAGE });
+        editor({ draft: pickingWith([newCustomField("text"), newCustomField("img")]) });
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: SAMPLE }));
+        await waitFor(() => expect(fake.stageFile).toHaveBeenCalledWith(IMAGE, blob));
+        expect(prepareLabelImage).toHaveBeenCalledWith(file);
+        const [target, edit] = lastUpdate();
+        expect(target).toEqual({ tab: "picking" });
+        expect(edit(fake.draft!.picking).config.custom).toEqual([newCustomField("text"), { ...newCustomField("img"), img_url: IMAGE }]);
+      });
+
+      it("mientras se arma el ejemplo no se puede guardar", async () => {
+        const pending = deferred<File>();
+        jest.mocked(fragileSampleFile).mockReturnValue(pending.promise);
+        jest.mocked(prepareLabelImage).mockResolvedValue({ blob: imageBlob(), previewUrl: IMAGE });
+        editor({ dirty: true, draft: pickingWith([newCustomField("img")]) });
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: SAMPLE }));
+        expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeDisabled();
+        expect(prepareLabelImage).not.toHaveBeenCalled();
+        await act(async () => pending.resolve(sampleFile()));
+        expect(screen.getByRole("button", { name: /Guardar cambios/ })).toBeEnabled();
+        expect(fake.stageFile).toHaveBeenCalled();
+      });
+
+      it("si no se puede armar, avisa con el mensaje y no cambia nada", async () => {
+        jest.mocked(fragileSampleFile).mockRejectedValue(new Error("No se pudo armar el ejemplo. Sube una imagen PNG o JPG."));
+        editor({ draft: pickingWith([newCustomField("img")]) });
+        render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: SAMPLE }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo armar el ejemplo. Sube una imagen PNG o JPG."));
+        expect(prepareLabelImage).not.toHaveBeenCalled();
+        expect(fake.stageFile).not.toHaveBeenCalled();
+        expect(fake.update).not.toHaveBeenCalled();
+      });
+
+      it("un ejemplo que termina de armarse después de salir no se usa (ni su error)", async () => {
+        const pending = deferred<File>();
+        jest.mocked(fragileSampleFile).mockReturnValue(pending.promise);
+        editor({ draft: pickingWith([newCustomField("img")]) });
+        const { unmount } = render(<OrderLabelsEditor />);
+        await userEvent.click(screen.getByRole("button", { name: SAMPLE }));
+        unmount();
+        jest.mocked(prepareLabelImage).mockResolvedValue({ blob: imageBlob(), previewUrl: IMAGE });
+        await act(async () => pending.resolve(sampleFile()));
+        expect(fake.stageFile).not.toHaveBeenCalled();
+        expect(fake.update).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalled();
+      });
     });
 
     it("el pedido de ejemplo de la vista previa llega al panel, y guardarlo no hace que la vista previa vuelva a avisar", () => {

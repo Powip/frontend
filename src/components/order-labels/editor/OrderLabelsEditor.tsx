@@ -249,16 +249,19 @@ export function OrderLabelsEditor() {
   /**
    * Imagen de un campo propio: va a la plantilla (`target` del momento de elegir) y al campo `index`, solo si al
    * terminar ese campo sigue ahí y sigue siendo de imagen. Si no, se descarta sin aviso: aplicarla pondría la imagen
-   * en otro campo o en otra plantilla.
+   * en otro campo o en otra plantilla. El ejemplo «Frágil» llega como la promesa del PNG que se está armando y sigue
+   * el mismo camino (preparación, pendiente hasta guardar); mientras se arma, también cuenta como edición pendiente.
    */
   const pickImage = useCallback(
-    (index: number, file: File) => {
+    (index: number, file: File | Promise<File>) => {
       const pickedFor = companyIdRef.current;
       const pickedTarget = target;
       const stillHere = () => mountedRef.current && companyIdRef.current === pickedFor;
       const isImageField = (t: LabelTemplate | null) => t?.config.custom?.[index]?.type === "img";
+      // Un archivo elegido se prepara en el acto; el ejemplo, cuando termina de armarse.
+      const prepared = file instanceof Promise ? file.then(prepareLabelImage) : prepareLabelImage(file);
       track(
-        prepareLabelImage(file).then(
+        prepared.then(
           ({ blob, previewUrl }) => {
             const current = draftRef.current;
             if (!stillHere() || !current || !isImageField(templateOf(current, pickedTarget))) return;
