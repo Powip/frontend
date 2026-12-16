@@ -622,12 +622,18 @@ describe("Bandeja por colas (CRM v16)", () => {
     expect(bar).toHaveTextContent("Por qué te llegó: Pau no cerró en 24 h");
   });
 
-  it("«Tomar» asigna el chat sin dueño a quien lo toca", async () => {
+  it("la barra de motivo deja mover el chat y no repite «Tomar» de la cabecera", async () => {
     s.getInboxSummary.mockResolvedValue(queuesOn());
-    setup(conv({ queue: "venta" }));
+    setup(conv({ queue: "venta", assignedUserId: "u1", assignedUserName: "Jairo" }));
     const bar = within(await screen.findByTestId("queue-reason-bar"));
-    fireEvent.click(bar.getByRole("button", { name: "Tomar" }));
-    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { assignedUserId: "u1" }));
+    expect(bar.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
+    const select = bar.getByRole("combobox", { name: "Mover a otra cola" });
+    expect([...(select as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
+      "Mover a…",
+      "Rescate",
+      "Atención al cliente",
+      "Confirmación COD",
+    ]);
   });
 
   it("una cola sin permiso avisa y no cambia la lista", async () => {
