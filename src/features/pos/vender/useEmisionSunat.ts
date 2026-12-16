@@ -43,6 +43,7 @@ export function depsEmisionReal(): EmisionDeps {
     documentoDelPedido: async (orderId) =>
       findActiveTaxDocument((await fetchAllSunatDocuments()).filter((d) => d.orderId === orderId)),
     registrar: posApi.registrarSunat,
+    esperar: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     cargarEmisor: async () => {
       const emisor = getDefaultIssuer(await getSunatProfiles());
       return { sunatProfileId: emisor?.id, taxRegime: toSunatTaxRegime(emisor?.taxRegime) };

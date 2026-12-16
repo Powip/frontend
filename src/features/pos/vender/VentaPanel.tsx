@@ -120,6 +120,7 @@ export function VentaPanel({
   const [qr, setQr] = useState<{ metodo: PosMetodo; monto: number } | null>(null);
   const [vale, setVale] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [enviandoSunat, setEnviandoSunat] = useState(false);
   const [cobroPendiente, setCobroPendiente] = useState(false);
   // Comprobantes opcionales por fila de pago (el archivo no se guarda con la venta: se sube después de cobrar).
   const [comprobantes, setComprobantes] = useState<Record<number, ComprobantePago | undefined>>({});
@@ -406,7 +407,15 @@ export function VentaPanel({
         else toast.warning("Esta venta no creó pedido: el comprobante no se guardó.");
       }
       // Boleta/factura: se emite en SUNAT con la serie del punto. Si falla, la venta queda PENDIENTE.
-      const final = requiereSunat(venta) ? avisarEmision(venta, await emitirSunat(venta)) : venta;
+      let final = venta;
+      if (requiereSunat(venta)) {
+        setEnviandoSunat(true);
+        try {
+          final = avisarEmision(venta, await emitirSunat(venta));
+        } finally {
+          setEnviandoSunat(false);
+        }
+      }
       qc.invalidateQueries({ queryKey: ["pos"] });
       onVenta(final);
     } catch (error) {
@@ -1102,7 +1111,8 @@ export function VentaPanel({
             disabled={!e.lineas.length || enviando}
             onClick={cobrar}
           >
-            {enviando && <Loader2 className="h-4 w-4 animate-spin" />} Cobrar y emitir comprobante
+            {enviando && <Loader2 className="h-4 w-4 animate-spin" />}{" "}
+            {enviandoSunat ? "Enviando a SUNAT…" : "Cobrar y emitir comprobante"}
           </Button>
           {!cola.enLinea && (
             <p className="text-center text-xs text-yellow-700 dark:text-yellow-400">

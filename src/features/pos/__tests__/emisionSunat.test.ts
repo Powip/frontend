@@ -57,6 +57,7 @@ function deps(o: Partial<EmisionDeps> = {}): EmisionDeps {
     documentoDelPedido: jest.fn().mockResolvedValue(null),
     registrar: jest.fn().mockImplementation(async (_id, body) => ({ ...venta(), sunatEstado: body.estado })),
     cargarEmisor: jest.fn().mockResolvedValue({ sunatProfileId: "sp1", taxRegime: "GENERAL" }),
+    esperar: jest.fn().mockResolvedValue(undefined),
     ...o,
   };
 }
@@ -75,6 +76,67 @@ describe("emitirComprobantePos", () => {
       estado: "ACEPTADO",
     });
     expect(r).toMatchObject({ tipo: "EMITIDO", estado: "ACEPTADO", registroFallo: false });
+  });
+
+  describe("respuesta PENDING del POST (ms-sunat envía a SUNAT después)", () => {
+    const pendiente = documento({ cdrStatus: "PENDING" as SunatDocument["cdrStatus"] });
+
+    it("PENDING y luego ACCEPTED: espera, consulta y guarda ACEPTADO", async () => {
+      const d = deps({
+        crearDocumentos: jest.fn().mockResolvedValue({ documents: [pendiente], errors: [] }),
+        consultarDocumento: jest
+          .fn()
+          .mockResolvedValueOnce(pendiente)
+          .mockResolvedValueOnce(documento()),
+      });
+      const r = await emitirComprobantePos(venta(), d);
+
+      expect(d.consultarDocumento).toHaveBeenCalledTimes(2);
+      expect(d.consultarDocumento).toHaveBeenCalledWith("d1");
+      expect(d.esperar).toHaveBeenCalledWith(1000);
+      expect(d.registrar).toHaveBeenCalledTimes(1);
+      expect((d.registrar as jest.Mock).mock.calls[0][1]).toMatchObject({ estado: "ACEPTADO" });
+      expect(r).toMatchObject({ tipo: "EMITIDO", estado: "ACEPTADO" });
+    });
+
+    it("PENDING y luego REJECTED: guarda RECHAZADO con el motivo", async () => {
+      const d = deps({
+        crearDocumentos: jest.fn().mockResolvedValue({ documents: [pendiente], errors: [] }),
+        consultarDocumento: jest
+          .fn()
+          .mockResolvedValue(documento({ cdrStatus: "REJECTED", sunatDescription: "RUC inválido" })),
+      });
+      const r = await emitirComprobantePos(venta(), d);
+
+      expect(d.consultarDocumento).toHaveBeenCalledTimes(1);
+      expect((d.registrar as jest.Mock).mock.calls[0][1]).toMatchObject({
+        estado: "RECHAZADO",
+        error: "RUC inválido",
+      });
+      expect(r).toMatchObject({ estado: "RECHAZADO" });
+    });
+
+    it("PENDING siempre: tras 12 s guarda PENDIENTE", async () => {
+      const d = deps({
+        crearDocumentos: jest.fn().mockResolvedValue({ documents: [pendiente], errors: [] }),
+        consultarDocumento: jest.fn().mockResolvedValue(pendiente),
+      });
+      const r = await emitirComprobantePos(venta(), d);
+
+      expect(d.esperar).toHaveBeenCalledTimes(12);
+      expect(d.consultarDocumento).toHaveBeenCalledTimes(12);
+      expect(d.registrar).toHaveBeenCalledTimes(1);
+      expect((d.registrar as jest.Mock).mock.calls[0][1]).toMatchObject({ estado: "PENDIENTE" });
+      expect(r).toMatchObject({ estado: "PENDIENTE" });
+    });
+
+    it("ACCEPTED directo: no espera ni consulta", async () => {
+      const d = deps();
+      await emitirComprobantePos(venta(), d);
+
+      expect(d.esperar).not.toHaveBeenCalled();
+      expect(d.consultarDocumento).not.toHaveBeenCalled();
+    });
   });
 
   it("punto sin serie propia usa la general", async () => {

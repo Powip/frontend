@@ -40,7 +40,13 @@ export interface EmisionDeps {
   registrar(ventaId: string, body: PosSunatResultado): Promise<PosVenta>;
   /** RUC emisor predeterminado de la empresa (su régimen decide si hay IGV y si se puede facturar). */
   cargarEmisor(): Promise<EmisorPos>;
+  /** Pausa entre consultas del estado (en tests es inmediata). */
+  esperar(ms: number): Promise<void>;
 }
+
+/** ms-sunat responde PENDING y envía a SUNAT un instante después: se consulta cada 1 s, hasta 12 s. */
+const ESPERA_MS = 1000;
+const INTENTOS_ESPERA = 12;
 
 export type ResultadoEmision =
   | { tipo: "NO_APLICA" }
@@ -221,7 +227,18 @@ export async function emitirComprobantePos(
 
     const [fallo] = respuesta.errors;
     const [creado] = respuesta.documents;
-    if (creado) return await guardar(deps, venta, resultadoDeDocumento(creado));
+    if (creado) {
+      let resultado = resultadoDeDocumento(creado);
+      for (let i = 0; i < INTENTOS_ESPERA && resultado.estado === "PENDIENTE"; i++) {
+        await deps.esperar(ESPERA_MS);
+        try {
+          resultado = resultadoDeDocumento(await deps.consultarDocumento(creado.id));
+        } catch {
+          // Falla puntual de red: se sigue esperando; el reintento manual cubre lo demás.
+        }
+      }
+      return await guardar(deps, venta, resultado);
+    }
 
     // El comprobante ya existía (respuesta perdida antes): se toma ese, no se crea otro.
     if (fallo?.error.code === "SUNAT_ORDER_ALREADY_HAS_DOCUMENT") {
