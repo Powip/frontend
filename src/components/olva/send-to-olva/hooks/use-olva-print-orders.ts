@@ -95,5 +95,12 @@ export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
       },
     );
 
-  return { isPrinting, printGuide, printLabels, labelsDialog: labels.dialog };
+  return {
+    isPrinting,
+    printGuide,
+    printLabels,
+    labelsDialog: labels.dialog,
+    // The results button says «de despacho» only when the new modal is the one that opens
+    labelsEnabled: labels.enabled,
+  };
 }

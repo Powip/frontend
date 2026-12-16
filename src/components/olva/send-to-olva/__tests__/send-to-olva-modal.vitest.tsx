@@ -451,6 +451,17 @@ describe("SendToOlvaModal", () => {
     expect(services.bulkCreateOlvaShipments).not.toHaveBeenCalled();
   });
 
+  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
+    const { user } = renderModal();
+
+    await choosePayer(user);
+    await chooseAgency(user, 0);
+    await chooseCategory(user);
+    await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+
+    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
+  });
+
   describe("FEAT-40 F5 · labels modal", () => {
     const TESTID = "labels-dialog";
 
@@ -481,6 +492,19 @@ describe("SendToOlvaModal", () => {
 
       // The very same node: it was never unmounted by the view changing under it
       expect(screen.getByTestId(TESTID)).toBe(mounted);
+    });
+
+    it("names the labels button «Imprimir etiquetas de despacho» (decisión 1)", async () => {
+      const { user } = renderModal();
+
+      await choosePayer(user);
+      await chooseAgency(user, 0);
+      await chooseCategory(user);
+      await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+
+      expect(
+        await screen.findByRole("button", { name: "Imprimir etiquetas de despacho" }),
+      ).toBeEnabled();
     });
 
     it("mounts it even when every order already has a shipment (no form, no results)", async () => {

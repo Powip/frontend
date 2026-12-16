@@ -201,6 +201,18 @@ describe("SendGuidesToOlvaModal", () => {
     );
   });
 
+  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
+    const { user } = renderModal([
+      buildGuide({ id: "guide-1", orderIds: ["order-1"] }),
+      buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
+    ]);
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+
+    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
+  });
+
   it("suggests the only agency of the district and registers with one category for all", async () => {
     const { user, onSuccess } = renderModal([
       buildGuide({ id: "guide-1", orderIds: ["order-1"] }),
@@ -555,6 +567,17 @@ describe("SendGuidesToOlvaModal", () => {
 
       // The very same node: it was never unmounted by the view changing under it
       expect(screen.getByTestId(TESTID)).toBe(mounted);
+    });
+
+    it("names the labels button «Imprimir etiquetas de despacho» (decisión 1)", async () => {
+      const { user } = renderModal();
+
+      await chooseCommonCategory(user);
+      await user.click(await submitButton(2));
+
+      expect(
+        await screen.findByRole("button", { name: "Imprimir etiquetas de despacho" }),
+      ).toBeEnabled();
     });
 
     it("opens Dispatch with the courier of each order's guide as the hint (P6)", async () => {

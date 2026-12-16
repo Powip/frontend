@@ -171,6 +171,13 @@ describe("useOlvaPrintOrders · FEAT-40 F5 modal nuevo", () => {
     };
   });
 
+  it("dice si el modal nuevo está encendido, para que el botón hable de «despacho» solo con él", () => {
+    expect(renderHost().result.current.labelsEnabled).toBe(true);
+
+    labels.enabled = false;
+    expect(renderHost().result.current.labelsEnabled).toBe(false);
+  });
+
   it("con la bandera, printLabels abre Despacho sin pedir recibos ni usar la ruta vieja", async () => {
     const { result } = renderHost();
 
