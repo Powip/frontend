@@ -2,7 +2,9 @@
  * FEAT-40 F3 — pedido de ejemplo de la vista previa del editor cuando la empresa no tiene pedidos (o no se pudieron
  * cargar). Copia el ORD-158663 del mockup y del fixture de F2 (doc §10.1), sin tracking, oficina, código ni clave:
  * son datos ficticios y así no parece una guía real. Canal y medios de pago van como códigos, igual que los manda
- * ms-ventas (la etiqueta los rotula); sin entrega programada ni referencia, como el pedido del mockup.
+ * ms-ventas (la etiqueta los rotula). A diferencia del mockup, va a domicilio (la dirección del ORD-155373) con
+ * referencia y entrega programada: así «Entrega programada» y «Referencia» (que solo se imprime a domicilio) cambian
+ * algo en la vista previa (auditoría, revisión final M2).
  */
 import type { LabelOrder, LabelOrderItem } from "@/lib/order-labels/types";
 
@@ -27,18 +29,18 @@ export function fictitiousSampleOrder(storeId: string | null, courier?: { id: st
     id: FICTITIOUS_ORDER_ID,
     numero: "ORD-158663",
     fecha: "18/11/26",
-    entrega: null,
+    entrega: "20/11/26",
     estado: "PREPARADO",
     store_id: storeId,
     canal: "WHATSAPP",
     cliente: { nombre: "María Fernanda Quispe Huamán", telefono: "984111222", dni: "70123456" },
-    modalidad: "agencia",
-    agencia: "Shalom Andahuaylas",
-    direccion: null,
-    distrito: "Andahuaylas",
-    provincia: "Andahuaylas",
-    departamento: "Apurímac",
-    referencia: null,
+    modalidad: "domicilio",
+    agencia: null,
+    direccion: "Av. Caminos del Inca 1250, Dpto 302",
+    distrito: "Santiago de Surco",
+    provincia: "Lima",
+    departamento: "Lima",
+    referencia: "Frente al parque",
     courier_id: courier?.id ?? null,
     courier: courier?.name ?? "Shalom",
     almacen: "Almacén principal",

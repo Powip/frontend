@@ -113,9 +113,18 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe("fictitiousSampleOrder", () => {
-  it("copia el ORD-158663 del mockup sin tracking, oficina, código ni clave", () => {
+  it("copia el ORD-158663 del mockup sin tracking, oficina, código ni clave, a domicilio con referencia y entrega", () => {
     expect(fictitiousSampleOrder("s-kunca")).toEqual({
       ...ORD_158663,
+      // Revisión final M2: a domicilio con referencia y entrega, para que esos interruptores cambien la vista previa.
+      entrega: "20/11/26",
+      modalidad: "domicilio",
+      agencia: null,
+      direccion: "Av. Caminos del Inca 1250, Dpto 302",
+      distrito: "Santiago de Surco",
+      provincia: "Lima",
+      departamento: "Lima",
+      referencia: "Frente al parque",
       id: FICTITIOUS_ORDER_ID,
       store_id: "s-kunca",
       cliente: { ...ORD_158663.cliente, telefono: "984111222" },
