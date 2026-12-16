@@ -66,6 +66,8 @@ export const PREVIEW_SHEET_LIMIT = 12;
 
 export interface OrderLabelPrintDialogProps extends OrderLabelPrintRequest {
   onClose: () => void;
+  /** Cada vez que el usuario cambia de pestaña (`useOrderLabelPrint` la expone como `currentTab()`). */
+  onTabChange?: (tab: LabelTipo) => void;
 }
 
 /** Ancho de cada hoja en el escenario (mockup: `placeScaled(…, 330)`). */
@@ -115,7 +117,7 @@ function editTemplateHref(tipo: LabelTipo, groups: BuiltLabelGroup[] | null): st
 }
 
 export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
-  const { orders, initialTab, onClose, beforePrint, afterPrint, afterPrintConfirm } = props;
+  const { orders, initialTab, onClose, onTabChange, beforePrint, afterPrint, afterPrintConfirm } = props;
   const { auth } = useAuth();
   const canEditTemplates = hasAdminAccess(auth?.user?.role);
   const companyId = auth?.company?.id ?? null;
@@ -357,7 +359,9 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
         <Tabs
           value={tab}
           onValueChange={(value) => {
-            if (value === "picking" || value === "despacho") setTab(value);
+            if (value !== "picking" && value !== "despacho") return;
+            setTab(value);
+            onTabChange?.(value);
           }}
           className={cn("min-h-0 flex-1 gap-3", confirmOpen && "hidden")}
         >

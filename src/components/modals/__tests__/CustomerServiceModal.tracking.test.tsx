@@ -7,10 +7,12 @@ import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
 // la ruta vieja sin cambios.
 let mockLabelsEnabled = false;
 let mockLabelsDialog: ReactNode = null;
+/** La pestaña que muestra el modal de etiquetas (`currentTab()` del hook); null = sin modal. */
+let mockLabelsTab: 'picking' | 'despacho' | null = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog, currentTab: () => mockLabelsTab }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
@@ -107,6 +109,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLabelsEnabled = false;
   mockLabelsDialog = null;
+  mockLabelsTab = null;
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -452,19 +455,76 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it('recarga del pedido (sincronización silenciosa de Shalom) con Picking abierto: lo cierra una vez y avisa', async () => {
+  it('recarga del pedido (sincronización silenciosa de Shalom) con Picking abierto: lo vuelve a abrir en Picking con un pedido nuevo, sin aviso', async () => {
     const { shalom, routeGuide, finishSync } = holdShalomSync();
     await openLabelsOn('picking', shalom, routeGuide);
+    mockLabelsTab = 'picking';
     expect(trackShalomGuide()).toHaveBeenCalledTimes(1);
     const req = lastLabelsRequest();
     mockCloseLabels.mockClear().mockImplementation(() => req.onClose?.());
     await finishSync();
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(2));
+    const fresh = lastLabelsRequest();
+    // Armado como lo arma «Imprimir», con la operación de la recarga nueva.
+    expect(fresh).not.toBe(req);
+    expect(fresh).toMatchObject({ initialTab: 'picking', orders: [{ id: 'order-1', orderNumber: 'ORD-0001' }] });
+    expect([fresh.beforePrint, fresh.afterPrintConfirm]).toEqual([undefined, undefined]);
+    expect(req.isCurrent!()).toBe(false);
+    expect(fresh.isCurrent!()).toBe(true);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+    // Sus ganchos son los de hoy: afterPrint cierra el modal de etiquetas y abre la pregunta.
+    mockCloseLabels.mockImplementation(() => fresh.onClose?.());
+    await act(async () => { await fresh.afterPrint!(['order-1']); });
     expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(QUESTION)).toBeInTheDocument();
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+
+  it('recarga del pedido con el modal de Picking ya en la pestaña Despacho: no lo cierra, no lo reabre ni avisa', async () => {
+    const { shalom, routeGuide, finishSync } = holdShalomSync();
+    await openLabelsOn('picking', shalom, routeGuide);
+    mockLabelsTab = 'despacho';
+    mockCloseLabels.mockClear();
+    await finishSync();
+    await screen.findByTitle('Imprimir');
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('recarga del pedido con Picking abierto y la bandera ya apagada: no se puede armar uno nuevo → se cierra con el aviso de hoy', async () => {
+    const { shalom, routeGuide, finishSync } = holdShalomSync();
+    await openLabelsOn('picking', shalom, routeGuide);
+    mockLabelsTab = 'picking';
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear().mockImplementation(() => req.onClose?.());
+    mockLabelsEnabled = false;
+    await finishSync();
+    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
     expect(toast.info).toHaveBeenCalledTimes(1);
     expect(toast.info).toHaveBeenCalledWith(RELOADED);
-    // Su operación ya no imprimiría: por eso se cierra en vez de quedar abierto sin imprimir.
-    expect(req.isCurrent!()).toBe(false);
-    expect(axios.patch).not.toHaveBeenCalled();
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it('recarga del pedido con Picking abierto que falla (el pedido no cargó) → se cierra con el aviso de hoy', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { shalom, routeGuide } = holdShalomSync();
+    let finish!: () => void;
+    trackShalomGuide().mockImplementation(() => new Promise((resolve) => { finish = () => resolve({}); }));
+    await openLabelsOn('picking', shalom, routeGuide);
+    mockLabelsTab = 'picking';
+    const req = lastLabelsRequest();
+    mockCloseLabels.mockClear().mockImplementation(() => req.onClose?.());
+    const impl = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url: string) =>
+      url.includes('/order-header/') && !url.endsWith('/receipt') ? Promise.reject(new Error('Network Error')) : impl(url));
+    await act(async () => finish());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Error al cargar el pedido'));
+    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
+    expect(toast.info).toHaveBeenCalledWith(RELOADED);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
   it('recarga del pedido (sincronización silenciosa de Shalom) con el rótulo abierto: no lo cierra', async () => {
@@ -474,6 +534,18 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(lastLabelsRequest().initialTab).toBe('despacho');
     mockCloseLabels.mockClear();
     await finishSync();
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it('recarga del pedido con el rótulo abierto y el usuario en Picking: tampoco lo cierra ni lo reabre (no tiene ganchos)', async () => {
+    const { shalom, routeGuide, finishSync } = holdShalomSync();
+    await openLabelsOn('despacho', shalom, routeGuide);
+    mockLabelsTab = 'picking';
+    mockCloseLabels.mockClear();
+    await finishSync();
+    await screen.findByTitle('Imprimir Comprobante de Envío');
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     expect(mockCloseLabels).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
   });

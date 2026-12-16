@@ -332,19 +332,30 @@ export default function GuideDetailsModal({
   const closeLabels = labels.close;
   /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
   const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
-  const openLabels = (request: OrderLabelPrintRequest) => {
+  /**
+   * El alcance de impresión (`beginPrint`) con el que se abrió el Picking de «Imprimir etiquetas» que sigue abierto: su
+   * `isCurrent` vale solo para ese. null con el rótulo (sin `isCurrent`) o sin modal. `sawLoading`: desde que caducó, ya
+   * arrancó una recarga (distingue una recarga que falló de una que todavía no empezó).
+   */
+  const pickingScope = useRef<{ beginPrint: typeof beginPrint; sawLoading: boolean } | null>(null);
+  const openLabels = (request: OrderLabelPrintRequest, scope: typeof beginPrint | null = null) => {
     const tracked: OrderLabelPrintRequest = {
       ...request,
       onClose: () => {
-        if (openLabelsRequest.current === tracked) openLabelsRequest.current = null;
+        if (openLabelsRequest.current === tracked) {
+          openLabelsRequest.current = null;
+          pickingScope.current = null;
+        }
         request.onClose?.();
       },
     };
     labels.open(tracked);
     openLabelsRequest.current = tracked;
+    pickingScope.current = scope ? { beginPrint: scope, sawLoading: false } : null;
   };
   const closeOpenLabels = useCallback(() => {
     openLabelsRequest.current = null;
+    pickingScope.current = null;
     closeLabels();
   }, [closeLabels]);
   // P2(c): el modal de etiquetas (Picking o Despacho) no sobrevive a este modal ni a su guía: se cierra al cerrar este
@@ -353,14 +364,6 @@ export default function GuideDetailsModal({
   useEffect(() => {
     closeOpenLabels();
   }, [labelsHostKey, closeOpenLabels]);
-  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto la operación de Picking:
-  // su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la ruta vieja. Ese modal
-  // se cierra con un aviso, así no queda uno que no imprime. Despacho no lleva `isCurrent` ni ganchos y sigue abierto.
-  useEffect(() => {
-    if (openLabelsRequest.current?.initialTab !== "picking") return;
-    closeOpenLabels();
-    toast.info("La guía se actualizó. Vuelve a abrir la vista previa para imprimir.");
-  }, [beginPrint, closeOpenLabels]);
 
   // FEAT-26: costo de envío de los pedidos que ya están en EVA — el modal de
   // envío lo suma a los nuevos al actualizar quotedAmount de la guía.
@@ -1078,6 +1081,52 @@ export default function GuideDetailsModal({
     courier: guide?.courierName ?? null,
   });
 
+  // FEAT-40 F5: «Imprimir etiquetas» con el modal nuevo. Picking con los pedidos marcados, en el orden de la pantalla.
+  // Sin ganchos: imprimir desde la guía no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de
+  // la guía (P2(d)); al cerrarse, la operación se libera.
+  const openPickingLabels = (selected: OrderDetail[]) => {
+    const operation = beginPrint();
+    openLabels(
+      {
+        orders: selected.map(labelRefOf),
+        initialTab: "picking",
+        isCurrent: () => operation.isCurrent?.() ?? false,
+        onClose: () => operation.release(),
+      },
+      beginPrint,
+    );
+  };
+
+  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto el Picking de «Imprimir
+  // etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la ruta vieja
+  // (auditoría #53). Cuando la recarga termina, si el modal de etiquetas sigue en la pestaña Picking (la actual, no la
+  // inicial), se vuelve a abrir ahí con un pedido de impresión nuevo, armado como lo arma «Imprimir etiquetas» con los
+  // mismos pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó, un
+  // pedido ya no está en ella o la bandera se apagó), se cierra con el aviso de siempre. En Despacho no se hace nada
+  // (imprimir desde ahí avisa que los pedidos cambiaron). El rótulo no lleva `isCurrent` ni ganchos y sigue abierto.
+  // Cerrar este modal o cambiar de guía, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
+  useEffect(() => {
+    const scope = pickingScope.current;
+    const request = openLabelsRequest.current;
+    if (!request || !scope || scope.beginPrint === beginPrint) return;
+    if (loading) {
+      scope.sawLoading = true;
+      return;
+    }
+    if (!loaded && !scope.sawLoading) return; // la recarga todavía no arrancó
+    scope.sawLoading = false; // esta recarga ya se atendió
+    if (labels.currentTab() !== "picking") return;
+    const fresh = request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
+    if (labels.enabled && loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
+      openPickingLabels(fresh);
+      return;
+    }
+    closeOpenLabels();
+    toast.info("La guía se actualizó. Vuelve a abrir la vista previa para imprimir.");
+    // Corre cuando cambia el alcance o la carga; la guía, sus pedidos y la bandera se leen de este render (el recargado).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beginPrint, loaded, loading]);
+
   // «Imprimir etiquetas»: ticket de 100 mm por pedido seleccionado (preparar y
   // entregar). El comprobante ya está cargado; del pedido se leen courier y tienda.
   const handlePrintOrderLabels = async () => {
@@ -1087,16 +1136,7 @@ export default function GuideDetailsModal({
       return;
     }
     if (labels.enabled) {
-      // FEAT-40 F5: Picking con los pedidos marcados, en el orden de la pantalla. Sin ganchos: imprimir desde la guía
-      // no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de la guía (P2(d)); al cerrarse,
-      // la operación se libera.
-      const operation = beginPrint();
-      openLabels({
-        orders: selected.map(labelRefOf),
-        initialTab: "picking",
-        isCurrent: () => operation.isCurrent?.() ?? false,
-        onClose: () => operation.release(),
-      });
+      openPickingLabels(selected);
       return;
     }
     const operation = beginPrint();

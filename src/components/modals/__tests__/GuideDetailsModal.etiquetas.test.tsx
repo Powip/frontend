@@ -10,10 +10,12 @@ import GuideDetailsModal from "../GuideDetailsModal";
 // la ruta vieja sin cambios.
 let mockLabelsEnabled = false;
 let mockLabelsDialog: ReactNode = null;
+/** La pestaña que muestra el modal de etiquetas (`currentTab()` del hook); null = sin modal. */
+let mockLabelsTab: "picking" | "despacho" | null = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog, currentTab: () => mockLabelsTab }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
@@ -105,6 +107,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLabelsEnabled = false;
   mockLabelsDialog = null;
+  mockLabelsTab = null;
   jest.mocked(useAuth).mockReturnValue({
     auth: {
       accessToken: "token",
@@ -326,21 +329,102 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it("recarga de la misma guía con Picking abierto: su isCurrent caduca, así que lo cierra una vez y avisa", async () => {
+  it("recarga de la misma guía con Picking abierto: lo vuelve a abrir en Picking con los mismos pedidos y un isCurrent nuevo, sin aviso", async () => {
     const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "picking";
     // Como el hook real: `close` llama al `onClose` del pedido abierto (libera la operación).
     mockCloseLabels.mockImplementation(() => req.onClose?.());
     await renewToken(view);
-    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(2));
+    const fresh = lastLabelsRequest();
+    // Armado como lo arma «Imprimir etiquetas»: los pedidos que tenía (la recarga limpia la selección), con la pista del
+    // courier y el alcance de impresión de la guía recargada.
+    expect(fresh).not.toBe(req);
+    expect(fresh).toMatchObject({ initialTab: "picking", orders: [{ id: "order-2", orderNumber: "ORD-2", ...hint }] });
+    expect(fresh.orders).toHaveLength(1);
+    expect([fresh.beforePrint, fresh.afterPrint, fresh.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
+    expect(req.isCurrent!()).toBe(false);
+    expect(fresh.isCurrent!()).toBe(true);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
+    // Una recarga más vuelve a abrirlo: la cuenta sigue con el pedido nuevo.
+    mockCloseLabels.mockImplementation(() => fresh.onClose?.());
+    jest.mocked(useAuth).mockReturnValue(sessionOf("company-1", "token-3"));
+    view.rerender(<GuideDetailsModal {...props} />);
+    await screen.findByText("ORD-3");
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(3));
+    expect(fresh.isCurrent!()).toBe(false);
+    expect(lastLabelsRequest().isCurrent!()).toBe(true);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("recarga de la misma guía con el Picking ya en la pestaña Despacho: no lo cierra, no lo reabre ni avisa", async () => {
+    const { view } = await openLabelsOn("picking");
+    mockLabelsTab = "despacho";
+    await renewToken(view);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("recarga con Picking abierto y un pedido que ya no está en la guía: no se arma el mismo pedido → se cierra con el aviso de hoy", async () => {
+    const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "picking";
+    mockCloseLabels.mockImplementation(() => req.onClose?.());
+    const impl = jest.mocked(axios.get).getMockImplementation()!;
+    jest.mocked(axios.get).mockImplementation(async (url, config) => {
+      if (String(url).includes("shipping-guides")) return { data: { ...guide3, orderIds: ["order-1", "order-3"] } };
+      return impl(url, config);
+    });
+    await renewToken(view);
+    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
     expect(toast.info).toHaveBeenCalledTimes(1);
     expect(toast.info).toHaveBeenCalledWith(RELOADED);
-    expect(req.isCurrent!()).toBe(false);
-    expect(axios.patch).not.toHaveBeenCalled();
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it("recarga con Picking abierto y la bandera ya apagada → se cierra con el aviso de hoy", async () => {
+    const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "picking";
+    mockCloseLabels.mockImplementation(() => req.onClose?.());
+    mockLabelsEnabled = false;
+    await renewToken(view);
+    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
+    expect(toast.info).toHaveBeenCalledWith(RELOADED);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it("recarga con Picking abierto que falla (la guía no cargó) → se cierra con el aviso de hoy, recién al fallar", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "picking";
+    mockCloseLabels.mockImplementation(() => req.onClose?.());
+    let fail!: (error: unknown) => void;
+    jest.mocked(axios.get).mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+    jest.mocked(useAuth).mockReturnValue(sessionOf("company-1", "token-2"));
+    view.rerender(<GuideDetailsModal {...props} />);
+    // Mientras recarga, el modal de etiquetas sigue abierto (se espera lo recargado).
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    await act(async () => fail(new Error("red")));
+    expect(toast.error).toHaveBeenCalledWith("No se pudo cargar la información de la guía");
+    expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(RELOADED);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
   it("recarga de la misma guía con el rótulo abierto: no lo cierra ni avisa", async () => {
     const { view } = await openLabelsOn("despacho");
     await renewToken(view);
+    expect(mockCloseLabels).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("recarga con el rótulo abierto y el usuario en Picking: tampoco lo cierra ni lo reabre (no tiene isCurrent)", async () => {
+    const { view } = await openLabelsOn("despacho");
+    mockLabelsTab = "picking";
+    await renewToken(view);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     expect(mockCloseLabels).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
   });

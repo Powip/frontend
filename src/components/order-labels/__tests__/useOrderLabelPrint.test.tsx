@@ -13,10 +13,12 @@ let mockAuth: { user: { id: string } | null; company: { id: string } | null } | 
 jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: () => mockEnabled }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: mockAuth }) }));
 jest.mock("../OrderLabelPrintDialog", () => ({
-  OrderLabelPrintDialog: ({ orders, onClose }: OrderLabelPrintDialogProps) => (
+  OrderLabelPrintDialog: ({ orders, onClose, onTabChange }: OrderLabelPrintDialogProps) => (
     <div>
       <span>{orders.map((o) => o.orderNumber).join(",")}</span>
       <button onClick={onClose}>cerrar</button>
+      <button onClick={() => onTabChange?.("despacho")}>a despacho</button>
+      <button onClick={() => onTabChange?.("picking")}>a picking</button>
     </div>
   ),
 }));
@@ -130,4 +132,52 @@ it("con la misma sesión, volver a renderizar no cierra el modal", () => {
   rerender();
   expect(result.current.dialog).not.toBeNull();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe("currentTab: la pestaña que muestra el modal abierto (para que una pantalla sepa si reabrir Picking al recargar)", () => {
+  it("null sin modal; la inicial al abrir; sigue los cambios de pestaña del modal; null al cerrar", () => {
+    const { result } = renderHook(() => useOrderLabelPrint());
+    expect(result.current.currentTab()).toBeNull();
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+    expect(result.current.currentTab()).toBe("picking");
+    const view = render(<>{result.current.dialog}</>);
+    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    expect(result.current.currentTab()).toBe("despacho");
+    act(() => screen.getByRole("button", { name: "a picking" }).click());
+    expect(result.current.currentTab()).toBe("picking");
+    view.unmount();
+    act(() => result.current.close());
+    expect(result.current.currentTab()).toBeNull();
+  });
+
+  it("abrir otro pedido toma su pestaña inicial, aunque el anterior estuviera en otra", () => {
+    const { result } = renderHook(() => useOrderLabelPrint());
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+    const view = render(<>{result.current.dialog}</>);
+    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    view.unmount();
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+    expect(result.current.currentTab()).toBe("picking");
+  });
+
+  it("el «Cerrar» del modal y un cambio de sesión también la dejan en null", () => {
+    const { result, rerender } = renderHook(() => useOrderLabelPrint());
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "despacho" }));
+    const view = render(<>{result.current.dialog}</>);
+    act(() => screen.getByRole("button", { name: "cerrar" }).click());
+    view.unmount();
+    expect(result.current.currentTab()).toBeNull();
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+    mockAuth = { user: { id: "u-1" }, company: { id: "co-2" } };
+    rerender();
+    expect(result.current.currentTab()).toBeNull();
+  });
+
+  it("es estable entre renders", () => {
+    const { result, rerender } = renderHook(() => useOrderLabelPrint());
+    const currentTab = result.current.currentTab;
+    act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+    rerender();
+    expect(result.current.currentTab).toBe(currentTab);
+  });
 });

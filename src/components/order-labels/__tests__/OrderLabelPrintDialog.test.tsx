@@ -121,6 +121,20 @@ it("pestañas: cambiar a Despacho pide ese tipo", async () => {
   expect(screen.getByText(/etiqueta\(s\) de despacho/)).toBeInTheDocument();
 });
 
+it("avisa cada cambio de pestaña con onTabChange (el hook lo usa para saber la pestaña actual)", async () => {
+  const onTabChange = jest.fn();
+  ready("picking", [group("10x15", "10 × 15 cm", ["o-1"], ["x"])]);
+  ready("despacho", [group("10x10", "10 × 10 cm", ["o-1"], ["y"])]);
+  render(<OrderLabelPrintDialog {...two} initialTab="picking" onClose={onClose} onTabChange={onTabChange} />);
+  expect(onTabChange).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("tab", { name: "Despacho" }));
+  expect(onTabChange).toHaveBeenLastCalledWith("despacho");
+  await userEvent.click(screen.getByRole("tab", { name: "Picking" }));
+  expect(onTabChange).toHaveBeenLastCalledWith("picking");
+  // Radix avisa el mismo valor al apretar y al enfocar: repetirlo no cambia nada.
+  expect(new Set(onTabChange.mock.calls.map(([tab]) => tab))).toEqual(new Set(["despacho", "picking"]));
+});
+
 it("aviso por lote cuando un pedido no entra; se puede imprimir igual", () => {
   ready("picking", [group("10x15", "10 × 15 cm", ["o-1", "o-2"], ["x", "y"], undefined, ["o-2"])]);
   ready("despacho", [group("10x10", "10 × 10 cm", ["o-1"], ["x"], undefined, ["o-1"])]);
