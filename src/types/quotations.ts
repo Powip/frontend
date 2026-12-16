@@ -167,6 +167,8 @@ export interface QuotationSettings {
   destinations: QuotationPaymentDestination[];
   /** Plazo en días de los apartados por abonos (90 por defecto). */
   layawayDays?: number;
+  /** false mientras el puente de anticipos de leads esté activo: no se ofrece pagar por abonos. */
+  layawayAvailable?: boolean;
   version: number;
   canManage: boolean;
 }
