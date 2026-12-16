@@ -1,10 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAgenteClave } from "@/features/agente/useAgenteClave";
 import ConfiguracionPage from "../page";
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("@/components/header/HeaderConfig", () => ({ HeaderConfig: () => null }));
 jest.mock("../_components/HelpSection", () => ({ HelpHeaderLink: () => null, HelpSection: () => null }));
+jest.mock("@/features/agente/useAgenteClave", () => ({ useAgenteClave: jest.fn(() => ({ puede: false })) }));
 
 const asRole = (role: string, email?: string) =>
   jest.mocked(useAuth).mockReturnValue({ auth: { user: { role, email } } } as unknown as ReturnType<typeof useAuth>);
@@ -52,5 +54,16 @@ describe("Configuración (hub)", () => {
     asRole("ADMINISTRADOR", "demo@tienda.pe");
     render(<ConfiguracionPage />);
     expect(screen.queryByText("Marca del rastreo")).not.toBeInTheDocument();
+  });
+
+  it("la tarjeta de la clave de Pau principal sale solo si ms-agente dice que puede", () => {
+    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
+    jest.mocked(useAgenteClave).mockReturnValue({ puede: true } as unknown as ReturnType<typeof useAgenteClave>);
+    const { unmount } = render(<ConfiguracionPage />);
+    expect(screen.getByText("Clave API del agente Pau principal").closest("a")).toHaveAttribute("href", "/configuracion/pau-principal");
+    unmount();
+    jest.mocked(useAgenteClave).mockReturnValue({ puede: false } as unknown as ReturnType<typeof useAgenteClave>);
+    render(<ConfiguracionPage />);
+    expect(screen.queryByText("Clave API del agente Pau principal")).not.toBeInTheDocument();
   });
 });

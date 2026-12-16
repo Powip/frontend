@@ -29,7 +29,7 @@ describe("soporteWhatsapp", () => {
       }),
     ).toBe(
       [
-        "Hola, soporte de Powip. Reporto una falla desde el Agente de IA.",
+        "Hola, soporte de Powip. Reporto una falla desde Pau, agente IA de Powip.",
         "Reporte: A1B2C3D4 (URGENTE)",
         "Empresa: Tienda Demo",
         "Usuario: Ana Pérez (ana@tienda.test)",
@@ -63,7 +63,7 @@ describe("soporteWhatsapp", () => {
     const evidencia = Array.from({ length: 10 }, (_, i) => `línea ${i + 1}`);
     const texto = textoReporteSoporte({ reporte: { ...reporte, evidencia } });
     expect(texto).toContain(
-      "Qué falló: Al emitir la boleta sale «Error 500». No me deja facturar.\nLo que el agente vio y revisó:\n- línea 1\n",
+      "Qué falló: Al emitir la boleta sale «Error 500». No me deja facturar.\nLo que Pau vio y revisó:\n- línea 1\n",
     );
     expect(texto).toContain("- línea 8");
     expect(texto).not.toContain("- línea 9");

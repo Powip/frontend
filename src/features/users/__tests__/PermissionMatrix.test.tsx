@@ -71,3 +71,42 @@ test("section select-all excludes protected grants and supports deselection", ()
   fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar sección Catálogo" }));
   expect(screen.getByTestId("grants")).toHaveTextContent("[]");
 });
+test("«Aprobar pagos en bloque» warns it is under the admin's responsibility and includes «Aprobar pagos»", () => {
+  const finance: PermissionCatalog = {
+    version: 1,
+    sections: [
+      {
+        id: "finance",
+        label: "Finanzas",
+        routes: [
+          {
+            id: "payment-approval",
+            label: "Aprobar pagos",
+            path: "/finanzas",
+            actions: ["update"],
+            delegableActions: ["update"],
+            permissionNames: { update: "APPROVE_PAYMENTS" },
+          },
+          {
+            id: "payment-approval-bulk",
+            label: "Aprobar pagos en bloque",
+            path: "/finanzas",
+            actions: ["update"],
+            delegableActions: ["update"],
+            permissionNames: { update: "APPROVE_PAYMENTS_BULK" },
+          },
+        ],
+      },
+    ],
+  };
+  function FinanceHarness() {
+    const [grants, setGrants] = useState<PermissionGrant[]>([]);
+    return <PermissionMatrix caption="Permisos" catalog={finance} grants={grants} onChange={setGrants} />;
+  }
+  render(<FinanceHarness />);
+  expect(screen.getByText(/Bajo responsabilidad del administrador/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Editar en Aprobar pagos en bloque" }));
+  expect(screen.getByRole("checkbox", { name: "Editar en Aprobar pagos" })).toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Editar en Aprobar pagos" }));
+  expect(screen.getByRole("checkbox", { name: "Editar en Aprobar pagos en bloque" })).not.toBeChecked();
+});

@@ -42,7 +42,7 @@ interface ErrorGuardado extends Omit<ErrorVisto, "haceSegundos" | "antesDeRecarg
 const CLAVE = "powip-agente-errores";
 const MAX_ERRORES = 15;
 const VENTANA_MS = 10 * 60_000;
-const PANEL_AGENTE = '[aria-label="Agente de IA"]';
+const PANEL_AGENTE = '[aria-label="Pau, agente IA de Powip"]';
 /** Alertas y banners fijos de la pantalla. */
 const SELECTOR_AVISOS = '[role="alert"], [role="status"], [role="note"], [data-agente-aviso]';
 /** Lo que no es un aviso de la pantalla: toasts (ya van como errores) y el anunciador de rutas de Next. */

@@ -13,13 +13,17 @@ import {
 } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
 import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
-import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck } from "lucide-react";
+import { RUTA_CLAVE_AGENTE } from "@/features/agente/agenteApi";
+import { useAgenteClave } from "@/features/agente/useAgenteClave";
+import { Building2, Store, User, Blocks, CreditCard, Warehouse, Palette, ShieldCheck, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { HelpHeaderLink, HelpSection } from "./_components/HelpSection";
 
 export default function ConfiguracionPage() {
   const { auth } = useAuth();
   const isAdmin = auth?.user?.role === "ADMINISTRADOR";
+  // Quién ve la clave de Pau principal lo decide ms-agente (AGENTE_CLAVE_EMAILS).
+  const { puede: puedeClaveAgente } = useAgenteClave();
   const configSections = [
     {
       title: "Datos Personales",
@@ -107,6 +111,18 @@ export default function ConfiguracionPage() {
             description: "Estado de Pau CRM y registro de lo que hace",
             icon: ShieldCheck,
             href: PAU_SEGURIDAD_ROUTE,
+            color: "text-primary",
+            bgColor: "bg-primary/5",
+          },
+        ]
+      : []),
+    ...(puedeClaveAgente
+      ? [
+          {
+            title: "Clave API del agente Pau principal",
+            description: "La clave de IA con la que responde Pau, agente IA de Powip",
+            icon: KeyRound,
+            href: RUTA_CLAVE_AGENTE,
             color: "text-primary",
             bgColor: "bg-primary/5",
           },

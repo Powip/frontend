@@ -23,6 +23,7 @@ jest.mock("../agenteApi", () => ({
   cancelarAccion: (...a: unknown[]) => mockApi.cancelarAccion(...a),
   getAgenteUso: (...a: unknown[]) => mockApi.getAgenteUso(...a),
   mensajeDeError: () => "error de prueba",
+  RUTA_CLAVE_AGENTE: "/configuracion/pau-principal",
 }));
 
 jest.mock("@/contexts/AuthContext", () => ({
@@ -57,7 +58,24 @@ describe("AgenteChat", () => {
     mockApi.getAgenteAcceso.mockResolvedValue({ permitido: false });
     conQuery(<AgenteChat />);
     await waitFor(() => expect(mockApi.getAgenteAcceso).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Abrir Agente de IA" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abrir Pau" })).not.toBeInTheDocument();
+  });
+
+  it("se presenta como Pau, agente IA de Powip", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: true });
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    expect(screen.getByText(/^Hola, soy Pau, agente IA de Powip\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Agente de IA/)).not.toBeInTheDocument();
+  });
+
+  it("sin clave de IA avisa «Falta la clave de IA» y lleva al apartado", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: false });
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    expect(screen.getByText(/^Falta la clave de IA\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Poner la clave de IA/ }));
+    expect(mockPush).toHaveBeenCalledWith("/configuracion/pau-principal");
   });
 
   it("pide aceptar el aviso de privacidad la primera vez", async () => {
@@ -70,7 +88,7 @@ describe("AgenteChat", () => {
     });
     mockApi.aceptarPrivacidad.mockResolvedValue(undefined);
     conQuery(<AgenteChat />);
-    fireEvent.click(await screen.findByRole("button", { name: "Abrir Agente de IA" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     expect(screen.getByText(/se envían a Anthropic/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Entendido/ }));
     expect(await screen.findByLabelText("Escribe tu pregunta")).toBeInTheDocument();
@@ -107,7 +125,7 @@ describe("AgenteChat", () => {
       mensaje: "2 pedidos pasaron a Preparado.",
     });
     conQuery(<AgenteChat />);
-    fireEvent.click(await screen.findByRole("button", { name: "Abrir Agente de IA" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     fireEvent.change(screen.getByLabelText("Escribe tu pregunta"), {
       target: { value: "sube a Preparado los 2 pedidos de la última hora" },
     });
@@ -154,7 +172,7 @@ describe("AgenteChat", () => {
       sugerencias: ["¿Qué más puedes hacer?"],
     });
     conQuery(<AgenteChat />);
-    fireEvent.click(await screen.findByRole("button", { name: "Abrir Agente de IA" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     fireEvent.click(screen.getByRole("button", { name: "¿Cómo registro una venta?" }));
     expect(await screen.findByText("Reporte R-ABC123")).toBeInTheDocument();
     expect(screen.getByText(/soporte aún no lo recibe/)).toBeInTheDocument();
@@ -255,7 +273,7 @@ describe("AgenteChat", () => {
         sugerencias: [],
       });
     conQuery(<AgenteChat />);
-    fireEvent.click(await screen.findByRole("button", { name: "Abrir Agente de IA" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     fireEvent.change(screen.getByLabelText("Escribe tu pregunta"), {
       target: { value: "No puedo imprimir la guía" },
     });
