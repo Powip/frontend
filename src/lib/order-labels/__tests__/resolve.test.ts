@@ -1,4 +1,4 @@
-import { resolveTemplate } from "@/lib/order-labels/resolve";
+import { idKey, resolveTemplate } from "@/lib/order-labels/resolve";
 import { ORD_155373, ORD_158663, defaultTemplate, shalomVariant, templatesResponse } from "./fixtures";
 
 const shalom = shalomVariant();
@@ -76,5 +76,14 @@ describe("resolveTemplate (FEAT-40 F2, contratos §8)", () => {
     });
     expect(resolveTemplate("despacho", { courier_id: null, courier: null }, blank)).toBe(blank.despacho.general);
     expect(resolveTemplate("despacho", { courier_id: null, courier: " " }, blank)).toBe(blank.despacho.general);
+  });
+});
+
+describe("idKey (FEAT-40 F2; la comparten el modal y la carga de F5)", () => {
+  it("compara ids sin mayúsculas ni espacios en los bordes; vacío, null o undefined = sin id", () => {
+    expect(idKey("  AB-1c ")).toBe("ab-1c");
+    expect(idKey("")).toBe("");
+    expect(idKey(null)).toBe("");
+    expect(idKey(undefined)).toBe("");
   });
 });

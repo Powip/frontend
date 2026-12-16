@@ -24,6 +24,7 @@ import { labelTemplatesQuery } from "@/hooks/useOrderLabels";
 import { buildLabelGroups, type BuiltLabelGroup } from "@/lib/order-labels/build";
 import { enrichLabelOrder, type LabelCompanyContext, type LabelRenderOrder } from "@/lib/order-labels/enrich";
 import { createIframeMeasurer } from "@/lib/order-labels/measure";
+import { idKey } from "@/lib/order-labels/resolve";
 import type { LabelOrder, LabelTemplatesResponse, LabelTipo } from "@/lib/order-labels/types";
 import { fetchLabelPayload, LabelPayloadError } from "@/services/orderLabelsService";
 import type { OrderLabelRef } from "./types";
@@ -50,8 +51,6 @@ type Load =
 type TabBuild = { status: "building"; done: number; total: number } | { status: "ready"; groups: BuiltLabelGroup[] } | { status: "error" };
 
 const isBlank = (value: string | null | undefined) => (value ?? "").trim() === "";
-/** Los ids pueden volver del servidor en minúsculas: se comparan sin distinguirlas. */
-const idKey = (id: string) => id.trim().toLowerCase();
 
 /** P6: la pista solo completa un pedido sin courier (ni id ni nombre); si el pedido trae uno, gana el suyo. */
 function withCourierHint(order: LabelOrder, ref: OrderLabelRef | undefined): LabelOrder {

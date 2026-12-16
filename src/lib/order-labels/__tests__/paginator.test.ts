@@ -1,4 +1,4 @@
-import { paginateLabel } from "@/lib/order-labels/paginator";
+import { MAX_PAGES, paginateLabel } from "@/lib/order-labels/paginator";
 import { fullPart, renderLabel } from "@/lib/order-labels/renderer";
 import { labelSize } from "@/lib/order-labels/sizes";
 import { ORD_155373, ORD_158663, ORD_158962, defaultTemplate, fakeMeasurer, parse, renderOrder, text } from "./fixtures";
@@ -89,4 +89,8 @@ it("la etiqueta 1 puede quedar solo con los datos del pedido si entra sin produc
   expect(r.overflow).toBe(false);
   expect(r.pages.map((p) => parse(p).querySelectorAll(".it").length)).toEqual([0, 3]);
   expect(text(parse(r.pages[0]).querySelector(".cont"))).toBe("Continúa en etiqueta 2/2");
+});
+
+it("MAX_PAGES se exporta para el aviso del modal: 6 etiquetas por pedido", () => {
+  expect(MAX_PAGES).toBe(6);
 });

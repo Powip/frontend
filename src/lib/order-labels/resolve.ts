@@ -12,8 +12,8 @@
 import { normalizeCourierKey } from "@/utils/courierKey";
 import type { LabelOrder, LabelTemplate, LabelTemplatesResponse, LabelTipo } from "./types";
 
-/** Los ids (uuid) se comparan sin distinguir mayúsculas ni espacios en los bordes; vacío = sin id. */
-const idKey = (id: string | null | undefined): string => (id ?? "").trim().toLowerCase();
+/** Los ids (uuid) se comparan sin distinguir mayúsculas ni espacios en los bordes; vacío = sin id. También lo usan el modal y la carga de F5. */
+export const idKey = (id: string | null | undefined): string => (id ?? "").trim().toLowerCase();
 
 export function resolveTemplate(
   tipo: LabelTipo,

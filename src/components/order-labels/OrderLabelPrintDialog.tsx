@@ -47,7 +47,9 @@ import { hasAdminAccess } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
 import type { BuiltLabelGroup } from "@/lib/order-labels/build";
 import { labelDocument } from "@/lib/order-labels/document";
+import { MAX_PAGES } from "@/lib/order-labels/paginator";
 import { printLabelDocument } from "@/lib/order-labels/print";
+import { idKey } from "@/lib/order-labels/resolve";
 import type { LabelTipo } from "@/lib/order-labels/types";
 import { cn } from "@/lib/utils";
 import { LabelPreviewStage } from "./LabelPreviewStage";
@@ -67,16 +69,11 @@ export interface OrderLabelPrintDialogProps extends OrderLabelPrintRequest {
 const STAGE_MAX_WIDTH_PX = 330;
 /** Sin el alto máximo del editor: scrollea el cuerpo del modal, no cada lote (mockup: `max-height:none;min-height:300px`). */
 const STAGE_CLASS = "min-h-[300px]";
-/** Hasta cuántas etiquetas reparte el paginador un pedido de picking (`MAX_PAGES` de `paginator.ts`). */
-const PICKING_MAX_PAGES = 6;
 const PRINT_ERROR = "No se pudo abrir la impresión.";
 const CONFIRM_ERROR = "No se pudieron actualizar los estados. Reintenta.";
 const CLOSED_UNCONFIRMED = "Vista previa cerrada. Los estados no fueron modificados.";
 const STALE_ORDERS = "Los pedidos cambiaron. Vuelve a abrir la vista previa para imprimir.";
 const EDITOR_PATH = "/configuracion/etiquetas";
-
-/** Los ids pueden volver del servidor en minúsculas: se comparan sin distinguirlas (como `useBuiltLabels`). */
-const idKey = (id: string) => id.trim().toLowerCase();
 
 /** Los ids de `ids` que no están en `done`, sin repetir y en el mismo orden. */
 function notIn(ids: string[], done: ReadonlySet<string>): string[] {
@@ -104,7 +101,7 @@ function overflowMessage(tipo: LabelTipo, group: BuiltLabelGroup, orders: OrderL
   const which = group.overflowOrderIds.map((id) => numbers.get(idKey(id)) ?? id).join(", ");
   const where =
     tipo === "picking"
-      ? `no entra en ${group.name} aunque se divida en ${PICKING_MAX_PAGES} etiquetas`
+      ? `no entra en ${group.name} aunque se divida en ${MAX_PAGES} etiquetas`
       : `no entra en una etiqueta de ${group.name}`;
   return `${which} ${where}. Se imprime cortado: desactiva campos o usa un papel más grande.`;
 }

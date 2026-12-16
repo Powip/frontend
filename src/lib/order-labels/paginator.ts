@@ -19,8 +19,8 @@ import type { LabelTemplate, LabelTipo } from "./types";
 export interface Measurer { overflows(labelHtml: string): boolean }
 export interface PaginatedLabel { pages: string[]; overflow: boolean }
 
-/** Más etiquetas que estas por pedido no se imprimen: el pedido sale como «no entra» (doc §7.8). */
-const MAX_PAGES = 6;
+/** Más etiquetas que estas por pedido no se imprimen: el pedido sale como «no entra» (doc §7.8). El modal de F5 la usa en su aviso. */
+export const MAX_PAGES = 6;
 
 /**
  * Reparte el pedido en `pages` etiquetas, o devuelve `"more"` si así la última no entra (hay que probar con
