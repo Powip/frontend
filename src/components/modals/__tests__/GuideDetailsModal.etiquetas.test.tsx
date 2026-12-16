@@ -359,13 +359,29 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it("recarga de la misma guía con el Picking ya en la pestaña Despacho: no lo cierra, no lo reabre ni avisa", async () => {
-    const { view } = await openLabelsOn("picking");
+  it("recarga de la misma guía con el modal de «Imprimir etiquetas» ya en la pestaña Despacho: lo vuelve a abrir en Despacho con un isCurrent nuevo, sin aviso", async () => {
+    const { view, req } = await openLabelsOn("picking");
     mockLabelsTab = "despacho";
     await renewToken(view);
-    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(2));
+    const fresh = lastLabelsRequest();
+    expect(fresh).toMatchObject({ initialTab: "despacho", orders: [{ id: "order-2", orderNumber: "ORD-2", ...hint }] });
+    expect(fresh.orders).toHaveLength(1);
+    expect(req.isCurrent!()).toBe(false);
+    expect(fresh.isCurrent!()).toBe(true);
     expect(mockCloseLabels).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("recarga en Despacho del modal de «Imprimir etiquetas» que ya no se puede armar → se cierra con el aviso de hoy", async () => {
+    const { view, req } = await openLabelsOn("picking");
+    mockLabelsTab = "despacho";
+    mockCloseLabels.mockImplementation(() => req.onClose?.());
+    mockLabelsEnabled = false;
+    await renewToken(view);
+    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
+    expect(toast.info).toHaveBeenCalledWith(RELOADED);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
   it("recarga con Picking abierto y un pedido que ya no está en la guía: no se arma el mismo pedido → se cierra con el aviso de hoy", async () => {

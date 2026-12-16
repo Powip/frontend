@@ -482,16 +482,23 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
-  it('recarga del pedido con el modal de Picking ya en la pestaña Despacho: no lo cierra, no lo reabre ni avisa', async () => {
+  it('recarga del pedido con el modal de «Imprimir» ya en la pestaña Despacho: lo vuelve a abrir en Despacho con un isCurrent nuevo, sin aviso', async () => {
     const { shalom, routeGuide, finishSync } = holdShalomSync();
     await openLabelsOn('picking', shalom, routeGuide);
     mockLabelsTab = 'despacho';
+    const req = lastLabelsRequest();
     mockCloseLabels.mockClear();
     await finishSync();
-    await screen.findByTitle('Imprimir');
-    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(2));
+    const fresh = lastLabelsRequest();
+    // El mismo armado que «Imprimir» (con sus ganchos de picking), en la pestaña en la que estaba el usuario.
+    expect(fresh).toMatchObject({ initialTab: 'despacho', orders: [{ id: 'order-1', orderNumber: 'ORD-0001' }] });
+    expect(fresh.afterPrint).toEqual(expect.any(Function));
+    expect(req.isCurrent!()).toBe(false);
+    expect(fresh.isCurrent!()).toBe(true);
     expect(mockCloseLabels).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
+    expect(axios.patch).not.toHaveBeenCalled();
   });
 
   it('recarga del pedido con Picking abierto y la bandera ya apagada: no se puede armar uno nuevo → se cierra con el aviso de hoy', async () => {

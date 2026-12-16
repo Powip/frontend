@@ -59,6 +59,7 @@ import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import type { OrderLabelPrintRequest, OrderLabelRef } from "@/components/order-labels/types";
+import type { LabelTipo } from "@/lib/order-labels/types";
 import { canSeeDeliveryModule } from "@/config/permissions.config";
 import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
 import {
@@ -1083,13 +1084,14 @@ export default function GuideDetailsModal({
 
   // FEAT-40 F5: «Imprimir etiquetas» con el modal nuevo. Picking con los pedidos marcados, en el orden de la pantalla.
   // Sin ganchos: imprimir desde la guía no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de
-  // la guía (P2(d)); al cerrarse, la operación se libera.
-  const openPickingLabels = (selected: OrderDetail[]) => {
+  // la guía (P2(d)); al cerrarse, la operación se libera. Abre en Picking; al reabrirlo tras una recarga, en la pestaña
+  // en la que estaba el usuario.
+  const openPickingLabels = (selected: OrderDetail[], initialTab: LabelTipo = "picking") => {
     const operation = beginPrint();
     openLabels(
       {
         orders: selected.map(labelRefOf),
-        initialTab: "picking",
+        initialTab,
         isCurrent: () => operation.isCurrent?.() ?? false,
         onClose: () => operation.release(),
       },
@@ -1097,14 +1099,14 @@ export default function GuideDetailsModal({
     );
   };
 
-  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto el Picking de «Imprimir
-  // etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la ruta vieja
-  // (auditoría #53). Cuando la recarga termina, si el modal de etiquetas sigue en la pestaña Picking (la actual, no la
-  // inicial), se vuelve a abrir ahí con un pedido de impresión nuevo, armado como lo arma «Imprimir etiquetas» con los
-  // mismos pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó, un
-  // pedido ya no está en ella o la bandera se apagó), se cierra con el aviso de siempre. En Despacho no se hace nada
-  // (imprimir desde ahí avisa que los pedidos cambiaron). El rótulo no lleva `isCurrent` ni ganchos y sigue abierto.
-  // Cerrar este modal o cambiar de guía, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
+  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto el modal que abrió
+  // «Imprimir etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la
+  // ruta vieja (auditoría #53). Cuando la recarga termina, se vuelve a abrir en el mismo lugar, en la pestaña en la que
+  // está el usuario (Picking o Despacho), con un pedido de impresión nuevo armado como lo arma «Imprimir etiquetas» con
+  // los mismos pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó,
+  // un pedido ya no está en ella o la bandera se apagó), se cierra con el aviso de siempre. El rótulo no lleva
+  // `isCurrent` ni ganchos: una recarga no lo toca. Cerrar este modal o cambiar de guía, empresa o usuario lo cierra
+  // antes (efecto P2(c), que corre primero).
   useEffect(() => {
     const scope = pickingScope.current;
     const request = openLabelsRequest.current;
@@ -1115,10 +1117,11 @@ export default function GuideDetailsModal({
     }
     if (!loaded && !scope.sawLoading) return; // la recarga todavía no arrancó
     scope.sawLoading = false; // esta recarga ya se atendió
-    if (labels.currentTab() !== "picking") return;
+    const tab = labels.currentTab();
+    if (!tab) return;
     const fresh = request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
     if (labels.enabled && loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
-      openPickingLabels(fresh);
+      openPickingLabels(fresh, tab);
       return;
     }
     closeOpenLabels();

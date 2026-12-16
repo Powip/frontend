@@ -22,6 +22,7 @@ import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
+import type { LabelTipo } from "@/lib/order-labels/types";
 import { printCustomerShippingLabel } from "@/utils/printCustomerShippingLabel";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
@@ -809,13 +810,14 @@ export default function CustomerServiceModal({
 
   // FEAT-40 F5 (decisión 4): «Imprimir» con el modal nuevo. Abrir no pregunta ni cambia el estado. Al imprimir picking,
   // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de hoy (no quedan dos
-  // diálogos superpuestos). Al cerrarse, la operación se libera. `isCurrent` vale para esta recarga del pedido.
-  const openPickingLabels = (printed: CustomerServiceReceipt) => {
+  // diálogos superpuestos). Al cerrarse, la operación se libera. `isCurrent` vale para esta recarga del pedido. Abre en
+  // Picking; al reabrirlo tras una recarga, en la pestaña en la que estaba el usuario.
+  const openPickingLabels = (printed: CustomerServiceReceipt, initialTab: LabelTipo = "picking") => {
     const operation = beginPrint();
     openLabels(
       {
         orders: [{ id: printed.orderId, orderNumber: printed.orderNumber }],
-        initialTab: "picking",
+        initialTab,
         isCurrent: () => operation.isCurrent?.() ?? false,
         afterPrint: () => {
           closeLabels();
@@ -827,19 +829,20 @@ export default function CustomerServiceModal({
     );
   };
 
-  // Una recarga del mismo pedido (p. ej. la sincronización silenciosa de Shalom) deja sin efecto el Picking de
-  // «Imprimir», porque su `isCurrent` depende de la recarga, como en F0 (auditoría #53). Cuando la recarga termina, si
-  // el modal de etiquetas sigue en la pestaña Picking (la actual, no la inicial), se vuelve a abrir ahí con un pedido de
-  // impresión nuevo, armado como lo arma «Imprimir» (sin aviso). Si con lo recargado no se puede (el pedido no cargó,
-  // ya no se imprime desde acá o la bandera se apagó), se cierra con el aviso de siempre. En Despacho no se hace nada
-  // (imprimir desde ahí avisa que los pedidos cambiaron). El rótulo no tiene ganchos ni `isCurrent` y sigue abierto.
-  // Cerrar este modal o cambiar de pedido, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
+  // Una recarga del mismo pedido (p. ej. la sincronización silenciosa de Shalom) deja sin efecto el modal que abrió
+  // «Imprimir», porque su `isCurrent` depende de la recarga, como en F0 (auditoría #53). Cuando la recarga termina, se
+  // vuelve a abrir en el mismo lugar, en la pestaña en la que está el usuario (Picking o Despacho), con un pedido de
+  // impresión nuevo armado como lo arma «Imprimir» (sin aviso). Si con lo recargado no se puede (el pedido no cargó, ya
+  // no se imprime desde acá o la bandera se apagó), se cierra con el aviso de siempre. El rótulo no tiene ganchos ni
+  // `isCurrent`: una recarga no lo toca. Cerrar este modal o cambiar de pedido, empresa o usuario lo cierra antes
+  // (efecto P2(c), que corre primero).
   useEffect(() => {
     const revision = pickingRevision.current;
     if (!openLabelsRequest.current || revision === null || revision === receiptRevision || loading) return;
-    if (labels.currentTab() !== "picking") return;
+    const tab = labels.currentTab();
+    if (!tab) return;
     if (labels.enabled && receipt && !isPendingPurchase && !(orderHeader && canPrepareDeferredManualOrder(orderHeader))) {
-      openPickingLabels(receipt);
+      openPickingLabels(receipt, tab);
       return;
     }
     closeOpenLabels();
