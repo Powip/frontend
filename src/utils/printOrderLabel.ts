@@ -2,7 +2,8 @@ import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { OrderHeader, type OrderDeliveryDetails } from "@/interfaces/IOrder";
+import { OrderHeader, type OrderDeliveryDetails, type OrderPickupContact } from "@/interfaces/IOrder";
+import { asShippingRecipient } from "./shippingRecipient";
 import { operationalStatus, receiptFinancialState } from "./orderState";
 import type { OrderStatus } from "@/interfaces/IOrder";
 import { renderReceiptCustomerNotesHtml } from "./receiptCustomerNotes";
@@ -29,6 +30,7 @@ export interface OrderReceipt extends PrintableReceiptTracking {
   callAttempts?: number;
   callbackAt?: string | null;
   delivery?: OrderDeliveryDetails;
+  pickupContact?: OrderPickupContact | null;
   customer: {
     id?: string;
     fullName: string;
@@ -336,6 +338,8 @@ async function buildOrderLabelHtml(
   pageBreakAfter = false,
   showMissing = false,
 ): Promise<string> {
+  receipt = asShippingRecipient(receipt.pickupContact ? receipt : { ...receipt, pickupContact: orderHeader?.pickupContact });
+
   // El QR apunta al link público de rastreo (mismo que "Copiar link de
   // rastreo" en el modal) — antes codificaba el orderId crudo (un UUID), que
   // al escanearlo solo mostraba texto plano, no información del pedido.

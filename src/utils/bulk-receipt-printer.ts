@@ -1,7 +1,8 @@
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
 import { operationalStatus, receiptFinancialState } from "./orderState";
-import type { OrderStatus } from "@/interfaces/IOrder";
+import type { OrderPickupContact, OrderStatus } from "@/interfaces/IOrder";
+import { asShippingRecipient } from "./shippingRecipient";
 import { renderReceiptCustomerNotesHtml } from "./receiptCustomerNotes";
 import { escapePrintHtml, renderPrintableUnitCodesHtml, type PrintableReceiptItem, type PrintableReceiptTracking } from "./receiptUnitCodes";
 
@@ -20,6 +21,7 @@ export interface ReceiptData extends PrintableReceiptTracking {
   callbackAt?: string | null;
   salesChannel?: string;
   customerNotes?: string | null;
+  pickupContact?: OrderPickupContact | null;
   customer: {
     fullName: string;
     phoneNumber?: string;
@@ -128,6 +130,7 @@ function generateReceiptHTML(
   company: PrintCompany | null | undefined,
   isLast: boolean,
 ): string {
+  receipt = asShippingRecipient(receipt);
   const totals = receipt.totals ?? {
     productsTotal: 0,
     taxTotal: 0,

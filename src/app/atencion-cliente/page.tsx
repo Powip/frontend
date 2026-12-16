@@ -152,6 +152,9 @@ export default function AtencionClientePage() {
   const { data: asignacion, refetch: refetchAsignacion } = useAsignacionCc();
   const esGestorCc = !!asignacion?.esGestor;
   const soloPropios = !!asignacion?.soloPropios;
+  // Sin reparto encendido la empresa trabaja solo con «Vendedor»: no se muestra nada de «Asesora».
+  const repartoActivo = !!asignacion?.repartoActivo;
+  const agenteElegido = repartoActivo ? agenteFiltro : "";
   const asesoraNombres = useMemo(() => {
     const nombres = new Map<string, string>();
     agentes.forEach((a) => nombres.set(a.id, a.nombre ?? a.email ?? a.id.slice(0, 8)));
@@ -170,8 +173,8 @@ export default function AtencionClientePage() {
     tipoGestion: l1,
     subEstado: l2,
     canalOrigen: canalFiltro || undefined,
-    agenteId: agenteFiltro && agenteFiltro !== AGENTE_UNASSIGNED ? agenteFiltro : undefined,
-    unassigned: agenteFiltro === AGENTE_UNASSIGNED ? true : undefined,
+    agenteId: agenteElegido && agenteElegido !== AGENTE_UNASSIGNED ? agenteElegido : undefined,
+    unassigned: agenteElegido === AGENTE_UNASSIGNED ? true : undefined,
     startDate: dateFiltro?.from?.toISOString(),
     endDate: dateFiltro?.to?.toISOString(),
   };
@@ -607,8 +610,9 @@ export default function AtencionClientePage() {
                       onExportar={exportTabLabel ? handleExportarCc : undefined}
                       exporting={exportingCc}
                       soloPropios={soloPropios}
+                      sinReparto={!repartoActivo}
                       asignacion={
-                        esGestorCc && asignacion
+                        esGestorCc && asignacion && repartoActivo
                           ? { asesoras: asignacion.asesoras, onAsignar: handleAsignarSeleccion, loading: asignandoMasivo }
                           : undefined
                       }
@@ -646,9 +650,9 @@ export default function AtencionClientePage() {
                           setReassignSellerModalOpen(true);
                         }}
                         onRecuperar={handleRecuperar}
-                        asesoraNombres={asesoraNombres}
-                        asesorasActivas={esGestorCc ? asignacion?.asesoras : undefined}
-                        onAsignarAsesora={esGestorCc ? handleAsignarAsesora : undefined}
+                        asesoraNombres={repartoActivo ? asesoraNombres : undefined}
+                        asesorasActivas={esGestorCc && repartoActivo ? asignacion?.asesoras : undefined}
+                        onAsignarAsesora={esGestorCc && repartoActivo ? handleAsignarAsesora : undefined}
                         asignandoId={asignandoId}
                         page={ccCurrentPage}
                         totalPages={ccTotalPages}

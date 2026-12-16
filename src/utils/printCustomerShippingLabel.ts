@@ -1,5 +1,6 @@
 import { toast } from "sonner";
-import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrder";
+import { asShippingRecipient } from "./shippingRecipient";
 import {
   escapePrintHtml,
   getPrintableUnitCodes,
@@ -12,6 +13,7 @@ import {
 export interface CustomerShippingReceipt extends PrintableReceiptTracking {
   orderNumber: string;
   delivery?: OrderDeliveryDetails;
+  pickupContact?: OrderPickupContact | null;
   customer: {
     fullName: string;
     dni?: string | null;
@@ -45,6 +47,7 @@ export function buildCustomerShippingLabelHtml(
   shippingGuide: CustomerShippingGuide,
   company?: CustomerShippingCompany | null,
 ): string {
+  receipt = asShippingRecipient(receipt);
   const companyName = company?.name || "MI EMPRESA";
   const companyCuit = company?.cuit || "";
   const companyAddress = company?.billingAddress || "";

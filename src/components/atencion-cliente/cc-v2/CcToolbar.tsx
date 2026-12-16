@@ -32,6 +32,8 @@ interface Props {
   exporting?: boolean;
   /** La usuaria es asesora con reparto encendido: solo ve sus pedidos (se oculta el filtro de agente). */
   soloPropios?: boolean;
+  /** La empresa no tiene el reparto encendido: no hay filtro por asesora. */
+  sinReparto?: boolean;
   /** Solo gestores: asignar la selección a una asesora o devolverla a la bolsa común. */
   asignacion?: {
     asesoras: readonly { id: string; nombre: string | null; pendientes: number }[];
@@ -60,6 +62,7 @@ export function CcToolbar({
   onExportar,
   exporting,
   soloPropios,
+  sinReparto,
   asignacion,
 }: Props) {
   const [destino, setDestino] = useState("");
@@ -92,7 +95,7 @@ export function CcToolbar({
       )}
 
       {/* Filtro Agente (la asesora con reparto encendido solo ve lo suyo) */}
-      {soloPropios ? (
+      {sinReparto ? null : soloPropios ? (
         <span
           data-testid="cc-solo-propios"
           className="shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary border border-primary/20"

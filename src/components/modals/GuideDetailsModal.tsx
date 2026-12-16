@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton, OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
-import type { OrderDeliveryDetails, OrderHeader } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderHeader, OrderPickupContact } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
@@ -55,6 +55,7 @@ import { generateQR, generateBarcode, printGuideOrderLabels, type OrderReceipt }
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
+import { asShippingRecipient } from "@/utils/shippingRecipient";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { canSeeDeliveryModule } from "@/config/permissions.config";
 import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
@@ -142,6 +143,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
   grandTotal: number;
   salesChannel?: string;
   delivery?: OrderDeliveryDetails;
+  /** Segundo contacto del pedido cuando es quien recibe. */
+  pickupContact?: OrderPickupContact | null;
   /** Entrega programada de la venta («Programar venta para otra fecha»). */
   callbackAt?: string | null;
   customer: {
@@ -418,7 +421,7 @@ export default function GuideDetailsModal({
           throw new Error("El comprobante no corresponde al pedido solicitado");
         }
         return {
-          ...response.data,
+          ...asShippingRecipient(response.data),
           id,
           // Public courier reads never become a source of private unit identities.
           items: authenticated ? response.data.items : response.data.items.map(({ unitIds: _ids, units: _units, ...item }) => item),
