@@ -276,6 +276,10 @@ export interface ChatQuoteLineInput {
   isPack?: boolean;
   isGift?: boolean;
   imageUrl?: string;
+  /** Pack de Core (CRM v16, 18.2); `isPack` es el combo de la cotización. */
+  corePack?: boolean;
+  /** Tallas de un pack «a elegir»: una variante por prenda (suma = cantidad del componente). */
+  packChoice?: Array<{ slot: number; variantId: string; quantity?: number }>;
 }
 
 /** Pedido armado en el chat; el servidor del CRM crea la cotización en Core. */

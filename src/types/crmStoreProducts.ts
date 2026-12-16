@@ -80,3 +80,19 @@ export interface CorePromosResponse {
   promos: CorePromo[];
   priceRule: PromoPriceRule;
 }
+
+/** CRM v16, 18.1: «Cómo se venden los packs en el chat» (una configuración por negocio). */
+export interface PackSettings {
+  offerOnMulti: boolean;
+  showOnCombo: boolean;
+  mentionOnce: boolean;
+  photoFirst: boolean;
+  changeToRescue: boolean;
+  outOfStock: "hide" | "replace";
+  /** Packs apagados para el chat (interruptor «En el chat»). */
+  hiddenPackIds: string[];
+  updatedByName: string | null;
+  updatedAt: string | null;
+}
+
+export type PackSettingsPatch = Partial<Omit<PackSettings, "hiddenPackIds" | "updatedByName" | "updatedAt">>;

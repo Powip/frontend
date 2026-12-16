@@ -163,6 +163,18 @@ export async function sendImageMessage(id: string, file: File, caption?: string)
   return (await axiosAuth.post<Message>(`${conv(id)}/messages/image`, form)).data;
 }
 
+/** CRM v16, 18.2: envía la foto (si la tienda lo pide) y el precio de un pack de Core al cliente. */
+export async function sendPackToChat(
+  id: string,
+  packId: string,
+): Promise<{ text: string; photoSent: boolean; messages: Message[] }> {
+  return (
+    await axiosAuth.post<{ text: string; photoSent: boolean; messages: Message[] }>(
+      `${conv(id)}/messages/pack/${encodeURIComponent(packId)}`,
+    )
+  ).data;
+}
+
 /** Nota interna: la ve solo el equipo, no se envía al cliente. Sirve con la ventana cerrada. */
 export async function sendNote(id: string, body: string): Promise<Message> {
   return (await axiosAuth.post<Message>(`${conv(id)}/notes`, { body })).data;

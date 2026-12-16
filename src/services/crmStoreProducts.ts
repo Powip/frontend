@@ -1,6 +1,12 @@
 import axiosAuth from "@/lib/axiosAuth";
 import { API } from "@/lib/api";
-import type { CorePromosResponse, StoreProduct, StoreProductPatch } from "@/types/crmStoreProducts";
+import type {
+  CorePromosResponse,
+  PackSettings,
+  PackSettingsPatch,
+  StoreProduct,
+  StoreProductPatch,
+} from "@/types/crmStoreProducts";
 
 const BASE = `${API.crm}/crm/store-products`;
 const enc = encodeURIComponent;
@@ -32,4 +38,18 @@ export async function getStorePromos(storeId: string): Promise<CorePromosRespons
     promos: Array.isArray(data?.promos) ? data.promos : [],
     priceRule: data?.priceRule === "promo" || data?.priceRule === "pauta" ? data.priceRule : "menor",
   };
+}
+
+/** Reglas de packs en el chat y packs apagados (v16, 18.1). */
+export async function getPackSettings(): Promise<PackSettings> {
+  return (await axiosAuth.get<PackSettings>(`${BASE}/packs/settings`)).data;
+}
+
+export async function savePackSettings(patch: PackSettingsPatch): Promise<PackSettings> {
+  return (await axiosAuth.put<PackSettings>(`${BASE}/packs/settings`, patch)).data;
+}
+
+/** Interruptor «En el chat» de un pack (el pack sigue activo en Core). */
+export async function setPackInChat(packId: string, enabled: boolean): Promise<PackSettings> {
+  return (await axiosAuth.put<PackSettings>(`${BASE}/packs/${encodeURIComponent(packId)}/chat`, { enabled })).data;
 }

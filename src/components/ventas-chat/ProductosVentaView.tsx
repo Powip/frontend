@@ -28,6 +28,7 @@ import RompeVistoConfigDialog from "./RompeVistoConfigDialog";
 import ProductMaterialDialog from "./ProductMaterialDialog";
 import { materialCount, sheetForProduct } from "./productMaterial";
 import CorePromosTab from "./CorePromosTab";
+import PacksTab from "./PacksTab";
 import {
   PRODUCTS_BANNER,
   PRODUCTS_EMPTY,
@@ -215,9 +216,9 @@ export default function ProductosVentaView() {
   const [editing, setEditing] = useState<StoreProduct | null>(null);
   const [removing, setRemoving] = useState<StoreProduct | null>(null);
   const sheets = useSheets("").data ?? [];
-  const [material, setMaterial] = useState<{ p: StoreProduct; sheet: Sheet | null } | null>(null);
+  const [material, setMaterial] = useState<{ name: string; sheet: Sheet | null } | null>(null);
   const [rompeVisto, setRompeVisto] = useState<StoreProduct | null>(null);
-  const [view, setView] = useState<"prod" | "promos">("prod");
+  const [view, setView] = useState<"prod" | "promos" | "packs">("prod");
   const items = useMemo(() => list.data ?? [], [list.data]);
   const kpis = productKpis(items);
   const existing = useMemo(
@@ -281,6 +282,7 @@ export default function ProductosVentaView() {
           [
             ["prod", "Productos"],
             ["promos", "Promociones de Core"],
+            ["packs", "Packs"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -305,6 +307,14 @@ export default function ProductosVentaView() {
           storeId={storeId}
           storeName={store?.name ?? ""}
           canEdit={isSupervisor}
+        />
+      ) : view === "packs" && storeId ? (
+        <PacksTab
+          storeId={storeId}
+          storeName={store?.name ?? ""}
+          canEdit={isSupervisor}
+          sheets={sheets}
+          onMaterial={(pack, sheet) => setMaterial({ name: pack.name, sheet })}
         />
       ) : (
         <>
@@ -383,7 +393,12 @@ export default function ProductosVentaView() {
                       onRemove={() => setRemoving(p)}
                       onRompeVisto={() => setRompeVisto(p)}
                       materials={materialCount(sheetForProduct(sheets, p.productId, storeId))}
-                      onMaterial={() => setMaterial({ p, sheet: sheetForProduct(sheets, p.productId, storeId) })}
+                      onMaterial={() =>
+                        setMaterial({
+                          name: p.name ?? "Producto sin nombre",
+                          sheet: sheetForProduct(sheets, p.productId, storeId),
+                        })
+                      }
                     />
                   ))}
                 </tbody>
@@ -418,7 +433,7 @@ export default function ProductosVentaView() {
       )}
       {material && (
         <ProductMaterialDialog
-          name={material.p.name ?? "Producto sin nombre"}
+          name={material.name}
           sheet={sheets.find((s) => s.id === material.sheet?.id) ?? material.sheet}
           onClose={() => setMaterial(null)}
         />

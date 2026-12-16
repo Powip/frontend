@@ -27,6 +27,7 @@ import ArmarPedidoTools from "./ArmarPedidoTools";
 import UpsellBox from "./UpsellBox";
 import { notInPauta } from "./upsellOffers";
 import CorePromosBox from "./CorePromosBox";
+import PacksBox from "./PacksBox";
 import CustomerPhoneField from "./CustomerPhoneField";
 import { NATIVE_SELECT_CLASS, phoneForCustomer, showPhone } from "./format";
 import {
@@ -329,6 +330,16 @@ export default function ArmarPedidoDialog({
                       <p className="break-words sm:truncate text-xs text-muted-foreground">
                         {[l.variant, money(l.unitPrice)].filter(Boolean).join(" · ")}
                       </p>
+                      {l.pack && (
+                        <ul className="mt-0.5 text-xs text-muted-foreground" aria-label={`Prendas de ${l.name}`}>
+                          {l.pack.garments.map((g, i) => (
+                            <li key={`${g}-${i}`} className="break-words">
+                              · {g}
+                              {l.pack?.picks[i] ? ` ${l.pack.picks[i]}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                     <Button
                       type="button"
@@ -384,6 +395,14 @@ export default function ArmarPedidoDialog({
               <span>Total</span>
               <span data-testid="armar-total">{money(total)}</span>
             </p>
+            <PacksBox
+              conversationId={conversation.id}
+              storeId={storeId}
+              storeName={stores.find((s) => s.id === storeId)?.name ?? ""}
+              inventoryId={inventoryId}
+              cart={cart}
+              setCart={setCart}
+            />
             <UpsellBox storeId={storeId} inventoryId={inventoryId} cart={cart} setCart={setCart} />
             <CorePromosBox storeId={storeId} cart={cart} setCart={setCart} />
           </div>
