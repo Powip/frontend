@@ -10,7 +10,8 @@
  *   (puede ser el uuid de una medida borrada; nota de F2/T11).
  * - La vista previa muestra como mucho `PREVIEW_SHEET_LIMIT` hojas por lote (un lote de 100 pedidos no monta 100
  *   iframes); la impresión lleva todas.
- * - Un botón por lote. Mientras uno imprime, todos quedan deshabilitados (un clic = una impresión).
+ * - Un botón por lote. Mientras uno imprime, todos quedan deshabilitados (un clic = una impresión), también «Marcar como
+ *   PREPARADO»: la confirmación se abre sola al terminar de imprimir.
  * - No imprime fuera de su sesión (rulings P2(b) y P2(f)): `current()` (montado y `isCurrent` del anfitrión) se mira
  *   antes de imprimir y se pasa como `shouldPrint`, que `printLabelDocument` consulta justo antes de `print()`.
  * - «Editar plantilla» (solo administradores) cierra el modal y lleva al editor, en la pestaña actual y, en Despacho,
@@ -433,7 +434,7 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
                 Cerrar
               </Button>
               {confirmCount > 0 && (
-                <Button variant="secondary" onClick={() => setConfirmOpen(true)}>
+                <Button variant="secondary" disabled={printing} onClick={() => setConfirmOpen(true)}>
                   <CheckCircle2 aria-hidden="true" />
                   Marcar como PREPARADO
                 </Button>

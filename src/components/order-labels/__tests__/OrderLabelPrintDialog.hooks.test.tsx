@@ -349,3 +349,30 @@ it("la sesión cambia en la confirmación (P2(b)): «Sí» no llama afterPrintCo
   expect(afterPrintConfirm).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("«Marcar como PREPARADO» no se puede pulsar mientras un lote imprime", async () => {
+  const printed = deferred();
+  const afterPrintConfirm = jest.fn().mockResolvedValue(undefined);
+  render(<OrderLabelPrintDialog orders={three} initialTab="picking" afterPrintConfirm={afterPrintConfirm} onClose={onClose} />);
+  await userEvent.click(lote1());
+  await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+  jest.mocked(printLabelDocument).mockReturnValueOnce(printed.promise);
+  await userEvent.click(lote2());
+  const mark = screen.getByRole("button", { name: "Marcar como PREPARADO" });
+  expect(mark).toBeDisabled();
+  await userEvent.click(mark);
+  expect(confirmHeading()).toBeNull();
+  await act(async () => printed.resolve());
+  // Al terminar de imprimir se abre la confirmación con los dos lotes pendientes.
+  expect(confirmHeading()).toBeInTheDocument();
+});
+
+it("«Marcar como PREPARADO» vuelve a poder pulsarse si la impresión falla", async () => {
+  const afterPrintConfirm = jest.fn().mockResolvedValue(undefined);
+  render(<OrderLabelPrintDialog orders={three} initialTab="picking" afterPrintConfirm={afterPrintConfirm} onClose={onClose} />);
+  await userEvent.click(lote1());
+  await userEvent.click(screen.getByRole("button", { name: "Volver" }));
+  jest.mocked(printLabelDocument).mockRejectedValueOnce(new Error("x"));
+  await userEvent.click(lote2());
+  expect(screen.getByRole("button", { name: "Marcar como PREPARADO" })).toBeEnabled();
+});
