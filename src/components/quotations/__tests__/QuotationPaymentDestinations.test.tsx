@@ -60,12 +60,14 @@ describe("Quotation payment destinations", () => {
     jest
       .mocked(api.getQuotationSettings)
       .mockResolvedValue({ storeId: "store-a", destinations: [], version: 0, canManage: true });
-    jest.mocked(api.saveQuotationSettings).mockResolvedValue({
-      storeId: "store-a",
-      destinations: [destination],
-      version: 1,
-      canManage: true,
-    });
+    jest
+      .mocked(api.saveQuotationSettings)
+      .mockResolvedValue({
+        storeId: "store-a",
+        destinations: [destination],
+        version: 1,
+        canManage: true,
+      });
     const user = userEvent.setup();
     render(<QuotationPaymentSettings storeId="store-a" />);
     await user.click(await screen.findByRole("button", { name: "Añadir Yape" }));
@@ -73,19 +75,14 @@ describe("Quotation payment destinations", () => {
     await user.type(screen.getByLabelText("Número Yape"), "900000001");
     await user.click(screen.getByRole("button", { name: "Guardar datos de pago" }));
     await waitFor(() =>
-      expect(api.saveQuotationSettings).toHaveBeenCalledWith(
-        "store-a",
-        0,
-        [
-          expect.objectContaining({
-            holder: "Negocio de prueba",
-            phone: "900000001",
-            enabled: true,
-            method: "YAPE_QR",
-          }),
-        ],
-        90,
-      ),
+      expect(api.saveQuotationSettings).toHaveBeenCalledWith("store-a", 0, [
+        expect.objectContaining({
+          holder: "Negocio de prueba",
+          phone: "900000001",
+          enabled: true,
+          method: "YAPE_QR",
+        }),
+      ], 90),
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Datos de pago guardados");
   });
@@ -128,28 +125,15 @@ describe("Quotation payment destinations", () => {
     );
     expect(await screen.findByLabelText("Plazo de los apartados (días)")).toHaveValue(30);
   });
-  it("hides the layaway term while layaway is unavailable (lead payments bridge on)", async () => {
-    jest.mocked(api.getQuotationSettings).mockResolvedValue({
-      storeId: "store-a",
-      destinations: [destination],
-      version: 2,
-      canManage: true,
-      layawayDays: 90,
-      layawayAvailable: false,
-    });
-    render(<QuotationPaymentSettings storeId="store-a" />);
-    expect(
-      await screen.findByRole("button", { name: "Guardar datos de pago" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText("Plazo de los apartados (días)")).not.toBeInTheDocument();
-  });
   it("keeps configuration read-only for a seller", async () => {
-    jest.mocked(api.getQuotationSettings).mockResolvedValue({
-      storeId: "store-a",
-      destinations: [destination],
-      version: 1,
-      canManage: false,
-    });
+    jest
+      .mocked(api.getQuotationSettings)
+      .mockResolvedValue({
+        storeId: "store-a",
+        destinations: [destination],
+        version: 1,
+        canManage: false,
+      });
     render(<QuotationPaymentSettings storeId="store-a" />);
     expect(await screen.findByLabelText("Titular")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Guardar datos de pago" })).not.toBeInTheDocument();

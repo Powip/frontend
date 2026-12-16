@@ -57,7 +57,6 @@ import {
   updateQuotation,
   uploadQuotationLineImage,
 } from "@/services/quotationService";
-import { getQuotationSettings } from "@/services/quotationSettingsService";
 import type {
   CreateQuotationInput,
   Quotation,
@@ -250,15 +249,6 @@ export default function QuotationForm({
     staleTime: 60_000,
     retry: false,
   });
-  const settingsQuery = useQuery({
-    queryKey: ["quotation-settings", storeId],
-    queryFn: ({ signal }) => getQuotationSettings(storeId, signal),
-    enabled: Boolean(storeId),
-    staleTime: 60_000,
-    retry: false,
-  });
-  // Abonos se oculta solo si el backend dice que no está disponible; una cotización que ya es de abonos lo conserva.
-  const showLayaway = settingsQuery.data?.layawayAvailable !== false || paymentType === "ABONOS";
   const giftHints = giftAmountProgress(promotionsQuery.data ?? [], total, storeId);
 
   useEffect(() => {
@@ -1739,20 +1729,18 @@ export default function QuotationForm({
                   >
                     Con adelanto (COD)
                   </Button>
-                  {showLayaway && (
-                    <Button
-                      type="button"
-                      variant={paymentType === "ABONOS" ? "default" : "outline"}
-                      aria-pressed={paymentType === "ABONOS"}
-                      onClick={() => {
-                        // El mínimo de abonos es opcional: no se rellena con el 30% del adelanto.
-                        if (paymentType !== "ABONOS") setSuggested("");
-                        setPaymentType("ABONOS");
-                      }}
-                    >
-                      Anticipo (abonos)
-                    </Button>
-                  )}
+                  <Button
+                    type="button"
+                    variant={paymentType === "ABONOS" ? "default" : "outline"}
+                    aria-pressed={paymentType === "ABONOS"}
+                    onClick={() => {
+                      // El mínimo de abonos es opcional: no se rellena con el 30% del adelanto.
+                      if (paymentType !== "ABONOS") setSuggested("");
+                      setPaymentType("ABONOS");
+                    }}
+                  >
+                    Anticipo (abonos)
+                  </Button>
                 </div>
                 {paymentType === "ABONOS" && (
                   <div className="space-y-1.5" data-testid="quotation-layaway-options">

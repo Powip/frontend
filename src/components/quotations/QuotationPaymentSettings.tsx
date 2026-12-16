@@ -294,29 +294,27 @@ export default function QuotationPaymentSettings({ storeId }: { storeId: string 
                 </label>
               </section>
             ))}
-            {settings.layawayAvailable !== false && (
-              <section className="space-y-2 rounded-xl border border-slate-200 p-4">
-                <label className="block text-sm font-medium" htmlFor="quotation-layaway-days">
-                  Plazo de los apartados (días)
-                </label>
-                <input
-                  id="quotation-layaway-days"
-                  data-testid="quotation-layaway-days"
-                  className={`${field} max-w-[10rem]`}
-                  type="number"
-                  inputMode="numeric"
-                  value={layawayDays}
-                  onChange={(event) => {
-                    setNotice("");
-                    setLayawayDays(event.target.value);
-                  }}
-                />
-                <p className="text-xs text-slate-500">
-                  Tiempo que tiene el cliente para completar un pedido pagado por abonos. Si no
-                  termina de pagar, el apartado queda «Vencido» y lo abonado queda a su favor.
-                </p>
-              </section>
-            )}
+            <section className="space-y-2 rounded-xl border border-slate-200 p-4">
+              <label className="block text-sm font-medium" htmlFor="quotation-layaway-days">
+                Plazo de los apartados (días)
+              </label>
+              <input
+                id="quotation-layaway-days"
+                data-testid="quotation-layaway-days"
+                className={`${field} max-w-[10rem]`}
+                type="number"
+                inputMode="numeric"
+                value={layawayDays}
+                onChange={(event) => {
+                  setNotice("");
+                  setLayawayDays(event.target.value);
+                }}
+              />
+              <p className="text-xs text-slate-500">
+                Tiempo que tiene el cliente para completar un pedido pagado por abonos. Si no
+                termina de pagar, el apartado queda «Vencido» y lo abonado queda a su favor.
+              </p>
+            </section>
             {settings.canManage && (
               <div className="flex flex-wrap gap-2">
                 <button
