@@ -359,7 +359,7 @@ export default function GuideDetailsModal({
   useEffect(() => {
     if (openLabelsRequest.current?.initialTab !== "picking") return;
     closeOpenLabels();
-    toast.info("El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.");
+    toast.info("La guía se actualizó. Vuelve a abrir la vista previa para imprimir.");
   }, [beginPrint, closeOpenLabels]);
 
   // FEAT-26: costo de envío de los pedidos que ya están en EVA — el modal de

@@ -155,7 +155,7 @@ test("una etiqueta por pedido marcado, con courier de la guía y «-» en lo que
 });
 
 describe("FEAT-40 F5 · modal nuevo", () => {
-  const RELOADED = "El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.";
+  const RELOADED = "La guía se actualizó. Vuelve a abrir la vista previa para imprimir.";
   const SHIPPING = "Imprimir etiqueta de envío";
   // Tres pedidos para ver el orden de la pantalla; el courier de la guía va como pista (P6).
   const guide3 = { ...guide, courierId: "courier-mike", orderIds: ["order-1", "order-2", "order-3"] };
@@ -172,6 +172,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
 
   beforeEach(() => {
     mockLabelsEnabled = true;
+    mockCloseLabels.mockReset();
   });
 
   async function openGuide(guideData: Record<string, unknown> = guide3) {
