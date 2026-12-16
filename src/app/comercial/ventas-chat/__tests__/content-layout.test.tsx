@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import VentasChatLayout from "@/app/comercial/ventas-chat/layout";
 import GuionView from "@/components/ventas-chat/GuionView";
@@ -18,8 +18,10 @@ jest.mock("@/contexts/AuthContext", () => ({
 jest.mock("@/config/permissions.config", () => ({
   hasAdminAccess: (role?: string) => role === "ADMIN",
 }));
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPath,
+  useRouter: () => ({ push: mockPush }),
 }));
 jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
@@ -59,25 +61,58 @@ beforeEach(() => {
   p.getCrmAccess.mockResolvedValue(allowed());
 });
 
-describe("Ventas por chat · pestañas por rol", () => {
-  it("el administrador ve todas las pestañas", async () => {
+// Las pantallas van en el menú lateral de Powip (módulo «Ventas por chat», v16 cap. 5); dentro del
+// CRM ya no hay fila de pestañas. En celular (≤900 px, por CSS) queda el selector «Pantalla».
+const opciones = async () => {
+  const select = await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
+  return Array.from((select as HTMLSelectElement).options).map((o) => o.textContent);
+};
+
+describe("Ventas por chat · pantallas por rol", () => {
+  it("ya no dibuja la fila de pestañas dentro del CRM", async () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
-    const nav = await screen.findByRole("navigation", { name: "Secciones de Ventas por chat" });
-    for (const label of ["Bandeja", "Pau", "Ficha de venta", "Guion y material", "Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
-      expect(nav).toHaveTextContent(label);
+    await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
+    expect(screen.queryByRole("navigation", { name: "Secciones de Ventas por chat" })).not.toBeInTheDocument();
+  });
+
+  it("el administrador ve todas las pantallas en el selector, como «Grupo · Pantalla»", async () => {
+    wrap(<VentasChatLayout>x</VentasChatLayout>);
+    expect(await opciones()).toEqual([
+      "Hoy · Bandeja",
+      "Hoy · Llamadas",
+      "Hoy · Agenda",
+      "Hoy · Embudo",
+      "Qué vendemos · Guion y material",
+      "Qué vendemos · Objeciones",
+      "Qué vendemos · Ficha de venta",
+      "Automático · Seguimientos",
+      "Automático · Difusiones",
+      "Automático · Pau",
+      "Resultados · Equipo",
+      "Resultados · Auditoría",
+      "Ajustes · Ajustes",
+    ]);
+    expect(screen.getByRole("combobox", { name: "Pantalla de Ventas por chat" })).toHaveValue("/comercial/ventas-chat/bandeja");
+  });
+
+  it("quien no es administrador no ve las pantallas adminOnly, pero sí las demás", async () => {
+    mockRole = "VENTAS";
+    wrap(<VentasChatLayout>x</VentasChatLayout>);
+    const labels = await opciones();
+    expect(labels).toContain("Hoy · Bandeja");
+    expect(labels).toContain("Qué vendemos · Ficha de venta");
+    // La vendedora entra a «Guion y material» para ver y agregar material de venta.
+    expect(labels).toContain("Qué vendemos · Guion y material");
+    for (const label of ["Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
+      expect(labels.some((l) => l?.endsWith(` · ${label}`))).toBe(false);
     }
   });
 
-  it("quien no es administrador no ve las pestañas adminOnly, pero sí las demás", async () => {
-    mockRole = "VENTAS";
+  it("elegir una pantalla navega a su ruta", async () => {
     wrap(<VentasChatLayout>x</VentasChatLayout>);
-    expect(await screen.findByRole("link", { name: "Bandeja" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ficha de venta" })).toBeInTheDocument();
-    // La vendedora entra a «Guion y material» para ver y agregar material de venta.
-    expect(screen.getByRole("link", { name: "Guion y material" })).toBeInTheDocument();
-    for (const label of ["Objeciones", "Equipo", "Auditoría", "Ajustes"]) {
-      expect(screen.queryByRole("link", { name: label })).not.toBeInTheDocument();
-    }
+    const select = await screen.findByRole("combobox", { name: "Pantalla de Ventas por chat" });
+    fireEvent.change(select, { target: { value: "/comercial/ventas-chat/agenda" } });
+    expect(mockPush).toHaveBeenCalledWith("/comercial/ventas-chat/agenda");
   });
 });
 
@@ -89,7 +124,7 @@ describe("Ventas por chat · acceso y pago", () => {
     expect(wall).toHaveAttribute("data-reason", "not_paid");
     expect(screen.getByRole("link", { name: "Ver planes y pagar" })).toHaveAttribute("href", "/configuracion/plan");
     expect(screen.queryByText("contenido")).not.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Secciones de Ventas por chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Pantalla de Ventas por chat" })).not.toBeInTheDocument();
   });
 
   it("correo no permitido: bloqueado sin ofrecer pago", async () => {
@@ -112,7 +147,8 @@ describe("Ventas por chat · acceso y pago", () => {
     mockPath = "/comercial/ventas-chat/pau";
     wrap(<VentasChatLayout>pantalla de pau</VentasChatLayout>);
     expect(await screen.findByTestId("pau-paywall")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Pau" })).not.toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "Pantalla de Ventas por chat" });
+    expect(Array.from((select as HTMLSelectElement).options).map((o) => o.textContent)).not.toContain("Automático · Pau");
     expect(screen.queryByText("pantalla de pau")).not.toBeInTheDocument();
   });
 });

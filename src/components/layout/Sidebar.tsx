@@ -70,6 +70,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
 import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -112,10 +114,15 @@ interface SidebarProps {
 /** Evento de window que abre el menú completo en móvil cuando la barra lateral está oculta. */
 export const OPEN_NAV_EVENT = "powip:open-nav";
 
+/** Nombre del módulo del CRM en el menú lateral (el mismo que usa la v16 y la pantalla). */
+const CRM_MODULE_NAME = "Ventas por chat";
+
 interface NavigationItem {
   name: string;
   href?: string;
   icon: React.ElementType;
+  /** Módulo que se contrata aparte: lleva la etiqueta «Add-on» junto al nombre. */
+  addon?: boolean;
   children?: {
     name: string;
     href: string;
@@ -151,9 +158,15 @@ function NavItemBadge({
 }
 
 /** Etiqueta «Add-on» del mockup 152 para módulos que se contratan aparte. */
-function AddonBadge() {
+function AddonBadge({ compact = false }: { compact?: boolean }) {
   return (
-    <span className="ml-auto shrink-0 whitespace-nowrap rounded-md bg-primary px-1.5 py-px text-[9.5px] font-bold text-white">
+    <span
+      className={cn(
+        "ml-auto shrink-0 whitespace-nowrap rounded-md bg-primary py-px font-bold text-white",
+        // En la fila del módulo (más ancha de contenido) se achica para que el nombre entre completo.
+        compact ? "px-1 text-[9px]" : "px-1.5 text-[9.5px]",
+      )}
+    >
       Add-on
     </span>
   );
@@ -174,9 +187,17 @@ const ADMIN_SECCION_DE = new Map<string, string>(
   ],
 );
 
+/** El hijo abre un grupo nuevo del desplegable (p. ej. «Hoy», «Qué vendemos» en Ventas por chat). */
+function startsGroup(children: { group?: string }[], i: number): boolean {
+  const group = children[i]?.group;
+  return !!group && (i === 0 || children[i - 1]?.group !== group);
+}
+
 export function isChildActive(pathname: string, href: string) {
   if (pathname === href) return true;
   if (SECTION_ROOTS.includes(href) && pathname.startsWith(`${href}/`)) return true;
+  // Pantallas del CRM: siguen activas en sus subrutas (p. ej. una conversación abierta).
+  if (href.startsWith(`${VENTAS_CHAT_ROOT}/`) && pathname.startsWith(`${href}/`)) return true;
   const raizAdmin = ADMIN_SECCION_DE.get(pathname);
   return raizAdmin !== undefined && raizAdmin === href;
 }
@@ -199,6 +220,22 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // consulta falla o tarda, el menú no lo muestra.
   const crmAccess = useCrmAccess(!!auth?.company?.id);
   const canAccessCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
+  // Módulo propio del menú (v16, capítulo 5): sus pantallas por grupo, con el mismo filtro que
+  // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
+  const crmMe = useCrmMe(canAccessCrm);
+  const crmPauPaid = crmAccess.data?.pau === true;
+  const crmChildren = useMemo(
+    () =>
+      canAccessCrm
+        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid }).map((t) => ({
+            name: t.label,
+            href: t.href,
+            icon: t.icon,
+            group: t.group,
+          }))
+        : [],
+    [canAccessCrm, crmMe.isAdmin, crmPauPaid],
+  );
   const commercialAccess = useQuery({
     queryKey: ["commercial-leads-capabilities", auth?.user.id, auth?.company?.id, auth?.user.role, auth?.user.permissions],
     queryFn: getCommercialLeadCapabilities,
@@ -253,16 +290,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             href: "/ventas",
             icon: ShoppingCart,
           },
-          ...(canAccessCrm
-            ? [
-                {
-                  name: "Ventas por chat",
-                  href: "/comercial/ventas-chat",
-                  icon: MessageCircle,
-                  addon: true,
-                },
-              ]
-            : []),
           {
             name: "Cotizaciones",
             href: "/cotizaciones",
@@ -298,6 +325,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      // CRM: un módulo más del menú, con sus pantallas en desplegable por grupo (v16, capítulo 5).
+      // Solo con acceso confirmado por ms-crm (correo permitido y pago).
+      ...(crmChildren.length > 0
+        ? [{ name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren }]
+        : []),
       {
         name: "Operaciones",
         icon: Truck,
@@ -470,7 +502,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         href: "/superadmin",
       },
     ],
-    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, canAccessCrm],
+    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren],
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
@@ -747,12 +779,22 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     >
                       <DropdownMenuLabel className="text-gray-500 dark:text-gray-400 text-xs font-semibold uppercase px-2 py-1.5">
                         {item.name}
+                        {item.addon && " · Add-on"}
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator className="bg-gray-100 dark:bg-gray-800" />
-                      {item.children?.map((child) => (
+                      {item.children?.map((child, i, all) => [
+                        startsGroup(all, i) && (
+                          <DropdownMenuLabel
+                            key={`grupo-${child.group}`}
+                            className="px-2 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
+                          >
+                            {child.group}
+                          </DropdownMenuLabel>
+                        ),
                         <DropdownMenuItem key={child.name} asChild>
                           <Link
                             href={child.href}
+                            aria-current={isChildActive(pathname, child.href) ? "page" : undefined}
                             className={cn(
                               "flex items-center gap-2.5 px-2 py-2 cursor-pointer rounded-md transition-colors",
                               isChildActive(pathname, child.href)
@@ -789,8 +831,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                             />
                             {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
                           </Link>
-                        </DropdownMenuItem>
-                      ))}
+                        </DropdownMenuItem>,
+                      ])}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : hasChildren && !isCollapsed ? (
@@ -798,14 +840,16 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     <Button
                       variant="ghost"
                       onClick={() => toggleSubmenu(item.name)}
+                      title={item.addon ? `${item.name} · Add-on` : undefined}
                       className={cn(
-                        "flex items-center justify-between h-10 w-full gap-2 px-3 rounded-lg transition duration-200",
+                        "flex items-center justify-between h-10 w-full px-3 rounded-lg transition duration-200",
+                        item.addon ? "gap-1.5" : "gap-2",
                         isActive
                           ? "bg-primary/5 text-primary font-semibold shadow-sm"
                           : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100",
                       )}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={cn("flex items-center min-w-0", item.addon ? "gap-2" : "gap-2.5")}>
                         <span className="relative shrink-0">
                           <Icon
                             className={cn(
@@ -821,6 +865,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                           {item.name}
                         </span>
                       </div>
+                      {item.addon && <AddonBadge compact />}
                       {isOpen ? (
                         <ChevronUp className="h-3 w-3 opacity-50" />
                       ) : (
@@ -829,9 +874,23 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     </Button>
                     {isOpen && (
                       <div className="ml-5 flex flex-col gap-1 mt-1 border-l-2 pl-3 border-gray-100 dark:border-gray-800">
-                        {item.children?.map((child) => (
+                        {item.children?.map((child, i, all) => (
                           <div key={child.name}>
-                            <Link href={child.href} className="w-full">
+                            {startsGroup(all, i) && (
+                              <p
+                                className={cn(
+                                  "px-3 pb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500",
+                                  i > 0 && "pt-2",
+                                )}
+                              >
+                                {child.group}
+                              </p>
+                            )}
+                            <Link
+                              href={child.href}
+                              className="w-full"
+                              aria-current={isChildActive(pathname, child.href) ? "page" : undefined}
+                            >
                               <Button
                                 variant="ghost"
                                 className={cn(
