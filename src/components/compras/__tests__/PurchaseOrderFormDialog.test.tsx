@@ -241,6 +241,52 @@ describe("formulario de la OC", () => {
   });
 });
 
+describe("acciones sobre las elegidas con filtro puesto", () => {
+  async function addThreeSizesAndFilter(user: ReturnType<typeof userEvent.setup>) {
+    jest.mocked(listProductVariants).mockResolvedValue(
+      ["M", "L", "XL"].map((size) => ({
+        id: `v-${size}`,
+        sku: `POLO-${size}`,
+        companySku: null,
+        attributeValues: { Talla: size },
+        isActive: true,
+        mergedInto: null,
+      })),
+    );
+    await fillHeaderAndAddPolo(user);
+    await user.click(screen.getByRole("checkbox", { name: "Seleccionar todas" }));
+    await user.type(screen.getByLabelText("Filtrar las variantes de la compra"), "xl");
+  }
+
+  it("«Quitar elegidas» solo quita las que se ven; las ocultas siguen en la compra y elegidas", async () => {
+    const user = userEvent.setup();
+    await addThreeSizesAndFilter(user);
+    expect(screen.getByTestId("oc-lines-count")).toHaveTextContent("3 de 3 elegidas · se ven 1");
+
+    await user.click(screen.getByRole("button", { name: "Quitar elegidas (1)" }));
+
+    expect(screen.getByTestId("oc-lines-count")).toHaveTextContent("2 de 2 elegidas · se ven 0");
+    // Las ocultas siguen elegidas, pero no hay nada a la vista que quitar.
+    expect(screen.getByRole("button", { name: "Quitar elegidas" })).toBeDisabled();
+    await user.clear(screen.getByLabelText("Filtrar las variantes de la compra"));
+    expect(screen.getByRole("checkbox", { name: "Elegir Polo · Talla: M" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Elegir Polo · Talla: L" })).toBeChecked();
+    expect(screen.queryByText("Polo · Talla: XL")).not.toBeInTheDocument();
+  });
+
+  it("«Precio por unidad para todas» solo cambia las que se ven", async () => {
+    const user = userEvent.setup();
+    await addThreeSizesAndFilter(user);
+    await user.type(screen.getByLabelText("Precio por unidad para todas"), "25");
+    await user.click(screen.getByRole("button", { name: "Aplicar a 1 elegida" }));
+
+    await user.clear(screen.getByLabelText("Filtrar las variantes de la compra"));
+    expect(screen.getByLabelText("Precio: Polo · Talla: XL")).toHaveValue("25");
+    expect(screen.getByLabelText("Precio: Polo · Talla: M")).toHaveValue("0");
+    expect(screen.getByLabelText("Precio: Polo · Talla: L")).toHaveValue("0");
+  });
+});
+
 describe("factor vacío = 1", () => {
   it("mientras está vacío cuenta como 1; al salir de la casilla se rellena con 1 y la OC se emite con factor 1", async () => {
     const user = userEvent.setup();
