@@ -1,4 +1,18 @@
+import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
+
+// FEAT-40 F5: con la bandera apagada (por defecto) los tests de abajo cubren la ruta vieja sin cambios.
+let mockLabelsEnabled = false;
+let mockLabelsDialog: ReactNode = null;
+const mockOpenLabels = jest.fn();
+const mockCloseLabels = jest.fn();
+jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+}));
+const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
+// Estado de la consulta del listado: «error» y «loading» sirven para comprobar que el modal de etiquetas no se desmonta.
+let mockSalesPageStatus: "ok" | "error" | "loading" = "ok";
 
 jest.mock("@/hooks/useChatSalesFilter", () => ({
   useChatSalesFilter: () => ({ hasCrm: false, solo: false, checked: false, setChecked: jest.fn(), active: false }),
@@ -71,7 +85,7 @@ jest.mock("@/hooks/useBusinessSalesPage", () => ({
         kpis: { pendientes: operational.filter((order: OrderHeader) => order.status === "PENDIENTE").length, anuladas: 0, amounts: [] },
       };
     }, [fixture.orders, query.tab, query.page, query.limit]);
-    return { data, isFetching: false, isDebouncing: false, isError: false, refetch: fixture.refetch };
+    return { data, isFetching: mockSalesPageStatus === "loading", isDebouncing: false, isError: mockSalesPageStatus === "error", refetch: fixture.refetch };
   },
 }));
 // Hoy fijo en 09-26: los pedidos del 09-01 y 09-02 entran en la ventana de 30 días.
@@ -129,7 +143,7 @@ jest.mock("@/components/modals/ReassignSellerModal", () => ({
 
 import axios from "axios";
 import { toast } from "sonner";
-import { openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
+import { buildReceiptsDocument, openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -192,6 +206,9 @@ let openSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLabelsEnabled = false;
+  mockLabelsDialog = null;
+  mockSalesPageStatus = "ok";
   mockUseAuth.mockReturnValue({
     auth: {
       user: { id: "user-1", name: "Ana", surname: "Vendedora", email: "ana@powip.com", role: "ADMIN", permissions: [] },
@@ -224,6 +241,7 @@ beforeEach(() => {
 
 afterEach(() => {
   openSpy.mockRestore();
+  jest.restoreAllMocks();
 });
 
 const CONFIRM_STEP = { name: "Confirmar cambio de estado" };
@@ -263,6 +281,16 @@ describe("VentasPage — imprimir seleccionados en Ventas pendientes", () => {
       "http://ventas/order-header/o-1/receipt",
     ]);
     expect(mockedAxios.patch).not.toHaveBeenCalled();
+    // FEAT-40 F0: cada etiqueta de la vista previa sabe la tienda de su pedido.
+    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
+    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1"]);
+  });
+
+  it("cada etiqueta de la vista previa lleva el courier de su pedido (FEAT-40 F0)", async () => {
+    useFixtureOrders(ORDERS.map((order) => ({ ...order, courier: "Shalom" })));
+    await openPreviewForAllPendientes();
+    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
+    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.courier)).toEqual(["Shalom", "Shalom"]);
   });
 
   it("cerrar la vista previa no cambia estados", async () => {
@@ -360,6 +388,179 @@ it.each(['company', 'user'])('hides an existing private print preview when %s ch
   expect(mockedAxios.patch).not.toHaveBeenCalled();
 });
 
+describe("FEAT-40 F5 · modal nuevo", () => {
+  beforeEach(() => {
+    mockLabelsEnabled = true;
+  });
+
+  const CONFIRMED_UNITS = { unitAssignmentStatus: "CONFIRMED", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: 2 } as const;
+
+  function withOrders(patch: Partial<OrderHeader> & Record<string, unknown>) {
+    const prior = mockUseOrdersByStore.getMockImplementation()!();
+    mockUseOrdersByStore.mockReturnValue({ ...prior, orders: ORDERS.map((order) => ({ ...order, ...patch })) });
+  }
+
+  async function selectTwoAndClickPrint() {
+    const view = render(<VentasPage />);
+    await screen.findByText("ORD-001");
+    fireEvent.click(within(screen.getByRole("tabpanel")).getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getByRole("button", { name: /Imprimir seleccionados \(2\)/ }));
+    return view;
+  }
+
+  async function selectInTabAndClickPrint(tab: "anulados" | "todas") {
+    const prior = mockUseOrdersByStore.getMockImplementation()!();
+    mockUseOrdersByStore.mockReturnValue({ ...prior, orders: [{ ...ORDERS[0], status: "ANULADO" }, ORDERS[1]] });
+    const view = render(<VentasPage />);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: tab === "anulados" ? /Ventas Anuladas/ : /Todas las Ventas/ }), { button: 0, ctrlKey: false });
+    const panel = screen.getByRole("tabpanel");
+    const row = (await within(panel).findByText("ORD-001")).closest("tr")!;
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(within(panel).getByRole("button", { name: /Imprimir seleccionados \(1\)/ }));
+    return view;
+  }
+
+  const receiptRequests = () => mockedAxios.get.mock.calls.map(([url]) => url as string).filter((url) => url.endsWith("/receipt"));
+
+  function changeSession(changed: "company" | "user") {
+    const prior = mockUseAuth.getMockImplementation()!();
+    const company = prior.auth?.company;
+    if (!company) throw new Error("The authenticated fixture requires a company");
+    mockUseAuth.mockReturnValue({ ...prior, auth: { ...prior.auth!,
+      company: { ...company, id: changed === "company" ? "company-2" : "company-1" },
+      user: { ...prior.auth!.user, id: changed === "user" ? "user-2" : "user-1" },
+    } });
+  }
+
+  it("Pendientes: abre en Picking con confirmación; abrir no cambia estados", async () => {
+    await selectTwoAndClickPrint();
+    // No se monta BulkPrintPreviewDialog ni se piden recibos: el modal nuevo carga lo suyo.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByTitle("Vista previa de etiquetas")).toBeNull();
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    const req = lastLabelsRequest();
+    // Orden de la pantalla (created_desc), como la vista previa de hoy (rulings P4).
+    expect(req).toMatchObject({ initialTab: "picking", orders: [{ id: "o-2", orderNumber: "ORD-002" }, { id: "o-1", orderNumber: "ORD-001" }] });
+    expect(req.afterPrintConfirm).toEqual(expect.any(Function));
+    expect(req.afterPrint).toBeUndefined();
+    expect(req.beforePrint).toBeUndefined();
+    expect(req.isCurrent!()).toBe(true);
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+    expect(receiptRequests()).toEqual([]);
+    expect(openPrintWindow).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("afterPrintConfirm pasa a PREPARADO solo los confirmados, con la ruta y los avisos de hoy", async () => {
+    withOrders(CONFIRMED_UNITS);
+    await selectTwoAndClickPrint();
+    await act(async () => { await lastLabelsRequest().afterPrintConfirm!(["o-1"]); });
+    expect(mockedAxios.patch).toHaveBeenCalledTimes(1);
+    expect(mockedAxios.patch).toHaveBeenCalledWith("http://ventas/order-header/manual/o-1/status", expect.objectContaining({ status: "PREPARADO", userId: "user-1" }));
+    expect(toast.success).toHaveBeenCalledWith("1 pedido(s) actualizados a PREPARADO");
+    expect(mockInvalidate).toHaveBeenCalled();
+    // Limpia la selección, como hoy.
+    expect(screen.getByRole("button", { name: /Imprimir seleccionados \(0\)/ })).toBeDisabled();
+  });
+
+  it("afterPrintConfirm avisa por pedido como hoy y no rechaza si un PATCH falla", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockedAxios.patch.mockRejectedValueOnce(new Error("boom"));
+    await selectTwoAndClickPrint();
+    let result: Promise<void> | undefined;
+    await act(async () => {
+      result = lastLabelsRequest().afterPrintConfirm!(["o-2", "o-1"]);
+      await result;
+    });
+    await expect(result).resolves.toBeUndefined();
+    expect(mockedAxios.patch).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledWith("1 pedido(s) actualizados a PREPARADO");
+    expect(toast.error).toHaveBeenCalledWith("1 pedido(s) no pudieron ser actualizados");
+  });
+
+  it("afterPrintConfirm muestra el aviso de stock insuficiente de hoy", async () => {
+    withOrders({ hasStockIssue: true });
+    await selectTwoAndClickPrint();
+    await act(async () => { await lastLabelsRequest().afterPrintConfirm!(["o-2", "o-1"]); });
+    expect(await screen.findByText("Atención: Stock Insuficiente")).toBeInTheDocument();
+  });
+
+  it("las guardas de hoy siguen frenando (unidades pendientes)", async () => {
+    withOrders({ unitAssignmentStatus: "PENDING", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: null });
+    await selectTwoAndClickPrint();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/pendiente de confirmación/));
+    expect(mockOpenLabels).not.toHaveBeenCalled();
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+  });
+
+  it.each(["anulados", "todas"] as const)("%s: modal sin ganchos", async (tab) => {
+    await selectInTabAndClickPrint(tab);
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    const req = lastLabelsRequest();
+    expect(req).toMatchObject({ initialTab: "picking", orders: [{ id: "o-1", orderNumber: "ORD-001" }] });
+    expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
+    expect(req.isCurrent!()).toBe(true);
+    expect(openPrintWindow).not.toHaveBeenCalled();
+    expect(printReceipts).not.toHaveBeenCalled();
+    expect(receiptRequests()).toEqual([]);
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["anulados", "cambia la sesión"], ["anulados", "el pedido deja de verse"],
+    ["todas", "cambia la sesión"], ["todas", "el pedido deja de verse"],
+  ] as const)("%s: el isCurrent que pasa es el de hoy y da false si %s", async (tab, change) => {
+    const view = await selectInTabAndClickPrint(tab);
+    const { isCurrent } = lastLabelsRequest();
+    expect(isCurrent!()).toBe(true);
+    if (change === "cambia la sesión") {
+      changeSession("user");
+    } else {
+      const prior = mockUseOrdersByStore.getMockImplementation()!();
+      mockUseOrdersByStore.mockReturnValue({ ...prior, orders: [{ ...ORDERS[0], status: "ANULADO", salesOperationalEligible: false }, ORDERS[1]] });
+    }
+    view.rerender(<VentasPage />);
+    if (change === "el pedido deja de verse") expect(screen.queryByText("ORD-001")).not.toBeInTheDocument();
+    expect(isCurrent!()).toBe(false);
+  });
+
+  it.each(["company", "user"] as const)("hides an existing private print preview when %s changes (modal nuevo)", async (changed) => {
+    const view = await selectTwoAndClickPrint();
+    const req = lastLabelsRequest();
+    expect(req.isCurrent!()).toBe(true);
+    mockCloseLabels.mockClear();
+    changeSession(changed);
+    view.rerender(<VentasPage />);
+    // La pantalla cierra el modal (el hook también lo hace solo, P2(a)) y sus ganchos ya no cambian estados.
+    expect(mockCloseLabels).toHaveBeenCalled();
+    expect(req.isCurrent!()).toBe(false);
+    await act(async () => { await req.afterPrintConfirm!(["o-2", "o-1"]); });
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("el modal sigue montado si la recarga del listado falla o está cargando", async () => {
+    mockLabelsDialog = <div data-testid="labels-dialog" />;
+    const view = render(<VentasPage />);
+    await screen.findByText("ORD-001");
+    const node = screen.getByTestId("labels-dialog");
+    mockSalesPageStatus = "error";
+    view.rerender(<VentasPage />);
+    expect(screen.getByTestId("labels-dialog")).toBe(node);
+    mockSalesPageStatus = "loading";
+    view.rerender(<VentasPage />);
+    expect(screen.getByTestId("labels-dialog")).toBe(node);
+  });
+
+  it("con la bandera apagada no abre el modal nuevo", async () => {
+    mockLabelsEnabled = false;
+    await selectTwoAndClickPrint();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(mockOpenLabels).not.toHaveBeenCalled();
+  });
+});
+
 
 describe("Ventas — anulación de pedido en envío", () => {
   async function cancelInTransit(unitAssignmentStatus: "CONFIRMED" | "NONE") {
@@ -453,6 +654,9 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     ]);
     expect(toast.error).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
+    // FEAT-40 F0: la impresión directa también pasa la tienda de cada pedido.
+    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(printReceipts).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1", "store-1"]);
   });
 
   it("un usuario sin permiso de Atención puede abrir una venta confirmada sin redirección", async () => {

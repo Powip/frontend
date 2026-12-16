@@ -1,10 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import CouriersTarifasTab from "../CouriersTarifasTab";
+import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
 
 const table = jest.fn();
 const zones = jest.fn();
 jest.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("tab=config&courier=abc") }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "co-1" }, user: { email: "ops@empresa.pe" } } }) }));
+let mockRole = "ADMINISTRADOR";
+const mockTemplates = templatesResponse();
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "co-1" }, user: { email: "ops@empresa.pe", role: mockRole } } }) }));
+jest.mock("@/hooks/useOrderLabels", () => ({ useLabelTemplates: () => ({ data: mockTemplates }) }));
 jest.mock("@/features/shipping/couriers/CourierCardsTable", () => ({
   __esModule: true,
   default: (props: Record<string, unknown>) => {
@@ -26,7 +30,11 @@ jest.mock("@/features/shipping/ShippingZonesTab", () => ({
 jest.mock("../CourierStatusMappingTable", () => ({ __esModule: true, default: () => null }));
 jest.mock("../WhatsAppNotificationsSection", () => ({ __esModule: true, default: () => null }));
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRole = "ADMINISTRADOR";
+});
+afterEach(() => jest.restoreAllMocks());
 
 it("con ?courier= abre la ficha de ese courier", () => {
   render(<CouriersTarifasTab />);
@@ -48,4 +56,15 @@ it("trae las zonas de envío en la misma pestaña: Operaciones no entra a Config
   const { onGoToZones } = table.mock.calls[0][0] as { onGoToZones: () => void };
   onGoToZones();
   expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+});
+
+it("pasa las plantillas de etiquetas y el permiso a la tabla de couriers", () => {
+  render(<CouriersTarifasTab />);
+  expect(table).toHaveBeenCalledWith(expect.objectContaining({ labelTemplates: templatesResponse(), canEditLabels: true }));
+});
+
+it("quien no es administrador no puede configurar etiquetas desde la tabla", () => {
+  mockRole = "OPERACIONES";
+  render(<CouriersTarifasTab />);
+  expect(table).toHaveBeenCalledWith(expect.objectContaining({ canEditLabels: false }));
 });

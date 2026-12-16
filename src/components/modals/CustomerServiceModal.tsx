@@ -20,13 +20,16 @@ import { CcSaleConfirmationPanel } from "@/components/atencion-cliente/cc-v2/CcS
 import { CcLeadEditDialog } from "@/components/atencion-cliente/cc-v2/CcLeadEditDialog";
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
+import type { LabelTipo } from "@/lib/order-labels/types";
 import { printCustomerShippingLabel } from "@/utils/printCustomerShippingLabel";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
 import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelection";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
 import { assignmentBlockReason, requiresAuthenticatedSaleMutation, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -248,7 +251,43 @@ export default function CustomerServiceModal({
   const [loading, setLoading] = useState(false);
   const receiptKey = `${auth?.company?.id ?? ""}:${auth?.user?.id ?? ""}:${orderId}`;
   const [receiptRevision, setReceiptRevision] = useState(0);
-  const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, Boolean(open && orderId && auth?.company?.id && auth?.user?.id));
+  const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
+  const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, printScopeEnabled);
+  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
+  /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
+  const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
+  /**
+   * La recarga del pedido (`receiptRevision`) con la que se abrió el Picking de «Imprimir» que sigue abierto: su
+   * `isCurrent` vale solo para esa. null con el rótulo (sin ganchos ni `isCurrent`) o sin modal.
+   */
+  const pickingRevision = useRef<number | null>(null);
+  const openLabels = (request: OrderLabelPrintRequest, revision: number | null = null) => {
+    const tracked: OrderLabelPrintRequest = {
+      ...request,
+      onClose: () => {
+        if (openLabelsRequest.current === tracked) {
+          openLabelsRequest.current = null;
+          pickingRevision.current = null;
+        }
+        request.onClose?.();
+      },
+    };
+    labels.open(tracked);
+    openLabelsRequest.current = tracked;
+    pickingRevision.current = revision;
+  };
+  const closeOpenLabels = useCallback(() => {
+    openLabelsRequest.current = null;
+    pickingRevision.current = null;
+    closeLabels();
+  }, [closeLabels]);
+  // P2(c): el modal de etiquetas (Picking o rótulo) no sobrevive a este modal ni a su pedido: se cierra al cerrar
+  // este modal y al cambiar de pedido, empresa o usuario.
+  useEffect(() => {
+    closeOpenLabels();
+  }, [receiptKey, printScopeEnabled, closeOpenLabels]);
   const activeReceiptKey = useRef(receiptKey);
   activeReceiptKey.current = receiptKey;
   const receiptReadSequence = useRef(0);
@@ -741,23 +780,76 @@ export default function CustomerServiceModal({
     } finally { operation.release(); }
   };
 
+  // Después de imprimir el recibo (ruta vieja y `afterPrint` del modal nuevo): la pregunta de hoy, solo si la operación
+  // sigue vigente y el pedido todavía puede pasar a PREPARADO.
+  const askPrintConfirmation = (operation: ReturnType<typeof beginPrint>, printed: CustomerServiceReceipt) => {
+    if (!operation.isCurrent?.()) return;
+
+    // El cobro completo todavía no equivale a la preparación del paquete.
+    if ((printed.status === "PENDIENTE" || printed.status === "PAGADO") && !salesStatusBlockReason(orderHeader ?? {}, "PREPARADO")) {
+      setPrintConfirmation({ key: receiptKey, orderId: printed.orderId, stockVersion: printed.stockVersion, status: printed.status });
+    }
+  };
+
   const handlePrint = async () => {
     if (!receipt || isPendingPurchase) return;
     if (orderHeader && canPrepareDeferredManualOrder(orderHeader)) {
       toast.error(salesPhysicalOperationBlockReason(orderHeader));
       return;
     }
+    if (labels.enabled) {
+      openPickingLabels(receipt);
+      return;
+    }
     const operation = beginPrint();
     try {
       await printOrderLabel(receipt, orderHeader, auth?.company, operation);
-      if (!operation.isCurrent?.()) return;
-
-      // El cobro completo todavía no equivale a la preparación del paquete.
-      if ((receipt.status === "PENDIENTE" || receipt.status === "PAGADO") && !salesStatusBlockReason(orderHeader ?? {}, "PREPARADO")) {
-        setPrintConfirmation({ key: receiptKey, orderId: receipt.orderId, stockVersion: receipt.stockVersion, status: receipt.status });
-      }
+      askPrintConfirmation(operation, receipt);
     } finally { operation.release(); }
   };
+
+  // FEAT-40 F5 (decisión 4): «Imprimir» con el modal nuevo. Abrir no pregunta ni cambia el estado. Al imprimir picking,
+  // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de hoy (no quedan dos
+  // diálogos superpuestos). Al cerrarse, la operación se libera. `isCurrent` vale para esta recarga del pedido. Abre en
+  // Picking; al reabrirlo tras una recarga, en la pestaña en la que estaba el usuario.
+  const openPickingLabels = (printed: CustomerServiceReceipt, initialTab: LabelTipo = "picking") => {
+    const operation = beginPrint();
+    openLabels(
+      {
+        orders: [{ id: printed.orderId, orderNumber: printed.orderNumber }],
+        initialTab,
+        isCurrent: () => operation.isCurrent?.() ?? false,
+        afterPrint: () => {
+          closeLabels();
+          askPrintConfirmation(operation, printed);
+        },
+        onClose: () => operation.release(),
+      },
+      receiptRevision,
+    );
+  };
+
+  // Una recarga del mismo pedido (p. ej. la sincronización silenciosa de Shalom) deja sin efecto el modal que abrió
+  // «Imprimir», porque su `isCurrent` depende de la recarga, como en F0 (auditoría #53). Cuando la recarga termina, se
+  // vuelve a abrir en el mismo lugar, en la pestaña en la que está el usuario (Picking o Despacho), con un pedido de
+  // impresión nuevo armado como lo arma «Imprimir» (sin aviso). Si con lo recargado no se puede (el pedido no cargó, ya
+  // no se imprime desde acá o la bandera se apagó), se cierra con el aviso de siempre. El rótulo no tiene ganchos ni
+  // `isCurrent`: una recarga no lo toca. Cerrar este modal o cambiar de pedido, empresa o usuario lo cierra antes
+  // (efecto P2(c), que corre primero).
+  useEffect(() => {
+    const revision = pickingRevision.current;
+    if (!openLabelsRequest.current || revision === null || revision === receiptRevision || loading) return;
+    const tab = labels.currentTab();
+    if (!tab) return;
+    if (labels.enabled && receipt && !isPendingPurchase && !(orderHeader && canPrepareDeferredManualOrder(orderHeader))) {
+      openPickingLabels(receipt, tab);
+      return;
+    }
+    closeOpenLabels();
+    toast.info("El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.");
+    // Corre al cambiar la recarga y al terminar de cargar; el pedido y la bandera se leen de este render (el recargado).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receiptRevision, loading]);
 
   const handleConfirmPrintStatus = async () => {
     if (!printConfirmOpen || activeReceiptKey.current !== receiptKey) return;
@@ -782,9 +874,19 @@ export default function CustomerServiceModal({
 
   const handlePrintShippingReceipt = async () => {
     if (!receipt || !shippingGuide) return;
+    if (labels.enabled) {
+      // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho, sin ganchos (no cambia el estado). El courier de la
+      // guía va como pista por si el pedido llega sin courier (P6).
+      openLabels({
+        orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber, courier: shippingGuide.courierName ?? null }],
+        initialTab: "despacho",
+      });
+      return;
+    }
     const operation = beginPrint();
     try {
-      await printCustomerShippingLabel(receipt, shippingGuide, auth?.company, operation);
+      // FEAT-40 F0: la tienda del pedido define la marca del remitente.
+      await printCustomerShippingLabel({ ...receipt, storeId: orderHeader?.storeId }, shippingGuide, auth?.company, operation);
     } finally { operation.release(); }
   };
 
@@ -1014,7 +1116,12 @@ export default function CustomerServiceModal({
   const internalNotes = orderHeader?.notes ?? receipt?.notes;
   const orderNotes = customerNotes ?? internalNotes;
 
-  if (!receipt && !loading && (loadedReceiptKey !== receiptKey || !isPendingPurchase)) return null;
+  // FEAT-40 F5: el modal de etiquetas va fuera de DialogContent y de este return temprano. Con la clave fija, React
+  // conserva el mismo nodo mientras el pedido carga, falla o se cierra: esas ramas no lo desmontan. Cuándo se cierra
+  // lo deciden los efectos de P2(c) (cerrar este modal, otro pedido o sesión, y una recarga con Picking abierto).
+  const labelsDialog = <Fragment key="order-labels-dialog">{labels.dialog}</Fragment>;
+
+  if (!receipt && !loading && (loadedReceiptKey !== receiptKey || !isPendingPurchase)) return labelsDialog;
 
   // Si no hay nada que mostrar en la columna de gestión (llamada/upsell/aliclik/script),
   // el historial de comentarios pasa a ocupar el ancho completo en vez de dejar un hueco vacío.
@@ -3331,6 +3438,7 @@ export default function CustomerServiceModal({
           )}
         </DialogContent>
       </Dialog>
+      {labelsDialog}
 
       {/* Modal de confirmación de impresión */}
       <AlertDialog open={printConfirmOpen} onOpenChange={(value) => { if (!value) setPrintConfirmation(null); }}>

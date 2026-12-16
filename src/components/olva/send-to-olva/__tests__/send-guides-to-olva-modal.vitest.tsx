@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -82,6 +83,16 @@ vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+// FEAT-40 F5: the labels modal (its own tests live with it); here only where the body mounts it and when it closes
+const labels = vi.hoisted(() => ({
+  enabled: false,
+  open: vi.fn(),
+  close: vi.fn(),
+  dialog: null as ReactNode,
+}));
+vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => labels,
+}));
 
 type BulkInput = { items: { itemKey: string }[] };
 
@@ -158,6 +169,8 @@ const manyReceipts = (count: number) =>
 
 describe("SendGuidesToOlvaModal", () => {
   beforeEach(() => {
+    labels.enabled = false;
+    labels.dialog = null;
     receipts = { "order-1": receipt("order-1"), "order-2": receipt("order-2") };
     services.getReceipt.mockImplementation(async (url: string) => ({
       data: receipts[url.split("/").at(-2) ?? ""],
@@ -186,6 +199,18 @@ describe("SendGuidesToOlvaModal", () => {
     services.bulkCreateOlvaShipments.mockImplementation(async ({ items }: BulkInput) =>
       buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "created" as const }))),
     );
+  });
+
+  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
+    const { user } = renderModal([
+      buildGuide({ id: "guide-1", orderIds: ["order-1"] }),
+      buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
+    ]);
+
+    await chooseCommonCategory(user);
+    await user.click(await submitButton(2));
+
+    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
   });
 
   it("suggests the only agency of the district and registers with one category for all", async () => {
@@ -515,6 +540,90 @@ describe("SendGuidesToOlvaModal", () => {
     renderModal();
 
     expect(await screen.findByText(/No se pudieron cargar los pedidos/)).toBeInTheDocument();
+  });
+
+  describe("FEAT-40 F5 · labels modal", () => {
+    const TESTID = "labels-dialog";
+
+    beforeEach(() => {
+      labels.enabled = true;
+      labels.dialog = <div data-testid={TESTID} />;
+    });
+
+    it("keeps the labels modal mounted from the form to the results and back to the retry form", async () => {
+      services.bulkCreateOlvaShipments.mockImplementationOnce(async ({ items }: BulkInput) =>
+        buildBulkResult(items.map(({ itemKey }) => ({ key: itemKey, status: "failed" as const }))),
+      );
+      const { user } = renderModal();
+
+      await chooseCommonCategory(user);
+      const mounted = screen.getByTestId(TESTID);
+
+      await user.click(await submitButton(2));
+      await user.click(
+        await screen.findByRole("button", { name: "Seguir con los que faltan (2)" }),
+      );
+      expect(await screen.findByLabelText("Peso para todos (kg)")).toBeInTheDocument();
+
+      // The very same node: it was never unmounted by the view changing under it
+      expect(screen.getByTestId(TESTID)).toBe(mounted);
+    });
+
+    it("names the labels button «Imprimir etiquetas de despacho» (decisión 1)", async () => {
+      const { user } = renderModal();
+
+      await chooseCommonCategory(user);
+      await user.click(await submitButton(2));
+
+      expect(
+        await screen.findByRole("button", { name: "Imprimir etiquetas de despacho" }),
+      ).toBeEnabled();
+    });
+
+    it("opens Dispatch with the courier of each order's guide as the hint (P6)", async () => {
+      // A guide with a courier reads its card (not needed here)
+      services.getCourierCard.mockRejectedValue(new Error("no card"));
+      const { user } = renderModal([
+        buildGuide({ id: "guide-1", orderIds: ["order-1"], courierId: "courier-olva" }),
+        buildGuide({ id: "guide-2", orderIds: ["order-2"] }),
+      ]);
+
+      await chooseCommonCategory(user);
+      await user.click(await submitButton(2));
+      await user.click(await screen.findByRole("button", { name: /Imprimir etiquetas/ }));
+
+      expect(labels.open).toHaveBeenCalledTimes(1);
+      expect(labels.open.mock.calls[0][0]).toMatchObject({
+        initialTab: "despacho",
+        orders: [
+          { id: "order-1", courierId: "courier-olva", courier: null },
+          { id: "order-2", courierId: null, courier: null },
+        ],
+      });
+    });
+
+    it("closes it when the modal closes, and not before", async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const modal = (open: boolean) => (
+        <QueryClientProvider client={queryClient}>
+          <SendGuidesToOlvaModal
+            open={open}
+            guides={[buildGuide({ id: "guide-1", orderIds: Object.keys(receipts) })]}
+            companyId={COMPANY_ID}
+            onClose={vi.fn()}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(modal(true));
+
+      await screen.findByLabelText("Peso para todos (kg)", {}, { timeout: 5000 });
+      expect(labels.close).not.toHaveBeenCalled();
+
+      rerender(modal(false));
+
+      expect(labels.close).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId(TESTID)).not.toBeInTheDocument();
+    });
   });
 });
 

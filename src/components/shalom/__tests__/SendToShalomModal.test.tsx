@@ -66,6 +66,16 @@ jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
+// FEAT-40 F5: el modal nuevo de etiquetas. Con `mockLabelsEnabled = false` (cada beforeEach) los tests de hoy cubren la
+// ruta vieja sin cambios.
+let mockLabelsEnabled = false;
+let mockLabelsDialog: React.ReactNode = null;
+const mockOpenLabels = jest.fn();
+const mockCloseLabels = jest.fn();
+jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
+  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+}));
+
 jest.mock('@/services/userService', () => ({
   getUserProfile: jest.fn(),
 }));
@@ -224,6 +234,9 @@ import { getUserProfile } from '@/services/userService';
 import SendToShalomModal, { generateDistinctSecurityCodes, isValidSecurityCode } from '../SendToShalomModal';
 import { printOrderLabelsBatch } from '@/utils/printOrderLabel';
 import { printShippingGuide } from '@/utils/printShippingGuide';
+import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
+
+const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
 // ── Casts ─────────────────────────────────────────────────────────────────────
 
@@ -444,6 +457,8 @@ function GuideModalTestWrapper({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLabelsEnabled = false;
+  mockLabelsDialog = null;
   mockUseAuth.mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
   mockGetUserProfile.mockResolvedValue({
     id: 'user-1',
@@ -467,6 +482,8 @@ beforeEach(() => {
     writable: true,
   });
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('SendToShalomModal — private serialized labels', () => {
   const guide = {
@@ -2387,5 +2404,213 @@ describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» ant
     expect(sendPayloads()).toHaveLength(0);
     // El padre se recarga al cerrar, no mientras el formulario sigue abierto.
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
+  const FAILED_ORDER = {
+    ...MOCK_ORDER,
+    id: 'order-failed',
+    orderNumber: 'ORD-002',
+    customer: { ...MOCK_ORDER.customer, dni: '22345678' },
+  };
+  // Un pedido sale bien y el otro falla: «Imprimir etiquetas de despacho» solo lleva el que salió.
+  const PARTIAL_RESPONSE = {
+    data: {
+      success: true,
+      summary: { total: 2, successful: 1, failed: 1 },
+      data: [
+        { orderId: MOCK_ORDER.id, success: true },
+        { orderId: FAILED_ORDER.id, success: false },
+      ],
+      trackingData: { [MOCK_ORDER.id]: { orderNumber: '101818469', orderCode: 'WJPH' } },
+      errors: [{
+        index: 1,
+        error: 'Destino inválido',
+        shipmentInfo: { recipientName: FAILED_ORDER.customer.fullName, recipientDoc: '22345678' },
+      }],
+    },
+  };
+  const printButton = () => screen.getByRole('button', { name: /imprimir etiquetas de despacho/i });
+
+  /** Envía los pedidos con la respuesta dada y espera la pantalla de éxito (la parcial incluida). */
+  async function sendAndFinish(
+    orders: unknown[] = [MOCK_ORDER, FAILED_ORDER],
+    response: unknown = PARTIAL_RESPONSE,
+    extraProps: Record<string, unknown> = {},
+  ) {
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+    mockAxiosPost.mockResolvedValue(response);
+    const user = userEvent.setup();
+    const props = { ...BASE_PROPS, orders: orders as typeof BASE_PROPS.orders, ...extraProps };
+    const view = render(<SendToShalomModal {...props} />);
+    await waitFor(() => {
+      const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
+      expect(selects.filter((select) => Array.from(select.options).some((option) => option.value === 'LIMA')))
+        .toHaveLength(orders.length + 1);
+    });
+    for (const select of screen.getAllByRole('combobox') as HTMLSelectElement[]) {
+      if (Array.from(select.options).some((option) => option.value === 'LIMA')) await user.selectOptions(select, 'LIMA');
+    }
+    await user.type(screen.getAllByPlaceholderText('Ej: 1357')[0], '1357');
+    const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+    await waitFor(() => expect(send).toBeEnabled());
+    await user.click(send);
+    await screen.findByRole('button', { name: /imprimir etiquetas de despacho/i });
+    (axios.get as jest.Mock).mockClear();
+    return { user, view, props };
+  }
+  const signIn = (auth: Record<string, unknown>) =>
+    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, ...auth } } as unknown as ReturnType<typeof useAuth>);
+
+  describe('«Imprimir etiquetas de despacho»', () => {
+    beforeEach(() => { mockLabelsEnabled = true; });
+
+    it('abre Despacho con los pedidos exitosos, sin ganchos, sin recibos y sin la ruta vieja', async () => {
+      const { user } = await sendAndFinish();
+      await user.click(printButton());
+      expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+      expect(lastLabelsRequest()).toMatchObject({
+        initialTab: 'despacho',
+        orders: [{ id: MOCK_ORDER.id, orderNumber: MOCK_ORDER.orderNumber }],
+      });
+      for (const name of ['beforePrint', 'afterPrint', 'afterPrintConfirm', 'isCurrent']) {
+        expect(lastLabelsRequest()).not.toHaveProperty(name);
+      }
+      expect(axios.get).not.toHaveBeenCalled();
+      expect(printOrderLabelsBatch).not.toHaveBeenCalled();
+      expect(mockToast.success).not.toHaveBeenCalled();
+      expect(mockToast.error).not.toHaveBeenCalled();
+    });
+
+    it('pasa el courier de la guía como pista de cada pedido; sin guía la pista queda vacía (P6)', async () => {
+      // La guía trae courierId: el formulario pide su ficha (sin ficha, queda como siempre).
+      (jest.requireMock('@/features/shipping/shippingService') as { getCourierCard: jest.Mock }).getCourierCard.mockResolvedValue(null);
+      const guide = { id: 'guide-1', guideNumber: 'G-1', courierId: 'courier-shalom', courierName: 'Shalom' };
+      const withGuide = await sendAndFinish([MOCK_ORDER, FAILED_ORDER], PARTIAL_RESPONSE, { guide });
+      await withGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({
+        orders: [{ id: MOCK_ORDER.id, courierId: 'courier-shalom', courier: 'Shalom' }],
+      });
+      withGuide.view.unmount();
+      mockOpenLabels.mockClear();
+
+      const withoutGuide = await sendAndFinish();
+      await withoutGuide.user.click(printButton());
+      expect(lastLabelsRequest()).toMatchObject({ orders: [{ id: MOCK_ORDER.id, courierId: null, courier: null }] });
+    });
+
+    it('con todos los pedidos exitosos los lleva todos, en el orden de la pantalla', async () => {
+      const { user } = await sendAndFinish([MOCK_ORDER, FAILED_ORDER], {
+        data: {
+          success: true,
+          summary: { total: 2, successful: 2, failed: 0 },
+          data: [{ orderId: FAILED_ORDER.id, success: true }, { orderId: MOCK_ORDER.id, success: true }],
+          trackingData: {},
+          errors: [],
+        },
+      });
+      await user.click(printButton());
+      expect(lastLabelsRequest().orders.map((order) => order.id)).toEqual([MOCK_ORDER.id, FAILED_ORDER.id]);
+    });
+
+    it('la guarda de sesión sigue: otro usuario → avisa y no abre el modal', async () => {
+      const { user, view, props } = await sendAndFinish();
+      signIn({ user: { id: 'user-2' } });
+      view.rerender(<SendToShalomModal {...props} />);
+      await user.click(printButton());
+      expect(mockToast.error).toHaveBeenCalledWith('La sesión o empresa cambió. Vuelve a abrir los pedidos para imprimir.');
+      expect(mockOpenLabels).not.toHaveBeenCalled();
+    });
+
+    it('la guarda de sesión sigue: un pedido con unidades y sin token → avisa y no abre el modal', async () => {
+      const tracked = { ...MOCK_ORDER, unitAssignmentStatus: 'CONFIRMED', stockVersion: 2 };
+      const { user, view, props } = await sendAndFinish([tracked], {
+        data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
+      });
+      signIn({ accessToken: null });
+      view.rerender(<SendToShalomModal {...props} />);
+      await user.click(printButton());
+      expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/sesión o empresa cambió/));
+      expect(mockOpenLabels).not.toHaveBeenCalled();
+    });
+
+    it('sin la bandera sigue la ruta de hoy y no abre el modal nuevo', async () => {
+      mockLabelsEnabled = false;
+      const { user } = await sendAndFinish([MOCK_ORDER], {
+        data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [{ orderId: MOCK_ORDER.id, success: true }], errors: [] },
+      });
+      (axios.get as jest.Mock).mockResolvedValue({ data: { orderId: MOCK_ORDER.id } });
+      await user.click(printButton());
+      await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
+      expect(mockOpenLabels).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('el modal de etiquetas está siempre montado y no sobrevive al anfitrión (P2(c))', () => {
+    beforeEach(() => {
+      mockLabelsEnabled = true;
+      mockLabelsDialog = <div data-testid="labels-dialog" />;
+    });
+
+    it('sigue en el documento sin pedidos, en la configuración y en la pantalla de éxito (el mismo nodo)', async () => {
+      const empty = render(<SendToShalomModal {...BASE_PROPS} orders={[]} />);
+      expect(screen.getByText('No hay pedidos seleccionados')).toBeInTheDocument();
+      expect(screen.getByTestId('labels-dialog')).toBeInTheDocument();
+      empty.unmount();
+
+      (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+      mockAxiosPost.mockResolvedValue(PARTIAL_RESPONSE);
+      await renderModal({ orders: [MOCK_ORDER, FAILED_ORDER] });
+      const mounted = screen.getByTestId('labels-dialog');
+      expect(screen.getByRole('button', { name: /confirmar y enviar a shalom/i })).toBeInTheDocument();
+
+      const user = userEvent.setup();
+      await waitFor(() => {
+        const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
+        expect(selects.filter((select) => Array.from(select.options).some((option) => option.value === 'LIMA'))).toHaveLength(3);
+      });
+      for (const select of screen.getAllByRole('combobox') as HTMLSelectElement[]) {
+        if (Array.from(select.options).some((option) => option.value === 'LIMA')) await user.selectOptions(select, 'LIMA');
+      }
+      await user.type(screen.getAllByPlaceholderText('Ej: 1357')[0], '1357');
+      const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+      await waitFor(() => expect(send).toBeEnabled());
+      await user.click(send);
+      await screen.findByRole('button', { name: /imprimir etiquetas de despacho/i });
+
+      expect(screen.getByTestId('labels-dialog')).toBe(mounted);
+    });
+
+    it('cerrar el anfitrión (open pasa a false) → close, y no antes', async () => {
+      const { view, props } = await sendAndFinish();
+      expect(mockCloseLabels).not.toHaveBeenCalled();
+      view.rerender(<SendToShalomModal {...props} open={false} />);
+      expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['la guía', () => ({ guideId: 'guide-2' }), undefined],
+      ['la empresa del anfitrión', () => ({ companyId: 'company-2' }), undefined],
+      ['la empresa de la sesión', () => ({}), { company: { ...MOCK_AUTH.auth.company, id: 'company-2' } }],
+      ['el usuario de la sesión', () => ({}), { user: { id: 'user-2' } }],
+    ])('cambiar %s → close', async (_name, propsChange, authChange) => {
+      const { view, props } = await sendAndFinish();
+      if (authChange) signIn(authChange);
+      view.rerender(<SendToShalomModal {...props} {...propsChange()} />);
+      expect(mockCloseLabels).toHaveBeenCalledTimes(1);
+    });
+
+    it('una recarga de la guía o de los pedidos, o renovar el token, no lo cierra (Despacho no tiene ganchos)', async () => {
+      const { view, props, user } = await sendAndFinish();
+      await user.click(printButton());
+      expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+      const reloaded = props.orders.map((order) => ({ ...order, stockVersion: 3 }));
+      signIn({ accessToken: 'new-token' });
+      view.rerender(<SendToShalomModal {...props} orders={reloaded} guide={{ id: 'guide-1', guideNumber: 'G-1', status: 'APROBADA' } as never} />);
+      view.rerender(<SendToShalomModal {...props} orders={reloaded.map((order) => ({ ...order }))} />);
+      expect(mockCloseLabels).not.toHaveBeenCalled();
+      expect(screen.getByTestId('labels-dialog')).toBeInTheDocument();
+    });
   });
 });

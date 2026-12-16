@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -90,6 +91,16 @@ vi.mock("@/features/shipping/shippingService", () => ({ getCourierCard: services
 vi.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: vi.fn() }));
 vi.mock("@/utils/printOrderLabel", () => ({ printOrderLabelsBatch: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+// FEAT-40 F5: the labels modal (its own tests live with it); here only where the body mounts it and when it closes
+const labels = vi.hoisted(() => ({
+  enabled: false,
+  open: vi.fn(),
+  close: vi.fn(),
+  dialog: null as ReactNode,
+}));
+vi.mock("@/components/order-labels/useOrderLabelPrint", () => ({
+  useOrderLabelPrint: () => labels,
+}));
 const CATEGORY_FOR_ALL = "Usar esta categoría en todos los pedidos";
 const CATEGORIES = [
   { id: 396, name: "Documentos", code: "DOC", groupCode: null },
@@ -154,6 +165,8 @@ async function chooseCategory(user: ReturnType<typeof userEvent.setup>, position
 
 describe("SendToOlvaModal", () => {
   beforeEach(() => {
+    labels.enabled = false;
+    labels.dialog = null;
     const division = (name: string) => [{ name, agencyCount: 5 }];
 
     services.getOlvaShipments.mockResolvedValue({
@@ -436,6 +449,103 @@ describe("SendToOlvaModal", () => {
 
     expect(onClose).toHaveBeenCalled();
     expect(services.bulkCreateOlvaShipments).not.toHaveBeenCalled();
+  });
+
+  it("names the labels button «Imprimir etiquetas» while the new labels modal is off", async () => {
+    const { user } = renderModal();
+
+    await choosePayer(user);
+    await chooseAgency(user, 0);
+    await chooseCategory(user);
+    await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+
+    expect(await screen.findByRole("button", { name: "Imprimir etiquetas" })).toBeEnabled();
+  });
+
+  describe("FEAT-40 F5 · labels modal", () => {
+    const TESTID = "labels-dialog";
+
+    beforeEach(() => {
+      labels.enabled = true;
+      labels.dialog = <div data-testid={TESTID} />;
+    });
+
+    it("keeps the labels modal mounted from the form to the results and back to the retry form", async () => {
+      services.bulkCreateOlvaShipments.mockResolvedValueOnce(
+        buildBulkResult([
+          { key: "order-1", status: "created" },
+          { key: "order-2", status: "failed" },
+        ]),
+      );
+      const { user } = renderModal([firstOrder, secondOrder]);
+
+      await choosePayer(user);
+      await chooseAgency(user, 0);
+      await chooseAgency(user, 0);
+      await chooseCategory(user);
+      await user.click(screen.getByRole("button", { name: CATEGORY_FOR_ALL }));
+      const mounted = screen.getByTestId(TESTID);
+
+      await user.click(screen.getByRole("button", { name: "Registrar 2 envíos en Olva" }));
+      await user.click(await screen.findByRole("button", { name: "Corregir y reintentar (1)" }));
+      expect(await screen.findByText("Rechazado")).toBeInTheDocument();
+
+      // The very same node: it was never unmounted by the view changing under it
+      expect(screen.getByTestId(TESTID)).toBe(mounted);
+    });
+
+    it("names the labels button «Imprimir etiquetas de despacho» (decisión 1)", async () => {
+      const { user } = renderModal();
+
+      await choosePayer(user);
+      await chooseAgency(user, 0);
+      await chooseCategory(user);
+      await user.click(screen.getByRole("button", { name: "Registrar 1 envío en Olva" }));
+
+      expect(
+        await screen.findByRole("button", { name: "Imprimir etiquetas de despacho" }),
+      ).toBeEnabled();
+    });
+
+    it("mounts it even when every order already has a shipment (no form, no results)", async () => {
+      services.getOlvaShipments.mockResolvedValue({
+        items: [buildShipmentSummary("order-1")],
+        page: 1,
+        limit: 100,
+        total: 1,
+        totalPages: 1,
+      });
+
+      renderModal();
+
+      await screen.findByText("Todos los pedidos seleccionados ya tienen un envío activo en Olva.");
+      expect(screen.getByTestId(TESTID)).toBeInTheDocument();
+    });
+
+    it("closes it when the modal closes, and not before", async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const modal = (open: boolean) => (
+        <QueryClientProvider client={queryClient}>
+          <SendToOlvaModal
+            open={open}
+            orders={[firstOrder]}
+            guideId={GUIDE_ID}
+            companyId={COMPANY_ID}
+            guide={buildGuide()}
+            onClose={vi.fn()}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(modal(true));
+
+      await screen.findByLabelText("Peso (kg)");
+      expect(labels.close).not.toHaveBeenCalled();
+
+      rerender(modal(false));
+
+      expect(labels.close).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId(TESTID)).not.toBeInTheDocument();
+    });
   });
 });
 

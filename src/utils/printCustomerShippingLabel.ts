@@ -9,9 +9,12 @@ import {
   type PrintDocumentOptions,
   renderPrintableUnitCodesHtml,
 } from "./receiptUnitCodes";
+import { formatLabelLocation, labelAgency, labelBrand, printableText } from "./orderLabelFormat";
 
 export interface CustomerShippingReceipt extends PrintableReceiptTracking {
   orderNumber: string;
+  /** Tienda del pedido (la pone quien imprime): define la marca del remitente. */
+  storeId?: string | null;
   delivery?: OrderDeliveryDetails;
   pickupContact?: OrderPickupContact | null;
   customer: {
@@ -39,6 +42,7 @@ export interface CustomerShippingCompany {
   billingAddress?: string | null;
   phone?: string | null;
   logoUrl?: string | null;
+  stores?: { id: string; name: string }[];
 }
 
 /** Snapshot orders print their accepted destination; legacy orders keep the office override. */
@@ -47,19 +51,34 @@ export function buildCustomerShippingLabelHtml(
   shippingGuide: CustomerShippingGuide,
   company?: CustomerShippingCompany | null,
 ): string {
+  // A quién sale el envío: el segundo contacto si Ventas lo marcó como quien recibe (#556).
   receipt = asShippingRecipient(receipt);
-  const companyName = company?.name || "MI EMPRESA";
-  const companyCuit = company?.cuit || "";
+  // FEAT-40 F0: remitente con la marca de la tienda del pedido; la razón
+  // social con su RUC solo si la tienda no aparece (como el rótulo de guía).
+  const brand = labelBrand(
+    company ? { name: company.name ?? undefined, cuit: company.cuit ?? undefined, logoUrl: company.logoUrl ?? undefined, stores: company.stores } : null,
+    receipt.storeId,
+  );
+  const companyName = brand.name || "MI EMPRESA";
+  const companyCuit = brand.ruc || "";
   const companyAddress = company?.billingAddress || "";
   const companyPhone = company?.phone || "";
-  const companyLogo = company?.logoUrl;
+  const companyLogo = brand.logoUrl;
   const courierName = shippingGuide.courierName || "COURIER";
-  const customerAddress = receipt.delivery?.address ?? (shippingGuide.shippingOffice
-    ? `${courierName} ${shippingGuide.shippingOffice}`
-    : receipt.customer.address || "-");
-  const destination = receipt.delivery ? {
-    province: receipt.delivery.province, city: receipt.delivery.department, district: receipt.delivery.district,
-  } : receipt.customer;
+  // Agencia una sola vez: la oficina ya trae el nombre completo («Shalom
+  // Nazca»); antes se le anteponía el courier («Shalom Shalom Nazca»).
+  const agency = labelAgency(receipt.delivery, shippingGuide.shippingOffice);
+  // FEAT-40 auditoría (revisión final M1), como el rótulo de guía: un dato vacío o con «-» de relleno no se imprime.
+  const customerAddress = agency
+    ? `Agencia: ${agency}`
+    : printableText(receipt.delivery?.address) || printableText(receipt.customer.address);
+  const dni = printableText(receipt.customer.dni);
+  const phone = printableText(receipt.customer.phoneNumber);
+  const location = formatLabelLocation(receipt.delivery ? {
+    district: receipt.delivery.district, province: receipt.delivery.province, department: receipt.delivery.department,
+  } : {
+    district: receipt.customer.district, province: receipt.customer.province, department: receipt.customer.city,
+  });
   const logoElement = companyLogo
     ? `<img src="${escapePrintHtml(companyLogo)}" alt="${escapePrintHtml(companyName)}" class="brand-logo">`
     : `<div class="brand-name">${escapePrintHtml(companyName)}</div>`;
@@ -212,24 +231,23 @@ export function buildCustomerShippingLabelHtml(
             <div class="consignado-title">CONSIGNADO</div>
             <div class="customer-name">${escapePrintHtml(receipt.customer.fullName)}</div>
             
-            <div class="dni-row">
+            ${dni ? `<div class="dni-row">
               <span class="dni-label">DNI</span> 
-              <span class="info-value">${escapePrintHtml(receipt.customer.dni || "-")}</span>
-            </div>
+              <span class="info-value">${escapePrintHtml(dni)}</span>
+            </div>` : ""}
             
-            <div class="dni-row">
+            ${phone ? `<div class="dni-row">
               <span class="dni-label">TELEFONO</span> 
-              <span class="info-value">${escapePrintHtml(receipt.customer.phoneNumber || "-")}</span>
-            </div>
+              <span class="info-value">${escapePrintHtml(phone)}</span>
+            </div>` : ""}
             
-            <div class="location">
-              ${escapePrintHtml(destination.province || "-")} - ${escapePrintHtml(destination.city || destination.province || "-")} - ${escapePrintHtml(destination.district || "-")}
-            </div>
+            ${location ? `<div class="location">
+              ${escapePrintHtml(location)}
+            </div>` : ""}
             
-            <div class="address-line">
+            ${customerAddress ? `<div class="address-line">
               ${escapePrintHtml(customerAddress)}
-            </div>
-            ${receipt.delivery?.type === "AGENCY" && receipt.delivery.agency ? `<div class="address-line">Agencia: ${escapePrintHtml(receipt.delivery.agency)}</div>` : ""}
+            </div>` : ""}
           </div>
 
           ${trackedProducts}

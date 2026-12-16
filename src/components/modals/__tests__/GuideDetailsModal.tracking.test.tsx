@@ -306,8 +306,9 @@ describe("GuideDetailsModal: lectura e impresión con IMEI/series", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
     await waitFor(() => expect(print.html).toHaveLength(2));
     const doc = new DOMParser().parseFromString(print.html[1], "text/html");
-    expect(doc.body.textContent).toContain("Av. Nueva 456");
-    expect(doc.body.textContent).toContain("Shalom Huaraz");
+    // FEAT-40 F0 (doc §7.7): en recojo en agencia se imprime la agencia, no la dirección del cliente.
+    expect(doc.body.textContent).toContain("Agencia: Shalom Huaraz");
+    expect(doc.body.textContent).not.toContain("Av. Nueva 456");
     expect(doc.body.textContent).not.toContain("Oficina anterior");
     await act(async () => print.win.onload?.());
   });

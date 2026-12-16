@@ -4,6 +4,8 @@ import type { MonthlyOrderVolume } from "@/lib/onboardingQuestions";
 interface Store {
   id: string;
   name: string;
+  /** Logo de la tienda (ms-company, FEAT-40); null/ausente = sin logo propio. */
+  logo_url?: string | null;
 }
 
 export interface Company {

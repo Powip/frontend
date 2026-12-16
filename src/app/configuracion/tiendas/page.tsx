@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
+import { useLabelTemplates } from "@/hooks/useOrderLabels";
 import { Skeleton } from "@/components/ui/skeleton";
 import axiosAuth from "@/lib/axiosAuth";
 import { parseShopifySyncError } from "@/lib/shopifyStock";
@@ -111,6 +112,7 @@ export default function TiendasPage() {
     : defaultChannels;
 
   const companyId = auth?.company?.id;
+  const labelTemplates = useLabelTemplates().data;
   const currentCompanyId = useRef(companyId);
   currentCompanyId.current = companyId;
   const companyOwnerId = (auth?.company as { userId?: string } | null)?.userId;
@@ -951,7 +953,14 @@ export default function TiendasPage() {
                 <Link href="/operaciones/guias?tab=config">Ir a Couriers &amp; Tarifas</Link>
               </Button>
             </div>
-            {companyId && <CourierCardsTable companyId={companyId} onGoToZones={() => setActiveTab("zonas")} />}
+            {companyId && (
+              <CourierCardsTable
+                companyId={companyId}
+                onGoToZones={() => setActiveTab("zonas")}
+                labelTemplates={labelTemplates}
+                canEditLabels={hasAdminAccess(auth?.user?.role)}
+              />
+            )}
           </TabsContent>
         </Tabs>
       </div>

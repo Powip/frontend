@@ -61,6 +61,8 @@ import CancellationModal, {
 } from "@/components/modals/CancellationModal";
 import { getAvailableStatuses, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
+import { toLabelOrderContext } from "@/utils/printOrderLabel";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import CommentsTimelineModal from "@/components/modals/CommentsTimelineModal";
 import { ReviewDialog } from "@/features/live/LiveYapeReviews";
 import { canReviewLivePayments, getLiveYapeReviews } from "@/features/live/liveService";
@@ -354,6 +356,8 @@ function FinanzasContent() {
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
   const printWindows = useRef(new Set<Window>());
+  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
+  const labels = useOrderLabelPrint();
   useEffect(() => {
     setIsPrinting(false);
     setSelectedSaleIds(new Set());
@@ -700,6 +704,19 @@ Estado: ${sale.status}
       return;
     }
 
+    const epoch = printEpoch.current;
+    const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
+
+    if (labels.enabled) {
+      // FEAT-40 F5: Entregados solo imprime; el modal no cambia estados (sin ganchos).
+      labels.open({
+        orders: selectedSales.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
+        initialTab: "picking",
+        isCurrent,
+      });
+      return;
+    }
+
     // Abrir la ventana ANTES de cualquier await: si se abre después de
     // esperar las requests de abajo, el navegador la bloquea en silencio.
     const printWindow = openPrintWindow();
@@ -708,8 +725,6 @@ Estado: ${sale.status}
       return;
     }
     printWindows.current.add(printWindow);
-    const epoch = printEpoch.current;
-    const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
 
     setIsPrinting(true);
     toast.info(`Preparando ${selectedSales.length} recibo(s) para imprimir...`);
@@ -721,7 +736,7 @@ Estado: ${sale.status}
             saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, sale),
           );
           if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return res.data;
+          return { ...res.data, labelContext: toLabelOrderContext(sale) };
         }),
       );
 
@@ -1660,6 +1675,8 @@ Estado: ${sale.status}
           </Tabs>
           )}
         </main>
+
+        {labels.dialog}
 
         <CancellationModal
           open={cancellationModalOpen}
