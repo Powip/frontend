@@ -565,3 +565,125 @@ describe("Rol con «Aprobar pagos» y sin Finanzas", () => {
     expect(screen.queryByRole("button", { name: /Gestionar Pagos|Revisar y validar/ })).not.toBeInTheDocument();
   });
 });
+
+describe("Aprobar pagos en bloque", () => {
+  const asBulkApprover = (permissions = ["VIEW_FINANCES", "APPROVE_PAYMENTS", "APPROVE_PAYMENTS_BULK"]) =>
+    mockUseAuth.mockReturnValue({
+      ...MOCK_AUTH,
+      auth: {
+        ...MOCK_AUTH.auth,
+        user: { ...MOCK_AUTH.auth.user, role: "FINANZAS", permissions },
+      },
+    } as unknown as ReturnType<typeof useAuth>);
+  const secondManual = () =>
+    makeOrderHeader({
+      id: "order-manual-2",
+      orderNumber: "ORD-153901",
+      grandTotal: "50.00",
+      customer: { ...makeOrderHeader().customer, fullName: "Lucía Dos" },
+      payments: [
+        { ...makeOrderHeader().payments[0], id: "payment-2", amount: "30.00" },
+        { ...makeOrderHeader().payments[0], id: "payment-3", amount: "20.00" },
+      ],
+    });
+
+  it("sin el permiso no hay casillas ni «Aprobar seleccionados»", async () => {
+    asReviewer();
+    mockQueue([manualOrder()]);
+    render(<FinanzasPage />);
+    expect(await screen.findByText("ORD-153900")).toBeInTheDocument();
+    expect(screen.queryByText(/Seleccionar todo/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Aprobar seleccionados/ })).not.toBeInTheDocument();
+    expect(within(rowOf("ORD-153900")).queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("con el permiso solo, sin «Aprobar pagos» ni Finanzas, tampoco aparece", async () => {
+    asBulkApprover(["APPROVE_PAYMENTS_BULK"]);
+    mockQueue([manualOrder()]);
+    render(<FinanzasPage />);
+    // Sin VIEW_FINANCES ni APPROVE_PAYMENTS la página no muestra la cola: no debe aparecer la barra.
+    await waitFor(() => expect(mockedAxios.get).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /Aprobar seleccionados/ })).not.toBeInTheDocument();
+  });
+
+  it("«Seleccionar todo» marca solo lo que muestra el filtro y deja fuera Live", async () => {
+    asBulkApprover();
+    mockQueue([liveOrder(), manualOrder(), secondManual()]);
+    render(<FinanzasPage />);
+    await screen.findByText("ORD-153900");
+
+    const liveBox = within(rowOf("ORD-153866")).getByRole("checkbox");
+    expect(liveBox).toBeDisabled();
+    expect(liveBox).toHaveAccessibleName("ORD-153866: Se valida con el validador Yape");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Seleccionar todo \(2\)/ }));
+    expect(within(rowOf("ORD-153900")).getByRole("checkbox")).toBeChecked();
+    expect(within(rowOf("ORD-153901")).getByRole("checkbox")).toBeChecked();
+    expect(liveBox).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Aprobar seleccionados \(3\)/ })).toBeEnabled();
+
+    // Con el filtro «POWIP Live y Link» no queda nada aprobable en bloque.
+    fireEvent.click(screen.getByRole("button", { name: "POWIP Live y Link" }));
+    expect(screen.getByRole("checkbox", { name: /Seleccionar todo \(0\)/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Aprobar seleccionados \(0\)/ })).toBeDisabled();
+  });
+
+  it("confirma con cantidad y total, y manda los IDs de los pagos elegidos", async () => {
+    asBulkApprover();
+    mockQueue([manualOrder(), secondManual()]);
+    mockedAxios.post.mockResolvedValue({
+      data: {
+        approved: [
+          { paymentId: "payment-1", orderId: "order-manual", amount: 100 },
+          { paymentId: "payment-2", orderId: "order-manual-2", amount: 30 },
+          { paymentId: "payment-3", orderId: "order-manual-2", amount: 20 },
+        ],
+        failed: [],
+      },
+    });
+    render(<FinanzasPage />);
+    await screen.findByText("ORD-153900");
+    fireEvent.click(within(rowOf("ORD-153900")).getByRole("checkbox"));
+    fireEvent.click(within(rowOf("ORD-153901")).getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Aprobar seleccionados \(3\)/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Aprobar 3 pagos" });
+    expect(dialog).toHaveTextContent("Vas a aprobar 3 pagos de 2 pedidos por un total de");
+    expect(dialog).toHaveTextContent(/150\.00/);
+    expect(dialog).toHaveTextContent("queda registrada a tu nombre");
+
+    const confirm = within(dialog).getByRole("button", { name: "Aprobar 3 pagos" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mockedAxios.post).toHaveBeenCalledTimes(1));
+    expect(mockedAxios.post).toHaveBeenCalledWith("http://ventas/payments/payments/approve-bulk", {
+      paymentIds: ["payment-1", "payment-2", "payment-3"],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("si un pago falla, dice cuál y por qué", async () => {
+    asBulkApprover();
+    mockQueue([manualOrder(), secondManual()]);
+    mockedAxios.post.mockResolvedValue({
+      data: {
+        approved: [{ paymentId: "payment-1", orderId: "order-manual", amount: 100 }],
+        failed: [
+          { paymentId: "payment-2", reason: "Ya no está pendiente: alguien lo aprobó o lo rechazó antes." },
+          { paymentId: "payment-3", reason: "Ya no está pendiente: alguien lo aprobó o lo rechazó antes." },
+        ],
+      },
+    });
+    render(<FinanzasPage />);
+    await screen.findByText("ORD-153900");
+    fireEvent.click(screen.getByRole("checkbox", { name: /Seleccionar todo \(2\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Aprobar seleccionados/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Aprobar 3 pagos" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Aprobar 3 pagos" }));
+
+    const failed = await screen.findByRole("dialog", { name: "Algunos pagos no se aprobaron" });
+    const list = within(failed).getByRole("list", { name: "Pagos que no se aprobaron" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(list).toHaveTextContent("ORD-153901 · Ya no está pendiente");
+  });
+});
