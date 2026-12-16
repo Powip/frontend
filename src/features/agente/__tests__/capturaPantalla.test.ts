@@ -79,7 +79,7 @@ describe("capturaPantalla", () => {
       <h1>Guías</h1>
       <div role="tab" aria-selected="true">Guías Activas</div>
       <div role="dialog"><h2>Detalles de Guía</h2></div>
-      <section role="dialog" aria-label="Agente de IA"><h1>Agente</h1></section>`;
+      <section role="dialog" aria-label="Pau, agente IA de Powip"><h1>Agente</h1></section>`;
     const c = contextoPantalla();
     expect(c.titulo).toBe("Powip · Guías");
     expect(c.pestanas).toEqual(["Guías Activas"]);
@@ -126,7 +126,7 @@ describe("capturaPantalla", () => {
       <div role="alert" hidden>Aviso oculto que no se ve</div>
       <div style="display:none"><div role="note">Otro aviso que no se ve</div></div>
       <ol data-sonner-toaster><li data-sonner-toast role="status">No se pudo guardar el pedido</li></ol>
-      <section aria-label="Agente de IA"><div role="alert">Aviso dentro del chat</div></section>
+      <section aria-label="Pau, agente IA de Powip"><div role="alert">Aviso dentro del chat</div></section>
       <p id="__next-route-announcer__" role="alert">Facturación</p>
       <div role="status">ok</div>`;
     const avisos = avisosVisibles();

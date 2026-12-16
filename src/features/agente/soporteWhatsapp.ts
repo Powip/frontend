@@ -20,7 +20,7 @@ function evidencia(lineas: string[] | undefined): string[] {
     .map((x) => limpio(x, 240))
     .filter(Boolean)
     .slice(0, 8);
-  return l.length ? ["Lo que el agente vio y revisó:", ...l.map((x) => `- ${x}`)] : [];
+  return l.length ? ["Lo que Pau vio y revisó:", ...l.map((x) => `- ${x}`)] : [];
 }
 
 /** Texto que el usuario envía a soporte. Solo datos del reporte, sin montos. */
@@ -34,7 +34,7 @@ export function textoReporteSoporte({
   const correo = limpio(email, 120);
   const quien = nombre && correo ? `${nombre} (${correo})` : nombre || correo || "No indicado";
   return [
-    "Hola, soporte de Powip. Reporto una falla desde el Agente de IA.",
+    "Hola, soporte de Powip. Reporto una falla desde Pau, agente IA de Powip.",
     `Reporte: ${limpio(reporte.numero, 20)}${reporte.urgente ? " (URGENTE)" : ""}`,
     `Empresa: ${limpio(empresa, 120) || "No indicada"}`,
     `Usuario: ${quien}`,

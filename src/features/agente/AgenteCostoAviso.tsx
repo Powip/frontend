@@ -28,7 +28,7 @@ function AvisoCosto({ className }: { className: string }) {
   const estimado = uso.data?.costoEstimadoUsd;
   return (
     <section
-      aria-label="Costo del Agente de IA"
+      aria-label="Costo de Pau, agente IA de Powip"
       data-testid="agente-costo-aviso"
       className={`flex gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm ${className}`}
     >
@@ -37,7 +37,7 @@ function AvisoCosto({ className }: { className: string }) {
       </div>
       <div className="min-w-0 space-y-1">
         <p className="font-heading font-bold text-foreground">
-          Agente de IA (piloto): tiene costo por uso
+          Pau, agente IA de Powip (piloto): tiene costo por uso
         </p>
         <p className="text-muted-foreground">
           Cada pregunta usa la IA de Anthropic. Costo aproximado:{" "}

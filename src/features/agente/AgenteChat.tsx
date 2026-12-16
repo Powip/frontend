@@ -13,6 +13,7 @@ import {
   confirmarAccion,
   enviarMensaje,
   mensajeDeError,
+  RUTA_CLAVE_AGENTE,
 } from "./agenteApi";
 import { contextoPantalla, instalarCaptura } from "./capturaPantalla";
 import {
@@ -40,7 +41,7 @@ const ESPERA_TRAS_NAVEGAR_MS = 2_500;
 const ESPERA_ANTES_DE_RECARGAR_MS = 1_500;
 
 const BIENVENIDA =
-  "Hola, soy el Agente de IA de Powip. Puedo llevarte a una pantalla, explicarte cómo hacer algo, ayudarte con una falla o cambiar el estado de tus pedidos (siempre te pido confirmar).";
+  "Hola, soy Pau, agente IA de Powip. Puedo llevarte a una pantalla, explicarte cómo hacer algo, ayudarte con una falla o cambiar el estado de tus pedidos (siempre te pido confirmar).";
 const SUGERENCIAS_INICIALES = [
   "Sube a Preparado los pedidos de la última hora",
   "¿Cómo registro una venta?",
@@ -51,7 +52,7 @@ let secuencia = 0;
 const nuevoId = () => `m${Date.now().toString(36)}${(secuencia++).toString(36)}`;
 
 /**
- * Chat flotante del Agente de IA. Solo aparece si NEXT_PUBLIC_API_AGENTE está configurada y
+ * Chat flotante de Pau, agente IA de Powip. Solo aparece si NEXT_PUBLIC_API_AGENTE está configurada y
  * ms-agente dice que el usuario tiene acceso.
  */
 export default function AgenteChat() {
@@ -278,7 +279,7 @@ function AgenteChatPanel() {
       <button
         type="button"
         onClick={() => setAbierto(true)}
-        aria-label="Abrir Agente de IA"
+        aria-label="Abrir Pau"
         className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition hover:scale-105 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         <Bot className="h-6 w-6" aria-hidden="true" />
@@ -289,7 +290,7 @@ function AgenteChatPanel() {
   return (
     <section
       role="dialog"
-      aria-label="Agente de IA"
+      aria-label="Pau, agente IA de Powip"
       className="fixed bottom-5 right-5 z-50 flex h-[min(600px,calc(100vh-2.5rem))] w-[min(400px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border bg-background shadow-2xl"
     >
       <header className="flex items-center gap-3 bg-primary px-4 py-3 text-primary-foreground">
@@ -297,13 +298,13 @@ function AgenteChatPanel() {
           <Bot className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="font-heading text-base font-bold leading-tight">Agente de IA</p>
-          <p className="text-xs text-white/80">Piloto · te pide confirmar antes de cambiar algo</p>
+          <p className="font-heading text-base font-bold leading-tight">Pau</p>
+          <p className="text-xs text-white/80">Agente IA de Powip · te pide confirmar antes de cambiar algo</p>
         </div>
         <button
           type="button"
           onClick={() => setAbierto(false)}
-          aria-label="Cerrar Agente de IA"
+          aria-label="Cerrar Pau"
           className="rounded-lg p-1.5 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <X className="h-5 w-5" aria-hidden="true" />
@@ -344,11 +345,17 @@ function AgenteChatPanel() {
           >
             <Burbuja rol="agente" texto={BIENVENIDA} />
             {sinClave ? (
-              <Burbuja
-                rol="agente"
-                error
-                texto="El agente aún no tiene su clave de IA configurada. Avisa a soporte de Powip."
-              />
+              <div className="space-y-2">
+                <Burbuja rol="agente" error texto="Falta la clave de IA. Ponla en Configuración > Clave API del agente Pau principal." />
+                <button
+                  type="button"
+                  onClick={() => router.push(RUTA_CLAVE_AGENTE)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5"
+                >
+                  Poner la clave de IA
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             ) : null}
             {mensajes.map((m) => (
               <div key={m.id} className="space-y-2">
