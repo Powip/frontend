@@ -180,4 +180,53 @@ describe("picking del pedido (FEAT-24 H2-F)", () => {
     expect(await screen.findByText("2 sin escanear")).toBeInTheDocument();
     expect(within(screen.getByTestId("picking-line-i-1")).getByText("Listo")).toBeInTheDocument();
   });
+
+  describe("líneas con IMEI/serie", () => {
+    const imei = (overrides: Partial<PickingLine> = {}) =>
+      line({
+        itemId: "i-imei",
+        productName: "iPhone 15",
+        sku: "IPH",
+        quantity: 2,
+        pending: 2,
+        trackingMode: "IMEI",
+        unitCodes: ["359739523843401", "359739523843402"],
+        pickedCodes: [],
+        unitsMissing: 0,
+        ...overrides,
+      });
+
+    it("muestra los IMEI reservados y no ofrece confirmar sin escanear", async () => {
+      jest.mocked(getPicking).mockResolvedValue(view({ lines: [imei(), line()] }));
+      renderPanel();
+      const units = await screen.findByTestId("picking-units-i-imei");
+      expect(within(units).getByText("Escanea el IMEI de cada equipo:")).toBeInTheDocument();
+      expect(within(units).getByText("359739523843401")).toBeInTheDocument();
+      expect(within(units).getByText("359739523843402")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Confirmar sin escanear iPhone 15" })).not.toBeInTheDocument();
+      // La línea sin IMEI sigue igual.
+      expect(screen.getByRole("button", { name: "Confirmar sin escanear Polo negro M" })).toBeInTheDocument();
+    });
+
+    it("al escanear un IMEI dice cuál se tomó y lo marca", async () => {
+      const user = userEvent.setup();
+      jest.mocked(getPicking).mockResolvedValue(view({ lines: [imei()] }));
+      jest.mocked(scanPicking).mockResolvedValue(
+        view({ pickingRequired: null, lines: [imei({ picked: 1, pending: 1, pickedCodes: ["359739523843402"] })] }),
+      );
+      renderPanel();
+      await waitFor(() => expect(scanner()).toHaveFocus());
+      await user.type(scanner(), "359739523843402{Enter}");
+      expect(await screen.findByText("+1: iPhone 15 · IMEI 359739523843402 (1 de 2)")).toBeInTheDocument();
+      const units = screen.getByTestId("picking-units-i-imei");
+      expect(within(units).getAllByLabelText("tomado")).toHaveLength(1);
+      expect(within(units).getAllByLabelText("por tomar")).toHaveLength(1);
+    });
+
+    it("avisa cuando el pedido aún no tiene elegidos sus IMEI", async () => {
+      jest.mocked(getPicking).mockResolvedValue(view({ lines: [imei({ quantity: 1, pending: 1, unitCodes: [], unitsMissing: 1 })] }));
+      renderPanel();
+      expect(await screen.findByText("Falta elegir 1 IMEI en el pedido: no se puede tomar todavía.")).toBeInTheDocument();
+    });
+  });
 });
