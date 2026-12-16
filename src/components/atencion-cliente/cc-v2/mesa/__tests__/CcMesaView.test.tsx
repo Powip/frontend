@@ -103,6 +103,16 @@ describe("CcMesaView", () => {
     expect(screen.getByTestId("mesa-chat")).toHaveTextContent("ORD-2");
   });
 
+  it("el enlace de «Ver pedido» abre la Mesa con ese pedido elegido (cap. 22.6)", async () => {
+    setup({ pedidoInicial: "3" });
+    expect(await screen.findByTestId("mesa-chat")).toHaveTextContent("ORD-3");
+  });
+
+  it("si el pedido del enlace ya no está en la cola, elige el primero", async () => {
+    setup({ pedidoInicial: "no-existe" });
+    expect(await screen.findByTestId("mesa-chat")).toHaveTextContent("ORD-1");
+  });
+
   it("sin adelanto no deja confirmar; con adelanto pagado sí", async () => {
     setup();
     expect(await screen.findByText("Para confirmar falta: adelanto")).toBeInTheDocument();

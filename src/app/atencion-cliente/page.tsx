@@ -42,6 +42,7 @@ import { useAsignacionCc } from "@/hooks/useAsignacionCc";
 import { CcRepartoSwitch } from "@/components/atencion-cliente/cc-v2/CcRepartoSwitch";
 import { CcMesaView } from "@/components/atencion-cliente/cc-v2/mesa/CcMesaView";
 import { readCcCodVista, saveCcCodVista, type CcCodVista } from "@/hooks/useCcMesa";
+import { ABRIR_MESA_EVENTO } from "@/components/atencion-cliente/cc-v2/mesa/MesaOrderBanner";
 import { canManageCustomerServiceOrder } from "@/utils/customerServiceOrderAccess";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { IncompleteOrdersTab } from "@/components/atencion-cliente/IncompleteOrdersTab";
@@ -135,7 +136,30 @@ export default function AtencionClientePage() {
   const [cierreDiaActive, setCierreDiaActive] = useState(false);
   // CRM v16 fase 5: Gestión COD abre en la Mesa de trabajo; la Lista es la vista de siempre. Se recuerda por usuario.
   const [codVista, setCodVista] = useState<CcCodVista>("mesa");
-  useEffect(() => setCodVista(readCcCodVista(auth?.user?.id)), [auth?.user?.id]);
+  // Enlace desde «Ver pedido» (cap. 22.6): ?vista=mesa&pedido=… abre la Mesa con ese pedido, sin cambiar la vista guardada.
+  const [mesaPedido, setMesaPedido] = useState<string | null>(null);
+  const abrirMesaCon = useCallback((pedido: string | null) => {
+    setActiveRootTab("cc");
+    setL1("cod");
+    setMovimientosActive(false);
+    setCierreDiaActive(false);
+    setCodVista("mesa");
+    setMesaPedido(pedido);
+  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("vista") === "mesa") {
+      abrirMesaCon(params.get("pedido"));
+      return;
+    }
+    setCodVista(readCcCodVista(auth?.user?.id));
+  }, [auth?.user?.id, abrirMesaCon]);
+  // Si «Ver pedido» se abrió desde esta misma página, la URL cambia sin volver a montarla.
+  useEffect(() => {
+    const alAbrir = (e: Event) => abrirMesaCon((e as CustomEvent<string>).detail ?? null);
+    window.addEventListener(ABRIR_MESA_EVENTO, alAbrir);
+    return () => window.removeEventListener(ABRIR_MESA_EVENTO, alAbrir);
+  }, [abrirMesaCon]);
   const cambiarCodVista = (vista: CcCodVista) => {
     setCodVista(vista);
     saveCcCodVista(auth?.user?.id, vista);
@@ -625,6 +649,7 @@ export default function AtencionClientePage() {
                     esSupervisor={isAdmin || esGestorCc}
                     puedeGestionar={(order) => canManageCustomerServiceOrder(hasPermission, order.canalOrigen)}
                     onRegistrarPago={openPaymentModal}
+                    pedidoInicial={mesaPedido}
                   />
                 ) : (
                   <>

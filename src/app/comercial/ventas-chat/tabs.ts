@@ -49,7 +49,8 @@ export const VENTAS_CHAT_TABS: VentasChatTab[] = [
   // La vendedora también entra: ve y agrega material de venta; el guion solo lo edita la administradora.
   { label: "Guion y material", href: "/comercial/ventas-chat/guion", icon: FileText, group: "Qué vendemos" },
   {
-    label: "Objeciones",
+    // v16 (tabla 2.1): misma pantalla, nombre más claro.
+    label: "Objeciones y respuestas",
     href: "/comercial/ventas-chat/objeciones",
     icon: TriangleAlert,
     group: "Qué vendemos",

@@ -33,6 +33,8 @@ interface Props {
   esSupervisor: boolean;
   puedeGestionar: (order: OrderHeader) => boolean;
   onRegistrarPago: (order: OrderHeader) => void;
+  /** Pedido que se elige al abrir (enlace «Abrir en la mesa de trabajo» del modal «Ver pedido»). */
+  pedidoInicial?: string | null;
 }
 
 type Filtro = { tipo: "todos" } | { tipo: "mios" } | { tipo: "tienda"; id: string };
@@ -47,7 +49,7 @@ const RESULTADOS_LLAMADA = [
 type ResultadoLlamada = (typeof RESULTADOS_LLAMADA)[number]["key"];
 
 /** CRM v16 fase 5 (cap. 22): Mesa de trabajo de la caller en Gestión COD. Cola · Chat · Pedido. */
-export function CcMesaView({ storeIds, stores, userId, agentes, esSupervisor, puedeGestionar, onRegistrarPago }: Props) {
+export function CcMesaView({ storeIds, stores, userId, agentes, esSupervisor, puedeGestionar, onRegistrarPago, pedidoInicial }: Props) {
   const queryClient = useQueryClient();
   const [filtro, setFiltro] = useState<Filtro>({ tipo: "todos" });
   const filters = useMemo<MesaFilters>(
@@ -59,11 +61,17 @@ export function CcMesaView({ storeIds, stores, userId, agentes, esSupervisor, pu
   );
   const mesa = useCcMesa(filters);
   const items = useMemo(() => mesa.data?.items ?? [], [mesa.data]);
-  const [selId, setSelId] = useState<string | null>(null);
-  const [salido, setSalido] = useState<string | null>(null);
+  const [selId, setSelId] = useState<string | null>(pedidoInicial ?? null);
   useEffect(() => {
+    if (pedidoInicial) setSelId(pedidoInicial);
+  }, [pedidoInicial]);
+  const [salido, setSalido] = useState<string | null>(null);
+  // Sin datos todavía no se elige nada: así el pedido del enlace no se pierde mientras carga la cola.
+  const cargada = !!mesa.data;
+  useEffect(() => {
+    if (!cargada) return;
     setSelId((actual) => siguienteSeleccion(items, actual, salido));
-  }, [items, salido]);
+  }, [cargada, items, salido]);
   const item = items.find((i) => i.order.id === selId) ?? null;
 
   const storeName = useCallback((id?: string | null) => stores.find((s) => s.id === id)?.name ?? "", [stores]);

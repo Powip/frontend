@@ -84,7 +84,7 @@ describe("Ventas por chat · pantallas por rol", () => {
       "Hoy · Embudo",
       "Hoy · Rompe vistos",
       "Qué vendemos · Guion y material",
-      "Qué vendemos · Objeciones",
+      "Qué vendemos · Objeciones y respuestas",
       "Qué vendemos · Productos en venta",
       "Qué vendemos · Ficha de venta",
       "Automático · Seguimientos",
@@ -108,7 +108,7 @@ describe("Ventas por chat · pantallas por rol", () => {
     expect(labels).toContain("Qué vendemos · Productos en venta");
     // La vendedora entra a «Guion y material» para ver y agregar material de venta.
     expect(labels).toContain("Qué vendemos · Guion y material");
-    for (const label of ["Objeciones", "Equipo", "Auditoría", "Equipo y colas", "Ajustes"]) {
+    for (const label of ["Objeciones y respuestas", "Equipo", "Auditoría", "Equipo y colas", "Ajustes"]) {
       expect(labels.some((l) => l?.endsWith(` · ${label}`))).toBe(false);
     }
   });

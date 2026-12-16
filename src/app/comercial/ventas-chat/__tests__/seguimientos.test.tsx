@@ -195,7 +195,7 @@ describe("pestañas", () => {
       "Hoy · Embudo",
       "Hoy · Rompe vistos",
       "Qué vendemos · Guion y material",
-      "Qué vendemos · Objeciones",
+      "Qué vendemos · Objeciones y respuestas",
       "Qué vendemos · Productos en venta",
       "Qué vendemos · Ficha de venta",
       "Automático · Seguimientos",

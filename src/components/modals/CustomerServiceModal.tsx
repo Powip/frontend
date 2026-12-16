@@ -120,6 +120,7 @@ import { CcGestionPanel } from "@/components/atencion-cliente/cc-v2/CcGestionPan
 import { hasCompleteDeliveryLocation, isAgencyDelivery, shalomAgencyOptions } from "@/components/atencion-cliente/cc-v2/ccDeliveryData";
 import { CcScriptPanel } from "@/components/atencion-cliente/cc-v2/CcScriptPanel";
 import { effectiveSubEstadoCc } from "@/components/atencion-cliente/cc-v2/ccPedidoFields";
+import { MesaOrderBanner } from "@/components/atencion-cliente/cc-v2/mesa/MesaOrderBanner";
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
 import { getAvailableStatuses, getStatusChainSteps, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { isJunkDni } from "@/utils/junk-document.util";
@@ -158,6 +159,8 @@ interface LogEntry {
 // (Productos/Cliente, Evidencia/Promo, Gestión/Historial): mismo ancho de
 // columna y mismo gap, así los bordes de todas las filas quedan alineados.
 const RESUMEN_ROW_GRID = "grid grid-cols-1 lg:grid-cols-2 gap-4";
+/** Sub-estados de la cola COD que entran a la Mesa de trabajo (igual que ms-ventas mesa-cc.rules). */
+const MESA_SUB_ESTADOS_CC: SubEstadoCc[] = ["por_confirmar", "contactado", "no_contesta", "reprogramado"];
 
 const STATUS_LABEL: Record<string, string> = {
   GENERADA: "Generada",
@@ -1104,6 +1107,8 @@ export default function CustomerServiceModal({
   // CC): showing «Confirmar despacho» again only earns a backend rejection.
   const ccSubEstado = effectiveCcSubEstado ??
     (canalOrigen === "shopify_cod" && isPendingPurchase && !isAnulado ? "por_confirmar" : null);
+  // CRM v16 cap. 22.6: COD que todavía está en la cola de la Mesa de trabajo.
+  const enMesaCod = !isAnulado && !!ccSubEstado && MESA_SUB_ESTADOS_CC.includes(ccSubEstado);
   const detailMoney = (value: number) => isPendingPurchase
     ? formatSalesMoney(value, orderHeader?.currency)
     : `S/${value.toFixed(2)}`;
@@ -1253,6 +1258,16 @@ export default function CustomerServiceModal({
                   </div>
 
                   <TabsContent value="resumen" className="pt-3 space-y-4">
+              {enMesaCod && orderHeader?.id === orderId && orderHeader.storeId ? (
+                <MesaOrderBanner
+                  orderId={orderId}
+                  storeId={orderHeader.storeId}
+                  onOpenMesa={(href) => {
+                    onClose();
+                    router.push(href);
+                  }}
+                />
+              ) : null}
               <div className={RESUMEN_ROW_GRID}>
                 {/* ================================== */}
                 {/* SECCIÓN IZQUIERDA */}
