@@ -176,6 +176,11 @@ export interface ReceivePurchaseOrderLineInput {
   lotNumber?: string;
   expiresAt?: string;
   lotComment?: string;
+  /**
+   * Productos con serie o IMEI: un código por unidad que llega (tantos como `quantity`). El servidor rechaza repetidos
+   * en la recepción o ya registrados en la empresa.
+   */
+  codes?: string[];
 }
 
 export interface ReceivePurchaseOrderBody {
