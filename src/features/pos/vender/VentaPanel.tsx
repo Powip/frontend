@@ -350,6 +350,12 @@ export function VentaPanel({
   const enviar = async (conPin?: string) => {
     const body = armarVenta(carrito, caja, conPin);
     const encolar = () => {
+      // Sin red no se puede confirmar que el IMEI o la serie sigan libres: otra caja pudo venderla y, al sincronizar,
+      // la venta se rechazaría cuando el cliente ya se fue con el producto.
+      if (body.items.some((i) => i.unitIds?.length))
+        return void toast.error(
+          "Sin conexión no se puede vender un producto con IMEI o serie. Espera a que vuelva la red para cobrar.",
+        );
       cola.encolar(body);
       toast.warning(
         "Sin conexión: la venta quedó guardada en este equipo y se enviará al volver la red.",
