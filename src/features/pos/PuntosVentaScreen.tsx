@@ -146,10 +146,6 @@ function PuntoVentaDialog({
   const confirmar = () => {
     if (f.nombre.trim().length < 2) return setError("Escribe el nombre del punto de venta.");
     if (!f.storeId || !f.inventoryId) return setError("Elige la tienda y el almacén vinculado.");
-    if (!/^B[A-Z0-9]{3}$/i.test(f.serieBoleta.trim()))
-      return setError("La serie de boleta empieza con B y tiene 4 caracteres.");
-    if (!/^F[A-Z0-9]{3}$/i.test(f.serieFactura.trim()))
-      return setError("La serie de factura empieza con F y tiene 4 caracteres.");
     setError("");
     guardar.mutate();
   };
@@ -286,20 +282,26 @@ function PuntoVentaDialog({
           </Campo>
           <Campo label="Serie de boleta">
             <input
-              value={f.serieBoleta}
-              maxLength={4}
-              onChange={(e) => setF({ ...f, serieBoleta: e.target.value })}
+              value=""
+              placeholder="Se asigna en Configuración SUNAT"
+              readOnly
+              disabled
               className={inputCls}
             />
           </Campo>
           <Campo label="Serie de factura">
             <input
-              value={f.serieFactura}
-              maxLength={4}
-              onChange={(e) => setF({ ...f, serieFactura: e.target.value })}
+              value=""
+              placeholder="Se asigna en Configuración SUNAT"
+              readOnly
+              disabled
               className={inputCls}
             />
           </Campo>
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Se asigna en Configuración SUNAT (Series y Correlativos, columna «Punto de venta»). Sin
+            serie asignada, el punto emite con la serie general.
+          </p>
           <fieldset className="sm:col-span-2">
             <legend className="mb-1 text-xs font-medium text-muted-foreground">
               Cajeros que pueden abrir caja aquí (el dueño siempre puede)

@@ -217,7 +217,13 @@ export interface PosVenta {
   comprobanteTipo: PosComprobante;
   comprobanteSerie: string;
   comprobanteNumero: number;
+  /** NO_APLICA (nota de venta) | PENDIENTE | ACEPTADO | RECHAZADO. */
   sunatEstado: string;
+  /** Número SUNAT real (lo pone ms-sunat al aceptar); null mientras no exista. */
+  sunatSerie?: string | null;
+  sunatCorrelativo?: string | null;
+  sunatError?: string | null;
+  sunatDocumentId?: string | null;
   cliente: (PosClienteVenta & { ruc?: string; razonSocial?: string }) | null;
   items: PosVentaItem[];
   pagos: PosPago[];
@@ -417,12 +423,25 @@ export interface PosRango {
   cajaId?: string;
   q?: string;
   mias?: "1";
+  sunatEstado?: "PENDIENTE" | "ACEPTADO" | "RECHAZADO";
+}
+
+export type PosSunatEstado = "ACEPTADO" | "RECHAZADO" | "PENDIENTE";
+
+export interface PosSunatResultado {
+  sunatDocumentId?: string;
+  serie?: string;
+  correlativo?: string;
+  estado: PosSunatEstado;
+  error?: string;
 }
 
 const get = async <T>(ruta: string, params?: object) =>
   (await axiosAuth.get<T>(`${POS}${ruta}`, { params })).data;
 const post = async <T>(ruta: string, body?: unknown) =>
   (await axiosAuth.post<T>(`${POS}${ruta}`, body)).data;
+const patch = async <T>(ruta: string, body?: unknown) =>
+  (await axiosAuth.patch<T>(`${POS}${ruta}`, body)).data;
 const put = async <T>(ruta: string, body?: unknown) =>
   (await axiosAuth.put<T>(`${POS}${ruta}`, body)).data;
 const del = async <T>(ruta: string) => (await axiosAuth.delete<T>(`${POS}${ruta}`)).data;
@@ -470,6 +489,9 @@ export const posApi = {
   crearVenta: (body: PosVentaInput) => post<PosVenta>("/ventas", body),
   ventas: (rango?: PosRango) => get<PosVenta[]>("/ventas", rango),
   venta: (id: string) => get<PosVenta>(`/ventas/${id}`),
+  /** Guarda en la venta el resultado de emitir su boleta/factura en SUNAT. */
+  registrarSunat: (id: string, body: PosSunatResultado) =>
+    patch<PosVenta>(`/ventas/${id}/sunat`, body),
   anularVenta: (id: string, body: { motivo: string }) =>
     post<PosVenta>(`/ventas/${id}/anular`, body),
 

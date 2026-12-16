@@ -67,6 +67,8 @@ import {
   validarComprobante,
 } from "./comprobantePago";
 import { ProductoGrupo } from "./ProductoGrupo";
+import { requiereSunat } from "../emisionSunat";
+import { avisarEmision, useEmisionSunat } from "./useEmisionSunat";
 import { ClienteNuevoDialog, RecetaDialog } from "./VentaModales";
 
 interface Props {
@@ -369,6 +371,7 @@ export function VentaPanel({
     return "";
   };
 
+  const emitirSunat = useEmisionSunat();
   const enviar = async () => {
     const body = armarVenta(carrito, caja);
     const encolar = () => {
@@ -402,8 +405,10 @@ export function VentaPanel({
           );
         else toast.warning("Esta venta no creó pedido: el comprobante no se guardó.");
       }
+      // Boleta/factura: se emite en SUNAT con la serie del punto. Si falla, la venta queda PENDIENTE.
+      const final = requiereSunat(venta) ? avisarEmision(venta, await emitirSunat(venta)) : venta;
       qc.invalidateQueries({ queryKey: ["pos"] });
-      onVenta(venta);
+      onVenta(final);
     } catch (error) {
       if (!isAxiosError(error) || !error.response) return encolar();
       if (esCobroPendiente(error)) setCobroPendiente(true);

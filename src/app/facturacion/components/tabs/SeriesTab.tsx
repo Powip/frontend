@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { Loader2, Plus, Settings2, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { BetaBanner } from "@/app/facturacion/components/BetaBanner";
@@ -19,6 +20,11 @@ import {
   DEFAULT_SUNAT_DOCUMENT_SEQUENCES,
   SUNAT_DOCUMENT_TYPE_LABELS,
 } from "@/features/sunat/sunat-document/enums/sunat-document.enums";
+import { POS_KEYS } from "@/features/pos/PosUi";
+import { SUNAT_DOCUMENT_TYPES } from "@/features/sunat/sunat-document/enums/sunat-document.enums";
+import { useAssignPosPoint } from "@/features/sunat/sunat-document-sequence/hooks/use-assign-pos-point";
+import { getSunatDocumentSequenceErrorMessage } from "@/features/sunat/sunat-document-sequence/utils/sunat-document-sequence-error.util";
+import { posApi } from "@/services/posService";
 import { useSetDefaultSunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/hooks/use-set-default-sunat-document-sequence";
 import { useSunatDocumentSequences } from "@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences";
 import type { SunatDocumentSequence } from "@/features/sunat/sunat-document-sequence/models/sunat-document-sequence";
@@ -104,6 +110,15 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
   const { data: sequences = [], isLoading, isError } = useSunatDocumentSequences(sunatProfileId);
 
   const setDefaultSequence = useSetDefaultSunatDocumentSequence();
+  const assignPosPoint = useAssignPosPoint();
+
+  // Puntos de venta del POS. Sin el complemento POS la consulta falla o viene vacía: no hay columna.
+  const { data: posPoints = [] } = useQuery({
+    queryKey: POS_KEYS.puntosVenta,
+    queryFn: posApi.puntosVenta,
+    retry: false,
+  });
+  const hasPosPoints = posPoints.length > 0;
 
   const rows = buildRows(sequences);
 
@@ -172,6 +187,7 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
                     <TableHead>Último correlativo</TableHead>
                     <TableHead>Siguiente</TableHead>
                     <TableHead>Predeterminada</TableHead>
+                    {hasPosPoints && <TableHead>Punto de venta</TableHead>}
                     <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -242,6 +258,39 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
                           )}
                         </TableCell>
 
+                        {hasPosPoints && (
+                          <TableCell>
+                            {sequence &&
+                            (definition.taxDocumentType === SUNAT_DOCUMENT_TYPES.SALES_RECEIPT ||
+                              definition.taxDocumentType === SUNAT_DOCUMENT_TYPES.INVOICE) ? (
+                              <select
+                                aria-label={`Punto de venta de la serie ${definition.series}`}
+                                data-testid={`serie-punto-${definition.series}`}
+                                className="h-8 w-full min-w-40 rounded-md border border-input bg-background px-2 text-xs focus:border-primary focus:outline-none disabled:opacity-50"
+                                value={sequence.posPointId ?? ""}
+                                disabled={assignPosPoint.isPending}
+                                onChange={(event) =>
+                                  assignPosPoint.mutate({
+                                    taxDocumentType: definition.taxDocumentType,
+                                    series: definition.series,
+                                    posPointId: event.target.value || null,
+                                    ...(sunatProfileId ? { sunatProfileId } : {}),
+                                  })
+                                }
+                              >
+                                <option value="">Sin punto (serie general)</option>
+                                {posPoints.map((point) => (
+                                  <option key={point.id} value={point.id}>
+                                    {point.nombre}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-muted-foreground">-</span>
+                            )}
+                          </TableCell>
+                        )}
+
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button
@@ -278,6 +327,20 @@ export function SeriesTab({ issuerFilter = ALL_ISSUERS }: SeriesTabProps = {}) {
                 </TableBody>
               </Table>
             </div>
+          )}
+
+          {hasPosPoints && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Un punto de venta usa una sola serie por tipo de comprobante: si ya tenía otra de boleta
+              o de factura, esa queda libre y vuelve a ser general. Un punto sin serie asignada emite
+              con la serie predeterminada.
+            </p>
+          )}
+
+          {assignPosPoint.isError && (
+            <p role="alert" data-testid="serie-punto-error" className="mt-2 text-sm text-red-600">
+              {getSunatDocumentSequenceErrorMessage(assignPosPoint.error)}
+            </p>
           )}
         </CardContent>
       </Card>

@@ -1,5 +1,6 @@
 import { API } from "@/lib/api";
 import axiosAuth from "@/lib/axiosAuth";
+import type { AssignPosPointRequestDto } from "../dto/assign-pos-point-request.dto";
 import type { DeleteSunatDocumentSequenceQuery } from "../dto/delete-sunat-document-sequence.query";
 import type { GetSunatDocumentSequenceQuery } from "../dto/get-sunat-document-sequence.query";
 import type { InitializeSunatDocumentSequenceRequestDto } from "../dto/initialize-sunat-document-sequence-request.dto";
@@ -61,6 +62,17 @@ export async function setDefaultSunatDocumentSequenceApi(
 ): Promise<SunatDocumentSequenceResponseDto> {
   const { data } = await axiosAuth.patch<SunatDocumentSequenceResponseDto>(
     `${SUNAT_DOCUMENT_SEQUENCES_BASE}/default`,
+    requestDto,
+  );
+
+  return data;
+}
+
+export async function assignPosPointApi(
+  requestDto: AssignPosPointRequestDto,
+): Promise<SunatDocumentSequenceResponseDto> {
+  const { data } = await axiosAuth.patch<SunatDocumentSequenceResponseDto>(
+    `${SUNAT_DOCUMENT_SEQUENCES_BASE}/pos-point`,
     requestDto,
   );
 
