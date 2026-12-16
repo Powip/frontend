@@ -2,7 +2,8 @@ import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { type OrderDeliveryDetails } from "@/interfaces/IOrder";
+import { type OrderDeliveryDetails, type OrderPickupContact } from "@/interfaces/IOrder";
+import { asShippingRecipient } from "./shippingRecipient";
 import { operationalStatus, receiptFinancialState } from "./orderState";
 import type { OrderStatus } from "@/interfaces/IOrder";
 import { renderReceiptCustomerNotesHtml } from "./receiptCustomerNotes";
@@ -40,6 +41,7 @@ export interface OrderReceipt extends PrintableReceiptTracking {
   callAttempts?: number;
   callbackAt?: string | null;
   delivery?: OrderDeliveryDetails;
+  pickupContact?: OrderPickupContact | null;
   customer: {
     id?: string;
     fullName: string;
@@ -110,11 +112,13 @@ export interface LabelOrderContext {
   deliveryType?: string | null;
   callbackAt?: string | null;
   status?: string | null;
+  /** Segundo contacto del pedido (#556): la etiqueta sale a su nombre si `receives`. */
+  pickupContact?: OrderPickupContact | null;
 }
 
 export function toLabelOrderContext(source: LabelOrderContext): LabelOrderContext {
-  const { storeId, stockStoreName, courier, deliveryType, callbackAt, status } = source;
-  return { storeId, stockStoreName, courier, deliveryType, callbackAt, status };
+  const { storeId, stockStoreName, courier, deliveryType, callbackAt, status, pickupContact } = source;
+  return { storeId, stockStoreName, courier, deliveryType, callbackAt, status, pickupContact };
 }
 
 type LabelPayment = { paymentMethod: string; amount?: number; status?: string; id?: string; paymentDate?: string };
@@ -374,6 +378,10 @@ async function buildOrderLabelHtml(
   company?: PrintLabelCompany | null,
   pageBreakAfter = false,
 ): Promise<string> {
+  // A quién sale el envío (#556): el segundo contacto si Ventas lo marcó como quien recibe; si el receipt no lo trae,
+  // el del pedido que pasó quien imprime.
+  receipt = asShippingRecipient(receipt.pickupContact ? receipt : { ...receipt, pickupContact: context?.pickupContact });
+
   // El QR apunta al link público de rastreo (mismo que "Copiar link de
   // rastreo" en el modal) — antes codificaba el orderId crudo (un UUID), que
   // al escanearlo solo mostraba texto plano, no información del pedido.

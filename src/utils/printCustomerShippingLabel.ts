@@ -1,5 +1,6 @@
 import { toast } from "sonner";
-import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrder";
+import { asShippingRecipient } from "./shippingRecipient";
 import {
   escapePrintHtml,
   getPrintableUnitCodes,
@@ -15,6 +16,7 @@ export interface CustomerShippingReceipt extends PrintableReceiptTracking {
   /** Tienda del pedido (la pone quien imprime): define la marca del remitente. */
   storeId?: string | null;
   delivery?: OrderDeliveryDetails;
+  pickupContact?: OrderPickupContact | null;
   customer: {
     fullName: string;
     dni?: string | null;
@@ -49,6 +51,8 @@ export function buildCustomerShippingLabelHtml(
   shippingGuide: CustomerShippingGuide,
   company?: CustomerShippingCompany | null,
 ): string {
+  // A quién sale el envío: el segundo contacto si Ventas lo marcó como quien recibe (#556).
+  receipt = asShippingRecipient(receipt);
   // FEAT-40 F0: remitente con la marca de la tienda del pedido; la razón
   // social con su RUC solo si la tienda no aparece (como el rótulo de guía).
   const brand = labelBrand(

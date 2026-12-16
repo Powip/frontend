@@ -156,14 +156,11 @@ export type ShalomStatus =
 /* -----------------------------------------
    Sub-entidades
 ----------------------------------------- */
-export interface OrderDeliverySnapshot {
-  version: 1;
-  type: "HOME" | "AGENCY";
+export interface OrderDeliveryAddress {
   department: string;
   province: string;
   district: string;
   address: string;
-  agency: string | null;
   reference: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -171,11 +168,23 @@ export interface OrderDeliverySnapshot {
   zone: string | null;
 }
 
-/** Persona que recoge en agencia cuando no es el titular. Solo se guarda en Powip. */
+/** Entrega propia del pedido: los campos principales son siempre el destino elegido en la venta. */
+export interface OrderDeliverySnapshot extends OrderDeliveryAddress {
+  version: 1;
+  type: "HOME" | "AGENCY";
+  agency: string | null;
+  /** La otra dirección del pedido (opcional). Solo informativa. */
+  alternate?: OrderDeliveryAddress | null;
+  /** El destino elegido es la segunda dirección escrita en la venta. */
+  secondChosen?: boolean;
+}
+
+/** Segundo contacto del pedido. Con `receives`, el envío sale a su nombre. */
 export interface OrderPickupContact {
   name: string;
   documentNumber: string | null;
   phoneNumber: string | null;
+  receives?: boolean;
 }
 
 export type OrderDeliveryPatch = Partial<Omit<OrderDeliverySnapshot, "version" | "type" | "zone">>;

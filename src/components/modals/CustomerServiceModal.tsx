@@ -1627,9 +1627,11 @@ export default function CustomerServiceModal({
                               : "-")}
                         </span>
                       </div>
-                      {orderHeader?.pickupContact && orderHeader.deliveryType === "PUNTO_EXTERNO" && (
+                      {orderHeader?.pickupContact && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
                         <div className="col-span-full break-words" data-testid="detalle-persona-recoge">
-                          <span className="text-muted-foreground">Recoge otra persona: </span>
+                          <span className="text-muted-foreground">
+                            {orderHeader.pickupContact.receives ? "Recibe otra persona: " : "Segundo contacto: "}
+                          </span>
                           <span className="font-medium">
                             {[
                               orderHeader.pickupContact.name,
@@ -1662,6 +1664,19 @@ export default function CustomerServiceModal({
                         url={receipt.customer.googleMapsUrl}
                         className="col-span-full"
                       />
+                      {orderHeader?.deliverySnapshot?.alternate && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
+                        <div className="col-span-full break-words" data-testid="detalle-otra-direccion">
+                          <span className="text-muted-foreground">Otra dirección del pedido (no se envía ahí): </span>
+                          <span>
+                            {[
+                              orderHeader.deliverySnapshot.alternate.address,
+                              orderHeader.deliverySnapshot.alternate.district,
+                              orderHeader.deliverySnapshot.alternate.province,
+                              orderHeader.deliverySnapshot.alternate.department,
+                            ].filter(Boolean).join(", ")}
+                          </span>
+                        </div>
+                      )}
                       {receipt.delivery && (
                         <div className="col-span-full">
                           <span className="text-muted-foreground">Entrega del pedido: </span>

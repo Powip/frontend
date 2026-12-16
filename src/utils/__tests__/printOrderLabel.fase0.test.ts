@@ -303,3 +303,29 @@ describe("ruta vieja sin campos vacíos", () => {
     });
   });
 });
+
+// #556 — la etiqueta sale a nombre del segundo contacto solo si Ventas lo marcó como quien recibe.
+describe("segundo contacto que recibe", () => {
+  const contact = { name: "Rosa Huamán", documentNumber: "40111222", phoneNumber: "955000111" };
+  const customerText = async (receipt: LabelReceipt, context: Record<string, unknown> = ctx) =>
+    parse(await buildOrderLabelDocument([{ receipt, context }], company)).querySelector(".customer-info")!.textContent!.replace(/\s+/g, " ");
+
+  it("con `receives` en el receipt, nombre, teléfono y DNI son los del contacto", async () => {
+    const text = await customerText({ ...ord158663(), pickupContact: { ...contact, receives: true } });
+    expect(text).toContain("Rosa Huamán");
+    expect(text).toContain("Tel: 955000111 · DNI: 40111222");
+    expect(text).not.toContain("María Quispe");
+  });
+
+  it("si el receipt no lo trae, usa el del pedido que pasó quien imprime", async () => {
+    const text = await customerText(ord158663(), { ...ctx, pickupContact: { ...contact, receives: true } });
+    expect(text).toContain("Rosa Huamán");
+    expect(text).not.toContain("María Quispe");
+  });
+
+  it("sin `receives` la etiqueta sigue a nombre del cliente", async () => {
+    const text = await customerText({ ...ord158663(), pickupContact: contact }, { ...ctx, pickupContact: contact });
+    expect(text).toContain("María Quispe");
+    expect(text).not.toContain("Rosa Huamán");
+  });
+});
