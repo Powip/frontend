@@ -114,6 +114,31 @@ export async function getAgenteUso(): Promise<AgenteUso> {
   return data;
 }
 
+/** Apartado donde la cuenta autorizada pone la clave de IA de Pau principal (lo mismo dice ms-agente). */
+export const RUTA_CLAVE_AGENTE = "/configuracion/pau-principal";
+
+/** De dónde sale la clave de IA que usa Pau principal ahora. Nunca trae la clave, solo la máscara. */
+export interface AgenteClaveEstado {
+  puede: boolean;
+  enUso?: "propia" | "powip" | "ninguna";
+  propia?: { mascara: string; actualizadoPor: string | null; actualizadoEn: string | null } | null;
+}
+
+export async function getAgenteClave(): Promise<AgenteClaveEstado> {
+  const { data } = await axiosAuth.get<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`);
+  return data;
+}
+
+export async function guardarAgenteClave(clave: string): Promise<AgenteClaveEstado> {
+  const { data } = await axiosAuth.put<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`, { clave });
+  return data;
+}
+
+export async function quitarAgenteClave(): Promise<AgenteClaveEstado> {
+  const { data } = await axiosAuth.delete<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`);
+  return data;
+}
+
 /** Texto para el usuario a partir de un error de la API del agente. */
 export function mensajeDeError(error: unknown): string {
   if (axios.isAxiosError<{ message?: unknown; code?: unknown }>(error)) {
@@ -123,8 +148,8 @@ export function mensajeDeError(error: unknown): string {
     if (Array.isArray(message) && typeof message[0] === "string") return message[0];
     if (status === 429) return "Hiciste muchas preguntas seguidas. Espera unos minutos.";
     if (status === 401) return "Tu sesión venció. Vuelve a iniciar sesión.";
-    if (status === 403) return "Tu cuenta no tiene acceso al Agente de IA.";
-    if (!error.response) return "No se pudo conectar con el Agente de IA.";
+    if (status === 403) return "Tu cuenta no tiene acceso a Pau.";
+    if (!error.response) return "No se pudo conectar con Pau.";
   }
-  return "El agente no pudo responder. Intenta de nuevo.";
+  return "Pau no pudo responder. Intenta de nuevo.";
 }
