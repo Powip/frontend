@@ -44,6 +44,7 @@ import { printOrderLabelsBatch, type OrderReceipt } from "@/utils/printOrderLabe
 import { saleReceiptUrl, requiresAuthenticatedSaleMutation } from "@/services/saleTrackingService";
 import type { ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import ShalomShippingLabelsModal from "@/components/modals/ShalomShippingLabelsModal";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { buildWhatsAppUrl } from "@/utils/whatsapp/build-whatsapp-url";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { ShalomAgencyOption } from "@/services/shalomService";
@@ -338,6 +339,15 @@ export default function SendToShalomModal({
       printAbort.current = null;
     };
   }, [printScopeKey]);
+
+  // FEAT-40 F5: con la bandera, «Imprimir etiquetas de despacho» abre el modal nuevo (Despacho, sin ganchos). P2(c): ese
+  // modal no sobrevive a este: se cierra al cerrar este modal, al cambiar de guía y al cambiar la empresa o el usuario.
+  // Una recarga de la guía o de los pedidos, o renovar el token, no está en la clave: Despacho no tiene ganchos que una
+  // recarga deje sin efecto, así que sigue abierto. El efecto cierra al limpiarse (cambia la clave o se desmonta).
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
+  const labelsHostKey = JSON.stringify([open, companyId, guideId, auth?.company?.id, auth?.user?.id]);
+  useEffect(() => closeLabels, [labelsHostKey, closeLabels]);
 
   const [shipmentsData, setShipmentsData] = useState<Record<string, ShipmentEntry>>({});
 
@@ -1355,6 +1365,15 @@ export default function SendToShalomModal({
       toast.error("La sesión o empresa cambió. Vuelve a abrir los pedidos para imprimir.");
       return;
     }
+    if (labels.enabled) {
+      // FEAT-40 F5: Despacho con los pedidos que salieron bien, en el orden de la pantalla. Sin ganchos (imprimir
+      // despacho no cambia el estado de ningún pedido) y sin `isCurrent`: la sesión la cubre el hook del modal.
+      labels.open({
+        initialTab: "despacho",
+        orders: successfulOrders.map(({ id, orderNumber }) => ({ id, orderNumber })),
+      });
+      return;
+    }
     printAbort.current?.abort();
     const controller = new AbortController();
     printAbort.current = controller;
@@ -2211,6 +2230,8 @@ export default function SendToShalomModal({
       </DialogContent>
     </Dialog>
     {advanceDialog}
+    {/* FEAT-40 F5: fuera de DialogContent y de las ramas de la pantalla (sin pedidos, éxito, configuración): un cambio de paso no lo desmonta. */}
+    {labels.dialog}
     <ShalomShippingLabelsModal
       open={open && shalomLabelsOpen && companyId === auth?.company?.id && openedPrintOwner.current === printOwnerKey}
       onClose={() => setShalomLabelsOpen(false)}
