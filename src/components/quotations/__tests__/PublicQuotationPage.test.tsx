@@ -610,3 +610,91 @@ describe("PublicQuotationPage", () => {
     expect(api.getPublicQuotationCatalog).not.toHaveBeenCalledWith("next-catalog-token", expect.objectContaining({ search: "Nuevo" }));
   });
 });
+
+describe("PublicQuotationPage · pago por abonos", () => {
+  const layaway = (overrides: Partial<NonNullable<PublicQuotation["layaway"]>> = {}) => ({
+    total: 300, paid: 100, inReview: 0, remaining: 200, fullyPaid: false, covered: false,
+    minimum: 50, dueAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    overdue: false, creditBalance: 0, ...overrides,
+  });
+  const layawayQuote = (overrides: Partial<PublicQuotation> = {}) =>
+    quotation({
+      paymentType: "ABONOS", total: 300, pendingBalance: 200, approvedDeposit: 100,
+      customerConfirmed: true,
+      // El link ya venció, pero con abonos manda el plazo del apartado.
+      expiresAt: new Date(Date.now() - 86_400_000).toISOString(),
+      lines: [{ id: "line-1", productVariantId: "variant-1", name: "Laptop", quantity: 1, unitPrice: 300, stockAvailable: 5 }],
+      payments: [payment({ status: "APROBADO", amount: 100 })],
+      layaway: layaway(), ...overrides,
+    });
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    api.getPublicQuotationCatalog.mockResolvedValue([]);
+  });
+
+  it("muestra Pagado / Falta y deja abonar un monto libre sin pasar lo que falta", async () => {
+    api.getPublicQuotation.mockResolvedValue(layawayQuote());
+    api.registerPublicQuotationPayment.mockResolvedValue(
+      layawayQuote({ layaway: layaway({ inReview: 80, remaining: 120 }) }),
+    );
+    const user = userEvent.setup({ delay: null });
+    render(<PublicQuotationPage token="public-token" />);
+
+    expect(await screen.findByTestId("layaway-paid")).toHaveTextContent("S/100.00");
+    expect(screen.getByTestId("layaway-remaining")).toHaveTextContent("S/200.00");
+    expect(screen.queryByText("Tu cotización ha vencido")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirmar pedido" })).not.toBeInTheDocument();
+    // Con abonos el apartado queda congelado: el link no ofrece agregar productos.
+    expect(screen.queryByRole("button", { name: /Agregar más productos/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Abonar" }));
+    const amount = screen.getByLabelText(/Monto del abono/);
+    expect(amount).toHaveValue(null);
+
+    // 0 y negativos los frena el propio campo (mínimo S/0.01): no llegan al servidor.
+    for (const value of ["0", "-5"]) {
+      fireEvent.change(amount, { target: { value } });
+      await user.click(screen.getByRole("button", { name: "Ya pagué, avisar al vendedor" }));
+    }
+    for (const [value, message] of [
+      ["250", "supera lo que falta pagar (S/200.00)"],
+      ["20", "mínimo es S/50.00"],
+    ] as const) {
+      fireEvent.change(amount, { target: { value } });
+      await user.click(screen.getByRole("button", { name: "Ya pagué, avisar al vendedor" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    }
+    expect(api.registerPublicQuotationPayment).not.toHaveBeenCalled();
+
+    fireEvent.change(amount, { target: { value: "80" } });
+    await user.click(screen.getByRole("button", { name: "Ya pagué, avisar al vendedor" }));
+    await waitFor(() =>
+      expect(api.registerPublicQuotationPayment).toHaveBeenCalledWith("public-token", {
+        amount: 80, method: "YAPE_QR", proofUrl: undefined,
+      }),
+    );
+    expect(await screen.findByText(/Abono reportado/)).toBeInTheDocument();
+  });
+
+  it("con el plazo vencido no deja abonar y muestra el saldo a favor", async () => {
+    api.getPublicQuotation.mockResolvedValue(
+      layawayQuote({ status: "VENCIDA", layaway: layaway({ overdue: true, creditBalance: 100 }) }),
+    );
+    render(<PublicQuotationPage token="public-token" />);
+
+    expect(await screen.findByText("El plazo de tu apartado venció")).toBeInTheDocument();
+    expect(screen.getByText(/Tienes S\/100.00 a favor/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abonar" })).not.toBeInTheDocument();
+  });
+
+  it("no ofrece abonar cuando lo que falta ya está en revisión", async () => {
+    api.getPublicQuotation.mockResolvedValue(
+      layawayQuote({ layaway: layaway({ inReview: 200, remaining: 0, covered: true }) }),
+    );
+    render(<PublicQuotationPage token="public-token" />);
+
+    expect(await screen.findByText(/ya está cubierto por abonos en revisión/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abonar" })).not.toBeInTheDocument();
+  });
+});

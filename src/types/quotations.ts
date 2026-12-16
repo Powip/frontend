@@ -1,7 +1,8 @@
 import type { OrderDeliveryDetails } from "@/interfaces/IOrder";
 
 export type QuotationStatus = "PREVENTA" | "VENCIDA" | "CONVERTIDA";
-export type QuotationPaymentType = "COMPLETO" | "ADELANTO";
+/** ABONOS = apartado: el cliente paga en partes (monto libre) hasta completar el total. */
+export type QuotationPaymentType = "COMPLETO" | "ADELANTO" | "ABONOS";
 export type QuotationPaymentMethod = "YAPE_QR" | "MERCADO_PAGO" | "TRANSFERENCIA";
 export type QuotationPaymentStatus = "PENDIENTE" | "APROBADO" | "RECHAZADO";
 
@@ -68,7 +69,32 @@ export interface QuotationIssuer {
   address: string | null;
 }
 
-export type QuotationTab = "PENDIENTES" | "POR_CONVERTIR" | "CONVERTIDAS" | "VENCIDAS";
+export type QuotationTab =
+  | "PENDIENTES"
+  | "APARTADOS"
+  | "POR_CONVERTIR"
+  | "CONVERTIDAS"
+  | "VENCIDAS";
+
+/** Avance de un apartado por abonos, calculado por el backend. */
+export interface QuotationLayaway {
+  total: number;
+  /** Abonos aprobados por Finanzas. */
+  paid: number;
+  /** Abonos registrados que esperan revisión. */
+  inReview: number;
+  /** Lo que falta abonar (descuenta también lo que está en revisión). */
+  remaining: number;
+  fullyPaid: boolean;
+  covered: boolean;
+  /** Abono mínimo opcional (el saldo final siempre se acepta). */
+  minimum: number | null;
+  /** Fecha límite del apartado. */
+  dueAt: string | null;
+  overdue: boolean;
+  /** Si venció sin pagar todo, lo aprobado queda como saldo a favor del cliente. */
+  creditBalance: number;
+}
 
 export interface QuotationCatalogItem {
   productVariantId: string;
@@ -139,6 +165,8 @@ export interface QuotationPaymentDestination {
 export interface QuotationSettings {
   storeId: string;
   destinations: QuotationPaymentDestination[];
+  /** Plazo en días de los apartados por abonos (90 por defecto). */
+  layawayDays?: number;
   version: number;
   canManage: boolean;
 }
@@ -154,6 +182,8 @@ export interface Quotation {
   paymentType: QuotationPaymentType;
   suggestedDeposit?: number | null;
   expiresAt: string;
+  layawayDueAt?: string | null;
+  layaway?: QuotationLayaway | null;
   lines: QuotationLine[];
   payments: QuotationPayment[];
   total: number;
@@ -248,6 +278,7 @@ export interface QuotationListResponse {
   summary: Record<QuotationStatus, number> & {
     totalAmount: number;
     pendientes?: number;
+    apartados?: number;
     porConvertir?: number;
     convertidas?: number;
     vencidas?: number;
@@ -338,6 +369,8 @@ export interface PublicQuotation {
   paymentType: QuotationPaymentType;
   suggestedDeposit?: number | null;
   expiresAt: string;
+  layawayDueAt?: string | null;
+  layaway?: QuotationLayaway | null;
   lines: QuotationLine[];
   payments: QuotationPayment[];
   total: number;

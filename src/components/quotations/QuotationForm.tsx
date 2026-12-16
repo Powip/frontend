@@ -65,6 +65,7 @@ import type {
   QuotationCustomer,
   QuotationInventory,
   QuotationLine,
+  QuotationPaymentType,
 } from "@/types/quotations";
 import { matchesBundleItem } from "@/utils/bundleVariants";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
@@ -165,7 +166,7 @@ export default function QuotationForm({
     const date = new Date(quotation.expiresAt);
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
-  const [paymentType, setPaymentType] = useState<"COMPLETO" | "ADELANTO">(
+  const [paymentType, setPaymentType] = useState<QuotationPaymentType>(
     quotation?.paymentType || "COMPLETO",
   );
   const [suggested, setSuggested] = useState(
@@ -735,6 +736,14 @@ export default function QuotationForm({
     const deposit = suggested === "" ? Math.round(total * 30) / 100 : Number(suggested);
     if (paymentType === "ADELANTO" && (!Number.isFinite(deposit) || deposit <= 0))
       return setError("Ingresa un adelanto sugerido mayor a cero.");
+    // Abonos: el mínimo es opcional; vacío = cualquier monto.
+    const layawayMinimum = suggested.trim() === "" ? null : Number(suggested.replace(",", "."));
+    if (
+      paymentType === "ABONOS" &&
+      layawayMinimum !== null &&
+      (!Number.isFinite(layawayMinimum) || layawayMinimum <= 0 || layawayMinimum > grandTotal)
+    )
+      return setError("El abono mínimo debe ser mayor a S/ 0 y no superar el total.");
     const payload: CreateQuotationInput = {
       storeId,
       inventoryId,
@@ -742,7 +751,12 @@ export default function QuotationForm({
       customerPhone: phone.trim(),
       ...(customerAddress !== undefined ? { address: customerAddress } : {}),
       paymentType,
-      suggestedDeposit: paymentType === "ADELANTO" ? deposit : undefined,
+      suggestedDeposit:
+        paymentType === "ADELANTO"
+          ? deposit
+          : paymentType === "ABONOS"
+            ? layawayMinimum
+            : undefined,
       ...(validity === "custom"
         ? { expiresAt: expiresAt.toISOString() }
         : { validityHours: Number(validity) }),
@@ -1685,6 +1699,16 @@ export default function QuotationForm({
               </fieldset>
               <fieldset className="space-y-2">
                 <legend className="mb-2 text-sm font-medium">Tipo de cobro</legend>
+                {quotation?.paymentType === "ABONOS" &&
+                  quotation.payments?.some((payment) => payment.status !== "RECHAZADO") && (
+                    <p
+                      className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                      role="note"
+                    >
+                      Este apartado ya tiene abonos: productos, precios, flete y forma de pago
+                      quedan congelados.
+                    </p>
+                  )}
                 <div className="flex gap-2">
                   <Button
                     type="button"
@@ -1705,7 +1729,40 @@ export default function QuotationForm({
                   >
                     Con adelanto (COD)
                   </Button>
+                  <Button
+                    type="button"
+                    variant={paymentType === "ABONOS" ? "default" : "outline"}
+                    aria-pressed={paymentType === "ABONOS"}
+                    onClick={() => {
+                      // El mínimo de abonos es opcional: no se rellena con el 30% del adelanto.
+                      if (paymentType !== "ABONOS") setSuggested("");
+                      setPaymentType("ABONOS");
+                    }}
+                  >
+                    Anticipo (abonos)
+                  </Button>
                 </div>
+                {paymentType === "ABONOS" && (
+                  <div className="space-y-1.5" data-testid="quotation-layaway-options">
+                    <Label htmlFor="quote-layaway-minimum">Abono mínimo (S/, opcional)</Label>
+                    <Input
+                      id="quote-layaway-minimum"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      inputMode="decimal"
+                      value={suggested}
+                      placeholder="Cualquier monto"
+                      onChange={(event) => setSuggested(event.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      El cliente separa su pedido y paga en partes desde el link. Finanzas aprueba
+                      cada abono y la venta se crea al completar el total. El plazo para pagar se
+                      configura en Destinos de pago (90 días por defecto); el precio queda congelado
+                      desde el primer abono.
+                    </p>
+                  </div>
+                )}
                 {paymentType === "ADELANTO" && (
                   <div className="space-y-1.5">
                     <Label htmlFor="quote-deposit">Adelanto sugerido (S/) *</Label>

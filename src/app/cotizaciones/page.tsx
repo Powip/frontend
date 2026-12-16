@@ -30,6 +30,7 @@ import {
   QuotationPaymentDialog,
   QuotationShareDialog,
 } from "@/components/quotations/QuotationDialogs";
+import { LayawayProgress } from "@/components/quotations/LayawayProgress";
 import QuotationForm from "@/components/quotations/QuotationForm";
 import QuotationPaymentSettings from "@/components/quotations/QuotationPaymentSettings";
 import {
@@ -88,24 +89,28 @@ import { notifyCommercialChange } from "@/utils/commercialOrders";
 type Panel = "detail" | "edit" | "payment" | "share" | "convert";
 const tabs: { value: QuotationTab; label: string }[] = [
   { value: "PENDIENTES", label: "Pendientes" },
+  { value: "APARTADOS", label: "Apartados" },
   { value: "POR_CONVERTIR", label: "Por convertir" },
   { value: "CONVERTIDAS", label: "Convertidas" },
   { value: "VENCIDAS", label: "Vencidas" },
 ];
 const tabCountKey = {
   PENDIENTES: "pendientes",
+  APARTADOS: "apartados",
   POR_CONVERTIR: "porConvertir",
   CONVERTIDAS: "convertidas",
   VENCIDAS: "vencidas",
 } as const;
 const tabStatus = {
   PENDIENTES: "Pendiente",
+  APARTADOS: "Apartado",
   POR_CONVERTIR: "Por convertir",
   CONVERTIDAS: "Convertida",
   VENCIDAS: "Vencida",
 } as const;
 const tabStatusClass = {
   PENDIENTES: statusClasses.PREVENTA,
+  APARTADOS: "border-[#156588]/30 bg-[#C0DDDE]/50 text-[#156588]",
   POR_CONVERTIR: "border-primary/30 bg-primary/10 text-primary",
   CONVERTIDAS: statusClasses.CONVERTIDA,
   VENCIDAS: statusClasses.VENCIDA,
@@ -116,6 +121,7 @@ const initialSummary = {
   VENCIDA: 0,
   totalAmount: 0,
   pendientes: 0,
+  apartados: 0,
   porConvertir: 0,
   convertidas: 0,
   vencidas: 0,
@@ -431,9 +437,10 @@ function QuotationsContent() {
             </Button>
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             [Clock3, "Pendientes", String(summary.pendientes)],
+            [Wallet, "Apartados", String(summary.apartados ?? 0)],
             [CheckCheck, "Por convertir", String(summary.porConvertir)],
             [Wallet, "Monto en juego", money(summary.montoEnJuego)],
           ].map(([Icon, label, value]) => {
@@ -706,7 +713,18 @@ function QuotationsContent() {
                           )}
                         </td>
                         <td className="p-3">
-                          {deposit > 0 ? (
+                          {quotation.paymentType === "ABONOS" &&
+                          quotation.layaway &&
+                          status !== "CONVERTIDA" ? (
+                            <div className="min-w-[140px]">
+                              <LayawayProgress layaway={quotation.layaway} compact />
+                              {quotation.layaway.inReview > 0 && (
+                                <p className="mt-1 text-[11px] text-amber-700">
+                                  {money(quotation.layaway.inReview)} por aprobar
+                                </p>
+                              )}
+                            </div>
+                          ) : deposit > 0 ? (
                             <>
                               <p className="font-medium">{money(deposit)}</p>
                               <p
@@ -759,6 +777,21 @@ function QuotationsContent() {
                               <Button size="sm" onClick={() => void open(quotation, "share")}>
                                 <MessageCircle className="mr-1 h-3.5 w-3.5" />
                                 {quotation.sent ? "Reenviar" : "Enviar"}
+                              </Button>
+                            ) : rowTab === "APARTADOS" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={(quotation.layaway?.remaining ?? 0) <= 0}
+                                title={
+                                  (quotation.layaway?.remaining ?? 0) <= 0
+                                    ? "Lo que falta ya está en revisión de Finanzas"
+                                    : undefined
+                                }
+                                onClick={() => void open(quotation, "payment")}
+                              >
+                                <Wallet className="mr-1 h-3.5 w-3.5" />
+                                Abonar
                               </Button>
                             ) : rowTab === "POR_CONVERTIR" ? (
                               <Button
@@ -852,7 +885,9 @@ function QuotationsContent() {
                                       onClick={() => void open(quotation, "payment")}
                                     >
                                       <Wallet className="mr-2 h-4 w-4" />
-                                      Registrar adelanto
+                                      {quotation.paymentType === "ABONOS"
+                                        ? "Registrar abono"
+                                        : "Registrar adelanto"}
                                     </DropdownMenuItem>
                                     {status === "PREVENTA" && (
                                       <DropdownMenuItem

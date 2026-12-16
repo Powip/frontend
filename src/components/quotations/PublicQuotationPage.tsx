@@ -38,10 +38,16 @@ import type {
   QuotationLine,
   QuotationPaymentMethod,
 } from "@/types/quotations";
+import { LayawayProgress } from "./LayawayProgress";
 import PublicQuotationPaymentDestinations from "./PublicQuotationPaymentDestinations";
 import PublicQuotationTrackingDetails from "./PublicQuotationTrackingDetails";
 import QuotationLocationFields from "./QuotationLocationFields";
-import { quotationGrandTotal, quotationHttpUrl, quotationShipping } from "./quotationHelpers";
+import {
+  layawayDueLabel,
+  quotationGrandTotal,
+  quotationHttpUrl,
+  quotationShipping,
+} from "./quotationHelpers";
 import { isCompleteQuotationLocation, quotationLocation } from "./quotationLocations";
 
 const money = quotationMoney;
@@ -66,6 +72,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
   const [quote, setQuote] = useState<PublicQuotation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [paymentError, setPaymentError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [catalog, setCatalog] = useState<QuotationCatalogItem[]>([]);
@@ -155,6 +162,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
     setCatalogQuery("");
     setCatalogPage(0);
     setCatalogHasMore(false);
+    setPaymentError("");
     setPaymentOpen(false);
     setProof(null);
     setAddress("");
@@ -319,19 +327,36 @@ export default function PublicQuotationPage({ token }: { token: string }) {
     const generation = requestGeneration.current;
     const amount = Number(paymentAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      setError("Ingresa un monto válido.");
+      setPaymentError("Ingresa un monto válido.");
       return;
     }
     if (quote.paymentType === "COMPLETO" && amount < quotationGrandTotal(quote)) {
-      setError(
+      setPaymentError(
         `Para confirmar este pedido debes registrar el pago completo de ${money(quotationGrandTotal(quote))}.`,
       );
       return;
     }
+    if (quote.paymentType === "ABONOS" && quote.layaway) {
+      const { remaining, minimum } = quote.layaway;
+      if (remaining <= 0) {
+        setPaymentError("Lo que falta ya está cubierto. Espera que el vendedor revise tus abonos.");
+        return;
+      }
+      if (amount > remaining + 0.005) {
+        setPaymentError(`El abono supera lo que falta pagar (${money(remaining)}).`);
+        return;
+      }
+      if (minimum && amount + 0.005 < minimum && amount + 0.005 < remaining) {
+        setPaymentError(
+          `El abono mínimo es ${money(minimum)} (o el saldo que falta, ${money(remaining)}).`,
+        );
+        return;
+      }
+    }
     setBusy(true);
     busyRef.current = true;
     quoteRevision.current += 1;
-    setError("");
+    setPaymentError("");
     setNotice("");
     try {
       const proofUrl = proof ? await uploadPublicQuotationProof(token, proof) : undefined;
@@ -339,12 +364,17 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       const data = await registerPublicQuotationPayment(token, { amount, method, proofUrl });
       if (generation !== requestGeneration.current) return;
       setQuote(data);
+      setPaymentError("");
       setPaymentOpen(false);
       setProof(null);
-      setNotice("Pago reportado. El vendedor revisará el comprobante antes de aprobarlo.");
+      setNotice(
+        quote.paymentType === "ABONOS"
+          ? "Abono reportado. El vendedor lo revisará antes de sumarlo a lo pagado."
+          : "Pago reportado. El vendedor revisará el comprobante antes de aprobarlo.",
+      );
     } catch (cause) {
       if (generation !== requestGeneration.current) return;
-      setError(quotationError(cause));
+      setPaymentError(quotationError(cause));
     } finally {
       if (generation === requestGeneration.current) {
         busyRef.current = false;
@@ -411,15 +441,28 @@ export default function PublicQuotationPage({ token }: { token: string }) {
       }))
     : quote.lines;
   // Confirmada por el cliente = ya no vence.
+  // Apartado por abonos: con un abono, manda el plazo del apartado (layaway.overdue), no el link.
+  const layaway = quote.paymentType === "ABONOS" ? (quote.layaway ?? null) : null;
   const expired =
     quote.status === "VENCIDA" ||
+    (!converted && Boolean(layaway?.overdue)) ||
     (!converted && !quote.customerConfirmed && new Date(quote.expiresAt).getTime() <= Date.now());
   const active = !converted && !expired;
+  const layawayOpen = active && layaway != null && layaway.remaining > 0;
+  // Con abonos aprobados o en revisión el apartado queda congelado: no se agregan productos.
+  const layawayFrozen = layaway != null && (layaway.paid > 0 || layaway.inReview > 0);
+  const openLayawayPayment = () => {
+    setPaymentAmount("");
+    setPaymentError("");
+    setPaymentOpen(true);
+  };
   const stockProblem = quote.lines.some((line) => line.stockInsufficient);
   const activePayment = quote.payments[quote.payments.length - 1];
   const pendingPayment =
     !cancelled && activePayment?.status === "PENDIENTE" && !(converted && verifiedBalance === 0)
-      ? activePayment
+      ? layaway
+        ? { ...activePayment, amount: layaway.inReview }
+        : activePayment
       : undefined;
   const fullyPaid =
     verifiedBalance != null ? verifiedBalance <= 0 : quote.pendingBalance <= 0 && !pendingPayment;
@@ -490,29 +533,43 @@ export default function PublicQuotationPage({ token }: { token: string }) {
             {cancelled
               ? "Tu pedido fue anulado"
               : expired
-                ? "Tu cotización ha vencido"
+                ? layaway
+                  ? "El plazo de tu apartado venció"
+                  : "Tu cotización ha vencido"
                 : awaitingConfirmation
                   ? "Compra pendiente de confirmación"
                   : converted
                     ? "Sigue tu pedido"
-                    : quote.customerConfirmed
-                      ? "Pedido confirmado"
-                      : "Esperando tu confirmación"}
+                    : layaway && quote.customerConfirmed
+                      ? layaway.fullyPaid
+                        ? "Apartado pagado"
+                        : "Pedido apartado"
+                      : quote.customerConfirmed
+                        ? "Pedido confirmado"
+                        : "Esperando tu confirmación"}
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-6 text-white/85">
             {cancelled
               ? `Tu pedido ${orderNumber ?? ""} fue anulado. Contacta al vendedor si necesitas ayuda.`
               : expired
-                ? "El precio y el stock pueden haber cambiado. Contacta al vendedor para renovar tu cotización."
+                ? layaway
+                  ? layaway.creditBalance > 0
+                    ? `Tienes ${money(layaway.creditBalance)} a favor. Contacta al vendedor para renovar tu apartado.`
+                    : "Contacta al vendedor para renovar tu apartado."
+                  : "El precio y el stock pueden haber cambiado. Contacta al vendedor para renovar tu cotización."
                 : awaitingConfirmation
                   ? "El vendedor está revisando tu compra. Aquí verás el avance cuando esté confirmada."
                   : converted
                     ? `Tu pedido ${orderNumber ?? ""} ya está registrado. Aquí podrás consultar su avance.`
-                    : quote.customerConfirmed
-                      ? "Completa tus datos de entrega para que el vendedor prepare tu pedido."
-                      : quote.paymentType === "COMPLETO"
-                        ? "Revisa tus productos y reporta el pago completo para confirmar tu pedido."
-                        : "Confirma tu pedido o adelanta un monto. Podrás pagar el saldo contraentrega."}
+                    : layaway && quote.customerConfirmed && !layaway.fullyPaid
+                      ? "Sigue abonando hasta completar el total. Completa tus datos de entrega."
+                      : quote.customerConfirmed
+                        ? "Completa tus datos de entrega para que el vendedor prepare tu pedido."
+                        : quote.paymentType === "COMPLETO"
+                          ? "Revisa tus productos y reporta el pago completo para confirmar tu pedido."
+                          : quote.paymentType === "ABONOS"
+                            ? "Separa tu pedido pagando en partes, cuando puedas. El precio queda congelado."
+                            : "Confirma tu pedido o adelanta un monto. Podrás pagar el saldo contraentrega."}
           </p>
           {orderTracking && !cancelled && (
             <p className="mt-3 text-sm font-semibold">
@@ -724,7 +781,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
           </div>
         )}
 
-        {active && (
+        {active && !layawayFrozen && (
           <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
             <button
               type="button"
@@ -809,7 +866,51 @@ export default function PublicQuotationPage({ token }: { token: string }) {
           </section>
         )}
 
-        {active && !quote.customerConfirmed && (
+        {layaway && !converted && (
+          <section
+            className="mt-5 rounded-2xl border border-primary/30 bg-white p-6"
+            data-testid="public-layaway"
+          >
+            <h2 className="font-bold">Tu apartado</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              {expired
+                ? "El plazo para completar el pago terminó."
+                : `Paga cuando puedas, el monto que quieras${layaway.minimum ? ` (mínimo ${money(layaway.minimum)} por abono)` : ""}. El vendedor revisará cada abono.`}
+            </p>
+            <div className="mt-4">
+              <LayawayProgress layaway={layaway} expired={expired} />
+            </div>
+            {layaway.dueAt && !expired && (
+              <p className="mt-3 text-xs text-slate-500">
+                Completa el pago antes del {layawayDueLabel(layaway.dueAt)}.
+              </p>
+            )}
+            {stockProblem && layawayOpen && (
+              <p className="mt-3 text-sm text-red-600">
+                Quita los productos sin stock suficiente antes de abonar.
+              </p>
+            )}
+            {active && layaway.remaining <= 0 && !layaway.fullyPaid && (
+              <p className="mt-3 text-sm text-slate-600">
+                Lo que falta ya está cubierto por abonos en revisión.
+              </p>
+            )}
+            {layawayOpen && !paymentOpen && (
+              <button
+                type="button"
+                className={`${primary} mt-4`}
+                disabled={busy || stockProblem}
+                onClick={openLayawayPayment}
+                data-testid="public-layaway-pay"
+              >
+                <CreditCard size={17} />
+                Abonar
+              </button>
+            )}
+          </section>
+        )}
+
+        {active && !layaway && !quote.customerConfirmed && (
           <section className="mt-5 rounded-2xl border border-primary/30 bg-white p-6">
             <h2 className="font-bold">Completa tu confirmación</h2>
             <p className="mt-2 text-sm leading-6 text-slate-500">
@@ -910,6 +1011,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                         : (quote.suggestedDeposit ?? Math.round(quote.total * 0.3 * 100) / 100),
                     ),
                   );
+                  setPaymentError("");
                   setPaymentOpen(true);
                 }}
               >
@@ -940,6 +1042,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   setPaymentAmount(
                     String(quote.suggestedDeposit ?? Math.round(quote.total * 0.3 * 100) / 100),
                   );
+                  setPaymentError("");
                   setPaymentOpen(true);
                 }}
               >
@@ -951,7 +1054,7 @@ export default function PublicQuotationPage({ token }: { token: string }) {
 
         {active && paymentOpen && (
           <section className="mt-5 rounded-2xl border border-primary/25 bg-white p-6">
-            <h2 className="font-bold">Reportar un pago</h2>
+            <h2 className="font-bold">{layaway ? "Reportar un abono" : "Reportar un pago"}</h2>
             <PublicQuotationPaymentDestinations destinations={quote.paymentDestinations} />
             <form className="mt-5 space-y-4" onSubmit={submitPayment}>
               <label className="block text-sm font-semibold">
@@ -967,16 +1070,25 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                 </select>
               </label>
               <label className="block text-sm font-semibold">
-                Monto pagado (S/)
+                {layaway ? "Monto del abono (S/)" : "Monto pagado (S/)"}
                 <input
                   className={field}
                   type="number"
                   min="0.01"
                   step="0.01"
                   required
+                  placeholder={layaway ? `Hasta ${money(layaway.remaining)}` : undefined}
                   value={paymentAmount}
                   onChange={(event) => setPaymentAmount(event.target.value)}
                 />
+                {layaway && (
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    {layaway.minimum
+                      ? `Mínimo ${money(Math.min(layaway.minimum, layaway.remaining))}`
+                      : "Monto libre"}{" "}
+                    · hasta {money(layaway.remaining)}
+                  </span>
+                )}
               </label>
               <label className="block text-sm font-semibold">
                 Comprobante{" "}
@@ -988,6 +1100,15 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   onChange={(event) => setProof(event.target.files?.[0] ?? null)}
                 />
               </label>
+              {paymentError && (
+                <p
+                  role="alert"
+                  className="flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                >
+                  <AlertCircle size={18} className="shrink-0" />
+                  {paymentError}
+                </p>
+              )}
               <div className="flex flex-wrap gap-3">
                 <button type="submit" className={primary} disabled={busy}>
                   {busy ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />}Ya
@@ -997,7 +1118,10 @@ export default function PublicQuotationPage({ token }: { token: string }) {
                   type="button"
                   className={secondary}
                   disabled={busy}
-                  onClick={() => setPaymentOpen(false)}
+                  onClick={() => {
+                    setPaymentError("");
+                    setPaymentOpen(false);
+                  }}
                 >
                   Cancelar
                 </button>
@@ -1132,7 +1256,12 @@ export default function PublicQuotationPage({ token }: { token: string }) {
               <ArrowRight size={14} />
             </a>
           )}
-          {active && (
+          {active && layaway && quote.customerConfirmed && layaway.dueAt && (
+            <p className="mt-4 text-xs text-slate-400">
+              Apartado hasta {layawayDueLabel(layaway.dueAt)}
+            </p>
+          )}
+          {active && !(layaway && quote.customerConfirmed) && (
             <p className="mt-4 text-xs text-slate-400">
               Vigente hasta{" "}
               {new Date(quote.expiresAt).toLocaleString("es-PE", {

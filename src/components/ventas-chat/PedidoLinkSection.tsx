@@ -74,7 +74,11 @@ function QuoteRow({
         <>
           <p className="text-xs text-muted-foreground">
             Total {money(quotation.total)} ·{" "}
-            {quotation.paymentType === "ADELANTO" ? "Adelanto" : "Pago completo"}
+            {quotation.paymentType === "ADELANTO"
+              ? "Adelanto"
+              : quotation.paymentType === "ABONOS"
+                ? "Anticipo (abonos)"
+                : "Pago completo"}
           </p>
           {quotation.payments.length === 0 ? (
             <p className="text-xs text-muted-foreground">Sin pagos registrados.</p>
