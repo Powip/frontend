@@ -72,6 +72,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
+import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
 import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -262,6 +263,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
+  // Con cambios sin guardar en una pantalla que lo pide (editor de etiquetas), primero pregunta.
+  const handleLogout = () =>
+    confirmLeaveIfUnsaved(() => {
+      logout();
+      router.push("/login");
+    });
 
   const navigation: NavigationItem[] = useMemo(
     () => [
@@ -1025,10 +1032,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 mx-auto"
-              onClick={() => {
-                logout();
-                router.push("/login");
-              }}
+              onClick={handleLogout}
             >
               <LogOut className="h-4 w-4 text-red" />
             </Button>
@@ -1072,10 +1076,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 size="icon"
                 className="h-8 w-8 shrink-0"
                 aria-label="Cerrar sesión"
-                onClick={() => {
-                  logout();
-                  router.push("/login");
-                }}
+                onClick={handleLogout}
               >
                 <LogOut className="h-4 w-4 text-red" />
               </Button>

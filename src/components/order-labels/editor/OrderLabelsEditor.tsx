@@ -4,9 +4,17 @@
  * FEAT-40 F3 — pantalla «Etiquetas e impresión» (`/configuracion/etiquetas`, mockup `vEtq`).
  *
  * Junta los paneles del editor sobre el borrador de `useLabelEditor`: todo cambio (plantillas, medidas, logos) queda
- * pendiente hasta «Guardar cambios», y salir con cambios pide confirmación (`useUnsavedChangesGuard`, también desde
- * el «Volver» de `HeaderConfig`, ruling R6(a)). Solo para administradores (`hasAdminAccess`) y con la bandera
- * `enabled` de la empresa (contratos §7, §9).
+ * pendiente hasta «Guardar cambios». Solo para administradores (`hasAdminAccess`) y con la bandera `enabled` de la
+ * empresa (contratos §7, §9).
+ *
+ * Cabecera del mockup (`vEtq`, auditoría #4 y #5): miga «Configuración › Etiquetas e impresión» (Configuración es un
+ * enlace a `/configuracion`), título con su bajada a la izquierda y, a la derecha, la barra «Cambios sin guardar» (solo
+ * con cambios), «Restaurar predeterminado» y «Guardar cambios».
+ *
+ * Salir con cambios pide confirmación con el diálogo del mockup (`go`: «Tienes cambios sin guardar» / «Si sales ahora
+ * se pierden los cambios de la plantilla.», «Cancelar» / «Confirmar»; auditoría #11 y #11b) desde cualquier enlace
+ * interno (también la miga), el «atrás» del navegador, «Cerrar sesión» y al cerrar o recargar la pestaña
+ * (`useUnsavedChangesGuard` con `guardHistory` y `guardLogout`).
  *
  * Mientras se guarda no se puede editar nada (columna de configuración, crear o eliminar variantes y «Restaurar
  * predeterminado»): el resultado del guardado reemplaza el borrador y pisaría lo que se cambiara entre medio. Elegir
@@ -35,17 +43,17 @@
  * flujo (el lápiz de la medida o «Otra medida»); si ese lápiz ya no está (medida eliminada), a «Otra medida».
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, Loader2, Package, RotateCcw, Truck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import { HeaderConfig } from "@/components/header/HeaderConfig";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ConfirmDialog from "@/components/ventas-chat/ConfirmDialog";
 import { hasAdminAccess } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
-import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { useUnsavedChangesGuard, type UnsavedChangesGuardOptions } from "@/hooks/useUnsavedChangesGuard";
 import type { LabelCompanyContext, LabelRenderOrder } from "@/lib/order-labels/enrich";
 import { sizeName } from "@/lib/order-labels/sizes";
 import type { LabelTemplate } from "@/lib/order-labels/types";
@@ -67,7 +75,17 @@ import { useLabelEditor } from "./useLabelEditor";
 const TITLE = "Etiquetas e impresión";
 const DESCRIPTION = "Lo que configures aquí es exactamente lo que se imprime desde Pedidos y Guías & Courier.";
 const NO_ACCESS = "No tienes permisos para acceder a esta configuración";
-const LEAVE_DESCRIPTION = "Si sales ahora, se pierden los cambios de las plantillas, las medidas y los logos.";
+const CONFIG_HREF = "/configuracion";
+/** Diálogo de salida del mockup (`go`), también con «atrás» y «Cerrar sesión». */
+const LEAVE_GUARD: UnsavedChangesGuardOptions = {
+  title: "Tienes cambios sin guardar",
+  description: "Si sales ahora se pierden los cambios de la plantilla.",
+  cancelLabel: "Cancelar",
+  confirmLabel: "Confirmar",
+  confirmTone: "primary",
+  guardHistory: { fallbackHref: CONFIG_HREF },
+  guardLogout: true,
+};
 const DISABLED = "Todavía no está disponible para tu empresa";
 const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
 const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
@@ -101,7 +119,7 @@ export function OrderLabelsEditor() {
   const router = useRouter();
   const editor = useLabelEditor();
   const { status, data, draft, saved, dirty, saving, failures, update, updateState, stageFile, restore, save, retry } = editor;
-  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty, { description: LEAVE_DESCRIPTION });
+  const { dialog: leaveDialog } = useUnsavedChangesGuard(dirty, LEAVE_GUARD);
 
   const user = auth?.user ?? null;
   const allowed = !!user && hasAdminAccess(user.role);
@@ -381,17 +399,17 @@ export function OrderLabelsEditor() {
   // `selectedName` ya es null con la General y con un courier que no está en la lista; `template` es null sin variante.
   const requiredBy = tab === "despacho" && template !== null ? selectedName : null;
 
+  // `.savebar` del mockup.
   const saveBar = ready && (
-    <div className="flex flex-wrap items-center justify-center gap-2.5 md:justify-end">
+    <div className="flex flex-wrap items-center justify-end gap-2.5">
       {dirty && (
-        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-amber-600">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-amber-600">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           Cambios sin guardar
         </span>
       )}
       <Button
         variant="outline"
-        size="sm"
         disabled={saving || usingGeneral}
         title={usingGeneral ? USES_GENERAL : undefined}
         // El botón deshabilitado no recibe el puntero (`Button`): sin esto, el `title` no se vería.
@@ -401,7 +419,7 @@ export function OrderLabelsEditor() {
         <RotateCcw aria-hidden="true" />
         Restaurar predeterminado
       </Button>
-      <Button size="sm" disabled={!dirty || saving || pendingEdits > 0} onClick={() => void save()}>
+      <Button disabled={!dirty || saving || pendingEdits > 0} onClick={() => void save()}>
         {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
         {saving ? "Guardando…" : "Guardar cambios"}
       </Button>
@@ -577,9 +595,22 @@ export function OrderLabelsEditor() {
 
   return (
     <main className="flex-1 p-4 md:p-8">
-      <HeaderConfig title={TITLE} description={DESCRIPTION}>
+      {/* `.crumb` del mockup: el enlace pasa por la guardia de cambios sin guardar como cualquier otro. */}
+      <nav aria-label="Ruta" className="mb-2.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+        <Link href={CONFIG_HREF} className="text-primary hover:underline">
+          Configuración
+        </Link>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{TITLE}</span>
+      </nav>
+      {/* `.mod-head`: título y bajada a la izquierda; la barra de guardado a la derecha. */}
+      <div data-mod-head className="mb-[18px] flex flex-wrap items-start justify-between gap-5">
+        <div className="min-w-0">
+          <h1 className="mb-1 text-[26px] font-bold tracking-[-0.2px]">{TITLE}</h1>
+          <p className="m-0 text-sm text-muted-foreground">{DESCRIPTION}</p>
+        </div>
         {saveBar}
-      </HeaderConfig>
+      </div>
       {body}
       {leaveDialog}
     </main>

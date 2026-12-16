@@ -2,7 +2,8 @@
  * FEAT-40 F3 — pantalla «Etiquetas e impresión» (`/configuracion/etiquetas`): guardia de rol, estados de carga,
  * barra de guardado, pestañas con `?tab=`, restaurar con confirmación, fallos del guardado, guardián de cambios sin
  * guardar y logos por tienda (pendientes hasta guardar; un logo que termina de prepararse tarde no se usa).
- * Rulings R2 (mocks limpios y URL restaurada), R6(a) (encabezado `HeaderConfig`) y m6.
+ * Rulings R2 (mocks limpios y URL restaurada) y m6. Auditoría: cabecera del mockup (miga, título y barra; #4, #5) y
+ * salir con cambios también con «atrás» y «Cerrar sesión», con el diálogo del mockup (#11, #11b).
  *
  * FEAT-40 F4 T2 — variantes de despacho por courier: chips, `?courier=` (una vez, con el editor listo), un courier
  * que no está en la lista cuenta como General, crear/eliminar variante, restaurar y vista previa por courier.
@@ -18,6 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
 import { enrichLabelOrder } from "@/lib/order-labels/enrich";
 import type { CustomField, LabelPaperSize, LabelTemplate } from "@/lib/order-labels/types";
 import { makeVariant, newCustomField } from "../advancedEdits";
@@ -31,7 +33,8 @@ import { useLabelEditor, type LabelEditor } from "../useLabelEditor";
 import { labelTemplateFixture, templatesResponseFixture } from "./fixtures";
 
 const push = jest.fn();
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/configuracion/etiquetas" }));
+const replace = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }), usePathname: () => "/configuracion/etiquetas" }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("../useLabelEditor", () => ({ useLabelEditor: jest.fn() }));
@@ -48,7 +51,9 @@ const STORES: TestStore[] = [{ id: "s-kunca", name: "KUNCA", logo_url: KUNCA_LOG
 const ACME: TestCompany = { id: "c1", name: "Corporacion Aranni SAC", cuit: "20123456789", stores: STORES };
 const OTRA: TestCompany = { id: "c2", name: "OTRA SAC", stores: [{ id: "s-otra", name: "OTRA TIENDA", logo_url: null }] };
 
-const LEAVE_TEXT = "Si sales ahora, se pierden los cambios de las plantillas, las medidas y los logos.";
+// Diálogo de salida del mockup (`go`: `confirmBox('Tienes cambios sin guardar', …)`).
+const LEAVE_TITLE = "Tienes cambios sin guardar";
+const LEAVE_TEXT = "Si sales ahora se pierden los cambios de la plantilla.";
 
 let role: string | null;
 let company: TestCompany;
@@ -125,7 +130,20 @@ beforeEach(() => {
   jest.mocked(LivePreview).mockImplementation(() => <div>vista previa</div>);
 });
 
-afterEach(() => window.history.replaceState({}, "", "/configuracion/etiquetas"));
+// La guardia de cambios mueve el historial («atrás» propio para quitar la centinela, `go(-2)` al salir): en los tests
+// no se recorre de verdad, así una vuelta pendiente no cambia la URL del test siguiente.
+let historyBack: jest.SpyInstance;
+let historyGo: jest.SpyInstance;
+beforeEach(() => {
+  historyBack = jest.spyOn(window.history, "back").mockImplementation(() => undefined);
+  historyGo = jest.spyOn(window.history, "go").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  historyBack.mockRestore();
+  historyGo.mockRestore();
+  window.history.replaceState({}, "", "/configuracion/etiquetas");
+});
 
 describe("OrderLabelsEditor", () => {
   it("un rol sin acceso vuelve al panel con aviso", () => {
@@ -147,13 +165,35 @@ describe("OrderLabelsEditor", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("encabezado de Configuración con título y descripción", () => {
+  it("cabecera del mockup: miga, título con su bajada a la izquierda y la barra de guardado a la derecha", () => {
     render(<OrderLabelsEditor />);
-    expect(screen.getByRole("heading", { name: "Etiquetas e impresión" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Lo que configures aquí es exactamente lo que se imprime desde Pedidos y Guías & Courier."),
-    ).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: "Ruta" });
+    expect(crumb).toHaveTextContent("Configuración›Etiquetas e impresión");
+    expect(within(crumb).getByRole("link", { name: "Configuración" })).toHaveAttribute("href", "/configuracion");
+    expect(within(crumb).getByText("Etiquetas e impresión")).toHaveAttribute("aria-current", "page");
+
+    const title = screen.getByRole("heading", { level: 1, name: "Etiquetas e impresión" });
+    const description = screen.getByText("Lo que configures aquí es exactamente lo que se imprime desde Pedidos y Guías & Courier.");
+    const head = title.closest("[data-mod-head]") as HTMLElement;
+    expect(head).toContainElement(description);
+    expect(head).toHaveClass("justify-between");
+    // La barra va después del título (a la derecha): «Restaurar predeterminado» y «Guardar cambios».
+    const bar = within(head).getByRole("button", { name: /Guardar cambios/ }).parentElement as HTMLElement;
+    expect(within(bar).getByRole("button", { name: /Restaurar predeterminado/ })).toBeInTheDocument();
+    expect(title.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Sin el «Volver» de `HeaderConfig`.
+    expect(screen.queryByRole("button", { name: /Volver/ })).not.toBeInTheDocument();
     expect(screen.getByText("vista previa")).toBeInTheDocument();
+  });
+
+  it("«Cambios sin guardar» en ámbar, en la barra, solo con cambios", () => {
+    const { rerender } = render(<OrderLabelsEditor />);
+    expect(screen.queryByText("Cambios sin guardar")).not.toBeInTheDocument();
+    editor({ dirty: true });
+    rerender(<OrderLabelsEditor />);
+    const dirty = screen.getByText("Cambios sin guardar");
+    expect(dirty).toHaveClass("text-amber-600");
+    expect(dirty.parentElement).toContainElement(screen.getByRole("button", { name: /Guardar cambios/ }));
   });
 
   it("bandera apagada", () => {
@@ -287,12 +327,61 @@ describe("OrderLabelsEditor", () => {
     expect(screen.getByText("No se guardó todo")).toBeInTheDocument();
   });
 
-  it("«Volver» con cambios pide confirmación", async () => {
-    editor({ dirty: true });
-    render(<OrderLabelsEditor />);
-    await userEvent.click(screen.getByRole("button", { name: /Volver/ }));
-    expect(screen.getByText(LEAVE_TEXT)).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+  describe("salir con cambios sin guardar (auditoría #11 y #11b)", () => {
+    const leaveDialog = () => screen.getByRole("alertdialog");
+
+    it("sin cambios, la miga lleva a Configuración sin preguntar", async () => {
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("link", { name: "Configuración" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    it("«Configuración» de la miga pregunta con el diálogo del mockup; «Cancelar» se queda y «Confirmar» sale", async () => {
+      editor({ dirty: true });
+      render(<OrderLabelsEditor />);
+      await userEvent.click(screen.getByRole("link", { name: "Configuración" }));
+      expect(within(leaveDialog()).getByRole("heading", { name: LEAVE_TITLE })).toBeInTheDocument();
+      expect(within(leaveDialog()).getByText(LEAVE_TEXT)).toBeInTheDocument();
+      await userEvent.click(within(leaveDialog()).getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("link", { name: "Configuración" }));
+      await userEvent.click(within(leaveDialog()).getByRole("button", { name: "Confirmar" }));
+      // Con cambios hay una entrada centinela arriba del historial: el destino la reemplaza.
+      expect(replace).toHaveBeenCalledWith("/configuracion");
+    });
+
+    it("el «atrás» del navegador pregunta con el mismo diálogo y «Cancelar» se queda sin perder los cambios", async () => {
+      editor({ dirty: true });
+      render(<OrderLabelsEditor />);
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      });
+      expect(within(leaveDialog()).getByText(LEAVE_TEXT)).toBeInTheDocument();
+      await userEvent.click(within(leaveDialog()).getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(historyGo).not.toHaveBeenCalled();
+      expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
+      expect(fake.updateState).not.toHaveBeenCalled();
+      expect(fake.update).not.toHaveBeenCalled();
+    });
+
+    it("«Cerrar sesión» con cambios pregunta antes; sin cambios, no", async () => {
+      const proceed = jest.fn();
+      const { rerender } = render(<OrderLabelsEditor />);
+      confirmLeaveIfUnsaved(proceed);
+      expect(proceed).toHaveBeenCalledTimes(1);
+
+      editor({ dirty: true });
+      rerender(<OrderLabelsEditor />);
+      act(() => confirmLeaveIfUnsaved(proceed));
+      expect(proceed).toHaveBeenCalledTimes(1);
+      expect(within(leaveDialog()).getByText(LEAVE_TEXT)).toBeInTheDocument();
+      await userEvent.click(within(leaveDialog()).getByRole("button", { name: "Confirmar" }));
+      expect(proceed).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("un clic en un campo edita la plantilla de la pestaña", async () => {
