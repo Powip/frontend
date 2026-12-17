@@ -158,7 +158,7 @@ export function ConnectionTab({ canManage }: ConnectionTabProps) {
     return resolveEffectivePermissions(canManage ? [WHATSAPP_PERMISSION_CODES.CONNECTION] : []);
   }, [canManage, myPermissionsQuery.data]);
 
-  // «Conectar con QR» (no oficial): el servidor decide quién la ve (WHATSAPP_QR_ACCESS_EMAILS).
+  // «Conectar con QR» (no oficial): el servidor decide quién la ve (misma regla del CRM, sin correos).
   const qrAccessQuery = useQuery({
     queryKey: ["whatsapp", "qr", "access"],
     queryFn: getWhatsAppQrAccess,

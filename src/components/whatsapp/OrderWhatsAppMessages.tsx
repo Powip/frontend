@@ -4,6 +4,7 @@ import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { canSeeWhatsAppTab } from "@/config/permissions.config";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useAuth } from "@/contexts/AuthContext";
 import { getWhatsAppConversationsByOrder } from "@/features/whatsapp/api/threads.api";
 import { isWhatsAppContractAvailable } from "@/features/whatsapp/constants/whatsapp-contracts";
@@ -106,6 +107,8 @@ const NO_STORE_NAMES: ReadonlyMap<string, string> = new Map();
 
 export function OrderWhatsAppMessages({ orderId }: { orderId: string | null | undefined }) {
   const { auth } = useAuth();
+  // «WhatsApp y canales» va con el CRM: lo decide ms-crm, sin listas de correos.
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
   const available = isWhatsAppContractAvailable("threads");
   const [threads, setThreads] = useState<ResourceState<WhatsAppConversationDetail[]>>(
     available ? { kind: "loading" } : PENDING,
@@ -137,7 +140,7 @@ export function OrderWhatsAppMessages({ orderId }: { orderId: string | null | un
     <OrderWhatsAppMessagesView
       threads={threads}
       onRetry={retry}
-      canOpenConversation={canSeeWhatsAppTab(auth?.user?.email)}
+      canOpenConversation={canSeeWhatsAppTab(crmAccess.data?.allowed)}
     />
   );
 }

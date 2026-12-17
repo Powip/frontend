@@ -221,6 +221,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // consulta falla o tarda, el menú no lo muestra.
   const crmAccess = useCrmAccess(!!auth?.company?.id);
   const canAccessCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
+  // «WhatsApp y canales» va con el CRM (misma respuesta de ms-crm).
+  const routeExtras = useMemo(() => ({ crm: canAccessCrm }), [canAccessCrm]);
   // Módulo propio del menú (v16, capítulo 5): sus pantallas por grupo, con el mismo filtro que
   // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
   const crmMe = useCrmMe(canAccessCrm);
@@ -584,7 +586,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // FEAT-24 H8-D5: al rol COURIER solo le queda su portal (Modo almacén); el resto del menú se le cierra.
   const courierOnly = isCourierRole(auth?.user.role);
   // Campanita de alertas (WhatsApp, Shalom caído, clave secreta vista): todo administrador de empresa.
-  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp siguen con canSeeWhatsAppTab.
+  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp van con el acceso al CRM.
   const isCompanyAdmin = isCompanyAdminRole(auth?.user.role);
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
@@ -602,7 +604,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const filteredNavigation = navigation
     .filter((item: NavigationItem) => {
       if (courierOnly)
-        return item.href ? hasRouteAccess(item.href, auth?.user) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user));
+        return item.href ? hasRouteAccess(item.href, auth?.user, routeExtras) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user, routeExtras));
       if (item.name === "Publicidad")
         return !advertisingAccess.isError && advertisingAccess.data?.capabilities.view === true;
       // Super Admin: el dato platformAdmin del token de ms-auth (FEAT-37 T3-1)
@@ -615,7 +617,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
-        return hasRouteAccess("/administracion", auth?.user);
+        return hasRouteAccess("/administracion", auth?.user, routeExtras);
       }
 
       if (item.name === "Partners Admin") {
@@ -627,14 +629,14 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       return hasPermission(requiredPermission);
     })
     .map((item: NavigationItem) => {
-      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user)) {
+      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user, routeExtras)) {
         return { ...item, href: "/partners/admin/solicitudes" };
       }
       if (item.children) {
         return {
           ...item,
           children: item.children.filter((child: { name: string; href?: string }) => {
-            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
+            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user, routeExtras);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
@@ -644,11 +646,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 !!posAcceso.data &&
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
-            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
+            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user, routeExtras) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.
-            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user);
+            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user, routeExtras);
             // También filtramos sub-ítems que puedan ser de superadmin si existieran
             if (
               child.name.toLowerCase().includes("superadmin") ||

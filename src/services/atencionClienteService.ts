@@ -179,7 +179,7 @@ export async function getMesaCc(filters: MesaFilters, signal?: AbortSignal): Pro
   return (await axiosAuth.get<MesaResponse>(`${BASE}/atencion-al-cliente/mesa?${params}`, { signal })).data;
 }
 
-/** Mesa de trabajo en prueba: ms-ventas dice si la cuenta la puede usar (lista CC_MESA_ACCESS_EMAILS). */
+/** Mesa de trabajo: ms-ventas dice si la cuenta la puede usar (misma regla del CRM, sin correos). */
 export async function getMesaCcAcceso(signal?: AbortSignal): Promise<boolean> {
   const res = await axiosAuth.get<{ acceso?: boolean }>(`${BASE}/atencion-al-cliente/mesa/acceso`, { signal });
   return res.data?.acceso === true;

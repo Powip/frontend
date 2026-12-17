@@ -164,7 +164,7 @@ export default function AtencionClientePage() {
     setCodVista(vista);
     saveCcCodVista(auth?.user?.id, vista);
   };
-  // Mesa en prueba: solo las cuentas que ms-ventas abre (CC_MESA_ACCESS_EMAILS). Las demás ven la Lista de siempre, sin selector.
+  // Mesa: ms-ventas la abre a quien entra al CRM (plan y permisos, sin correos). Las demás ven la Lista de siempre, sin selector.
   const mesaAcceso = useCcMesaAcceso();
   const mesaActiva = mesaAcceso && l1 === "cod" && codVista === "mesa" && !movimientosActive && !cierreDiaActive;
   const [activeRootTab, setActiveRootTab] = useState("cc");
