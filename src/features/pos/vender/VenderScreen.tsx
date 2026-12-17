@@ -8,6 +8,7 @@ import {
   Lock,
   MonitorSmartphone,
   PauseCircle,
+  PiggyBank,
   ScanLine,
   Store,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PacksProvider } from "@/contexts/PacksContext";
+import { useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import { Pastilla } from "@/features/equipo/EquipoUi";
 import {
   type PosAcceso,
@@ -228,6 +230,8 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
   const [modo, setModo] = useState<Modo>("venta");
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [ticket, setTicket] = useState<PosVenta | null>(null);
+  // Atajo a Anticipos: solo si ms-ventas da acceso al módulo (GET /anticipos/acceso).
+  const anticiposAcceso = useAnticiposAcceso();
 
   // Boletas y facturas de este punto que SUNAT aún no confirmó (se reintentan desde su ticket).
   const pendientesSunat = useQuery({
@@ -323,6 +327,16 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
             >
               <ScanLine className="h-4 w-4" /> Escanear con celular
             </Button>
+            {anticiposAcceso.data?.acceso && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="pos-abonar-anticipo"
+                onClick={() => window.open("/anticipos?ficha", "_blank", "noopener")}
+              >
+                <PiggyBank className="h-4 w-4" /> Abonar a anticipo
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

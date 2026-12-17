@@ -60,6 +60,7 @@ function ScopedAppContainer({ children }: { children: React.ReactNode }) {
     "/subscriptions",
     "/rastreo",
     "/c/",
+    "/a/",
     "/onboarding",
     "/p/",
     "/pasate-a-flow",
