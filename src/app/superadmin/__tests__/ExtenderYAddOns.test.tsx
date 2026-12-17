@@ -6,8 +6,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { AdminClient, VistaPreviaAddOn, VistaPreviaQuitarAddOn } from "@/lib/superadmin/types";
-import { fetchAddOns } from "@/services/onboardingService";
-import { agregarAddOn, extender, previsualizarAddOn, previsualizarQuitarAddOn, quitarAddOn } from "@/services/superadminActions";
+import {
+  agregarAddOn,
+  extender,
+  getCatalogoAddOnsAdmin,
+  previsualizarAddOn,
+  previsualizarQuitarAddOn,
+  quitarAddOn,
+} from "@/services/superadminActions";
 import { AddOnDialog, QuitarAddOnDialog, sePuedeQuitar } from "../_components/acciones/AddOnDialog";
 import { ExtenderDialog } from "../_components/acciones/ExtenderDialog";
 
@@ -17,8 +23,8 @@ jest.mock("@/services/superadminActions", () => ({
   quitarAddOn: jest.fn(),
   previsualizarAddOn: jest.fn(),
   previsualizarQuitarAddOn: jest.fn(),
+  getCatalogoAddOnsAdmin: jest.fn(),
 }));
-jest.mock("@/services/onboardingService", () => ({ fetchAddOns: jest.fn() }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
 const NOW = new Date("2026-12-10T15:00:00Z");
@@ -100,7 +106,7 @@ beforeEach(() => {
   );
   mockPreviaQuitar.mockReset();
   mockPreviaQuitar.mockResolvedValue(previaQuitar());
-  (fetchAddOns as jest.Mock).mockResolvedValue([
+  (getCatalogoAddOnsAdmin as jest.Mock).mockResolvedValue([
     { id: "a1", code: "ia", name: "Asistente IA", amount: 30, currency: "PEN", active: true },
     { id: "a2", code: "viejo", name: "Add-on viejo", amount: 10, currency: "PEN", active: false },
   ]);
@@ -207,7 +213,7 @@ describe("Add-ons", () => {
     expect(screen.getByLabelText("Cortesía")).toBeChecked();
     expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
     await screen.findByRole("option", { name: "Asistente IA" });
-    expect(screen.queryByRole("option", { name: /Add-on viejo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Add-on viejo (solo cortesía)" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Prueba de un mes" } });
     fireEvent.change(screen.getByLabelText("Hasta (opcional)"), { target: { value: "2027-01-10" } });
@@ -435,6 +441,48 @@ describe("Add-ons", () => {
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Pactado" } });
     expect(await screen.findByText(/No hay vista previa/)).toBeInTheDocument();
     expect(confirmar()).toBeEnabled();
+  });
+
+  describe("un add-on que no está a la venta (active: false, como el CRM apagado)", () => {
+    it("en manual sale marcado, solo se regala de cortesía y manda courtesy sin monto", async () => {
+      (agregarAddOn as jest.Mock).mockResolvedValue([]);
+      const onClose = jest.fn();
+      conQuery(<AddOnDialog client={client()} onClose={onClose} now={NOW} />);
+      await screen.findByRole("option", { name: "Add-on viejo (solo cortesía)" });
+      expect(screen.getByLabelText("Monto pactado")).toBeChecked();
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "viejo" } });
+
+      expect(screen.getByText(/No está a la venta: solo se puede regalar de cortesía/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("Monto pactado")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Monto pactado (S/)")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Cortesía")).not.toBeInTheDocument();
+      expect(mockPreviaAddOn).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText("Hasta (opcional)"), { target: { value: "2027-01-10" } });
+      fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "Prueba del CRM" } });
+      fireEvent.click(confirmar());
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(agregarAddOn).toHaveBeenCalledWith("s1", {
+        requestId: expect.any(String),
+        code: "viejo",
+        amount: null,
+        courtesy: true,
+        until: "2027-01-10",
+        reason: "Prueba del CRM",
+      });
+    });
+
+    it("en Flow con renovación no ofrece «Pago en Flow»; al volver a uno a la venta, sí", async () => {
+      conQuery(<AddOnDialog client={client({ gateway: "FLOW", autoRenewal: true })} onClose={jest.fn()} now={NOW} />);
+      await screen.findByRole("option", { name: "Add-on viejo (solo cortesía)" });
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "viejo" } });
+      expect(screen.queryByLabelText("Pago en Flow")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Hasta (opcional)")).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("Add-on"), { target: { value: "ia" } });
+      expect(screen.getByLabelText("Pago en Flow")).toBeInTheDocument();
+      expect(screen.getByLabelText("Cortesía")).toBeChecked();
+      expect(screen.queryByText(/No está a la venta/)).not.toBeInTheDocument();
+    });
   });
 
   it("la cortesía no pide vista previa (no hay plata)", async () => {
