@@ -204,6 +204,8 @@ function AgenteChatPanel() {
         }
       }
     } catch (error) {
+      // La pregunta vuelve a la caja: para reintentar basta con Enter.
+      if (!opciones.automatico) setTexto((escrito) => escrito || limpia);
       setMensajes((prev) => [
         ...prev,
         {

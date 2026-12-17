@@ -90,6 +90,24 @@ describe("AgenteChat", () => {
     expect(mockPush).toHaveBeenCalledWith("/configuracion/pau-principal");
   });
 
+  it("después de un error el chat sigue usable y la pregunta vuelve a la caja", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: true });
+    mockApi.enviarMensaje
+      .mockRejectedValueOnce(new Error("falló"))
+      .mockResolvedValueOnce({ conversacionId: "c1", texto: "Aquí va tu reporte.", navegar: null, accion: null, reporte: null, sugerencias: [] });
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    const caja = screen.getByRole("textbox");
+    fireEvent.change(caja, { target: { value: "reporte semanal de Livii" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enviar/ }));
+    expect(await screen.findByText("error de prueba")).toBeInTheDocument();
+    expect(caja).toHaveValue("reporte semanal de Livii");
+    fireEvent.click(screen.getByRole("button", { name: /Enviar/ }));
+    expect(await screen.findByText("Aquí va tu reporte.")).toBeInTheDocument();
+    expect(mockApi.enviarMensaje).toHaveBeenCalledTimes(2);
+    expect(caja).toHaveValue("");
+  });
+
   it("pide aceptar el aviso de privacidad la primera vez", async () => {
     mockApi.getAgenteAcceso.mockResolvedValue({
       permitido: true,
