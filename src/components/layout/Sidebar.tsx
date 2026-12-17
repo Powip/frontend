@@ -9,6 +9,7 @@ import { adsGet, type AdsSettings } from "@/services/advertisingV22Service";
 import { getLiveAvailability } from "@/lib/liveAvailability";
 import { useTheme } from "next-themes";
 import {
+  Bot,
   Menu,
   Sun,
   Moon,
@@ -70,6 +71,7 @@ import {
 } from "@/components/ui/layout/avatar";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
@@ -291,6 +293,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      { name: "Pau", icon: Bot, href: "/pau" },
       {
         name: "Comercial",
         icon: ShoppingCart,
@@ -606,6 +609,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
   const anticiposAcceso = useAnticiposAcceso(!courierOnly);
 
+  // Pantalla de la Pau principal: solo quien ya usa Pau (lo decide ms-agente).
+  const verPau = useVerPau();
+
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
     .filter((item: NavigationItem) => {
@@ -618,6 +624,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return isSuperadmin(auth?.user);
       }
 
+      if (item.name === "Pau") return verPau;
       if (item.name === "Equipo") return !!equipoAcceso.data;
       if (item.name === "Punto de Venta") return !!posAcceso.data;
 

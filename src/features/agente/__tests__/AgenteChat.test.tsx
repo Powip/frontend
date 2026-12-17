@@ -70,11 +70,12 @@ describe("AgenteChat", () => {
     expect(screen.queryByText(/Agente de IA/)).not.toBeInTheDocument();
   });
 
-  it("sin clave de IA avisa «Falta la clave de IA» y lleva al apartado", async () => {
+  it("sin clave de IA avisa, deja preguntar (modo básico) y lleva al apartado", async () => {
     mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: false });
     conQuery(<AgenteChat />);
     fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     expect(screen.getByText(/^Falta la clave de IA\./)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: /Poner la clave de IA/ }));
     expect(mockPush).toHaveBeenCalledWith("/configuracion/pau-principal");
   });

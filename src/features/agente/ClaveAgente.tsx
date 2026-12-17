@@ -64,7 +64,7 @@ function textoEnUso(estado: AgenteClaveEstado | undefined): string | null {
     return `Pau usa la clave que pusiste aquí (${nombre}).`;
   }
   if (estado.enUso === "powip") return "Pau usa la clave general de Powip.";
-  return "Falta la clave de IA: Pau no puede responder hasta que pongas una.";
+  return "No hay llave conectada: Pau está en modo básico (sin IA) hasta que pongas una o compres créditos.";
 }
 
 /**
@@ -72,7 +72,7 @@ function textoEnUso(estado: AgenteClaveEstado | undefined): string | null {
  * administrador de la empresa (lo revisa ms-agente; sin Pau responde 403). La clave se envía una vez y se guarda cifrada en el servidor; aquí
  * solo vuelve enmascarada. Powip no cobra por esto: el proveedor le cobra a la empresa.
  */
-export function ClaveAgente() {
+export function ClaveAgente({ incrustada = false }: { incrustada?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { estado, puede, cargando, key } = useAgenteClave();
   const propia = estado?.propia ?? null;
@@ -100,6 +100,7 @@ export function ClaveAgente() {
     // La lista de modelos solo vive en esta pantalla; el estado guardado no la lleva.
     queryClient.setQueryData(key, { ...data, modelos: undefined });
     await queryClient.invalidateQueries({ queryKey: ["agente-acceso"] });
+    await queryClient.invalidateQueries({ queryKey: ["pau-panel"] });
   };
 
   const abrirModelos = (lista: string[], actual: string | null | undefined) => {
@@ -197,10 +198,8 @@ export function ClaveAgente() {
   const esClaude = proveedorGuardado === "anthropic";
   const cambioModelo = elegido !== (propia?.modelo ?? AUTO);
 
-  return (
-    <main className="flex-1">
-      <HeaderConfig title="Clave API del agente Pau principal" description="La clave de IA con la que responde Pau, agente IA de Powip" />
-      <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-6">
+  const contenido = (
+    <>
         {cargando ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Cargando…
@@ -213,8 +212,11 @@ export function ClaveAgente() {
             </Link>
           </p>
         ) : (
-          <section className="rounded-2xl border bg-card p-4 text-card-foreground shadow-sm md:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section
+            className={incrustada ? "text-card-foreground" : "rounded-2xl border bg-card p-4 text-card-foreground shadow-sm md:p-6"}
+          >
+            {/* Dentro de la pantalla de Pau el título y el estado ya los pone la tarjeta. */}
+            <div className={incrustada ? "hidden" : "flex flex-wrap items-center justify-between gap-2"}>
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <KeyRound className="h-5 w-5 text-primary" aria-hidden="true" /> Clave de IA
               </h2>
@@ -230,7 +232,7 @@ export function ClaveAgente() {
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{textoEnUso(estado)}</p>
             <p className="mt-3 rounded-lg bg-primary/5 p-3 text-xs text-foreground dark:bg-primary/15">
-              Powip no cobra nada por esto. El consumo de IA lo cobra tu proveedor directamente a tu negocio.
+              Con tu propia clave, Powip no cobra nada por esto. El consumo de IA lo cobra tu proveedor directamente a tu negocio.
             </p>
 
             {propia ? (
@@ -293,7 +295,7 @@ export function ClaveAgente() {
                 {confirmarQuitar ? (
                   <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950">
                     <p className="text-sm font-medium text-red-700 dark:text-red-300">
-                      ¿Quitar la clave? Pau dejará de responder hasta que pongas otra.
+                      ¿Quitar la clave? Sin llave ni créditos, Pau pasa a modo básico (sin IA).
                     </p>
                     <div className="mt-2 flex gap-2">
                       <Button type="button" variant="destructive" onClick={quitar} disabled={busy}>
@@ -462,7 +464,14 @@ export function ClaveAgente() {
             ) : null}
           </section>
         )}
-      </div>
+    </>
+  );
+
+  if (incrustada) return contenido;
+  return (
+    <main className="flex-1">
+      <HeaderConfig title="Clave API del agente Pau principal" description="La clave de IA con la que responde Pau, agente IA de Powip" />
+      <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-6">{contenido}</div>
     </main>
   );
 }
