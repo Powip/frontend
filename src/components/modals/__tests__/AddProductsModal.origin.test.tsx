@@ -44,3 +44,21 @@ it("revalidates the recorded origin before mutation and refuses a changed destin
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("origen del pedido cambió")));
   expect(put).not.toHaveBeenCalled();
 });
+
+async function confirmOneProduct() {
+  setup(); await screen.findByText("Producto Original");
+  const button = screen.getByText("Producto Original").closest("div.p-3")?.querySelector("button");
+  if (!button) throw new Error("Missing product action");
+  fireEvent.click(button); fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+}
+it("shows the server's reason instead of the HTTP status when the order can no longer change", async () => {
+  const message = "Este pedido está En camino. Para cambiar sus prendas, primero pulsa “Liberar de guía actual” en la pestaña Seguimiento.";
+  put.mockRejectedValue(Object.assign(new Error("Request failed with status code 409"), { isAxiosError: true, response: { status: 409, data: { statusCode: 409, message } } }));
+  await confirmOneProduct();
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+});
+it("shows a plain fallback when the server sends no message", async () => {
+  put.mockRejectedValue(Object.assign(new Error("Network Error"), { isAxiosError: true }));
+  await confirmOneProduct();
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudieron agregar los productos. Vuelve a intentarlo."));
+});

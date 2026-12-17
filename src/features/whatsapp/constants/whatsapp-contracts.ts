@@ -196,6 +196,12 @@ export const WHATSAPP_CONTRACTS = {
     status: CONFIRMED,
     evidence: "src/features/whatsapp/api/settings-ops.api.ts",
   },
+  hours: {
+    id: "C-v16-20.7",
+    label: "Horarios y límites por tipo de mensaje",
+    status: CONFIRMED,
+    evidence: "src/features/whatsapp/api/hours.api.ts",
+  },
   qrConnection: {
     id: "C-QR",
     label: "Conexión no oficial por QR (WhatsApp Web)",

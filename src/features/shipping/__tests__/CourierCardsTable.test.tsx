@@ -2,7 +2,13 @@ import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import CourierCardsTable from "../couriers/CourierCardsTable";
 import { getCourierCard, listCourierCards, listShippingZones } from "../shippingService";
-import { createCourier, updateCourier } from "@/services/courierService";
+import { createCourier, fetchCourierGuides, updateCourier } from "@/services/courierService";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
+import {
+  defaultTemplate,
+  shalomVariant,
+  templatesResponse,
+} from "@/lib/order-labels/__tests__/fixtures";
 import { card } from "./courierFixtures";
 
 jest.mock("../shippingService", () => ({
@@ -22,6 +28,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   (listShippingZones as jest.Mock).mockResolvedValue({ zones: [], capabilities: { canManage: true } });
 });
+afterEach(() => jest.restoreAllMocks());
 
 describe("Couriers y lo que te cobran", () => {
   it("muestra la tarifa de cada courier y avisa los que no tienen", async () => {
@@ -93,5 +100,149 @@ describe("Couriers y lo que te cobran", () => {
     fireEvent.click(screen.getByRole("button", { name: "Crear o editar zonas →" }));
     expect(await screen.findByText("Zonas")).toBeInTheDocument();
     await waitFor(() => expect(document.body.style.pointerEvents).not.toBe("none"));
+  });
+});
+
+describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
+  // Shalom (c1) tiene variante propia en A4 con 2 campos requeridos; el resto usa la General (10 × 15 cm, sin requeridos).
+  const withVariant = templatesResponse({
+    despacho: {
+      general: defaultTemplate("despacho"),
+      variants: [
+        shalomVariant({
+          courier_id: "c1",
+          size: "a4",
+          a4_por_hoja: 4,
+          config: { ...shalomVariant().config, required: { dest: ["dni", "telefono"] } },
+        }),
+      ],
+    },
+  });
+  type Props = { labelTemplates?: LabelTemplatesResponse; canEditLabels?: boolean };
+  const renderTable = (props: Props & { cards?: ReturnType<typeof card>[] } = {}) => {
+    const { cards = [moto], ...rest } = props;
+    (listCourierCards as jest.Mock).mockResolvedValue({
+      couriers: cards,
+      capabilities: { canManage: true },
+    });
+    (fetchCourierGuides as jest.Mock).mockResolvedValue([]);
+    return render(<CourierCardsTable companyId="co-1" {...rest} />);
+  };
+
+  it("sin plantillas (bandera apagada) la tabla queda como hoy", async () => {
+    renderTable({ labelTemplates: { ...withVariant, enabled: false }, canEditLabels: true });
+    expect(await screen.findByText("Plana S/ 3.00")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Etiqueta" })).toBeNull();
+    expect(screen.queryByText("Variante propia")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
+  });
+
+  it("sin plantillas cargadas (undefined) la tabla queda como hoy y el detalle ocupa 7 columnas", async () => {
+    renderTable({ canEditLabels: true });
+    const row = await screen.findByRole("row", { name: "Moto Juan" });
+    expect(screen.queryByRole("columnheader", { name: "Etiqueta" })).toBeNull();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(7);
+    fireEvent.click(within(row).getByRole("button", { name: "Guías de Moto Juan" }));
+    expect(
+      await screen.findByText("No hay guías registradas para este courier."),
+    ).toBeInTheDocument();
+    expect(document.querySelector("td[colspan]")).toHaveAttribute("colspan", "7");
+  });
+
+  it("con plantillas la columna «Etiqueta» va entre «Estado» y «Acciones»", async () => {
+    renderTable({ labelTemplates: withVariant, canEditLabels: true });
+    await screen.findByRole("row", { name: "Moto Juan" });
+    const names = screen.getAllByRole("columnheader").map((header) => header.textContent);
+    expect(names.slice(-3)).toEqual(["Estado", "Etiqueta", "Acciones"]);
+  });
+
+  it("variante propia con tamaño y requeridos; Configurar etiqueta lleva al editor", async () => {
+    renderTable({
+      labelTemplates: withVariant,
+      canEditLabels: true,
+      cards: [card({ id: "c1", name: "Shalom" })],
+    });
+    const row = await screen.findByRole("row", { name: "Shalom" });
+    expect(within(row).getByText("Variante propia")).toBeInTheDocument();
+    expect(within(row).getByText("A4 · 4 por hoja")).toBeInTheDocument();
+    expect(within(row).getByText("2 campos requeridos")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "Configurar etiqueta" })).toHaveAttribute(
+      "href",
+      "/configuracion/etiquetas?tab=despacho&courier=c1",
+    );
+  });
+
+  it("sin variante: Usa General con el tamaño de la General y «—» sin requeridos; sin permiso no hay botón", async () => {
+    renderTable({
+      labelTemplates: withVariant,
+      canEditLabels: false,
+      cards: [card({ id: "c2", name: "Moto Juan" })],
+    });
+    const row = await screen.findByRole("row", { name: "Moto Juan" });
+    expect(within(row).getByText("Usa General")).toBeInTheDocument();
+    expect(within(row).getByText("10 × 15 cm")).toBeInTheDocument();
+    expect(within(row).getByText("Usa General").closest("td")).toHaveTextContent(
+      "Usa General10 × 15 cm—",
+    );
+    expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
+  });
+
+  it("sin variante el botón también lleva al editor con ese courier", async () => {
+    renderTable({
+      labelTemplates: withVariant,
+      canEditLabels: true,
+      cards: [card({ id: "c2", name: "Moto Juan" })],
+    });
+    const row = await screen.findByRole("row", { name: "Moto Juan" });
+    expect(within(row).getByRole("link", { name: "Configurar etiqueta" })).toHaveAttribute(
+      "href",
+      "/configuracion/etiquetas?tab=despacho&courier=c2",
+    );
+  });
+
+  it("sin variante, los requeridos se cuentan sobre la General (la plantilla efectiva)", async () => {
+    const generalWithOne = templatesResponse({
+      despacho: {
+        general: defaultTemplate("despacho", {
+          config: { ...defaultTemplate("despacho").config, required: { dest: ["dni"] } },
+        }),
+        variants: [],
+      },
+    });
+    renderTable({ labelTemplates: generalWithOne, cards: [card({ id: "c2", name: "Moto Juan" })] });
+    const row = await screen.findByRole("row", { name: "Moto Juan" });
+    expect(within(row).getByText("Usa General")).toBeInTheDocument();
+    expect(within(row).getByText("1 campo requerido")).toBeInTheDocument();
+  });
+
+  it("variante sin requeridos muestra «—»", async () => {
+    const bare = templatesResponse({
+      despacho: {
+        general: defaultTemplate("despacho"),
+        variants: [shalomVariant({ courier_id: "c1", size: "10x10" })],
+      },
+    });
+    renderTable({ labelTemplates: bare, cards: [card({ id: "c1", name: "Shalom" })] });
+    const row = await screen.findByRole("row", { name: "Shalom" });
+    expect(within(row).getByText("Variante propia").closest("td")).toHaveTextContent(
+      "Variante propia10 × 10 cm—",
+    );
+  });
+
+  it("courier inactivo: «—» y sin botón; el detalle expandido ocupa 8 columnas", async () => {
+    renderTable({
+      labelTemplates: withVariant,
+      canEditLabels: true,
+      cards: [card({ id: "c1", name: "Shalom", isActive: false })],
+    });
+    const row = await screen.findByRole("row", { name: "Shalom" });
+    expect(within(row).queryByText("Variante propia")).toBeNull();
+    expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
+    expect(within(row).getAllByRole("cell")[6]).toHaveTextContent("—");
+    fireEvent.click(within(row).getByRole("button", { name: "Guías de Shalom" }));
+    expect(
+      await screen.findByText("No hay guías registradas para este courier."),
+    ).toBeInTheDocument();
+    expect(document.querySelector("td[colspan]")).toHaveAttribute("colspan", "8");
   });
 });

@@ -10,6 +10,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import TeachPauDialog from "./TeachPauDialog";
 import PauProviderAlerts from "./PauProviderAlerts";
 import { lastCustomerText } from "./format";
+import { usePauPauseInHeader } from "./PauPauseButton";
 
 interface Props {
   conversation: Conversation;
@@ -35,6 +36,8 @@ export default function PauChatBar({ conversation, text, onFill, windowOpen, com
   const messages = useMessages(conversation.id);
   const textRef = useRef(text);
   textRef.current = text;
+  // Con colas activas el interruptor «Pau activo / pausado en este chat» vive en la cabecera.
+  const toggleInHeader = usePauPauseInHeader(conversation);
 
   // Modo del número de este chat; sin modo propio, el de su tienda y luego el general.
   const mode = settings.data
@@ -101,7 +104,7 @@ export default function PauChatBar({ conversation, text, onFill, windowOpen, com
                   : "Pau en pausa · atiendes tú"}
           </span>
           {suggest.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-          {auto && (
+          {auto && !toggleInHeader && (
             <Button
               size="icon-sm"
               variant="outline"
@@ -148,7 +151,7 @@ export default function PauChatBar({ conversation, text, onFill, windowOpen, com
                 : "Pau en pausa · atiendes tú"}
         </span>
         {suggest.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-        {auto && (
+        {auto && !toggleInHeader && (
           <Button
             size="sm"
             variant="outline"

@@ -11,6 +11,17 @@ export interface SessionSnapshot {
 
 export const tokenStore = {
   get: () => _accessToken,
+  // Empresa del alcance que publica AuthContext (JSON [usuarioId, empresaId]); null sin sesión, sin empresa o con un alcance ilegible.
+  companyId: (): string | null => {
+    if (!_scope) return null;
+    try {
+      const scope: unknown = JSON.parse(_scope);
+      const company = Array.isArray(scope) ? (scope[1] as unknown) : null;
+      return typeof company === "string" && company !== "" ? company : null;
+    } catch {
+      return null;
+    }
+  },
   snapshot: (): SessionSnapshot => ({ token: _accessToken, epoch: _epoch, active: _active }),
   isCurrent: (session: SessionSnapshot) => session.epoch === _epoch,
   set: (token: string | null, scope: string | null = null) => {

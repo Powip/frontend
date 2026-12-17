@@ -1,5 +1,5 @@
 import type { Client } from "@/interfaces/ICliente";
-import { classifyClientQuery, documentFromSearchQuery, matchClientsByNameOrDocument, mergeClients } from "../clientLookup";
+import { classifyClientQuery, cleanDocumentNumber, documentFromSearchQuery, matchClientsByNameOrDocument, mergeClients } from "../clientLookup";
 
 const client = (over: Partial<Client>): Client =>
   ({
@@ -95,6 +95,15 @@ describe("classifyClientQuery", () => {
   it("símbolos o una sola letra son texto no válido", () => {
     expect(classifyClientQuery("@@## !!").kind).toBe("invalid");
     expect(classifyClientQuery("a").kind).toBe("invalid");
+  });
+});
+
+describe("cleanDocumentNumber", () => {
+  it("en DNI y RUC deja solo los números; en otros documentos no toca nada", () => {
+    expect(cleanDocumentNumber("DNI", " 6101-6778. ")).toBe("61016778");
+    expect(cleanDocumentNumber("RUC", "20 100070970")).toBe("20100070970");
+    expect(cleanDocumentNumber("CE", "AB-123456")).toBe("AB-123456");
+    expect(cleanDocumentNumber(undefined, "AB 1")).toBe("AB 1");
   });
 });
 

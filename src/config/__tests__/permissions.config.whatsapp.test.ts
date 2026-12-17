@@ -4,33 +4,32 @@ import {
   isAccessGatedRoute,
 } from "../permissions.config";
 
-const JOEL = "joel@aranni.com.pe";
 const demo = { email: "demo@tienda.pe", role: "ADMINISTRADOR", permissions: [] };
 
-describe("Pestaña de WhatsApp: solo joel@aranni.com.pe", () => {
-  it("sin variable solo entra Joel, sin importar mayúsculas ni espacios", () => {
-    expect(canSeeWhatsAppTab(JOEL, undefined)).toBe(true);
-    expect(canSeeWhatsAppTab(" Joel@Aranni.com.pe ", "")).toBe(true);
-    expect(canSeeWhatsAppTab("demo@tienda.pe", undefined)).toBe(false);
-    expect(canSeeWhatsAppTab(undefined, undefined)).toBe(false);
-  });
-
-  it("la variable cambia la lista y «*» la abre a todos", () => {
-    expect(canSeeWhatsAppTab("demo@tienda.pe", "demo@tienda.pe, joel@aranni.com.pe")).toBe(true);
-    expect(canSeeWhatsAppTab(JOEL, "demo@tienda.pe")).toBe(false);
-    expect(canSeeWhatsAppTab("otro@tienda.pe", "*")).toBe(true);
+describe("Pestaña de WhatsApp: va con el CRM, sin listas de correos", () => {
+  it("solo abre con una respuesta allowed=true de ms-crm", () => {
+    expect(canSeeWhatsAppTab(true)).toBe(true);
+    expect(canSeeWhatsAppTab(false)).toBe(false);
+    expect(canSeeWhatsAppTab(undefined)).toBe(false);
+    expect(canSeeWhatsAppTab(null)).toBe(false);
   });
 
   it.each(["/configuracion/whatsapp", "/configuracion/whatsapp/ajustes"])(
-    "cierra %s a un administrador y a los demás superadmins",
+    "%s: sin CRM queda cerrada para todos, también para un superadmin y para joel@aranni.com.pe",
     (route) => {
       expect(hasRouteAccess(route, demo)).toBe(false);
       expect(hasRouteAccess(route, undefined)).toBe(false);
-      // Un superadmin (platformAdmin del token) no entra por serlo.
-      for (const superadmin of [{ email: "root@powip.test", platformAdmin: true }, { email: "otro@powip.test", platformAdmin: true }]) {
-        expect(hasRouteAccess(route, superadmin)).toBe(false);
-      }
-      expect(hasRouteAccess(route, { email: JOEL })).toBe(true);
+      expect(hasRouteAccess(route, { email: "joel@aranni.com.pe", role: "ADMINISTRADOR" })).toBe(false);
+      expect(hasRouteAccess(route, { email: "root@powip.test", platformAdmin: true })).toBe(false);
+      expect(hasRouteAccess(route, demo, { crm: false })).toBe(false);
+    },
+  );
+
+  it.each(["/configuracion/whatsapp", "/configuracion/whatsapp/ajustes"])(
+    "%s: con CRM entra cualquier correo",
+    (route) => {
+      expect(hasRouteAccess(route, demo, { crm: true })).toBe(true);
+      expect(hasRouteAccess(route, { email: "otra@tienda.pe", role: "ADMINISTRADOR" }, { crm: true })).toBe(true);
     },
   );
 

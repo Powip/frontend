@@ -65,6 +65,8 @@ interface OptOutsSectionProps {
   optOutsBlockedReason: string | null;
   reactivateBlockedReason: string | null;
   mutations: SettingsMutations;
+  /** CRM v16 · 20.8: con Ventas por chat, aclara que el CRM lleva su propia baja de promociones. */
+  crmNote?: boolean;
 }
 
 function KeywordForm({
@@ -127,6 +129,7 @@ export function OptOutsSection({
   optOutsBlockedReason,
   reactivateBlockedReason,
   mutations,
+  crmNote = false,
 }: OptOutsSectionProps) {
   const paginationReasonId = useId();
   const [adding, setAdding] = useState(false);
@@ -154,6 +157,13 @@ export function OptOutsSection({
           )
         }
       />
+      {crmNote && (
+        <p className="m-0 rounded-xl border border-wa-border bg-wa-surface-2 px-3.5 py-2.5 text-[12.5px] text-wa-muted">
+          <b className="text-wa-fg">Con Ventas por chat:</b> quien pide la baja en un chat no recibe
+          difusiones ni seguimientos de venta; la cobranza de su pedido sigue. Esa baja se guarda en
+          el chat y todavía no se junta con esta lista.
+        </p>
+      )}
 
       {source ? (
         <KeywordForm

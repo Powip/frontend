@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -70,7 +70,7 @@ import CustomerServiceModal from '@/components/modals/CustomerServiceModal';
 
 const axios = require('axios');
 
-function mockApi(googleMapsUrl: string | null) {
+function mockApi(googleMapsUrl: string | null, header: Record<string, unknown> = {}) {
   const receipt = {
     orderId: 'order-1',
     orderNumber: 'ORD-0001',
@@ -99,7 +99,7 @@ function mockApi(googleMapsUrl: string | null) {
     if (url.endsWith('/evidence')) return Promise.resolve({ data: [] });
     if (url.includes('/log-ventas/')) return Promise.resolve({ data: [] });
     if (url.includes('/order-header/')) {
-      return Promise.resolve({ data: { id: 'order-1', status: 'PENDIENTE', payments: [] } });
+      return Promise.resolve({ data: { id: 'order-1', status: 'PENDIENTE', payments: [], ...header } });
     }
     return Promise.reject(new Error('not found'));
   };
@@ -161,5 +161,29 @@ describe("CustomerServiceModal — Promo del día y Evidencia en la columna izqu
     expect(row).toHaveClass("grid", "lg:grid-cols-2");
     expect(evidence?.parentElement).toBe(leftColumn);
     expect(row?.lastElementChild).toBe(historial);
+  });
+});
+
+describe("CustomerServiceModal — Promo del día según el estado del pedido", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  async function promoButton(header: Record<string, unknown>) {
+    mockApi(null, header);
+    renderModal(false);
+    await screen.findByRole("heading", { name: "Evidencia de despacho" });
+    return screen.getByRole("button", { name: /Agregar/ });
+  }
+
+  it("Preparado: se puede agregar", async () => {
+    expect(await promoButton({ status: "PREPARADO" })).toBeEnabled();
+  });
+
+  it.each([
+    ["EN_ENVIO", "Este pedido ya está En camino. Para cambiar sus prendas, primero pulsa “Liberar de guía actual” en la pestaña Seguimiento."],
+    ["DESPACHADO", "El pedido ya fue despachado. Registra la prenda como venta nueva."],
+  ])("%s: desactivado y explica qué hacer", async (status, message) => {
+    const button = await promoButton({ status, guideNumber: "GE-1" });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAccessibleDescription(message);
   });
 });

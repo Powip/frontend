@@ -40,6 +40,10 @@ import { exportCcPedidosToExcel } from "@/utils/exportCcPedidosExcel";
 import { useAgentes } from "@/hooks/useAgentes";
 import { useAsignacionCc } from "@/hooks/useAsignacionCc";
 import { CcRepartoSwitch } from "@/components/atencion-cliente/cc-v2/CcRepartoSwitch";
+import { CcMesaView } from "@/components/atencion-cliente/cc-v2/mesa/CcMesaView";
+import { readCcCodVista, saveCcCodVista, useCcMesaAcceso, type CcCodVista } from "@/hooks/useCcMesa";
+import { ABRIR_MESA_EVENTO } from "@/components/atencion-cliente/cc-v2/mesa/MesaOrderBanner";
+import { canManageCustomerServiceOrder } from "@/utils/customerServiceOrderAccess";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { IncompleteOrdersTab } from "@/components/atencion-cliente/IncompleteOrdersTab";
 
@@ -130,6 +134,39 @@ export default function AtencionClientePage() {
   const [exportingCc, setExportingCc] = useState(false);
   const [movimientosActive, setMovimientosActive] = useState(false);
   const [cierreDiaActive, setCierreDiaActive] = useState(false);
+  // CRM v16 fase 5: Gestión COD abre en la Mesa de trabajo; la Lista es la vista de siempre. Se recuerda por usuario.
+  const [codVista, setCodVista] = useState<CcCodVista>("mesa");
+  // Enlace desde «Ver pedido» (cap. 22.6): ?vista=mesa&pedido=… abre la Mesa con ese pedido, sin cambiar la vista guardada.
+  const [mesaPedido, setMesaPedido] = useState<string | null>(null);
+  const abrirMesaCon = useCallback((pedido: string | null) => {
+    setActiveRootTab("cc");
+    setL1("cod");
+    setMovimientosActive(false);
+    setCierreDiaActive(false);
+    setCodVista("mesa");
+    setMesaPedido(pedido);
+  }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("vista") === "mesa") {
+      abrirMesaCon(params.get("pedido"));
+      return;
+    }
+    setCodVista(readCcCodVista(auth?.user?.id));
+  }, [auth?.user?.id, abrirMesaCon]);
+  // Si «Ver pedido» se abrió desde esta misma página, la URL cambia sin volver a montarla.
+  useEffect(() => {
+    const alAbrir = (e: Event) => abrirMesaCon((e as CustomEvent<string>).detail ?? null);
+    window.addEventListener(ABRIR_MESA_EVENTO, alAbrir);
+    return () => window.removeEventListener(ABRIR_MESA_EVENTO, alAbrir);
+  }, [abrirMesaCon]);
+  const cambiarCodVista = (vista: CcCodVista) => {
+    setCodVista(vista);
+    saveCcCodVista(auth?.user?.id, vista);
+  };
+  // Mesa: ms-ventas la abre a quien entra al CRM (plan y permisos, sin correos). Las demás ven la Lista de siempre, sin selector.
+  const mesaAcceso = useCcMesaAcceso();
+  const mesaActiva = mesaAcceso && l1 === "cod" && codVista === "mesa" && !movimientosActive && !cierreDiaActive;
   const [activeRootTab, setActiveRootTab] = useState("cc");
   const legacyTabActive = activeRootTab === "preventa" || activeRootTab === "correcciones";
 
@@ -152,6 +189,9 @@ export default function AtencionClientePage() {
   const { data: asignacion, refetch: refetchAsignacion } = useAsignacionCc();
   const esGestorCc = !!asignacion?.esGestor;
   const soloPropios = !!asignacion?.soloPropios;
+  // Sin reparto encendido la empresa trabaja solo con «Vendedor»: no se muestra nada de «Asesora».
+  const repartoActivo = !!asignacion?.repartoActivo;
+  const agenteElegido = repartoActivo ? agenteFiltro : "";
   const asesoraNombres = useMemo(() => {
     const nombres = new Map<string, string>();
     agentes.forEach((a) => nombres.set(a.id, a.nombre ?? a.email ?? a.id.slice(0, 8)));
@@ -170,8 +210,8 @@ export default function AtencionClientePage() {
     tipoGestion: l1,
     subEstado: l2,
     canalOrigen: canalFiltro || undefined,
-    agenteId: agenteFiltro && agenteFiltro !== AGENTE_UNASSIGNED ? agenteFiltro : undefined,
-    unassigned: agenteFiltro === AGENTE_UNASSIGNED ? true : undefined,
+    agenteId: agenteElegido && agenteElegido !== AGENTE_UNASSIGNED ? agenteElegido : undefined,
+    unassigned: agenteElegido === AGENTE_UNASSIGNED ? true : undefined,
     startDate: dateFiltro?.from?.toISOString(),
     endDate: dateFiltro?.to?.toISOString(),
   };
@@ -564,8 +604,29 @@ export default function AtencionClientePage() {
                 />
               </div>
 
-              {/* L2 sub-tabs — se ocultan en Movimientos / Cierre del Día */}
-              {!movimientosActive && !cierreDiaActive && (
+              {mesaAcceso && l1 === "cod" && !movimientosActive && !cierreDiaActive && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-6 pt-2">
+                  <fieldset aria-label="Vista de Gestión COD" className="m-0 inline-flex min-w-0 rounded-lg border bg-white p-0.5 dark:bg-slate-800">
+                    {([["mesa", "Mesa de trabajo"], ["lista", "Lista (como hoy)"]] as const).map(([vista, label]) => (
+                      <button
+                        key={vista}
+                        type="button"
+                        aria-pressed={codVista === vista}
+                        onClick={() => cambiarCodVista(vista)}
+                        className={`whitespace-nowrap rounded-md px-3 py-1 text-sm ${codVista === vista ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </fieldset>
+                  <p className="text-xs text-muted-foreground">
+                    Toda la gestión es por WhatsApp: escribir, llamar y cobrar el adelanto desde aquí. Al confirmar, el pedido pasa a Comercial › Ventas.
+                  </p>
+                </div>
+              )}
+
+              {/* L2 sub-tabs — se ocultan en Movimientos / Cierre del Día y en la Mesa */}
+              {!movimientosActive && !cierreDiaActive && !mesaActiva && (
                 <CcTabsL2 tipoGestion={l1} active={l2} onChange={setL2} counts={l2Counts} />
               )}
 
@@ -581,6 +642,17 @@ export default function AtencionClientePage() {
                     {scope === "business" && <h2 className="font-semibold">{auth.company?.stores?.find((store) => store.id === storeId)?.name ?? storeId}</h2>}
                     <CcMovimientosTab storeId={storeId} />
                   </section>)
+                ) : mesaActiva ? (
+                  <CcMesaView
+                    storeIds={storeIds}
+                    stores={storeIds.map((id) => ({ id, name: auth.company?.stores?.find((store) => store.id === id)?.name ?? "" }))}
+                    userId={auth?.user?.id}
+                    agentes={Object.fromEntries(asesoraNombres)}
+                    esSupervisor={isAdmin || esGestorCc}
+                    puedeGestionar={(order) => canManageCustomerServiceOrder(hasPermission, order.canalOrigen)}
+                    onRegistrarPago={openPaymentModal}
+                    pedidoInicial={mesaPedido}
+                  />
                 ) : (
                   <>
                     <CcKpiBar tipoGestion={l1} kpis={ccKpis} loading={kpisLoading} />
@@ -607,8 +679,9 @@ export default function AtencionClientePage() {
                       onExportar={exportTabLabel ? handleExportarCc : undefined}
                       exporting={exportingCc}
                       soloPropios={soloPropios}
+                      sinReparto={!repartoActivo}
                       asignacion={
-                        esGestorCc && asignacion
+                        esGestorCc && asignacion && repartoActivo
                           ? { asesoras: asignacion.asesoras, onAsignar: handleAsignarSeleccion, loading: asignandoMasivo }
                           : undefined
                       }
@@ -646,9 +719,9 @@ export default function AtencionClientePage() {
                           setReassignSellerModalOpen(true);
                         }}
                         onRecuperar={handleRecuperar}
-                        asesoraNombres={asesoraNombres}
-                        asesorasActivas={esGestorCc ? asignacion?.asesoras : undefined}
-                        onAsignarAsesora={esGestorCc ? handleAsignarAsesora : undefined}
+                        asesoraNombres={repartoActivo ? asesoraNombres : undefined}
+                        asesorasActivas={esGestorCc && repartoActivo ? asignacion?.asesoras : undefined}
+                        onAsignarAsesora={esGestorCc && repartoActivo ? handleAsignarAsesora : undefined}
                         asignandoId={asignandoId}
                         page={ccCurrentPage}
                         totalPages={ccTotalPages}

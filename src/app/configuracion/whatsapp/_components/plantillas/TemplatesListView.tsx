@@ -10,6 +10,13 @@ import { WHATSAPP_TEMPLATE_STATUS_FILTERS } from "@/features/whatsapp/constants/
 import type { WhatsAppTemplateStatus } from "@/features/whatsapp/enums/whatsapp.enums";
 import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
+import {
+  emptyTemplateUseIndex,
+  TEMPLATE_USE_FILTERS,
+  type TemplateUseFilter,
+  type TemplateUseIndex,
+  templateUseGroups,
+} from "@/features/whatsapp/utils/template-use-groups";
 import { TemplateApprovedBanner } from "./TemplateApprovedBanner";
 import { TemplatesTable } from "./TemplatesTable";
 
@@ -28,6 +35,8 @@ interface TemplatesListViewProps {
   onDuplicate: (template: WhatsAppTemplate) => void;
   onRetry?: () => void;
   approvedNotice?: TemplateApprovedNotice | null;
+  /** CRM v16 · 20.3: quién usa cada plantilla, para el filtro «por uso». */
+  useIndex?: TemplateUseIndex;
 }
 
 type StatusFilter = WhatsAppTemplateStatus | "all";
@@ -60,6 +69,34 @@ function StatusFilters({
   );
 }
 
+function UseFilters({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: TemplateUseFilter;
+  disabled: boolean;
+  onChange: (value: TemplateUseFilter) => void;
+}) {
+  return (
+    <fieldset className="m-0 mb-3.5 flex min-w-0 flex-wrap items-center gap-2.5 border-0 p-0">
+      <legend className="mb-1.5 w-full text-xs font-semibold text-wa-muted">Uso</legend>
+      {TEMPLATE_USE_FILTERS.map((filter) => (
+        <button
+          key={filter.value}
+          type="button"
+          disabled={disabled}
+          aria-pressed={value === filter.value}
+          className={waFilterChip}
+          onClick={() => onChange(filter.value)}
+        >
+          {filter.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 export function TemplatesListView({
   state,
   canManage,
@@ -68,8 +105,11 @@ export function TemplatesListView({
   onDuplicate,
   onRetry,
   approvedNotice,
+  useIndex,
 }: TemplatesListViewProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [useFilter, setUseFilter] = useState<TemplateUseFilter>("all");
+  const uses = useIndex ?? emptyTemplateUseIndex();
 
   return (
     <WaCard aria-labelledby="templates-title">
@@ -93,7 +133,12 @@ export function TemplatesListView({
         </div>
       )}
 
-      {state.kind !== "ready" && <StatusFilters value="all" disabled onChange={() => undefined} />}
+      {state.kind !== "ready" && (
+        <>
+          <UseFilters value="all" disabled onChange={() => undefined} />
+          <StatusFilters value="all" disabled onChange={() => undefined} />
+        </>
+      )}
 
       <WhatsAppResourceState
         state={state}
@@ -113,16 +158,20 @@ export function TemplatesListView({
         }
       >
         {(templates) => {
-          const visible =
-            statusFilter === "all"
-              ? templates
-              : templates.filter((template) => template.status === statusFilter);
+          const visible = templates.filter(
+            (template) =>
+              (statusFilter === "all" || template.status === statusFilter) &&
+              (useFilter === "all" || templateUseGroups(uses, template).has(useFilter)),
+          );
           return (
             <>
+              <UseFilters value={useFilter} disabled={false} onChange={setUseFilter} />
               <StatusFilters value={statusFilter} disabled={false} onChange={setStatusFilter} />
               {visible.length === 0 ? (
                 <p className="m-0 rounded-xl border border-wa-border p-[30px] text-center text-[13px] text-wa-muted">
-                  No hay plantillas con este estado.
+                  {useFilter === "all"
+                    ? "No hay plantillas con este estado."
+                    : "Ninguna plantilla se usa todavía para esto. El uso sale de las reglas y envíos que la eligen."}
                 </p>
               ) : (
                 <TemplatesTable

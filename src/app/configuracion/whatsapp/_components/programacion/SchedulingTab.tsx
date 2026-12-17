@@ -30,16 +30,11 @@ import {
   getWhatsAppRules,
   updateWhatsAppRule,
 } from "@/features/whatsapp/api/rules.api";
-import {
-  getWhatsAppSettings,
-  updateWhatsAppSettings,
-  type WhatsAppSettingsDto,
-} from "@/features/whatsapp/api/settings.api";
 import { listWhatsAppTemplates } from "@/features/whatsapp/api/templates.api";
 import { isWhatsAppContractAvailable } from "@/features/whatsapp/constants/whatsapp-contracts";
 import { useOnDemandResource } from "@/features/whatsapp/hooks/use-on-demand-resource";
 import { useWhatsAppScopeCatalogs } from "@/features/whatsapp/hooks/use-whatsapp-scope-catalogs";
-import { toWhatsAppSendingSettings } from "@/features/whatsapp/mappers/to-sending-settings.mapper";
+import { useWhatsAppSendingSettings } from "@/features/whatsapp/hooks/use-whatsapp-sending-settings";
 import {
   toWhatsAppSkippedNotices,
   toWhatsAppUpcomingQueue,
@@ -59,10 +54,6 @@ import type {
   WhatsAppRulesData,
   WhatsAppSaveRule,
 } from "@/features/whatsapp/models/rule.model";
-import type {
-  WhatsAppSaveSettings,
-  WhatsAppSendingSettings,
-} from "@/features/whatsapp/models/sending-settings.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
 import type { CampaignValues } from "@/features/whatsapp/schemas/campaign.schema";
 import { RULE_LINK_PARAMS, resolveRuleLink } from "@/features/whatsapp/utils/rule-link.util";
@@ -111,64 +102,12 @@ function SchedulingTabContent({ canManage, businessName, search, onNavigate }: S
   const storeId =
     stores.find((store) => store.id === selectedStoreId)?.id ?? stores[0]?.id ?? null;
 
-  // ---------- C-18 · Ajustes de envío ----------
-  const settingsAvailable = isWhatsAppContractAvailable("settings");
-  const settingsKey = useMemo(() => ["whatsapp", "settings", storeId] as const, [storeId]);
-
-  const settingsQuery = useQuery({
-    queryKey: settingsKey,
-    queryFn: () => getWhatsAppSettings(storeId as string),
-    enabled: settingsAvailable && !!storeId,
-  });
-
-  const settings: ResourceState<WhatsAppSendingSettings> = useMemo(() => {
-    if (!settingsAvailable || !storeId) return PENDING;
-    if (settingsQuery.data) {
-      return { kind: "ready", data: toWhatsAppSendingSettings(settingsQuery.data) };
-    }
-    if (settingsQuery.isError) {
-      return { kind: "error", message: "No se pudo cargar la configuración de envío." };
-    }
-    return { kind: "loading" };
-  }, [settingsAvailable, storeId, settingsQuery.data, settingsQuery.isError]);
-
-  const saveSettings: WhatsAppSaveSettings = useCallback(
-    async (patch) => {
-      const current = queryClient.getQueryData<WhatsAppSettingsDto>(settingsKey);
-      if (!storeId || !current) {
-        toast.error("La configuración todavía no se cargó. Intenta de nuevo.");
-        return { ok: false, fieldErrors: null };
-      }
-
-      // Se mezcla con la respuesta completa: autoReply, bajas y números extranjeros se conservan.
-      const { version, ...currentValues } = current;
-      try {
-        const saved = await updateWhatsAppSettings(storeId, version, {
-          ...currentValues,
-          ...patch,
-        });
-        queryClient.setQueryData(settingsKey, saved);
-        toast.success("Configuración guardada");
-        return { ok: true };
-      } catch (error) {
-        const apiError = readApiError(error);
-        if (apiError.status === 409 && apiError.code === "WA_VERSION_CONFLICT") {
-          toast.error(
-            "Alguien más cambió esta configuración. Cargamos la versión actual; tus cambios siguen en el formulario.",
-          );
-          await queryClient.invalidateQueries({ queryKey: settingsKey });
-          return { ok: false, fieldErrors: null };
-        }
-        if (apiError.status === 422 && apiError.code === "WA_VALIDATION") {
-          toast.error("Revisa los campos marcados.");
-          return { ok: false, fieldErrors: apiError.fields };
-        }
-        toast.error(apiError.message ?? "No se pudo guardar la configuración. Intenta de nuevo.");
-        return { ok: false, fieldErrors: null };
-      }
-    },
-    [queryClient, settingsKey, storeId],
-  );
+  // ---------- C-18 · Ajustes de envío (compartido con «Horarios y límites») ----------
+  const {
+    available: settingsAvailable,
+    settings,
+    saveSettings,
+  } = useWhatsAppSendingSettings(storeId);
 
   // ---------- C-16 · Avisos automáticos ----------
   const rulesAvailable = isWhatsAppContractAvailable("rules");
@@ -425,6 +364,7 @@ function SchedulingTabContent({ canManage, businessName, search, onNavigate }: S
       />
     )}
     <SchedulingView
+      showSendingHours={false}
       rules={rules}
       templates={templates}
       settings={settings}

@@ -19,6 +19,11 @@ export function documentFromSearchQuery(query: string): { documentType: "DNI" | 
   return null;
 }
 
+/** DNI y RUC son solo números: lo escrito a mano en «N° Documento» se limpia igual que en la búsqueda. */
+export function cleanDocumentNumber(type: string | undefined, value: string): string {
+  return type === "DNI" || type === "RUC" ? value.replace(/\D/g, "") : value;
+}
+
 export type ClientQueryIntent =
   | { kind: "empty"; message: string }
   | { kind: "invalid"; message: string }

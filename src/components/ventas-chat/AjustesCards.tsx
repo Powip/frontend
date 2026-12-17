@@ -383,7 +383,7 @@ const WHERE: Array<{ label: string; href: string; text: string }> = [
   { label: "Difusiones", href: "/comercial/ventas-chat/difusiones", text: "Mensajes masivos con plantilla a un público elegido." },
   { label: "Embudo", href: "/comercial/ventas-chat/embudo", text: "Etapas del proceso de venta y motivos de pérdida." },
   { label: "Guion y material", href: "/comercial/ventas-chat/guion", text: "Guion de venta, fichas de producto y material para el equipo." },
-  { label: "Objeciones", href: "/comercial/ventas-chat/objeciones", text: "Respuestas preparadas a las dudas más comunes." },
+  { label: "Objeciones y respuestas", href: "/comercial/ventas-chat/objeciones", text: "Respuestas preparadas a las dudas más comunes." },
 ];
 
 export function WhereCard() {

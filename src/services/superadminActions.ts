@@ -20,6 +20,7 @@ import type {
   VistaPreviaPago,
   VistaPreviaQuitarAddOn,
 } from "@/lib/superadmin/types";
+import type { BackendAddOn } from "@/types/onboarding";
 
 // FEAT-37 tanda 2 — escrituras del superadmin (solo superadmin; el token interno no las hace). Cada una lleva un
 // requestId: repetirlo devuelve el resultado sin aplicar el cambio de nuevo.
@@ -100,6 +101,15 @@ export async function levantarSuspension(
 ): Promise<AccessOverride[]> {
   const { data } = await axiosAuth.delete(`${base()}/companies/${id(companyId)}/suspension`, { data: body, ...configDePaso() });
   return data;
+}
+
+/**
+ * Catálogo de add-ons del panel: trae también los que no están a la venta (`active: false`, como el CRM mientras
+ * CRM_ADDONS_ACTIVE=false), que el superadmin solo puede dar de cortesía. El catálogo público (`fetchAddOns`) no cambia.
+ */
+export async function getCatalogoAddOnsAdmin(signal?: AbortSignal): Promise<BackendAddOn[]> {
+  const { data } = await axiosAuth.get<BackendAddOn[]>(`${base()}/add-ons`, { signal });
+  return Array.isArray(data) ? data : [];
 }
 
 export async function getAdminActions(filtro: { userId?: string; companyId?: string; limit?: number } = {}): Promise<AdminAction[]> {

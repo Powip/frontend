@@ -101,6 +101,14 @@ jest.mock('@/hooks/useCcPedidosAll', () => ({
   },
 }));
 
+/** Con reparto encendido la página muestra el filtro y la columna de asesora. */
+let mockRepartoActivo = true;
+jest.mock('@/hooks/useAsignacionCc', () => ({
+  useAsignacionCc: () => ({
+    data: { esGestor: false, esAsesor: false, repartoActivo: mockRepartoActivo, soloPropios: false, asesoras: [] },
+    refetch: jest.fn(),
+  }),
+}));
 jest.mock('@/hooks/useCcKpis', () => ({ useCcKpis: () => ({ data: undefined, isLoading: false }) }));
 jest.mock('@/hooks/useAgentes', () => ({
   useAgentes: () => ({
@@ -140,6 +148,9 @@ jest.mock('@/components/atencion-cliente/cc-v2/CcMovimientosTab', () => stub('Cc
 jest.mock('@/components/atencion-cliente/cc-v2/cierre-dia/CcCierreDiaTab', () => stub('CcCierreDiaTab'));
 jest.mock('@/components/atencion-cliente/IncompleteOrdersTab', () => stub('IncompleteOrdersTab'));
 jest.mock('@/components/eva/SendToEvaButton', () => stub('SendToEvaButton'));
+// La Mesa (fase 5) se prueba aparte; estos flujos usan la Lista.
+jest.mock('@/components/atencion-cliente/cc-v2/mesa/CcMesaView', () => ({ CcMesaView: () => <div data-testid='cc-mesa-view' /> }));
+jest.mock('@/hooks/useCcMesa', () => ({ readCcCodVista: jest.fn(() => 'lista'), saveCcCodVista: jest.fn(), useCcMesaAcceso: jest.fn(() => true) }));
 jest.mock('@/components/ui/date-range-picker', () => ({
   DateRangePicker: ({ onDateChange }: { onDateChange: (d: unknown) => void }) => {
     const React = require('react');
@@ -190,6 +201,7 @@ function exportedNumbers() {
 }
 
 beforeEach(() => {
+  mockRepartoActivo = true;
   db = Array.from({ length: 60 }, (_, i) => makeOrder(i + 1));
   db.push(
     makeOrder(100, { customer: { fullName: 'María López', phoneNumber: '987654321' } as any }),
@@ -328,6 +340,15 @@ describe('Gestión COD — buscador', () => {
     expect(shown.sort()).toEqual(expected.sort());
   });
 
+  it('sin reparto encendido no hay filtro ni columna de asesora', async () => {
+    mockRepartoActivo = false;
+    render(<AtencionClientePage />);
+    await goToSubTab(/^Contactado\s*\d*$/);
+    expect(screen.queryByRole('option', { name: 'Todos los agentes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Asesora' })).not.toBeInTheDocument();
+    expect(pageHookCalls.at(-1)).not.toHaveProperty('agenteId', 'ag1');
+  });
+
   it('estado vacío con opción de limpiar la búsqueda', async () => {
     render(<AtencionClientePage />);
     await goToSubTab(/^Contactado\s*\d*$/);
@@ -421,5 +442,24 @@ describe('Atención al cliente — pedidos legacy', () => {
     expect(useBusinessOrders).toHaveBeenCalledWith(undefined, undefined, { includeCcLeads: true, statuses: ['INCOMPLETE', 'PREVENTA'], enabled: true });
     await userEvent.click(screen.getByRole('tab', { name: /Call Center v2/ }));
     expect(useBusinessOrders).toHaveBeenLastCalledWith(undefined, undefined, { includeCcLeads: true, statuses: ['INCOMPLETE', 'PREVENTA'], enabled: false });
+  });
+});
+
+/* ---------------- CRM v16 fase 5: selector Mesa | Lista ---------------- */
+describe('Gestión COD — Mesa de trabajo', () => {
+  it('abre en la Mesa si el usuario la eligió y la Lista se guarda por usuario', async () => {
+    const vista = require('@/hooks/useCcMesa');
+    jest.mocked(vista.readCcCodVista).mockReturnValueOnce('mesa').mockReturnValueOnce('mesa');
+    render(<AtencionClientePage />);
+    expect(await screen.findByTestId('cc-mesa-view')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mesa de trabajo' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Toda la gestión es por WhatsApp/)).toBeInTheDocument();
+    // En la Mesa no se ven las sub-pestañas ni la tabla.
+    expect(screen.queryByRole('button', { name: /^Contactado\s*\d*$/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lista (como hoy)' }));
+    expect(vista.saveCcCodVista).toHaveBeenCalledWith('u1', 'lista');
+    expect(screen.queryByTestId('cc-mesa-view')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Contactado\s*\d*$/ })).toBeInTheDocument();
   });
 });

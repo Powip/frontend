@@ -89,6 +89,14 @@ import { useAuth } from "@/contexts/AuthContext";
 import { PacksProvider, usePacks } from "@/contexts/PacksContext";
 import { DeliveryType, OrderType, type SalesChannel } from "@/enum/Order.enum";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
+import { SecondAddressField } from "./SecondAddressField";
+import {
+  addressOf,
+  destinationPayload,
+  orderAddresses,
+  secondAddressError,
+  type AddressForm,
+} from "./secondAddress";
 import { PickupContactField } from "./PickupContactField";
 import { pickupContactError, pickupContactForm, pickupContactPayload, type PickupContactForm } from "./pickupContact";
 import type { ShalomAgencyOption } from "@/services/shalomService";
@@ -126,7 +134,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { classifyClientQuery, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
+import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -134,6 +142,7 @@ import ubigeos from "@/utils/json/ubigeos.json";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
+import { linesSignature, orderLinesLockReason } from "@/utils/orderLinesLock";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
@@ -275,6 +284,25 @@ function isoToDateValue(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** La ficha, con la dirección del pedido en lugar de la suya (solo para comparar en pantalla). */
+const withFirstAddress = (client: Client, address: AddressForm): Client => ({
+  ...client,
+  city: address.department,
+  province: address.province,
+  district: address.district,
+  address: address.address,
+  reference: address.reference,
+  latitude: address.latitude ? Number(address.latitude) : (null as never),
+  longitude: address.longitude ? Number(address.longitude) : (null as never),
+  googleMapsUrl: address.googleMapsUrl,
+});
+
+/** Si el guardado cambia la dirección de la ficha, los pedidos anteriores se quedan con la que tenían. */
+const keepingOrderAddresses = (changes: object) =>
+  ["city", "province", "district", "address", "reference", "latitude", "longitude", "googleMapsUrl"].some((key) => key in changes)
+    ? { keepOrderAddresses: true }
+    : {};
+
 const emptyClientForm = {
   fullName: "",
   phoneNumber: "",
@@ -346,7 +374,12 @@ function RegistrarVentaContent() {
   const [originalClient, setOriginalClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState(emptyClientForm);
   const [orderDeliveryAgency, setOrderDeliveryAgency] = useState("");
-  // Persona que recoge en agencia; `null` = recoge el titular.
+  // Segunda dirección del pedido (opcional) y cuál de las dos es el destino. Ventas lo decide aquí.
+  const [secondAddress, setSecondAddress] = useState<AddressForm | null>(null);
+  const [secondChosen, setSecondChosen] = useState(false);
+  // Destino del envío: zona, cotización, agencia cercana y región salen de la dirección elegida.
+  const destination: AddressForm = secondChosen && secondAddress ? secondAddress : addressOf(clientForm);
+  // Segundo contacto del pedido; `null` = no hay.
   const [pickupContact, setPickupContact] = useState<PickupContactForm | null>(null);
   // `api_name` de la agencia Shalom elegida en el buscador (solo para marcarla en el selector).
   const [shalomAgencyApiName, setShalomAgencyApiName] = useState("");
@@ -771,10 +804,17 @@ function RegistrarVentaContent() {
 
     // --- Cliente ---
     const cust = orderData.customer;
-    setClientFound(cust);
-    setOriginalClient(cust);
-    const loadedClientForm = clientToFormFields(cust);
+    const loadedDestination = clientToFormFields(cust);
+    // Con la segunda dirección elegida, el formulario muestra la primera y el bloque de abajo la elegida.
+    const loaded = orderAddresses(addressOf(loadedDestination), orderData.deliverySnapshot);
+    // El cliente mostrado lleva la primera: el formulario se rellena otra vez a partir de él.
+    const shownClient = loaded.secondChosen ? withFirstAddress(cust, loaded.first) : cust;
+    setClientFound(shownClient);
+    setOriginalClient(shownClient);
+    const loadedClientForm = { ...loadedDestination, ...loaded.first };
     setClientForm(loadedClientForm);
+    setSecondAddress(loaded.second);
+    setSecondChosen(loaded.secondChosen);
     setOrderDeliveryAgency(orderData.deliverySnapshot?.agency ?? "");
     setPickupContact(pickupContactForm(orderData.pickupContact));
     setShalomAgencyApiName("");
@@ -797,7 +837,7 @@ function RegistrarVentaContent() {
     });
 
     setSalesRegion(orderData.salesRegion);
-    setSavedRegionPlace(salePlaceKey(loadedClientForm.department, loadedClientForm.province));
+    setSavedRegionPlace(salePlaceKey(loadedDestination.department, loadedDestination.province));
 
     // --- Programar envío (si el pedido ya venía reprogramado) ---
     if (orderData.callStatus === "SCHEDULED" && orderData.callbackAt) {
@@ -962,6 +1002,9 @@ function RegistrarVentaContent() {
             q: productQuery || undefined,
             page,
             limit: 12,
+            // Al buscar se traen todas las coincidencias: el backend pagina por variante y un producto
+            // con muchas variantes (un lote nuevo) tapaba a los demás.
+            all: productQuery ? true : undefined,
           },
           request.signal,
         );
@@ -1064,8 +1107,15 @@ function RegistrarVentaContent() {
     [cart],
   );
 
+  // Pedido que ya salió del almacén: prendas y cantidades quedan como están (el precio sí se puede editar).
+  const linesLockReason = orderLinesLockReason(orderData);
+  const rejectLockedLines = () => {
+    if (linesLockReason) toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+    return Boolean(linesLockReason);
+  };
+
   const handleAutoFillVolume = async (pack: Pack) => {
-    if (pack.type !== "VOLUME") return;
+    if (pack.type !== "VOLUME" || rejectLockedLines()) return;
     const falta = pack.minQty - packsEngine.modelQtyInCart(pack.product.productKey);
     if (falta <= 0) return;
     const variants = await getVariantsForProduct(pack.product.productKey);
@@ -1107,6 +1157,7 @@ function RegistrarVentaContent() {
       if (bundleScope.current.unitSelectionLocked && isTracked(variant.trackingMode)) {
         throw new Error("La selección de unidades ya no se puede cambiar en este estado.");
       }
+      if (rejectLockedLines()) return;
       addToCart(variant);
       toast.success(`${variant.productName} agregado`);
     } catch (error) {
@@ -1128,6 +1179,7 @@ function RegistrarVentaContent() {
 
   const handlePvsConfirm = () => {
     if (unitSelectionLocked && packsEngine.pvsOpen?.variants.some((variant) => isTracked(variant.trackingMode))) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
+    if (rejectLockedLines()) return;
     const ok = packsEngine.pvsConfirm();
     if (ok) toast.success("Pack aplicado");
     else
@@ -1263,6 +1315,8 @@ function RegistrarVentaContent() {
     });
     setOrderDeliveryAgency("");
     setPickupContact(null);
+    setSecondAddress(null);
+    setSecondChosen(false);
     setShalomAgencyApiName("");
     setShalomAgencyId("");
     setShalomCatalogDown(false);
@@ -1303,13 +1357,13 @@ function RegistrarVentaContent() {
   // Auto-calcular salesRegion con el departamento y la provincia del cliente (FEAT-39 D5: Lima Metropolitana y Callao
   // son Lima; Huaral, Cañete y el resto, provincia). En la edición queda la guardada hasta que cambien.
   useEffect(() => {
-    if (!clientForm.department) return;
+    if (!destination.department) return;
     if (savedRegionPlace !== null) {
-      if (savedRegionPlace === salePlaceKey(clientForm.department, clientForm.province)) return;
+      if (savedRegionPlace === salePlaceKey(destination.department, destination.province)) return;
       setSavedRegionPlace(null);
     }
-    setSalesRegion(saleRegion(clientForm.department, clientForm.province));
-  }, [clientForm.department, clientForm.province, savedRegionPlace]);
+    setSalesRegion(saleRegion(destination.department, destination.province));
+  }, [destination.department, destination.province, savedRegionPlace]);
 
   // Auto-cargar productos cuando cambia el inventario (instantáneo, sin debounce).
   // OJO: no incluir `searchProducts` en las deps — su identidad cambia en cada
@@ -1343,10 +1397,10 @@ function RegistrarVentaContent() {
   }, [productQuery, selectedInventory]);
 
   const isDocumentRequired = isClientDocumentRequired(salesRegion, isEditingShopifyCodOrder);
-  const saleZone = saleZoneOf(clientForm.department, clientForm.province);
+  const saleZone = saleZoneOf(destination.department, destination.province);
   // Edición sin cambiar el lugar: si la región guardada no es la que da hoy la regla, se muestra la guardada.
   const keptSavedRegion =
-    savedRegionPlace !== null && !!saleZone && saleRegion(clientForm.department, clientForm.province) !== salesRegion;
+    savedRegionPlace !== null && !!saleZone && saleRegion(destination.department, destination.province) !== salesRegion;
   const clientDocumentErrors = validateClientDocument(
     clientForm.documentType,
     clientForm.documentNumber,
@@ -1628,10 +1682,11 @@ function RegistrarVentaContent() {
         try {
           const updated = await updateClient(clientFound.id, {
             companyId: auth?.company?.id,
+            ...keepingOrderAddresses(sharedClientChanges),
             ...sharedClientChanges,
           });
           if (!isCurrentEditor()) return;
-          if (!orderData?.deliverySnapshot) {
+          if (!ownsAddress) {
             setClientFound(updated);
             setOriginalClient(updated);
           }
@@ -1703,13 +1758,16 @@ function RegistrarVentaContent() {
         courier: orderDetails.enviaPor ?? null,
         ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
         ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
-        // «Recojo en agencia»: la agencia elegida queda como entrega propia del pedido.
-        ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && orderDeliveryAgency.trim()
-          ? { delivery: { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } }
+        // Cada pedido que se envía nace con su propia dirección: la confirmada aquí (y la agencia, si la hay).
+        ...(shipsOrder
+          ? {
+              delivery: {
+                ...destinationPayload(addressOf(clientForm), secondAddress, secondChosen),
+                ...(atAgency ? { agency: orderDeliveryAgency.trim(), ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) } : {}),
+              },
+            }
           : {}),
-        ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && pickupContactPayload(pickupContact)
-          ? { pickupContact: pickupContactPayload(pickupContact) }
-          : {}),
+        ...(shipsOrder && pickupContactPayload(pickupContact) ? { pickupContact: pickupContactPayload(pickupContact) } : {}),
         sellerName: sellerDisplayName || null,
 
         // --- Modo de impuestos ---
@@ -1791,7 +1849,7 @@ function RegistrarVentaContent() {
 
           const createdOrderId = response.data.id;
           // Un backend sin soporte descarta `delivery` sin avisar: que no pase desapercibido.
-          if (createPayload.delivery && !response.data?.deliverySnapshot?.agency) {
+          if ((createPayload.delivery as { agency?: string } | undefined)?.agency && !response.data?.deliverySnapshot?.agency) {
             toast.warning("La venta se registró, pero la agencia de recojo no se guardó. Indícala al editar el pedido o en la guía.");
           }
           const createdAsLead = response.data.commercialStage === "LEAD";
@@ -1901,18 +1959,7 @@ function RegistrarVentaContent() {
               ? { customerNotes: orderDetails.customerNotes }
               : {}),
             customerId: activeClient.id,
-            ...(orderData.deliverySnapshot && activeClient.id !== orderData.customer.id
-              ? { delivery: {
-                  department: clientForm.department, province: clientForm.province,
-                  district: clientForm.district, address: clientForm.address,
-                  agency: orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? orderDeliveryAgency.trim() : null,
-                  ...(orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && shalomAgencyId ? { agencyId: shalomAgencyId } : {}),
-                  reference: clientForm.reference || null,
-                  latitude: clientForm.latitude ? Number(clientForm.latitude) : null,
-                  longitude: clientForm.longitude ? Number(clientForm.longitude) : null,
-                  googleMapsUrl: (clientMapsLink.valid ? clientMapsLink.url : clientForm.googleMapsUrl) || null,
-                } }
-              : deliveryChanges ? { delivery: deliveryChanges } : {}),
+            ...(deliveryUpdate(activeClient.id) ? { delivery: deliveryUpdate(activeClient.id) } : {}),
             ...(pickupChanged ? { pickupContact: nextPickup } : {}),
             items: cart.map((item) => ({
               ...buildOrderItem(item),
@@ -2037,10 +2084,18 @@ function RegistrarVentaContent() {
     }
   };
 
+  const setCartLines = (update: (lines: CartItem[]) => CartItem[]) => {
+    if (linesLockReason && linesSignature(update(cart)) !== linesSignature(cart)) {
+      toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+      return;
+    }
+    setCart(update);
+  };
+
   const addToCart = (product: InventoryItemForSale) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
     setProductFrequencies(bumpProductFrequency(companyId, product.productName));
-    setCart((prev) => {
+    setCartLines((prev) => {
       // Permitir ventas bajo pedido (stock negativo)
       // El badge "Sin stock - Venta bajo pedido" ya se muestra en el listado
 
@@ -2086,7 +2141,7 @@ function RegistrarVentaContent() {
       return;
     }
     setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-    setCart((prev) => addPackLine(prev, pack));
+    setCartLines((prev) => addPackLine(prev, pack));
   };
 
   // FEAT-32 M6b: «Cambiar variantes» de una línea de un «a elegir» (la cargada de un pedido se busca por su variante).
@@ -2121,10 +2176,10 @@ function RegistrarVentaContent() {
     if (!choosing) return;
     const { pack, lineId } = choosing;
     if (lineId) {
-      setCart((prev) => changePackChoice(prev, lineId, pack, chosen));
-    } else {
+      setCartLines((prev) => changePackChoice(prev, lineId, pack, chosen));
+    } else if (!rejectLockedLines()) {
       setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-      setCart((prev) => addChosenPackLine(prev, pack, chosen));
+      setCartLines((prev) => addChosenPackLine(prev, pack, chosen));
       toast.success(`${pack.name} agregado`);
     }
     setChoosing(null);
@@ -2132,7 +2187,7 @@ function RegistrarVentaContent() {
 
   const addVariantQty = (product: InventoryItemForSale, qty: number) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => {
+    setCartLines((prev) => {
       const existing = prev.find(
         (p) =>
           p.inventoryItemId === product.inventoryItemId &&
@@ -2167,12 +2222,12 @@ function RegistrarVentaContent() {
 
   const removeFromCart = (cartItemId: string) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => prev.filter((item) => item.id !== cartItemId));
+    setCartLines((prev) => prev.filter((item) => item.id !== cartItemId));
   };
 
   const handleCartQtyChange = (cartItemId: string, delta: number) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) =>
+    setCartLines((prev) =>
       prev
         .map((p) => (p.id === cartItemId ? { ...p, quantity: p.quantity + delta } : p))
         .filter((p) => p.quantity > 0),
@@ -2263,11 +2318,14 @@ function RegistrarVentaContent() {
     try {
       const updated = await updateClient(clientFound.id, {
         companyId: auth.company.id,
+        ...keepingOrderAddresses(sharedClientChanges),
         ...sharedClientChanges,
       });
 
-      setClientFound(updated);
-      setOriginalClient(updated);
+      // En un pedido con dirección propia, el formulario sigue mostrando la del pedido, no la de la ficha.
+      const saved = ownsAddress && originalClient ? withFirstAddress(updated, addressOf(clientToFormFields(originalClient))) : updated;
+      setClientFound(saved);
+      setOriginalClient(saved);
       toast.success("Cliente actualizado");
     } catch (error) {
       toast.error(clientSaveErrorMessage(error));
@@ -2291,11 +2349,10 @@ function RegistrarVentaContent() {
   const grandTotal = subtotal + taxes + shippingTotal;
 
   /* ---------------- FEAT-39 T6 (6.1, 6.2): couriers del canal y tipo de entrega ---------------- */
-  // La agencia de recojo solo se puede guardar al registrar una venta nueva o en pedidos que ya
-  // tienen entrega propia; un pedido antiguo sin entrega propia no la admite.
-  const agencyDeliveryAllowed = !orderId || !!orderData?.deliverySnapshot;
-  // «Retira en la tienda» se ofrece donde antes se ofrecía «Retiro en tienda negocio»: venta nueva o pedido sin entrega propia.
-  const pickupOffered = !orderData?.deliverySnapshot;
+  // Las ventas de Live tienen reglas propias: su entrega siempre es a domicilio o agencia, con todos los datos.
+  const isLiveOrder = orderData?.externalSource === "POWIP_LIVE";
+  const agencyDeliveryAllowed = !isLiveOrder || !!orderData?.deliverySnapshot;
+  const pickupOffered = !isLiveOrder || !orderData?.deliverySnapshot;
   const saleChannelId = orderDetails.salesChannelId || orderData?.salesChannelId || null;
   // C1: los couriers habilitados en la tienda y el canal. Si no responde, la lista de la empresa (como antes).
   const saleCouriers = useSaleCouriers(companyId, origin.storeId, saleChannelId);
@@ -2331,7 +2388,7 @@ function RegistrarVentaContent() {
   const clearAgency = () => {
     setShalomAgencyApiName("");
     setShalomAgencyId("");
-    if (!orderData?.deliverySnapshot) setOrderDeliveryAgency("");
+    if (!isLiveOrder) setOrderDeliveryAgency("");
   };
 
   const handleShippingMethodChange = (value: string) => {
@@ -2415,7 +2472,7 @@ function RegistrarVentaContent() {
   // Las reglas están en soles: una venta en otra moneda no se cotiza. En una venta guardada, solo con «Recalcular».
   const quotableCurrency = !leadId || leadCurrency === "PEN";
   const hasQuoteDestination =
-    !!origin.storeId && !!clientForm.department.trim() && !!clientForm.province.trim() && !!clientForm.district.trim();
+    !!origin.storeId && !!destination.department.trim() && !!destination.province.trim() && !!destination.district.trim();
   const canQuote = shipsToCustomer && quotableCurrency && hasQuoteDestination;
   const quoteEnabled = canQuote && (!orderId || shippingRecalc);
   const atAgency = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderDeliveryAgency.trim();
@@ -2425,9 +2482,9 @@ function RegistrarVentaContent() {
         channelId: saleChannelId,
         courierId: selectedCourierId,
         destination: {
-          department: clientForm.department,
-          province: clientForm.province,
-          district: clientForm.district,
+          department: destination.department,
+          province: destination.province,
+          district: destination.district,
           ...(atAgency ? { agencyKey: shalomAgencyId || null, agencyName: agencyNameOf(orderDeliveryAgency) } : {}),
         },
         purchaseAmount: Math.max(0, Math.round((subtotal + taxes) * 100) / 100),
@@ -2508,18 +2565,19 @@ function RegistrarVentaContent() {
   const hasValidCourier = Boolean(orderDetails.enviaPor) &&
     (Boolean(orderId) || chosenIsOther || !!chosenCourier);
   const hasDeliveryAgency = !!orderDeliveryAgency.trim();
-  // Shalom: la agencia de destino es opcional mientras el pedido no tenga entrega propia guardada. Sin agencia el
-  // pedido queda «Por confirmar» y se elige después (Gestión CC); sin agencia no se genera ni se envía la guía.
-  const shalomAgencyOptional = shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderData?.deliverySnapshot;
+  // Shalom: la agencia de destino es opcional (salvo Live). Sin agencia el pedido queda «Por confirmar» y se elige
+  // después (Gestión CC); sin agencia no se genera ni se envía la guía.
+  const shalomAgencyOptional = shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !isLiveOrder;
   const shalomAgencyPending = shalomAgencyOptional && !hasDeliveryAgency;
 
-  const hasValidDelivery = orderData?.deliverySnapshot
+  // Un pedido guardado con dirección propia se puede editar aunque no tenga courier (p. ej. importado).
+  const courierOrSaved = hasValidCourier || !!orderData?.deliverySnapshot;
+  const hasValidDelivery = isLiveOrder && orderData?.deliverySnapshot
     ? orderDetails.deliveryType === DeliveryType.DOMICILIO ||
       (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && hasDeliveryAgency)
     : orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA ||
-    (orderDetails.deliveryType === DeliveryType.DOMICILIO && hasValidCourier) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !orderId && hasValidCourier && (hasDeliveryAgency || shalomChosen)) ||
-    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && !!orderId && shalomChosen);
+    (orderDetails.deliveryType === DeliveryType.DOMICILIO && courierOrSaved) ||
+    (orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && courierOrSaved && (hasDeliveryAgency || shalomChosen));
   const deliveryChecklistMessage =
     !orderDetails.deliveryType || (!orderData?.deliverySnapshot && orderDetails.deliveryType !== DeliveryType.RETIRO_TIENDA && !hasValidCourier)
       ? "Elige el método de envío"
@@ -2554,10 +2612,14 @@ function RegistrarVentaContent() {
     !!clientForm.address.trim();
   const hasValidClient = (!!clientFound || hasValidClientForNew) && hasValidClientDistrict && !clientDataBlocked;
 
-  const pickupError = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? pickupContactError(pickupContact) : null;
+  const atAgencyType = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const shipsOrder = orderDetails.deliveryType === DeliveryType.DOMICILIO || atAgencyType;
+  const pickupError = shipsOrder ? pickupContactError(pickupContact, atAgencyType) : null;
+  const secondError = shipsOrder ? secondAddressError(secondAddress, atAgencyType) : null;
 
   const canSubmit =
     !pickupError &&
+    !secondError &&
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
     !!saleContext.data &&
     !saleContext.isError &&
@@ -2598,6 +2660,7 @@ function RegistrarVentaContent() {
     },
     ...(clientDataBlocked ? [{ ok: false, msg: "Corrige el celular del cliente antes de continuar" }] : []),
     ...(pickupError ? [{ ok: false, msg: pickupError }] : []),
+    ...(secondError ? [{ ok: false, msg: secondError }] : []),
     {
       ok: hasValidDocumentForRegion,
       msg: "Completa el documento de identidad del cliente (obligatorio para ventas de provincia)",
@@ -2616,13 +2679,37 @@ function RegistrarVentaContent() {
   const checklistPct = Math.round((checklistDone / checklist.length) * 100);
 
   const clientChanges = originalClient ? buildClientUpdatePayload(originalClient, clientForm) : {};
-  const { sharedClientChanges, deliveryChanges: destinationChanges } = splitOrderClientChanges(clientChanges, !!orderData?.deliverySnapshot);
-  const agencyChanged = !!orderData?.deliverySnapshot && orderDeliveryAgency.trim() !== (orderData.deliverySnapshot.agency ?? "").trim();
-  const deliveryChanges = agencyChanged
-    ? { ...destinationChanges, agency: orderDeliveryAgency.trim() || null, ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) }
-    : destinationChanges;
-  const hasClientChanges = Object.keys(clientChanges).length > 0 || agencyChanged;
-  const nextPickup = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO ? pickupContactPayload(pickupContact) : null;
+  // La dirección de un pedido guardado que se envía es del pedido: nunca se reescribe en la ficha al editarlo.
+  const ownsAddress = !!orderData && shipsOrder && (!isLiveOrder || !!orderData.deliverySnapshot);
+  const { sharedClientChanges, deliveryChanges: destinationChanges } = splitOrderClientChanges(clientChanges, ownsAddress);
+  const savedSnapshot = orderData?.deliverySnapshot;
+  const agencyChanged = ownsAddress && atAgencyType && orderDeliveryAgency.trim() !== (savedSnapshot?.agency ?? "").trim();
+  const agencyPatch = agencyChanged
+    ? { agency: orderDeliveryAgency.trim() || null, ...(shalomAgencyId ? { agencyId: shalomAgencyId } : {}) }
+    : undefined;
+  const deliveryChanges = agencyPatch ? { ...destinationChanges, ...agencyPatch } : destinationChanges;
+  // Con segunda dirección (ahora o antes) se compara y se envía la entrega completa.
+  const savedAddresses = orderData
+    ? orderAddresses(addressOf(clientToFormFields(orderData.customer)), savedSnapshot)
+    : null;
+  const nextDestination = destinationPayload(addressOf(clientForm), secondAddress, secondChosen);
+  const addressesChanged = !!savedAddresses && (!!secondAddress || !!savedAddresses.second) &&
+    JSON.stringify(nextDestination) !== JSON.stringify(destinationPayload(savedAddresses.first, savedAddresses.second, savedAddresses.secondChosen));
+  const deliveryUpdate = (customerId: string) => {
+    if (!ownsAddress || !orderData) return undefined;
+    // Cambio de cliente, segunda dirección o pedido anterior que recién pasa a enviarse: va la entrega completa.
+    const startsShipping = !savedSnapshot && orderData.deliveryType !== orderDetails.deliveryType;
+    if (customerId !== orderData.customer.id || addressesChanged || startsShipping) {
+      return {
+        ...nextDestination,
+        agency: atAgencyType ? orderDeliveryAgency.trim() || null : null,
+        ...(atAgencyType && shalomAgencyId ? { agencyId: shalomAgencyId } : {}),
+      };
+    }
+    return secondAddress || savedAddresses?.second ? agencyPatch : deliveryChanges;
+  };
+  const hasClientChanges = Object.keys(clientChanges).length > 0 || agencyChanged || addressesChanged;
+  const nextPickup = shipsOrder ? pickupContactPayload(pickupContact) : null;
   const pickupChanged = JSON.stringify(nextPickup) !== JSON.stringify(pickupContactPayload(pickupContactForm(orderData?.pickupContact)));
 
   if (!auth) return null;
@@ -3045,12 +3132,15 @@ function RegistrarVentaContent() {
                         <Input
                           disabled={!formEnabled || !clientForm.documentType}
                           placeholder="Número"
+                          inputMode={
+                            clientForm.documentType === "DNI" || clientForm.documentType === "RUC" ? "numeric" : undefined
+                          }
                           value={clientForm.documentNumber}
                           className={clientErrors.documentNumber ? "border-destructive" : ""}
                           onChange={(e) => {
                             setClientForm({
                               ...clientForm,
-                              documentNumber: e.target.value,
+                              documentNumber: cleanDocumentNumber(clientForm.documentType, e.target.value),
                             });
                             if (clientErrors.documentNumber) {
                               setClientErrors({
@@ -3204,6 +3294,17 @@ function RegistrarVentaContent() {
                         )}
                       </div>
                     </div>
+
+                    {shipsOrder && (
+                      <SecondAddressField
+                        value={secondAddress}
+                        onChange={setSecondAddress}
+                        secondChosen={secondChosen}
+                        onChosenChange={setSecondChosen}
+                        disabled={!formEnabled || isSubmitting}
+                        agency={atAgencyType}
+                      />
+                    )}
 
                     {/* Zona calculada (FEAT-39 T6, 6.6): sale del departamento y la provincia, sin botón manual */}
                     <div className="space-y-2">
@@ -3392,7 +3493,7 @@ function RegistrarVentaContent() {
                       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
                         <span>⚠️</span>
                         <span>
-                          {orderData?.deliverySnapshot
+                          {ownsAddress
                             ? "La entrega se guardará solo en este pedido al confirmar los cambios."
                             : "Los datos del cliente se actualizarán automáticamente al confirmar la venta."}
                         </span>
@@ -3506,7 +3607,7 @@ function RegistrarVentaContent() {
                       activePacksForProduct={packsEngine.activePacksForProduct}
                       frequencies={productFrequencies}
                       onLoadMore={handleLoadMore}
-                      hasMore={productsMeta ? products.length < productsMeta.total : false}
+                      hasMore={productsMeta ? productsPage < productsMeta.totalPages : false}
                     />
                   </div>
                 </CardContent>
@@ -3608,6 +3709,7 @@ function RegistrarVentaContent() {
                     <p>{trackingLookupError || "Verificando el seguimiento de los productos…"}</p>
                     {trackingLookupError && <Button type="button" variant="outline" onClick={() => setTrackingLookupRetry((value) => value + 1)}>Reintentar verificación</Button>}
                   </div>}
+                  {linesLockReason && <p className="mt-3 text-sm text-muted-foreground">{linesLockReason}</p>}
                   {unitSelectionLocked && cart.some((line) => isTracked(line.trackingMode)) && <p className="mt-3 text-sm text-muted-foreground">La selección de unidades ya no se puede cambiar en este estado. Los códigos se conservan para consulta.</p>}
                   <SaleUnitSelection companyId={companyId ?? ""} inventoryId={selectedInventory ?? ""} orderId={orderId ?? undefined} cart={cart} disabled={isSubmitting || Boolean(pendingTrackedSale) || unitSelectionLocked} onChange={(lineId, units: InventoryUnit[]) => setCart((lines) => lines.map((line) => line.id === lineId ? { ...line, unitIds: units.map((unit) => unit.id), units } : line))} />
                 </CardContent>
@@ -4130,9 +4232,9 @@ function RegistrarVentaContent() {
                             }}
                             onCatalogUnavailable={() => setShalomCatalogDown(true)}
                             location={{
-                              department: clientForm.department,
-                              province: clientForm.province,
-                              district: clientForm.district,
+                              department: destination.department,
+                              province: destination.province,
+                              district: destination.district,
                             }}
                             disabled={isSubmitting}
                             required={!shalomAgencyOptional && !hasDeliveryAgency}
@@ -4151,18 +4253,10 @@ function RegistrarVentaContent() {
                         )}
                       </div>
                     )}
-                    {/* Pedido ya guardado sin entrega propia (p. ej. importado) con Shalom: la agencia se elige desde Gestión CC */}
-                    {!!orderId && !agencyDeliveryAllowed && shalomChosen && orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && (
-                      <div className="md:col-span-2" data-testid="shalom-agencia-por-confirmar">
-                        <p className="text-sm text-muted-foreground">
-                          Agencia de Shalom: <span className="font-medium text-foreground">Por confirmar</span>. Elígela desde Gestión CC (tarjeta del pedido);
-                          sin agencia no se podrá generar ni enviar la guía de Shalom.
-                        </p>
+                    {shipsOrder && (
+                      <div className="md:col-span-2">
+                        <PickupContactField value={pickupContact} onChange={setPickupContact} disabled={isSubmitting} agency={atAgencyType} />
                       </div>
-                    )}
-
-                    {orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO && (
-                      <PickupContactField value={pickupContact} onChange={setPickupContact} disabled={isSubmitting} shalom={shalomChosen} />
                     )}
 
                     {/* Envío cobrado al cliente (6.4): con domicilio o agencia */}

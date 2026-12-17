@@ -18,6 +18,7 @@ import { LostChatButton } from "./ChatPlanningSections";
 import LostReasonDialog from "./LostReasonDialog";
 import TaskDialog from "./TaskDialog";
 import ThinkingButton from "./ThinkingButton";
+import PauPauseButton from "./PauPauseButton";
 import { initials } from "./conversationWait";
 import { NATIVE_SELECT_CLASS, contactLabel, crearPedidoUrl, isBsuid, isMetaChannel, showPhone } from "./format";
 
@@ -198,7 +199,8 @@ export default function ChatHeader({
 
   return (
     <header className="border-b px-3 py-2" data-testid="chat-header">
-      <div className="flex items-center gap-2">
+      {/* En celular las acciones bajan a su propia fila para que el nombre no se aplaste. */}
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onBack} aria-label="Volver a la lista">
           <ArrowLeft />
         </Button>
@@ -227,79 +229,82 @@ export default function ChatHeader({
             <AdOrigin conversationId={conversation.id} />
           </p>
         </div>
-        {!closed && (
-          <Button size="sm" onClick={() => router.push(crearPedidoUrl(conversation))}>
-            <Check /> Cerrar venta
+        <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:justify-end" data-testid="chat-header-actions">
+          {!closed && <PauPauseButton conversation={conversation} />}
+          {!closed && (
+            <Button size="sm" onClick={() => router.push(crearPedidoUrl(conversation))}>
+              <Check /> Cerrar venta
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={update.isPending || !me.id}
+            onClick={() => update.mutate({ assignedUserId: mine ? null : (me.id ?? null) })}
+          >
+            {mine ? "Soltar" : "Tomar"}
           </Button>
-        )}
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={update.isPending || !me.id}
-          onClick={() => update.mutate({ assignedUserId: mine ? null : (me.id ?? null) })}
-        >
-          {mine ? "Soltar" : "Tomar"}
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="outline"
-          className={panelButtonClassName}
-          aria-label="Cliente y pedido"
-          onClick={onOpenPanel}
-        >
-          <PanelRight />
-        </Button>
-        <div ref={menuRef} className="relative">
           <Button
             size="icon-sm"
             variant="outline"
-            aria-label="Más acciones"
-            title="Más acciones"
-            aria-expanded={menuOpen}
-            aria-haspopup="true"
-            onClick={() => setMenuOpen((v) => !v)}
+            className={panelButtonClassName}
+            aria-label="Cliente y pedido"
+            onClick={onOpenPanel}
           >
-            <MoreHorizontal />
+            <PanelRight />
           </Button>
-          {/* El menú queda montado y solo se oculta: sus botones guardan su estado y sus diálogos siguen abiertos. */}
-          <div
-            data-testid="chat-more-menu"
-            className={cn(
-              "absolute right-0 top-full z-30 mt-1 w-64 space-y-2 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg",
-              !menuOpen && "hidden",
-            )}
-          >
-            <StageSelect conversation={conversation} />
-            {isSupervisor && <SellerSelect conversation={conversation} />}
-            <div className="flex items-center gap-1.5">
-              <ChatCallButtons conversation={conversation} compact />
+          <div ref={menuRef} className="relative">
+            <Button
+              size="icon-sm"
+              variant="outline"
+              aria-label="Más acciones"
+              title="Más acciones"
+              aria-expanded={menuOpen}
+              aria-haspopup="true"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <MoreHorizontal />
+            </Button>
+            {/* El menú queda montado y solo se oculta: sus botones guardan su estado y sus diálogos siguen abiertos. */}
+            <div
+              data-testid="chat-more-menu"
+              className={cn(
+                "absolute right-0 top-full z-30 mt-1 w-64 space-y-2 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg",
+                !menuOpen && "hidden",
+              )}
+            >
+              <StageSelect conversation={conversation} />
+              {isSupervisor && <SellerSelect conversation={conversation} />}
+              <div className="flex items-center gap-1.5">
+                <ChatCallButtons conversation={conversation} compact />
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Recordatorio"
+                  title="Recordatorio"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReminder(true);
+                  }}
+                >
+                  <BellPlus />
+                </Button>
+                <ThinkingButton conversation={conversation} compact />
+                {!closed && <LostChatButton conversation={conversation} compact />}
+              </div>
               <Button
-                size="icon-sm"
+                size="sm"
                 variant="outline"
-                aria-label="Recordatorio"
-                title="Recordatorio"
+                className="w-full"
+                disabled={update.isPending}
                 onClick={() => {
                   setMenuOpen(false);
-                  setReminder(true);
+                  update.mutate({ status: closed ? "open" : "closed" });
                 }}
               >
-                <BellPlus />
+                {closed ? "Reabrir" : "Cerrar chat"}
               </Button>
-              <ThinkingButton conversation={conversation} compact />
-              {!closed && <LostChatButton conversation={conversation} compact />}
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full"
-              disabled={update.isPending}
-              onClick={() => {
-                setMenuOpen(false);
-                update.mutate({ status: closed ? "open" : "closed" });
-              }}
-            >
-              {closed ? "Reabrir" : "Cerrar chat"}
-            </Button>
           </div>
         </div>
       </div>

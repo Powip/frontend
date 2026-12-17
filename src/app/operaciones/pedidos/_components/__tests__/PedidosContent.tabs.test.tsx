@@ -7,6 +7,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { OperationsPedidosQuery } from "@/services/operationsPedidosService";
 
 const mockHookCalls: OperationsPedidosQuery[] = [];
+/** FEAT-40: las plantillas de etiquetas (y la bandera, que sale de ellas). Por defecto, sin cargar: bandera apagada. */
+let mockLabelTemplates: { isSuccess: boolean; data?: { enabled: boolean } } = { isSuccess: false };
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
@@ -28,6 +30,11 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
+jest.mock("@/hooks/useOrderLabels", () => ({
+  ...jest.requireActual("@/hooks/useOrderLabels"),
+  useLabelTemplates: () => mockLabelTemplates,
+  useOrderLabelsEnabled: () => mockLabelTemplates.data?.enabled === true,
+}));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" }, user: { id: "user-1" } } }) }));
 jest.mock("@/contexts/OperationsRoleContext", () => ({ useOperationsRole: () => ({ can: () => true }) }));
@@ -63,6 +70,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockHookCalls.length = 0;
   mockSearch = "";
+  mockLabelTemplates = { isSuccess: false };
 });
 
 describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
@@ -180,5 +188,32 @@ describe("PedidosContent — estados vacíos y cargas", () => {
     expect(screen.getByText("Sin pedidos preparados")).toBeInTheDocument();
     act(() => { fireEvent.click(screen.getByTestId("tab-card-entregados")); });
     expect(screen.getByText(/sin pedidos entregados en este período/i)).toBeInTheDocument();
+  });
+});
+
+// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale solo con la bandera de etiquetas.
+describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
+  const column = () => screen.queryByRole("columnheader", { name: "Etiqueta de despacho" });
+
+  it("con la bandera apagada (o las plantillas sin cargar) no está", () => {
+    render(<PedidosContent />);
+    expect(column()).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Subestado" })).toBeInTheDocument();
+  });
+
+  it("con la bandera prendida está, también si la última carga de plantillas falló (la celda dice «—»)", () => {
+    mockLabelTemplates = { isSuccess: true, data: { enabled: true } };
+    const view = render(<PedidosContent />);
+    expect(column()).toBeInTheDocument();
+    view.unmount();
+    mockLabelTemplates = { isSuccess: false, data: { enabled: true } };
+    render(<PedidosContent />);
+    expect(column()).toBeInTheDocument();
+  });
+
+  it("con la bandera apagada en la respuesta, no está aunque las plantillas hayan cargado", () => {
+    mockLabelTemplates = { isSuccess: true, data: { enabled: false } };
+    render(<PedidosContent />);
+    expect(column()).not.toBeInTheDocument();
   });
 });

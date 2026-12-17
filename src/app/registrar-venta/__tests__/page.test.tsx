@@ -1107,6 +1107,7 @@ describe("RegistrarVentaPage — actualización parcial del cliente al confirmar
     expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       address: "Av. Nueva 456",
+      keepOrderAddresses: true,
     });
     expect(mockToast.success).toHaveBeenCalledWith("Venta registrada");
     expect(mockToast.error).not.toHaveBeenCalled();
@@ -1375,6 +1376,7 @@ describe("RegistrarVentaPage — distrito obligatorio para clientes encontrados"
     expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       district: "Miraflores",
+      keepOrderAddresses: true,
     });
     expect(mockToast.error).not.toHaveBeenCalled();
   });
@@ -1416,6 +1418,7 @@ describe("RegistrarVentaPage — distrito obligatorio para clientes encontrados"
       province: option,
       district,
       ...(field === "department" ? { city: option } : {}),
+      keepOrderAddresses: true,
     });
     expect(mockToast.error).not.toHaveBeenCalled();
   });
@@ -2119,6 +2122,7 @@ describe("RegistrarVentaPage — link de Google Maps del cliente", () => {
     await waitFor(() => expect(mockUpdateClient).toHaveBeenCalledWith(FOUND_CLIENT.id, {
       companyId: FOUND_CLIENT.companyId,
       googleMapsUrl: "https://maps.app.goo.gl/abc123",
+      keepOrderAddresses: true,
     }));
   });
 });
@@ -2307,6 +2311,24 @@ describe("RegistrarVentaPage — un solo buscador de cliente", () => {
     await screen.findByText(/cliente no encontrado/i);
     expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000111");
   });
+
+  it.each([
+    ["DNI", "6101 6778", "61016778"],
+    ["DNI", "61016778.", "61016778"],
+    ["RUC", "20-10007097-0", "20100070970"],
+  ])(
+    "celular que no existe y %s «%s» escrito a mano: queda solo el número y Verificar se prende",
+    async (type, typed, expected) => {
+      mockFetchClientByPhone.mockResolvedValue(null);
+      await search("987000111");
+      await screen.findByText(/cliente no encontrado/i);
+      await userEvent.selectOptions(within(fieldByLabel(/^Tipo de documento/)).getByRole("combobox"), type);
+      await userEvent.type(screen.getByPlaceholderText("Número"), typed);
+      expect(screen.getByPlaceholderText("Número")).toHaveValue(expected);
+      expect(screen.getByRole("button", { name: /verificar reniec/i })).toBeEnabled();
+      expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000111");
+    },
+  );
 
   it("celular de otro país con +: se busca tal cual y queda con su código en el formulario", async () => {
     mockFetchClientByPhone.mockResolvedValue(null);
