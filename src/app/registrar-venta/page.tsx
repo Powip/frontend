@@ -134,7 +134,7 @@ import { GATEWAY } from "@/lib/gateway";
 import { tokenStore } from "@/lib/tokenStore";
 import { cn } from "@/lib/utils";
 import { createClient, fetchClientByPhone, fetchClientsByCompany, updateClient } from "@/services/clients.service";
-import { classifyClientQuery, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
+import { classifyClientQuery, cleanDocumentNumber, matchClientsByNameOrDocument, mergeClients } from "./clientLookup";
 import { PhoneInput } from "@/components/shared/PhoneInput";
 import { searchInventoryItems } from "@/services/inventoryItems.service";
 import { fetchSaleContext } from "@/services/saleContextService";
@@ -3114,12 +3114,15 @@ function RegistrarVentaContent() {
                         <Input
                           disabled={!formEnabled || !clientForm.documentType}
                           placeholder="Número"
+                          inputMode={
+                            clientForm.documentType === "DNI" || clientForm.documentType === "RUC" ? "numeric" : undefined
+                          }
                           value={clientForm.documentNumber}
                           className={clientErrors.documentNumber ? "border-destructive" : ""}
                           onChange={(e) => {
                             setClientForm({
                               ...clientForm,
-                              documentNumber: e.target.value,
+                              documentNumber: cleanDocumentNumber(clientForm.documentType, e.target.value),
                             });
                             if (clientErrors.documentNumber) {
                               setClientErrors({
