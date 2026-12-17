@@ -1,16 +1,42 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getMesaCc, type MesaFilters, type MesaResponse } from "@/services/atencionClienteService";
+import {
+  getMesaCc,
+  getMesaCcAcceso,
+  type MesaFilters,
+  type MesaResponse,
+} from "@/services/atencionClienteService";
+
+/**
+ * Mesa de trabajo en prueba: true solo si ms-ventas la abre para esta cuenta (GET /atencion-al-cliente/mesa/acceso).
+ * Mientras carga, si falla o responde que no, queda en false y Gestión COD sigue con la lista de siempre.
+ */
+export function useCcMesaAcceso(): boolean {
+  const { auth } = useAuth();
+  const query = useQuery<boolean>({
+    queryKey: ["cc-mesa-acceso", auth?.user?.id],
+    queryFn: ({ signal }) => getMesaCcAcceso(signal),
+    enabled: !!auth?.accessToken,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  return query.data === true;
+}
 
 /** CRM v16 fase 5: cola agrupada de la Mesa de la caller (Gestión COD). */
 export function useCcMesa(filters: MesaFilters, enabled = true) {
   const { auth } = useAuth();
   const queryClient = useQueryClient();
   const companyId = auth?.company?.id;
+  const acceso = useCcMesaAcceso();
   useEffect(() => {
     const changed = (event: Event) => {
-      if (!companyId || (event as CustomEvent<{ companyId?: string }>).detail?.companyId !== companyId) return;
+      if (
+        !companyId ||
+        (event as CustomEvent<{ companyId?: string }>).detail?.companyId !== companyId
+      )
+        return;
       void queryClient.invalidateQueries({ queryKey: ["cc-mesa"] });
     };
     window.addEventListener("commercial-leads:changed", changed);
@@ -19,7 +45,7 @@ export function useCcMesa(filters: MesaFilters, enabled = true) {
   return useQuery<MesaResponse>({
     queryKey: ["cc-mesa", companyId, auth?.user?.id, filters],
     queryFn: ({ signal }) => getMesaCc(filters, signal),
-    enabled: enabled && !!auth?.accessToken && filters.storeIds.length > 0,
+    enabled: enabled && acceso && !!auth?.accessToken && filters.storeIds.length > 0,
     retry: false,
     refetchInterval: 30_000,
     staleTime: 15_000,
@@ -34,7 +60,9 @@ export type CcCodVista = "mesa" | "lista";
 export function readCcCodVista(userId?: string | null): CcCodVista {
   if (typeof window === "undefined") return "mesa";
   try {
-    return window.localStorage.getItem(`${VISTA_KEY}:${userId ?? "anon"}`) === "lista" ? "lista" : "mesa";
+    return window.localStorage.getItem(`${VISTA_KEY}:${userId ?? "anon"}`) === "lista"
+      ? "lista"
+      : "mesa";
   } catch {
     return "mesa";
   }

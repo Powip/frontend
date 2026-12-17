@@ -41,7 +41,7 @@ import { useAgentes } from "@/hooks/useAgentes";
 import { useAsignacionCc } from "@/hooks/useAsignacionCc";
 import { CcRepartoSwitch } from "@/components/atencion-cliente/cc-v2/CcRepartoSwitch";
 import { CcMesaView } from "@/components/atencion-cliente/cc-v2/mesa/CcMesaView";
-import { readCcCodVista, saveCcCodVista, type CcCodVista } from "@/hooks/useCcMesa";
+import { readCcCodVista, saveCcCodVista, useCcMesaAcceso, type CcCodVista } from "@/hooks/useCcMesa";
 import { ABRIR_MESA_EVENTO } from "@/components/atencion-cliente/cc-v2/mesa/MesaOrderBanner";
 import { canManageCustomerServiceOrder } from "@/utils/customerServiceOrderAccess";
 import { apiErrorMessage } from "@/lib/orderStock";
@@ -164,7 +164,9 @@ export default function AtencionClientePage() {
     setCodVista(vista);
     saveCcCodVista(auth?.user?.id, vista);
   };
-  const mesaActiva = l1 === "cod" && codVista === "mesa" && !movimientosActive && !cierreDiaActive;
+  // Mesa en prueba: solo las cuentas que ms-ventas abre (CC_MESA_ACCESS_EMAILS). Las demás ven la Lista de siempre, sin selector.
+  const mesaAcceso = useCcMesaAcceso();
+  const mesaActiva = mesaAcceso && l1 === "cod" && codVista === "mesa" && !movimientosActive && !cierreDiaActive;
   const [activeRootTab, setActiveRootTab] = useState("cc");
   const legacyTabActive = activeRootTab === "preventa" || activeRootTab === "correcciones";
 
@@ -602,9 +604,9 @@ export default function AtencionClientePage() {
                 />
               </div>
 
-              {l1 === "cod" && !movimientosActive && !cierreDiaActive && (
+              {mesaAcceso && l1 === "cod" && !movimientosActive && !cierreDiaActive && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-6 pt-2">
-                  <div role="group" aria-label="Vista de Gestión COD" className="inline-flex rounded-lg border bg-white p-0.5 dark:bg-slate-800">
+                  <fieldset aria-label="Vista de Gestión COD" className="m-0 inline-flex min-w-0 rounded-lg border bg-white p-0.5 dark:bg-slate-800">
                     {([["mesa", "Mesa de trabajo"], ["lista", "Lista (como hoy)"]] as const).map(([vista, label]) => (
                       <button
                         key={vista}
@@ -616,7 +618,7 @@ export default function AtencionClientePage() {
                         {label}
                       </button>
                     ))}
-                  </div>
+                  </fieldset>
                   <p className="text-xs text-muted-foreground">
                     Toda la gestión es por WhatsApp: escribir, llamar y cobrar el adelanto desde aquí. Al confirmar, el pedido pasa a Comercial › Ventas.
                   </p>

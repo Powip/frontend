@@ -150,7 +150,7 @@ jest.mock('@/components/atencion-cliente/IncompleteOrdersTab', () => stub('Incom
 jest.mock('@/components/eva/SendToEvaButton', () => stub('SendToEvaButton'));
 // La Mesa (fase 5) se prueba aparte; estos flujos usan la Lista.
 jest.mock('@/components/atencion-cliente/cc-v2/mesa/CcMesaView', () => ({ CcMesaView: () => <div data-testid='cc-mesa-view' /> }));
-jest.mock('@/hooks/useCcMesa', () => ({ readCcCodVista: jest.fn(() => 'lista'), saveCcCodVista: jest.fn() }));
+jest.mock('@/hooks/useCcMesa', () => ({ readCcCodVista: jest.fn(() => 'lista'), saveCcCodVista: jest.fn(), useCcMesaAcceso: jest.fn(() => true) }));
 jest.mock('@/components/ui/date-range-picker', () => ({
   DateRangePicker: ({ onDateChange }: { onDateChange: (d: unknown) => void }) => {
     const React = require('react');
