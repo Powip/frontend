@@ -139,7 +139,8 @@ export function HoursByTypeSection({
       </div>
       <p className="mt-3 mb-0 text-xs text-wa-muted">
         Las conversaciones que inicia el cliente se responden siempre. Cobranza, postventa y
-        difusiones guardan su horario aquí; los envíos automáticos todavía no lo aplican.
+        difusiones salen solo en su horario: fuera de él esperan a la siguiente ventana. El aviso de saldo
+        usa cobranza; «entregado» y la encuesta usan postventa; las difusiones respetan además el tope semanal.
       </p>
     </WaCard>
   );
