@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Send,
   SlidersHorizontal,
+  Timer,
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -23,6 +24,7 @@ const TAB_ICONS: Record<WhatsAppTab, LucideIcon> = {
   [WHATSAPP_TABS.SCHEDULING]: Clock,
   [WHATSAPP_TABS.CONVERSATIONS]: MessageSquare,
   [WHATSAPP_TABS.HISTORY]: Send,
+  [WHATSAPP_TABS.HOURS]: Timer,
   [WHATSAPP_TABS.SETTINGS]: SlidersHorizontal,
 };
 
@@ -43,14 +45,14 @@ export function WhatsAppPageHeader({ status }: { status: ReactNode }) {
             Configuración
           </Link>
           <span aria-hidden="true">›</span>
-          <span aria-current="page">WhatsApp</span>
+          <span aria-current="page">WhatsApp y canales</span>
         </nav>
         <h1 className="my-1 text-balance text-[22px] font-bold leading-[1.2] text-wa-fg sm:text-[26px]">
-          Notificaciones por WhatsApp
+          WhatsApp y canales
         </h1>
         <p className="m-0 max-w-[62ch] text-wa-muted">
-          Conecta tu número de WhatsApp Business y avisa a tus clientes en cada etapa del envío con
-          su link de rastreo POWIP.
+          Conecta tus números y cuentas una sola vez. Lo usan los avisos de envío, Ventas por chat,
+          Gestión CC y Pau.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2.5">{status}</div>
@@ -104,7 +106,7 @@ export function WhatsAppTabsShell({
 }: WhatsAppTabsShellProps) {
   return (
     <Tabs value={value} onValueChange={onValueChange} className="w-full min-w-0 gap-0">
-      <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto rounded-xl border border-wa-border bg-wa-surface-2 p-1 text-wa-muted">
+      <TabsList className="h-auto w-fit max-w-full justify-start gap-1 overflow-x-auto rounded-xl md:flex-wrap border border-wa-border bg-wa-surface-2 p-1 text-wa-muted">
         {WHATSAPP_TAB_DEFINITIONS.map((tab) => {
           const Icon = TAB_ICONS[tab.key];
           return (

@@ -11,6 +11,11 @@ let mockLabelsDialog: ReactNode = null;
 let mockLabelsTab: 'picking' | 'despacho' | null = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
+// «WhatsApp y canales» va con el CRM (react-query); aquí no hay QueryClientProvider.
+jest.mock('@/hooks/useCrmPlan', () => ({
+  ...jest.requireActual('@/hooks/useCrmPlan'),
+  useCrmAccess: () => ({ data: { allowed: false } }),
+}));
 jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
   useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog, currentTab: () => mockLabelsTab }),
 }));

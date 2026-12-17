@@ -48,6 +48,8 @@ export interface SettingsViewProps {
   mutations: SettingsMutations;
   onOpenTab: (tab: WhatsAppTab) => void;
   onRetry?: () => void;
+  /** CRM v16 · 20.8: con Ventas por chat, explica qué cubre cada lista de bajas. */
+  crmOptOutNote?: boolean;
 }
 
 export function SettingsView({
@@ -71,6 +73,7 @@ export function SettingsView({
   mutations,
   onOpenTab,
   onRetry,
+  crmOptOutNote = false,
 }: SettingsViewProps) {
   const pending = (handler: unknown) => (handler ? null : SETTINGS_PENDING_REASON);
   const optOutPermission = getPermissionBlockReason(
@@ -107,6 +110,7 @@ export function SettingsView({
           optOutPermission,
         )}
         mutations={mutations}
+        crmNote={crmOptOutNote}
       />
       <AlertsSection
         settings={alertSettings}

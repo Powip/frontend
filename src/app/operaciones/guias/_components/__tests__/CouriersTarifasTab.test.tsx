@@ -8,6 +8,7 @@ jest.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams
 let mockRole = "ADMINISTRADOR";
 const mockTemplates = templatesResponse();
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "co-1" }, user: { email: "ops@empresa.pe", role: mockRole } } }) }));
+jest.mock("@/hooks/useCrmPlan", () => ({ useCrmAccess: () => ({ data: { allowed: false } }) }));
 jest.mock("@/hooks/useOrderLabels", () => ({ useLabelTemplates: () => ({ data: mockTemplates }) }));
 jest.mock("@/features/shipping/couriers/CourierCardsTable", () => ({
   __esModule: true,

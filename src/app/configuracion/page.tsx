@@ -14,6 +14,7 @@ import {
   WHATSAPP_TAB_ROUTE,
 } from "@/config/permissions.config";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
 import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
 import { RUTA_CLAVE_AGENTE } from "@/features/agente/agenteApi";
 import { useAgenteClave } from "@/features/agente/useAgenteClave";
@@ -40,6 +41,8 @@ interface ConfigSection {
 
 export default function ConfiguracionPage() {
   const { auth } = useAuth();
+  // «WhatsApp y canales» va con el CRM: lo decide ms-crm, sin listas de correos.
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
   const labelsEnabled = useOrderLabelsEnabled();
   const isAdmin = auth?.user?.role === "ADMINISTRADOR";
   // Quién ve la clave de Pau principal lo decide ms-agente (dueño o administrador de la empresa).
@@ -98,11 +101,11 @@ export default function ConfiguracionPage() {
       color: "text-indigo-600",
       bgColor: "bg-indigo-50",
     },
-    ...(canSeeWhatsAppTab(auth?.user?.email)
+    ...(canSeeWhatsAppTab(crmAccess.data?.allowed)
       ? [
           {
-            title: "Notificaciones por WhatsApp",
-            description: "Avisos de envío por WhatsApp y conversaciones con tus clientes",
+            title: "WhatsApp y canales",
+            description: "Números, plantillas, avisos de envío, horarios y canales de mensajes",
             icon: WhatsAppIcon,
             href: WHATSAPP_TAB_ROUTE,
             color: "text-emerald-600",

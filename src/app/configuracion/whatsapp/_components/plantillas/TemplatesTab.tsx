@@ -1,8 +1,10 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { listWhatsAppCampaigns } from "@/features/whatsapp/api/campaigns.api";
 import { getWhatsAppRules } from "@/features/whatsapp/api/rules.api";
 import {
   createWhatsAppTemplate,
@@ -25,6 +27,16 @@ import { toWhatsAppTemplate } from "@/features/whatsapp/mappers/to-whatsapp-temp
 import type { WhatsAppResourceState } from "@/features/whatsapp/models/resource-state.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
 import type { TemplateEditorValues } from "@/features/whatsapp/schemas/template-editor.schema";
+import {
+  addUseById,
+  addUseByName,
+  crmObjectiveToUseGroup,
+  emptyTemplateUseIndex,
+  ruleKeyToUseGroup,
+  type TemplateUseIndex,
+} from "@/features/whatsapp/utils/template-use-groups";
+import { useCrmAccess } from "@/hooks/useCrmPlan";
+import { listBroadcasts, listFollowupRules } from "@/services/crmService";
 import { TemplateEditorDialog, type TemplateEditorMode } from "./TemplateEditorDialog";
 import { type TemplateApprovedNotice, TemplatesListView } from "./TemplatesListView";
 
@@ -88,6 +100,50 @@ async function loadUsageByTemplate(
 }
 
 /**
+ * CRM v16 · 20.3: usos de cada plantilla para el filtro «por uso». Cada fuente que falla se
+ * salta (la plantilla queda sin ese uso) sin romper la lista.
+ */
+export async function loadTemplateUseIndex(
+  storeId: string | null,
+  hasCrm: boolean,
+): Promise<TemplateUseIndex> {
+  const index = emptyTemplateUseIndex();
+  const safe = async <T,>(label: string, fn: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await fn();
+    } catch (error) {
+      console.error(`No se pudo leer ${label} para el filtro por uso:`, error);
+      return null;
+    }
+  };
+  const [rules, campaigns, followups, broadcasts] = await Promise.all([
+    storeId && isWhatsAppContractAvailable("rules")
+      ? safe("las reglas", async () => {
+          const r = (await getWhatsAppRules(storeId)) as unknown as {
+            items?: Array<{ key: string; templateId: string | null }>;
+          };
+          return r.items ?? [];
+        })
+      : null,
+    storeId && isWhatsAppContractAvailable("campaigns")
+      ? safe("los envíos programados", () => listWhatsAppCampaigns(storeId))
+      : null,
+    hasCrm ? safe("los seguimientos", listFollowupRules) : null,
+    hasCrm ? safe("las difusiones", listBroadcasts) : null,
+  ]);
+  for (const rule of rules ?? []) {
+    const group = ruleKeyToUseGroup(rule.key);
+    if (rule.templateId && group) addUseById(index, rule.templateId, group);
+  }
+  for (const campaign of campaigns ?? []) addUseById(index, campaign.templateId, "difusiones");
+  for (const rule of followups ?? []) {
+    if (rule.templateName) addUseByName(index, rule.templateName, crmObjectiveToUseGroup(rule.objective));
+  }
+  for (const b of broadcasts ?? []) addUseByName(index, b.templateName, "difusiones");
+  return index;
+}
+
+/**
  * «Guardar y reenviar a revisión»: si el editor abrió una plantilla que Meta deja editar
  * (aprobada, rechazada o pausada), se edita esa misma; si no, se crea una nueva.
  */
@@ -109,6 +165,14 @@ export function TemplatesTab({ canManage, businessName, onActivateRule }: Templa
   const stores = auth?.company?.stores ?? [];
   const storeId =
     stores.find((store) => store.id === selectedStoreId)?.id ?? stores[0]?.id ?? null;
+
+  const crmAccess = useCrmAccess(!!auth?.company?.id);
+  const hasCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
+  const useIndex = useQuery({
+    queryKey: ["whatsapp", "template-uses", storeId, hasCrm],
+    queryFn: () => loadTemplateUseIndex(storeId, hasCrm),
+    staleTime: 60_000,
+  }).data;
 
   // C-14: pedidos reales para la vista previa del editor. Se piden al abrirlo.
   const [sampleOrders, setSampleOrders] = useState<WhatsAppTemplateSampleOrder[] | null>(null);
@@ -265,6 +329,7 @@ export function TemplatesTab({ canManage, businessName, onActivateRule }: Templa
         onEdit={(template) => openEditor({ kind: "edit", template })}
         onDuplicate={(template) => openEditor({ kind: "duplicate", template })}
         onRetry={fetchTemplates}
+        useIndex={useIndex}
         approvedNotice={buildApprovedNotice(approvedTemplate, {
           canActivateRule: canManage,
           onActivateRule,

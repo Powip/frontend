@@ -210,10 +210,10 @@ export function useSendTemplate(conversationId: string) {
 }
 
 /** Conteos de los indicadores. Se refresca con el SSE y cada 60 s. */
-export function useInboxSummary(storeId?: string) {
+export function useInboxSummary(storeId?: string, queue?: string) {
   return useQuery({
-    queryKey: [...crmKeys.summary, storeId ?? "all"],
-    queryFn: () => getInboxSummary(storeId),
+    queryKey: queue ? [...crmKeys.summary, storeId ?? "all", queue] : [...crmKeys.summary, storeId ?? "all"],
+    queryFn: () => getInboxSummary(storeId, queue),
     retry: false,
     refetchInterval: 60_000,
   });

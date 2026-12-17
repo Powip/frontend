@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { crmError } from "@/services/crmService";
@@ -91,7 +92,18 @@ function AjustesContent() {
       {data && (
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <div id="aj-equipo" className="scroll-mt-4 space-y-4">
-            <MemberStoresCard settings={data} />
+            {/* Con colas activas, tiendas y colas de cada persona se editan juntas en «Equipo y colas». */}
+            {data.queuesEnabled ? (
+              <p className="rounded-md border bg-card p-4 text-xs text-muted-foreground" data-testid="member-stores-moved">
+                Las tiendas de cada persona ahora se eligen en{" "}
+                <Link href="/comercial/ventas-chat/colas" className="font-medium text-primary underline">
+                  Equipo y colas
+                </Link>
+                , junto con sus colas.
+              </p>
+            ) : (
+              <MemberStoresCard settings={data} />
+            )}
             <CodCard settings={data} />
             <AttributionCard settings={data} />
           </div>

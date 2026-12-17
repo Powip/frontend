@@ -27,6 +27,8 @@ export interface StorePolicy {
   discountCap: number;
   promoText: string;
   quantityPromos: QuantityPromo[];
+  /** Precio de pauta y promo de Core a la vez: «menor» (de fábrica), «promo» o «pauta» (v16, 17.2). */
+  promoPriceRule?: "menor" | "promo" | "pauta";
 }
 
 export type SavePolicyInput = Omit<StorePolicy, "saved">;

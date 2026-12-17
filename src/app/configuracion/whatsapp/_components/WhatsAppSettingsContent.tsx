@@ -7,6 +7,7 @@ import { ViewedStoreProvider } from "./viewed-store-context";
 import { WhatsAppConnectionStatusPill } from "./WhatsAppConnectionStatusPill";
 import { WhatsAppPageFrame, WhatsAppPageHeader } from "./WhatsAppPageLayout";
 import { WhatsAppTabs } from "./WhatsAppTabs";
+import { InboxBanner } from "./InboxBanner";
 
 export function WhatsAppSettingsContent() {
   const { auth } = useAuth();
@@ -22,6 +23,7 @@ export function WhatsAppSettingsContent() {
     <ViewedStoreProvider>
       <WhatsAppPageFrame>
         <WhatsAppPageHeader status={<WhatsAppConnectionStatusPill />} />
+        <InboxBanner />
         <WhatsAppTabs access={access} businessName={businessName} />
       </WhatsAppPageFrame>
     </ViewedStoreProvider>

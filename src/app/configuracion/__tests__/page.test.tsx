@@ -8,6 +8,8 @@ jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: jest.fn(() => false) }));
 jest.mock("@/components/header/HeaderConfig", () => ({ HeaderConfig: () => null }));
 jest.mock("../_components/HelpSection", () => ({ HelpHeaderLink: () => null, HelpSection: () => null }));
+let mockCrmAllowed = false;
+jest.mock("@/hooks/useCrmPlan", () => ({ useCrmAccess: () => ({ data: { allowed: mockCrmAllowed } }) }));
 jest.mock("@/features/agente/useAgenteClave", () => ({ useAgenteClave: jest.fn(() => ({ puede: false })) }));
 
 const asRole = (role: string, email?: string) =>
@@ -46,14 +48,16 @@ describe("Configuración (hub)", () => {
     expect(screen.queryByText("Usuarios y almacenes")).not.toBeInTheDocument();
   });
 
-  it("solo joel@aranni.com.pe ve la tarjeta de WhatsApp", () => {
-    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
-    const { unmount } = render(<ConfiguracionPage />);
-    expect(screen.getByText("Notificaciones por WhatsApp").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
-    unmount();
+  it("la tarjeta de WhatsApp sale a quien entra al CRM, sin mirar el correo", () => {
     asRole("ADMINISTRADOR", "demo@tienda.pe");
+    mockCrmAllowed = true;
+    const { unmount } = render(<ConfiguracionPage />);
+    expect(screen.getByText("WhatsApp y canales").closest("a")).toHaveAttribute("href", "/configuracion/whatsapp");
+    unmount();
+    mockCrmAllowed = false;
+    asRole("ADMINISTRADOR", "joel@aranni.com.pe");
     render(<ConfiguracionPage />);
-    expect(screen.queryByText("Notificaciones por WhatsApp")).not.toBeInTheDocument();
+    expect(screen.queryByText("WhatsApp y canales")).not.toBeInTheDocument();
   });
 
   it("solo joel@aranni.com.pe ve la tarjeta «Marca del rastreo»", () => {
@@ -142,9 +146,11 @@ describe("Etiquetas e impresión", () => {
     expect(hrefs[hrefs.length - 1]).toBe(ETIQUETAS_HREF);
     expect(hrefs.indexOf("/configuracion/integraciones")).toBe(hrefs.length - 2);
     unmount();
-    // Con las tarjetas de prueba por correo (WhatsApp y Marca del rastreo) sigue siendo la última.
+    // Con las tarjetas de WhatsApp (va con el CRM) y Marca del rastreo (por correo) sigue siendo la última.
     asRole("ADMINISTRADOR", "joel@aranni.com.pe");
+    mockCrmAllowed = true;
     render(<ConfiguracionPage />);
+    mockCrmAllowed = false;
     hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("/configuracion/whatsapp");
     expect(hrefs).toContain("/configuracion/rastreo-marca");

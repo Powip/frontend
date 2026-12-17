@@ -24,14 +24,16 @@ interface Props {
   onChange: (next: InboxIndicator | null) => void;
   /** Tienda elegida; sin valor = todas. */
   storeId?: string;
+  /** Cola elegida (solo con colas activas). */
+  queue?: string;
 }
 
 const money = (v: number) =>
   `S/ ${v.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Tarjetas KPI sobre la Bandeja. Cada indicador filtra la lista; otro clic lo quita. */
-export default function InboxIndicators({ active, onChange, storeId }: Props) {
-  const q = useInboxSummary(storeId);
+export default function InboxIndicators({ active, onChange, storeId, queue }: Props) {
+  const q = useInboxSummary(storeId, queue);
   const d: Partial<InboxSummary> | undefined = q.data;
   if (!d) return null;
 

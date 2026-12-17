@@ -95,10 +95,13 @@ export interface ConnectionViewProps {
   onRetry?: () => void;
   /** Selector «Número para los avisos» de una tienda sin número propio (lo pone la pestaña). */
   renderNotificationNumber?: (store: { id: string; name: string }) => ReactNode;
+  /** CRM v16 · 20.2: Instagram, Messenger y TikTok (lo pone la pestaña). */
+  otherChannels?: ReactNode;
 }
 
 export function ConnectionView({
   renderNotificationNumber,
+  otherChannels,
   stores,
   storeId,
   onStoreChange,
@@ -332,6 +335,8 @@ export function ConnectionView({
           onScan={() => setSignup({ storeId: store.id, mode: "qr" })}
         />
       )}
+
+      {otherChannels}
 
       {renderNotificationNumber?.(store)}
 
