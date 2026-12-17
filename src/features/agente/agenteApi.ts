@@ -93,8 +93,13 @@ export async function aceptarPrivacidad(): Promise<void> {
   await axiosAuth.post(`${AGENTE_URL}/agente/privacidad`);
 }
 
+/** Sin este límite, un pedido que nunca contesta deja el chat en «Revisando…» y no deja escribir más. */
+export const ESPERA_MAXIMA_MS = 90_000;
+
 export async function enviarMensaje(input: AgenteMensajeInput): Promise<AgenteRespuesta> {
-  const { data } = await axiosAuth.post<AgenteRespuesta>(`${AGENTE_URL}/agente/mensaje`, input);
+  const { data } = await axiosAuth.post<AgenteRespuesta>(`${AGENTE_URL}/agente/mensaje`, input, {
+    timeout: ESPERA_MAXIMA_MS,
+  });
   return data;
 }
 
@@ -185,17 +190,27 @@ export async function quitarAgenteClave(): Promise<AgenteClaveEstado> {
   return data;
 }
 
-/** Texto para el usuario a partir de un error de la API del agente. */
+/** Textos que pone el servidor o la red por su cuenta, en inglés: no le sirven al usuario. */
+const TEXTO_TECNICO =
+  /^(internal server error|bad request|unauthorized|forbidden|not found|service unavailable|bad gateway|gateway timeout|request entity|payload too large|too many requests|throttler|cannot )/i;
+
+/** Texto para el usuario a partir de un error de la API del agente: qué pasó y qué hacer. */
 export function mensajeDeError(error: unknown): string {
-  if (axios.isAxiosError<{ message?: unknown; code?: unknown }>(error)) {
-    const status = error.response?.status;
-    const message = error.response?.data?.message;
-    if (typeof message === "string" && message.trim()) return message;
-    if (Array.isArray(message) && typeof message[0] === "string") return message[0];
-    if (status === 429) return "Hiciste muchas preguntas seguidas. Espera unos minutos.";
-    if (status === 401) return "Tu sesión venció. Vuelve a iniciar sesión.";
-    if (status === 403) return "Tu cuenta no tiene acceso a Pau.";
-    if (!error.response) return "No se pudo conectar con Pau.";
+  if (!axios.isAxiosError<{ message?: unknown; code?: unknown }>(error)) {
+    return "Pau no pudo responder. Envía tu mensaje otra vez.";
   }
-  return "Pau no pudo responder. Intenta de nuevo.";
+  if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+    return "Pau tardó demasiado en responder. Envía tu mensaje otra vez; si vuelve a pasar, pide algo más corto.";
+  }
+  if (!error.response) return "No pude conectarme con Pau. Revisa tu internet y envía tu mensaje otra vez.";
+  const status = error.response.status;
+  if (status === 401) return "Tu sesión venció. Vuelve a iniciar sesión.";
+  const message = error.response.data?.message;
+  if (typeof message === "string" && message.trim() && !TEXTO_TECNICO.test(message.trim())) return message;
+  if (status === 429) return "Hiciste muchas preguntas seguidas. Espera unos minutos y envía tu mensaje otra vez.";
+  if (status === 403) return "Tu cuenta no tiene acceso a Pau. Pídele acceso al dueño de tu empresa.";
+  if (status === 400 || status === 413) {
+    return "Pau no pudo leer tu mensaje. Recarga la página (tecla F5) y envíalo otra vez.";
+  }
+  return "Pau tuvo un problema y no respondió. Espera un minuto y envía tu mensaje otra vez.";
 }
