@@ -17,6 +17,12 @@ export interface MensajeChat {
   errorAccion?: string;
   reporte?: AgenteReporte | null;
   sugerencias?: string[];
+  fuente?: string | null;
+  enlace?: string | null;
+  aprendizaje?: { texto: string; categoria: string } | null;
+  estadoAprendizaje?: "guardando" | "guardada" | "propuesta" | "descartada";
+  errorAprendizaje?: string;
+  voto?: "util" | "no_util";
 }
 
 /** Últimos turnos válidos para que el agente entienda «estos pedidos» o «sigue sin funcionar». */

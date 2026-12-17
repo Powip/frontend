@@ -52,6 +52,14 @@ export interface AgenteRespuesta {
   accion: AgenteAccion | null;
   reporte: AgenteReporte | null;
   sugerencias: string[];
+  /** prueba, completa o básica (sin IA). */
+  modo?: { modo: "prueba" | "completa" | "basica" } | null;
+  /** De dónde salió la respuesta. */
+  fuente?: string | null;
+  /** El usuario contó una regla del negocio: se ofrece guardarla como ficha. */
+  aprendizaje?: { texto: string; categoria: string } | null;
+  /** Sin IA: dónde conectar la llave o comprar créditos. */
+  enlace?: string | null;
 }
 
 export interface AgenteConfirmacion {
