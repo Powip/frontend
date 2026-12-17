@@ -8,7 +8,16 @@ export type ModoPau = "prueba" | "completa" | "basica";
 export interface EstadoModo {
   modo: ModoPau;
   origen: "propia" | "creditos" | "powip" | "ninguno";
-  motivo: "tope" | "prueba_vencida" | "sin_llave" | null;
+  motivo: "tope" | "limite_dia" | "prueba_vencida" | "sin_llave" | null;
+}
+
+/** Gasto de IA de hoy (hora de Lima) contra el límite diario de una empresa con créditos de Powip. */
+export interface LimiteDia {
+  usd: number;
+  gastadoUsd: number;
+  porcentaje: number;
+  aviso80: boolean;
+  lleno: boolean;
 }
 
 export interface PruebaPau {
@@ -44,6 +53,7 @@ export interface Resumen {
   prueba: PruebaPau | null;
   porcentaje: number;
   aviso80: boolean;
+  limiteDia: LimiteDia | null;
   salud: number;
   listo: number;
   hechos: number;
@@ -126,6 +136,7 @@ export interface Consumo {
   faltaModelo: boolean;
   porcentaje: number;
   aviso80: boolean;
+  limiteDia: LimiteDia | null;
   uso: { preguntasHoy: number; preguntasMes: number; costoMesUsd: number };
   tope: { preguntasDia: number; usdMes: number };
   nivel: NivelTope | null;

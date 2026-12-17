@@ -40,6 +40,7 @@ const consumo = (extra: Partial<DatosConsumo> = {}): DatosConsumo => ({
   faltaModelo: false,
   porcentaje: 0,
   aviso80: false,
+  limiteDia: null,
   uso: { preguntasHoy: 3, preguntasMes: 40, costoMesUsd: 0 },
   tope: { preguntasDia: 150, usdMes: 10 },
   nivel: null,
@@ -124,6 +125,34 @@ describe("Consumo y llave de IA", () => {
     mockApi.fijarTope.mockResolvedValue(consumo());
     fireEvent.click(alto);
     await waitFor(() => expect(mockApi.fijarTope).toHaveBeenCalledWith("alto"));
+  });
+
+  it("con créditos muestra «hoy llevas X de Y»: avisa al 80 % y al llegar al límite dice que vuelva mañana", async () => {
+    const creditos = { modo: "completa" as const, origen: "creditos" as const, motivo: null };
+    mockApi.getConsumo.mockResolvedValue(consumo({ modo: creditos, limiteDia: { usd: 0.6, gastadoUsd: 0.3, porcentaje: 50, aviso80: false, lleno: false } }));
+    const primero = conQuery(<Consumo onGuia={jest.fn()} />);
+    const bloque = await screen.findByTestId("limite-dia");
+    expect(within(bloque).getByText("Hoy llevas US$ 0.30 de US$ 0.60")).toBeInTheDocument();
+    expect(within(bloque).queryByRole("alert")).not.toBeInTheDocument();
+    primero.unmount();
+
+    mockApi.getConsumo.mockResolvedValue(consumo({ modo: creditos, limiteDia: { usd: 0.6, gastadoUsd: 0.5, porcentaje: 83, aviso80: true, lleno: false } }));
+    const segundo = conQuery(<Consumo onGuia={jest.fn()} />);
+    expect(await screen.findByText(/Llevas el 80 % del límite de hoy/)).toBeInTheDocument();
+    segundo.unmount();
+
+    mockApi.getConsumo.mockResolvedValue(
+      consumo({ modo: { modo: "basica", origen: "creditos", motivo: "limite_dia" }, limiteDia: { usd: 0.6, gastadoUsd: 0.62, porcentaje: 100, aviso80: false, lleno: true } }),
+    );
+    conQuery(<Consumo onGuia={jest.fn()} />);
+    expect(await screen.findByText(/Llegaste al límite de hoy; vuelve mañana\./)).toBeInTheDocument();
+  });
+
+  it("con llave propia no hay bloque de límite diario", async () => {
+    mockApi.getConsumo.mockResolvedValue(consumo({ modo: { modo: "completa", origen: "propia", motivo: null } }));
+    conQuery(<Consumo onGuia={jest.fn()} />);
+    await screen.findByTestId("creditos");
+    expect(screen.queryByTestId("limite-dia")).not.toBeInTheDocument();
   });
 
   it("«Pau me guía paso a paso» pide la guía", async () => {

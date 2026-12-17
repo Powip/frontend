@@ -202,6 +202,26 @@ export function Consumo({ onGuia }: { onGuia: () => void }) {
             ? ` · costo estimado US$ ${datos.uso.costoMesUsd.toFixed(2)} de US$ ${datos.tope.usdMes}`
             : ""}
         </p>
+        {datos.limiteDia ? (
+          <div className="mt-3" data-testid="limite-dia">
+            <div className="flex items-center justify-between text-sm">
+              <span>Límite de hoy</span>
+              <span className="font-medium">
+                Hoy llevas US$ {datos.limiteDia.gastadoUsd.toFixed(2)} de US$ {datos.limiteDia.usd.toFixed(2)}
+              </span>
+            </div>
+            <Barra porcentaje={datos.limiteDia.porcentaje} etiqueta="Uso del límite de hoy" className="mt-1" />
+            {datos.limiteDia.lleno ? (
+              <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-200">
+                Llegaste al límite de hoy; vuelve mañana. Pau sigue en modo básico hasta que empiece el día (hora de Lima).
+              </p>
+            ) : datos.limiteDia.aviso80 ? (
+              <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                Llevas el 80 % del límite de hoy. Al llegar al 100 % Pau seguirá sin IA hasta mañana.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <fieldset className="mt-4">
           <legend className="text-sm font-medium">Tope diario y mensual</legend>

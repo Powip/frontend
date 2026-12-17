@@ -214,6 +214,7 @@ describe("Pantalla de Pau", () => {
       prueba: null,
       porcentaje: 0,
       aviso80: false,
+      limiteDia: null,
       salud: 60,
       listo: 60,
       hechos: 6,
