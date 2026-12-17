@@ -7,7 +7,7 @@ export const claveKey = (userId?: string, companyId?: string) => ["agente-clave"
 
 /**
  * Estado de la clave de IA de Pau principal. Quién puede verla y cambiarla lo decide ms-agente
- * (variable AGENTE_CLAVE_EMAILS): aquí no hay correos fijos. La clave nunca llega al navegador.
+ * (quien usa Pau y es dueño o administrador, revisado en el servidor; sin Pau responde 403 y aquí queda puede=false). La clave nunca llega al navegador.
  */
 export function useAgenteClave() {
   const { auth } = useAuth();

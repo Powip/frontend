@@ -23,6 +23,7 @@ jest.mock("../agenteApi", () => ({
   cancelarAccion: (...a: unknown[]) => mockApi.cancelarAccion(...a),
   getAgenteUso: (...a: unknown[]) => mockApi.getAgenteUso(...a),
   mensajeDeError: () => "error de prueba",
+  errorPideClave: (e: unknown) => (e as { pideClave?: boolean })?.pideClave === true,
   RUTA_CLAVE_AGENTE: "/configuracion/pau-principal",
 }));
 
@@ -75,6 +76,17 @@ describe("AgenteChat", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
     expect(screen.getByText(/^Falta la clave de IA\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Poner la clave de IA/ }));
+    expect(mockPush).toHaveBeenCalledWith("/configuracion/pau-principal");
+  });
+
+  it("si el proveedor rechaza la clave o falta el modelo, el error trae botón al apartado de la clave", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: true });
+    mockApi.enviarMensaje.mockRejectedValue({ pideClave: true });
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hola" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enviar/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Ir a Clave API del agente Pau principal/ }));
     expect(mockPush).toHaveBeenCalledWith("/configuracion/pau-principal");
   });
 
