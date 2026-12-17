@@ -20,6 +20,7 @@ import {
 import { conversationAgentsFixture } from "@/mocks/whatsapp/whatsapp-conversation.fixtures";
 import { schedulingTemplatesFixture } from "@/mocks/whatsapp/whatsapp-scheduling.fixtures";
 import { ConnectionView, type ConnectionViewProps } from "../ConnectionView";
+import { LegacyCards } from "./LegacyCards";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -78,14 +79,9 @@ const section = (name: string) => screen.getByRole("region", { name });
 describe("Conexión sin backend", () => {
   it("no da por desconectada ni conectada a la tienda y bloquea acciones", () => {
     render(<ConnectionView {...props()} />);
-    expect(screen.getByText("Estado de conexión pendiente de integración")).toBeInTheDocument();
+    expect(screen.queryByText("Estado de conexión pendiente de integración")).not.toBeInTheDocument();
     expect(within(section("Tipo de conexión")).queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByText(/Desconectado|Sin conectar/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Enviar prueba" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    expect(within(section("Costo de los mensajes")).queryByRole("table")).not.toBeInTheDocument();
   });
 });
 
@@ -94,13 +90,9 @@ describe("Tipo de conexión", () => {
     within(section("Tipo de conexión")).getByRole("listitem", { name });
 
   it.each([
-    [WHATSAPP_CONNECTION_TYPES.API, /API oficial de WhatsApp/, "Conectado · API oficial"],
-    [
-      WHATSAPP_CONNECTION_TYPES.COEXISTENCE,
-      /API \+ app WhatsApp Business/,
-      "Conectado · API + app Business",
-    ],
-  ])("marca el tipo real (%s) sin ofrecer cambiarlo", (connectionType, name, label) => {
+    [WHATSAPP_CONNECTION_TYPES.API, /API oficial de WhatsApp/],
+    [WHATSAPP_CONNECTION_TYPES.COEXISTENCE, /API \+ app WhatsApp Business/],
+  ])("marca el tipo real (%s) sin ofrecer cambiarlo", (connectionType, name) => {
     render(
       <ConnectionView
         {...connected({
@@ -117,7 +109,7 @@ describe("Tipo de conexión", () => {
     ).toHaveLength(1);
     expect(within(types).queryByRole("radio")).not.toBeInTheDocument();
     expect(within(types).queryByRole("button", { name: "Cambiar" })).not.toBeInTheDocument();
-    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
   });
 
   it("explica lo que «Solo app» no hace", () => {
@@ -152,7 +144,7 @@ describe("Tipo de conexión", () => {
 
 describe("Número conectado", () => {
   it("muestra los datos de Meta y copia IDs", () => {
-    render(<ConnectionView {...connected()} />);
+    render(<LegacyCards {...connected()} />);
     const number = section("Número conectado");
     expect(within(number).getByText("LIVII Store")).toBeInTheDocument();
     expect(within(number).getByText("Alta")).toBeInTheDocument();
@@ -165,7 +157,7 @@ describe("Número conectado", () => {
 
   it("los datos faltantes dicen «Sin dato» y no se convierten en cero", () => {
     render(
-      <ConnectionView
+      <LegacyCards
         {...connected({ account: { kind: "ready", data: partialAccountFixture } })}
       />,
     );
@@ -178,7 +170,7 @@ describe("Número conectado", () => {
 
   it("con el reinicio vencido no inventa uno nuevo", () => {
     render(
-      <ConnectionView
+      <LegacyCards
         {...connected({ account: { kind: "ready", data: redQualityAccountFixture } })}
       />,
     );
@@ -188,7 +180,7 @@ describe("Número conectado", () => {
 
   it("desconectar pide confirmación con su efecto y queda bloqueado", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<ConnectionView {...connected()} />);
+    render(<LegacyCards {...connected()} />);
     await user.click(
       within(section("Número conectado")).getByRole("button", { name: "Desconectar" }),
     );
@@ -205,7 +197,7 @@ describe("Número conectado", () => {
 
 describe("Mensaje de prueba", () => {
   it("con una prueba en curso no permite otra", () => {
-    render(<ConnectionView {...connected({ testRun: testRunFixtures.queued })} />);
+    render(<LegacyCards {...connected({ testRun: testRunFixtures.queued })} />);
     const test = section("Enviar mensaje de prueba");
     expect(within(test).getByRole("button", { name: "Enviar prueba" })).toHaveAccessibleDescription(
       /Pendiente de integración/,
@@ -216,24 +208,59 @@ describe("Mensaje de prueba", () => {
   });
 
   it("termina en entregado aunque Leído no llegue", () => {
-    render(<ConnectionView {...connected({ testRun: testRunFixtures.deliveredWithoutRead })} />);
+    render(<LegacyCards {...connected({ testRun: testRunFixtures.deliveredWithoutRead })} />);
     expect(screen.getByText(/«Leído» puede no aparecer.*la prueba terminó/)).toBeInTheDocument();
   });
 
   it("muestra el fallo informado", () => {
-    render(<ConnectionView {...connected({ testRun: testRunFixtures.failed })} />);
+    render(<LegacyCards {...connected({ testRun: testRunFixtures.failed })} />);
     expect(within(section("Enviar mensaje de prueba")).getByRole("alert")).toHaveTextContent(
       "El número no tiene WhatsApp.",
     );
   });
 });
 
-describe("Números por tienda y Embedded Signup", () => {
+describe("Orden igual al mockup", () => {
+  it("no repite la insignia de estado junto al selector de tienda", () => {
+    render(<ConnectionView {...connected()} />);
+    expect(screen.queryByRole("status", { name: /Estado/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Conectado ·/)).not.toBeInTheDocument();
+  });
+
+  it("deja Tipo de conexión antes de Números y cuentas por tienda y no pinta las cards que el mockup no trae", () => {
+    render(<ConnectionView {...connected()} />);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const type = headings.indexOf("Tipo de conexión");
+    const stores = headings.indexOf("Números y cuentas por tienda");
+    expect(type).toBeGreaterThanOrEqual(0);
+    expect(stores).toBeGreaterThan(type);
+    for (const name of [
+      "Número conectado",
+      "Enviar mensaje de prueba",
+      "Número de contingencia",
+      "Bandeja de envío asistido",
+      "Costo de los mensajes",
+    ]) {
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("muestra la tabla de lo que permite cada tipo", () => {
+    render(<ConnectionView {...connected()} />);
+    const table = within(section("Tipo de conexión")).getByRole("table", {
+      name: "Lo que permite cada tipo de conexión",
+    });
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    expect(table).toHaveTextContent("QR (no oficial)");
+  });
+});
+
+describe("Números y cuentas por tienda y Embedded Signup", () => {
   it("abre la conexión sin formularios propios de credenciales ni SMS y la bloquea sin configuración", async () => {
     const user = userEvent.setup({ delay: null });
     const view = connected();
     render(<ConnectionView {...view} />);
-    const stores = section("Números por tienda");
+    const stores = section("Números y cuentas por tienda");
     await user.click(within(stores).getByRole("button", { name: "Ver detalle de NOVA Home" }));
     expect(view.onStoreChange).toHaveBeenCalledWith("store-nova");
     await user.click(within(stores).getByRole("button", { name: "Conectar número de KUNCA" }));
@@ -290,7 +317,7 @@ describe("Contingencia y bandeja asistida", () => {
   it("abrir WhatsApp no marca enviado ni baja el contador", async () => {
     const user = userEvent.setup({ delay: null });
     const markAssistedOpened = jest.fn().mockResolvedValue(undefined);
-    render(<ConnectionView {...connected({ mutations: { markAssistedOpened } })} />);
+    render(<LegacyCards {...connected({ mutations: { markAssistedOpened } })} />);
     const inbox = section("Bandeja de envío asistido");
     const link = within(inbox).getAllByRole("link", { name: /Abrir en WhatsApp/ })[0];
     expect(link).toHaveAttribute("href", "https://wa.me/51987111222?text=Hola%20Carlos");
@@ -307,7 +334,7 @@ describe("Contingencia y bandeja asistida", () => {
   });
 
   it("sin enlace de backend no ofrece abrir WhatsApp", () => {
-    render(<ConnectionView {...connected()} />);
+    render(<LegacyCards {...connected()} />);
     const inbox = section("Bandeja de envío asistido");
     expect(
       within(inbox).getByRole("button", { name: "Abrir en WhatsApp" }),
@@ -316,7 +343,7 @@ describe("Contingencia y bandeja asistida", () => {
 
   it("muestra la contingencia activa y valida motivos excluyentes", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<ConnectionView {...connected()} />);
+    render(<LegacyCards {...connected()} />);
     const contingency = section("Número de contingencia");
     expect(contingency).toHaveTextContent(/Contingencia activa desde 08\/10\/2026 10:15/);
     await user.click(
@@ -335,14 +362,14 @@ describe("Contingencia y bandeja asistida", () => {
 
 describe("Costos", () => {
   it("muestra fuente y vigencia, y avisa si no están verificadas", () => {
-    const { rerender } = render(<ConnectionView {...connected()} />);
+    const { rerender } = render(<LegacyCards {...connected()} />);
     const cost = section("Costo de los mensajes");
     expect(cost).toHaveTextContent(
       /vigentes desde 01\/10\/2026 · fuente: Fuente de ejemplo para Storybook/,
     );
     expect(within(cost).queryByText(/no verificadas/)).not.toBeInTheDocument();
     rerender(
-      <ConnectionView {...connected({ pricing: { kind: "ready", data: stalePricingFixture } })} />,
+      <LegacyCards {...connected({ pricing: { kind: "ready", data: stalePricingFixture } })} />,
     );
     expect(
       within(section("Costo de los mensajes")).getByText(/no verificadas recientemente/),

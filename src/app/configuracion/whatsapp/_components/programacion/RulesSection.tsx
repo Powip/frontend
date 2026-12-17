@@ -6,6 +6,7 @@ import { WaCard, WaCardHeader } from "@/components/whatsapp/ui/WaCard";
 import { WaPill } from "@/components/whatsapp/ui/WaPill";
 import { WhatsAppResourceState } from "@/components/whatsapp/WhatsAppResourceState";
 import { WHATSAPP_RULE_DEFINITIONS } from "@/features/whatsapp/constants/whatsapp-scheduling-catalog";
+import { WHATSAPP_RULE_KEYS, type WhatsAppRuleKey } from "@/features/whatsapp/enums/whatsapp.enums";
 import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
 import type {
   WhatsAppActivateRule,
@@ -27,12 +28,26 @@ import { RULE_ICONS } from "./rule-icons";
 
 const RULES_PERSISTENCE_NOTE_ID = "rules-persistence-note";
 
-const RULES_GRID = "grid grid-cols-1 gap-4 min-[1050px]:grid-cols-2";
+const RULES_GRID = "grid grid-cols-1 gap-4 min-[1050px]:grid-cols-2 min-[1440px]:grid-cols-3";
+
+/** Los cuatro avisos del mockup v16_3, en su orden. Los demás ya no salen en pantalla. */
+const MOCKUP_RULE_ORDER: WhatsAppRuleKey[] = [
+  WHATSAPP_RULE_KEYS.GUIDE_CREATED,
+  WHATSAPP_RULE_KEYS.IN_TRANSIT,
+  WHATSAPP_RULE_KEYS.AT_AGENCY,
+  WHATSAPP_RULE_KEYS.OUT_FOR_DELIVERY,
+];
+
+function mockupRules(rules: WhatsAppRule[]) {
+  return MOCKUP_RULE_ORDER.flatMap((key) => rules.filter((rule) => rule.key === key));
+}
 
 function PendingRulesGrid() {
   return (
     <ul className={`${RULES_GRID} m-0 list-none p-0`} aria-label="Avisos que se configuran aquí">
-      {WHATSAPP_RULE_DEFINITIONS.map((definition) => {
+      {WHATSAPP_RULE_DEFINITIONS.filter((definition) =>
+        MOCKUP_RULE_ORDER.includes(definition.key),
+      ).map((definition) => {
         const Icon = RULE_ICONS[definition.key];
         return (
           <li
@@ -93,7 +108,8 @@ export function RulesSection({
   const linkedRuleKey = link.kind === "rule" ? link.ruleKey : null;
   const linkedTemplateId = link.kind === "rule" ? link.templateId : null;
 
-  const summary = rules.kind === "ready" ? rules.data.summary : null;
+  const activeCount =
+    rules.kind === "ready" ? mockupRules(rules.data.rules).filter((rule) => rule.active).length : null;
 
   return (
     <WaCard aria-labelledby="rules-section-title" className="flex flex-col gap-4">
@@ -101,19 +117,12 @@ export function RulesSection({
         className="mb-0"
         titleId="rules-section-title"
         title="Avisos automáticos por estado del envío"
-        description="Elige qué plantilla sale en cada etapa y cuándo. Los avisos respetan el horario permitido de abajo."
+        description="Elige qué plantilla sale en cada etapa y cuándo. Respetan el horario permitido."
         actions={
-          summary && (
-            <>
-              {summary.estimatedMonthly?.pen && (
-                <WaPill className="wa-num">
-                  ≈ S/ {summary.estimatedMonthly.pen} al mes · lo cobra Meta
-                </WaPill>
-              )}
-              <WaPill tone="purple">
-                {summary.activeCount} {summary.activeCount === 1 ? "activo" : "activos"}
-              </WaPill>
-            </>
+          activeCount !== null && (
+            <WaPill tone="purple">
+              {activeCount} {activeCount === 1 ? "activo" : "activos"}
+            </WaPill>
           )
         }
       />
@@ -144,7 +153,7 @@ export function RulesSection({
           loadingLabel="Cargando avisos automáticos"
           errorTitle="No se pudieron cargar los avisos automáticos"
           onRetry={onRetry}
-          isEmpty={(data) => data.rules.length === 0}
+          isEmpty={(data) => mockupRules(data.rules).length === 0}
           empty={
             <p className="m-0 rounded-xl border border-dashed border-wa-border-strong p-[30px] text-center text-[13px] text-wa-muted">
               Esta tienda todavía no tiene avisos automáticos configurados.
@@ -153,7 +162,7 @@ export function RulesSection({
         >
           {(data) => (
             <div className={RULES_GRID}>
-              {data.rules.map((rule) => (
+              {mockupRules(data.rules).map((rule) => (
                 <RuleCard
                   key={rule.id}
                   rule={rule}

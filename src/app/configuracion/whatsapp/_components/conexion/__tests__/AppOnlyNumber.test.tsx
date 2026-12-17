@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { resolveEffectivePermissions } from "@/features/whatsapp/utils/whatsapp-permissions.util";
 import {
@@ -10,6 +10,7 @@ import {
   liviiAccountFixture,
 } from "@/mocks/whatsapp/whatsapp-connection.fixtures";
 import { ConnectionView, type ConnectionViewProps } from "../ConnectionView";
+import { LegacyCards } from "./LegacyCards";
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
@@ -63,15 +64,21 @@ function view(overrides: Partial<ConnectionViewProps> = {}) {
 
 const section = (name: string | RegExp) => screen.getByRole("region", { name });
 
+const legacy = (overrides: Partial<ConnectionViewProps> = {}) => {
+  const element = view(overrides);
+  return <LegacyCards {...element.props} />;
+};
+
 describe("Tienda con «Solo app»", () => {
   it("muestra el tipo real en todas las tarjetas y sin acciones de Meta", () => {
     render(view());
-    expect(screen.getByText("Solo app Business · envío manual")).toBeInTheDocument();
     expect(
       within(section("Tipo de conexión")).getByRole("listitem", {
         name: /Solo app WhatsApp Business/,
       }),
     ).toHaveAttribute("aria-current", "true");
+    cleanup();
+    render(legacy());
     const number = section("Número conectado");
     expect(number).toHaveTextContent("+51987000111");
     expect(number).toHaveTextContent("Powip no envía ni recibe por este número");
@@ -82,7 +89,7 @@ describe("Tienda con «Solo app»", () => {
   });
 
   it("la contingencia no dice que «Solo app» está sin definir", () => {
-    render(view({ contingency: { kind: "ready", data: null } }));
+    render(legacy({ contingency: { kind: "ready", data: null } }));
     expect(screen.getByText("Sin número de respaldo informado.")).toBeInTheDocument();
     expect(screen.queryByText(/solo app todavía no está definido/i)).not.toBeInTheDocument();
   });
