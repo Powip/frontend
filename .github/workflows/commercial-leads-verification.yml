@@ -10,12 +10,16 @@ on:
       - 'package-lock.json'
       - 'tsconfig.json'
       - '.github/workflows/commercial-leads-verification.yml'
+      - '!**.md'
+      - '!docs/**'
+      - '!evidencias/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: commercial-leads-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
