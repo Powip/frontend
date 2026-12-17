@@ -2312,6 +2312,24 @@ describe("RegistrarVentaPage — un solo buscador de cliente", () => {
     expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000111");
   });
 
+  it.each([
+    ["DNI", "6101 6778", "61016778"],
+    ["DNI", "61016778.", "61016778"],
+    ["RUC", "20-10007097-0", "20100070970"],
+  ])(
+    "celular que no existe y %s «%s» escrito a mano: queda solo el número y Verificar se prende",
+    async (type, typed, expected) => {
+      mockFetchClientByPhone.mockResolvedValue(null);
+      await search("987000111");
+      await screen.findByText(/cliente no encontrado/i);
+      await userEvent.selectOptions(within(fieldByLabel(/^Tipo de documento/)).getByRole("combobox"), type);
+      await userEvent.type(screen.getByPlaceholderText("Número"), typed);
+      expect(screen.getByPlaceholderText("Número")).toHaveValue(expected);
+      expect(screen.getByRole("button", { name: /verificar reniec/i })).toBeEnabled();
+      expect(screen.getByPlaceholderText("Numero de telefono")).toHaveValue("987000111");
+    },
+  );
+
   it("celular de otro país con +: se busca tal cual y queda con su código en el formulario", async () => {
     mockFetchClientByPhone.mockResolvedValue(null);
     await search("+54 911 2233 4455");
