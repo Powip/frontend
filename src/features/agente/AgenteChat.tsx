@@ -12,6 +12,7 @@ import {
   cancelarAccion,
   confirmarAccion,
   enviarMensaje,
+  errorPideClave,
   mensajeDeError,
   RUTA_CLAVE_AGENTE,
 } from "./agenteApi";
@@ -205,7 +206,16 @@ function AgenteChatPanel() {
     } catch (error) {
       setMensajes((prev) => [
         ...prev,
-        { id: nuevoId(), rol: "agente", texto: mensajeDeError(error), error: true },
+        {
+          id: nuevoId(),
+          rol: "agente",
+          texto: mensajeDeError(error),
+          error: true,
+          // Falta la clave o el modelo, o el proveedor la rechazó: botón para ir a cambiarla.
+          ...(errorPideClave(error)
+            ? { navegar: { ruta: RUTA_CLAVE_AGENTE, nombre: "Clave API del agente Pau principal" } }
+            : {}),
+        },
       ]);
     } finally {
       enviandoRef.current = false;

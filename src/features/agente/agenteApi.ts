@@ -114,14 +114,35 @@ export async function getAgenteUso(): Promise<AgenteUso> {
   return data;
 }
 
-/** Apartado donde la cuenta autorizada pone la clave de IA de Pau principal (lo mismo dice ms-agente). */
+/** Apartado donde el dueño o un administrador pone la clave de IA de Pau principal (lo mismo dice ms-agente). */
 export const RUTA_CLAVE_AGENTE = "/configuracion/pau-principal";
+
+/** Proveedores de IA que acepta ms-agente para la clave propia. */
+export type AgenteProveedor = "anthropic" | "openai" | "gemini" | "openai_compatible";
 
 /** De dónde sale la clave de IA que usa Pau principal ahora. Nunca trae la clave, solo la máscara. */
 export interface AgenteClaveEstado {
   puede: boolean;
   enUso?: "propia" | "powip" | "ninguna";
-  propia?: { mascara: string; actualizadoPor: string | null; actualizadoEn: string | null } | null;
+  propia?: {
+    /** Filas guardadas antes de elegir proveedor llegan como "anthropic". */
+    proveedor?: AgenteProveedor;
+    nombreProveedor?: string;
+    baseUrl?: string | null;
+    /** Null en Claude = automático. En los demás falta elegirlo. */
+    modelo?: string | null;
+    mascara: string;
+    actualizadoPor: string | null;
+    actualizadoEn: string | null;
+  } | null;
+  /** Modelos que puede usar la clave (al guardar). */
+  modelos?: string[];
+}
+
+export interface AgenteClavePrueba {
+  ok: boolean;
+  modelos: string[];
+  error?: string;
 }
 
 export async function getAgenteClave(): Promise<AgenteClaveEstado> {
@@ -129,9 +150,34 @@ export async function getAgenteClave(): Promise<AgenteClaveEstado> {
   return data;
 }
 
-export async function guardarAgenteClave(clave: string): Promise<AgenteClaveEstado> {
-  const { data } = await axiosAuth.put<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`, { clave });
+export async function guardarAgenteClave(entrada: {
+  clave: string;
+  proveedor: AgenteProveedor;
+  baseUrl?: string;
+}): Promise<AgenteClaveEstado> {
+  const { data } = await axiosAuth.put<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave`, {
+    clave: entrada.clave,
+    proveedor: entrada.proveedor,
+    ...(entrada.proveedor === "openai_compatible" ? { baseUrl: entrada.baseUrl ?? "" } : {}),
+  });
   return data;
+}
+
+/** Vuelve a probar la clave guardada y trae los modelos para elegir. */
+export async function probarAgenteClave(): Promise<AgenteClavePrueba> {
+  const { data } = await axiosAuth.post<AgenteClavePrueba>(`${AGENTE_URL}/agente/clave/probar`);
+  return data;
+}
+
+/** Modelo que usará Pau. Null (solo Claude) = automático. */
+export async function elegirModeloAgente(modelo: string | null): Promise<AgenteClaveEstado> {
+  const { data } = await axiosAuth.put<AgenteClaveEstado>(`${AGENTE_URL}/agente/clave/modelo`, { modelo });
+  return data;
+}
+
+/** true si el error de la API pide ir a poner o cambiar la clave de IA. */
+export function errorPideClave(error: unknown): boolean {
+  return axios.isAxiosError<{ enlace?: unknown }>(error) && error.response?.data?.enlace === RUTA_CLAVE_AGENTE;
 }
 
 export async function quitarAgenteClave(): Promise<AgenteClaveEstado> {
