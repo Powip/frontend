@@ -350,7 +350,7 @@ function AgenteChatPanel() {
                 <button
                   type="button"
                   onClick={() => router.push(RUTA_CLAVE_AGENTE)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5"
+                  className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 dark:bg-muted dark:hover:bg-primary/15"
                 >
                   Poner la clave de IA
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -364,7 +364,7 @@ function AgenteChatPanel() {
                   <button
                     type="button"
                     onClick={() => m.navegar && router.push(m.navegar.ruta)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5"
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary bg-white px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/5 dark:bg-muted dark:hover:bg-primary/15"
                   >
                     Ir a {m.navegar.nombre}
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -455,8 +455,8 @@ function Burbuja({
             : deUsuario
               ? "rounded-br-sm bg-primary text-primary-foreground"
               : error
-                ? "rounded-bl-sm border border-red-200 bg-red-50 text-red-700"
-                : "rounded-bl-sm border bg-white text-foreground"
+                ? "rounded-bl-sm border border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+                : "rounded-bl-sm border bg-white text-gray-900 dark:bg-muted dark:text-foreground"
         }`}
       >
         {texto}
@@ -479,7 +479,7 @@ function TarjetaAccion({
   const estado = mensaje.estadoAccion;
   return (
     <div
-      className="rounded-xl border border-primary/30 bg-white p-3 text-sm shadow-sm"
+      className="rounded-xl border border-primary/30 bg-white p-3 text-sm text-gray-900 shadow-sm dark:bg-muted dark:text-foreground"
       data-testid="agente-accion"
     >
       <p className="font-heading font-bold">
@@ -491,7 +491,7 @@ function TarjetaAccion({
           <li key={p.codigo} className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium">{p.codigo}</span>
             <span className="truncate text-muted-foreground">{p.cliente}</span>
-            <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700">
+            <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700 dark:bg-gray-800 dark:text-gray-200">
               {p.estado}
             </span>
           </li>
