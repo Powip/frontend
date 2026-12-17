@@ -42,7 +42,7 @@ export default function ConfiguracionPage() {
   const { auth } = useAuth();
   const labelsEnabled = useOrderLabelsEnabled();
   const isAdmin = auth?.user?.role === "ADMINISTRADOR";
-  // Quién ve la clave de Pau principal lo decide ms-agente (AGENTE_CLAVE_EMAILS).
+  // Quién ve la clave de Pau principal lo decide ms-agente (dueño o administrador de la empresa).
   const { puede: puedeClaveAgente } = useAgenteClave();
   const configSections: ConfigSection[] = [
     {
