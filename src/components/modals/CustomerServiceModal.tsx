@@ -103,6 +103,7 @@ import {
 } from "../ui/alert-dialog";
 import CancellationModal, { CancellationReason } from "./CancellationModal";
 import AddProductsModal from "./AddProductsModal";
+import { orderLinesLockReason } from "@/utils/orderLinesLock";
 import PaymentVerificationModal from "./PaymentVerificationModal";
 import GuideDetailsModal from "./GuideDetailsModal";
 import { ShalomDocumentCard } from "./ShalomDocumentModal";
@@ -342,6 +343,7 @@ export default function CustomerServiceModal({
   const [greOpen, setGreOpen] = useState(false);
   const canManageCc = canManageCustomerServiceOrder(hasPermission, orderHeader?.canalOrigen);
   const canEditOrder = hasPermission("EDIT_SALE");
+  const linesLockReason = orderLinesLockReason(orderHeader);
   const isPendingPurchase = isCommercialLeadOrder(orderHeader ?? {}) ||
     (!hideCallManagement && isCustomerServicePurchasePending(orderHeader ?? {}));
   const [lifecycleAction, setLifecycleAction] = useState<SaleUnitLifecycleAction | null>(null);
@@ -1991,17 +1993,25 @@ export default function CustomerServiceModal({
                       despacho, arriba de la gestión — ocupan solo esta columna. */}
                   {!hideCallManagement && !isPendingPurchase && (
                     <div className="flex items-center justify-between gap-2 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
-                      <p className="text-sm text-red-700 dark:text-red-400 truncate">
+                      <p className={`text-sm text-red-700 dark:text-red-400 ${linesLockReason ? "" : "truncate"}`}>
                         <span className="font-semibold">Promo del día</span>
-                        <span className="text-red-600 dark:text-red-400 hidden sm:inline">
-                          {" "}
-                          — agregar más productos a la venta
-                        </span>
+                        {linesLockReason ? (
+                          <span id="promo-del-dia-bloqueada" className="block text-red-600 dark:text-red-400">
+                            {linesLockReason}
+                          </span>
+                        ) : (
+                          <span className="text-red-600 dark:text-red-400 hidden sm:inline">
+                            {" "}
+                            — agregar más productos a la venta
+                          </span>
+                        )}
                       </p>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 shrink-0 text-red-600 dark:text-red-400"
+                        disabled={Boolean(linesLockReason)}
+                        aria-describedby={linesLockReason ? "promo-del-dia-bloqueada" : undefined}
                         onClick={() => setAddProductsModalOpen(true)}
                       >
                         <Plus className="h-4 w-4 mr-1" />

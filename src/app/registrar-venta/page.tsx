@@ -142,6 +142,7 @@ import ubigeos from "@/utils/json/ubigeos.json";
 import { bumpProductFrequency, getProductFrequencies } from "@/utils/productFrequency";
 import { DEFAULT_SALES_CHANNELS } from "@/utils/salesChannels";
 import { resolveBundleVariant } from "@/utils/resolveBundleVariant";
+import { linesSignature, orderLinesLockReason } from "@/utils/orderLinesLock";
 import { buildOrderItem, getOrderItemPricing, loadedPromoTrace } from "./orderItemPricing";
 import { linesWithoutSku } from "./saleEnginePricing";
 import { VerifyIdentityButton } from "@/app/facturacion/components/VerifyIdentityButton";
@@ -1106,8 +1107,15 @@ function RegistrarVentaContent() {
     [cart],
   );
 
+  // Pedido que ya salió del almacén: prendas y cantidades quedan como están (el precio sí se puede editar).
+  const linesLockReason = orderLinesLockReason(orderData);
+  const rejectLockedLines = () => {
+    if (linesLockReason) toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+    return Boolean(linesLockReason);
+  };
+
   const handleAutoFillVolume = async (pack: Pack) => {
-    if (pack.type !== "VOLUME") return;
+    if (pack.type !== "VOLUME" || rejectLockedLines()) return;
     const falta = pack.minQty - packsEngine.modelQtyInCart(pack.product.productKey);
     if (falta <= 0) return;
     const variants = await getVariantsForProduct(pack.product.productKey);
@@ -1149,6 +1157,7 @@ function RegistrarVentaContent() {
       if (bundleScope.current.unitSelectionLocked && isTracked(variant.trackingMode)) {
         throw new Error("La selección de unidades ya no se puede cambiar en este estado.");
       }
+      if (rejectLockedLines()) return;
       addToCart(variant);
       toast.success(`${variant.productName} agregado`);
     } catch (error) {
@@ -1170,6 +1179,7 @@ function RegistrarVentaContent() {
 
   const handlePvsConfirm = () => {
     if (unitSelectionLocked && packsEngine.pvsOpen?.variants.some((variant) => isTracked(variant.trackingMode))) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
+    if (rejectLockedLines()) return;
     const ok = packsEngine.pvsConfirm();
     if (ok) toast.success("Pack aplicado");
     else
@@ -2074,10 +2084,18 @@ function RegistrarVentaContent() {
     }
   };
 
+  const setCartLines = (update: (lines: CartItem[]) => CartItem[]) => {
+    if (linesLockReason && linesSignature(update(cart)) !== linesSignature(cart)) {
+      toast.error(linesLockReason, { id: "prendas-bloqueadas" });
+      return;
+    }
+    setCart(update);
+  };
+
   const addToCart = (product: InventoryItemForSale) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
     setProductFrequencies(bumpProductFrequency(companyId, product.productName));
-    setCart((prev) => {
+    setCartLines((prev) => {
       // Permitir ventas bajo pedido (stock negativo)
       // El badge "Sin stock - Venta bajo pedido" ya se muestra en el listado
 
@@ -2123,7 +2141,7 @@ function RegistrarVentaContent() {
       return;
     }
     setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-    setCart((prev) => addPackLine(prev, pack));
+    setCartLines((prev) => addPackLine(prev, pack));
   };
 
   // FEAT-32 M6b: «Cambiar variantes» de una línea de un «a elegir» (la cargada de un pedido se busca por su variante).
@@ -2158,10 +2176,10 @@ function RegistrarVentaContent() {
     if (!choosing) return;
     const { pack, lineId } = choosing;
     if (lineId) {
-      setCart((prev) => changePackChoice(prev, lineId, pack, chosen));
-    } else {
+      setCartLines((prev) => changePackChoice(prev, lineId, pack, chosen));
+    } else if (!rejectLockedLines()) {
       setProductFrequencies(bumpProductFrequency(companyId, pack.name));
-      setCart((prev) => addChosenPackLine(prev, pack, chosen));
+      setCartLines((prev) => addChosenPackLine(prev, pack, chosen));
       toast.success(`${pack.name} agregado`);
     }
     setChoosing(null);
@@ -2169,7 +2187,7 @@ function RegistrarVentaContent() {
 
   const addVariantQty = (product: InventoryItemForSale, qty: number) => {
     if (unitSelectionLocked && isTracked(product.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => {
+    setCartLines((prev) => {
       const existing = prev.find(
         (p) =>
           p.inventoryItemId === product.inventoryItemId &&
@@ -2204,12 +2222,12 @@ function RegistrarVentaContent() {
 
   const removeFromCart = (cartItemId: string) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) => prev.filter((item) => item.id !== cartItemId));
+    setCartLines((prev) => prev.filter((item) => item.id !== cartItemId));
   };
 
   const handleCartQtyChange = (cartItemId: string, delta: number) => {
     if (unitSelectionLocked && isTracked(cart.find((line) => line.id === cartItemId)?.trackingMode)) { toast.error("La selección de unidades ya no se puede cambiar en este estado."); return; }
-    setCart((prev) =>
+    setCartLines((prev) =>
       prev
         .map((p) => (p.id === cartItemId ? { ...p, quantity: p.quantity + delta } : p))
         .filter((p) => p.quantity > 0),
@@ -3691,6 +3709,7 @@ function RegistrarVentaContent() {
                     <p>{trackingLookupError || "Verificando el seguimiento de los productos…"}</p>
                     {trackingLookupError && <Button type="button" variant="outline" onClick={() => setTrackingLookupRetry((value) => value + 1)}>Reintentar verificación</Button>}
                   </div>}
+                  {linesLockReason && <p className="mt-3 text-sm text-muted-foreground">{linesLockReason}</p>}
                   {unitSelectionLocked && cart.some((line) => isTracked(line.trackingMode)) && <p className="mt-3 text-sm text-muted-foreground">La selección de unidades ya no se puede cambiar en este estado. Los códigos se conservan para consulta.</p>}
                   <SaleUnitSelection companyId={companyId ?? ""} inventoryId={selectedInventory ?? ""} orderId={orderId ?? undefined} cart={cart} disabled={isSubmitting || Boolean(pendingTrackedSale) || unitSelectionLocked} onChange={(lineId, units: InventoryUnit[]) => setCart((lines) => lines.map((line) => line.id === lineId ? { ...line, unitIds: units.map((unit) => unit.id), units } : line))} />
                 </CardContent>
