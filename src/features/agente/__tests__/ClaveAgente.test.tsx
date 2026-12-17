@@ -53,7 +53,16 @@ describe("ClaveAgente", () => {
   it("sin permiso (vendedora) no muestra el formulario", async () => {
     mockApi.getAgenteClave.mockResolvedValue({ puede: false });
     conQuery(<ClaveAgente />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Solo el dueño o un administrador");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Solo quien usa Pau y es dueño o administrador");
+    expect(screen.queryByLabelText("Pega tu clave")).not.toBeInTheDocument();
+  });
+
+  it("dueño sin Pau: el servidor responde 403 y no se muestra el formulario", async () => {
+    mockApi.getAgenteClave.mockRejectedValue(
+      Object.assign(new Error("Pau no está habilitada para tu cuenta."), { response: { status: 403, data: { code: "AGENTE_SIN_ACCESO" } } }),
+    );
+    conQuery(<ClaveAgente />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Solo quien usa Pau");
     expect(screen.queryByLabelText("Pega tu clave")).not.toBeInTheDocument();
   });
 

@@ -68,8 +68,8 @@ function textoEnUso(estado: AgenteClaveEstado | undefined): string | null {
 }
 
 /**
- * Apartado «Clave API del agente Pau principal». Solo lo ve y usa el dueño o un administrador de la
- * empresa (lo revisa ms-agente). La clave se envía una vez y se guarda cifrada en el servidor; aquí
+ * Apartado «Clave API del agente Pau principal». Solo lo ve y usa quien tiene Pau y además es dueño o
+ * administrador de la empresa (lo revisa ms-agente; sin Pau responde 403). La clave se envía una vez y se guarda cifrada en el servidor; aquí
  * solo vuelve enmascarada. Powip no cobra por esto: el proveedor le cobra a la empresa.
  */
 export function ClaveAgente() {
@@ -207,7 +207,7 @@ export function ClaveAgente() {
           </p>
         ) : !puede ? (
           <p role="alert" className={ALERTA_ROJA}>
-            Solo el dueño o un administrador de la empresa puede ver y cambiar la clave de Pau.{" "}
+            Solo quien usa Pau y es dueño o administrador de la empresa puede ver y cambiar la clave de Pau.{" "}
             <Link href="/configuracion" className="underline">
               Volver a Configuración
             </Link>
