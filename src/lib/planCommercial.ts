@@ -103,7 +103,7 @@ export const ADDON_CARDS: AddOnCard[] = [
     icon: MessageCircle,
     where: "Comercial › CRM chat",
     price: 79,
-    note: "Precio provisional",
+    note: "El primer mes se paga al comprar · se renueva cada mes",
     tag: "Tus vendedoras atienden WhatsApp, Instagram y Facebook en una sola bandeja y cierran en 1 minuto.",
     bullets: [
       "Varios números de WhatsApp, Instagram y Facebook en una bandeja",
@@ -120,7 +120,7 @@ export const ADDON_CARDS: AddOnCard[] = [
     icon: Bot,
     where: "Comercial › Ventas por chat",
     price: 119,
-    note: "Precio provisional",
+    note: "El primer mes se paga al comprar · se renueva cada mes",
     tag: "El CRM chat con Pau, la vendedora con IA que responde, cotiza y cobra por ti.",
     bullets: [
       "Todo lo del CRM chat",
