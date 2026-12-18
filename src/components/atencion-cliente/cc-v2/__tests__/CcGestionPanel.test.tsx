@@ -52,6 +52,7 @@ import {
   getCcOrderConfirmationCapabilities,
   confirmarVentaCc,
 } from "@/services/atencionClienteService";
+import { confirmCommercialOrderPurchase } from "@/services/commercialLeadsService";
 import { toast } from "sonner";
 
 /* ---------------------------------------------------------------
@@ -184,6 +185,21 @@ test("Shopify COD keeps calling in CC and confirms the sale and the dispatch in 
   expect(onUpdated).toHaveBeenCalled();
   expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["orders"] });
   expect(screen.queryByRole("link", { name: "Gestionar y confirmar Lead" })).not.toBeInTheDocument();
+});
+
+test("a Flujos COD Lead confirms its sale through CC too, then the dispatch", async () => {
+  jest.mocked(getCcOrderConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: true });
+  jest.mocked(confirmarVentaCc).mockResolvedValue({ lead: { id: "lead-1" } } as Awaited<ReturnType<typeof confirmarVentaCc>>);
+  jest.mocked(confirmarDespacho).mockResolvedValue(undefined);
+  renderPanel({ ...PENDING_COD_LEAD, canalOrigen: "flujos_cod" });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Confirmar despacho" }));
+  await checkAllChecklistItems();
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+  await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledWith("order-1"));
+  expect(confirmarVentaCc).toHaveBeenCalledTimes(1);
+  expect(confirmCommercialOrderPurchase).not.toHaveBeenCalled();
 });
 
 test("a Shopify COD Lead without DNI cannot confirm until the data is complete: no sale-only shortcut", async () => {

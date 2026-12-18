@@ -1,5 +1,5 @@
 "use client";
-import { canManageCustomerServiceOrder } from "@/utils/customerServiceOrderAccess";
+import { canManageCustomerServiceOrder, isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import {useAuth} from "@/contexts/AuthContext";
 
 import { useState, useCallback, useRef } from "react";
@@ -222,7 +222,7 @@ export function CcGestionPanel({
         }
         let result: Awaited<ReturnType<typeof confirmarVentaCc>>;
         try {
-          result = await (canalOrigen === "shopify_cod" ? confirmarVentaCc : confirmCommercialOrderPurchase)(
+          result = await (isCcConfirmableCod(canalOrigen) ? confirmarVentaCc : confirmCommercialOrderPurchase)(
             orderId,
             saleCommand.current.input,
           );
