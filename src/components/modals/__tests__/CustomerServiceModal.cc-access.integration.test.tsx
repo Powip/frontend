@@ -98,10 +98,13 @@ beforeEach(() => {
 afterEach(() => { for (const client of clients.splice(0)) client.clear(); tokenStore.set(null); });
 
 it.each([
-  { permissions: ["CONFIRM_SALE"] },
-  { permissions: ["CONFIRM_SALE", "CREATE_SALE", "MANAGE_LEADS", "VIEW_CUSTOMER_SERVICE"] },
-])("uses the real AuthProvider check with administrator grants %j and no MANAGE_CUSTOMER_SERVICE", async ({ permissions }) => {
-  renderOrder(permissions);
+  { permissions: ["CONFIRM_SALE"], channel: "shopify_cod" },
+  { permissions: ["CONFIRM_SALE", "CREATE_SALE", "MANAGE_LEADS", "VIEW_CUSTOMER_SERVICE"], channel: "shopify_cod" },
+  // FEAT-41: la contraentrega de Flujos se confirma en CC igual que la de Shopify.
+  { permissions: ["CONFIRM_SALE"], channel: "flujos_cod" },
+  { permissions: ["CONFIRM_SALE", "CREATE_SALE", "MANAGE_LEADS", "VIEW_CUSTOMER_SERVICE"], channel: "flujos_cod" },
+])("uses the real AuthProvider check with administrator grants $permissions on $channel and no MANAGE_CUSTOMER_SERVICE", async ({ permissions, channel }) => {
+  renderOrder(permissions, channel);
   const user = userEvent.setup();
   expect(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 })).toBeEnabled();
   expect(session.hasPermission("MANAGE_CUSTOMER_SERVICE")).toBe(false);
@@ -120,7 +123,9 @@ it.each([
 
 it.each([
   [[], "shopify_cod"],
+  [[], "flujos_cod"],
   [["VIEW_CUSTOMER_SERVICE"], "shopify_cod"],
+  [["VIEW_CUSTOMER_SERVICE"], "flujos_cod"],
   [["VIEW_CUSTOMER_SERVICE"], "manual"],
 ])("does not grant CC management from an admin label with grants %j and channel %s", async (permissions, channel) => {
   renderOrder(permissions, channel);
@@ -227,6 +232,24 @@ it("preserves customer corrections for a CC manager on a confirmed manual order 
   expect(screen.getByTitle("Editar Pedido")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(getCommercialLeadConfirmationCapabilities).not.toHaveBeenCalled();
+  expect(getCcOrderConfirmationCapabilities).not.toHaveBeenCalled();
+});
+
+it.each(["shopify_cod", "flujos_cod"])(
+  "un pedido %s pendiente sin sub-estado guardado entra a la cola como «por confirmar»",
+  async (channel) => {
+    renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], channel, "ADMINISTRADOR", { subEstadoCc: null });
+    expect(await screen.findByRole("button", { name: "Contactado" }, { timeout: 5000 })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+    expect(getCcOrderConfirmationCapabilities).toHaveBeenCalledWith("order-cc-1");
+    expect(getCommercialLeadConfirmationCapabilities).not.toHaveBeenCalled();
+  },
+);
+
+it("un pedido de Flujos pagado por adelantado (flujos) no entra a la cola de contraentrega", async () => {
+  renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], "flujos", "ADMINISTRADOR", { subEstadoCc: null });
+  await waitFor(() => expect(getCommercialLeadConfirmationCapabilities).toHaveBeenCalledTimes(1), { timeout: 5000 });
+  expect(screen.queryByRole("button", { name: "Contactado" })).not.toBeInTheDocument();
   expect(getCcOrderConfirmationCapabilities).not.toHaveBeenCalled();
 });
 

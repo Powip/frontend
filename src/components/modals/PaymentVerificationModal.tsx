@@ -51,6 +51,7 @@ import ProofDropzone from "@/components/modals/ProofDropzone";
 import { safePaymentProof } from "@/components/commercial-leads/paymentPresentation";
 import { notifyCommercialChange } from "@/utils/commercialOrders";
 import { driverPaymentLabel } from "@/utils/driverPayment";
+import { isCcConfirmableCod } from "@/utils/customerServiceOrderAccess";
 import { leadCommandId } from "@/components/commercial-leads/lead-ui";
 import type { CaptureLeadPaymentInput, LeadPaymentCapabilities } from "@/types/leadPayments";
 
@@ -197,9 +198,9 @@ export default function PaymentVerificationModal({
   );
   const pathname = usePathname();
   const isCcRoute = pathname === "/atencion-cliente" || pathname.startsWith("/atencion-cliente/");
-  const isShopifyCodOrder = orderData?.canalOrigen === "shopify_cod";
-  const isCcShopifyCodOrder = isCcRoute && isShopifyCodOrder;
-  const canRecordCcPayment = isCcShopifyCodOrder && hasPermission("MANAGE_CUSTOMER_SERVICE");
+  const isCcCodOrder = isCcConfirmableCod(orderData?.canalOrigen);
+  const isCodOrderOnCcRoute = isCcRoute && isCcCodOrder;
+  const canRecordCcPayment = isCodOrderOnCcRoute && hasPermission("MANAGE_CUSTOMER_SERVICE");
 
   // Aprobar/rechazar pagos solo puede pasar desde /finanzas (directiva de
   // negocio, ver FIX-aprobacion-pagos-solo-finanzas). El resto de pantallas
@@ -227,8 +228,8 @@ export default function PaymentVerificationModal({
   const isLeadOrder = orderData?.commercialStage === "LEAD" || captureFrozen;
   const canCaptureLead = Boolean(leadPaymentCaps?.enabled && leadPaymentCaps.canCapture);
   // ms-ventas no admite pagos de pedido en un Lead. En Shopify COD desde Gestión CC, quien puede capturar registra el adelanto por el Lead.
-  const mayUseLeadCapture = isLeadOrder && (!isShopifyCodOrder || isCcRoute);
-  const needsLeadCapture = (mayUseLeadCapture && (!isShopifyCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
+  const mayUseLeadCapture = isLeadOrder && (!isCcCodOrder || isCcRoute);
+  const needsLeadCapture = (mayUseLeadCapture && (!isCcCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
   const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
@@ -816,7 +817,7 @@ export default function PaymentVerificationModal({
   return (
     <Dialog open={open} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col">
-        {orderData?.commercialLeadId && !isCcShopifyCodOrder ? (
+        {orderData?.commercialLeadId && !isCodOrderOnCcRoute ? (
           <a
             className="text-sm underline"
             href={`/leads-comerciales?leadId=${encodeURIComponent(orderData.commercialLeadId)}`}

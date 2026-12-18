@@ -56,6 +56,8 @@ const CANAL_COLORS: Record<string, string> = {
   releasit:           "bg-orange-100 text-orange-700",
   shopify_cod:        "bg-green-100 text-green-700",
   shopify_pagado:     "bg-emerald-100 text-emerald-700",
+  flujos_cod:         "bg-teal-100 text-teal-700",
+  flujos:             "bg-teal-50 text-teal-700",
   tiktok_live:        "bg-pink-100 text-pink-700",
   catalogo_cod:       "bg-indigo-100 text-indigo-700",
   google_sheets:      "bg-yellow-100 text-yellow-700",

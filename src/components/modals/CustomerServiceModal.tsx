@@ -1,5 +1,5 @@
 ﻿"use client";
-import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
+import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCcConfirmableCod, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { useCcPurchaseConfirmationAccess } from "@/hooks/useCcPurchaseConfirmationAccess";
 import axios from "@/lib/axiosAuth";
@@ -1104,11 +1104,11 @@ export default function CustomerServiceModal({
   const effectiveCcSubEstado = isAnulado && subEstadoCc
     ? effectiveSubEstadoCc({ status: "ANULADO", subEstadoCc })
     : subEstadoCc;
-  // Only a pending Shopify COD purchase defaults to por_confirmar. On a sale, a null
+  // Only a pending COD purchase (Shopify or Flujos) defaults to por_confirmar. On a sale, a null
   // sub_estado_cc means CC already confirmed the dispatch (or the paid order skipped
   // CC): showing «Confirmar despacho» again only earns a backend rejection.
   const ccSubEstado = effectiveCcSubEstado ??
-    (canalOrigen === "shopify_cod" && isPendingPurchase && !isAnulado ? "por_confirmar" : null);
+    (isCcConfirmableCod(canalOrigen) && isPendingPurchase && !isAnulado ? "por_confirmar" : null);
   // CRM v16 cap. 22.6: COD que todavía está en la cola de la Mesa de trabajo.
   const enMesaCod = !isAnulado && !!ccSubEstado && MESA_SUB_ESTADOS_CC.includes(ccSubEstado);
   const detailMoney = (value: number) => isPendingPurchase
