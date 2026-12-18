@@ -251,7 +251,7 @@ describe('FlujosConfigPage', () => {
       expect(screen.queryByLabelText(/tienda y almacén/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Guardar y activar' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Probar conexión' })).not.toBeInTheDocument();
-      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument();
       expect(screen.queryByText(/Si un pedido de Flujos se parece/)).not.toBeInTheDocument();
     });
 
@@ -300,7 +300,7 @@ describe('FlujosConfigPage', () => {
 
       expect(
         await screen.findByText(
-          'Si un pedido de Flujos se parece a uno que ya entró por otro canal (mismo celular y algún producto en común en las últimas 24 h), no se crea: queda abajo para que decidas.',
+          'Si un pedido de Flujos se parece a uno que ya entró por otro canal (mismo celular y algún producto en común en las últimas 24 h), no se crea: queda en «Pedidos que no entraron» para que decidas.',
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/entrarían dos veces/)).not.toBeInTheDocument();
@@ -405,12 +405,24 @@ describe('FlujosConfigPage', () => {
       expect(screen.getByText(/hace 4 minutos/)).toBeInTheDocument();
       expect(screen.getByText(/3 nuevos/)).toBeInTheDocument();
       expect(screen.getByText(/1 incompleto/)).toBeInTheDocument();
-      expect(screen.getByText(/0 errores/)).toBeInTheDocument();
+      expect(screen.getByText(/0 no entraron/)).toBeInTheDocument();
+      expect(screen.queryByText(/errores/)).not.toBeInTheDocument();
       expect(screen.getByText(/2 ya existían/)).toBeInTheDocument();
       expect(document.body.textContent).not.toContain('sk_live');
       // El token guardado nunca vuelve al campo.
       expect(screen.getByLabelText(/^token$/i)).toHaveValue('');
       expect(screen.getByLabelText(/^token$/i)).toHaveAttribute('placeholder', '••••0000');
+    });
+
+    it('el resumen cuenta los pedidos retenidos como «no entró», no como error', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunSummary: { found: 6, created: 3, drafts: 1, duplicates: 1, skipped: 0, failed: 1 },
+      });
+      renderPage();
+
+      expect(await screen.findByText(/1 no entró/)).toBeInTheDocument();
+      expect(screen.queryByText(/error/i)).not.toBeInTheDocument();
     });
 
     it('preselecciona el almacén guardado', async () => {
@@ -613,7 +625,7 @@ describe('FlujosConfigPage', () => {
       await user.click(screen.getByRole('button', { name: 'Reintentar' }));
 
       await waitFor(() => expect(mockRetry).toHaveBeenCalledWith('fake-token', FAILED_ORDER_ID));
-      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument());
       expect(toast.success).toHaveBeenCalled();
     });
 
@@ -637,7 +649,7 @@ describe('FlujosConfigPage', () => {
       await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
 
       await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Ese pedido ya estaba en Powip.'));
-      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument());
     });
 
     it('un 503 con mensaje al reintentar muestra ese mensaje (Flujos o Powip no disponibles)', async () => {
@@ -668,7 +680,7 @@ describe('FlujosConfigPage', () => {
       renderPage();
 
       await screen.findByText('Activa');
-      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument();
     });
 
     it('«Reintentar» de un rechazo común llama sin opciones y no ofrece «Traer igual»', async () => {
@@ -696,6 +708,21 @@ describe('FlujosConfigPage', () => {
       // Cargó la lista al abrir y otra vez después del reintento.
       await waitFor(() => expect(mockGetFailed).toHaveBeenCalledTimes(2));
     });
+
+    it('si «held» llega sin mensaje, avisa con el texto de respaldo', async () => {
+      mockRetry.mockResolvedValue({ outcome: 'held' });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          'Sigue pareciéndose a un pedido que ya entró por otro canal, así que no se creó.',
+        ),
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+    });
   });
 
   describe('pedidos retenidos por parecerse a otro («Traer igual»)', () => {
@@ -716,19 +743,37 @@ describe('FlujosConfigPage', () => {
 
     it('el primer clic no llama al servidor: cambia la fila a una confirmación con «Sí, traer» y «Cancelar»', async () => {
       const confirmSpy = jest.spyOn(window, 'confirm');
+      try {
+        renderPage();
+
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+
+        expect(screen.getByText('¿Seguro? Se creará aunque se parezca a ORD-123')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Sí, traer' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Traer igual' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+        expect(mockRetry).not.toHaveBeenCalled();
+        expect(confirmSpy).not.toHaveBeenCalled();
+      } finally {
+        confirmSpy.mockRestore();
+      }
+    });
+
+    it('si possibleDuplicateOf llega vacío, igual ofrece «Traer igual» y la confirmación dice «otro pedido»', async () => {
+      mockGetFailed.mockResolvedValue({ items: [{ ...HELD_ORDER, possibleDuplicateOf: '' }] });
       renderPage();
 
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
 
-      expect(screen.getByText('¿Seguro? Se creará aunque se parezca a ORD-123')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Sí, traer' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Traer igual' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-      expect(mockRetry).not.toHaveBeenCalled();
-      expect(confirmSpy).not.toHaveBeenCalled();
-      confirmSpy.mockRestore();
+      expect(screen.getByText('¿Seguro? Se creará aunque se parezca a otro pedido')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Sí, traer' }));
+      await waitFor(() =>
+        expect(mockRetry).toHaveBeenCalledWith('fake-token', HELD_ORDER_ID, { allowPossibleDuplicate: true }),
+      );
     });
 
     it('«Sí, traer» llama retryFlujosFailedOrder con { allowPossibleDuplicate: true } y recarga la lista', async () => {
@@ -744,7 +789,7 @@ describe('FlujosConfigPage', () => {
       );
       expect(mockRetry).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('El pedido entró a Powip.'));
-      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument());
     });
 
     it('«Cancelar» vuelve al botón «Traer igual» sin llamar al servidor', async () => {
@@ -895,7 +940,7 @@ describe('FlujosConfigPage', () => {
 
       expect(await screen.findByText('Activa')).toBeInTheDocument();
       expect(mockGetFailed).not.toHaveBeenCalled();
-      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pedidos que no entraron \(\d+\)/)).not.toBeInTheDocument();
     });
 
     it('si el servidor responde 403 al leer el estado, explica que es solo para administradores', async () => {

@@ -65,12 +65,12 @@ const apiMessage = (err: unknown, fallback: string): string => {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** «3 nuevos · 1 incompleto · 0 errores» */
+/** «3 nuevos · 1 incompleto · 0 no entraron» (`failed` incluye los pedidos retenidos por parecerse a otro, que no son errores) */
 const summaryLine = (s: FlujosRunSummary) =>
   [
     plural(s.created, "nuevo", "nuevos"),
     plural(s.drafts, "incompleto", "incompletos"),
-    plural(s.failed, "error", "errores"),
+    plural(s.failed, "no entró", "no entraron"),
   ].join(" · ");
 
 /** «6 encontrados · 2 ya existían · 0 descartados» */
@@ -316,6 +316,7 @@ export default function FlujosConfigPage() {
     setConfirmingDuplicateId(null);
     setRetryingId(flujosOrderId);
     try {
+      // Sin opciones se llama con 2 argumentos (un test exige la llamada exacta); con opciones, con 3.
       const result = options
         ? await retryFlujosFailedOrder(token, flujosOrderId, options)
         : await retryFlujosFailedOrder(token, flujosOrderId);
@@ -550,11 +551,11 @@ export default function FlujosConfigPage() {
                       <span className="text-gray-500 dark:text-slate-400">«{order.reason}»</span>
                     </p>
                     {isAdmin &&
-                      (order.possibleDuplicateOf ? (
+                      (order.possibleDuplicateOf != null ? (
                         confirmingDuplicateId === order.flujosOrderId ? (
                           <div className="flex shrink-0 flex-col items-end gap-1.5">
                             <p className="text-xs text-amber-800 dark:text-amber-400">
-                              {`¿Seguro? Se creará aunque se parezca a ${order.possibleDuplicateOf}`}
+                              {`¿Seguro? Se creará aunque se parezca a ${order.possibleDuplicateOf || "otro pedido"}`}
                             </p>
                             <div className="flex gap-2">
                               <button
@@ -717,7 +718,8 @@ export default function FlujosConfigPage() {
         <span aria-hidden="true">⚠</span>
         <span>
           Si un pedido de Flujos se parece a uno que ya entró por otro canal (mismo celular y algún
-          producto en común en las últimas 24 h), no se crea: queda abajo para que decidas.
+          producto en común en las últimas 24 h), no se crea: queda en «Pedidos que no entraron» para
+          que decidas.
         </span>
       </p>
 
