@@ -169,6 +169,31 @@ it("lets a manual sale confirmer complete customer data and confirm through comm
   expect(updateSubEstadoCC).not.toHaveBeenCalled();
 });
 
+it.each([null, "shopify"])("un pedido de Shopify que no es contraentrega (canal %s) se gestiona en CC con Confirmar compras y se confirma por la vía comercial", async (channel) => {
+  renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], channel, "VENTAS", { externalSource: "shopify" });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 })).toBeEnabled();
+  expect(session.hasPermission("MANAGE_CUSTOMER_SERVICE")).toBe(false);
+  expect(screen.getByRole("button", { name: "No contesta (1/3)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Anular pedido" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Contactado" }));
+  expect(updateSubEstadoCC).toHaveBeenCalledWith("order-cc-1", "contactado", expect.any(String));
+  await user.click(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 }));
+  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
+  await waitFor(() => expect(confirmCommercialOrderPurchase).toHaveBeenCalledTimes(1));
+  expect(confirmarVentaCc).not.toHaveBeenCalled();
+  expect(getCcOrderConfirmationCapabilities).not.toHaveBeenCalled();
+});
+
+it("un pedido de Shopify sin canal sigue en solo lectura sin el permiso Confirmar compras", async () => {
+  renderOrder(["VIEW_CUSTOMER_SERVICE", "VIEW_SALES"], null, "OPERACIONES", { externalSource: "shopify" });
+  expect(await screen.findByText("Necesitas el permiso Confirmar compras para confirmar esta venta.", {}, { timeout: 5000 })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Contactado" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Anular pedido" })).not.toBeInTheDocument();
+});
+
 it("keeps manual confirmation and customer completion closed when the server denies confirmation", async () => {
   jest.mocked(getCommercialLeadConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: false });
   renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], "manual", "VENTAS");

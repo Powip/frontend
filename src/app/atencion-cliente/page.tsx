@@ -649,7 +649,7 @@ export default function AtencionClientePage() {
                     userId={auth?.user?.id}
                     agentes={Object.fromEntries(asesoraNombres)}
                     esSupervisor={isAdmin || esGestorCc}
-                    puedeGestionar={(order) => canManageCustomerServiceOrder(hasPermission, order.canalOrigen)}
+                    puedeGestionar={(order) => canManageCustomerServiceOrder(hasPermission, order.canalOrigen, order)}
                     onRegistrarPago={openPaymentModal}
                     pedidoInicial={mesaPedido}
                   />

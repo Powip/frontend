@@ -34,6 +34,24 @@ it.each([
   expect(canManageCustomerServiceOrder(hasPermission, channel)).toBe(expected);
 });
 
+// Reclamo 2026-12-18 (AMA GREEN): los pedidos de Shopify con depósito llegan sin canal y CC no podía gestionarlos.
+it.each([
+  [["CONFIRM_SALE"], { externalSource: "shopify", commercialStage: "LEAD" }, true],
+  [["MANAGE_CUSTOMER_SERVICE"], { externalSource: "shopify", commercialStage: "LEAD" }, true],
+  [["VIEW_CUSTOMER_SERVICE"], { externalSource: "shopify", commercialStage: "LEAD" }, false],
+  [[], { externalSource: "shopify", commercialStage: "LEAD" }, false],
+  [["CONFIRM_SALE"], { externalSource: "shopify", commercialStage: "SALE" }, false],
+  [["CONFIRM_SALE"], { externalSource: "shopify", commercialStage: null }, false],
+  [["CONFIRM_SALE"], { externalSource: "yavendio", commercialStage: "LEAD" }, false],
+  [["CONFIRM_SALE"], { externalSource: null, commercialStage: "LEAD" }, false],
+] as [string[], Partial<OrderHeader>, boolean][])(
+  "con %j, un pedido sin canal %j se gestiona en CC: %s",
+  (permissions, order, expected) => {
+    const hasPermission = (permission: string) => permissions.includes(permission);
+    expect(canManageCustomerServiceOrder(hasPermission, null, order)).toBe(expected);
+  },
+);
+
 it("recognizes an unconfirmed legacy manual CC order without requiring an explicit commercial lead", () => {
   const legacy: Partial<OrderHeader> = { status: "PENDIENTE", externalSource: null, subEstadoCc: "entrega_lima", commercialStage: null };
   expect(isCustomerServicePurchasePending(legacy)).toBe(true);

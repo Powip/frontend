@@ -341,7 +341,7 @@ export default function CustomerServiceModal({
   const [orderHeader, setOrderHeader] = useState<OrderHeader | null>(null);
   // FEAT-24 H12: guía de remisión remitente (SUNAT) del pedido.
   const [greOpen, setGreOpen] = useState(false);
-  const canManageCc = canManageCustomerServiceOrder(hasPermission, orderHeader?.canalOrigen);
+  const canManageCc = canManageCustomerServiceOrder(hasPermission, orderHeader?.canalOrigen, orderHeader);
   const canEditOrder = hasPermission("EDIT_SALE");
   const linesLockReason = orderLinesLockReason(orderHeader);
   const isPendingPurchase = isCommercialLeadOrder(orderHeader ?? {}) ||
@@ -2055,6 +2055,7 @@ export default function CustomerServiceModal({
                         commercialStage={orderHeader?.commercialStage}
                         commercialLeadId={orderHeader?.commercialLeadId}
                         canalOrigen={orderHeader?.canalOrigen}
+                        externalSource={orderHeader?.externalSource}
                         orderUpdatedAt={orderHeader?.updated_at}
                         commercialStockState={orderHeader?.commercialStockState}
                         pendingPurchase={isPendingPurchase}
