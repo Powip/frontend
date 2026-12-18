@@ -55,17 +55,26 @@ const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive" | 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * FEAT-40 F5 — celda «Etiqueta»: qué plantilla de despacho usa el courier (variante propia o la General), su papel y
- * cuántos campos son requeridos en la plantilla efectiva. Un courier inactivo no tiene etiqueta que mostrar.
+ * FEAT-40 F5 — columnas «Etiqueta», «Tamaño» y «Requeridos» (como el mockup): qué plantilla de despacho usa el courier
+ * (variante propia o la General), su papel y cuántos campos son requeridos en la plantilla efectiva. Un courier
+ * inactivo no tiene etiqueta que mostrar: «—» en las tres.
  */
-function LabelCell({
+function LabelCells({
   courier,
   labelTemplates,
 }: {
   courier: CourierCard;
   labelTemplates: LabelTemplatesResponse;
 }) {
-  if (!courier.isActive) return <>—</>;
+  if (!courier.isActive) {
+    return (
+      <>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">—</td>
+        <td className="px-3 py-2">—</td>
+      </>
+    );
+  }
   const { general, variants } = labelTemplates.despacho;
   const variant = variants.find((v) => v.courier_id === courier.id);
   const effective = variant ?? general;
@@ -74,22 +83,26 @@ function LabelCell({
     0,
   );
   return (
-    <div className="flex flex-col items-start gap-1">
-      {variant ? (
-        <Badge
-          variant="outline"
-          className="border-teal-300 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-400"
-        >
-          Variante propia
-        </Badge>
-      ) : (
-        <Badge variant="secondary">Usa General</Badge>
-      )}
-      <span className="text-xs">{sizeLabel(effective, labelTemplates.paper_sizes)}</span>
-      <span className="text-xs text-muted-foreground">
+    <>
+      <td className="px-3 py-2">
+        {variant ? (
+          <Badge
+            variant="outline"
+            className="border-teal-300 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/30 dark:text-teal-400"
+          >
+            Variante propia
+          </Badge>
+        ) : (
+          <Badge variant="outline" className="border-border bg-muted/40 text-muted-foreground">
+            Usa General
+          </Badge>
+        )}
+      </td>
+      <td className="px-3 py-2 whitespace-nowrap">{sizeLabel(effective, labelTemplates.paper_sizes)}</td>
+      <td className="px-3 py-2 whitespace-nowrap">
         {required > 0 ? plural(required, "campo requerido", "campos requeridos") : "—"}
-      </span>
-    </div>
+      </td>
+    </>
   );
 }
 
@@ -263,7 +276,13 @@ export default function CourierCardsTable({
                     <th className="px-3 py-2 font-medium">Tarifa que te cobra</th>
                     <th className="px-3 py-2 font-medium">Contacto</th>
                     <th className="px-3 py-2 font-medium">Estado</th>
-                    {labelColumn && <th className="px-3 py-2 font-medium">Etiqueta</th>}
+                    {labelColumn && (
+                      <>
+                        <th className="px-3 py-2 font-medium">Etiqueta</th>
+                        <th className="px-3 py-2 font-medium">Tamaño</th>
+                        <th className="px-3 py-2 font-medium">Requeridos</th>
+                      </>
+                    )}
                     <th className="px-3 py-2 text-right font-medium">Acciones</th>
                   </tr>
                 </thead>
@@ -311,11 +330,7 @@ export default function CourierCardsTable({
                           <td className="px-3 py-2">
                             <Badge variant={courier.isActive ? "default" : "destructive"}>{courier.isActive ? "Activo" : "Inactivo"}</Badge>
                           </td>
-                          {labelColumn && (
-                            <td className="px-3 py-2">
-                              <LabelCell courier={courier} labelTemplates={labelColumn} />
-                            </td>
-                          )}
+                          {labelColumn && <LabelCells courier={courier} labelTemplates={labelColumn} />}
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             <Button variant="outline" size="sm" onClick={() => setDrawer({ courierId: courier.id, tab: "tarifa" })}>
                               {courier.hasTariff ? "Ver tarifa" : "Configurar tarifa"}
@@ -352,7 +367,7 @@ export default function CourierCardsTable({
                         </tr>
                         {open && (
                           <tr>
-                            <td colSpan={labelColumn ? 8 : 7} className="bg-muted/30 px-12 py-3">
+                            <td colSpan={labelColumn ? 10 : 7} className="bg-muted/30 px-12 py-3">
                               <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold">
                                 <FileText className="size-4" aria-hidden /> Guías de envío asignadas
                               </h4>
