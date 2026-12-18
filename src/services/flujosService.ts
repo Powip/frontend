@@ -44,6 +44,12 @@ export interface FlujosRunSummary {
 }
 
 export interface FlujosConnectionView {
+  /**
+   * `false`: Flujos Inteligentes todavía no está habilitado para la empresa. Es lo único que el
+   * backend contesta en esa ruta; todas las demás responden 403. El hub no muestra la tarjeta y la
+   * página muestra solo el aviso.
+   */
+  enabled: boolean;
   connected: boolean;
   /** Últimos 4 caracteres del token guardado. El token completo nunca viaja. */
   tokenLast4: string | null;
@@ -88,11 +94,28 @@ export interface FlujosFailedOrder {
   reason: string;
   attempts: number;
   lastSeenAt: string;
+  /**
+   * Número del pedido de otro canal (p. ej. `ORD-123`) al que se parece este: mismo celular y algún
+   * producto en común en las últimas 24 h. Con él, el pedido no se creó y se ofrece «Traer igual».
+   */
+  possibleDuplicateOf: string | null;
 }
 
+/**
+ * - `created`: el pedido entró a Powip.
+ * - `duplicate`: ya estaba en Powip.
+ * - `rejected`: Powip lo rechazó (`message` explica por qué).
+ * - `held`: sigue pareciéndose a un pedido de otro canal y no se creó (`message` y `possibleDuplicateOf`).
+ */
 export interface FlujosRetryResult {
-  outcome: "created" | "duplicate" | "rejected";
+  outcome: "created" | "duplicate" | "rejected" | "held";
   message?: string;
+  possibleDuplicateOf?: string;
+}
+
+export interface RetryFlujosFailedOrderOptions {
+  /** Crear el pedido aunque se parezca a uno de otro canal («Traer igual»). */
+  allowPossibleDuplicate?: boolean;
 }
 
 // ─── SERVICIOS ──────────────────────────────────────────
@@ -159,13 +182,18 @@ export const getFlujosFailedOrders = async (token: string): Promise<{ items: Flu
   return res.data;
 };
 
+/**
+ * Vuelve a mandar a Powip un pedido que no entró. Sin opciones el cuerpo es `{}`; solo con
+ * `allowPossibleDuplicate: true` va `{ allowPossibleDuplicate: true }`.
+ */
 export const retryFlujosFailedOrder = async (
   token: string,
   flujosOrderId: string,
+  options?: RetryFlujosFailedOrderOptions,
 ): Promise<FlujosRetryResult> => {
   const res = await axios.post<FlujosRetryResult>(
     `${BASE}/failed-orders/${encodeURIComponent(flujosOrderId)}/retry`,
-    {},
+    options?.allowPossibleDuplicate === true ? { allowPossibleDuplicate: true } : {},
     { headers: headers(token) },
   );
   return res.data;

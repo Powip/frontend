@@ -17,6 +17,11 @@
  * 7. Pausar / Activar / Consultar ahora; «Desconectar» pide confirmación en un AlertDialog (nunca
  *    `window.confirm`).
  * 8. Usuario no administrador: ve el estado, pero no el formulario ni los botones.
+ * 9. Empresa no habilitada (`enabled: false`): solo el texto de que todavía no está habilitado, sin
+ *    formulario, estado ni lista.
+ * 10. Pedido retenido por parecerse a otro (`possibleDuplicateOf`): «Traer igual» en vez de «Reintentar»,
+ *    con confirmación en la misma fila (estado del componente, nunca `window.confirm`); «Sí, traer»
+ *    manda `{ allowPossibleDuplicate: true }`. Resultado `held`: aviso informativo y lista recargada.
  *
  * Mocks aplicados:
  * - @/contexts/AuthContext → useAuth
@@ -126,6 +131,7 @@ const MOCK_INVENTORIES_BY_STORE: Record<string, { id: string; name: string }[]> 
 };
 
 const VIEW_EMPTY: FlujosConnectionView = {
+  enabled: true,
   connected: false,
   tokenLast4: null,
   storeId: null,
@@ -142,6 +148,7 @@ const VIEW_EMPTY: FlujosConnectionView = {
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const VIEW_ACTIVE: FlujosConnectionView = {
+  enabled: true,
   connected: true,
   tokenLast4: '0000',
   storeId: 'store-1',
@@ -173,6 +180,20 @@ const FAILED_ORDER: FlujosFailedOrder = {
   reason: 'Powip rechazó el pedido: falta el teléfono',
   attempts: 2,
   lastSeenAt: '2026-12-15T10:00:00.000Z',
+  possibleDuplicateOf: null,
+};
+
+const HELD_ORDER_ID = 'd5c1b4a3-2e3f-4a6b-8c7d-8e9f0a1b2c3d';
+const HELD_REASON = 'Parece el mismo pedido que ORD-123 (Shopify): mismo celular y producto en las últimas 24 h.';
+
+const HELD_ORDER: FlujosFailedOrder = {
+  flujosOrderId: HELD_ORDER_ID,
+  customerName: 'María López',
+  flujosCreatedAt: '2026-12-15T16:00:00.000Z',
+  reason: HELD_REASON,
+  attempts: 1,
+  lastSeenAt: '2026-12-15T16:10:00.000Z',
+  possibleDuplicateOf: 'ORD-123',
 };
 
 // ── Setup ──────────────────────────────────────────────────────────────────────
@@ -218,6 +239,43 @@ async function pickWarehouse(label: string) {
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
 describe('FlujosConfigPage', () => {
+  describe('empresa no habilitada', () => {
+    const NOT_ENABLED_TEXT = 'Flujos Inteligentes todavía no está habilitado para tu empresa.';
+
+    it('muestra solo el texto de que no está habilitado, sin formulario ni lista', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_EMPTY, enabled: false });
+      renderPage();
+
+      expect(await screen.findByText(NOT_ENABLED_TEXT)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^token$/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/tienda y almacén/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Guardar y activar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Probar conexión' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Si un pedido de Flujos se parece/)).not.toBeInTheDocument();
+    });
+
+    it('aunque hubiera una conexión guardada, no muestra el estado ni pide la lista de pedidos', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, enabled: false });
+      mockGetFailed.mockResolvedValue({ items: [FAILED_ORDER] });
+      renderPage();
+
+      expect(await screen.findByText(NOT_ENABLED_TEXT)).toBeInTheDocument();
+      expect(screen.queryByText('Activa')).not.toBeInTheDocument();
+      expect(screen.queryByText(/••••0000/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pausar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+      expect(mockGetFailed).not.toHaveBeenCalled();
+    });
+
+    it('con la empresa habilitada no muestra ese texto', async () => {
+      renderPage();
+
+      await screen.findByLabelText(/^token$/i);
+      expect(screen.queryByText(NOT_ENABLED_TEXT)).not.toBeInTheDocument();
+    });
+  });
+
   describe('sin conexión', () => {
     it('muestra la instrucción del token, ninguna IP y el botón «Guardar y activar»', async () => {
       renderPage();
@@ -237,14 +295,15 @@ describe('FlujosConfigPage', () => {
       expect(screen.queryByRole('button', { name: 'Desconectar' })).not.toBeInTheDocument();
     });
 
-    it('avisa que no se conecte por dos lados (entrarían dos veces)', async () => {
+    it('avisa que un pedido parecido a uno de otro canal no se crea y queda para que el usuario decida', async () => {
       renderPage();
 
       expect(
         await screen.findByText(
-          /Si estos pedidos también te llegan por Shopify o Sheets, no los conectes por los dos lados: entrarían dos veces\./,
+          'Si un pedido de Flujos se parece a uno que ya entró por otro canal (mismo celular y algún producto en común en las últimas 24 h), no se crea: queda abajo para que decidas.',
         ),
       ).toBeInTheDocument();
+      expect(screen.queryByText(/entrarían dos veces/)).not.toBeInTheDocument();
     });
 
     it('el token es un campo de contraseña y «Guardar y activar» espera token y almacén', async () => {
@@ -610,6 +669,121 @@ describe('FlujosConfigPage', () => {
 
       await screen.findByText('Activa');
       expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument();
+    });
+
+    it('«Reintentar» de un rechazo común llama sin opciones y no ofrece «Traer igual»', async () => {
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(mockRetry).toHaveBeenCalledTimes(1));
+      expect(mockRetry.mock.calls[0]).toEqual(['fake-token', FAILED_ORDER_ID]);
+      expect(screen.queryByRole('button', { name: 'Traer igual' })).not.toBeInTheDocument();
+    });
+
+    it('si Powip lo retiene otra vez («held»), avisa con el mensaje y vuelve a leer la lista', async () => {
+      const message = 'Parece el mismo pedido que ORD-123 (Shopify): mismo celular y producto en las últimas 24 h.';
+      mockRetry.mockResolvedValue({ outcome: 'held', message, possibleDuplicateOf: 'ORD-123' });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Reintentar' }));
+
+      await waitFor(() => expect(toast.info).toHaveBeenCalledWith(message));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      // Cargó la lista al abrir y otra vez después del reintento.
+      await waitFor(() => expect(mockGetFailed).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  describe('pedidos retenidos por parecerse a otro («Traer igual»)', () => {
+    beforeEach(() => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      mockGetFailed.mockResolvedValue({ items: [HELD_ORDER] });
+    });
+
+    it('muestra el motivo y «Traer igual» en vez de «Reintentar»', async () => {
+      renderPage();
+
+      expect(await screen.findByText(/Pedidos que no entraron \(1\)/)).toBeInTheDocument();
+      expect(screen.getByText(/María López/)).toBeInTheDocument();
+      expect(screen.getByText(`«${HELD_REASON}»`)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Traer igual' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    });
+
+    it('el primer clic no llama al servidor: cambia la fila a una confirmación con «Sí, traer» y «Cancelar»', async () => {
+      const confirmSpy = jest.spyOn(window, 'confirm');
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+
+      expect(screen.getByText('¿Seguro? Se creará aunque se parezca a ORD-123')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sí, traer' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Traer igual' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(mockRetry).not.toHaveBeenCalled();
+      expect(confirmSpy).not.toHaveBeenCalled();
+      confirmSpy.mockRestore();
+    });
+
+    it('«Sí, traer» llama retryFlujosFailedOrder con { allowPossibleDuplicate: true } y recarga la lista', async () => {
+      mockGetFailed.mockResolvedValueOnce({ items: [HELD_ORDER] }).mockResolvedValue({ items: [] });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+      await user.click(screen.getByRole('button', { name: 'Sí, traer' }));
+
+      await waitFor(() =>
+        expect(mockRetry).toHaveBeenCalledWith('fake-token', HELD_ORDER_ID, { allowPossibleDuplicate: true }),
+      );
+      expect(mockRetry).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('El pedido entró a Powip.'));
+      await waitFor(() => expect(screen.queryByText(/Pedidos que no entraron/)).not.toBeInTheDocument());
+    });
+
+    it('«Cancelar» vuelve al botón «Traer igual» sin llamar al servidor', async () => {
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+      expect(screen.getByRole('button', { name: 'Traer igual' })).toBeInTheDocument();
+      expect(screen.queryByText(/¿Seguro\?/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Sí, traer' })).not.toBeInTheDocument();
+      expect(mockRetry).not.toHaveBeenCalled();
+    });
+
+    it('la confirmación es solo de esa fila: las demás siguen con su botón', async () => {
+      mockGetFailed.mockResolvedValue({ items: [HELD_ORDER, FAILED_ORDER] });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+
+      expect(screen.getByText(/¿Seguro\? Se creará aunque se parezca a ORD-123/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    });
+
+    it('si el servidor falla al traerlo, avisa con un texto en español y deja el pedido en la lista', async () => {
+      mockRetry.mockRejectedValue({ response: { status: 500, data: { message: 'Internal server error' } } });
+      renderPage();
+
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Traer igual' }));
+      await user.click(screen.getByRole('button', { name: 'Sí, traer' }));
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('No se pudo reintentar el pedido. Inténtalo de nuevo.'),
+      );
+      expect(screen.getByText(/Pedidos que no entraron \(1\)/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Traer igual' })).toBeInTheDocument();
     });
   });
 

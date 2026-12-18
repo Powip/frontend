@@ -35,6 +35,8 @@ import type {
   FlujosTestResult,
 } from "@/services/flujosService";
 
+const NOT_ENABLED_MESSAGE = "Flujos Inteligentes todavía no está habilitado para tu empresa.";
+
 const TOKEN_EXPIRED_FALLBACK =
   "El token no es válido o ya venció. Crea uno nuevo en Flujos › Integraciones y pégalo aquí.";
 
@@ -106,6 +108,8 @@ export default function FlujosConfigPage() {
   const [failedOrders, setFailedOrders] = useState<FlujosFailedOrder[]>([]);
   const [failedError, setFailedError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  // Fila de «Traer igual» que espera el «Sí, traer»: la confirmación vive en la fila, sin diálogos del navegador.
+  const [confirmingDuplicateId, setConfirmingDuplicateId] = useState<string | null>(null);
 
   // Tiendas y almacenes: mismo patrón en línea que YaVendió.
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
@@ -204,7 +208,9 @@ export default function FlujosConfigPage() {
     }
   }, [token]);
 
-  const connected = view?.connected === true;
+  // Sin habilitación, el backend responde 403 a todo menos al estado: ni se piden la lista ni nada más.
+  const enabled = view?.enabled === true;
+  const connected = enabled && view?.connected === true;
   useEffect(() => {
     // La lista (con nombres de clientes) es solo de un administrador: ms-integrations responde 403 al
     // resto, así que ni se pide.
@@ -304,15 +310,23 @@ export default function FlujosConfigPage() {
       },
     );
 
-  const handleRetry = async (flujosOrderId: string) => {
+  /** «Reintentar» (sin opciones) o «Sí, traer» (`allowPossibleDuplicate`, aunque se parezca a otro pedido). */
+  const handleRetry = async (flujosOrderId: string, options?: { allowPossibleDuplicate: true }) => {
     if (!token) return;
+    setConfirmingDuplicateId(null);
     setRetryingId(flujosOrderId);
     try {
-      const result = await retryFlujosFailedOrder(token, flujosOrderId);
+      const result = options
+        ? await retryFlujosFailedOrder(token, flujosOrderId, options)
+        : await retryFlujosFailedOrder(token, flujosOrderId);
       if (result.outcome === "created") {
         toast.success("El pedido entró a Powip.");
       } else if (result.outcome === "duplicate") {
         toast.info("Ese pedido ya estaba en Powip.");
+      } else if (result.outcome === "held") {
+        toast.info(
+          result.message || "Sigue pareciéndose a un pedido que ya entró por otro canal, así que no se creó.",
+        );
       } else {
         toast.error(result.message || "Powip no pudo crear el pedido. Revisa el motivo e inténtalo de nuevo.");
       }
@@ -341,6 +355,20 @@ export default function FlujosConfigPage() {
         <div className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 text-sm text-red-700 dark:text-red-400">
           {loadError ?? "No se pudo cargar la integración con Flujos."}
         </div>
+      </div>
+    );
+  }
+
+  // Empresa fuera de la lista de habilitadas: solo este aviso, sin formulario, estado ni lista.
+  if (!enabled) {
+    return (
+      <div className="max-w-xl mx-auto py-8 px-4">
+        <p
+          role="status"
+          className="bg-gray-50 dark:bg-slate-800 border dark:border-slate-700 rounded-lg px-4 py-3 text-sm text-gray-700 dark:text-slate-200"
+        >
+          {NOT_ENABLED_MESSAGE}
+        </p>
       </div>
     );
   }
@@ -521,16 +549,51 @@ export default function FlujosConfigPage() {
                       </span>{" "}
                       <span className="text-gray-500 dark:text-slate-400">«{order.reason}»</span>
                     </p>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        disabled={retryingId !== null}
-                        onClick={() => handleRetry(order.flujosOrderId)}
-                        className={`${BTN_SECONDARY} shrink-0 !py-1 !px-3 !text-xs`}
-                      >
-                        {retryingId === order.flujosOrderId ? "Reintentando..." : "Reintentar"}
-                      </button>
-                    )}
+                    {isAdmin &&
+                      (order.possibleDuplicateOf ? (
+                        confirmingDuplicateId === order.flujosOrderId ? (
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            <p className="text-xs text-amber-800 dark:text-amber-400">
+                              {`¿Seguro? Se creará aunque se parezca a ${order.possibleDuplicateOf}`}
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={retryingId !== null}
+                                onClick={() => handleRetry(order.flujosOrderId, { allowPossibleDuplicate: true })}
+                                className={`${BTN_PRIMARY} !py-1 !px-3 !text-xs`}
+                              >
+                                Sí, traer
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingDuplicateId(null)}
+                                className={`${BTN_SECONDARY} !py-1 !px-3 !text-xs`}
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={retryingId !== null}
+                            onClick={() => setConfirmingDuplicateId(order.flujosOrderId)}
+                            className={`${BTN_SECONDARY} shrink-0 !py-1 !px-3 !text-xs`}
+                          >
+                            {retryingId === order.flujosOrderId ? "Trayendo..." : "Traer igual"}
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={retryingId !== null}
+                          onClick={() => handleRetry(order.flujosOrderId)}
+                          className={`${BTN_SECONDARY} shrink-0 !py-1 !px-3 !text-xs`}
+                        >
+                          {retryingId === order.flujosOrderId ? "Reintentando..." : "Reintentar"}
+                        </button>
+                      ))}
                   </li>
                 ))}
               </ul>
@@ -653,8 +716,8 @@ export default function FlujosConfigPage() {
       <p className="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-400">
         <span aria-hidden="true">⚠</span>
         <span>
-          Si estos pedidos también te llegan por Shopify o Sheets, no los conectes por los dos lados:
-          entrarían dos veces.
+          Si un pedido de Flujos se parece a uno que ya entró por otro canal (mismo celular y algún
+          producto en común en las últimas 24 h), no se crea: queda abajo para que decidas.
         </span>
       </p>
 

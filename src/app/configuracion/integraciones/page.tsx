@@ -362,12 +362,17 @@ export default function IntegracionesHubPage() {
 
   // Mercado Pago se muestra solo a las empresas que Ventas habilita.
   const mercadoPago = useMerchantMercadoPagoAvailability(token, companyId);
+  // Flujos Inteligentes, solo a las empresas habilitadas (`enabled` de su estado). Mientras carga, o si
+  // la consulta falla, la tarjeta no se muestra.
+  const [flujosEnabled, setFlujosEnabled] = useState(false);
   const integrations = useMemo(
     () =>
       INTEGRATIONS.filter(
-        (integration) => integration.id !== "mercadopago" || mercadoPago === "available",
+        (integration) =>
+          (integration.id !== "mercadopago" || mercadoPago === "available") &&
+          (integration.id !== "flujos" || flujosEnabled),
       ),
-    [mercadoPago],
+    [mercadoPago, flujosEnabled],
   );
   const mercadoPagoConnected = useMerchantMercadoPagoConnected({
     token,
@@ -454,6 +459,7 @@ export default function IntegracionesHubPage() {
         Array.isArray(olvaSenderProfiles.value) &&
         olvaSenderProfiles.value.length > 0;
 
+      setFlujosEnabled(flujos.status === "fulfilled" && flujos.value?.enabled === true);
       setStatusMap({
         shalom: shalom.status === "fulfilled" && !!shalom.value?.isActive,
         aliclik: aliclik.status === "fulfilled" && !!aliclik.value?.isActive,
@@ -465,7 +471,8 @@ export default function IntegracionesHubPage() {
         // 12-16: con el token vencido o rechazado la tarjeta deja de decir «Conectado».
         flujos:
           flujos.status === "fulfilled" &&
-          flujos.value?.connected === true &&
+          flujos.value?.enabled === true &&
+          flujos.value.connected === true &&
           flujos.value.isActive === true &&
           !FLUJOS_STATUSES_WITHOUT_WORKING_TOKEN.includes(flujos.value.status),
         shopify:

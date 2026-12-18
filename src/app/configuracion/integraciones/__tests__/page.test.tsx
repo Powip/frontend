@@ -105,7 +105,12 @@ beforeEach(() => {
   availability.mockResolvedValue(true);
   connection.mockResolvedValue({ connected: false });
   snapshot.mockResolvedValue(ads("disconnected"));
-  flujos.mockResolvedValue({ connected: false, isActive: false, status: "NEEDS_SETUP" });
+  flujos.mockResolvedValue({
+    enabled: true,
+    connected: false,
+    isActive: false,
+    status: "NEEDS_SETUP",
+  });
 });
 
 describe("Centro de Integraciones: Mercado Pago", () => {
@@ -237,7 +242,12 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
   });
 
   it("shows Conectado and counts it when the connection is active and the token works", async () => {
-    flujos.mockResolvedValue({ connected: true, isActive: true, status: "OK" });
+    flujos.mockResolvedValue({
+      enabled: true,
+      connected: true,
+      isActive: true,
+      status: "OK",
+    });
     renderPage();
 
     await waitFor(() => expect(card("Flujos Inteligentes")).toHaveTextContent("Conectado"));
@@ -245,7 +255,12 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
   });
 
   it("does not show Conectado when the token expired (TOKEN_INVALID)", async () => {
-    flujos.mockResolvedValue({ connected: true, isActive: true, status: "TOKEN_INVALID" });
+    flujos.mockResolvedValue({
+      enabled: true,
+      connected: true,
+      isActive: true,
+      status: "TOKEN_INVALID",
+    });
     renderPage();
 
     await waitFor(() => expect(flujos).toHaveBeenCalled());
@@ -255,7 +270,12 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
   });
 
   it("does not show Conectado when Flujos rejected the connection (IP_NOT_ALLOWED)", async () => {
-    flujos.mockResolvedValue({ connected: true, isActive: true, status: "IP_NOT_ALLOWED" });
+    flujos.mockResolvedValue({
+      enabled: true,
+      connected: true,
+      isActive: true,
+      status: "IP_NOT_ALLOWED",
+    });
     renderPage();
 
     await waitFor(() => expect(flujos).toHaveBeenCalled());
@@ -264,7 +284,12 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
   });
 
   it("does not show Conectado when the connection is paused", async () => {
-    flujos.mockResolvedValue({ connected: true, isActive: false, status: "OK" });
+    flujos.mockResolvedValue({
+      enabled: true,
+      connected: true,
+      isActive: false,
+      status: "OK",
+    });
     renderPage();
 
     await waitFor(() => expect(flujos).toHaveBeenCalled());
@@ -272,12 +297,61 @@ describe("Centro de Integraciones: Flujos Inteligentes", () => {
     expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
   });
 
-  it("never shows Conectado when the query fails (e.g. a user who is not an admin)", async () => {
+  it("hides the card and does not count it when Flujos is not enabled for the company", async () => {
+    flujos.mockResolvedValue({
+      enabled: false,
+      connected: false,
+      isActive: false,
+      status: "NEEDS_SETUP",
+    });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    await screen.findByRole("heading", { name: "Meta Ads" });
+    expect(screen.queryByRole("heading", { name: "Flujos Inteligentes" })).not.toBeInTheDocument();
+    // 12 integrations without Flujos plus Meta Ads.
+    expect(counter("Partners")).toBe("13");
+  });
+
+  it("hides the card even if a connection was saved before the company was disabled", async () => {
+    flujos.mockResolvedValue({
+      enabled: false,
+      connected: true,
+      isActive: true,
+      status: "OK",
+    });
+    renderPage();
+
+    await waitFor(() => expect(flujos).toHaveBeenCalled());
+    await waitFor(() => expect(counter("Conectadas")).toBe("0"));
+    expect(screen.queryByRole("heading", { name: "Flujos Inteligentes" })).not.toBeInTheDocument();
+  });
+
+  it("hides the card when the query fails (e.g. a user who is not an admin)", async () => {
     flujos.mockRejectedValue({ response: { status: 403 } });
     renderPage();
 
     await waitFor(() => expect(flujos).toHaveBeenCalled());
     await waitFor(() => expect(counter("Conectadas")).toBe("0"));
-    expect(card("Flujos Inteligentes")).not.toHaveTextContent("Conectado");
+    await screen.findByRole("heading", { name: "Meta Ads" });
+    expect(screen.queryByRole("heading", { name: "Flujos Inteligentes" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the card while the hub is still loading", async () => {
+    let resolveFlujos: (value: unknown) => void = () => {};
+    flujos.mockReturnValue(
+      new Promise((resolve) => {
+        resolveFlujos = resolve;
+      }),
+    );
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Dinsides" });
+    expect(counter("Conectadas")).toBe("–");
+    expect(screen.queryByRole("heading", { name: "Flujos Inteligentes" })).not.toBeInTheDocument();
+
+    resolveFlujos({ enabled: true, connected: false, isActive: false, status: "NEEDS_SETUP" });
+    expect(await screen.findByRole("heading", { name: "Flujos Inteligentes" })).toBeInTheDocument();
   });
 });
