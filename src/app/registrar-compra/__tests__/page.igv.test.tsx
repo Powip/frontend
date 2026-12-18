@@ -107,6 +107,9 @@ it("por defecto los precios son SIN IGV: suma el 18 % al total y manda pricesInc
   create.mockResolvedValue({ id: "purchase" });
   render(<RegistrarCompraPage />);
   await fillCart();
+  expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Con IGV" })).not.toBeChecked();
+  expect(screen.getByText("Los precios que escribes no incluyen IGV: se suma el 18 %")).toBeInTheDocument();
   fireEvent.change(costInput(), { target: { value: "1000" } });
   await waitFor(() => expect(screen.getByTestId("compra-total")).toHaveTextContent(/1,180\.00/));
   expect(screen.getByTestId("compra-subtotal")).toHaveTextContent(/1,000\.00/);
@@ -116,13 +119,15 @@ it("por defecto los precios son SIN IGV: suma el 18 % al total y manda pricesInc
   expect(create.mock.calls[0][0]).toEqual(expect.objectContaining({ pricesIncludeIgv: false }));
 });
 
-it("con «Los precios incluyen IGV»: el total es lo escrito y el subtotal sale sin IGV", async () => {
+it("con «Con IGV»: el total es lo escrito y el subtotal sale sin IGV", async () => {
   mockApi(true);
   create.mockResolvedValue({ id: "purchase" });
   render(<RegistrarCompraPage />);
   await fillCart();
   fireEvent.change(costInput(), { target: { value: "118" } });
-  fireEvent.click(screen.getByRole("switch", { name: "Los precios incluyen IGV" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Con IGV" }));
+  expect(screen.getByRole("radio", { name: "Con IGV" })).toBeChecked();
+  expect(screen.getByText("Los precios ya incluyen IGV: se separa el 18 %")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByTestId("compra-subtotal")).toHaveTextContent(/100\.00/));
   expect(screen.getByTestId("compra-igv")).toHaveTextContent(/18\.00/);
   expect(screen.getByTestId("compra-total")).toHaveTextContent(/118\.00/);
@@ -131,11 +136,14 @@ it("con «Los precios incluyen IGV»: el total es lo escrito y el subtotal sale 
   expect(create.mock.calls[0][0]).toEqual(expect.objectContaining({ pricesIncludeIgv: true }));
 });
 
-it("empresa no afecta al IGV: el interruptor queda apagado y no hay filas de IGV", async () => {
+it("empresa no afecta al IGV: el selector queda fijo en «Sin IGV» y no hay filas de IGV", async () => {
   mockApi(false);
   render(<RegistrarCompraPage />);
   await fillCart();
-  await waitFor(() => expect(screen.getByRole("switch", { name: "Los precios incluyen IGV" })).toBeDisabled());
+  await waitFor(() => expect(screen.getByRole("radio", { name: "Con IGV" })).toBeDisabled());
+  expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeDisabled();
+  expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeChecked();
+  expect(screen.getByText(/no está afecta al IGV/)).toBeInTheDocument();
   expect(screen.queryByTestId("compra-igv")).not.toBeInTheDocument();
 });
 

@@ -177,7 +177,7 @@ describe("IGV y decimales (caso del cliente: 2000 × 4)", () => {
     await user.clear(quantity);
     await user.type(quantity, "4");
 
-    expect(screen.getByRole("switch", { name: "Incluyen IGV" })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeChecked();
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent("8,000.00");
     expect(screen.getByTestId("oc-igv")).toHaveTextContent("1,440.00");
     expect(screen.getByTestId("oc-total")).toHaveTextContent("9,440.00");
@@ -200,7 +200,7 @@ describe("IGV y decimales (caso del cliente: 2000 × 4)", () => {
     await user.type(price, "2000");
     await user.clear(screen.getByLabelText(/^Cantidad:/));
     await user.type(screen.getByLabelText(/^Cantidad:/), "4");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
 
     expect(screen.getByTestId("oc-total")).toHaveTextContent("8,000.00");
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent("6,779.66");

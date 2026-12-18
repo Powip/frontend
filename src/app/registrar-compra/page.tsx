@@ -36,7 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
+import { IgvModeSelector } from "@/components/compras/IgvModeSelector";
 import {
   Select,
   SelectContent,
@@ -1000,21 +1000,14 @@ function RegistrarCompraForm() {
                   </div>
                 ) : (
                   <>
-                  <div className="mb-3 flex flex-wrap items-center gap-3" data-testid="igv-bar">
-                    <Switch
-                      id="compra-includes-igv"
-                      checked={includesIgv}
-                      disabled={formLocked || !igvAffected}
-                      onCheckedChange={setPricesIncludeIgv}
+                  <div className="mb-4 rounded-md border bg-card p-3" data-testid="igv-bar">
+                    <IgvModeSelector
+                      id="compra-igv"
+                      includesIgv={includesIgv}
+                      igvAffected={igvAffected}
+                      disabled={formLocked}
+                      onChange={setPricesIncludeIgv}
                     />
-                    <Label htmlFor="compra-includes-igv" className="font-normal">Los precios incluyen IGV</Label>
-                    <span className="text-xs text-muted-foreground">
-                      {igvAffected
-                        ? includesIgv
-                          ? "Escribes el precio con IGV. El costo se guarda sin IGV."
-                          : "Escribes el precio sin IGV. El IGV (18%) se suma al total."
-                        : "Tu empresa no está afecta al IGV: no se separa y el costo es lo que pagas."}
-                    </span>
                   </div>
                   <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 p-3" data-testid="bulk-cost-bar">
                     <div className="relative w-full md:w-64">
