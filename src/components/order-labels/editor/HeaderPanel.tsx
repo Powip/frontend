@@ -6,8 +6,9 @@
  * Elige qué encabezado imprime la plantilla (marca de la tienda, razón social o ambos) y muestra los logos por
  * tienda con su estado: guardado, nuevo (data: URL preparada por `prepareLabelImage`, se sube al guardar) o
  * quitado (null con un logo guardado). No sube ni borra nada: avisa con `onPickLogo` / `onRemoveLogo` y la
- * pantalla deja el cambio pendiente hasta «Guardar cambios». Solo lista las tiendas comerciales activas, con el
- * mismo filtro de Gestión de Tiendas (ruling R8); el renderer sigue usando todas las de la sesión.
+ * pantalla deja el cambio pendiente hasta «Guardar cambios». Lista todas las tiendas activas: primero las comerciales y
+ * después la legada, que es la sucursal principal que se crea sola con la empresa (en la mayoría, la única) y de la
+ * que salen sus pedidos. Las desactivadas no se listan. El renderer sigue usando todas las de la sesión.
  */
 import { useState, type ChangeEvent } from "react";
 import { Trash2, Upload } from "lucide-react";
@@ -45,6 +46,16 @@ const NO_STORES = "Todavía no tienes tiendas. Créalas en Gestión de Tiendas."
 
 /** Igual que Gestión de Tiendas (`configuracion/tiendas`): sin las legadas ni las desactivadas. */
 export const isCommercialStore = (store: HeaderPanelStore): boolean => !store.is_legacy && store.is_active !== false;
+
+/**
+ * Tiendas de «Logos por tienda» y de la bajada de «Marca de la tienda»: las comerciales y después las legadas activas.
+ * La legada no es una tienda vieja: es la sucursal principal que ms-company crea con la empresa, y sus pedidos se
+ * imprimen con su nombre, así que también puede tener logo.
+ */
+export const labelStores = (stores: HeaderPanelStore[]): HeaderPanelStore[] => [
+  ...stores.filter(isCommercialStore),
+  ...stores.filter((store) => store.is_legacy && store.is_active !== false),
+];
 
 /** «KUNCA, LIVII…»: los dos primeros nombres y «…» si hay más. */
 const brandHint = (stores: HeaderPanelStore[]): string =>
@@ -145,7 +156,7 @@ export function HeaderPanel({
   onPickLogo,
   onRemoveLogo,
 }: HeaderPanelProps) {
-  const shown = stores.filter(isCommercialStore);
+  const shown = labelStores(stores);
   const modes: { mode: HeaderMode; title: string; hint: string }[] = [
     { mode: "tienda", title: "Marca de la tienda", hint: brandHint(shown) },
     { mode: "razon", title: "Razón social", hint: companyName },
