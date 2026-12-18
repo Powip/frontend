@@ -9,14 +9,28 @@ export function isCcConfirmableCod(canalOrigen?: string | null): boolean {
   return canalOrigen === "shopify_cod" || canalOrigen === "flujos_cod";
 }
 
-/** Match the existing COD confirmation authority (Shopify and Flujos) without granting other channels. */
+type CcOrderSource = Pick<OrderHeader, "externalSource" | "commercialStage">;
+
+/**
+ * Compra de Shopify que espera en la cola de CC aunque no sea contraentrega (depósito, Yape, Plin…):
+ * ms-ventas la importa sin `canalOrigen`.
+ */
+function isPendingShopifyPurchase(order?: CcOrderSource | null): boolean {
+  return order?.externalSource === "shopify" && order.commercialStage === "LEAD";
+}
+
+/**
+ * Quien confirma compras también gestiona en CC (contactado, no contesta, anular) la contraentrega web
+ * (Shopify y Flujos) y cualquier compra de Shopify pendiente. Los demás canales piden MANAGE_CUSTOMER_SERVICE.
+ */
 export function canManageCustomerServiceOrder(
   hasPermission: (permission: string) => boolean,
   canalOrigen?: string | null,
+  order?: CcOrderSource | null,
 ): boolean {
   return (
     hasPermission("MANAGE_CUSTOMER_SERVICE") ||
-    (isCcConfirmableCod(canalOrigen) && hasPermission("CONFIRM_SALE"))
+    ((isCcConfirmableCod(canalOrigen) || isPendingShopifyPurchase(order)) && hasPermission("CONFIRM_SALE"))
   );
 }
 

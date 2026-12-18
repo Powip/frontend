@@ -34,6 +34,7 @@ interface Props {
   commercialStage?: "LEAD" | "SALE" | null;
   commercialLeadId?: string | null;
   canalOrigen?: string | null;
+  externalSource?: string | null;
   orderUpdatedAt?: string;
   commercialStockState?: "DEFERRED" | "QUEUED" | "PRESERVED" | "NOT_REQUIRED" | null;
   pendingPurchase?: boolean;
@@ -86,13 +87,14 @@ export function CcGestionPanel({
   commercialStage,
   commercialLeadId,
   canalOrigen,
+  externalSource,
   orderUpdatedAt,
   commercialStockState,
   pendingPurchase,
   shalomAgency,
 }: Props) {
   const {hasPermission}=useAuth();
-  const canManage=canManageCustomerServiceOrder(hasPermission, canalOrigen);
+  const canManage=canManageCustomerServiceOrder(hasPermission, canalOrigen, { externalSource, commercialStage });
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
