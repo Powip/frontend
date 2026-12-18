@@ -8,13 +8,19 @@ import { join } from "path";
  * (`bg-background`); un color de la paleta va con su variante `dark:` en la misma cadena de clases.
  */
 const ROOT = join(__dirname, "..");
+const SHIPPING = join(ROOT, "../../features/shipping");
 const FILES = [
   ...[ROOT, join(ROOT, "editor")].flatMap((dir) =>
     readdirSync(dir)
       .filter((name) => name.endsWith(".tsx"))
       .map((name) => join(dir, name)),
   ),
-  join(ROOT, "../../features/shipping/couriers/CourierCardsTable.tsx"),
+  // «Couriers y Tarifas»: la tabla con las columnas de etiqueta y lo que se abre desde ahí.
+  ...readdirSync(join(SHIPPING, "couriers"))
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => join(SHIPPING, "couriers", name)),
+  join(SHIPPING, "DistrictMultiSelect.tsx"),
+  join(SHIPPING, "ShippingZonesTab.tsx"),
 ];
 
 /** Lo que de verdad es blanco en los dos modos. */
