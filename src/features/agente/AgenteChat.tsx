@@ -184,6 +184,7 @@ function AgenteChatPanel() {
           sugerencias: r.sugerencias,
           fuente: r.fuente,
           enlace: r.enlace,
+          aviso: r.aviso,
           aprendizaje: r.aprendizaje,
         },
       ]);
@@ -452,6 +453,14 @@ function AgenteChatPanel() {
                 {m.fuente ? (
                   <p className="max-w-[85%] border-t border-dashed pl-1 pt-1 text-[11px] text-muted-foreground">
                     Fuente: {m.fuente}
+                  </p>
+                ) : null}
+                {m.aviso ? (
+                  <p
+                    role="status"
+                    className="max-w-[85%] rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                  >
+                    {m.aviso}
                   </p>
                 ) : null}
                 {m.enlace ? (

@@ -109,6 +109,25 @@ describe("AgenteChat", () => {
     expect(caja).toHaveValue("");
   });
 
+  it("muestra el aviso del límite diario de créditos debajo de la respuesta", async () => {
+    mockApi.getAgenteAcceso.mockResolvedValue({ permitido: true, privacidadAceptada: true, listo: true });
+    mockApi.enviarMensaje.mockResolvedValue({
+      conversacionId: "c1",
+      texto: "Aquí va tu reporte.",
+      navegar: null,
+      accion: null,
+      reporte: null,
+      sugerencias: [],
+      aviso: "Ojo: llevas el 80 % del límite de hoy. Al llegar al 100 % Pau seguirá sin IA hasta mañana.",
+    });
+    conQuery(<AgenteChat />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir Pau" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "reporte de hoy" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enviar/ }));
+    expect(await screen.findByText("Aquí va tu reporte.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("llevas el 80 % del límite de hoy");
+  });
+
   it("pide aceptar el aviso de privacidad la primera vez", async () => {
     mockApi.getAgenteAcceso.mockResolvedValue({
       permitido: true,

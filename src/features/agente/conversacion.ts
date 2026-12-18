@@ -19,6 +19,7 @@ export interface MensajeChat {
   sugerencias?: string[];
   fuente?: string | null;
   enlace?: string | null;
+  aviso?: string | null;
   aprendizaje?: { texto: string; categoria: string } | null;
   estadoAprendizaje?: "guardando" | "guardada" | "propuesta" | "descartada";
   errorAprendizaje?: string;

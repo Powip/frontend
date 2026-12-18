@@ -60,6 +60,8 @@ export interface AgenteRespuesta {
   aprendizaje?: { texto: string; categoria: string } | null;
   /** Sin IA: dónde conectar la llave o comprar créditos. */
   enlace?: string | null;
+  /** Aviso del límite diario de créditos: al 80 % o al llegar al límite de hoy. */
+  aviso?: string | null;
 }
 
 export interface AgenteConfirmacion {
