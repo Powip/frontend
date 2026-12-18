@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { requestSessionToken } from "@/lib/sessionRefresh";
 import { tokenStore } from "@/lib/tokenStore";
 import axiosAuth from "@/lib/axiosAuth";
-import { getCcOrderConfirmationCapabilities, confirmarVentaCc, updateSubEstadoCC, updateDatosClienteCC } from "@/services/atencionClienteService";
+import { getCcOrderConfirmationCapabilities, confirmarVentaCc, confirmarDespacho, updateSubEstadoCC, updateDatosClienteCC } from "@/services/atencionClienteService";
 import { confirmCommercialOrderPurchase, getCommercialLeadConfirmationCapabilities } from "@/services/commercialLeadsService";
 import CustomerServiceModal from "../CustomerServiceModal";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -43,7 +43,7 @@ jest.mock("@/components/atencion-cliente/cc-v2/CcScriptPanel", () => ({ CcScript
 jest.mock("@/components/orders/OrderEvidenceSection", () => ({ OrderEvidenceSection: () => null }));
 jest.mock("@/services/commercialLeadsService", () => ({ getCommercialLeadConfirmationCapabilities: jest.fn(), confirmCommercialOrderPurchase: jest.fn(), commercialLeadError: (error: Error) => error.message }));
 jest.mock("@/services/atencionClienteService", () => ({
-  getCcOrderConfirmationCapabilities: jest.fn(), confirmarVentaCc: jest.fn(), updateSubEstadoCC: jest.fn(), updateDatosClienteCC: jest.fn(),
+  getCcOrderConfirmationCapabilities: jest.fn(), confirmarVentaCc: jest.fn(), confirmarDespacho: jest.fn(), updateSubEstadoCC: jest.fn(), updateDatosClienteCC: jest.fn(),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -94,6 +94,7 @@ beforeEach(() => {
   jest.mocked(confirmCommercialOrderPurchase).mockResolvedValue({ lead: { id: "lead-1" } } as Awaited<ReturnType<typeof confirmCommercialOrderPurchase>>);
   jest.mocked(updateSubEstadoCC).mockResolvedValue({ autoCanceled: false });
   jest.mocked(confirmarVentaCc).mockResolvedValue({ lead: { id: "lead-1" } } as Awaited<ReturnType<typeof confirmarVentaCc>>);
+  jest.mocked(confirmarDespacho).mockResolvedValue(undefined);
 });
 afterEach(() => { for (const client of clients.splice(0)) client.clear(); tokenStore.set(null); });
 
@@ -106,19 +107,24 @@ it.each([
 ])("uses the real AuthProvider check with administrator grants $permissions on $channel and no MANAGE_CUSTOMER_SERVICE", async ({ permissions, channel }) => {
   renderOrder(permissions, channel);
   const user = userEvent.setup();
-  expect(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 })).toBeEnabled();
+  // Gestión COD: la compra pendiente y su despacho se confirman en un solo paso.
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" }, { timeout: 5000 })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(session.hasPermission("MANAGE_CUSTOMER_SERVICE")).toBe(false);
   expect(session.hasPermission("CONFIRM_SALE")).toBe(true);
   expect(screen.getByRole("button", { name: "Editar DNI y dirección" })).toBeEnabled();
   expect(screen.getByTitle("Editar Pedido")).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Contactado" }));
   expect(updateSubEstadoCC).toHaveBeenCalledWith("order-cc-1", "contactado", expect.any(String));
-  await user.click(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 }));
-  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
-  await waitFor(() => expect(confirmarVentaCc).toHaveBeenCalledWith("order-cc-1", {
+  await user.click(await screen.findByRole("button", { name: "Confirmar despacho" }, { timeout: 5000 }));
+  for (const label of ["DNI del cliente verificado", "Dirección de entrega confirmada", "Productos del pedido correctos", "Precio total acordado con el cliente"]) {
+    await user.click(screen.getByRole("checkbox", { name: label }));
+  }
+  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledWith("order-cc-1"));
+  expect(confirmarVentaCc).toHaveBeenCalledWith("order-cc-1", {
     commandId: expect.any(String), leadId: "lead-1", expectedOrderUpdatedAt: UPDATED,
-  }));
+  });
 });
 
 it.each([

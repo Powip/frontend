@@ -15,6 +15,7 @@ import {
   updateSubEstadoCC,
   getCcOrderConfirmationCapabilities,
   confirmarVentaCc,
+  confirmarDespacho,
 } from "@/services/atencionClienteService";
 import PaymentVerificationModal from "../PaymentVerificationModal";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -43,6 +44,7 @@ jest.mock("@/services/atencionClienteService", () => ({
   updateSubEstadoCC: jest.fn(),
   getCcOrderConfirmationCapabilities: jest.fn(),
   confirmarVentaCc: jest.fn(),
+  confirmarDespacho: jest.fn(),
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/hooks/useQrCode", () => ({ useQRCode: () => "" }));
@@ -101,6 +103,20 @@ function order(overrides: Partial<OrderHeader> = {}): OrderHeader {
   } as OrderHeader;
 }
 
+const DISPATCH_CHECKLIST = [
+  "DNI del cliente verificado",
+  "Dirección de entrega confirmada",
+  "Productos del pedido correctos",
+  "Precio total acordado con el cliente",
+];
+
+/** Gestión CC: «Confirmar despacho» + checklist confirma la compra pendiente y su despacho en un paso. */
+async function confirmPurchaseAndDispatch(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Confirmar despacho" }));
+  for (const label of DISPATCH_CHECKLIST) await user.click(screen.getByRole("checkbox", { name: label }));
+  await user.click(screen.getByRole("button", { name: "Confirmar" }));
+}
+
 function renderModal(props: Partial<Parameters<typeof CustomerServiceModal>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
@@ -137,6 +153,7 @@ beforeEach(() => {
   jest.mocked(confirmarVentaCc).mockResolvedValue({
     lead: { id: "lead-cc-1" }, order: { id: "order-cc-1", commercialStage: "SALE" }, replayed: false,
   } as LeadConfirmationResponse);
+  jest.mocked(confirmarDespacho).mockReset().mockResolvedValue(undefined);
   jest.mocked(getCommercialLeadConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: true });
   jest.mocked(confirmCommercialOrderPurchase).mockResolvedValue({
     lead: { id: "lead-cc-1" }, order: { id: "order-cc-1", commercialStage: "SALE" }, replayed: false,
@@ -291,7 +308,7 @@ it("shows a readonly Lead without CC editor or confirmation action", async () =>
   expect(getCommercialLeadConfirmationCapabilities).not.toHaveBeenCalled();
 });
 
-it("keeps Shopify COD contacts and purchase confirmation in CC for a CC operator", async () => {
+it("keeps Shopify COD contacts in CC and confirms the purchase and its dispatch in one step for a CC operator", async () => {
   jest.mocked(useAuth).mockReturnValue(authSession({
     auth: {
       company: { id: "company-1", stores: [] },
@@ -309,7 +326,8 @@ it("keeps Shopify COD contacts and purchase confirmation in CC for a CC operator
   const { onOrderUpdated } = renderModal();
   const user = userEvent.setup();
 
-  expect(await screen.findByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(getCcOrderConfirmationCapabilities).toHaveBeenCalledWith("order-cc-1");
   expect(getCommercialLeadConfirmationCapabilities).not.toHaveBeenCalled();
   expect(screen.queryByRole("link", { name: /Lead/i })).not.toBeInTheDocument();
@@ -319,14 +337,13 @@ it("keeps Shopify COD contacts and purchase confirmation in CC for a CC operator
   await waitFor(() => expect(onOrderUpdated).toHaveBeenCalledTimes(2));
   expect(updateSubEstadoCC).toHaveBeenNthCalledWith(1, "order-cc-1", "contactado", expect.any(String));
   expect(updateSubEstadoCC).toHaveBeenNthCalledWith(2, "order-cc-1", "no_contesta", expect.any(String));
-  await user.click(await screen.findByRole("button", { name: "Confirmar venta" }));
-  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
+  await confirmPurchaseAndDispatch(user);
 
   await waitFor(() => expect(onOrderUpdated).toHaveBeenCalledTimes(3));
   expect(confirmarVentaCc).toHaveBeenCalledWith("order-cc-1", {
     commandId: expect.any(String), leadId: "lead-cc-1", expectedOrderUpdatedAt: SAVED_UPDATED_AT,
   });
+  expect(confirmarDespacho).toHaveBeenCalledWith("order-cc-1");
   expect(confirmCommercialOrderPurchase).not.toHaveBeenCalled();
   expect(jest.mocked(axiosAuth.get).mock.calls.every(([url]) => !String(url).endsWith("/receipt"))).toBe(true);
 });
@@ -402,13 +419,12 @@ it("combines editing an imported DNI, keeping an advance with proof and confirmi
   expect(screen.getByText("PENDING")).toBeInTheDocument();
   expect(screen.getByText("S/ 20.00")).toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Resumen" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar venta" }));
-  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
+  await confirmPurchaseAndDispatch(user);
 
-  await waitFor(() => expect(confirmarVentaCc).toHaveBeenCalledWith("order-cc-1", {
+  await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledWith("order-cc-1"));
+  expect(confirmarVentaCc).toHaveBeenCalledWith("order-cc-1", {
     commandId: expect.any(String), leadId: "lead-cc-1", expectedOrderUpdatedAt: paymentTimestamp,
-  }));
+  });
   expect(currentOrder.dniCliente).toBe("46789123");
   expect(currentOrder.payments).toEqual([expect.objectContaining({
     id: "advance-cc-1", status: "PENDING", paymentProofUrl: "https://example.test/advance-cc-1.pdf",
@@ -445,11 +461,11 @@ it("keeps the original order layout and current CC buttons for a pending Shopify
   expect(screen.getByRole("tab", { name: "Pagos" })).toBeEnabled();
   expect(screen.getByRole("tab", { name: "Seguimiento" })).toBeDisabled();
   expect(screen.getByRole("tab", { name: "Reasignación" })).toBeDisabled();
-  expect(await screen.findByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Contactado" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "No contesta (1/3)" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Anular pedido" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(screen.getByTitle("Imprimir")).toBeDisabled();
   expect(screen.getByTitle("Descargar PDF")).toBeDisabled();
   expect(screen.getByTitle("Editar Pedido")).toBeDisabled();
@@ -462,12 +478,7 @@ it("keeps the original order layout and current CC buttons for a pending Shopify
   expect(screen.getByTestId("cc-payment-modal")).toHaveTextContent("ORD-CC-001 · order-cc-1");
 });
 
-it("keeps the same layout and returns to the sale flow after confirming the purchase", async () => {
-  currentOrder = order({ canalOrigen: "shopify_cod", subEstadoCc: "por_confirmar" });
-  jest.mocked(confirmarVentaCc).mockImplementation(async () => {
-    currentOrder = { ...currentOrder, commercialStage: "SALE", subEstadoCc: "confirmado", updated_at: SAVED_UPDATED_AT };
-    return { lead: { id: "lead-cc-1" }, order: currentOrder, replayed: false } as LeadConfirmationResponse;
-  });
+function mockSaleReceipt() {
   const get = jest.mocked(axiosAuth.get).getMockImplementation()!;
   jest.mocked(axiosAuth.get).mockImplementation(async (url, config) => {
     if (String(url).endsWith("/receipt")) return { data: {
@@ -478,17 +489,54 @@ it("keeps the same layout and returns to the sale flow after confirming the purc
     } };
     return get(url, config);
   });
+}
+
+it("confirms the purchase and its dispatch in one step: the order leaves CC without reopening it", async () => {
+  currentOrder = order({ canalOrigen: "shopify_cod", subEstadoCc: "por_confirmar" });
+  jest.mocked(confirmarVentaCc).mockImplementation(async () => {
+    currentOrder = { ...currentOrder, commercialStage: "SALE", updated_at: SAVED_UPDATED_AT };
+    return { lead: { id: "lead-cc-1" }, order: currentOrder, replayed: false } as LeadConfirmationResponse;
+  });
+  jest.mocked(confirmarDespacho).mockImplementation(async () => {
+    currentOrder = { ...currentOrder, subEstadoCc: null, commercialStockState: "QUEUED" };
+  });
+  mockSaleReceipt();
+  const { onOrderUpdated } = renderModal();
+  const user = userEvent.setup();
+  await confirmPurchaseAndDispatch(user);
+
+  expect(await screen.findByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
+  expect(confirmarVentaCc).toHaveBeenCalledTimes(1);
+  expect(confirmarDespacho).toHaveBeenCalledTimes(1);
+  expect(onOrderUpdated).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
+});
+
+it("keeps the same layout and offers only the dispatch again when it fails after confirming the purchase", async () => {
+  currentOrder = order({ canalOrigen: "shopify_cod", subEstadoCc: "por_confirmar" });
+  jest.mocked(confirmarVentaCc).mockImplementation(async () => {
+    currentOrder = { ...currentOrder, commercialStage: "SALE", subEstadoCc: "confirmado", updated_at: SAVED_UPDATED_AT };
+    return { lead: { id: "lead-cc-1" }, order: currentOrder, replayed: false } as LeadConfirmationResponse;
+  });
+  jest.mocked(confirmarDespacho)
+    .mockRejectedValueOnce({ response: { data: { message: "Selecciona un almacén antes de confirmar." } } })
+    .mockResolvedValueOnce(undefined);
+  mockSaleReceipt();
   renderModal();
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Confirmar venta" }));
-  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
+  await confirmPurchaseAndDispatch(user);
 
-  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
+  expect(await screen.findByText(/Ya puedes confirmar el despacho aquí/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
   expect(screen.getByRole("dialog")).toHaveClass("sm:max-w-6xl");
   expect(screen.getByRole("tab", { name: "Seguimiento" })).toBeEnabled();
   expect(screen.getByTitle("Imprimir")).toBeEnabled();
   expect(axiosAuth.get).toHaveBeenCalledWith(expect.stringMatching(/\/receipt$/));
+
+  await confirmPurchaseAndDispatch(user);
+  await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledTimes(2));
+  expect(confirmarVentaCc).toHaveBeenCalledTimes(1);
 });
 
 
@@ -507,7 +555,8 @@ it("lets a Shopify sale confirmer manage the order using only its actual permiss
   const onEditOrder = jest.fn();
   renderModal({ onEditOrder });
 
-  expect(await screen.findByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(screen.getByTitle("Editar Pedido")).toBeEnabled();
   await userEvent.click(screen.getByTitle("Editar Pedido"));
   expect(onEditOrder).toHaveBeenCalledTimes(1);
