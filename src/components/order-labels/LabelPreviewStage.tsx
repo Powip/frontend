@@ -15,7 +15,7 @@
  * El iframe lleva `sandbox="allow-same-origin"`: sin scripts (el documento ya viene escapado; es defensa en
  * profundidad) y el padre puede leer su alto.
  */
-import { useState, type CSSProperties, type SyntheticEvent } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type SyntheticEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { PreviewSheet } from "./previewSheets";
 
@@ -26,18 +26,25 @@ export const MM_TO_PX = 96 / 25.4;
 const MAX_SCALE = 1.6;
 /** Lugar para la leyenda debajo de la hoja. */
 const CAPTION_PX = 14;
+/**
+ * Lo que la caja no le deja a la hoja: relleno (18 + 18), borde (1 + 1) y la barra vertical (16). La barra se descuenta
+ * siempre, aunque no esté: si dependiera de verla, la hoja cambiaría de tamaño cada vez que aparece o se va.
+ */
+const STAGE_CHROME_PX = 54;
 
-/** Caja del escenario sin el alto máximo (mapa visual de F3, `.pv-stage`). */
-const STAGE_BASE_CLASS = "flex min-h-[420px] flex-col items-center gap-3.5 overflow-auto rounded-xl border p-[18px]";
+/** Caja del escenario sin el alto máximo (mapa visual de F3, `.pv-stage`), con los dos tonos de los cuadros por modo. */
+const STAGE_BASE_CLASS =
+  "flex min-h-[420px] flex-col items-center gap-3.5 overflow-auto rounded-xl border p-[18px] [--stage-a:#EEF3F3] [--stage-b:#F7FAFA] dark:[--stage-a:#1B1F1F] dark:[--stage-b:#232828]";
 /** Fondo a cuadros y caja del escenario del editor: con alto máximo fijo, el escenario scrollea solo. */
 export const PREVIEW_STAGE_CLASS = `${STAGE_BASE_CLASS} max-h-[calc(100vh-230px)]`;
 export const PREVIEW_STAGE_STYLE: CSSProperties = {
-  background: "repeating-conic-gradient(#EEF3F3 0% 25%, #F7FAFA 0% 50%) 50% / 18px 18px",
+  background: "repeating-conic-gradient(var(--stage-a) 0% 25%, var(--stage-b) 0% 50%) 50% / 18px 18px",
 };
 
 export interface LabelPreviewStageProps {
   sheets: PreviewSheet[];
   sheetMm: { w: number; h: number | null };
+  /** Ancho máximo de cada hoja; si la caja es más angosta, la hoja se achica para entrar. */
   maxWidthPx: number;
   /**
    * Reemplaza el alto máximo fijo del editor (y puede pisar otras clases de la caja). El modal de impresión (F5) la
@@ -101,10 +108,29 @@ function SheetFrame({ index, sheet, sheetMm, maxWidthPx }: SheetFrameProps) {
 }
 
 export function LabelPreviewStage({ sheets, sheetMm, maxWidthPx, className }: LabelPreviewStageProps) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  // 0 = sin medir (jsdom, o la caja todavía oculta): vale el máximo.
+  const [boxPx, setBoxPx] = useState(0);
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => setBoxPx(stage.offsetWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+  const sheetMaxPx = boxPx > STAGE_CHROME_PX ? Math.min(maxWidthPx, boxPx - STAGE_CHROME_PX) : maxWidthPx;
+
   return (
-    <div className={className === undefined ? PREVIEW_STAGE_CLASS : cn(STAGE_BASE_CLASS, className)} style={PREVIEW_STAGE_STYLE}>
+    <div
+      ref={stageRef}
+      className={className === undefined ? PREVIEW_STAGE_CLASS : cn(STAGE_BASE_CLASS, className)}
+      style={PREVIEW_STAGE_STYLE}
+    >
       {sheets.map((sheet, index) => (
-        <SheetFrame key={index} index={index} sheet={sheet} sheetMm={sheetMm} maxWidthPx={maxWidthPx} />
+        <SheetFrame key={index} index={index} sheet={sheet} sheetMm={sheetMm} maxWidthPx={sheetMaxPx} />
       ))}
     </div>
   );

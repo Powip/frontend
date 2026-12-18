@@ -244,12 +244,12 @@ export default function CourierCardsTable({
         </CardHeader>
         <CardContent className="space-y-3">
           {error && (
-            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+            <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
               {error}
             </div>
           )}
           {withoutTariff.length > 0 && (
-            <div className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <div className="flex items-start gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
               <span>
                 {plural(withoutTariff.length, "courier sin tarifa", "couriers sin tarifa")}:{" "}
@@ -313,7 +313,7 @@ export default function CourierCardsTable({
                               {courier.profile.integration ? "API integrada" : "Manual"}
                             </Badge>
                           </td>
-                          <td className={`px-3 py-2 ${courier.hasTariff ? "" : "text-amber-700"}`}>{courier.tariffSummary}</td>
+                          <td className={`px-3 py-2 ${courier.hasTariff ? "" : "text-amber-700 dark:text-amber-400"}`}>{courier.tariffSummary}</td>
                           <td className="px-3 py-2 text-xs">
                             {courier.phone && (
                               <span className="flex items-center gap-1">
@@ -355,7 +355,7 @@ export default function CourierCardsTable({
                             )}
                             {canManage && courier.isActive && (
                               <Button variant="ghost" size="icon" aria-label={`Desactivar ${courier.name}`} onClick={() => setToDelete(courier)}>
-                                <Trash2 className="size-4 text-red-500" />
+                                <Trash2 className="size-4 text-red-500 dark:text-red-400" />
                               </Button>
                             )}
                             {canManage && !courier.isActive && (
@@ -374,7 +374,7 @@ export default function CourierCardsTable({
                               {courierGuides === "loading" || courierGuides === undefined ? (
                                 <p className="text-sm text-muted-foreground">Cargando guías…</p>
                               ) : courierGuides === "error" ? (
-                                <p className="text-sm text-red-700">No se pudieron cargar las guías.</p>
+                                <p className="text-sm text-red-700 dark:text-red-400">No se pudieron cargar las guías.</p>
                               ) : courierGuides.length === 0 ? (
                                 <p className="text-sm italic text-muted-foreground">No hay guías registradas para este courier.</p>
                               ) : (
