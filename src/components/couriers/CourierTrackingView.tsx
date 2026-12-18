@@ -71,9 +71,7 @@ import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import {
   getShalomConfig,
-  quoteShalom,
   trackShalomGuide,
-  updateGuideQuote
 } from "@/services/shalomService";
 import {
   OrderDetailButton,
@@ -384,8 +382,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
   const guideQuery = useBusinessGuides<TrackingGuide>();
   const orderQuery = useBusinessOrders();
   const { guides } = guideQuery;
-  const [quoteLoading, setQuoteLoading] = useState(false);
-  const loading = guideQuery.loading || quoteLoading;
+  const loading = guideQuery.loading;
   const ordersLoading = orderQuery.loading;
   const error = guideQuery.error || orderQuery.error;
   const fetchGuides = guideQuery.refetch;
@@ -724,71 +721,6 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
       setTrackResult({ error: "No se pudo obtener el rastreo de Shalom" });
     } finally {
       setTrackLoading(false);
-    }
-  };
-
-  const handleQuoteDirectly = async (guide: TrackingGuide) => {
-    if (!auth?.accessToken || !auth?.company?.id) return;
-    const companyId = auth.company.id;
-
-    // Para cotizar necesitamos los detalles de la guía (agencia origen, destino, paquetes)
-    // Pero el usuario dice que "la cotización debería de poderse calcular" si ya existe.
-    // Vamos a obtener los detalles de la guía para tener los bultos reales.
-    setQuoteLoading(true);
-    try {
-      const res = await axios.get(
-        `${process.env.NEXT_PUBLIC_API_COURIER}/shipping-guides/${guide.id}`,
-        { headers: { Authorization: `Bearer ${auth.accessToken}` } }
-      );
-      const fullGuide = res.data;
-
-      // Necesitamos al menos una orden para sacar los datos de bultos
-      // O los datos guardados en la guía si los hubiera.
-      // Como no tenemos un endpoint de "re-quote", vamos a simularlo obteniendo datos del primer pedido
-      // o usando valores por defecto razonables si no están.
-      
-      // Fetch details of orders in guide to get package info
-      const orderRes = await axios.get(
-        `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${fullGuide.orderIds[0]}/receipt`,
-        { headers: { Authorization: `Bearer ${auth.accessToken}` } }
-      );
-      const order = orderRes.data;
-
-      // Intentar reconstruir la cotización usando el payload guardado
-      const shalomPayload = fullGuide.shalomRequestPayload;
-      const meta = shalomPayload?.meta;
-      const shipments = Array.isArray(shalomPayload) 
-        ? shalomPayload 
-        : (shalomPayload?.shipments || []);
-      const firstShipment = shipments[0];
-      
-      const h = Number(firstShipment?.height) || 10;
-      const w = Number(firstShipment?.width) || 10;
-      const l = Number(firstShipment?.length) || 15;
-
-      const quoteData = {
-        origin: meta?.originAgencyId || firstShipment?.origin || fullGuide.shippingOffice || "1",
-        destination: meta?.orderDestinations?.[fullGuide.orderIds?.[0]] || firstShipment?.destination || order.shippingOffice || "1",
-        content: firstShipment?.content || "MERCADERIA",
-        // Heurística: si es >= 1, asumimos CM y dividimos por 100. Si es < 1, ya está en metros.
-        height: h < 1 ? h : h / 100,
-        width: w < 1 ? w : w / 100,
-        length: l < 1 ? l : l / 100,
-        weight: Number(firstShipment?.weight) || 1,
-        quantity: Number(firstShipment?.quantity) || 1
-      };
-
-      const quoteRes = await quoteShalom(auth.accessToken, companyId, quoteData);
-      
-      if (quoteRes.precio) {
-        await updateGuideQuote(auth.accessToken, guide.id, quoteRes.precio, quoteRes.moneda);
-        toast.success(`Cotización actualizada: ${quoteRes.moneda} ${quoteRes.precio}`);
-        fetchGuides(); // Recargar tabla
-      }
-    } catch {
-      toast.error("No se pudo calcular la cotización automáticamente");
-    } finally {
-      setQuoteLoading(false);
     }
   };
 

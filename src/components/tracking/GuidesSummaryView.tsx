@@ -21,11 +21,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
-import { 
-  quoteShalom,
-  trackShalomGuide,
-  updateGuideQuote
-} from "@/services/shalomService";
+import { trackShalomGuide } from "@/services/shalomService";
 import GuideDetailsModal from "@/components/modals/GuideDetailsModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Truck as TruckIcon, MapPin, ArrowRight, Clock, CheckCircle2, User, X } from "lucide-react";
