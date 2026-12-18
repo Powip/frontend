@@ -149,11 +149,11 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     expect(document.querySelector("td[colspan]")).toHaveAttribute("colspan", "7");
   });
 
-  it("con plantillas la columna «Etiqueta» va entre «Estado» y «Acciones»", async () => {
+  it("con plantillas, «Etiqueta», «Tamaño» y «Requeridos» van entre «Estado» y «Acciones» (como el mockup)", async () => {
     renderTable({ labelTemplates: withVariant, canEditLabels: true });
     await screen.findByRole("row", { name: "Moto Juan" });
     const names = screen.getAllByRole("columnheader").map((header) => header.textContent);
-    expect(names.slice(-3)).toEqual(["Estado", "Etiqueta", "Acciones"]);
+    expect(names.slice(-5)).toEqual(["Estado", "Etiqueta", "Tamaño", "Requeridos", "Acciones"]);
   });
 
   it("variante propia con tamaño y requeridos; Configurar etiqueta lleva al editor", async () => {
@@ -181,9 +181,10 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     const row = await screen.findByRole("row", { name: "Moto Juan" });
     expect(within(row).getByText("Usa General")).toBeInTheDocument();
     expect(within(row).getByText("10 × 15 cm")).toBeInTheDocument();
-    expect(within(row).getByText("Usa General").closest("td")).toHaveTextContent(
-      "Usa General10 × 15 cm—",
-    );
+    const cells = within(row).getAllByRole("cell");
+    expect(cells[6]).toHaveTextContent(/^Usa General$/);
+    expect(cells[7]).toHaveTextContent(/^10 × 15 cm$/);
+    expect(cells[8]).toHaveTextContent(/^—$/);
     expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
   });
 
@@ -224,12 +225,13 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     });
     renderTable({ labelTemplates: bare, cards: [card({ id: "c1", name: "Shalom" })] });
     const row = await screen.findByRole("row", { name: "Shalom" });
-    expect(within(row).getByText("Variante propia").closest("td")).toHaveTextContent(
-      "Variante propia10 × 10 cm—",
-    );
+    const cells = within(row).getAllByRole("cell");
+    expect(cells[6]).toHaveTextContent(/^Variante propia$/);
+    expect(cells[7]).toHaveTextContent(/^10 × 10 cm$/);
+    expect(cells[8]).toHaveTextContent(/^—$/);
   });
 
-  it("courier inactivo: «—» y sin botón; el detalle expandido ocupa 8 columnas", async () => {
+  it("courier inactivo: «—» en las tres y sin botón; el detalle expandido ocupa 10 columnas", async () => {
     renderTable({
       labelTemplates: withVariant,
       canEditLabels: true,
@@ -238,11 +240,12 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     const row = await screen.findByRole("row", { name: "Shalom" });
     expect(within(row).queryByText("Variante propia")).toBeNull();
     expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
-    expect(within(row).getAllByRole("cell")[6]).toHaveTextContent("—");
+    const cells = within(row).getAllByRole("cell");
+    expect([cells[6], cells[7], cells[8]].map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
     fireEvent.click(within(row).getByRole("button", { name: "Guías de Shalom" }));
     expect(
       await screen.findByText("No hay guías registradas para este courier."),
     ).toBeInTheDocument();
-    expect(document.querySelector("td[colspan]")).toHaveAttribute("colspan", "8");
+    expect(document.querySelector("td[colspan]")).toHaveAttribute("colspan", "10");
   });
 });

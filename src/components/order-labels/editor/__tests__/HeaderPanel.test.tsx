@@ -128,19 +128,36 @@ describe("HeaderPanel", () => {
     expect(p.onPickLogo).toHaveBeenLastCalledWith("s-kunca", file);
   });
 
-  it("no lista tiendas legadas ni inactivas, tampoco en la bajada de la marca", () => {
+  it("lista la sucursal principal (legada) después de las comerciales y deja afuera las desactivadas", () => {
     const stores = [
-      { id: "s-old", name: "Tienda Vieja", is_legacy: true },
+      { id: "s-main", name: "Tienda de Empresa S. A.", is_legacy: true, is_active: true },
       { id: "s-off", name: "Tienda Apagada", is_active: false },
       { id: "s-kunca", name: "KUNCA", is_legacy: false, is_active: true },
     ];
-    render(<HeaderPanel {...props({ stores, logos: { "s-kunca": null }, savedLogos: { "s-kunca": null } })} />);
-    expect(screen.getByLabelText("Subir logo de KUNCA")).toBeInTheDocument();
-    expect(screen.getAllByLabelText(/^Subir logo de/)).toHaveLength(1);
-    expect(screen.queryByText("Tienda Vieja")).not.toBeInTheDocument();
+    render(
+      <HeaderPanel
+        {...props({ stores, logos: { "s-kunca": null, "s-main": null }, savedLogos: { "s-kunca": null, "s-main": null } })}
+      />,
+    );
+    const uploads = screen.getAllByLabelText(/^Subir logo de/);
+    expect(uploads.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Subir logo de KUNCA",
+      "Subir logo de Tienda de Empresa S. A.",
+    ]);
     expect(screen.queryByText("Tienda Apagada")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Subir logo de Tienda Vieja")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Marca de la tienda KUNCA" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Subir logo de Tienda Apagada")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marca de la tienda KUNCA, Tienda de Empresa S. A." })).toBeInTheDocument();
+  });
+
+  it("una empresa con solo la sucursal principal la ve en logos y en la bajada de la marca", async () => {
+    const stores = [{ id: "s-main", name: "Tienda de Empresa S. A.", is_legacy: true }];
+    const p = props({ stores, logos: { "s-main": null }, savedLogos: { "s-main": null } });
+    render(<HeaderPanel {...p} />);
+    expect(screen.queryByText(NO_STORES)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marca de la tienda Tienda de Empresa S. A." })).toBeInTheDocument();
+    const file = new File(["x"], "logo.png", { type: "image/png" });
+    await userEvent.upload(screen.getByLabelText("Subir logo de Tienda de Empresa S. A."), file);
+    expect(p.onPickLogo).toHaveBeenCalledWith("s-main", file);
   });
 
   it("sin tiendas explica dónde crearlas", () => {
@@ -149,8 +166,11 @@ describe("HeaderPanel", () => {
     expect(screen.queryByText("Logo cargado")).not.toBeInTheDocument();
   });
 
-  it("si todas las tiendas son legadas o inactivas, también explica dónde crearlas", () => {
-    const stores = [{ id: "s-old", name: "Tienda Vieja", is_legacy: true }, { id: "s-off", name: "Tienda Apagada", is_active: false }];
+  it("si todas las tiendas están desactivadas (también la legada), explica dónde crearlas", () => {
+    const stores = [
+      { id: "s-old", name: "Tienda Vieja", is_legacy: true, is_active: false },
+      { id: "s-off", name: "Tienda Apagada", is_active: false },
+    ];
     render(<HeaderPanel {...props({ stores, logos: {}, savedLogos: {} })} />);
     expect(screen.getByText(NO_STORES)).toBeInTheDocument();
     expect(screen.queryByText("Tienda Vieja")).not.toBeInTheDocument();

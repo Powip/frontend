@@ -47,7 +47,7 @@ export const LABEL_CSS = [
   ".lbl .ident{display:flex;gap:2.6mm;align-items:center}",
   ".lbl .qr{flex:none}",
   ".lbl .qr svg{display:block}",
-  ".lbl .bc svg{display:block;margin:0 auto;max-width:100%}",
+  ".lbl .bc svg{display:block;max-width:100%}",
   ".lbl .bc{text-align:center;margin-top:1.2mm}",
   ".lbl .bc .bt{font-family:Arial,Helvetica,sans-serif;font-size:.8em;margin-top:.3mm}",
   ".lbl .band{background:#000;color:#fff;border-radius:1.4mm;padding:1.6mm 2.4mm;display:flex;align-items:center;justify-content:space-between;gap:2mm;margin:.6mm 0}",
