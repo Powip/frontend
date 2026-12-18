@@ -7,9 +7,10 @@ import { SubEstadoCc } from "@/interfaces/IOrder";
 /* ---------------------------------------------------------------
    Mocks de infraestructura
 --------------------------------------------------------------- */
+let mockPermissions = ["MANAGE_CUSTOMER_SERVICE"];
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    hasPermission: (permission: string) => permission === "MANAGE_CUSTOMER_SERVICE",
+    hasPermission: (permission: string) => mockPermissions.includes(permission),
     auth: {
       company: { id: "company-1" },
       user: {
@@ -52,7 +53,7 @@ import {
   getCcOrderConfirmationCapabilities,
   confirmarVentaCc,
 } from "@/services/atencionClienteService";
-import { confirmCommercialOrderPurchase } from "@/services/commercialLeadsService";
+import { confirmCommercialOrderPurchase, getCommercialLeadConfirmationCapabilities } from "@/services/commercialLeadsService";
 import { toast } from "sonner";
 
 /* ---------------------------------------------------------------
@@ -70,6 +71,7 @@ interface RenderProps {
   orderUpdatedAt?: string;
   commercialStockState?: "DEFERRED" | "QUEUED" | "PRESERVED" | null;
   subEstadoEnCola?: boolean;
+  externalSource?: string | null;
 }
 
 function renderPanel({
@@ -115,6 +117,7 @@ async function checkAllChecklistItems() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPermissions = ["MANAGE_CUSTOMER_SERVICE"];
   // clearAllMocks keeps queued *Once results: a failing test must not leak them into the next one.
   jest.mocked(confirmarVentaCc).mockReset();
   jest.mocked(confirmarDespacho).mockReset();
@@ -200,6 +203,34 @@ test("a Flujos COD Lead confirms its sale through CC too, then the dispatch", as
   await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledWith("order-1"));
   expect(confirmarVentaCc).toHaveBeenCalledTimes(1);
   expect(confirmCommercialOrderPurchase).not.toHaveBeenCalled();
+});
+
+test.each(["no_contesta", "reprogramado"] as const)("a non-COD Lead in %s must be contacted first: the backend would reject its dispatch", async (subEstadoCc) => {
+  jest.mocked(getCommercialLeadConfirmationCapabilities).mockResolvedValueOnce({ enabled: true, canConfirm: true });
+  mockPermissions = ["CONFIRM_SALE"];
+  renderPanel({ ...PENDING_COD_LEAD, canalOrigen: null, externalSource: "shopify", subEstadoCc });
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeDisabled();
+  expect(screen.getByText(/Marcá «Contactado» cuando el cliente responda/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Contactado" })).toBeEnabled();
+  expect(confirmCommercialOrderPurchase).not.toHaveBeenCalled();
+});
+
+test("a Shopify COD Lead in no_contesta confirms directly: the backend dispatches it", async () => {
+  jest.mocked(getCcOrderConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: true });
+  renderPanel({ ...PENDING_COD_LEAD, subEstadoCc: "no_contesta" });
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
+});
+
+test.each([
+  ["a confirmed Shopify sale waiting for its dispatch", {}, true],
+  ["a confirmed sale from another source", { externalSource: "yavendio" }, false],
+  ["a Shopify sale whose stock is already queued", { commercialStockState: "QUEUED" }, false],
+  ["a Shopify sale nobody answers", { subEstadoCc: "no_contesta" }, false],
+] as const)("with only Confirmar compras, %s: dispatch offered = %s", (_case, overrides, offered) => {
+  mockPermissions = ["CONFIRM_SALE"];
+  renderPanel({ ...PENDING_COD_LEAD, canalOrigen: null, externalSource: "shopify", commercialStage: "SALE", ...overrides });
+  expect(screen.queryAllByRole("button", { name: "Confirmar despacho" })).toHaveLength(offered ? 1 : 0);
+  expect(screen.queryByRole("button", { name: "Anular pedido" })).not.toBeInTheDocument();
 });
 
 test("a Shopify COD Lead without DNI cannot confirm until the data is complete: no sale-only shortcut", async () => {

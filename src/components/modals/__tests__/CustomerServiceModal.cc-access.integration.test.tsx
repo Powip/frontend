@@ -175,20 +175,34 @@ it("lets a manual sale confirmer complete customer data and confirm through comm
   expect(updateSubEstadoCC).not.toHaveBeenCalled();
 });
 
-it.each([null, "shopify"])("un pedido de Shopify que no es contraentrega (canal %s) se gestiona en CC con Confirmar compras y se confirma por la vía comercial", async (channel) => {
-  renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], channel, "VENTAS", { externalSource: "shopify" });
+it.each([null, "shopify"])("un pedido de Shopify que no es contraentrega (canal %s) se gestiona y se confirma en un paso con Confirmar compras, y si el despacho falla se reintenta solo", async (channel) => {
+  const { setOrder } = renderOrder(["VIEW_CUSTOMER_SERVICE", "CONFIRM_SALE"], channel, "VENTAS", { externalSource: "shopify" });
   const user = userEvent.setup();
-  expect(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 })).toBeEnabled();
+  jest.mocked(confirmCommercialOrderPurchase).mockImplementation(async () => {
+    setOrder({ commercialStage: "SALE" });
+    return { lead: { id: "lead-1" } } as Awaited<ReturnType<typeof confirmCommercialOrderPurchase>>;
+  });
+  jest.mocked(confirmarDespacho).mockRejectedValueOnce({ response: { data: { message: "Selecciona un almacén antes de confirmar." } } });
+  const confirmar = async () => {
+    await user.click(await screen.findByRole("button", { name: "Confirmar despacho" }, { timeout: 5000 }));
+    for (const box of ["DNI del cliente verificado", "Dirección de entrega confirmada", "Productos del pedido correctos", "Precio total acordado con el cliente"]) {
+      await user.click(screen.getByRole("checkbox", { name: box }));
+    }
+    await user.click(screen.getByRole("button", { name: "Confirmar" }));
+  };
+
+  expect(await screen.findByRole("button", { name: "Confirmar despacho" }, { timeout: 5000 })).toBeEnabled();
   expect(session.hasPermission("MANAGE_CUSTOMER_SERVICE")).toBe(false);
+  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "No contesta (1/3)" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Anular pedido" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Contactado" }));
   expect(updateSubEstadoCC).toHaveBeenCalledWith("order-cc-1", "contactado", expect.any(String));
-  await user.click(await screen.findByRole("button", { name: "Confirmar venta" }, { timeout: 5000 }));
-  await user.click(screen.getByRole("checkbox", { name: "El cliente aceptó los productos y el total del pedido" }));
-  await user.click(screen.getByRole("button", { name: "Confirmar y continuar aquí" }));
-  await waitFor(() => expect(confirmCommercialOrderPurchase).toHaveBeenCalledTimes(1));
+  await confirmar();
+  expect(await screen.findByText(/Ya puedes confirmar el despacho aquí/, {}, { timeout: 5000 })).toBeInTheDocument();
+  await confirmar();
+  await waitFor(() => expect(confirmarDespacho).toHaveBeenCalledTimes(2));
+  expect(confirmCommercialOrderPurchase).toHaveBeenCalledTimes(1);
   expect(confirmarVentaCc).not.toHaveBeenCalled();
   expect(getCcOrderConfirmationCapabilities).not.toHaveBeenCalled();
 });

@@ -67,6 +67,9 @@ const TERMINAL_STATES: SubEstadoCc[] = [
   "carrito_recuperado",
 ];
 
+/** Sub-estados desde los que el backend despacha cualquier pedido de la cola CC. */
+const DESPACHABLES: SubEstadoCc[] = ["por_confirmar", "contactado", "confirmado"];
+
 /** Mensaje del backend al rechazar el despacho (p. ej. falta el almacén o productos sin vincular). */
 function mensajeDespacho(err: unknown): string {
   const message = (err as { response?: { data?: { message?: unknown } } } | null)?.response?.data?.message;
@@ -123,6 +126,13 @@ export function CcGestionPanel({
   // «confirmado» histórico sin stock diferido) solo se confirma la venta, como antes.
   const ventaYDespacho = isLead && !esCarrito && !esLima && subEstadoEnCola &&
     (subEstadoCc !== "confirmado" || commercialStockState === "DEFERRED");
+  // Solo la contraentrega web se despacha desde «no contesta» o «reprogramado». En el resto hay que
+  // marcar antes «Contactado»: si no, la venta quedaría confirmada y el despacho rechazado.
+  const faltaContacto = ventaYDespacho && !isCcConfirmableCod(canalOrigen) && !DESPACHABLES.includes(subEstadoCc);
+  // Compra de Shopify ya confirmada que espera el despacho: quien la confirmó puede terminarla (o
+  // reintentar si falló). El backend ya se lo permite con CONFIRM_SALE.
+  const puedeDespachar = canManage || (externalSource === "shopify" && commercialStage === "SALE" &&
+    commercialStockState === "DEFERRED" && DESPACHABLES.includes(subEstadoCc) && hasPermission("CONFIRM_SALE"));
   const { canConfirm: canConfirmSale } = useCcPurchaseConfirmationAccess(
     orderId,
     canalOrigen,
@@ -254,7 +264,7 @@ export function CcGestionPanel({
     }
   };
 
-  if (!canManage) {
+  if (!puedeDespachar) {
     return isLead ? (
       <CcSaleConfirmationPanel
         orderId={orderId}
@@ -321,9 +331,9 @@ export function CcGestionPanel({
       !TERMINAL_STATES.includes(subEstadoCc) ||
       (subEstadoCc === "confirmado" && commercialStockState === "DEFERRED")
     );
-  const confirmarBloqueado = !datosCompletos || (ventaYDespacho && !orderUpdatedAt);
+  const confirmarBloqueado = !datosCompletos || faltaContacto || (ventaYDespacho && !orderUpdatedAt);
   const canFollowUp = commercialStage !== "SALE";
-  const showContactado = canFollowUp && ["por_confirmar", "no_contesta"].includes(subEstadoCc);
+  const showContactado = canFollowUp && (faltaContacto || ["por_confirmar", "no_contesta"].includes(subEstadoCc));
   const showPrimerContacto = subEstadoCc === "carrito_sin_contactar";
   const showNoContesta = canFollowUp && !TERMINAL_STATES.includes(subEstadoCc);
   const showAnularCc = canFollowUp && !TERMINAL_STATES.includes(subEstadoCc) && !esCarrito;
@@ -492,6 +502,12 @@ export function CcGestionPanel({
       {!confirmando && showConfirmar && !datosCompletos && (
         <p className="text-xs text-amber-700 dark:text-amber-400">
           Completá el DNI y los datos de entrega para confirmar el despacho.
+        </p>
+      )}
+
+      {!confirmando && showConfirmar && faltaContacto && (
+        <p className="text-xs text-amber-700 dark:text-amber-400">
+          Marcá «Contactado» cuando el cliente responda para poder confirmar el despacho.
         </p>
       )}
 
