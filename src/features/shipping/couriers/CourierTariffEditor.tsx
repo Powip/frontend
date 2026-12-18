@@ -275,7 +275,7 @@ function DestinationTest({ companyId, courierId }: { companyId: string; courierI
         </p>
       )}
       {error && (
-        <p className="text-sm text-red-700" role="alert">
+        <p className="text-sm text-red-700 dark:text-red-400" role="alert">
           {error}
         </p>
       )}

@@ -86,7 +86,7 @@ function ShalomProSelects({ pro, setPro, disabled }: { pro: ProDraft; setPro: (p
             </option>
           ))}
         </select>
-        {declaracion === CHOOSE_DECLARACION && <p className="text-xs text-amber-700">La ficha decía sí; elige cuál.</p>}
+        {declaracion === CHOOSE_DECLARACION && <p className="text-xs text-amber-700 dark:text-amber-400">La ficha decía sí; elige cuál.</p>}
       </div>
     </div>
   );
@@ -115,7 +115,7 @@ function OlvaHeadquarterField({ value, onChange, disabled }: { value: string; on
           </option>
         ))}
       </select>
-      {headquarters.isError && <p className="text-xs text-amber-700">No se pudieron cargar las sedes de Olva.</p>}
+      {headquarters.isError && <p className="text-xs text-amber-700 dark:text-amber-400">No se pudieron cargar las sedes de Olva.</p>}
     </div>
   );
 }

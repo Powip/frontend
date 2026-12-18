@@ -153,7 +153,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
       </div>
 
       {error && (
-        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
           {error}
         </div>
       )}
@@ -172,7 +172,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
         data && (
           <>
             {unzoned > 0 && (
-              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
                 {unzoned} distritos de Lima Metropolitana y Callao sin zona
               </p>
             )}
@@ -228,7 +228,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
                             aria-label={`Eliminar ${zone.name}`}
                             disabled={saving}
                             onClick={() => setConfirmDelete(zone)}
-                            className="ml-1 text-red-600"
+                            className="ml-1 text-red-600 dark:text-red-400"
                           >
                             <Trash2 className="size-4" aria-hidden />
                           </Button>
@@ -269,7 +269,7 @@ export default function ShippingZonesTab({ companyId }: { companyId: string }) {
                 listClassName="max-h-[42vh]"
               />
               {error && (
-                <p className="text-sm text-red-700" role="alert">
+                <p className="text-sm text-red-700 dark:text-red-400" role="alert">
                   {error}
                 </p>
               )}
