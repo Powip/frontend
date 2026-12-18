@@ -46,6 +46,12 @@ interface Props {
   pendingPurchase?: boolean;
   /** Agencia Shalom opcional para pedidos pendientes de confirmar. */
   shalomAgency?: CcShalomAgencyOptions;
+  /**
+   * El sub-estado es el del pedido en la cola CC. En false es el «por_confirmar» que el modal
+   * supone para un COD pendiente sin sub-estado: el backend no despacha un pedido sin sub-estado,
+   * así que ahí solo se confirma la venta.
+   */
+  subEstadoEnCola?: boolean;
 }
 
 const CHECKLIST_ITEMS = [
@@ -104,6 +110,7 @@ export function CcGestionPanel({
   commercialStockState,
   pendingPurchase,
   shalomAgency,
+  subEstadoEnCola = true,
 }: Props) {
   const {hasPermission, auth}=useAuth();
   const canManage=canManageCustomerServiceOrder(hasPermission, canalOrigen, { externalSource, commercialStage });
@@ -111,8 +118,11 @@ export function CcGestionPanel({
   const esCarrito = subEstadoCc.startsWith("carrito");
   const esLima = subEstadoCc === "entrega_lima";
   // Lead pendiente en la cola COD: la venta y el despacho se confirman en un solo paso
-  // («Confirmar despacho» + checklist). Carritos y Entrega Lima siguen su propio flujo.
-  const ventaYDespacho = isLead && !esCarrito && !esLima;
+  // («Confirmar despacho» + checklist). Carritos y Entrega Lima siguen su propio flujo, y
+  // donde el despacho no estaba disponible tras la venta (sin sub-estado real, o un
+  // «confirmado» histórico sin stock diferido) solo se confirma la venta, como antes.
+  const ventaYDespacho = isLead && !esCarrito && !esLima && subEstadoEnCola &&
+    (subEstadoCc !== "confirmado" || commercialStockState === "DEFERRED");
   const { canConfirm: canConfirmSale } = useCcPurchaseConfirmationAccess(
     orderId,
     canalOrigen,

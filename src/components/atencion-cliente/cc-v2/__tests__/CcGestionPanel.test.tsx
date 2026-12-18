@@ -68,6 +68,7 @@ interface RenderProps {
   canalOrigen?: string | null;
   orderUpdatedAt?: string;
   commercialStockState?: "DEFERRED" | "QUEUED" | "PRESERVED" | null;
+  subEstadoEnCola?: boolean;
 }
 
 function renderPanel({
@@ -244,6 +245,16 @@ test("when the sale cannot be confirmed, the dispatch is not attempted", async (
 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("El pedido cambió: vuelve a abrirlo."));
   expect(confirmarDespacho).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["a historical confirmed CC state without deferred stock", { subEstadoCc: "confirmado", commercialStockState: "PRESERVED" }],
+  ["a sub-state the modal assumed for a COD purchase outside the CC queue", { subEstadoEnCola: false }],
+] as const)("%s keeps the sale-only confirmation: the dispatch would not be available after it", async (_case, overrides) => {
+  jest.mocked(getCcOrderConfirmationCapabilities).mockResolvedValue({ enabled: true, canConfirm: true });
+  renderPanel({ ...PENDING_COD_LEAD, ...overrides });
+  expect(await screen.findByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
 });
 
 test("a Shopify COD Lead whose purchase confirmation the server denies offers no dispatch button", async () => {

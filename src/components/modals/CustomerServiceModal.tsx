@@ -2061,6 +2061,7 @@ export default function CustomerServiceModal({
                         pendingPurchase={isPendingPurchase}
                         orderId={orderId}
                         subEstadoCc={ccSubEstado}
+                        subEstadoEnCola={effectiveCcSubEstado != null}
                         callAttempts={receipt.callAttempts ?? 0}
                         datosCompletos={datosCompletos}
                         deliveryDataComplete={deliveryDataComplete}

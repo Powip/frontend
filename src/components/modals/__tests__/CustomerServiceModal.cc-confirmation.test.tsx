@@ -555,8 +555,9 @@ it("lets a Shopify sale confirmer manage the order using only its actual permiss
   const onEditOrder = jest.fn();
   renderModal({ onEditOrder });
 
-  expect(await screen.findByRole("button", { name: "Confirmar despacho" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Confirmar venta" })).not.toBeInTheDocument();
+  // Sin sub-estado real no está en la cola CC: el backend no lo despacharía, así que solo se confirma la venta.
+  expect(await screen.findByRole("button", { name: "Confirmar venta" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
   expect(screen.getByTitle("Editar Pedido")).toBeEnabled();
   await userEvent.click(screen.getByTitle("Editar Pedido"));
   expect(onEditOrder).toHaveBeenCalledTimes(1);
