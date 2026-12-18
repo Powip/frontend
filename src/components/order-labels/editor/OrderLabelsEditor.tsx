@@ -403,7 +403,7 @@ export function OrderLabelsEditor() {
   const saveBar = ready && (
     <div className="flex flex-wrap items-center justify-end gap-2.5">
       {dirty && (
-        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-amber-600">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] text-amber-600 dark:text-amber-400">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           Cambios sin guardar
         </span>
@@ -476,7 +476,7 @@ export function OrderLabelsEditor() {
           </Alert>
         )}
 
-        <div role="tablist" aria-label={TITLE} className="mb-4 inline-flex gap-1.5 rounded-xl border bg-white p-1.5">
+        <div role="tablist" aria-label={TITLE} className="mb-4 inline-flex gap-1.5 rounded-xl border bg-background p-1.5">
           {TABS.map(({ tab: value, label, Icon }) => {
             const selected = tab === value;
             return (

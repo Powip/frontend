@@ -51,7 +51,7 @@ const LOCK_TITLE = "Marcar como requerido por el courier";
 const UNLOCK_TITLE = "Quitar requerido";
 
 const MOVE_BUTTON =
-  "grid h-[17px] w-6 place-items-center rounded-md border bg-white p-0 text-muted-foreground disabled:cursor-default disabled:opacity-30";
+  "grid h-[17px] w-6 place-items-center rounded-md border bg-background p-0 text-muted-foreground disabled:cursor-default disabled:opacity-30";
 
 interface BlockRow {
   block: LabelBlock;
@@ -117,8 +117,8 @@ function FieldChip({ name, on, required, requiredBy, onToggle, onToggleRequired 
   return (
     <span
       className={cn(
-        "inline-flex select-none items-center rounded-full border bg-white text-[12.5px]",
-        required ? "border-purple-300 bg-purple-50 text-purple-700" : on && "border-primary/40 bg-primary/10 text-primary",
+        "inline-flex select-none items-center rounded-full border bg-background text-[12.5px]",
+        required ? "border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300" : on && "border-primary/40 bg-primary/10 text-primary dark:border-primary dark:bg-primary/25 dark:text-foreground",
       )}
     >
       <button
@@ -138,7 +138,7 @@ function FieldChip({ name, on, required, requiredBy, onToggle, onToggleRequired 
           aria-hidden="true"
           className={cn(
             "grid size-4 shrink-0 place-items-center rounded-full border-[1.5px] border-muted-foreground/50",
-            required ? "border-purple-700 bg-purple-700" : on && "border-primary bg-primary",
+            required ? "border-purple-700 bg-purple-700 dark:border-purple-400 dark:bg-purple-400" : on && "border-primary bg-primary",
           )}
         >
           {on && !required && <span className="size-1.5 rounded-full bg-white" />}
@@ -153,7 +153,7 @@ function FieldChip({ name, on, required, requiredBy, onToggle, onToggleRequired 
           onClick={onToggleRequired}
           className={cn(
             "grid cursor-pointer place-items-center rounded-full py-1 pl-0.5 pr-2.5",
-            required ? "text-purple-700" : "text-muted-foreground",
+            required ? "text-purple-700 dark:text-purple-300" : "text-muted-foreground",
           )}
         >
           {required ? <Lock className="size-[13px]" aria-hidden="true" /> : <LockOpen className="size-[13px]" aria-hidden="true" />}
@@ -192,7 +192,7 @@ function TitleInputs({ tipo, keys, labels, onChange }: TitleInputsProps) {
                 const value = event.target.value;
                 onChange((t) => setTitle(t, key, value));
               }}
-              className="w-full rounded-[9px] border bg-white px-[9px] py-1.5 text-[12.5px]"
+              className="w-full rounded-[9px] border bg-background px-[9px] py-1.5 text-[12.5px]"
             />
           </label>
         ))}
@@ -228,7 +228,7 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requir
     : `${display.description} · ${visibleFieldCount(template, row)}/${display.fields.length} campos`;
 
   return (
-    <div data-block={id} className={cn("mb-2 rounded-[11px] border", visible ? "bg-white" : "bg-muted/40")}>
+    <div data-block={id} className={cn("mb-2 rounded-[11px] border", visible ? "bg-background" : "bg-muted/40")}>
       <div className="flex items-center gap-2.5 px-3 py-2.5">
         <div className="flex flex-col gap-0.5">
           <button type="button" data-move="up" aria-label={`Subir ${display.name}`} disabled={first} onClick={() => onMove(-1)} className={MOVE_BUTTON}>
@@ -243,7 +243,7 @@ function BlockRowView({ tipo, template, row, first, last, open, fieldsId, requir
           <small className="block text-[11.5px] font-normal text-muted-foreground">{subtitle}</small>
         </div>
         {requiredBy !== null && locked && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-purple-300 bg-purple-50 px-2 py-0.5 text-[11.5px] font-semibold text-purple-700">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-purple-300 bg-purple-50 px-2 py-0.5 text-[11.5px] font-semibold text-purple-700 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300">
             <Lock className="size-3" aria-hidden="true" />
             Requerido
           </span>
@@ -343,14 +343,14 @@ export function BlocksPanel({ tipo, template, onChange, requiredBy = null }: Blo
       </p>
 
       {noScan && (
-        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800">
+        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>{NO_SCAN_WARNING}</div>
         </div>
       )}
 
       {requiredBy !== null && (
-        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-purple-50 p-3 text-[12.5px] leading-relaxed text-purple-800">
+        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-purple-50 p-3 text-[12.5px] leading-relaxed text-purple-800 dark:bg-purple-950/40 dark:text-purple-300">
           <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>
             Los campos en morado son <b>requeridos por {requiredBy}</b>: no se pueden desactivar en esta variante. Marca o desmarca un

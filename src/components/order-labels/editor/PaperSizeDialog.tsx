@@ -152,7 +152,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose, onClose
             </div>
 
             {problem !== null && (
-              <p id={errorId} role="alert" className="mt-2 text-[12.5px] text-red-600">
+              <p id={errorId} role="alert" className="mt-2 text-[12.5px] text-red-600 dark:text-red-400">
                 {problem}
               </p>
             )}
@@ -160,7 +160,7 @@ export function PaperSizeDialog({ open, size, onSave, onDelete, onClose, onClose
 
           <DialogFooter className="sm:items-center">
             {size !== null && (
-              <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:text-red-700 sm:mr-auto" onClick={onDelete}>
+              <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:text-red-700 sm:mr-auto dark:text-red-400 dark:hover:text-red-300" onClick={onDelete}>
                 <Trash2 aria-hidden="true" />
                 Eliminar medida
               </Button>

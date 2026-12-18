@@ -51,7 +51,7 @@ function Chip({ name, hint, selected, onClick }: ChipProps) {
       aria-pressed={selected}
       onClick={onClick}
       className={cn(
-        "flex items-center gap-2 rounded-[10px] border bg-white px-3 py-2 text-[13px]",
+        "flex items-center gap-2 rounded-[10px] border bg-background px-3 py-2 text-[13px]",
         selected && "border-primary bg-primary/10 font-semibold ring-1 ring-inset ring-primary",
       )}
     >
@@ -84,7 +84,7 @@ export function CourierVariantPanel({
   let body;
   if (current === null) {
     body = (
-      <div className={cn(NOTE, "bg-primary/5 text-primary")}>
+      <div className={cn(NOTE, "bg-primary/5 text-primary dark:bg-primary/20 dark:text-foreground")}>
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div>
           La plantilla <b>General</b> se usa para todos los couriers que no tienen variante propia. Aquí puedes{" "}
@@ -96,7 +96,7 @@ export function CourierVariantPanel({
   } else if (!hasVariant(variants, current.id)) {
     body = (
       <>
-        <div className={cn(NOTE, "bg-amber-50 text-amber-800")}>
+        <div className={cn(NOTE, "bg-amber-50 text-amber-800 dark:bg-amber-950/30 dark:text-amber-300")}>
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>
             <b>{current.name}</b> usa hoy la plantilla General. Para cambiar su etiqueta solo para {current.name}, crea
@@ -118,7 +118,7 @@ export function CourierVariantPanel({
   } else {
     body = (
       <>
-        <div className={cn(NOTE, "bg-primary/5 text-primary")}>
+        <div className={cn(NOTE, "bg-primary/5 text-primary dark:bg-primary/20 dark:text-foreground")}>
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>
             Variante de <b>{current.name}</b>: se imprime en todas las guías de {current.name}. Los cambios en la General

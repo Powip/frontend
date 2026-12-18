@@ -417,11 +417,11 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           </div>
 
           {noticeSize !== null && (
-            <Alert role="status" className="border-sky-200 bg-sky-50 text-sky-900">
+            <Alert role="status" className="border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
               <Info aria-hidden="true" />
-              <AlertDescription className="text-sky-900">
+              <AlertDescription className="text-sky-900 dark:text-sky-200">
                 <p>{`Las etiquetas ahora salen en ${noticeSize}. Configura en tu impresora el mismo tamaño o cámbialo en Configuración → Etiquetas e impresión.`}</p>
-                <Button variant="outline" size="sm" className="mt-1" onClick={dismissNotice}>
+                <Button variant="outline" size="sm" className="mt-1 dark:border-sky-700 dark:text-sky-200" onClick={dismissNotice}>
                   Entendido
                 </Button>
               </AlertDescription>
@@ -452,9 +452,9 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
               <section key={group.key} className="space-y-2.5">
                 {multiple && <h3 className="text-sm font-semibold">{`${group.name} · ${group.labels.length} etiqueta(s)`}</h3>}
                 {group.overflowOrderIds.length > 0 && (
-                  <Alert className="border-amber-200 bg-amber-50 text-amber-800">
+                  <Alert className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
                     <AlertTriangle aria-hidden="true" />
-                    <AlertDescription className="text-amber-800">{overflowMessage(tab, group, orders)}</AlertDescription>
+                    <AlertDescription className="text-amber-800 dark:text-amber-300">{overflowMessage(tab, group, orders)}</AlertDescription>
                   </Alert>
                 )}
                 {totalSheets > sheets.length && (

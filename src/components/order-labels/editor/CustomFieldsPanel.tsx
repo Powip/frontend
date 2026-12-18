@@ -90,11 +90,11 @@ const SIZE_OPTIONS: { value: NonNullable<CustomField["img_size"]>; label: string
 const DATA_OPTIONS: { value: DataFieldKey; label: string }[] = DATA_FIELD_KEYS.map((key) => ({ value: key, label: DATA_FIELD_NAMES[key] }));
 
 const LABEL = "mb-1 block text-[11.5px] font-semibold text-muted-foreground";
-const CONTROL = "w-full rounded-[9px] border bg-white px-2.5 py-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-60";
+const CONTROL = "w-full rounded-[9px] border bg-background px-2.5 py-2 text-[13px] disabled:cursor-not-allowed disabled:opacity-60";
 const GRID = "grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5";
 const HINT = "text-xs text-muted-foreground";
 const SMALL_BUTTON =
-  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border bg-white px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border bg-background px-[11px] py-1.5 text-[12.5px] font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
 /** `.btn.ghost.sm` del mockup: sin borde ni fondo, en el color principal. */
 const GHOST_SMALL_BUTTON =
   "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-transparent bg-transparent px-[11px] py-1.5 text-[12.5px] font-medium text-primary hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45";
@@ -230,9 +230,16 @@ function TextBody({ field, index, onChange }: FieldProps) {
 /** Miniatura `.cimg`: solo una URL que la etiqueta acepta (la misma regla del renderer); si no carga, «Sin imagen». */
 function ImageThumb({ src }: { src: string | null }) {
   const [broken, setBroken] = useState(false);
+  const showImage = src !== null && src !== "" && !broken;
   return (
-    <div className="grid h-11 w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed bg-white">
-      {src && !broken ? (
+    <div
+      className={cn(
+        "grid h-11 w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed",
+        // Detrás de la imagen, siempre blanco: es como sale impresa.
+        showImage ? "bg-white" : "bg-background",
+      )}
+    >
+      {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element -- data: URL o imagen de otro dominio, sin optimizar
         <img src={src} alt="Imagen del campo" className="max-h-full max-w-full object-contain" onError={() => setBroken(true)} />
       ) : (
@@ -356,7 +363,7 @@ function CustomFieldCard(props: FieldProps) {
   return (
     <div role="group" aria-label={`Campo propio ${index + 1}`} className="mb-2.5 rounded-xl border bg-muted/30 px-3.5 py-3">
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <div role="group" aria-label="Tipo de campo" className="flex flex-wrap gap-1 rounded-[9px] border bg-white p-[3px]">
+        <div role="group" aria-label="Tipo de campo" className="flex flex-wrap gap-1 rounded-[9px] border bg-background p-[3px]">
           {TYPES.map(({ type, label, Icon }) => {
             const selected = field.type === type;
             return (
@@ -381,7 +388,7 @@ function CustomFieldCard(props: FieldProps) {
           aria-label="Eliminar campo"
           title="Eliminar campo"
           onClick={() => onChange((t) => removeCustomField(t, index))}
-          className="grid size-[34px] shrink-0 place-items-center rounded-[9px] border bg-white text-muted-foreground hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-45"
+          className="grid size-[34px] shrink-0 place-items-center rounded-[9px] border bg-background text-muted-foreground hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:text-red-400"
         >
           <Trash2 className="size-4" aria-hidden="true" />
         </button>
@@ -432,7 +439,7 @@ export function CustomFieldsPanel({ template, onChange, sampleOrder, onPickImage
       </p>
 
       {!isBlockVisible(template, "custom") && (
-        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800">
+        <div className="mb-3 flex items-start gap-2.5 rounded-[10px] bg-amber-50 p-3 text-[12.5px] leading-relaxed text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>{BLOCK_OFF}</div>
         </div>
