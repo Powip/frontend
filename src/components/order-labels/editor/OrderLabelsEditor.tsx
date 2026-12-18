@@ -214,9 +214,9 @@ export function OrderLabelsEditor() {
 
   // La vista previa recalcula cuando cambia la identidad de `company`: solo con otra sesión o con otros logos.
   const logos = draft?.logos;
-  // Las tiendas comerciales (las de «Logos por tienda») van primero: la vista previa arma el pedido ficticio con la
-  // primera. El renderer busca las tiendas por id, así que el orden no le importa; las legadas y las desactivadas
-  // se quedan al final porque un pedido real puede ser de una de ellas.
+  // Las tiendas comerciales van primero: la vista previa arma el pedido ficticio con la primera. Después van la legada
+  // (la sucursal principal, que «Logos por tienda» también lista) y las desactivadas, porque un pedido real puede ser
+  // de una de ellas. El renderer busca las tiendas por id, así que el orden no le importa.
   const labelCompany = useMemo<LabelCompanyContext | null>(() => {
     if (!company) return null;
     const stores = company.stores ?? [];
