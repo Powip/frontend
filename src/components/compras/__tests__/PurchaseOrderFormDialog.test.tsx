@@ -169,7 +169,9 @@ describe("formulario de la OC", () => {
     const price = screen.getByLabelText("Precio: Polo · Talla: M");
     await user.clear(price);
     await user.type(price, "118");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
+    expect(screen.getByRole("radio", { name: "Con IGV" })).toBeChecked();
+    expect(screen.getByText("Los precios ya incluyen IGV: se separa el 18 %")).toBeInTheDocument();
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent(/100\.00/);
     expect(screen.getByTestId("oc-igv")).toHaveTextContent(/18\.00/);
     expect(screen.getByTestId("oc-total")).toHaveTextContent(/118\.00/);
@@ -179,16 +181,16 @@ describe("formulario de la OC", () => {
     const user = userEvent.setup();
     await fillHeaderAndAddPolo(user);
     // Sin precio escrito a mano el cambio es seguro: no hay aviso.
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
     expect(screen.queryByTestId("oc-igv-notice")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
     const price = screen.getByLabelText("Precio: Polo · Talla: M");
     await user.clear(price);
     await user.type(price, "118");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
     expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/CON IGV/);
     expect(price).toHaveValue("118");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
     expect(screen.getByTestId("oc-igv-notice")).toHaveTextContent(/SIN IGV/);
   });
 
@@ -196,7 +198,8 @@ describe("formulario de la OC", () => {
     rules(false);
     const user = userEvent.setup();
     await fillHeaderAndAddPolo(user);
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Incluyen IGV" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Con IGV" })).toBeDisabled());
+    expect(screen.getByRole("radio", { name: "Sin IGV" })).toBeChecked();
     expect(screen.getByText(/no está afecta al IGV/)).toBeInTheDocument();
     expect(screen.getByText("IGV (no afecta)")).toBeInTheDocument();
     expect(screen.getByTestId("oc-subtotal")).toHaveTextContent(/120\.00/);
@@ -367,11 +370,11 @@ describe("precio por proveedor como sugerencia (FEAT-24 H13-D4)", () => {
     await fillHeaderAndAddPolo(user);
     const price = screen.getByLabelText("Precio: Polo · Talla: M");
     await waitFor(() => expect(price).toHaveValue("108"));
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Con IGV" }));
     await waitFor(() => expect(price).toHaveValue("127.44"));
     await user.clear(price);
     await user.type(price, "100");
-    await user.click(screen.getByRole("switch", { name: "Incluyen IGV" }));
+    await user.click(screen.getByRole("radio", { name: "Sin IGV" }));
     await user.selectOptions(screen.getByLabelText("Proveedor"), "s-2");
     await user.selectOptions(screen.getByLabelText("Proveedor"), "s-1");
     await screen.findByTestId("last-price-v-1");
