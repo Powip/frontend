@@ -37,6 +37,13 @@ interface Props {
   hideLeadLink?: boolean;
   /** Si se informa, la tarjeta ofrece elegir (opcional) la agencia Shalom de la ciudad del pedido. */
   shalomAgency?: CcShalomAgencyOptions;
+  /**
+   * Gestión CC confirma la venta y el despacho en un solo paso con su propio botón: la tarjeta deja
+   * los avisos, la agencia Shalom y el enlace al Lead, sin «Confirmar venta» ni sus avisos de datos.
+   */
+  hideConfirmAction?: boolean;
+  /** Hay una confirmación en curso fuera de la tarjeta: bloquea el cambio de agencia mientras tanto. */
+  busy?: boolean;
   onUpdated: () => void;
 }
 
@@ -50,6 +57,8 @@ export function CcSaleConfirmationPanel({
   embedded = false,
   hideLeadLink = false,
   shalomAgency,
+  hideConfirmAction = false,
+  busy = false,
   onUpdated,
 }: Props) {
   const { auth } = useAuth();
@@ -183,12 +192,12 @@ export function CcSaleConfirmationPanel({
           {failure.message}
         </p>
       ) : null}
-      {canConfirm && !canAcceptSale ? (
+      {canConfirm && !hideConfirmAction && !canAcceptSale ? (
         <p className="text-amber-700 dark:text-amber-400">
           Completa y guarda los datos del cliente antes de confirmar la venta.
         </p>
       ) : null}
-      {canConfirm && canAcceptSale && !datosCompletos ? (
+      {canConfirm && !hideConfirmAction && canAcceptSale && !datosCompletos ? (
         <p className="text-muted-foreground">
           Falta el DNI del cliente: no hace falta para confirmar la venta, pero sí para confirmar el despacho.
         </p>
@@ -203,12 +212,12 @@ export function CcSaleConfirmationPanel({
         <CcShalomAgencyPicker
           orderId={orderId}
           {...shalomAgency}
-          disabled={pending || reviewing}
+          disabled={pending || reviewing || busy}
           onSaved={onUpdated}
         />
       ) : null}
 
-      {canConfirm && reviewing ? (
+      {hideConfirmAction ? null : canConfirm && reviewing ? (
         <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
           <p className="font-medium">Confirmará: {actor} (tú)</p>
           <p>

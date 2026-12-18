@@ -112,9 +112,9 @@ test("permite ingresar un DNI sin campos de dirección cuando no hay cliente car
   }));
 });
 
-describe("DNI faltante: no bloquea aceptar la venta, solo el despacho", () => {
+describe("DNI faltante: aviso informativo (se exige para confirmar el despacho)", () => {
   const RED_WARNING = "Datos incompletos o corruptos — corregir antes de continuar";
-  const DNI_NOTICE = "Falta el DNI del cliente: no hace falta para confirmar la venta, pero sí para confirmar el despacho.";
+  const DNI_NOTICE = "Falta el DNI del cliente: es obligatorio para confirmar el despacho.";
 
   test.each([null, "", "   "])("con DNI vacío (%p) y dirección completa muestra un aviso informativo, no el cartel rojo", (dniCliente) => {
     render(<DatosIncompletosBlock {...baseProps} dniCliente={dniCliente} />);
