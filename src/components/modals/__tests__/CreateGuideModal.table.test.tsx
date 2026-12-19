@@ -92,7 +92,7 @@ it("tabla por pedido: destino de la venta, cobrado, costo (logística) y margen"
   setup();
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Courier" })).toHaveTextContent("Shalom"));
   const table = await screen.findByRole("table", { name: "Pedidos de la guía" });
-  for (const header of ["Pedido", "Destino", "Cobrado al cliente", "Costo de envío (logística)", "Margen"]) {
+  for (const header of ["Pedido", "Destino", "Envío cobrado al cliente", "Costo de envío (logística)", "Margen"]) {
     expect(within(table).getByRole("columnheader", { name: header })).toBeInTheDocument();
   }
   await waitFor(() => expect(screen.getByLabelText("Costo de envío (logística) de ORD-1")).toHaveValue("12.00"));
