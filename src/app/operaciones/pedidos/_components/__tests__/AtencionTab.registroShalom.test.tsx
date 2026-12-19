@@ -39,6 +39,7 @@ function makeSale(overrides: Partial<Sale> = {}): Sale {
 }
 
 const actions = {
+  can: () => true,
   onCourierReturn: jest.fn(),
   onWhatsApp: jest.fn(),
   onDeliveryReschedule: jest.fn(),
