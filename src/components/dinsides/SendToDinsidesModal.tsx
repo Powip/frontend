@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { DinsidesShipmentForm } from "@/app/configuracion/integraciones/dinsides/_components/DinsidesShipmentForm";
 import {
@@ -86,9 +86,20 @@ export default function SendToDinsidesModal({
   const [mode, setMode] = useState<"todos" | "uno">(orders.length > 1 ? "todos" : "uno");
   const bulk = mode === "todos";
 
+  // Al registrar, la guía de atrás se vuelve a leer y eso vuelve a montar este diálogo (se perdería el avance y el
+  // resumen). Con «Todos a la vez» se avisa a la guía al cerrar; uno por uno avisa al instante, como siempre.
+  const dirtyRef = useRef(false);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: dinsidesGuideShipmentsKey(guideOrderIds) });
-    onSuccess?.();
+    if (bulk) dirtyRef.current = true;
+    else onSuccess?.();
+  };
+  const close = () => {
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      onSuccess?.();
+    }
+    onClose();
   };
 
   const refetchShipments = async () => (await shipments.refetch()).data;
@@ -99,7 +110,7 @@ export default function SendToDinsidesModal({
     (!active || (account.isFetched && districts.isFetched && !shipments.isPending));
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
       <DialogContent
         className={cn(
           "max-h-[92vh] sm:max-w-4xl",
@@ -174,7 +185,7 @@ export default function SendToDinsidesModal({
           ) : (
             <span />
           )}
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             Cerrar
           </Button>
         </DialogFooter>
