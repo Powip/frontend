@@ -2,9 +2,9 @@ import { DEFAULT_TITLES, labelTitle } from "@/lib/order-labels/titles";
 import { DATA_FIELD_KEYS, DATA_FIELD_NAMES } from "@/lib/order-labels/dataFields";
 
 it("datos para campos propios en el orden de contratos §4, sin «clave»", () => {
-  expect(DATA_FIELD_KEYS).toHaveLength(28);
+  expect(DATA_FIELD_KEYS).toHaveLength(29);
   expect(DATA_FIELD_KEYS.slice(0, 3)).toEqual(["numero", "fecha", "entrega"]);
-  expect(DATA_FIELD_KEYS.at(-1)).toBe("nota");
+  expect(DATA_FIELD_KEYS.at(-1)).toBe("asesora");
   expect(Object.keys(DATA_FIELD_NAMES)).toEqual([...DATA_FIELD_KEYS]);
   expect(DATA_FIELD_NAMES.codigo_envio).toBe("Código de envío");
   expect(DATA_FIELD_KEYS).not.toContain("clave");
@@ -13,7 +13,7 @@ it("datos de la adenda de la auditoría: entrega después de fecha y referencia 
   expect([...DATA_FIELD_KEYS]).toEqual([
     "numero", "fecha", "entrega", "estado", "tienda", "canal", "cliente", "telefono", "dni", "direccion", "referencia",
     "distrito", "provincia", "departamento", "courier", "modalidad", "almacen", "guia", "tracking",
-    "oficina", "codigo_envio", "metodo", "total", "adelanto", "cobrar", "items", "unidades", "nota",
+    "oficina", "codigo_envio", "metodo", "total", "adelanto", "cobrar", "items", "unidades", "nota", "asesora",
   ]);
   expect(DATA_FIELD_NAMES.entrega).toBe("Fecha de entrega");
   expect(DATA_FIELD_NAMES.referencia).toBe("Referencia de la dirección");

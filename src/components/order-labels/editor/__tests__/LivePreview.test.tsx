@@ -136,6 +136,7 @@ describe("fictitiousSampleOrder", () => {
       codigo_envio: null,
       clave: null,
       clave_oculta: false,
+      asesora: "María Pérez", // el modelo ficticio trae asesora para que el dato «Asesora» se vea en la vista previa
     });
   });
 
