@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
+import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
 import { toast } from "sonner";
 import { reviewCorePayment, updateCorePaymentReceiptAmount, listFinanceQueue } from "@/services/crmOrderPanelService";
 import { CRM_PAU_QUEUE_KEY } from "@/components/finanzas/CrmPauReceipts";
@@ -215,6 +216,9 @@ export default function PaymentVerificationModal({
   const [file, setFile] = useState<File | null>(null);
   const [paymentDateValue, setPaymentDateValue] = useState(todayInLima);
   const [operationCode, setOperationCode] = useState("");
+  // Pagos cuyo aprobar devolvió 409 «comprobante repetido»: solo se pueden rechazar.
+  const [repeatedPaymentIds, setRepeatedPaymentIds] = useState<Set<string>>(new Set());
+  const operationCheck = useOperationCheck(paymentMethod, operationCode);
   const [editingDetailsForId, setEditingDetailsForId] = useState<string | null>(null);
   const [editDateValue, setEditDateValue] = useState("");
   const [editCodeValue, setEditCodeValue] = useState("");
@@ -421,6 +425,11 @@ export default function PaymentVerificationModal({
     } catch (error) {
       if (!currentOperation(epoch)) return;
       console.error("Error registrando pago", error);
+      const repeated = proofDuplicateMessage(error);
+      if (repeated) {
+        toast.error(repeated);
+        return;
+      }
       toast.error(leadProofRetry.current ? "El anticipo ya está guardado. Reintenta sólo el comprobante, sin crear otro pago." : leadCapture.current ? "No se pudo confirmar la respuesta. El reintento conserva el mismo anticipo y comando." : "Error al registrar el pago");
     } finally {
       operationLocks.current.delete(lockKey);
@@ -469,7 +478,11 @@ export default function PaymentVerificationModal({
       const status = axios.isAxiosError(error)
         ? error.response?.status
         : undefined;
-      if (status === 403) {
+      const repeated = proofDuplicateMessage(error);
+      if (repeated) {
+        toast.error(repeated);
+        setRepeatedPaymentIds((prev) => new Set(prev).add(paymentId));
+      } else if (status === 403) {
         toast.error("No tenés permiso para aprobar pagos");
       } else {
         console.error("Error aprobando pago", error);
@@ -481,7 +494,8 @@ export default function PaymentVerificationModal({
     }
   };
 
-  const handleRejectPayment = async (paymentId: string) => {
+  const handleRejectPayment = async (paymentId: string, repeated = false) => {
+    const rejectNotes = repeated ? "Comprobante repetido" : "Pago rechazado";
     const epoch = operationEpoch.current;
     const lockKey = `${epoch}:${paymentId}`;
     if (
@@ -508,17 +522,17 @@ export default function PaymentVerificationModal({
           );
         await rejectLeadPayment(payment.leadId, paymentId, {
           version: payment.leadPaymentVersion,
-          notes: "Pago rechazado",
+          notes: rejectNotes,
         });
       } else {
         const crmReview =
           payment && isPauPayment(payment)
-            ? await reviewCorePayment(paymentId, false, "Pago rechazado")
+            ? await reviewCorePayment(paymentId, false, rejectNotes)
             : null;
         if (!crmReview) {
           await axiosAuth.patch(
             `${process.env.NEXT_PUBLIC_API_VENTAS}/payments/payments/${paymentId}/reject`,
-            { notes: "Pago rechazado" },
+            { notes: rejectNotes },
           );
         }
       }
@@ -656,7 +670,7 @@ export default function PaymentVerificationModal({
     } catch (error) {
       if (!currentOperation(epoch)) return;
       console.error("Error subiendo comprobante", error);
-      toast.error("Error al subir el comprobante");
+      toast.error(proofDuplicateMessage(error) ?? "Error al subir el comprobante");
     } finally {
       operationLocks.current.delete(lockKey);
       if (currentOperation(epoch)) setUploadingProofForId(null);
@@ -991,25 +1005,33 @@ export default function PaymentVerificationModal({
                         {finalCanApprove &&
                           editingAmountForId !== payment.id && (
                             <div className="flex gap-1">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="bg-green-50 hover:bg-green-100 text-green-600"
-                                disabled={processingPaymentId === payment.id}
-                                onClick={() => handleApprovePayment(payment.id)}
-                              >
-                                <Check className="h-4 w-4 mr-1" />
-                                Aprobar
-                              </Button>
+                              {repeatedPaymentIds.has(payment.id) ? (
+                                <span role="alert" className="mr-2 self-center text-xs text-red-700">
+                                  Comprobante repetido: no se puede aprobar.
+                                </span>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="bg-green-50 hover:bg-green-100 text-green-600"
+                                  disabled={processingPaymentId === payment.id}
+                                  onClick={() => handleApprovePayment(payment.id)}
+                                >
+                                  <Check className="h-4 w-4 mr-1" />
+                                  Aprobar
+                                </Button>
+                              )}
                               <Button
                                 size="sm"
                                 variant="outline"
                                 className="bg-red-50 hover:bg-red-100 text-red-600"
                                 disabled={processingPaymentId === payment.id}
-                                onClick={() => handleRejectPayment(payment.id)}
+                                onClick={() =>
+                                  handleRejectPayment(payment.id, repeatedPaymentIds.has(payment.id))
+                                }
                               >
                                 <X className="h-4 w-4 mr-1" />
-                                Rechazar
+                                {repeatedPaymentIds.has(payment.id) ? "Rechazar · Comprobante repetido" : "Rechazar"}
                               </Button>
                             </div>
                           )}
@@ -1139,7 +1161,18 @@ export default function PaymentVerificationModal({
                           maxLength={150}
                           value={operationCode}
                           onChange={(e) => setOperationCode(e.target.value)}
+                          aria-invalid={operationCheck.state === "duplicate"}
                         />
+                        {operationCheck.state === "duplicate" && (
+                          <p role="alert" className="text-xs text-red-700">
+                            {operationCheck.message}
+                          </p>
+                        )}
+                        {operationCheck.state === "ok" && (
+                          <p role="status" className="text-xs text-green-700">
+                            {operationCheck.message}
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1163,7 +1196,7 @@ export default function PaymentVerificationModal({
                   {captureFrozen && <p role="status" className="text-xs">El reintento conserva el mismo anticipo. Si ya se guardó, sólo se adjunta su comprobante.</p>}
                   <Button
                     onClick={handleSubmitPayment}
-                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod}
+                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate"}
                     className="w-full"
                   >
                     {isSubmitting ? (

@@ -180,6 +180,7 @@ import { getLeadPayments } from "@/services/leadPaymentsService";
 import type { LeadPayment } from "@/types/leadPayments";
 import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
+import { proofDuplicateMessage } from "@/lib/paymentProofDuplicate";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -1608,6 +1609,11 @@ function RegistrarVentaContent() {
         } catch (error) {
           if (!isCurrentEditor()) return;
           console.error("Error reintentando guardar el comprobante", error);
+          const repeated = proofDuplicateMessage(error);
+          if (repeated) {
+            toast.error(`${repeated} El pedido ya está guardado: cambia el comprobante o escribe a finanzas.`);
+            return;
+          }
           toast.error("El pedido ya está guardado. No se pudo subir el comprobante; vuelve a reintentarlo.");
         }
         return;
