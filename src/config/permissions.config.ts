@@ -142,6 +142,8 @@ export const getRoutePermissions = (pathname: string): string[] => {
   // APPROVE_PAYMENTS («Aprobar pagos» en un rol personalizado) abre solo la pantalla /finanzas, no sus
   // subrutas. Sin VIEW_FINANCES esa pantalla muestra únicamente la cola de pagos por validar.
   if (pathname === "/finanzas" || pathname === "/finanzas/") return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
+  // Validar pagos (v2.0): se abre con VIEW_FINANCES o con APPROVE_PAYMENTS; el administrador decide el resto en ms-ventas.
+  if (pathname === "/finanzas/validar-pagos" || pathname.startsWith("/finanzas/validar-pagos/")) return ["VIEW_FINANCES", "APPROVE_PAYMENTS"];
   const route = Object.keys(ROUTE_PERMISSIONS).find(
     (route) => pathname === route || pathname.startsWith(route + "/"),
   );

@@ -35,6 +35,7 @@ import {
 import axios from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
+import { mensajeDelServidor, nroOperacionValido, requiereNroYCaptura } from "@/lib/validarPagos";
 import { toast } from "sonner";
 import { reviewCorePayment, updateCorePaymentReceiptAmount, listFinanceQueue } from "@/services/crmOrderPanelService";
 import { CRM_PAU_QUEUE_KEY } from "@/components/finanzas/CrmPauReceipts";
@@ -234,6 +235,8 @@ export default function PaymentVerificationModal({
   // ms-ventas no admite pagos de pedido en un Lead. En Shopify COD desde Gestión CC, quien puede capturar registra el adelanto por el Lead.
   const mayUseLeadCapture = isLeadOrder && (!isCcCodOrder || isCcRoute);
   const needsLeadCapture = (mayUseLeadCapture && (!isCcCodOrder || (canCaptureLead && Boolean(orderData?.commercialLeadId)))) || captureFrozen;
+  // Validar pagos v2.0 (11.3): sin efectivo, Nº de operación y comprobante son obligatorios (el anticipo de Lead va por otra ruta).
+  const comprobanteObligatorio = !needsLeadCapture && requiereNroYCaptura(paymentMethod);
   const canRecord = needsLeadCapture ? canCaptureLead : canRecordOrderPayment || canRecordCcPayment;
   const activeOrderIdRef = useRef<string | null>(null);
   const orderRequestRef = useRef(0);
@@ -341,6 +344,16 @@ export default function PaymentVerificationModal({
       return;
     }
     if (!needsLeadCapture) {
+      if (requiereNroYCaptura(paymentMethod)) {
+        if (!nroOperacionValido(operationCode)) {
+          toast.warning("Falta el Nº de operación. Es obligatorio si no es efectivo.");
+          return;
+        }
+        if (!file) {
+          toast.warning("Falta el comprobante. Es obligatorio si no es efectivo.");
+          return;
+        }
+      }
       if (!paymentDateValue) {
         toast.warning("Indica la fecha de pago");
         return;
@@ -430,7 +443,7 @@ export default function PaymentVerificationModal({
         toast.error(repeated);
         return;
       }
-      toast.error(leadProofRetry.current ? "El anticipo ya está guardado. Reintenta sólo el comprobante, sin crear otro pago." : leadCapture.current ? "No se pudo confirmar la respuesta. El reintento conserva el mismo anticipo y comando." : "Error al registrar el pago");
+      toast.error(leadProofRetry.current ? "El anticipo ya está guardado. Reintenta sólo el comprobante, sin crear otro pago." : leadCapture.current ? "No se pudo confirmar la respuesta. El reintento conserva el mismo anticipo y comando." : mensajeDelServidor(error, "Error al registrar el pago"));
     } finally {
       operationLocks.current.delete(lockKey);
       if (currentOperation(epoch)) setIsSubmitting(false);
@@ -1154,7 +1167,7 @@ export default function PaymentVerificationModal({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor="operation-code">Código de operación</Label>
+                        <Label htmlFor="operation-code">Código de operación{requiereNroYCaptura(paymentMethod) ? " *" : ""}</Label>
                         <Input
                           id="operation-code"
                           placeholder="Nº de operación"
@@ -1173,15 +1186,20 @@ export default function PaymentVerificationModal({
                             {operationCheck.message}
                           </p>
                         )}
+                        {requiereNroYCaptura(paymentMethod) && !nroOperacionValido(operationCode) && (
+                          <p className="text-xs text-red-700" data-testid="pago-falta-nro">
+                            Falta el Nº de operación. Es obligatorio si no es efectivo.
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
 
                   <div className="mt-4 space-y-2">
-                    <Label>Comprobante (opcional)</Label>
+                    <Label>{comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}</Label>
                     <ProofDropzone
                       variant="full"
-                      inputLabel="Comprobante (opcional)"
+                      inputLabel={comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}
                       inputId="proof"
                       file={file}
                       onFile={setFile}
@@ -1190,13 +1208,18 @@ export default function PaymentVerificationModal({
                       disabled={!canRecord || captureFrozen}
                       globalPaste
                     />
+                    {comprobanteObligatorio && !file && (
+                      <p className="text-xs text-red-700" data-testid="pago-falta-comprobante">
+                        Falta el comprobante. Es obligatorio si no es efectivo.
+                      </p>
+                    )}
                   </div>
 
                   </div>
                   {captureFrozen && <p role="status" className="text-xs">El reintento conserva el mismo anticipo. Si ya se guardó, sólo se adjunta su comprobante.</p>}
                   <Button
                     onClick={handleSubmitPayment}
-                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate"}
+                    disabled={!canRecord || isSubmitting || !amount || !paymentMethod || operationCheck.state === "duplicate" || (comprobanteObligatorio && (!nroOperacionValido(operationCode) || !file))}
                     className="w-full"
                   >
                     {isSubmitting ? (

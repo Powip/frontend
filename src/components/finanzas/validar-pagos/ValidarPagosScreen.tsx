@@ -1,0 +1,455 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ChevronDown, ChevronUp, Landmark, Lock, Plus, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  mensajeError,
+  validarPagosService,
+  type EstadoPago,
+  type MotivoRechazo,
+  type PagoFinanzas,
+} from "@/services/validarPagosService";
+import {
+  MENSAJE_AL_DIA,
+  MENSAJE_ERROR_APROBAR,
+  MENSAJE_SOLO_ADMIN_LOTE,
+  MENSAJE_VACIO,
+  UNDO_MS,
+  cuentaLabel,
+  csvDownload,
+  haceX,
+  ORIGEN_LABEL,
+  REVISION_LABEL,
+  soles,
+} from "@/lib/validarPagos";
+import { Detalle } from "./Detalle";
+import { Lightbox, ModalLote, ModalMonto, ModalRechazo } from "./Modales";
+import { RegistrarPago } from "./RegistrarPago";
+import { TablaHistorica } from "./Historicos";
+import { Precuadre } from "./Precuadre";
+import { CuentasAdmin } from "./CuentasAdmin";
+
+type Pestana = "POR_VALIDAR" | "APROBADO" | "RECHAZADO" | "PRECUADRE";
+
+const CHIPS: { k: string; t: string; tipo: "all" | "revision" | "origen" | "anticipo"; v?: string }[] = [
+  { k: "all", t: "Todos", tipo: "all" },
+  { k: "coincide", t: "Todo coincide", tipo: "revision", v: "COINCIDE" },
+  { k: "revisar", t: "Por revisar", tipo: "revision", v: "POR_REVISAR" },
+  { k: "live", t: "POWIP Live", tipo: "origen", v: "LIVE" },
+  { k: "link", t: "POWIP Link", tipo: "origen", v: "LINK" },
+  { k: "pau", t: "CRM · Pau", tipo: "origen", v: "PAU" },
+  { k: "anticipo", t: "Anticipos", tipo: "anticipo" },
+  { k: "manual", t: "Venta manual", tipo: "origen", v: "VENDEDOR" },
+];
+
+function Kpi({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta?: boolean }) {
+  return (
+    <div className={`rounded-xl border bg-white px-3 py-1.5 ${alerta ? "border-red-200 bg-red-50" : ""}`}>
+      <p className="text-[11px] uppercase tracking-wide text-[#6B7280]">{t}</p>
+      <p className="flex items-baseline gap-2 font-[Montserrat] text-base font-semibold leading-tight text-[#1F2937]">{v}{sub && <span className="font-[Poppins] text-xs font-normal text-[#6B7280]">{sub}</span>}</p>
+    </div>
+  );
+}
+
+export function ValidarPagosScreen() {
+  const qc = useQueryClient();
+  const [pestana, setPestana] = useState<Pestana>("POR_VALIDAR");
+  const [cuenta, setCuenta] = useState<string>("");
+  const [chip, setChip] = useState("all");
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
+  const [q, setQ] = useState("");
+  const [qDeb, setQDeb] = useState("");
+  const [page, setPage] = useState(1);
+  const [selId, setSelId] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [rechazando, setRechazando] = useState<PagoFinanzas | null>(null);
+  const [corrigiendo, setCorrigiendo] = useState<PagoFinanzas | null>(null);
+  const [lote, setLote] = useState(false);
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  const [registrar, setRegistrar] = useState(false);
+  const [cuentasAbierto, setCuentasAbierto] = useState(false);
+
+  useEffect(() => { const t = setTimeout(() => setQDeb(q), 300); return () => clearTimeout(t); }, [q]);
+
+  const yo = useQuery({ queryKey: ["vp-yo"], queryFn: validarPagosService.yo, staleTime: 60_000 });
+  const isAdmin = !!yo.data?.isAdmin;
+  const puedeValidar = !!yo.data?.canValidate;
+
+  const chipDef = CHIPS.find((c) => c.k === chip) ?? CHIPS[0];
+  const filtros = useMemo(() => ({
+    estado: (pestana === "PRECUADRE" ? "POR_VALIDAR" : pestana) as EstadoPago,
+    cuenta: pestana === "POR_VALIDAR" && cuenta ? cuenta : undefined,
+    revision: pestana === "POR_VALIDAR" && chipDef.tipo === "revision" ? chipDef.v : undefined,
+    origen: pestana === "POR_VALIDAR" && chipDef.tipo === "origen" ? chipDef.v : undefined,
+    q: qDeb || undefined,
+    page: pestana === "POR_VALIDAR" ? undefined : page,
+  }), [pestana, cuenta, chipDef, qDeb, page]);
+
+  const lista = useQuery({
+    queryKey: ["vp-lista", filtros],
+    queryFn: () => validarPagosService.lista(filtros),
+    enabled: pestana !== "PRECUADRE" && yo.isSuccess,
+    refetchInterval: pestana === "POR_VALIDAR" ? 30_000 : false,
+  });
+  const resumen = useQuery({ queryKey: ["vp-resumen"], queryFn: validarPagosService.resumen, enabled: yo.isSuccess, refetchInterval: 30_000 });
+  const cuentasQ = useQuery({ queryKey: ["vp-cuentas"], queryFn: validarPagosService.cuentas, enabled: yo.isSuccess });
+  const avisos = useQuery({ queryKey: ["vp-avisos"], queryFn: validarPagosService.avisos, enabled: yo.isSuccess, refetchInterval: 60_000 });
+
+  const items = useMemo(() => {
+    const base = lista.data?.items ?? [];
+    return pestana === "POR_VALIDAR" && chipDef.tipo === "anticipo" ? base.filter((i) => i.tipo === "ANTICIPO") : base;
+  }, [lista.data, pestana, chipDef]);
+
+  // Selección: si no existe en la lista, toma la primera.
+  useEffect(() => {
+    if (pestana === "PRECUADRE") return;
+    if (!items.find((i) => i.id === selId)) setSelId(items[0]?.id ?? null);
+  }, [items, selId, pestana]);
+
+  const det = useQuery({
+    queryKey: ["vp-det", selId],
+    queryFn: () => validarPagosService.detalle(selId as string),
+    enabled: !!selId && pestana !== "PRECUADRE",
+  });
+  const actual = det.data && det.data.id === selId ? det.data : items.find((i) => i.id === selId) ?? null;
+
+  const refrescar = useCallback(() => {
+    qc.invalidateQueries({ queryKey: ["vp-lista"] });
+    qc.invalidateQueries({ queryKey: ["vp-resumen"] });
+    qc.invalidateQueries({ queryKey: ["vp-det"] });
+    qc.invalidateQueries({ queryKey: ["vp-avisos"] });
+    qc.invalidateQueries({ queryKey: ["vp-precuadre"] });
+  }, [qc]);
+
+  // Avisos: rechazos a la vendedora y pagos viejos. Cada aviso se muestra una sola vez.
+  const vistos = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const a = avisos.data;
+    if (!a) return;
+    a.rechazos.forEach((r) => {
+      if (!vistos.current.has(r.id)) { vistos.current.add(r.id); toast.error(r.texto, { duration: 8000 }); }
+    });
+    if (a.textoPendientesViejos && !vistos.current.has("viejos:" + a.pendientesViejos)) {
+      vistos.current.add("viejos:" + a.pendientesViejos);
+      toast.warning(a.textoPendientesViejos, { duration: 8000 });
+    }
+  }, [avisos.data]);
+
+  const siguienteDe = (id: string) => {
+    const i = items.findIndex((x) => x.id === id);
+    return items[i + 1]?.id ?? items[i - 1]?.id ?? null;
+  };
+
+  const aprobar = useCallback(async (p: PagoFinanzas) => {
+    if (ocupado) return;
+    setOcupado(true);
+    const sig = siguienteDe(p.id);
+    try {
+      await validarPagosService.aprobar(p.id);
+      setSelId(sig);
+      refrescar();
+      toast.success(`Aprobado ${soles(p.monto)} · ${p.orderNumber}`, {
+        duration: UNDO_MS,
+        action: isAdmin
+          ? { label: "Deshacer", onClick: () => validarPagosService.revertir(p.id).then(() => { refrescar(); toast.message("Aprobación deshecha."); }).catch((e) => toast.error(mensajeError(e, "No se pudo deshacer."))) }
+          : undefined,
+      });
+    } catch (e) {
+      toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+    } finally {
+      setOcupado(false);
+    }
+  }, [ocupado, isAdmin, refrescar, items]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rechazar = async (motivo: MotivoRechazo, nota: string) => {
+    if (!rechazando) return;
+    setOcupado(true);
+    try {
+      const sig = siguienteDe(rechazando.id);
+      await validarPagosService.rechazar(rechazando.id, motivo, nota || undefined);
+      toast.success("Pago rechazado. Se avisó a la vendedora.");
+      setRechazando(null); setSelId(sig); refrescar();
+    } catch (e) {
+      toast.error(mensajeError(e, "No se pudo rechazar. Intenta de nuevo."));
+    } finally { setOcupado(false); }
+  };
+
+  const corregir = async (monto: number, nota: string) => {
+    if (!corrigiendo) return;
+    setOcupado(true);
+    try {
+      await validarPagosService.corregirMonto(corrigiendo.id, monto, nota || undefined);
+      toast.success(`Monto corregido a ${soles(monto)}.`);
+      setCorrigiendo(null); refrescar();
+    } catch (e) {
+      toast.error(mensajeError(e, "No se pudo corregir el monto."));
+    } finally { setOcupado(false); }
+  };
+
+  const revertir = async (p: PagoFinanzas) => {
+    setOcupado(true);
+    try {
+      const r = await validarPagosService.revertir(p.id);
+      toast.success(r.avisoClave ? "Vuelve a por validar. Ojo: la clave de recojo ya pudo haberse entregado." : "Vuelve a por validar.");
+      refrescar();
+    } catch (e) {
+      toast.error(mensajeError(e, "No se pudo revertir."));
+    } finally { setOcupado(false); }
+  };
+
+  const enLote = useMemo(() => (pestana === "POR_VALIDAR" ? items.filter((i) => i.apruebaEnLote) : []), [items, pestana]);
+  const confirmarLote = async () => {
+    setOcupado(true);
+    try {
+      const r = await validarPagosService.aprobarLote(enLote.map((i) => i.id));
+      setLote(false); refrescar();
+      const total = r.aprobados.reduce((s, a) => s + a.monto, 0);
+      toast.success(`${r.aprobados.length} pagos aprobados · ${soles(total)}`, {
+        duration: UNDO_MS,
+        action: { label: "Deshacer", onClick: async () => { await Promise.allSettled(r.aprobados.map((a) => validarPagosService.revertir(a.id))); refrescar(); toast.message("Aprobación masiva deshecha."); } },
+      });
+      if (r.fallidos.length) toast.warning(`${r.fallidos.length} no se pudieron aprobar y siguen por validar.`);
+    } catch (e) {
+      toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+    } finally { setOcupado(false); }
+  };
+
+  const exportar = async () => {
+    try {
+      const blob = await validarPagosService.exportar({ estado: pestana === "RECHAZADO" ? "RECHAZADO" : "APROBADO", q: qDeb || undefined });
+      csvDownload(blob, `pagos-${pestana.toLowerCase()}.csv`);
+    } catch (e) { toast.error(mensajeError(e, "No se pudo exportar.")); }
+  };
+
+  // Teclado: A aprueba, R rechaza, ↑↓ mueven. Se ignora al escribir o con un modal abierto.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t?.closest("input, textarea, select, [role=dialog]") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (pestana !== "POR_VALIDAR" || lightbox !== null || !actual) return;
+      const i = items.findIndex((x) => x.id === actual.id);
+      if (e.key === "ArrowDown" && items[i + 1]) { setSelId(items[i + 1].id); e.preventDefault(); }
+      if (e.key === "ArrowUp" && items[i - 1]) { setSelId(items[i - 1].id); e.preventDefault(); }
+      if (!puedeValidar) return;
+      if ((e.key === "a" || e.key === "A") && !actual.repetido) aprobar(actual);
+      if (e.key === "r" || e.key === "R") setRechazando(actual);
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [pestana, lightbox, actual, items, puedeValidar, aprobar]);
+
+  const cambiarPestana = (p: Pestana) => { setPestana(p); setPage(1); setQ(""); setSelId(null); };
+
+  if (yo.isLoading) return <div className="p-6 text-sm text-[#6B7280]">Cargando…</div>;
+  if (yo.isError) {
+    return <div className="p-6 text-sm text-red-700">No tienes permiso para esta acción.</div>;
+  }
+
+  const r = resumen.data;
+  const tabs: { k: Pestana; t: string; extra?: string }[] = [
+    { k: "POR_VALIDAR", t: "Por validar", extra: r ? String(r.porValidar.cantidad) : undefined },
+    { k: "APROBADO", t: "Validados" },
+    { k: "RECHAZADO", t: "Rechazados" },
+    ...(isAdmin ? [{ k: "PRECUADRE" as Pestana, t: "Precuadre" }] : []),
+  ];
+
+  return (
+    <div className="flex h-[calc(100vh-64px)] min-h-0 flex-col gap-3 p-4" data-testid="validar-pagos">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
+        <nav className="ml-4 flex gap-1 rounded-xl bg-[#C0DDDE]/40 p-1" role="tablist">
+          {tabs.map((t) => (
+            <button
+              key={t.k}
+              role="tab"
+              aria-selected={pestana === t.k}
+              onClick={() => cambiarPestana(t.k)}
+              data-testid={`tab-${t.k.toLowerCase()}`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${pestana === t.k ? "bg-[#4C2FB5] text-white" : "text-[#1F2937] hover:bg-white/60"}`}
+            >
+              {t.k === "PRECUADRE" && <Lock className="mr-1 inline size-3" />}{t.t}{t.extra ? ` · ${t.extra}` : ""}
+            </button>
+          ))}
+        </nav>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="rounded-full bg-gray-100 px-2 py-1 text-xs text-[#6B7280]" data-testid="ia-sin-conectar">IA sin conectar</span>
+          {isAdmin && <Button size="sm" variant="outline" onClick={() => setCuentasAbierto(true)} data-testid="btn-cuentas"><Landmark /> Cuentas</Button>}
+          <Button size="sm" onClick={() => setRegistrar(true)} data-testid="btn-registrar"><Plus /> Registrar pago</Button>
+        </span>
+      </div>
+
+      {pestana === "POR_VALIDAR" && (
+        <>
+          <div className="grid grid-cols-4 gap-2" data-testid="kpis">
+            <Kpi t="Por validar" v={soles(r?.porValidar.total)} sub={`${r?.porValidar.cantidad ?? 0} pagos`} />
+            <Kpi t="El más antiguo" v={r && r.porValidar.cantidad ? haceX(r.masAntiguoMinutos) : "—"} alerta={!!r && r.masAntiguoMinutos >= r.umbralMinutos} sub={r && r.masDe4h ? `${r.masDe4h} con más de 4 h` : undefined} />
+            <Kpi t="Nº repetido" v={String(r?.repetidos ?? 0)} alerta={!!r && r.repetidos > 0} />
+            <Kpi t="Validados hoy" v={soles(r?.validadosHoy.total)} sub={`${r?.validadosHoy.cantidad ?? 0} pagos`} />
+          </div>
+
+          <div className="rounded-xl border bg-white">
+            <div className="flex items-center gap-3 px-3 py-1.5">
+              <button className="flex items-center gap-1 text-xs font-medium text-[#6B7280]" onClick={() => setFiltrosAbiertos((v) => !v)} data-testid="toggle-filtros">
+                Filtros {filtrosAbiertos ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              <span className="truncate text-xs text-[#6B7280]">{cuenta ? 'Cuenta elegida' : 'Todas las cuentas'} · {chipDef.t}{qDeb ? ` · «${qDeb}»` : ''}</span>
+              <span className="ml-auto">
+                {isAdmin ? (
+                  <Button size="sm" disabled={enLote.length === 0} onClick={() => setLote(true)} data-testid="btn-lote">
+                    Aprobar {enLote.length} que coinciden · {soles(enLote.reduce((s, i) => s + i.monto, 0))}
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[#6B7280]" data-testid="nota-sin-lote">{MENSAJE_SOLO_ADMIN_LOTE}</span>
+                )}
+              </span>
+            </div>
+            {filtrosAbiertos && (
+              <div className="space-y-2 border-t px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 text-xs font-medium text-[#6B7280]">Revisa por cuenta</span>
+                  <div className="flex gap-2 overflow-x-auto pb-1" data-testid="chips-cuenta">
+                    <button onClick={() => setCuenta("")} className={`shrink-0 rounded-full border px-3 py-1 text-xs ${cuenta === "" ? "border-[#156588] bg-[#156588] text-white" : "bg-white"}`}>Todas</button>
+                    {(r?.cuentas ?? []).map((c) => (
+                      <button key={c.id ?? "sin"} onClick={() => setCuenta(c.id ?? "SIN_CUENTA")} className={`shrink-0 rounded-full border px-3 py-1 text-xs ${cuenta === (c.id ?? "SIN_CUENTA") ? "border-[#156588] bg-[#156588] text-white" : "bg-white"}`}>
+                        {c.nombre} · {c.cantidad} · {soles(c.deberiaLlegar)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {CHIPS.map((c) => (
+                    <button key={c.k} onClick={() => setChip(c.k)} data-testid={`chip-${c.k}`} className={`rounded-full border px-3 py-1 text-xs ${chip === c.k ? "border-[#4C2FB5] bg-[#4C2FB5] text-white" : "bg-white"}`}>{c.t}</button>
+                  ))}
+                  <div className="relative ml-auto">
+                    <Search className="absolute left-2 top-1.5 size-4 text-[#6B7280]" />
+                    <input className="h-8 w-56 rounded-md border pl-8 pr-2 text-sm" placeholder="Pedido, cliente o Nº de operación" value={q} onChange={(e) => setQ(e.target.value)} data-testid="buscar" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+        </>
+      )}
+
+      {pestana === "POR_VALIDAR" && (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(400px,42%)_minmax(0,1fr)] gap-3">
+          <div className="min-h-0 overflow-y-auto rounded-xl border bg-white" data-testid="lista-pagos">
+            {lista.isLoading && <p className="p-4 text-sm text-[#6B7280]">Cargando…</p>}
+            {!lista.isLoading && items.length === 0 && (
+              <p className="p-6 text-center text-sm text-[#6B7280]" data-testid="vacio">
+                {(r?.porValidar.cantidad ?? 0) === 0 ? MENSAJE_AL_DIA : MENSAJE_VACIO}
+              </p>
+            )}
+            {items.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setSelId(p.id)}
+                data-testid="fila-pago"
+                className={`flex w-full items-start gap-2 border-b px-3 py-2 text-left hover:bg-gray-50 ${selId === p.id ? "bg-[#4C2FB5]/5 ring-1 ring-inset ring-[#4C2FB5]" : ""}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium text-[#1F2937]">{p.cliente}</span>
+                    <span className={`shrink-0 rounded-full border px-2 text-[11px] ${REVISION_LABEL[p.revision].clase}`}>{REVISION_LABEL[p.revision].texto}</span>
+                  </span>
+                  <span className="block truncate text-xs text-[#6B7280]">
+                    {p.orderNumber} · {ORIGEN_LABEL[p.origen]} · {cuentaLabel(p)}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right">
+                  <span className="block text-sm font-semibold text-[#1F2937]">{soles(p.monto)}</span>
+                  <span className={`block text-xs ${p.antiguo ? "font-medium text-red-700" : "text-[#6B7280]"}`}>{haceX(p.minutos)}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 overflow-hidden rounded-xl border bg-white">
+            {actual ? (
+              <Detalle
+                pago={actual}
+                isAdmin={isAdmin}
+                puedeValidar={puedeValidar}
+                ocupado={ocupado}
+                onAprobar={() => aprobar(actual)}
+                onRechazar={() => setRechazando(actual)}
+                onCorregir={() => setCorrigiendo(actual)}
+                onAmpliar={() => setLightbox(Math.max(0, items.findIndex((i) => i.id === actual.id)))}
+                onRevertir={() => revertir(actual)}
+              />
+            ) : (
+              <p className="p-6 text-center text-sm text-[#6B7280]">Elige un pago para ver el detalle.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(pestana === "APROBADO" || pestana === "RECHAZADO") && (
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+          <TablaHistorica
+            tipo={pestana}
+            items={items}
+            total={lista.data?.total ?? 0}
+            page={page}
+            pageSize={lista.data?.pageSize ?? 50}
+            isAdmin={isAdmin}
+            puedeValidar={puedeValidar}
+            q={q}
+            setQ={setQ}
+            setPage={setPage}
+            onAbrir={(p) => setSelId(p.id)}
+            onRevertir={revertir}
+            onExportar={exportar}
+          />
+          <div className="min-h-0 overflow-hidden rounded-xl border bg-white">
+            {actual ? (
+              <Detalle pago={actual} isAdmin={isAdmin} puedeValidar={puedeValidar} ocupado={ocupado} onAprobar={() => undefined} onRechazar={() => undefined} onCorregir={() => undefined} onAmpliar={() => setLightbox(Math.max(0, items.findIndex((i) => i.id === actual.id)))} onRevertir={() => revertir(actual)} />
+            ) : (
+              <p className="p-6 text-center text-sm text-[#6B7280]">Elige un pago para ver el detalle.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {pestana === "PRECUADRE" && isAdmin && <Precuadre cuentas={cuentasQ.data ?? []} />}
+
+      <ModalRechazo pago={rechazando} abierto={!!rechazando} ocupado={ocupado} onCerrar={() => setRechazando(null)} onConfirmar={rechazar} />
+      <ModalMonto pago={corrigiendo} abierto={!!corrigiendo} ocupado={ocupado} onCerrar={() => setCorrigiendo(null)} onConfirmar={corregir} />
+      <ModalLote
+        pagos={enLote}
+        aviso={Math.max(0, items.length - enLote.length)}
+        adminNombre={yo.data?.nombre ?? ""}
+        abierto={lote}
+        ocupado={ocupado}
+        onCerrar={() => setLote(false)}
+        onConfirmar={confirmarLote}
+      />
+      {lightbox !== null && (
+        <Lightbox
+          pagos={items}
+          indice={lightbox}
+          setIndice={setLightbox}
+          puedeValidar={puedeValidar}
+          onCerrar={() => setLightbox(null)}
+          onAprobarSiguiente={async (p) => {
+            await aprobar(p);
+            setLightbox((i) => (i !== null && i < items.length - 1 ? i : null));
+          }}
+        />
+      )}
+      <RegistrarPago
+        abierto={registrar}
+        onCerrar={() => setRegistrar(false)}
+        isAdmin={isAdmin}
+        usuario={yo.data?.nombre ?? ""}
+        rol={yo.data?.rol ?? ""}
+        cuentas={cuentasQ.data ?? []}
+        onRegistrado={refrescar}
+      />
+      {isAdmin && <CuentasAdmin abierto={cuentasAbierto} onCerrar={() => setCuentasAbierto(false)} cuentas={cuentasQ.data ?? []} onCambio={() => { qc.invalidateQueries({ queryKey: ["vp-cuentas"] }); refrescar(); }} />}
+    </div>
+  );
+}

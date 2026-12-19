@@ -954,6 +954,58 @@ describe("RegistrarVentaPage — creación de venta con adelanto (FIX aprobacion
     expect(mockToast.error).not.toHaveBeenCalled();
   });
 
+  it("Yape con adelanto: exige Nº de operación y captura; con ambos manda externalReference", async () => {
+    mockedAxiosAuth.post.mockImplementation(async (url: string) =>
+      /check-op/.test(String(url))
+        ? { data: { available: true } }
+        : { data: { id: "order-yape", payments: [{ id: "payment-yape" }] } },
+    );
+    mockedAxiosAuth.patch.mockResolvedValue({ data: {} });
+    const { container } = renderPage();
+    await fillCommonRequiredFields();
+    await userEvent.selectOptions(
+      within(fieldByLabel(/método de pago/i)).getByRole("combobox"),
+      "YAPE",
+    );
+    await userEvent.type(within(fieldByLabel(/adelanto de pago/i)).getByRole("textbox"), "50");
+
+    const confirmButton = screen.getByRole("button", { name: /registrar pedido/i });
+    expect(confirmButton).toBeDisabled();
+    expect(screen.getByTestId("sale-operation-missing")).toBeInTheDocument();
+    expect(screen.getByTestId("sale-proof-missing")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId("sale-payment-operation"), "ABC12345");
+    expect(confirmButton).toBeDisabled();
+    expect(screen.queryByTestId("sale-operation-missing")).not.toBeInTheDocument();
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["x"], "captura.png", { type: "image/png" })] },
+    });
+    expect(confirmButton).toBeEnabled();
+    await userEvent.click(confirmButton);
+
+    await waitFor(() =>
+      expect(mockedAxiosAuth.post).toHaveBeenCalledWith(
+        expect.stringMatching(/\/order-header\/manual$/),
+        expect.objectContaining({
+          payments: [
+            expect.objectContaining({ paymentMethod: "YAPE", amount: 50, externalReference: "ABC12345" }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("Efectivo con adelanto: no pide Nº de operación ni captura", async () => {
+    mockedAxiosAuth.post.mockResolvedValue({ data: { id: "order-efectivo", payments: [] } });
+    renderPage();
+    await fillCommonRequiredFields();
+    await userEvent.type(within(fieldByLabel(/adelanto de pago/i)).getByRole("textbox"), "50");
+    expect(screen.queryByTestId("sale-payment-operation")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /registrar pedido/i })).toBeEnabled();
+  });
+
   it("sin comprobante adjunto: toast simple \"Venta registrada\" y ningún PATCH de pagos (ni upload-proof ni approve)", async () => {
     mockedAxiosAuth.post.mockResolvedValue({
       data: { id: "order-456", payments: [] },
@@ -1996,6 +2048,11 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     mockedAxiosAuth.post.mockResolvedValue({ data: saved });
     await userEvent.type(within(dialog).getByLabelText("Monto *"), "30");
     await userEvent.selectOptions(within(dialog).getByRole("combobox"), "YAPE");
+    await userEvent.type(within(dialog).getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(
+      within(dialog).getByLabelText("Comprobante *"),
+      new File(["receipt"], "yape.pdf", { type: "application/pdf" }),
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Registrar Pago" }));
     await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
     const [url, payload] = mockedAxiosAuth.post.mock.calls[0];

@@ -180,7 +180,8 @@ import { getLeadPayments } from "@/services/leadPaymentsService";
 import type { LeadPayment } from "@/types/leadPayments";
 import type { LeadDetail, ConfirmCommercialLeadInput } from "@/types/leads";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
-import { proofDuplicateMessage } from "@/lib/paymentProofDuplicate";
+import { proofDuplicateMessage, useOperationCheck } from "@/lib/paymentProofDuplicate";
+import { nroOperacionValido } from "@/lib/validarPagos";
 import {
   commercialLeadHref,
   notifyCommercialChange,
@@ -201,6 +202,9 @@ const SHIPPING_NEED_MESSAGE: Record<ShippingAmountNeed, string> = {
 };
 
 /** 6.2: los tipos de entrega del courier que el pedido admite (uno sin entrega propia no admite agencia). */
+// Métodos que exigen Nº de operación y captura (todo menos efectivo, contraentrega y POS).
+const PAYMENT_METHODS_WITH_PROOF = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION"];
+
 function deliveryChoicesOf(mode: DeliveryMode, agencyAllowed: boolean): DeliveryType[] {
   const options = deliveryOptionsOf(mode).filter((type) => agencyAllowed || type !== DeliveryType.PUNTO_EXTERNO);
   return options.length ? options : [DeliveryType.DOMICILIO];
@@ -511,6 +515,7 @@ function RegistrarVentaContent() {
   const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
   const [paymentProofPreview, setPaymentProofPreview] = useState<string | null>(null);
   const paymentProofInputRef = useRef<HTMLInputElement>(null);
+  const [paymentOperationNo, setPaymentOperationNo] = useState("");
   const [selectedProofPaymentId, setSelectedProofPaymentId] = useState("");
   const [pendingProofUpload, setPendingProofUpload] = useState<SavedOrderProof | null>(null);
 
@@ -1343,6 +1348,7 @@ function RegistrarVentaContent() {
     setPrefilledPayment(null);
     setPaymentProofFile(null);
     setPaymentProofPreview(null);
+    setPaymentOperationNo("");
     setSelectedProofPaymentId("");
     setPendingProofUpload(null);
     if (paymentProofInputRef.current) paymentProofInputRef.current.value = "";
@@ -1802,6 +1808,7 @@ function RegistrarVentaContent() {
                   paymentMethod,
                   amount: advancePayment,
                   paymentDate: new Date().toISOString(),
+                  ...(paymentOperationNo.trim() ? { externalReference: paymentOperationNo.trim() } : {}),
                 },
               ],
             }
@@ -1982,6 +1989,7 @@ function RegistrarVentaContent() {
               ? {
                   paymentMethod: paymentMethod || null,
                   paymentAmount: round2(montoYaAprobado + advancePayment),
+                  ...(paymentOperationNo.trim() ? { paymentReference: paymentOperationNo.trim() } : {}),
                 }
               : {}),
             sellerName: sellerDisplayName || null,
@@ -2624,7 +2632,25 @@ function RegistrarVentaContent() {
   const pickupError = shipsOrder ? pickupContactError(pickupContact, atAgencyType) : null;
   const secondError = shipsOrder ? secondAddressError(secondAddress, atAgencyType) : null;
 
+  // Validar pagos v2.0 (11.3): todo pago que no es efectivo lleva Nº de operación y captura.
+  // Al editar solo se exige si el pago cambió respecto a lo guardado.
+  const paymentNeedsProof =
+    !leadId &&
+    orderData?.commercialStage !== "LEAD" &&
+    advancePayment > 0 &&
+    PAYMENT_METHODS_WITH_PROOF.includes(paymentMethod) &&
+    (!orderData ||
+      (pendingPaymentsCount <= 1 &&
+        (!prefilledPayment ||
+          Math.round(advancePayment * 100) !== Math.round(prefilledPayment.amount * 100) ||
+          paymentMethod !== prefilledPayment.method)));
+  const paymentProofOk =
+    !paymentNeedsProof ||
+    (nroOperacionValido(paymentOperationNo) && (!!paymentProofFile || (!!pendingProofUpload)));
+  const operationCheck = useOperationCheck(paymentNeedsProof ? paymentMethod : "", paymentOperationNo);
+
   const canSubmit =
+    paymentProofOk &&
     !pickupError &&
     !secondError &&
     (!leadId || (!!commercialLead && commercialLead.id === leadId && loadedLeadScope === actorScope && !leadLoading && !leadError && (!commercialLead.storeId || commercialLead.storeId === origin.storeId) && /^[A-Z]{3}$/.test(leadCurrency) && !!leadCollectionCondition)) &&
@@ -3815,9 +3841,34 @@ function RegistrarVentaContent() {
                     )}
                   </div>
 
+                  {PAYMENT_METHODS_WITH_PROOF.includes(paymentMethod) && advancePayment > 0 && (
+                    <div className="space-y-1">
+                      <Label htmlFor="sale-payment-operation">
+                        Nº de operación{paymentNeedsProof ? <span className="text-destructive"> *</span> : null}
+                      </Label>
+                      <Input
+                        id="sale-payment-operation"
+                        data-testid="sale-payment-operation"
+                        value={paymentOperationNo}
+                        disabled={isSubmitting}
+                        onChange={(e) => setPaymentOperationNo(e.target.value)}
+                      />
+                      {operationCheck.state === "duplicate" && (
+                        <p className="text-xs text-destructive" data-testid="sale-operation-duplicate">{operationCheck.message}</p>
+                      )}
+                      {paymentNeedsProof && !nroOperacionValido(paymentOperationNo) && (
+                        <p className="text-xs text-destructive" data-testid="sale-operation-missing">
+                          Falta el Nº de operación. Es obligatorio si no es efectivo.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   {/* Comprobante de pago */}
                   <div className="space-y-1">
-                    <Label htmlFor="sale-payment-proof">Comprobante de pago (opcional)</Label>
+                    <Label htmlFor="sale-payment-proof">
+                      Comprobante de pago{paymentNeedsProof ? <span className="text-destructive"> *</span> : " (opcional)"}
+                    </Label>
                     {(orderData?.payments ?? [])
                       .filter((payment) => payment.paymentProofUrl)
                       .map((payment) => (
@@ -3939,6 +3990,11 @@ function RegistrarVentaContent() {
                         </div>
                       )}
                     </div>
+                        {paymentNeedsProof && !paymentProofFile && !pendingProofUpload && (
+                          <p className="text-xs text-destructive" data-testid="sale-proof-missing">
+                            Falta la captura del pago. Es obligatoria si no es efectivo.
+                          </p>
+                        )}
                   </div>
 
                   </div>
