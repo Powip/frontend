@@ -2,7 +2,7 @@ import axios from "axios";
 import { useEffect, useState } from "react";
 import axiosAuth from "@/lib/axiosAuth";
 
-/** Código que ms-ventas pone en el 409 cuando el Nº de operación o la captura ya se usó (Validar pagos v2.0, secciones 5 y 8). */
+/** Código que ms-ventas pone en el 409 cuando el Nº de operación o la captura ya se usó (Validar pagos v2.0, secciones 5 y 8; ver ms-ventas payment-proof-guard). */
 export const PAYMENT_PROOF_DUPLICATE = "PAYMENT_PROOF_DUPLICATE";
 
 /** Texto del 409 de comprobante repetido, o null si el error es otro. */
