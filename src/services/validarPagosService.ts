@@ -1,0 +1,185 @@
+import axiosAuth from "@/lib/axiosAuth";
+import { GATEWAY } from "@/lib/gateway";
+
+// Finanzas › Validar pagos (v2.0, etapa 2). API de ms-ventas: /finanzas/*.
+const BASE = `${GATEWAY.ventas}/finanzas`;
+
+export type EstadoPago = "POR_VALIDAR" | "APROBADO" | "RECHAZADO";
+export type MotivoRechazo = "NO_LLEGO" | "MONTO" | "REPETIDO" | "ILEGIBLE";
+export type RevisionPago = "REPETIDO" | "POR_REVISAR" | "COINCIDE";
+export type Chequeo = "OK" | "ROJO" | "AMBAR" | "SIN_REVISAR";
+
+export interface CuentaTienda {
+  id: string;
+  metodo: string;
+  entidad: string | null;
+  alias: string | null;
+  numero: string;
+  titular: string | null;
+  activo: boolean;
+}
+
+export interface HistorialPago {
+  accion: "REGISTRADO" | "APROBADO" | "RECHAZADO" | "MONTO_CORREGIDO" | "REVERTIDO";
+  usuario: string | null;
+  detalle: Record<string, unknown>;
+  fecha: string;
+}
+
+export interface PagoFinanzas {
+  id: string;
+  estado: EstadoPago;
+  orderId: string | null;
+  orderNumber: string | null;
+  cliente: string;
+  canal: string | null;
+  vendedor: string | null;
+  origen: "FINANZAS" | "LINK" | "LIVE" | "PAU" | "VENDEDOR";
+  tipo: string;
+  metodo: string;
+  entidad: string | null;
+  cuentaId: string | null;
+  cuenta: { id: string; alias: string | null; numero: string; entidad: string | null } | null;
+  nroOperacion: string | null;
+  monto: number;
+  montoComprobante: number;
+  comprobanteUrl: string | null;
+  nota: string | null;
+  fechaPago: string | null;
+  subidoEn: string;
+  subidoPor: string | null;
+  minutos: number;
+  antiguo: boolean;
+  validadoEn: string | null;
+  validadoPor: string | null;
+  motivoRechazo: MotivoRechazo | null;
+  enLote: boolean;
+  revision: RevisionPago;
+  repetido: boolean;
+  chequeos: { monto: Chequeo; fecha: Chequeo; destino: Chequeo; autenticidad: Chequeo; nroOperacion: Chequeo; captura: Chequeo };
+  pedido: { total: number; pagadoValidado: number; saldoSiApruebas: number; estado: string | null };
+  apruebaEnLote: boolean;
+  historial?: HistorialPago[];
+  duplicado?: {
+    by: "operation" | "image";
+    orderNumber: string | null;
+    customerName: string | null;
+    status: string;
+    amount: number;
+    approvedBy: string | null;
+    date: string;
+  } | null;
+  avisoClave?: boolean;
+}
+
+export interface ResumenPagos {
+  porValidar: { cantidad: number; total: number };
+  masAntiguoMinutos: number;
+  umbralMinutos: number;
+  repetidos: number;
+  masDe4h: number;
+  validadosHoy: { cantidad: number; total: number };
+  cuentas: { id: string | null; nombre: string; cantidad: number; deberiaLlegar: number }[];
+}
+
+export interface PedidoBusqueda {
+  id: string;
+  numero: string;
+  cliente: string;
+  total: number;
+  vendedor: string | null;
+  fecha: string;
+  pagadoValidado: number;
+  pendiente: number;
+  saldo: number;
+  sugerido: boolean;
+}
+
+export interface FilaPrecuadre {
+  cuentaId: string;
+  nombre: string;
+  metodo: string;
+  validado: number;
+  porAprobar: number;
+  debiaLlegar: number;
+  montoBanco: number | null;
+  diferencia: number | null;
+  lectura: string;
+}
+
+export interface Precuadre {
+  periodo: string;
+  dias: string[];
+  kpis: { validado: number; saldoPorAprobar: number; saldoCuentaNoRegistrada: number; debiaLlegar: number; diferenciaBancos: number | null };
+  filas: FilaPrecuadre[];
+  porTipo: { tipo: string; total: number }[];
+  aviso: string;
+}
+
+export interface Yo {
+  canValidate: boolean;
+  isAdmin: boolean;
+  nombre: string;
+  rol: string;
+}
+
+export interface Avisos {
+  rechazos: { id: string; fecha: string; texto: string }[];
+  pendientesViejos: number;
+  textoPendientesViejos: string | null;
+}
+
+export interface FiltrosLista {
+  estado: EstadoPago;
+  cuenta?: string;
+  origen?: string;
+  revision?: string;
+  q?: string;
+  page?: number;
+  desde?: string;
+  hasta?: string;
+}
+
+/** Texto del 409 (PAYMENT_PROOF_DUPLICATE) o del error genérico para mostrar al usuario. */
+export function mensajeError(e: unknown, fallback: string): string {
+  const data = (e as { response?: { data?: { message?: unknown } } })?.response?.data;
+  const m = data?.message;
+  if (typeof m === "string") return m;
+  if (Array.isArray(m)) return m.join(" ");
+  return fallback;
+}
+
+export function esImagenRepetida(e: unknown): boolean {
+  const r = (e as { response?: { status?: number; data?: { code?: string } } })?.response;
+  return r?.status === 409 && r?.data?.code === "PAYMENT_PROOF_DUPLICATE";
+}
+
+export const validarPagosService = {
+  yo: async () => (await axiosAuth.get<Yo>(`${BASE}/yo`)).data,
+  lista: async (f: FiltrosLista) =>
+    (await axiosAuth.get<{ items: PagoFinanzas[]; total: number; page: number; pageSize: number }>(`${BASE}/pagos`, { params: f })).data,
+  resumen: async () => (await axiosAuth.get<ResumenPagos>(`${BASE}/pagos/resumen`)).data,
+  detalle: async (id: string) => (await axiosAuth.get<PagoFinanzas>(`${BASE}/pagos/${id}`)).data,
+  aprobar: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/aprobar`)).data,
+  rechazar: async (id: string, motivo: MotivoRechazo, nota?: string) =>
+    (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/rechazar`, { motivo, nota })).data,
+  corregirMonto: async (id: string, monto: number, nota?: string) =>
+    (await axiosAuth.patch<PagoFinanzas>(`${BASE}/pagos/${id}/monto`, { monto, nota })).data,
+  revertir: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/revertir`)).data,
+  aprobarLote: async (ids: string[]) =>
+    (await axiosAuth.post<{ aprobados: { id: string; monto: number }[]; fallidos: { id: string; motivo: string }[] }>(`${BASE}/pagos/aprobar-lote`, { ids })).data,
+  buscarPedidos: async (q: string) => (await axiosAuth.get<PedidoBusqueda[]>(`${BASE}/pedidos/buscar`, { params: { q } })).data,
+  checkOp: async (metodo: string, nro: string) =>
+    (await axiosAuth.get<{ available: boolean; message: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
+  registrar: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos`, form)).data,
+  cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
+  crearCuenta: async (b: { metodo: string; numero: string; alias?: string; titular?: string }) =>
+    (await axiosAuth.post<CuentaTienda>(`${BASE}/cuentas`, b)).data,
+  desactivarCuenta: async (id: string) => (await axiosAuth.patch(`${BASE}/cuentas/${id}/desactivar`)).data,
+  precuadre: async (periodo: string) => (await axiosAuth.get<Precuadre>(`${BASE}/precuadre`, { params: { periodo } })).data,
+  guardarPrecuadre: async (b: { fecha: string; cuentaId: string; montoBanco: number | null }) =>
+    (await axiosAuth.put(`${BASE}/precuadre`, b)).data,
+  avisos: async () => (await axiosAuth.get<Avisos>(`${BASE}/avisos`)).data,
+  exportar: async (f: Partial<FiltrosLista>) =>
+    (await axiosAuth.get<Blob>(`${BASE}/pagos/export`, { params: f, responseType: "blob" })).data,
+};

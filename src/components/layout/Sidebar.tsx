@@ -42,6 +42,7 @@ import {
   Zap,
   Megaphone,
   Landmark,
+  BadgeCheck,
   Handshake,
   LayoutList,
   Plug,
@@ -431,6 +432,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: DollarSign,
         children: [
           { name: "Resumen", href: "/finanzas", icon: BarChart },
+          { name: "Validar pagos", href: "/finanzas/validar-pagos", icon: BadgeCheck },
           {
             name: "Facturación",
             href: "/facturacion",
