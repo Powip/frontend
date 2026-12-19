@@ -43,6 +43,18 @@ describe("getStatusChainSteps", () => {
     });
   });
 
+  describe("reimprimir etiquetas (Operaciones → Preparados / En camino) no cambia el estado", () => {
+    it.each(["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO"] as const)(
+      "%s → PREPARADO no genera ningún PATCH",
+      (status) => {
+        expect(getStatusChainSteps(status, "PREPARADO")).toEqual([]);
+      },
+    );
+    it("un pedido PENDIENTE sí avanza a PREPARADO al imprimir por primera vez", () => {
+      expect(getStatusChainSteps("PENDIENTE", "PREPARADO")).toEqual(["PREPARADO"]);
+    });
+  });
+
   describe("sin regresión: mismo comportamiento para PREPARADO / PENDIENTE", () => {
     it("PREPARADO → LLAMADO es un solo paso", () => {
       expect(getStatusChainSteps("PREPARADO", "LLAMADO")).toEqual(["LLAMADO"]);

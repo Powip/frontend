@@ -113,7 +113,7 @@ export function costSourceText(edited: Record<string, string>, estimate: GuideOr
   if (estimate.status === "OK" && estimate.source) return `${SOURCE_LABEL[estimate.source]} · ${estimate.label}`;
   if (estimate.status === "NO_ATIENDE") return `${estimate.label}: escríbelo a mano`;
   if (estimate.status === "POR_VIAJE") return "Escribe el monto del viaje";
-  return "Sin tarifa: escríbelo a mano";
+  return "Sin tarifa: escríbelo a mano o créala en Couriers & Tarifas";
 }
 
 export const soles = (cents: number) => `S/ ${(cents / 100).toFixed(2)}`;
