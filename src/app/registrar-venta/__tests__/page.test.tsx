@@ -2048,6 +2048,11 @@ describe("Pedidos Shopify pendientes — DNI, envío y adelantos", () => {
     mockedAxiosAuth.post.mockResolvedValue({ data: saved });
     await userEvent.type(within(dialog).getByLabelText("Monto *"), "30");
     await userEvent.selectOptions(within(dialog).getByRole("combobox"), "YAPE");
+    await userEvent.type(within(dialog).getByLabelText(/Código de operación/), "ABC12345");
+    await userEvent.upload(
+      within(dialog).getByLabelText("Comprobante *"),
+      new File(["receipt"], "yape.pdf", { type: "application/pdf" }),
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Registrar Pago" }));
     await waitFor(() => expect(mockedAxiosAuth.post).toHaveBeenCalledTimes(1));
     const [url, payload] = mockedAxiosAuth.post.mock.calls[0];
