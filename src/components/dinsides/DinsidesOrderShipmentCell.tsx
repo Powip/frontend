@@ -3,15 +3,30 @@
 import { useQuery } from "@tanstack/react-query";
 import { DinsidesStatusBadge } from "@/app/configuracion/integraciones/dinsides/_components/dinsidesUi";
 import { formatSoles } from "@/app/configuracion/integraciones/mercourier/_components/mercourierUi";
-import { getDinsidesConnection, listDinsidesShipments } from "@/services/dinsidesService";
+import {
+  type DinsidesShipmentRow,
+  getDinsidesConnection,
+  listDinsidesShipments,
+} from "@/services/dinsidesService";
 import { dinsidesGuideShipmentsKey, shipmentsByOrder } from "./dinsidesGuide";
+
+/** La lista de Dinsides entrega como máximo 100 por página: con más ventas en la guía se pide página por página. */
+export async function listAllGuideShipments(orderIds: string[]): Promise<DinsidesShipmentRow[]> {
+  const perPage = 100;
+  const items: DinsidesShipmentRow[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const result = await listDinsidesShipments({ orderIds, perPage, page });
+    items.push(...result.items);
+    if (result.items.length < perPage || items.length >= result.total) break;
+  }
+  return items;
+}
 
 /** Envíos de Dinsides de una guía. Todas las filas comparten la misma consulta (misma llave). */
 export function useDinsidesGuideShipments(orderIds: string[], enabled = true) {
   return useQuery({
     queryKey: dinsidesGuideShipmentsKey(orderIds),
-    queryFn: async () =>
-      shipmentsByOrder((await listDinsidesShipments({ orderIds, perPage: 100 })).items),
+    queryFn: async () => shipmentsByOrder(await listAllGuideShipments(orderIds)),
     enabled: enabled && orderIds.length > 0,
     staleTime: 15_000,
     retry: false,

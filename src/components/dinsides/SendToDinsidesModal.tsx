@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import { DinsidesShipmentForm } from "@/app/configuracion/integraciones/dinsides/_components/DinsidesShipmentForm";
 import {
   DinsidesStatusBadge,
@@ -31,6 +32,7 @@ import {
   getDinsidesLabel,
   toDinsidesUiError,
 } from "@/services/dinsidesService";
+import DinsidesBulkRegister from "./DinsidesBulkRegister";
 import { useDinsidesGuideShipments } from "./DinsidesOrderShipmentCell";
 import { buildDinsidesDraft, dinsidesGuideShipmentsKey } from "./dinsidesGuide";
 
@@ -80,11 +82,16 @@ export default function SendToDinsidesModal({
   });
   const shipments = useDinsidesGuideShipments(guideOrderIds, open && active);
   const queryClient = useQueryClient();
+  // Con varios pedidos se abre «Todos a la vez»; con uno solo, el formulario de siempre.
+  const [mode, setMode] = useState<"todos" | "uno">(orders.length > 1 ? "todos" : "uno");
+  const bulk = mode === "todos";
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: dinsidesGuideShipmentsKey(guideOrderIds) });
     onSuccess?.();
   };
+
+  const refetchShipments = async () => (await shipments.refetch()).data;
 
   const loadError = account.error ?? districts.error ?? connection.error;
   const ready =
@@ -94,7 +101,10 @@ export default function SendToDinsidesModal({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
+        className={cn(
+          "max-h-[92vh] sm:max-w-4xl",
+          bulk ? "flex flex-col gap-3 overflow-hidden sm:max-w-6xl" : "overflow-y-auto",
+        )}
         // Un clic afuera no debe perder lo que se está llenando.
         onInteractOutside={(event) => event.preventDefault()}
       >
@@ -102,8 +112,11 @@ export default function SendToDinsidesModal({
           <DialogTitle>Registrar envíos en Dinsides</DialogTitle>
           <DialogDescription>
             {guide?.guideNumber ? `Guía ${guide.guideNumber} · ` : ""}
-            {orders.length} {orders.length === 1 ? "pedido" : "pedidos"}. Revisa y registra cada
-            uno: al registrar, el número de Dinsides queda en la venta.
+            {orders.length} {orders.length === 1 ? "pedido" : "pedidos"}.{" "}
+            {bulk
+              ? "Revisa todos, corrige los que tengan error y regístralos juntos."
+              : "Revisa y registra cada uno."}{" "}
+            Al registrar, el número de Dinsides queda en la venta.
           </DialogDescription>
         </DialogHeader>
 
@@ -122,6 +135,16 @@ export default function SendToDinsidesModal({
             </Link>
             .
           </p>
+        ) : account.data && districts.data && bulk ? (
+          <DinsidesBulkRegister
+            orders={orders}
+            account={account.data}
+            districts={districts.data}
+            brand={connection.data?.selectedBrand ?? null}
+            shipments={shipments.data}
+            refetchShipments={refetchShipments}
+            onChanged={refresh}
+          />
         ) : account.data && districts.data ? (
           <div className="space-y-4">
             {orders.map((order) => (
@@ -138,7 +161,19 @@ export default function SendToDinsidesModal({
           </div>
         ) : null}
 
-        <DialogFooter>
+        <DialogFooter className="sm:justify-between">
+          {ready && active && orders.length > 1 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setMode(bulk ? "uno" : "todos")}
+              data-testid="dins-mode-toggle"
+            >
+              {bulk ? "Ver uno por uno (agencia Shalom u otros casos)" : "Registrar todos a la vez"}
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button variant="outline" onClick={onClose}>
             Cerrar
           </Button>

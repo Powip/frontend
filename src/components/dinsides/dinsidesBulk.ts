@@ -1,0 +1,311 @@
+import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
+import {
+  type DinsidesDistrict,
+  type DinsidesPaymentMethod,
+  type DinsidesService,
+  type DinsidesShipmentInput,
+  type DinsidesSize,
+  type DinsidesUiError,
+  toDinsidesUiError,
+} from "@/services/dinsidesService";
+import { buildDinsidesDraft, dinsidesPhone } from "./dinsidesGuide";
+
+/**
+ * Registro masivo en Dinsides: lógica sin pantalla. Cada pedido de la guía es una fila editable; se revisa (sin crear)
+ * y se registra por tandas chicas para no saturar la API de Dinsides.
+ */
+
+/** Datos que valen para todos los pedidos de la guía. */
+export interface BulkShared {
+  servicio: DinsidesService;
+  tamano: DinsidesSize;
+  fechaEnvio: string;
+  contenido: string;
+  recojoDireccion: string;
+  recojoTurno: "" | "manana" | "tarde";
+}
+
+/** Datos de un pedido, editables en la tabla. */
+export interface BulkRow {
+  orderId: string;
+  orderNumber: string;
+  /** Distrito tal como está en la venta (para explicar por qué no calzó con Dinsides). */
+  ventaDistrito: string;
+  nombre: string;
+  telefono: string;
+  distrito: string;
+  linea: string;
+  metodoCobro: DinsidesPaymentMethod;
+  montoCobro: string;
+}
+
+export type BulkField = "nombre" | "telefono" | "distrito" | "linea" | "monto" | "contenido" | "fecha";
+
+export type BulkRowState = "listo" | "error" | "fallo" | "registrado";
+
+/** Resultado de revisar o registrar un pedido. Sin resultado = «sin revisar». */
+export interface BulkResult {
+  state: BulkRowState;
+  /** Qué pasó, en español simple. */
+  message?: string;
+  /** Campo de la tabla al que corresponde el error (para marcarlo en rojo). */
+  fields?: Partial<Record<BulkField, string>>;
+  trackingCode?: string;
+  price?: number | null;
+  /** `true` si ya existía un envío de ese pedido (no se creó otro). */
+  already?: boolean;
+}
+
+export const BULK_PAYMENT_LABELS: Record<string, string> = {
+  no_cobrar: "Ya pagado",
+  efectivo: "Efectivo",
+  yape_plin: "Yape / Plin",
+  pos: "POS",
+  transferencia: "Transferencia",
+};
+
+/** Filas iniciales a partir de las ventas de la guía. Un pedido repetido cuenta una sola vez. */
+export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict[]): BulkRow[] {
+  const seen = new Set<string>();
+  const rows: BulkRow[] = [];
+  for (const order of orders) {
+    if (seen.has(order.id)) continue;
+    seen.add(order.id);
+    const draft = buildDinsidesDraft(order, districts);
+    rows.push({
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      ventaDistrito: order.customer?.district?.trim() ?? "",
+      nombre: draft.nombre ?? "",
+      telefono: draft.telefono ?? "",
+      distrito: draft.distrito ?? "",
+      linea: draft.linea ?? "",
+      metodoCobro: draft.montoCobro ? "efectivo" : "no_cobrar",
+      montoCobro: draft.montoCobro ? String(draft.montoCobro) : "",
+    });
+  }
+  return rows;
+}
+
+/** Problemas que se ven sin llamar a Dinsides. Vacío = el pedido puede ir a revisión. */
+export function localProblems(
+  row: BulkRow,
+  shared: BulkShared,
+  districts: DinsidesDistrict[],
+  today: string,
+): Partial<Record<BulkField, string>> {
+  const problems: Partial<Record<BulkField, string>> = {};
+  if (!row.nombre.trim()) problems.nombre = "Falta el nombre de quien recibe.";
+
+  const phone = dinsidesPhone(row.telefono);
+  if (!phone) problems.telefono = "Falta el celular.";
+  else if (phone.length !== 9)
+    problems.telefono = `El celular debe tener 9 números (este tiene ${phone.length}).`;
+  else if (!phone.startsWith("9")) problems.telefono = "El celular debe empezar con 9.";
+
+  if (!row.distrito) {
+    problems.distrito = row.ventaDistrito
+      ? `El distrito de la venta («${row.ventaDistrito}») no está en la lista de Dinsides. Elige el correcto.`
+      : "Falta el distrito de entrega.";
+  } else {
+    const found = districts.find((item) => item.name === row.distrito);
+    if (!found) problems.distrito = `«${row.distrito}» no está en la lista de Dinsides.`;
+    else if (!found.hasCoverage)
+      problems.distrito = `Dinsides no entrega en ${found.name} (sin cobertura).`;
+  }
+
+  if (row.metodoCobro !== "no_cobrar") {
+    const amount = Number(row.montoCobro);
+    if (!(amount > 0 && Number.isFinite(amount)))
+      problems.monto =
+        "Se cobra al entregar pero el monto es 0. Pon el monto o elige «Ya pagado».";
+  }
+  if (!shared.contenido.trim()) problems.contenido = "Escribe qué lleva el paquete (arriba).";
+  if (!shared.fechaEnvio) problems.fecha = "Elige la fecha de envío (arriba).";
+  else if (shared.fechaEnvio < today) problems.fecha = "La fecha de envío ya pasó.";
+  return problems;
+}
+
+/** Cuerpo del envío para Dinsides (servicio de entrega a domicilio; la agencia Shalom va «uno por uno»). */
+export function buildBulkInput(
+  row: BulkRow,
+  shared: BulkShared,
+  brand: string | null,
+): DinsidesShipmentInput {
+  const charges = row.metodoCobro !== "no_cobrar";
+  const input: DinsidesShipmentInput = {
+    orderId: row.orderId,
+    nombre: row.nombre.trim(),
+    telefono: dinsidesPhone(row.telefono),
+    servicio: shared.servicio,
+    tamano: shared.tamano,
+    contenido: shared.contenido.trim(),
+    metodoCobro: row.metodoCobro,
+    montoCobro: charges ? Number(row.montoCobro) : 0,
+    fechaEnvio: shared.fechaEnvio,
+    direccion: {
+      distrito: row.distrito,
+      ...(row.linea.trim() ? { linea: row.linea.trim() } : {}),
+    },
+  };
+  if (brand) input.marca = brand;
+  if (row.orderNumber) input.referenciaExterna = row.orderNumber;
+  if (shared.recojoDireccion) input.recojoDireccion = shared.recojoDireccion;
+  if (shared.recojoTurno) input.recojoTurno = shared.recojoTurno;
+  return input;
+}
+
+/**
+ * Llave de registro de un pedido. Es la misma si se repite el clic o se recarga la página, y cambia si los datos
+ * cambian. (Con `orderId`, el servidor además no deja crear dos envíos activos de la misma venta.)
+ */
+export function bulkIdempotencyKey(input: DinsidesShipmentInput): string {
+  const text = JSON.stringify(input);
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  return `bulk-${input.orderId ?? "x"}-${hash.toString(16).padStart(8, "0")}`;
+}
+
+const FIELD_MATCHERS: [RegExp, BulkField][] = [
+  [/telefono|celular/i, "telefono"],
+  [/distrito/i, "distrito"],
+  [/linea|direccion/i, "linea"],
+  [/nombre/i, "nombre"],
+  [/monto|cobro|cobrar/i, "monto"],
+  [/contenido/i, "contenido"],
+  [/fecha/i, "fecha"],
+];
+
+/** Texto de error de Dinsides → campo de la tabla (o `null` si no es de un campo en particular). */
+export function bulkFieldFor(dinsidesField: string): BulkField | null {
+  for (const [pattern, field] of FIELD_MATCHERS) if (pattern.test(dinsidesField)) return field;
+  return null;
+}
+
+/** Fallos que se arreglan esperando un poco; no son culpa de los datos del pedido. */
+export const isRetryableCode = (code: string | null): boolean =>
+  code === "LIMITE_POR_MINUTO" ||
+  code === "IDEMPOTENCIA_EN_CURSO" ||
+  code === "TIEMPO_AGOTADO" ||
+  code === "CANAL_NO_DISPONIBLE" ||
+  code === "dinsides_unavailable";
+
+/** Convierte el error de Dinsides en un resultado de fila (mensaje claro + campo a corregir). */
+export function resultFromError(error: DinsidesUiError, state: "error" | "fallo"): BulkResult {
+  const fields: Partial<Record<BulkField, string>> = {};
+  for (const [name, messages] of Object.entries(error.fields)) {
+    const field = bulkFieldFor(name);
+    if (field && !fields[field]) fields[field] = messages.join(" ");
+  }
+  const detail = Object.values(error.fields).flat().join(" ");
+  let message = detail && detail !== error.message ? `${error.message} ${detail}` : error.message;
+  if (error.code === "already_registered" || error.code === "order_has_tracking") {
+    message = error.existingTrackingCode
+      ? `Este pedido ya tiene el envío ${error.existingTrackingCode}.`
+      : "Este pedido ya tiene un envío en Dinsides.";
+  }
+  return {
+    state,
+    message,
+    ...(Object.keys(fields).length ? { fields } : {}),
+    ...(error.existingTrackingCode ? { trackingCode: error.existingTrackingCode } : {}),
+  };
+}
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface PoolOptions {
+  concurrency: number;
+  /** Cuántos pedidos van por tanda antes de una pausa corta. */
+  batchSize: number;
+  batchPauseMs: number;
+  shouldStop: () => boolean;
+  sleepFn?: (ms: number) => Promise<void>;
+}
+
+/** Corre `worker` sobre `items` en tandas: dentro de la tanda hasta `concurrency` a la vez; entre tandas, una pausa. */
+export async function runInBatches<T>(
+  items: T[],
+  worker: (item: T) => Promise<void>,
+  { concurrency, batchSize, batchPauseMs, shouldStop, sleepFn = sleep }: PoolOptions,
+): Promise<void> {
+  for (let start = 0; start < items.length; start += batchSize) {
+    if (shouldStop()) return;
+    const batch = items.slice(start, start + batchSize);
+    let next = 0;
+    const lane = async () => {
+      while (next < batch.length && !shouldStop()) {
+        const item = batch[next++];
+        await worker(item);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, batch.length) }, lane));
+    if (start + batchSize < items.length && !shouldStop()) await sleepFn(batchPauseMs);
+  }
+}
+
+export interface RetryOptions {
+  maxAttempts?: number;
+  /** Tope de espera por intento (segundos). */
+  maxWaitSeconds?: number;
+  sleepFn?: (ms: number) => Promise<void>;
+  /** Avisa que se está esperando (para mostrarlo en pantalla). */
+  onWait?: (seconds: number) => void;
+  shouldStop?: () => boolean;
+}
+
+/**
+ * Ejecuta una llamada a Dinsides. Si Dinsides pide esperar (límite por minuto, otra llamada con la misma llave en
+ * curso), espera lo que indica y reintenta con la MISMA llave: nunca crea dos envíos.
+ */
+export async function callWithRetry<T>(
+  call: () => Promise<T>,
+  {
+    maxAttempts = 4,
+    maxWaitSeconds = 65,
+    sleepFn = sleep,
+    onWait,
+    shouldStop = () => false,
+  }: RetryOptions = {},
+): Promise<{ value: T } | { error: DinsidesUiError }> {
+  let attempt = 0;
+  for (;;) {
+    attempt++;
+    try {
+      return { value: await call() };
+    } catch (err) {
+      const error = toDinsidesUiError(err, "No se pudo completar. Vuelve a intentar.");
+      if (!isRetryableCode(error.code) || attempt >= maxAttempts || shouldStop())
+        return { error };
+      const seconds = Math.min(error.retryAfterSeconds ?? 5, maxWaitSeconds);
+      onWait?.(seconds);
+      await sleepFn(seconds * 1000);
+    }
+  }
+}
+
+export interface BulkSummary {
+  total: number;
+  registrados: number;
+  conError: number;
+  listos: number;
+  sinRevisar: number;
+}
+
+export function summarize(
+  rows: BulkRow[],
+  results: Record<string, BulkResult | undefined>,
+): BulkSummary {
+  let registrados = 0;
+  let conError = 0;
+  let listos = 0;
+  let sinRevisar = 0;
+  for (const row of rows) {
+    const state = results[row.orderId]?.state;
+    if (state === "registrado") registrados++;
+    else if (state === "error" || state === "fallo") conError++;
+    else if (state === "listo") listos++;
+    else sinRevisar++;
+  }
+  return { total: rows.length, registrados, conError, listos, sinRevisar };
+}
