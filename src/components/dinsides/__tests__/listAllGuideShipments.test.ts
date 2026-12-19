@@ -10,10 +10,26 @@ const list = listDinsidesShipments as jest.Mock;
 const rows = (from: number, count: number) =>
   Array.from({ length: count }, (_, i) => ({ orderId: `o${from + i}` }) as DinsidesShipmentRow);
 
+const ids = (n: number) => Array.from({ length: n }, (_, i) => `id${i}`);
+
 describe("envíos de la guía con más de 100 pedidos", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("pide página por página hasta juntar todos", async () => {
+  it("nunca manda más de 100 ventas en una consulta (límite del backend)", async () => {
+    list.mockImplementation(async ({ orderIds }: { orderIds: string[] }) => ({
+      items: orderIds.map((id) => ({ orderId: id }) as DinsidesShipmentRow),
+      total: orderIds.length,
+      page: 1,
+      perPage: 100,
+    }));
+    const all = await listAllGuideShipments(ids(120));
+    expect(all).toHaveLength(120);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list.mock.calls[0][0].orderIds).toHaveLength(100);
+    expect(list.mock.calls[1][0].orderIds).toHaveLength(20);
+  });
+
+  it("si un grupo trae más de 100 envíos pide la página siguiente solo de ese grupo", async () => {
     list.mockImplementation(async ({ page }: { page: number }) => ({
       items: page === 1 ? rows(0, 100) : rows(100, 20),
       total: 120,

@@ -10,14 +10,22 @@ import {
 } from "@/services/dinsidesService";
 import { dinsidesGuideShipmentsKey, shipmentsByOrder } from "./dinsidesGuide";
 
-/** La lista de Dinsides entrega como máximo 100 por página: con más ventas en la guía se pide página por página. */
+/** El backend acepta como máximo 100 ventas por consulta (`orderIds`) y entrega 100 envíos por página. */
+const MAX_ORDER_IDS = 100;
+
+/** Envíos de todas las ventas de la guía: pide de a 100 ventas y, por si acaso, página por página. */
 export async function listAllGuideShipments(orderIds: string[]): Promise<DinsidesShipmentRow[]> {
   const perPage = 100;
   const items: DinsidesShipmentRow[] = [];
-  for (let page = 1; page <= 50; page++) {
-    const result = await listDinsidesShipments({ orderIds, perPage, page });
-    items.push(...result.items);
-    if (result.items.length < perPage || items.length >= result.total) break;
+  for (let from = 0; from < orderIds.length; from += MAX_ORDER_IDS) {
+    const group = orderIds.slice(from, from + MAX_ORDER_IDS);
+    let recibidos = 0;
+    for (let page = 1; page <= 50; page++) {
+      const result = await listDinsidesShipments({ orderIds: group, perPage, page });
+      items.push(...result.items);
+      recibidos += result.items.length;
+      if (result.items.length < perPage || recibidos >= result.total) break;
+    }
   }
   return items;
 }
