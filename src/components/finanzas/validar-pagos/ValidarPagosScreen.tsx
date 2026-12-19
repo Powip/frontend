@@ -47,10 +47,9 @@ const CHIPS: { k: string; t: string; tipo: "all" | "revision" | "origen" | "anti
 
 function Kpi({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta?: boolean }) {
   return (
-    <div className={`rounded-xl border bg-white px-3 py-2 ${alerta ? "border-red-200 bg-red-50" : ""}`}>
+    <div className={`rounded-xl border bg-white px-3 py-1.5 ${alerta ? "border-red-200 bg-red-50" : ""}`}>
       <p className="text-[11px] uppercase tracking-wide text-[#6B7280]">{t}</p>
-      <p className="font-[Montserrat] text-lg font-semibold leading-tight text-[#1F2937]">{v}</p>
-      {sub && <p className="text-xs text-[#6B7280]">{sub}</p>}
+      <p className="flex items-baseline gap-2 font-[Montserrat] text-base font-semibold leading-tight text-[#1F2937]">{v}{sub && <span className="font-[Poppins] text-xs font-normal text-[#6B7280]">{sub}</span>}</p>
     </div>
   );
 }
@@ -60,7 +59,7 @@ export function ValidarPagosScreen() {
   const [pestana, setPestana] = useState<Pestana>("POR_VALIDAR");
   const [cuenta, setCuenta] = useState<string>("");
   const [chip, setChip] = useState("all");
-  const [filtrosAbiertos, setFiltrosAbiertos] = useState(true);
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [q, setQ] = useState("");
   const [qDeb, setQDeb] = useState("");
   const [page, setPage] = useState(1);
@@ -284,7 +283,7 @@ export function ValidarPagosScreen() {
 
       {pestana === "POR_VALIDAR" && (
         <>
-          <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" data-testid="kpis">
+          <div className="grid grid-cols-4 gap-2" data-testid="kpis">
             <Kpi t="Por validar" v={soles(r?.porValidar.total)} sub={`${r?.porValidar.cantidad ?? 0} pagos`} />
             <Kpi t="El más antiguo" v={r && r.porValidar.cantidad ? haceX(r.masAntiguoMinutos) : "—"} alerta={!!r && r.masAntiguoMinutos >= r.umbralMinutos} sub={r && r.masDe4h ? `${r.masDe4h} con más de 4 h` : undefined} />
             <Kpi t="Nº repetido" v={String(r?.repetidos ?? 0)} alerta={!!r && r.repetidos > 0} />
@@ -292,9 +291,21 @@ export function ValidarPagosScreen() {
           </div>
 
           <div className="rounded-xl border bg-white">
-            <button className="flex w-full items-center justify-between px-3 py-1.5 text-xs font-medium text-[#6B7280]" onClick={() => setFiltrosAbiertos((v) => !v)} data-testid="toggle-filtros">
-              Filtros {filtrosAbiertos ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
-            </button>
+            <div className="flex items-center gap-3 px-3 py-1.5">
+              <button className="flex items-center gap-1 text-xs font-medium text-[#6B7280]" onClick={() => setFiltrosAbiertos((v) => !v)} data-testid="toggle-filtros">
+                Filtros {filtrosAbiertos ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+              <span className="truncate text-xs text-[#6B7280]">{cuenta ? 'Cuenta elegida' : 'Todas las cuentas'} · {chipDef.t}{qDeb ? ` · «${qDeb}»` : ''}</span>
+              <span className="ml-auto">
+                {isAdmin ? (
+                  <Button size="sm" disabled={enLote.length === 0} onClick={() => setLote(true)} data-testid="btn-lote">
+                    Aprobar {enLote.length} que coinciden · {soles(enLote.reduce((s, i) => s + i.monto, 0))}
+                  </Button>
+                ) : (
+                  <span className="text-xs text-[#6B7280]" data-testid="nota-sin-lote">{MENSAJE_SOLO_ADMIN_LOTE}</span>
+                )}
+              </span>
+            </div>
             {filtrosAbiertos && (
               <div className="space-y-2 border-t px-3 py-2">
                 <div className="flex items-center gap-2">
@@ -321,15 +332,6 @@ export function ValidarPagosScreen() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            {isAdmin ? (
-              <Button size="sm" disabled={enLote.length === 0} onClick={() => setLote(true)} data-testid="btn-lote">
-                Aprobar {enLote.length} que coinciden · {soles(enLote.reduce((s, i) => s + i.monto, 0))}
-              </Button>
-            ) : (
-              <p className="text-xs text-[#6B7280]" data-testid="nota-sin-lote">{MENSAJE_SOLO_ADMIN_LOTE}</p>
-            )}
-          </div>
         </>
       )}
 

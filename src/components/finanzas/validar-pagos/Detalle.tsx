@@ -72,22 +72,22 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,200px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,160px)_minmax(0,1fr)]">
           <div>
-            <div className="flex aspect-[3/4] max-h-[260px] items-center justify-center overflow-hidden rounded-xl border bg-gray-50">
+            <div className="flex aspect-[3/4] max-h-[210px] items-center justify-center overflow-hidden rounded-xl border bg-gray-50">
               {p.comprobanteUrl ? (
                 esPdf ? (
                   <a href={p.comprobanteUrl} target="_blank" rel="noreferrer" className="text-sm text-[#4C2FB5] underline">Abrir PDF</a>
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.comprobanteUrl} alt="Comprobante del pago" className="h-full w-full cursor-zoom-in object-contain" onClick={onAmpliar} data-testid="comprobante-img" />
+                  <img src={p.comprobanteUrl} alt="Comprobante del pago" className="h-full w-full cursor-zoom-in object-contain" onClick={onAmpliar} onError={(e) => { e.currentTarget.style.display = "none"; }} data-testid="comprobante-img" />
                 )
               ) : (
                 <span className="px-2 text-center text-xs text-[#6B7280]">Sin comprobante</span>
               )}
             </div>
             {p.comprobanteUrl && (
-              <div className="mt-1 flex gap-1">
+              <div className="mt-1 flex flex-wrap gap-1">
                 <Button size="sm" variant="outline" onClick={onAmpliar} data-testid="btn-ampliar"><Maximize2 /> Ampliar</Button>
                 <Button size="sm" variant="outline" asChild>
                   <a href={p.comprobanteUrl} download target="_blank" rel="noreferrer"><Download /> Descargar</a>
@@ -130,7 +130,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
               </tbody>
             </table>
 
-            <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2">
               <Tarjeta titulo="Monto" estado={p.chequeos.monto} texto={SIN_IA} />
               <Tarjeta titulo="Fecha y hora" estado={p.chequeos.fecha} texto={SIN_IA} />
               <Tarjeta titulo="Destino" estado={p.chequeos.destino} texto={SIN_IA} />
@@ -185,7 +185,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
       <div className="flex flex-wrap items-center gap-2 border-t bg-white px-4 py-3">
         {pendiente && puedeValidar && (
           <>
-            <span className="mr-auto hidden text-[11px] text-[#6B7280] xl:block">
+            <span className="mr-auto hidden text-[11px] text-[#6B7280] 2xl:block">
               <kbd className="rounded border px-1">A</kbd> aprobar · <kbd className="rounded border px-1">R</kbd> rechazar · <kbd className="rounded border px-1">↑</kbd><kbd className="rounded border px-1">↓</kbd> moverse
             </span>
             {!p.repetido && (
