@@ -1,0 +1,303 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AxiosError } from "axios";
+import DinsidesBulkRegister from "@/components/dinsides/DinsidesBulkRegister";
+import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
+import {
+  createDinsidesShipment,
+  type DinsidesAccount,
+  type DinsidesShipmentRow,
+  getDinsidesLabel,
+  validateDinsidesShipment,
+} from "@/services/dinsidesService";
+
+jest.mock("@/services/dinsidesService", () => ({
+  ...jest.requireActual("@/services/dinsidesService"),
+  createDinsidesShipment: jest.fn(),
+  validateDinsidesShipment: jest.fn(),
+  getDinsidesLabel: jest.fn(),
+}));
+jest.mock("@/app/configuracion/integraciones/dinsides/_components/dinsidesUi", () => ({
+  ...jest.requireActual("@/app/configuracion/integraciones/dinsides/_components/dinsidesUi"),
+  openPdf: jest.fn(),
+}));
+
+const create = createDinsidesShipment as jest.Mock;
+const validate = validateDinsidesShipment as jest.Mock;
+const label = getDinsidesLabel as jest.Mock;
+
+const account = {
+  mode: "test",
+  clientName: "Hannies",
+  brands: [{ alias: "M-1", name: "Hannies", canWrite: true, pickupAddresses: [], shifts: [] }],
+  services: [
+    { value: "entrega", label: "Entrega" },
+    { value: "agencia", label: "Agencia" },
+  ],
+  sizes: [{ value: "estandar", label: "Estándar" }],
+  paymentMethods: [
+    { value: "no_cobrar", label: "No cobrar" },
+    { value: "efectivo", label: "Efectivo" },
+  ],
+  hasAgency: true,
+} as DinsidesAccount;
+const districts = [
+  { name: "Miraflores", hasCoverage: true },
+  { name: "Surco", hasCoverage: true },
+];
+
+const order = (id: string, customer: Record<string, unknown> = {}, grandTotal = 0) =>
+  ({
+    id,
+    orderNumber: `P-${id}`,
+    customer: {
+      fullName: `Cliente ${id}`,
+      phoneNumber: "987654321",
+      district: "Miraflores",
+      address: "Jr. Sol 1",
+      ...customer,
+    },
+    payments: [],
+    grandTotal,
+  }) as unknown as OrderDetail;
+
+const http = (status: number, data: Record<string, unknown>) =>
+  new AxiosError("fail", "ERR", undefined, undefined, {
+    status,
+    data,
+    headers: {},
+    statusText: "",
+    config: {} as never,
+  } as never);
+
+const renderBulk = (
+  orders: OrderDetail[],
+  shipments?: Map<string, DinsidesShipmentRow>,
+  refetch: () => Promise<Map<string, DinsidesShipmentRow> | undefined> = async () => shipments,
+) => {
+  const onChanged = jest.fn();
+  const view = render(
+    <DinsidesBulkRegister
+      orders={orders}
+      account={account}
+      districts={districts}
+      brand="M-1"
+      shipments={shipments}
+      refetchShipments={refetch}
+      onChanged={onChanged}
+    />,
+  );
+  return { ...view, onChanged };
+};
+
+const stateOf = (orderId: string) =>
+  screen.getByTestId(`dins-bulk-row-${orderId}`).getAttribute("data-state");
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  validate.mockResolvedValue({ dryRun: true, replayed: false, shipment: { precio: { monto: 7 } } });
+  let n = 0;
+  create.mockImplementation(async () => ({
+    dryRun: false,
+    replayed: false,
+    shipment: { codigo: `TEST-${++n}` },
+  }));
+});
+
+describe("Registrar todos en Dinsides", () => {
+  it("revisa todos, marca los que tienen error con su motivo y no los registra", async () => {
+    renderBulk([
+      order("ok"),
+      order("tel", { phoneNumber: "98765" }),
+      order("dis", { district: "Miraflorez" }),
+      order("cod", {}, 80),
+    ]);
+    // El pedido «cod» debe cobrar 80: se pone en 0 para probar el error de monto.
+    const amount = screen.getByLabelText("Monto a cobrar del pedido P-cod");
+    fireEvent.change(amount, { target: { value: "0" } });
+
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("ok")).toBe("listo"));
+    expect(stateOf("tel")).toBe("error");
+    expect(stateOf("dis")).toBe("error");
+    expect(stateOf("cod")).toBe("error");
+    expect(screen.getByTestId("dins-bulk-error-tel")).toHaveTextContent("9 números");
+    expect(screen.getByTestId("dins-bulk-error-dis")).toHaveTextContent("«Miraflorez»");
+    expect(screen.getByTestId("dins-bulk-error-cod")).toHaveTextContent("monto es 0");
+    // Solo el pedido sin errores locales llegó a Dinsides.
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dins-bulk-register")).toHaveTextContent("Registrar todos (1)");
+  });
+
+  it("pide confirmar, registra solo los listos y no duplica si se vuelve a hacer clic", async () => {
+    const { onChanged } = renderBulk([order("a"), order("b"), order("bad", { phoneNumber: "1" })]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dins-bulk-confirm")).toHaveTextContent("Vas a registrar 2");
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+
+    await waitFor(() => expect(stateOf("a")).toBe("registrado"));
+    await waitFor(() => expect(stateOf("b")).toBe("registrado"));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(stateOf("bad")).toBe("error");
+    expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Registrados: 2");
+    expect(onChanged).toHaveBeenCalled();
+
+    // Ya no hay «listos»: el botón queda apagado y un clic no crea nada más.
+    expect(screen.getByTestId("dins-bulk-register")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    expect(create).toHaveBeenCalledTimes(2);
+
+    // Cada pedido usó su propia llave y mandó su orderId.
+    const keys = create.mock.calls.map((call) => call[1]);
+    expect(new Set(keys).size).toBe(2);
+    expect(create.mock.calls.map((call) => call[0].orderId).sort()).toEqual(["a", "b"]);
+  });
+
+  it("corregir un error en la misma fila lo deja listo al revisar de nuevo", async () => {
+    renderBulk([order("tel", { phoneNumber: "98765" })]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("tel")).toBe("error"));
+
+    fireEvent.change(screen.getByLabelText("Celular del pedido P-tel"), {
+      target: { value: "+51 987 654 321" },
+    });
+    expect(stateOf("tel")).toBe("sin-revisar");
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("tel")).toBe("listo"));
+    expect(validate.mock.calls[0][0].telefono).toBe("987654321");
+  });
+
+  it("pedidos que ya tienen envío en Dinsides no se vuelven a crear (cerrar y reabrir)", async () => {
+    const existing = new Map<string, DinsidesShipmentRow>([
+      ["a", { orderId: "a", trackingCode: "DIN-1", status: "registrado" } as DinsidesShipmentRow],
+    ]);
+    renderBulk([order("a"), order("b")], existing);
+    expect(stateOf("a")).toBe("registrado");
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("b")).toBe("listo"));
+    expect(validate).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+    await waitFor(() => expect(stateOf("b")).toBe("registrado"));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0].orderId).toBe("b");
+  });
+
+  it("si otra pestaña ya registró el pedido justo antes, no lo crea otra vez", async () => {
+    const other = new Map<string, DinsidesShipmentRow>([
+      ["a", { orderId: "a", trackingCode: "DIN-9", status: "registrado" } as DinsidesShipmentRow],
+    ]);
+    renderBulk([order("a"), order("b")], new Map(), async () => other);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("b")).toBe("listo"));
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+    await waitFor(() => expect(screen.getByTestId("dins-bulk-summary")).toBeInTheDocument());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0].orderId).toBe("b");
+    expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Ya estaban registrados: 1");
+  });
+
+  it("si Dinsides responde que ya existe (replayed) lo cuenta como ya registrado, no como nuevo", async () => {
+    create.mockResolvedValueOnce({ dryRun: false, replayed: true, shipment: { codigo: "DIN-5" } });
+    renderBulk([order("a")]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+    await waitFor(() => expect(stateOf("a")).toBe("registrado"));
+    expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Registrados: 0");
+    expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Ya estaban registrados: 1");
+  });
+
+  it("un fallo al registrar muestra el motivo y «Reintentar los que fallaron» lo registra", async () => {
+    create.mockRejectedValueOnce(
+      http(422, { code: "VALIDACION", message: "Dinsides no aceptó el envío.", fields: [{ campo: "destinatario.telefono", mensaje: "Teléfono inválido." }] }),
+    );
+    renderBulk([order("a"), order("b")]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+
+    await waitFor(() => expect(screen.getByTestId("dins-bulk-retry")).toBeInTheDocument());
+    // Al terminar con fallos la tabla enseña primero los que fallaron.
+    expect(stateOf("a")).toBe("fallo");
+    expect(screen.queryByTestId("dins-bulk-row-b")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("dins-bulk-filter-todos"));
+    expect(stateOf("b")).toBe("registrado");
+    expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Teléfono inválido.");
+
+    fireEvent.click(screen.getByTestId("dins-bulk-retry"));
+    await waitFor(() => expect(stateOf("a")).toBe("registrado"));
+    // 3 llamadas: a (falló), b, y a otra vez; b nunca se repite.
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(create.mock.calls.filter((call) => call[0].orderId === "b")).toHaveLength(1);
+  });
+
+  it("pasar de «cobrar» a «Ya pagado» limpia el monto y deja el pedido sin error", async () => {
+    renderBulk([order("a", {}, 50)]);
+    fireEvent.change(screen.getByLabelText("Cobro del pedido P-a"), {
+      target: { value: "no_cobrar" },
+    });
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    expect(validate.mock.calls[0][0]).toMatchObject({ metodoCobro: "no_cobrar", montoCobro: 0 });
+  });
+
+  it("junta todas las etiquetas de los registrados con un botón", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    const bytes = await doc.save();
+    label.mockImplementation(async () => new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+    const existing = new Map<string, DinsidesShipmentRow>([
+      ["a", { orderId: "a", trackingCode: "DIN-1", status: "registrado" } as DinsidesShipmentRow],
+      ["b", { orderId: "b", trackingCode: "DIN-2", status: "en_ruta" } as DinsidesShipmentRow],
+    ]);
+    renderBulk([order("a"), order("b"), order("c")], existing);
+    const button = screen.getByTestId("dins-bulk-labels");
+    expect(button).toHaveTextContent("Descargar todas las etiquetas (2)");
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("dins-bulk-label-note")).toHaveTextContent("2 etiquetas"),
+    );
+    expect(label).toHaveBeenCalledTimes(2);
+  });
+
+  it("con 120 pedidos revisa y registra todos, sin pasar de 2 llamadas a la vez", async () => {
+    jest.useFakeTimers();
+    try {
+      let active = 0;
+      let peak = 0;
+      create.mockImplementation(async (input: { orderId: string }) => {
+        active++;
+        peak = Math.max(peak, active);
+        await Promise.resolve();
+        active--;
+        return { dryRun: false, replayed: false, shipment: { codigo: `T-${input.orderId}` } };
+      });
+      const orders = Array.from({ length: 120 }, (_, i) => order(String(i)));
+      renderBulk(orders);
+      fireEvent.click(screen.getByTestId("dins-bulk-review"));
+      await waitFor(
+        () => expect(screen.getByTestId("dins-bulk-register")).toHaveTextContent("(120)"),
+        { timeout: 20000 },
+      );
+      fireEvent.click(screen.getByTestId("dins-bulk-register"));
+      fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+      await waitFor(
+        () => expect(screen.getByTestId("dins-bulk-summary")).toHaveTextContent("Registrados: 120"),
+        { timeout: 60000 },
+      );
+      expect(create).toHaveBeenCalledTimes(120);
+      expect(peak).toBeLessThanOrEqual(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  }, 90000);
+});
