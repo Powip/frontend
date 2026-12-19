@@ -80,3 +80,19 @@ export function nroOperacionValido(value: string): boolean {
   const key = value.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[A-Z]+/, "").replace(/^0+/, "");
   return key.length >= 4 && key.length <= 24;
 }
+
+/** Mismos métodos que el backend (ENTIDADES): todo menos efectivo, contraentrega y POS exige Nº de operación y captura. */
+export const METODOS_CON_COMPROBANTE = ["YAPE", "PLIN", "TRANSFERENCIA", "BCP", "BANCO_NACION", "MERCADO_PAGO"];
+
+export function requiereNroYCaptura(method: string): boolean {
+  return METODOS_CON_COMPROBANTE.includes(method);
+}
+
+/** Mensaje real del backend (400/409/…) o el de respaldo. */
+export function mensajeDelServidor(error: unknown, respaldo: string): string {
+  const data = (error as { response?: { data?: { message?: unknown } } } | null)?.response?.data;
+  const m = data?.message;
+  if (typeof m === "string" && m.trim()) return m;
+  if (Array.isArray(m) && typeof m[0] === "string") return m[0];
+  return respaldo;
+}
