@@ -26,10 +26,14 @@ describe('shalomProviderOutage', () => {
 });
 
 describe('validación de la guía a mano', () => {
-  it('número de guía: 8 o más dígitos', () => {
+  it('número de guía: solo dígitos, desde 6 (la API oficial usa guías como «0001234»)', () => {
     expect(isValidManualGuideNumber('95069625')).toBe(true);
-    expect(isValidManualGuideNumber('1234567')).toBe(false);
+    expect(isValidManualGuideNumber('1234567')).toBe(true);
+    expect(isValidManualGuideNumber('0001234')).toBe(true);
+    expect(isValidManualGuideNumber(' 0001234 ')).toBe(true);
+    expect(isValidManualGuideNumber('12345')).toBe(false);
     expect(isValidManualGuideNumber('95069625a')).toBe(false);
+    expect(isValidManualGuideNumber('')).toBe(false);
   });
 
   it('código: exactamente 4 caracteres', () => {
