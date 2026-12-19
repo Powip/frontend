@@ -90,9 +90,13 @@ export function ReturnToPreparedDialog({
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
-                  <b>{plural(inShalom.length, "pedido ya está", "pedidos ya están")} en Shalom y no se moverán.</b>{" "}
-                  El envío existe en Shalom: si vuelven a Preparado y se les hace otra guía, habría dos envíos y se
-                  cobraría dos veces.
+                  <b>
+                    {inShalom.length === 1
+                      ? "1 pedido ya está en Shalom y no se moverá."
+                      : `${inShalom.length} pedidos ya están en Shalom y no se moverán.`}
+                  </b>{" "}
+                  El envío ya existe en Shalom: si volviera a Preparado y se le hiciera otra guía, habría dos envíos y
+                  se cobraría dos veces.
                 </div>
               </div>
             )}
