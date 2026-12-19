@@ -408,7 +408,7 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
                 </Button>
               ) : (
                 <Button asChild variant="ghost" size="sm">
-                  <Link href={editTemplateHref(tab, groups)} onClick={close}>
+                  <Link href={editTemplateHref(tab, groups)} onClick={close} title="Abre Configuración → Etiquetas e impresión">
                     <Settings aria-hidden="true" />
                     Editar plantilla
                   </Link>
