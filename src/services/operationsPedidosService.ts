@@ -68,7 +68,7 @@ export interface OperationsPedidosPage {
   metadata?: { couriers: string[]; channels: string[]; products: { value: string; label: string }[] };
 }
 
-export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar";
+export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar" | "en-agencia";
 
 export interface OperationsPedidosQuery {
   tab: OperationsServerTab;

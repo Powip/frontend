@@ -388,6 +388,8 @@ export interface OrderHeader extends UnitAssignmentState {
   // ✅ NUEVOS CAMPOS DE SHALOM
   // ========================================
   shalomStatus?: ShalomStatus | null;
+  /** Cuándo cambió el estado de Shalom (con EN_DESTINO: desde cuándo está en agencia). */
+  shalomStatusAt?: string | null;
   shalomError?: string | null;
   shalomSerie?: string | null;
   shalomOriginAgency?: string | null;
