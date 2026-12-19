@@ -74,3 +74,9 @@ export function csvDownload(blob: Blob, nombre: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** Mismo criterio que el backend (normalizeOperation): 4 a 24 caracteres útiles. */
+export function nroOperacionValido(value: string): boolean {
+  const key = value.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^[A-Z]+/, "").replace(/^0+/, "");
+  return key.length >= 4 && key.length <= 24;
+}

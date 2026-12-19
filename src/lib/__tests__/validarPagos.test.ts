@@ -1,4 +1,4 @@
-import { MOTIVOS, buscaEn, haceX, motivoLabel, motivoPreseleccionado, soles } from "../validarPagos";
+import { MOTIVOS, buscaEn, haceX, motivoLabel, motivoPreseleccionado, soles, nroOperacionValido } from "../validarPagos";
 import { esImagenRepetida, mensajeError } from "../../services/validarPagosService";
 import { archivoValido } from "../../components/finanzas/validar-pagos/RegistrarPago";
 
@@ -32,5 +32,14 @@ describe("validarPagos helpers", () => {
     expect(archivoValido({ size: 1000, type: "image/png" })).toBe(true);
     expect(archivoValido({ size: 11 * 1024 * 1024, type: "image/png" })).toBe(false);
     expect(archivoValido({ size: 10, type: "text/plain" })).toBe(false);
+  });
+});
+
+describe("nroOperacionValido", () => {
+  it("pide 4 a 24 caracteres útiles", () => {
+    expect(nroOperacionValido("")).toBe(false);
+    expect(nroOperacionValido("123")).toBe(false);
+    expect(nroOperacionValido("50010001")).toBe(true);
+    expect(nroOperacionValido("OP-0001234")).toBe(true);
   });
 });

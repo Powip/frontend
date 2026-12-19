@@ -14,7 +14,7 @@ import {
   type CuentaTienda,
   type PedidoBusqueda,
 } from "@/services/validarPagosService";
-import { ADELANTO_SUGERIDO, MENSAJE_ARCHIVO, soles } from "@/lib/validarPagos";
+import { ADELANTO_SUGERIDO, MENSAJE_ARCHIVO, nroOperacionValido, soles } from "@/lib/validarPagos";
 
 const METODOS = ["YAPE", "PLIN", "BCP", "BANCO_NACION", "TRANSFERENCIA", "MERCADO_PAGO", "EFECTIVO"];
 const TIPOS_OK = ["image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf"];
@@ -95,6 +95,11 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
 
   const montoN = Number(monto);
   const montoOk = Number.isFinite(montoN) && montoN > 0;
+  // Sección 11.3: sin efectivo, Nº de operación y comprobante son obligatorios.
+  const esEfectivo = metodo === "EFECTIVO";
+  const nroOk = esEfectivo || nroOperacionValido(nro);
+  const faltaComprobante = !esEfectivo && !archivo;
+  const puedeRegistrar = montoOk && nroOk && !faltaComprobante;
   const saldoDespues = pedido ? pedido.saldo - (montoOk ? montoN : 0) : 0;
 
   const enviar = async (aprobar: boolean) => {
@@ -216,9 +221,10 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
                 <Input type="datetime-local" value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </label>
               <label className="space-y-1">
-                <span className="text-xs text-[#6B7280]">Nº de operación</span>
+                <span className="text-xs text-[#6B7280]">Nº de operación{esEfectivo ? "" : " *"}</span>
                 <Input value={nro} onChange={(e) => setNro(e.target.value)} data-testid="input-nro" />
                 {nroAviso && <span className="block text-xs text-red-700" data-testid="aviso-nro">{nroAviso}</span>}
+                {!nroOk && <span className="block text-xs text-red-700" data-testid="falta-nro">Falta el Nº de operación. Es obligatorio si no es efectivo.</span>}
               </label>
             </div>
             <div className="space-y-1">
@@ -237,6 +243,7 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
           </div>
         )}
 
+        {faltaComprobante && <p className="text-xs text-red-700" data-testid="falta-comprobante">Falta el comprobante. Vuelve al paso 1 y sube la captura (solo el efectivo no la pide).</p>}
         <p className="text-xs text-[#6B7280]">Lo registra {usuario} ({rol})</p>
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={paso === 1 ? onCerrar : () => setPaso(paso - 1)}>{paso === 1 ? "Cancelar" : "Atrás"}</Button>
@@ -244,8 +251,8 @@ export function RegistrarPago({ abierto, onCerrar, isAdmin, usuario, rol, cuenta
           {paso === 2 && <Button onClick={() => setPaso(3)} disabled={!pedido} data-testid="siguiente-2">Siguiente</Button>}
           {paso === 3 && (
             <>
-              <Button onClick={() => enviar(false)} disabled={!montoOk || enviando} data-testid="registrar-pago">Registrar · queda por validar</Button>
-              {isAdmin && <Button variant="outline" onClick={() => enviar(true)} disabled={!montoOk || enviando} data-testid="registrar-aprobar"><Check /> Registrar y aprobar</Button>}
+              <Button onClick={() => enviar(false)} disabled={!puedeRegistrar || enviando} data-testid="registrar-pago">Registrar · queda por validar</Button>
+              {isAdmin && <Button variant="outline" onClick={() => enviar(true)} disabled={!puedeRegistrar || enviando} data-testid="registrar-aprobar"><Check /> Registrar y aprobar</Button>}
             </>
           )}
         </DialogFooter>
