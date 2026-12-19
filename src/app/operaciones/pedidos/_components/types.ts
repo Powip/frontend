@@ -90,6 +90,7 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   evaStatus?: string | null;
   evaSyncedAt?: string | null;
   shalomStatus?: string | null;
+  shalomStatusAt?: string | null;
   shalomError?: string | null;
   externalTrackingNumber?: string | null;
   syncErrors?: Record<string, string> | null;
@@ -219,6 +220,7 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     evaStatus: order.evaStatus ?? null,
     evaSyncedAt: order.evaSyncedAt ?? null,
     shalomStatus: order.shalomStatus ?? null,
+    shalomStatusAt: order.shalomStatusAt ?? null,
     shalomError: order.shalomError ?? null,
     externalTrackingNumber: order.externalTrackingNumber ?? null,
     syncErrors: order.syncErrors ?? null,
@@ -368,6 +370,11 @@ export function daysSince(dateStr?: string | null): number {
   if (!dateStr) return 0;
   const diff = Date.now() - new Date(dateStr).getTime();
   return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
+}
+
+/** Días en agencia de destino de Shalom; sin fecha de Shalom usa la última actualización (igual que el servidor). */
+export function daysInAgency(sale: Pick<Sale, "shalomStatusAt" | "updatedAt">): number {
+  return daysSince(sale.shalomStatusAt ?? sale.updatedAt);
 }
 
 export function money(n: number): string {

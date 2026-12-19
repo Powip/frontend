@@ -112,6 +112,29 @@ describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
   });
 
+  it("?tab=camino&qf=en-agencia abre En camino con «En agencia» (no remapea a Despachados)", () => {
+    mockSearch = "tab=camino&qf=en-agencia";
+    render(<PedidosContent />);
+
+    expect(heading()).toHaveTextContent("En camino");
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+  });
+
+  it("el chip «En agencia» manda quick=en-agencia al servidor en En camino y en Despachados; los otros chips siguen solo en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery().quick).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /por confirmar entrega/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
+  });
+
   it("?tab=camino&qf=listos-escanear abre En camino filtrando EN_ENVIO con guía", () => {
     mockSearch = "tab=camino&qf=listos-escanear";
     render(<PedidosContent />);
