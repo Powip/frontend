@@ -1,3 +1,4 @@
+// Registro masivo de Dinsides: la dirección es obligatoria (mínimo 10 letras o números).
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import {
   type DinsidesDistrict,
