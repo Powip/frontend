@@ -8,7 +8,7 @@ import {
   type DinsidesUiError,
   toDinsidesUiError,
 } from "@/services/dinsidesService";
-import { buildDinsidesDraft, dinsidesPhone } from "./dinsidesGuide";
+import { buildDinsidesDraft, dinsidesPhone, isGenericLima } from "./dinsidesGuide";
 
 /**
  * Registro masivo en Dinsides: lógica sin pantalla. Cada pedido de la guía es una fila editable; se revisa (sin crear)
@@ -87,6 +87,18 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
   return rows;
 }
 
+/** Dinsides pide en `direccion.linea` calle, número y referencia: mínimo 10 letras o números. */
+export const MIN_ADDRESS_CHARS = 10;
+
+/** Cuántas letras o números tiene una dirección (los espacios y signos no cuentan). */
+export const addressChars = (line: string): number =>
+  (line.match(/[\p{L}\p{N}]/gu) ?? []).length;
+
+export const ADDRESS_INCOMPLETE_MESSAGE = `La dirección está incompleta: escribe calle, número y una referencia (mínimo ${MIN_ADDRESS_CHARS} letras o números).`;
+
+/** `true` si el pedido no tiene una dirección que Dinsides acepte. */
+export const addressMissing = (line: string): boolean => addressChars(line) < MIN_ADDRESS_CHARS;
+
 /** Problemas que se ven sin llamar a Dinsides. Vacío = el pedido puede ir a revisión. */
 export function localProblems(
   row: BulkRow,
@@ -104,15 +116,19 @@ export function localProblems(
   else if (!phone.startsWith("9")) problems.telefono = "El celular debe empezar con 9.";
 
   if (!row.distrito) {
-    problems.distrito = row.ventaDistrito
-      ? `El distrito de la venta («${row.ventaDistrito}») no está en la lista de Dinsides. Elige el correcto.`
-      : "Falta el distrito de entrega.";
+    problems.distrito = !row.ventaDistrito
+      ? "Falta el distrito de entrega."
+      : isGenericLima(row.ventaDistrito)
+        ? "La venta dice solo «Lima», que no es un distrito. Elige el distrito exacto."
+        : `El distrito de la venta («${row.ventaDistrito}») no está en la lista de Dinsides. Elige el correcto.`;
   } else {
     const found = districts.find((item) => item.name === row.distrito);
     if (!found) problems.distrito = `«${row.distrito}» no está en la lista de Dinsides.`;
     else if (!found.hasCoverage)
       problems.distrito = `Dinsides no entrega en ${found.name} (sin cobertura).`;
   }
+
+  if (addressMissing(row.linea)) problems.linea = ADDRESS_INCOMPLETE_MESSAGE;
 
   if (row.metodoCobro !== "no_cobrar") {
     const amount = Number(row.montoCobro);
@@ -190,12 +206,29 @@ export const isRetryableCode = (code: string | null): boolean =>
   code === "CANAL_NO_DISPONIBLE" ||
   code === "dinsides_unavailable";
 
-/** Convierte el error de Dinsides en un resultado de fila (mensaje claro + campo a corregir). */
-export function resultFromError(error: DinsidesUiError, state: "error" | "fallo"): BulkResult {
+/**
+ * Convierte el error de Dinsides en un resultado de fila (mensaje claro + campo a corregir).
+ * `district` es el distrito que tenía el pedido: sirve para explicar «sin cobertura», que Dinsides decide por la
+ * dirección (zona) y no solo por el nombre del distrito.
+ */
+export function resultFromError(
+  error: DinsidesUiError,
+  state: "error" | "fallo",
+  district?: string,
+): BulkResult {
   const fields: Partial<Record<BulkField, string>> = {};
   for (const [name, messages] of Object.entries(error.fields)) {
     const field = bulkFieldFor(name);
     if (field && !fields[field]) fields[field] = messages.join(" ");
+  }
+  if (fields.distrito && /cobertura/i.test(fields.distrito)) {
+    fields.distrito = `Dinsides no entrega en ${district || "este distrito"} para esta dirección. Cambia la dirección o el distrito, o deja el pedido fuera.`;
+    return {
+      state,
+      message: fields.distrito,
+      fields,
+      ...(error.existingTrackingCode ? { trackingCode: error.existingTrackingCode } : {}),
+    };
   }
   const detail = Object.values(error.fields).flat().join(" ");
   let message = detail && detail !== error.message ? `${error.message} ${detail}` : error.message;

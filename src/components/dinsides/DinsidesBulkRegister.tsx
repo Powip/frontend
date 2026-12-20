@@ -31,6 +31,7 @@ import {
   type BulkResult,
   type BulkRow,
   type BulkShared,
+  addressMissing,
   buildBulkInput,
   buildBulkRows,
   bulkIdempotencyKey,
@@ -255,7 +256,7 @@ export default function DinsidesBulkRegister({
           trackingCode: outcome.error.existingTrackingCode ?? undefined,
         });
       } else {
-        patchResult(row.orderId, resultFromError(outcome.error, "error"));
+        patchResult(row.orderId, resultFromError(outcome.error, "error", row.distrito));
       }
     } finally {
       setBusy(row.orderId, false);
@@ -329,7 +330,7 @@ export default function DinsidesBulkRegister({
         tally.yaEstaban++;
         return;
       }
-      const failed = resultFromError(error, "fallo");
+      const failed = resultFromError(error, "fallo", row.distrito);
       patchResult(row.orderId, failed);
       tally.fallaron.push({ orderNumber: row.orderNumber, message: failed.message ?? "Falló." });
     } finally {
@@ -400,6 +401,9 @@ export default function DinsidesBulkRegister({
 
   const readyRows = rows.filter((row) => effective[row.orderId]?.state === "listo");
   const failedRows = rows.filter((row) => effective[row.orderId]?.state === "fallo");
+  const noAddressCount = rows.filter(
+    (row) => effective[row.orderId]?.state !== "registrado" && addressMissing(row.linea),
+  ).length;
 
   const registeredCodes = rows
     .map((row) => effective[row.orderId])
@@ -584,6 +588,19 @@ export default function DinsidesBulkRegister({
         )}
       </div>
 
+      {noAddressCount > 0 && (
+        <p
+          className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-900 dark:border-yellow-700 dark:bg-yellow-500/10 dark:text-yellow-200"
+          data-testid="dins-bulk-no-address"
+        >
+          {noAddressCount === 1
+            ? "1 pedido no tiene dirección completa."
+            : `${noAddressCount} pedidos no tienen dirección completa.`}{" "}
+          Dinsides no registra un envío sin dirección: escribe calle, número y una referencia (mínimo 10
+          letras o números) en la columna «Dirección».
+        </p>
+      )}
+
       {/* Botones y avance */}
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -735,13 +752,14 @@ export default function DinsidesBulkRegister({
 
       {/* Tabla */}
       <div className="min-h-[180px] flex-1 overflow-auto rounded-lg border dark:border-slate-700">
-        <table className="w-full min-w-[900px] table-fixed text-sm" data-testid="dins-bulk-table">
+        <table className="w-full min-w-[1140px] table-fixed text-sm" data-testid="dins-bulk-table">
           <thead className="sticky top-0 z-10 bg-gray-50 text-left text-xs text-gray-500 dark:bg-slate-800 dark:text-slate-400">
             <tr>
               <th className="w-[88px] px-2 py-2 font-medium">Pedido</th>
               <th className="px-2 py-2 font-medium">Cliente</th>
               <th className="w-[112px] px-2 py-2 font-medium">Celular</th>
               <th className="w-[170px] px-2 py-2 font-medium">Distrito</th>
+              <th className="w-[240px] px-2 py-2 font-medium">Dirección</th>
               <th className="w-[210px] px-2 py-2 font-medium">¿Se cobra al entregar?</th>
               <th className="w-[170px] px-2 py-2 font-medium">Estado</th>
             </tr>
@@ -762,7 +780,7 @@ export default function DinsidesBulkRegister({
             ))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={7} className="px-3 py-8 text-center text-sm text-muted-foreground">
                   No hay pedidos en esta lista.
                 </td>
               </tr>
@@ -858,6 +876,18 @@ const BulkTableRow = memo(function BulkTableRow({
           </FieldSelect>
         </td>
         <td className="px-2 py-1">
+          <Input
+            aria-label={`Dirección del pedido ${row.orderNumber}`}
+            value={row.linea}
+            maxLength={250}
+            placeholder="Calle, número y referencia"
+            disabled={disabled}
+            aria-invalid={!!fieldError("linea")}
+            className={cn("h-8 px-2 text-xs", invalid("linea"))}
+            onChange={(e) => onEdit(row.orderId, { linea: e.target.value })}
+          />
+        </td>
+        <td className="px-2 py-1">
           <div className="flex gap-1">
             <FieldSelect
               aria-label={`Cobro del pedido ${row.orderNumber}`}
@@ -937,7 +967,7 @@ const BulkTableRow = memo(function BulkTableRow({
           data-testid={`dins-bulk-error-${row.orderId}`}
         >
           <td />
-          <td colSpan={5} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
+          <td colSpan={6} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
             {result.message}
           </td>
         </tr>
