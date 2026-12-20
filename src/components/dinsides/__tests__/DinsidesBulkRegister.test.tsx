@@ -53,7 +53,7 @@ const order = (id: string, customer: Record<string, unknown> = {}, grandTotal = 
       fullName: `Cliente ${id}`,
       phoneNumber: "987654321",
       district: "Miraflores",
-      address: "Jr. Sol 1",
+      address: "Jr. Sol 123, frente al parque",
       ...customer,
     },
     payments: [],

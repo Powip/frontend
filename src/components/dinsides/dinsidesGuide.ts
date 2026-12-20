@@ -21,14 +21,86 @@ const plain = (value: string | null | undefined) =>
     .trim()
     .toLowerCase();
 
-/** Distrito del cliente tal como lo nombra Dinsides (sin tildes ni mayúsculas), o "" si no está en su lista. */
+const STOP_WORDS = new Set(["de", "del", "la", "las", "el", "los", "y"]);
+
+/** Palabras del nombre sin tildes, signos ni artículos: «Santiago de Surco» y «santiago  surco.» dan lo mismo. */
+const districtWords = (value: string | null | undefined): string[] =>
+  plain(value)
+    .replace(/[^a-z0-9ñ]+/g, " ")
+    .split(" ")
+    .filter((word) => word && !STOP_WORDS.has(word));
+
+/** Cómo se escribe de verdad en las ventas: siglas y nombres cortos de distritos de Lima. */
+const DISTRICT_ALIASES: Record<string, string[]> = {
+  surco: ["santiago surco"],
+  smp: ["san martin porres"],
+  sjl: ["san juan lurigancho"],
+  sjm: ["san juan miraflores"],
+  ves: ["villa salvador"],
+  vmt: ["villa maria triunfo"],
+  magdalena: ["magdalena mar"],
+  "cercado lima": ["lima"],
+  "lima cercado": ["cercado lima", "lima"],
+  "callao cercado": ["callao"],
+};
+
+/** «Lima» sola es la ciudad, no un distrito: no se adivina cuál es. */
+export const isGenericLima = (district: string | null | undefined): boolean => {
+  const words = districtWords(district);
+  return words.length === 1 && words[0] === "lima";
+};
+
+/** Palabras de relleno que los clientes agregan detrás del distrito («Miraflores, Lima, Perú»). */
+const TRAILING_NOISE = new Set(["lima", "peru", "provincia", "distrito"]);
+
+/**
+ * Distrito del cliente tal como lo nombra Dinsides, o "" si no está en su lista o no se puede saber cuál es.
+ * Acepta tildes, mayúsculas, puntos, «de/del», siglas comunes (SMP, SJL, Surco…) y el distrito con la ciudad
+ * pegada («Miraflores, Lima»). Si hay dos distritos posibles no elige ninguno: mejor que la persona lo elija.
+ */
 export function matchDinsidesDistrict(
   districts: DinsidesDistrict[],
   district: string | null | undefined,
 ): string {
-  const wanted = plain(district);
-  if (!wanted) return "";
-  return districts.find((item) => plain(item.name) === wanted)?.name ?? "";
+  const raw = (district ?? "").trim();
+  if (!raw) return "";
+  const index = districts.map((item) => ({ name: item.name, key: districtWords(item.name).join(" ") }));
+  const find = (key: string) => {
+    const hits = index.filter((item) => item.key === key);
+    return hits.length === 1 ? hits[0].name : "";
+  };
+
+  // Primero el nombre completo; luego cada tramo separado por coma, guion, barra o paréntesis.
+  const pieces = [raw, ...raw.split(/[,;/()\-–]+/)].map((piece) => piece.trim()).filter(Boolean);
+  for (const piece of pieces) {
+    let words = districtWords(piece);
+    while (words.length > 1 && TRAILING_NOISE.has(words[words.length - 1]))
+      words = words.slice(0, -1);
+    while (words.length > 1 && (words[0] === "distrito" || words[0] === "dist"))
+      words = words.slice(1);
+    const key = words.join(" ");
+    if (!key) continue;
+    const exact = find(key);
+    if (exact) return exact;
+    for (const target of DISTRICT_ALIASES[key] ?? []) {
+      const viaAlias = find(target);
+      if (viaAlias) return viaAlias;
+    }
+  }
+
+  // Sin coincidencia: el cliente agregó algo detrás del distrito («Ate Vitarte», «Chorrillos 2da etapa»).
+  // Solo vale si UN distrito de la lista es el comienzo del texto; «Lima» sola nunca se adivina.
+  const words = districtWords(raw.split(/[,;/()\-–]+/)[0]);
+  if (words.length < 2) return "";
+  const key = words.join(" ");
+  const startsWith = index.filter(
+    (item) => item.key !== "lima" && item.key.length >= 3 && ` ${key} `.startsWith(` ${item.key} `),
+  );
+  if (startsWith.length === 0) return "";
+  // Si hay varios («San Juan» y «San Juan de Lurigancho»), gana el más largo y solo si no empata.
+  const longest = Math.max(...startsWith.map((item) => item.key.length));
+  const best = startsWith.filter((item) => item.key.length === longest);
+  return best.length === 1 ? best[0].name : "";
 }
 
 /** Celular de 9 dígitos: quita espacios, «+51» y otros signos. */
