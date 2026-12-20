@@ -9,6 +9,11 @@ import type { Sale } from "./types";
  * Las reglas de abajo son un espejo de `guideReleaseBlockReason` (ms-ventas) dichas en lenguaje simple, para avisar
  * ANTES de intentar. El servidor sigue siendo quien decide: Dinsides, MERCourier o IMEI solo los conoce él, y su
  * motivo se muestra tal cual.
+ *
+ * Despachado con el stock ya salido (`stockState = dispatched`): no se decide aquí. Se pregunta a ms-ventas
+ * (`GET order-header/:id/return-to-prepared-preview`): solo se puede si Shalom todavía no movió el paquete
+ * (registrado u origen) y no hay envío de Dinsides vivo. Al confirmarse, el stock vuelve a reservado en el almacén y
+ * la orden de Shalom sigue viva: hay que anularla a mano en Shalom Pro (el aviso trae la OSE y el flete).
  */
 
 export type ReturnToPreparedSale = Pick<
@@ -33,9 +38,17 @@ export function isAtShalomDestination(sale: Pick<ReturnToPreparedSale, "shalomSt
   return SHALOM_AT_DESTINATION.includes((sale.shalomStatus ?? "").trim().toUpperCase());
 }
 
+/** Despachado con el stock ya salido del almacén: solo ms-ventas sabe si se puede (estado real en Shalom y Dinsides). */
+export function needsServerCheck(sale: ReturnToPreparedSale): boolean {
+  return sale.status === "DESPACHADO" && sale.stockState === "dispatched" && !isAtShalomDestination(sale);
+}
+
 /** Motivo en lenguaje simple por el que el pedido NO puede volver a Preparado, o `null` si se puede intentar. */
 export function returnToPreparedBlockReason(sale: ReturnToPreparedSale): string | null {
   if (sale.status === "ENTREGADO") return "Ya fue entregado al cliente. Si lo devolvió, regístralo como devolución.";
+  if (needsServerCheck(sale)) return null;
+  if (sale.status === "DESPACHADO" && isAtShalomDestination(sale))
+    return "El paquete ya está en la agencia de destino de Shalom: el cliente todavía puede recogerlo. Espera a que lo recoja o a que Shalom lo devuelva.";
   if (sale.status === "DESPACHADO")
     return "Ya salió del almacén (Despachado) y su stock ya se descontó. Registra su entrega o su devolución; no se devuelve a Preparado para no descuadrar el stock.";
   if (sale.status === "ANULADO") return "El pedido está anulado.";
@@ -55,17 +68,65 @@ export function returnToPreparedBlockReason(sale: ReturnToPreparedSale): string 
 export interface ReturnToPreparedSplit {
   eligible: ReturnToPreparedSale[];
   blocked: { sale: ReturnToPreparedSale; reason: string }[];
+  /** Despachados con el stock salido: se pregunta a ms-ventas antes de ofrecerlos. */
+  toCheck: ReturnToPreparedSale[];
 }
 
 export function splitReturnToPrepared(sales: ReturnToPreparedSale[]): ReturnToPreparedSplit {
   const eligible: ReturnToPreparedSale[] = [];
   const blocked: { sale: ReturnToPreparedSale; reason: string }[] = [];
+  const toCheck: ReturnToPreparedSale[] = [];
   for (const sale of sales) {
+    if (needsServerCheck(sale)) {
+      toCheck.push(sale);
+      continue;
+    }
     const reason = returnToPreparedBlockReason(sale);
     if (reason) blocked.push({ sale, reason });
     else eligible.push(sale);
   }
-  return { eligible, blocked };
+  return { eligible, blocked, toCheck };
+}
+
+/** Respuesta de ms-ventas para un pedido: si se puede y, si sigue vivo en Shalom, el aviso con la OSE y el flete. */
+export interface ReturnToPreparedPreview {
+  allowed: boolean;
+  reason: string | null;
+  /** Texto del aviso fuerte («La orden sigue viva en Shalom (OSE …, flete S/ …). Anúlala a mano…»). */
+  warning: string | null;
+}
+
+const DISPATCHED_OLD_SERVER =
+  "Ya salió del almacén (Despachado) y su stock ya se descontó. Registra su entrega o su devolución; no se devuelve a Preparado para no descuadrar el stock.";
+
+/** Pregunta a ms-ventas, uno por uno, si cada Despachado puede volver a Preparado (sin cambiar nada). */
+export async function previewReturnToPrepared(
+  sales: ReturnToPreparedSale[],
+  http: Pick<ReturnToPreparedHttp, "get">,
+  ventasApi: string,
+): Promise<Record<string, ReturnToPreparedPreview>> {
+  const base = ventasApi.replace(/\/+$/, "");
+  const out: Record<string, ReturnToPreparedPreview> = {};
+  for (const sale of sales) {
+    try {
+      const body = (await http.get(`${base}/order-header/${sale.id}/return-to-prepared-preview`)).data as
+        | (Partial<ReturnToPreparedPreview> & { data?: Partial<ReturnToPreparedPreview> })
+        | null;
+      const data = body?.data && typeof body.data === "object" && "allowed" in body.data ? body.data : body;
+      const allowed = data?.allowed === true;
+      out[sale.id] = {
+        allowed,
+        reason: allowed ? null : (typeof data?.reason === "string" && data.reason) || "No se puede devolver a Preparado.",
+        warning: allowed && typeof data?.warning === "string" && data.warning ? data.warning : null,
+      };
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      const reason = serverReason(error, "No se pudo revisar si este pedido puede volver a Preparado.");
+      // «Cannot GET …» (404 de la ruta) = ms-ventas todavía sin esta función: se mantiene la regla de antes.
+      out[sale.id] = { allowed: false, reason: status === 404 && /^Cannot GET/i.test(reason) ? DISPATCHED_OLD_SERVER : reason, warning: null };
+    }
+  }
+  return out;
 }
 
 export interface ReturnToPreparedResult {

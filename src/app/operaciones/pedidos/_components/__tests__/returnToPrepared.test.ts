@@ -1,4 +1,6 @@
 import {
+  needsServerCheck,
+  previewReturnToPrepared,
   releaseSalesToPrepared,
   returnToPreparedBlockReason,
   serverReason,
@@ -27,10 +29,23 @@ describe("returnToPreparedBlockReason", () => {
     expect(returnToPreparedBlockReason(sale({ shalomStatus: "FALLIDO" }))).toBeNull();
   });
 
-  it("bloquea DESPACHADO: el stock ya se descontó", () => {
-    expect(returnToPreparedBlockReason(sale({ status: "DESPACHADO", stockState: "dispatched" }))).toMatch(
+  it("DESPACHADO con el stock salido lo decide ms-ventas (Shalom registrado/origen, sin Dinsides vivo)", () => {
+    const despachado = sale({ status: "DESPACHADO", stockState: "dispatched", shalomStatus: "PENDIENTE" });
+    expect(needsServerCheck(despachado)).toBe(true);
+    expect(returnToPreparedBlockReason(despachado)).toBeNull();
+  });
+
+  it("DESPACHADO sin stock por versiones sigue bloqueado: el stock ya se descontó", () => {
+    expect(needsServerCheck(sale({ status: "DESPACHADO", stockState: null }))).toBe(false);
+    expect(returnToPreparedBlockReason(sale({ status: "DESPACHADO", stockState: null }))).toMatch(
       /Ya salió del almacén \(Despachado\) y su stock ya se descontó/,
     );
+  });
+
+  it("DESPACHADO ya en la agencia de destino de Shalom sigue bloqueado sin preguntar", () => {
+    const enDestino = sale({ status: "DESPACHADO", stockState: "dispatched", shalomStatus: "EN_DESTINO" });
+    expect(needsServerCheck(enDestino)).toBe(false);
+    expect(returnToPreparedBlockReason(enDestino)).toMatch(/agencia de destino de Shalom/);
   });
 
   it("bloquea ENTREGADO y pedidos que no están en una guía", () => {
@@ -55,14 +70,48 @@ describe("returnToPreparedBlockReason", () => {
     expect(returnToPreparedBlockReason(sale({ shalomSerie: "B001" }))).toMatch(/Ya está registrado en Shalom/);
   });
 
-  it("separa elegibles y bloqueados", () => {
-    const { eligible, blocked } = splitReturnToPrepared([
+  it("separa elegibles, bloqueados y los Despachados que hay que preguntar", () => {
+    const { eligible, blocked, toCheck } = splitReturnToPrepared([
       sale({ id: "a" }),
       sale({ id: "b", status: "DESPACHADO" }),
       sale({ id: "c", status: "ASIGNADO_A_GUIA" }),
+      sale({ id: "d", status: "DESPACHADO", stockState: "dispatched" }),
     ]);
     expect(eligible.map((s) => s.id)).toEqual(["a", "c"]);
     expect(blocked.map((b) => b.sale.id)).toEqual(["b"]);
+    expect(toCheck.map((s) => s.id)).toEqual(["d"]);
+  });
+});
+
+describe("previewReturnToPrepared", () => {
+  const warning = "La orden sigue viva en Shalom (OSE 111250371, flete S/ 8). Anúlala a mano en Shalom Pro o se cobrará.";
+
+  it("pregunta a ms-ventas por cada pedido y trae el aviso de Shalom", async () => {
+    const get = jest.fn(async (url: string) =>
+      url.includes("/d1/")
+        ? { data: { allowed: true, reason: null, undoDispatch: true, warning } }
+        : { data: { data: { allowed: false, reason: "Shalom ya movió el paquete (guía 9) (estado transito): no se puede devolver a Preparado." } } },
+    );
+    const out = await previewReturnToPrepared([sale({ id: "d1" }), sale({ id: "d2" })], { get }, "http://ventas/");
+    expect(get.mock.calls.map(([url]) => url)).toEqual([
+      "http://ventas/order-header/d1/return-to-prepared-preview",
+      "http://ventas/order-header/d2/return-to-prepared-preview",
+    ]);
+    expect(out.d1).toEqual({ allowed: true, reason: null, warning });
+    expect(out.d2).toEqual({ allowed: false, reason: expect.stringContaining("Shalom ya movió el paquete"), warning: null });
+  });
+
+  it("si ms-ventas aún no tiene la ruta (404 Cannot GET) mantiene la regla de antes; otros errores se dicen tal cual", async () => {
+    const get = jest
+      .fn()
+      .mockRejectedValueOnce({ response: { status: 404, data: { message: "Cannot GET /order-header/d1/return-to-prepared-preview" } } })
+      .mockRejectedValueOnce({ response: { status: 404, data: { message: "Orden no encontrada" } } })
+      .mockRejectedValueOnce(new Error("Network Error"));
+    const out = await previewReturnToPrepared([sale({ id: "d1" }), sale({ id: "d2" }), sale({ id: "d3" })], { get }, "http://ventas");
+    expect(out.d1.reason).toMatch(/Ya salió del almacén \(Despachado\)/);
+    expect(out.d2.reason).toBe("Orden no encontrada");
+    expect(out.d3.reason).toMatch(/No hubo respuesta del servidor/);
+    expect(Object.values(out).every((p) => !p.allowed)).toBe(true);
   });
 });
 

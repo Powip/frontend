@@ -7,7 +7,7 @@ import { StockStateBadge } from "@/components/orders/StockStateBadge";
 import { OrderOriginLabel } from "../../_shared/OrderOriginLabel";
 
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -32,7 +32,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { API } from "@/lib/api";
 import { OPS_PERMISSIONS } from "@/config/operationsPermissions";
 import { ReturnToPreparedDialog } from "./ReturnToPreparedDialog";
-import { releaseSalesToPrepared } from "./returnToPrepared";
+import { previewReturnToPrepared, releaseSalesToPrepared } from "./returnToPrepared";
 import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
 import { ShalomRetrySend } from "./ShalomRetrySend";
 import { saveManualShalomGuide } from "./shalomAlertActions";
@@ -127,6 +127,11 @@ export function AtencionTab({
   const [retrySale, setRetrySale] = useState<Sale | null>(null);
   // «Devolver a Preparado»: foto de los pedidos elegidos al abrir el diálogo.
   const [returnSales, setReturnSales] = useState<Sale[] | null>(null);
+  // Estable: el diálogo consulta a ms-ventas una sola vez al abrir (Despachados con el stock salido).
+  const returnPreview = useCallback(
+    (toCheck: Parameters<typeof previewReturnToPrepared>[0]) => previewReturnToPrepared(toCheck, axiosAuth, API.ventas ?? ""),
+    [],
+  );
   const canReturnToPrepared = actions.can(OPS_PERMISSIONS.MANAGE_GUIDES);
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(sales);
@@ -538,6 +543,7 @@ export function AtencionTab({
           sales={returnSales}
           onClose={() => setReturnSales(null)}
           release={(eligible) => releaseSalesToPrepared(eligible, axiosAuth, API.courier ?? "")}
+          preview={returnPreview}
           onReleased={() => {
             setSelectedIds(new Set());
             onResolved?.();
