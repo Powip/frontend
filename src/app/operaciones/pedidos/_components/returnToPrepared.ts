@@ -1,5 +1,7 @@
 import type { Sale } from "./types";
 
+// Despachados: el servidor decide si se pueden devolver (Shalom registrado/origen).
+
 /**
  * «Devolver a Preparado» (Necesita atención › Trabados): saca pedidos de su guía para que vuelvan a PREPARADO y se
  * asignen a una guía nueva por el flujo normal. No hay un camino propio: usa el mismo «Quitar de la guía» de
