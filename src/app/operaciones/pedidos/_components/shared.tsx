@@ -266,14 +266,44 @@ export function PaymentButton({
 }
 
 /**
+ * ¿El pedido está en «Necesita atención» SOLO porque le falta un dato (`syncErrors`, por ejemplo el teléfono de un
+ * pedido de Shopify), sin ningún error del courier ni devolución? Entonces no es una entrega fallida: el courier no
+ * reportó nada y la pantalla no debe decir «Entrega fallida».
+ */
+export function isMissingDataOnly(sale: {
+  shalomStatus?: string | null;
+  shalomError?: string | null;
+  syncErrors?: Record<string, string> | null;
+}): boolean {
+  if (sale.shalomError?.trim() || sale.shalomStatus === "DEVUELTO") return false;
+  return Object.values(sale.syncErrors ?? {}).some((value) => String(value ?? "").trim());
+}
+
+/** Qué dato falta, en lenguaje simple. Lo desconocido muestra el mensaje tal cual lo guardó el sistema. */
+export function missingDataReason(syncErrors?: Record<string, string> | null): string {
+  const errors = syncErrors ?? {};
+  const phone = String(errors.phoneNumber ?? "").trim();
+  if (phone) {
+    return phone.toLowerCase().includes("otro cliente")
+      ? "El teléfono ya es de otro cliente"
+      : "Falta el teléfono del cliente";
+  }
+  if (String(errors.inventoryId ?? "").trim()) return "Falta elegir el almacén";
+  const first = Object.values(errors).map((value) => String(value ?? "").trim()).find(Boolean);
+  return first || "Falta un dato del pedido";
+}
+
+/**
  * Categoriza el motivo de fallo por texto libre del courier — mismo criterio
  * que el Tablero (`guessFailureReason`). No hay un enum estructurado en
  * backend todavía, es la mejor aproximación disponible.
  */
 export function guessFailureReason(sale: {
+  shalomStatus?: string | null;
   shalomError?: string | null;
   syncErrors?: Record<string, string> | null;
 }): string {
+  if (isMissingDataOnly(sale)) return missingDataReason(sale.syncErrors);
   const raw = `${sale.shalomError ?? ""} ${Object.values(sale.syncErrors ?? {}).join(" ")}`.toLowerCase();
   if (!raw.trim()) return "Sin detalle del courier";
   if (raw.includes("no recog") || raw.includes("no recoge")) return "Cliente no recoge en agencia";
@@ -325,7 +355,18 @@ export function FailureBadge({
   if (isShalomRegistrationError({ shalomStatus, shalomError })) {
     return <ShalomRegistrationErrorBadge shalomError={shalomError} />;
   }
-  const motivo = guessFailureReason({ shalomError, syncErrors });
+  const motivo = guessFailureReason({ shalomStatus, shalomError, syncErrors });
+  if (isMissingDataOnly({ shalomStatus, shalomError, syncErrors })) {
+    return (
+      <div className="flex flex-col gap-0.5" data-testid="missing-data-badge">
+        <span className="inline-flex w-fit items-center gap-1 rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+          <AlertTriangle className="h-3 w-3" />
+          Falta un dato del pedido
+        </span>
+        <span className="text-[11px] text-muted-foreground">{motivo}</span>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-0.5">
       <span className="inline-flex w-fit items-center gap-1 rounded-full border border-red-200 bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300">
