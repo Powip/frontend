@@ -8,6 +8,7 @@ import type { PedidosActions, Sale } from "../types";
 
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), patch: jest.fn(), post: jest.fn() } }));
+jest.mock("@/lib/api", () => ({ API: { courier: "", ventas: "" } }));
 
 const http = axiosAuth as unknown as { get: jest.Mock; patch: jest.Mock };
 const PHONE = { phoneNumber: "Pedido sin teléfono — completar antes de despachar" };
@@ -71,10 +72,25 @@ async function selectAll(user: ReturnType<typeof userEvent.setup>) {
   await user.click(header);
 }
 
+const SHALOM_WARNING = "La orden sigue viva en Shalom (OSE 112444927, flete S/ 8). Anúlala a mano en Shalom Pro o se cobrará.";
+let previews: Record<string, unknown>;
+
 beforeEach(() => {
   http.get.mockReset();
   http.patch.mockReset();
-  http.get.mockImplementation(async (url: string) => ({ data: { id: `guide-of-${url.split("/").pop()}` } }));
+  previews = {
+    "s-173405": {
+      allowed: false,
+      undoDispatch: true,
+      reason: "Shalom ya movió el paquete (guía 108974029) (estado transito): no se puede devolver a Preparado. Registra su entrega o su devolución.",
+      warning: null,
+    },
+  };
+  http.get.mockImplementation(async (url: string) => {
+    const preview = url.match(/order-header\/([^/]+)\/return-to-prepared-preview$/);
+    if (preview) return { data: previews[preview[1]] };
+    return { data: { id: `guide-of-${url.split("/").pop()}` } };
+  });
   http.patch.mockImplementation(async (url: string) => {
     if (url.includes("guide-of-s-165424")) {
       throw {
@@ -124,9 +140,10 @@ describe("Necesita atención › Trabados: Devolver a Preparado", () => {
 
     const dialog = screen.getByTestId("return-to-prepared-dialog");
     expect(within(dialog).getByTestId("return-to-prepared-shalom-warning")).toHaveTextContent(
-      "2 pedidos ya están en Shalom y no se moverán.",
+      "1 pedido ya está en Shalom y no se moverá.",
     );
-    expect(within(dialog).getByTestId("return-blocked-s-173405")).toHaveTextContent(/Ya salió del almacén \(Despachado\)/);
+    // El Despachado lo decide ms-ventas: aquí Shalom ya lo movió (tránsito) y sigue bloqueado.
+    expect(await within(dialog).findByTestId("return-blocked-s-173405")).toHaveTextContent(/Shalom ya movió el paquete/);
     expect(within(dialog).getByTestId("return-blocked-s-171033")).toHaveTextContent(/agencia de destino de Shalom/);
     expect(http.patch).not.toHaveBeenCalled();
 
@@ -142,6 +159,7 @@ describe("Necesita atención › Trabados: Devolver a Preparado", () => {
     expect(screen.getByText("1 pedido volvió a Preparado")).toBeInTheDocument();
 
     // Nunca se tocan los bloqueados; cada pedido sale de su propia guía.
+    expect(http.get).toHaveBeenCalledWith("/order-header/s-173405/return-to-prepared-preview");
     expect(http.patch.mock.calls.map(([url, body]) => [url, body])).toEqual([
       ["/shipping-guides/guide-of-s-165424/orders/remove", { orderIds: ["s-165424"] }],
       ["/shipping-guides/guide-of-s-ok/orders/remove", { orderIds: ["s-ok"] }],
@@ -149,15 +167,56 @@ describe("Necesita atención › Trabados: Devolver a Preparado", () => {
     expect(onResolved).toHaveBeenCalledTimes(1);
   });
 
-  it("si ninguno se puede, no ofrece devolver ni llama al servidor", async () => {
+  it("si ninguno se puede, no ofrece devolver ni intenta sacarlo de la guía", async () => {
+    const user = userEvent.setup();
+    const { onResolved } = renderTab([despachado, enDestino]);
+    await selectAll(user);
+    await user.click(screen.getByRole("button", { name: /Devolver a Preparado/ }));
+    const dialog = screen.getByTestId("return-to-prepared-dialog");
+    await within(dialog).findByTestId("return-blocked-s-173405");
+    expect(within(dialog).queryByRole("button", { name: /^Devolver \d/ })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(http.get.mock.calls.map(([url]) => url)).toEqual(["/order-header/s-173405/return-to-prepared-preview"]);
+    expect(http.patch).not.toHaveBeenCalled();
+    expect(onResolved).not.toHaveBeenCalled();
+  });
+
+  it("Despachado aún en origen de Shalom: aviso fuerte con la OSE, hay que marcar «Entiendo» y el aviso queda en el resultado", async () => {
+    previews["s-173405"] = { allowed: true, reason: null, undoDispatch: true, warning: SHALOM_WARNING };
     const user = userEvent.setup();
     const { onResolved } = renderTab([despachado]);
     await selectAll(user);
     await user.click(screen.getByRole("button", { name: /Devolver a Preparado/ }));
     const dialog = screen.getByTestId("return-to-prepared-dialog");
+
+    const warningBox = await within(dialog).findByTestId("return-to-prepared-undo-warning");
+    expect(warningBox).toHaveTextContent("1 pedido sigue vivo en Shalom. Shalom no lo anula solo.");
+    expect(within(warningBox).getByTestId("return-undo-warning-s-173405")).toHaveTextContent(`ORD-173405: ${SHALOM_WARNING}`);
+    expect(dialog).toHaveTextContent("su stock regresa a reservado en el almacén");
+
+    const confirm = within(dialog).getByRole("button", { name: "Devolver 1 pedido a Preparado" });
+    expect(confirm).toBeDisabled();
+    await user.click(within(warningBox).getByRole("checkbox", { name: /Entiendo: anularé esas órdenes a mano en Shalom Pro/ }));
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+
+    const results = await screen.findByTestId("return-to-prepared-results");
+    expect(within(results).getByTestId("return-ok-s-173405")).toHaveTextContent("Salió de su guía; el stock volvió a reservado");
+    expect(within(results).getByTestId("return-ok-warning-s-173405")).toHaveTextContent(SHALOM_WARNING);
+    expect(http.patch.mock.calls).toEqual([["/shipping-guides/guide-of-s-173405/orders/remove", { orderIds: ["s-173405"] }]]);
+    expect(onResolved).toHaveBeenCalledTimes(1);
+  });
+
+  it("si no se puede revisar con ms-ventas, el Despachado queda bloqueado con el motivo", async () => {
+    http.get.mockImplementation(async () => {
+      throw new Error("Network Error");
+    });
+    const user = userEvent.setup();
+    renderTab([despachado]);
+    await selectAll(user);
+    await user.click(screen.getByRole("button", { name: /Devolver a Preparado/ }));
+    const dialog = screen.getByTestId("return-to-prepared-dialog");
+    expect(await within(dialog).findByTestId("return-blocked-s-173405")).toHaveTextContent(/No hubo respuesta del servidor/);
     expect(within(dialog).queryByRole("button", { name: /^Devolver \d/ })).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
-    expect(http.get).not.toHaveBeenCalled();
-    expect(onResolved).not.toHaveBeenCalled();
   });
 });
