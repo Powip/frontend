@@ -33,7 +33,7 @@ import { uploadImage } from "@/services/uploadService";
 export interface LivePhotosChange {
   /** null = las fotos del live no cambiaron (no se guardan). */
   photos: LivePhotoInput[] | null;
-  /** true mientras se sube una foto: la ventana no se guarda hasta que termine. */
+  /** true mientras se suben fotos: la ventana no se guarda hasta que termine. */
   uploading: boolean;
 }
 
@@ -76,8 +76,10 @@ export default function LiveProductPhotos({
   const [initial, setInitial] = useState<LivePhotosState | null>(null);
   const [state, setState] = useState<LivePhotosState | null>(null);
   const [uploaded, setUploaded] = useState<ContentMedia[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Avance de la subida en curso (null = no se está subiendo nada).
+  const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
+  const uploading = progress !== null;
+  const [errors, setErrors] = useState<string[]>([]);
 
   const gallery = useMemo(() => {
     const base = content.data ? galleryPhotos(content.data.media) : [];
@@ -140,36 +142,55 @@ export default function LiveProductPhotos({
   const full = state.chosen.length >= LIVE_MAX_PHOTOS;
   const galleryIndex = new Map(gallery.map((item, index) => [item.url, index]));
 
-  const upload = async (file: File | undefined) => {
-    if (!file) return;
-    const problem = photoFileProblem(file);
-    if (problem) {
-      setError(problem);
-      return;
+  // Las fotos suben una tras otra; si una falla, las demás siguen.
+  const upload = async (files: File[]) => {
+    if (!files.length || uploading) return;
+    const problems: string[] = [];
+    const valid = files.filter((file) => {
+      const problem = photoFileProblem(file);
+      if (problem) problems.push(problem);
+      return !problem;
+    });
+    const room = Math.max(0, MAX_PHOTOS - gallery.length);
+    let added = 0;
+    let failed = 0;
+    let leftOut = 0;
+    setErrors([]);
+    for (const [index, file] of valid.entries()) {
+      if (added >= room) {
+        leftOut = valid.length - index;
+        break;
+      }
+      // Una que falla deja su lugar a la siguiente, por eso el total puede crecer.
+      setProgress({ current: index + 1, total: Math.min(valid.length, room + failed) });
+      try {
+        const [url, size] = await Promise.all([uploadImage(file), imageFileSize(file)]);
+        const item = await addContentPhoto(productId, {
+          url,
+          fileName: file.name.slice(0, 200),
+          widthPx: size?.width ?? null,
+          heightPx: size?.height ?? null,
+          sizeBytes: file.size,
+        });
+        added += 1;
+        setUploaded((list) => [...list.filter((photo) => photo.url !== item.url), item]);
+        setState((current) => (current ? chooseLivePhoto(current, { id: item.id, url: item.url }) : current));
+        void queryClient.invalidateQueries({ queryKey: ["product-content", productId] });
+      } catch (cause) {
+        failed += 1;
+        const { message } = apiErrorInfo(cause, "No se pudo subir la foto.");
+        problems.push(files.length > 1 ? `«${file.name}»: ${message}` : message);
+      }
     }
-    if (gallery.length >= MAX_PHOTOS) {
-      setError(`La galería ya tiene ${MAX_PHOTOS} fotos: quita una en la ficha del producto.`);
-      return;
+    if (leftOut) {
+      problems.push(
+        `La galería admite ${MAX_PHOTOS} fotos: ${leftOut === 1 ? "1 quedó fuera" : `${leftOut} quedaron fuera`}. Quita alguna en la ficha del producto.`,
+      );
     }
-    setError(null);
-    setUploading(true);
-    try {
-      const [url, size] = await Promise.all([uploadImage(file), imageFileSize(file)]);
-      const item = await addContentPhoto(productId, {
-        url,
-        fileName: file.name.slice(0, 200),
-        widthPx: size?.width ?? null,
-        heightPx: size?.height ?? null,
-        sizeBytes: file.size,
-      });
-      setUploaded((list) => [...list.filter((photo) => photo.url !== item.url), item]);
-      setState((current) => (current ? chooseLivePhoto(current, { id: item.id, url: item.url }) : current));
-      toast.success("Foto guardada en la galería del producto.");
-      void queryClient.invalidateQueries({ queryKey: ["product-content", productId] });
-    } catch (cause) {
-      setError(apiErrorInfo(cause, "No se pudo subir la foto.").message);
-    } finally {
-      setUploading(false);
+    setErrors([...new Set(problems)]);
+    setProgress(null);
+    if (added) {
+      toast.success(added === 1 ? "Foto guardada en la galería del producto." : `${added} fotos guardadas en la galería del producto.`);
     }
   };
 
@@ -272,23 +293,38 @@ export default function LiveProductPhotos({
             >
               <input
                 type="file"
+                multiple
                 accept={PHOTO_TYPES.join(",")}
                 hidden
                 disabled={locked}
                 aria-label="Subir nueva foto"
                 onChange={(event) => {
-                  void upload(event.target.files?.[0]);
+                  // Se copian antes de limpiar el campo: la lista del navegador se vacía con él.
+                  void upload(Array.from(event.target.files ?? []));
                   event.target.value = "";
                 }}
               />
-              {uploading ? <Loader2 className="mx-auto h-4 w-4 animate-spin" aria-label="Subiendo foto" /> : "＋ Subir nueva"}
+              {progress ? (
+                <span role="status" className="px-0.5">
+                  <Loader2 className="mx-auto h-4 w-4 animate-spin" aria-hidden />
+                  {progress.total > 1 ? `Subiendo ${progress.current} de ${progress.total}` : <span className="sr-only">Subiendo foto</span>}
+                </span>
+              ) : (
+                "＋ Subir nueva"
+              )}
             </label>
           ) : null}
         </div>
         {canEdit && full ? <p className="text-xs text-muted-foreground">Quita una para elegir otra.</p> : null}
       </div>
 
-      {error ? <p role="alert" className="text-xs text-red-600">{error}</p> : null}
+      {errors.length ? (
+        <div role="alert" className="space-y-0.5 text-xs text-red-600">
+          {errors.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </div>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Las fotos son del producto: se ven igual en todas sus variantes.
         {canEdit ? " Una foto subida aquí queda en la galería del producto (JPG, PNG o WebP de hasta 5 MB)." : ""}
