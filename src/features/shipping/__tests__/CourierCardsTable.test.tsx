@@ -159,7 +159,7 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     expect(within(row).getByText("Variante propia")).toBeInTheDocument();
     expect(within(row).getByText("A4 · 4 por hoja")).toBeInTheDocument();
     expect(within(row).getByText("2 campos requeridos")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "Configurar etiqueta" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "Configurar etiqueta de Shalom" })).toHaveAttribute(
       "href",
       "/configuracion/etiquetas?tab=despacho&courier=c1",
     );
@@ -178,7 +178,7 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     expect(cells[6]).toHaveTextContent(/^Usa General$/);
     expect(cells[7]).toHaveTextContent(/^10 × 15 cm$/);
     expect(cells[8]).toHaveTextContent(/^—$/);
-    expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
+    expect(within(row).queryByRole("link", { name: /Configurar etiqueta/ })).toBeNull();
   });
 
   it("sin variante el botón también lleva al editor con ese courier", async () => {
@@ -188,10 +188,45 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
       cards: [card({ id: "c2", name: "Moto Juan" })],
     });
     const row = await screen.findByRole("row", { name: "Moto Juan" });
-    expect(within(row).getByRole("link", { name: "Configurar etiqueta" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "Configurar etiqueta de Moto Juan" })).toHaveAttribute(
       "href",
       "/configuracion/etiquetas?tab=despacho&courier=c2",
     );
+  });
+
+  it("cada fila tiene su «Configurar etiqueta de <courier>»", async () => {
+    renderTable({
+      labelTemplates: withVariant,
+      canEditLabels: true,
+      cards: [card({ id: "c1", name: "Moto Juan" }), card({ id: "c2", name: "Indriver 1" })],
+    });
+    const first = await screen.findByRole("row", { name: "Moto Juan" });
+    const second = screen.getByRole("row", { name: "Indriver 1" });
+    expect(within(first).getByRole("link", { name: "Configurar etiqueta de Moto Juan" })).toHaveAttribute(
+      "href",
+      "/configuracion/etiquetas?tab=despacho&courier=c1",
+    );
+    expect(within(second).getByRole("link", { name: "Configurar etiqueta de Indriver 1" })).toHaveAttribute(
+      "href",
+      "/configuracion/etiquetas?tab=despacho&courier=c2",
+    );
+    // Cada enlace se distingue de los demás para un lector de pantalla: ninguno se llama solo «Configurar etiqueta».
+    expect(
+      screen.getAllByRole("link", { name: /Configurar etiqueta/ }).map((link) => link.getAttribute("aria-label")),
+    ).toEqual(["Configurar etiqueta de Moto Juan", "Configurar etiqueta de Indriver 1"]);
+  });
+
+  it("un courier marketplace no ofrece «Configurar etiqueta»", async () => {
+    renderTable({ labelTemplates: withVariant, canEditLabels: true, cards: [moto, market] });
+    await screen.findByRole("row", { name: "Moto Juan" });
+    // Los marketplace no se listan hasta pedirlo; ya visibles, tampoco tienen enlace a la plantilla de despacho.
+    expect(screen.queryByRole("row", { name: "Mercado Libre" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar" }));
+    const marketRow = await screen.findByRole("row", { name: "Mercado Libre" });
+    expect(within(marketRow).queryByRole("link", { name: /Configurar etiqueta/ })).toBeNull();
+    expect(
+      within(screen.getByRole("row", { name: "Moto Juan" })).getByRole("link", { name: "Configurar etiqueta de Moto Juan" }),
+    ).toBeInTheDocument();
   });
 
   it("sin variante, los requeridos se cuentan sobre la General (la plantilla efectiva)", async () => {
@@ -232,7 +267,7 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     });
     const row = await screen.findByRole("row", { name: "Shalom" });
     expect(within(row).queryByText("Variante propia")).toBeNull();
-    expect(within(row).queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
+    expect(within(row).queryByRole("link", { name: /Configurar etiqueta/ })).toBeNull();
     const cells = within(row).getAllByRole("cell");
     expect([cells[6], cells[7], cells[8]].map((cell) => cell.textContent)).toEqual(["—", "—", "—"]);
     fireEvent.click(within(row).getByRole("button", { name: "Guías de Shalom" }));

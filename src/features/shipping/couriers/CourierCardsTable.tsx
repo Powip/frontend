@@ -343,10 +343,11 @@ export default function CourierCardsTable({
                             >
                               <Edit className="size-4" />
                             </Button>
-                            {labelColumn && canEditLabels && courier.isActive && (
+                            {labelColumn && canEditLabels && courier.isActive && courier.profile.courierClass !== "MARKETPLACE" && (
                               <Button asChild variant="ghost" size="sm">
                                 <Link
                                   href={`/configuracion/etiquetas?tab=despacho&courier=${encodeURIComponent(courier.id)}`}
+                                  aria-label={`Configurar etiqueta de ${courier.name}`}
                                 >
                                   <Tag className="size-4" aria-hidden />
                                   Configurar etiqueta
