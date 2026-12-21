@@ -36,8 +36,8 @@ export interface HostedLabelPrint<S> {
   tracked: () => TrackedLabelPrint<S> | null;
 }
 
-/** `resetKeys`: valores primitivos (se comparan por su serialización); al cambiar alguno, el modal se cierra. */
-export function useHostedLabelPrint<S>(resetKeys: readonly unknown[]): HostedLabelPrint<S> {
+/** `resetKeys`: solo primitivos (el tipo lo exige; se comparan por su serialización); al cambiar alguno, el modal se cierra. */
+export function useHostedLabelPrint<S>(resetKeys: readonly (string | number | boolean | null | undefined)[]): HostedLabelPrint<S> {
   const labels = useOrderLabelPrint();
   const { open: openLabels, close: closeLabels } = labels;
   const trackedRef = useRef<TrackedLabelPrint<S> | null>(null);

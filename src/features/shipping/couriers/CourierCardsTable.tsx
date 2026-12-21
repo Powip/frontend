@@ -290,6 +290,8 @@ export default function CourierCardsTable({
                   {listed.map((courier) => {
                     const open = expanded.has(courier.id);
                     const courierGuides = guides[courier.id];
+                    // El enlace «Configurar etiqueta»: con la columna de etiquetas, permiso y un courier propio y activo.
+                    const canConfigureLabel = labelColumn && canEditLabels && courier.isActive && courier.profile.courierClass !== "MARKETPLACE";
                     return (
                       <Fragment key={courier.id}>
                         <tr aria-label={courier.name} className={`border-t ${courier.isActive ? "" : "opacity-60"}`}>
@@ -343,7 +345,7 @@ export default function CourierCardsTable({
                             >
                               <Edit className="size-4" />
                             </Button>
-                            {labelColumn && canEditLabels && courier.isActive && courier.profile.courierClass !== "MARKETPLACE" && (
+                            {canConfigureLabel && (
                               <Button asChild variant="ghost" size="sm">
                                 <Link
                                   href={`/configuracion/etiquetas?tab=despacho&courier=${encodeURIComponent(courier.id)}`}

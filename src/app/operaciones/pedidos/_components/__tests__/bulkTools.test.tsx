@@ -80,7 +80,7 @@ function makeData(sales: Sale[], total: number): OperationsTabData {
 function renderPreparados(total: number, actions = makeActions(), rows = 15, filters: Partial<ReturnType<typeof emptyTabState>["filters"]> = {}) {
   const state = { ...emptyTabState(), filters: { ...emptyTabState().filters, ...filters } };
   render(
-    <PreparadosTab data={makeData(pageOf(rows), total)} state={state} query={{ tab: "preparados", page: 1, limit: 15, filters: state.filters }} onState={jest.fn()} actions={actions} />,
+    <PreparadosTab data={makeData(pageOf(rows), total)} state={state} query={{ tab: "preparados", page: 1, limit: 15, filters: state.filters }} onState={jest.fn()} actions={actions} dispatchLabels={{ templates: null }} />,
     { wrapper: OrderDetailModalProvider },
   );
   return actions;

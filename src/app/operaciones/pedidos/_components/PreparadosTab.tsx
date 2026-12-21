@@ -124,11 +124,8 @@ export function PreparadosTab({
   onGuideReturnHandled?: () => void;
   /** Pedidos que acaban de entrar a una guía: se quitan de la selección para que no vuelvan a otra guía. */
   assignedToGuide?: { ids: string[]; n: number } | null;
-  /**
-   * FEAT-40: columna «Etiqueta de despacho»; sin esta prop la tabla no la muestra. `templates` null = las plantillas
-   * todavía no cargaron o fallaron.
-   */
-  dispatchLabels?: { templates: LabelTemplatesResponse | null } | null;
+  /** FEAT-40: columna «Etiqueta de despacho». `templates` null = las plantillas todavía no cargaron o fallaron. */
+  dispatchLabels: { templates: LabelTemplatesResponse | null };
 }) {
   const selection = usePedidosSelection(data.sales);
   const [guideReview, setGuideReview] = useState<{ ids: string[]; updatedId: string | null } | null>(null);
@@ -154,8 +151,8 @@ export function PreparadosTab({
   // Los datos de la página (frescos) van al final para que ganen sobre los de la selección (posiblemente viejos).
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(data.sales);
-  const showDispatchLabel = Boolean(dispatchLabels);
-  const columnCount = 10 + (showExternalCol ? 1 : 0) + (showDispatchLabel ? 1 : 0);
+  // 10 columnas de base + «Etiqueta de despacho» (+ «N° Externo» si algún pedido lo trae).
+  const columnCount = 11 + (showExternalCol ? 1 : 0);
   const known = useMemo(() => new Map([...selection.selected, ...data.sales].map((sale) => [sale.id, sale])), [data.sales, selection.selected]);
   const { eligible, blocked } = splitGuideEligibility(selection.selected);
   const bulkStatuses = useMemo(() => computeBulkAvailableStatuses(selection.selected), [selection.selected]);
@@ -381,7 +378,7 @@ export function PreparadosTab({
               <TableHead className="text-right">Envío cobrado</TableHead>
               <TableHead>Total / Saldo</TableHead>
               <TableHead>Subestado</TableHead>
-              {showDispatchLabel && <TableHead>Etiqueta de despacho</TableHead>}
+              <TableHead>Etiqueta de despacho</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
@@ -458,17 +455,15 @@ export function PreparadosTab({
                 <TableCell>
                   <SubstateBadge sale={sale} />
                 </TableCell>
-                {dispatchLabels && (
-                  <TableCell>
-                    {dispatchLabels.templates ? (
-                      <Badge variant="secondary" className="whitespace-nowrap font-medium">
-                        {dispatchLabelText(sale, dispatchLabels.templates)}
-                      </Badge>
-                    ) : (
-                      <span className="text-sm text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                )}
+                <TableCell>
+                  {dispatchLabels.templates ? (
+                    <Badge variant="secondary" className="whitespace-nowrap font-medium">
+                      {dispatchLabelText(sale, dispatchLabels.templates)}
+                    </Badge>
+                  ) : (
+                    <span className="text-sm text-muted-foreground">—</span>
+                  )}
+                </TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">
                     {canDispatch && (

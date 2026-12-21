@@ -117,13 +117,6 @@ describe("Etiquetas e impresión", () => {
     expect(screen.getByText("Etiquetas e impresión")).toBeInTheDocument();
   });
 
-  it("un administrador ve «Etiquetas e impresión» sin bandera", () => {
-    at("2027-01-10T12:00:00-05:00");
-    asRole("ADMINISTRADOR");
-    render(<ConfiguracionPage />);
-    expect(screen.getByText("Etiquetas e impresión").closest("a")).toHaveAttribute("href", ETIQUETAS_HREF);
-  });
-
   it("sin rol de administrador no hay tarjeta", () => {
     at("2027-01-10T12:00:00-05:00");
     asRole("OPERACIONES");

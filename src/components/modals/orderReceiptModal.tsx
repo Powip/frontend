@@ -27,7 +27,7 @@ import { buildTrackingUrl } from "@/lib/trackingToken";
 // FEAT-40: lo que se abre en el modal de etiquetas (pedido, comprobante y la
 // operación de impresión que se cancela si cambia la sesión o el pedido). Se
 // arma al pulsar «Imprimir» y no se guarda en el estado.
-type LabelPreviewState = {
+type LabelPrintState = {
   receipt: any;
   orderHeader: OrderHeader;
   operation: ReturnType<ReturnType<typeof useReceiptPrintScope>>;
@@ -151,7 +151,7 @@ export default function OrderReceiptModal({
     }
     // FEAT-40 F5: abrir no cambia el estado. El modal llama a `beforePrint` antes de imprimir picking y
     // `prepareBeforePrint` pasa a PREPARADO; al cerrarse, la operación se libera.
-    const preview: LabelPreviewState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
+    const preview: LabelPrintState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
     labels.open({
       orders: [{ id: orderHeader.id, orderNumber: orderHeader.orderNumber }],
       initialTab: "picking",
@@ -165,7 +165,7 @@ export default function OrderReceiptModal({
   // PREPARADO antes de imprimir (PAGADO confirma el cobro, pero el paquete aún
   // debe pasar a PREPARADO al imprimir). Si falla, avisa y da false: no se
   // imprime y nunca rechaza.
-  const prepareBeforePrint = async (preview: LabelPreviewState): Promise<boolean> => {
+  const prepareBeforePrint = async (preview: LabelPrintState): Promise<boolean> => {
     const { receipt: previewReceipt, orderHeader: previewHeader, operation, prepared } = preview;
     if (!operation.isCurrent?.()) return false;
     if (prepared.current || (previewReceipt.status !== "PENDIENTE" && previewReceipt.status !== "PAGADO")) return true;

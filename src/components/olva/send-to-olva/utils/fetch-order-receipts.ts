@@ -47,7 +47,7 @@ function assertReceiptMatchesOrder(
 }
 
 /** The public receipt of an order, checked to be that order's, in this company, and not stale. */
-export async function fetchOrderReceipt(
+async function fetchOrderReceipt(
   order: PrintableOrder,
   { companyId, token, signal }: ReceiptRequestContext,
   { requireItems = false }: { requireItems?: boolean } = {},

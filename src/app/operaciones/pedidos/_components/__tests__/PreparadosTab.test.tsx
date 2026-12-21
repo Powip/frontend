@@ -334,7 +334,7 @@ function renderTab(
   actions: PedidosActions = makeActions(),
   extra: {
     guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState>;
-    dispatchLabels?: { templates: LabelTemplatesResponse | null } | null;
+    dispatchLabels?: { templates: LabelTemplatesResponse | null };
   } = {},
 ) {
   const onState = extra.onState ?? jest.fn();
@@ -349,7 +349,7 @@ function renderTab(
       guideReturn={extra.guideReturn}
       onGuideReturnHandled={extra.onGuideReturnHandled}
       assignedToGuide={assignedToGuide}
-      dispatchLabels={extra.dispatchLabels}
+      dispatchLabels={extra.dispatchLabels ?? { templates: null }}
     />
   );
   const view = render(ui(sales), { wrapper: OrderDetailModalProvider });
@@ -863,13 +863,6 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
 
   beforeEach(() => jest.clearAllMocks());
 
-  it("sin la prop dispatchLabels la tabla no tiene la columna", () => {
-    renderTab(sales());
-    expect(headers()).toEqual(BASE_HEADERS);
-    expect(screen.queryByText("General")).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Variante /)).not.toBeInTheDocument();
-  });
-
   it("chip «General» o «Variante <courier>» por pedido, resuelto como la impresión", () => {
     renderTab(sales(), makeActions(), { dispatchLabels: { templates } });
     expect(headers()).toEqual([...BASE_HEADERS.slice(0, -1), "Etiqueta de despacho", "Acciones"]);
@@ -889,11 +882,8 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
     expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
   });
 
-  it("sin pedidos, el aviso ocupa también la columna nueva (y sin ella, solo las 10 de base)", () => {
-    const { unmount } = renderTab([], makeActions(), { dispatchLabels: { templates } });
+  it("sin pedidos, el aviso ocupa también la columna de la etiqueta de despacho (10 de base + 1)", () => {
+    renderTab([], makeActions(), { dispatchLabels: { templates } });
     expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "11");
-    unmount();
-    renderTab([]);
-    expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "10");
   });
 });

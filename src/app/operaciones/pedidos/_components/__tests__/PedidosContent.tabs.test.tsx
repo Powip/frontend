@@ -11,6 +11,8 @@ import type { OperationsPedidosQuery } from "@/services/operationsPedidosService
 const mockHookCalls: OperationsPedidosQuery[] = [];
 /** FEAT-40: las plantillas de etiquetas. Por defecto, sin cargar. */
 let mockLabelTemplates: { isSuccess: boolean; data?: LabelTemplatesResponse } = { isSuccess: false };
+/** Los pedidos que devuelve la consulta del servidor. Por defecto, ninguno. */
+let mockOrders: unknown[] = [];
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
@@ -22,7 +24,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
     mockHookCalls.push(query);
     return {
       data: {
-        data: [], total: 0, page: query.page, totalPages: 1,
+        data: mockOrders, total: mockOrders.length, page: query.page, totalPages: 1,
         counts: { preparados: 32, preparadosContactados: 24, preparadosNoContactados: 8, enCamino: 41, despachados: 18, entregados: 156, anulados: 12, historial: 168, atencion: 3 },
         window: { days: 30, from: null, to: null, explicit: false },
       },
@@ -71,6 +73,7 @@ beforeEach(() => {
   mockHookCalls.length = 0;
   mockSearch = "";
   mockLabelTemplates = { isSuccess: false };
+  mockOrders = [];
 });
 
 describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
@@ -216,13 +219,24 @@ describe("PedidosContent — estados vacíos y cargas", () => {
 
 // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale siempre, con las plantillas llegadas o no.
 describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
+  const preparado = {
+    id: "o-1", orderNumber: "ORD-1", customer: { id: "c-1", fullName: "Cliente 1", phoneNumber: "999111222" },
+    deliveryType: "DOMICILIO", grandTotal: "50.00", status: "PREPARADO", salesRegion: "LIMA", items: [], payments: [],
+    created_at: "2026-10-01T12:00:00.000Z", updated_at: "2026-10-01T12:00:00.000Z",
+  };
+
   it.each([
-    ["cargadas", { isSuccess: true, data: templatesResponse() }],
-    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }],
-  ])("está con las plantillas %s", (_name, templates) => {
+    ["cargadas (la celda dice «General»)", { isSuccess: true, data: templatesResponse() }, /^General$/],
+    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }, /^—$/],
+  ])("está con las plantillas %s", (_name, templates, expectedCell) => {
     mockLabelTemplates = templates;
+    mockOrders = [preparado];
     render(<PedidosContent />);
     expect(screen.getByRole("columnheader", { name: "Etiqueta de despacho" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Subestado" })).toBeInTheDocument();
+
+    const column = screen.getAllByRole("columnheader").findIndex((h) => h.textContent === "Etiqueta de despacho");
+    const row = screen.getByText("ORD-1").closest("tr") as HTMLElement;
+    expect(within(row).getAllByRole("cell")[column]).toHaveTextContent(expectedCell);
   });
 });
