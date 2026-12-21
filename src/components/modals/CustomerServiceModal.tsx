@@ -20,8 +20,7 @@ import { CcSaleConfirmationPanel } from "@/components/atencion-cliente/cc-v2/CcS
 import { CcLeadEditDialog } from "@/components/atencion-cliente/cc-v2/CcLeadEditDialog";
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
-import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
-import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
+import { useHostedLabelPrint } from "@/components/order-labels/useHostedLabelPrint";
 import type { LabelTipo } from "@/lib/order-labels/types";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
@@ -256,41 +255,16 @@ export default function CustomerServiceModal({
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
   const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, printScopeEnabled);
-  // FEAT-40 F5: modal de etiquetas.
-  const labels = useOrderLabelPrint();
-  const closeLabels = labels.close;
-  /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
-  const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
-  /**
-   * La recarga del pedido (`receiptRevision`) con la que se abrió el Picking de «Imprimir» que sigue abierto: su
-   * `isCurrent` vale solo para esa. null con el rótulo (sin ganchos ni `isCurrent`) o sin modal.
-   */
-  const pickingRevision = useRef<number | null>(null);
-  const openLabels = (request: OrderLabelPrintRequest, revision: number | null = null) => {
-    const tracked: OrderLabelPrintRequest = {
-      ...request,
-      onClose: () => {
-        if (openLabelsRequest.current === tracked) {
-          openLabelsRequest.current = null;
-          pickingRevision.current = null;
-        }
-        request.onClose?.();
-      },
-    };
-    labels.open(tracked);
-    openLabelsRequest.current = tracked;
-    pickingRevision.current = revision;
-  };
-  const closeOpenLabels = useCallback(() => {
-    openLabelsRequest.current = null;
-    pickingRevision.current = null;
-    closeLabels();
-  }, [closeLabels]);
-  // P2(c): el modal de etiquetas (Picking o rótulo) no sobrevive a este modal ni a su pedido: se cierra al cerrar
-  // este modal y al cambiar de pedido, empresa o usuario.
-  useEffect(() => {
-    closeOpenLabels();
-  }, [receiptKey, printScopeEnabled, closeOpenLabels]);
+  // FEAT-40 F5: modal de etiquetas. El alcance rastreado es la recarga del pedido (`receiptRevision`) con la que se abrió el
+  // Picking de «Imprimir», que sigue abierto: su `isCurrent` vale solo para esa. null con el rótulo (sin ganchos ni
+  // `isCurrent`) o sin modal. P2(c): el modal de etiquetas (Picking o rótulo) no sobrevive a este modal ni a su pedido: se
+  // cierra al cerrar este modal y al cambiar de pedido, empresa o usuario.
+  const {
+    labels,
+    open: openLabels,
+    close: closeOpenLabels,
+    tracked: trackedLabels,
+  } = useHostedLabelPrint<number>([receiptKey, printScopeEnabled]);
   const activeReceiptKey = useRef(receiptKey);
   activeReceiptKey.current = receiptKey;
   const receiptReadSequence = useRef(0);
@@ -816,7 +790,7 @@ export default function CustomerServiceModal({
         initialTab,
         isCurrent: () => operation.isCurrent?.() ?? false,
         afterPrint: () => {
-          closeLabels();
+          closeOpenLabels();
           askPrintConfirmation(operation, printed);
         },
         onClose: () => operation.release(),
@@ -833,8 +807,8 @@ export default function CustomerServiceModal({
   // `isCurrent`: una recarga no lo toca. Cerrar este modal o cambiar de pedido, empresa o usuario lo cierra antes
   // (efecto P2(c), que corre primero).
   useEffect(() => {
-    const revision = pickingRevision.current;
-    if (!openLabelsRequest.current || revision === null || revision === receiptRevision || loading) return;
+    const revision = trackedLabels()?.scope ?? null;
+    if (revision === null || revision === receiptRevision || loading) return;
     const tab = labels.currentTab();
     if (!tab) return;
     if (receipt && !isPendingPurchase && !(orderHeader && canPrepareDeferredManualOrder(orderHeader))) {
