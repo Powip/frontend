@@ -70,6 +70,8 @@ import {
 import PaymentVerificationModal from "./PaymentVerificationModal";
 import ShalomShippingLabelsModal from "./ShalomShippingLabelsModal";
 import SendToShalomModal from "@/components/shalom/SendToShalomModal";
+import ShalomReRegisterButton, { useShalomReRegisterSnapshots } from "@/components/shalom/ShalomReRegisterButton";
+import { canCheckReRegister } from "@/components/shalom/shalomReRegister";
 import SendToAliclikGuideModal from "@/components/aliclik/SendToAliclikGuideModal";
 import SendToEvaGuideModal from "@/components/eva/SendToEvaGuideModal";
 import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
@@ -304,6 +306,8 @@ export default function GuideDetailsModal({
 
   // Shalom modal
   const [shalomModalOpen, setShalomModalOpen] = useState(false);
+  // El envío abierto con «Volver a registrar» crea una guía nueva aunque el pedido ya tenga una.
+  const [reRegisterShalom, setReRegisterShalom] = useState(false);
   const [shalomLabelsOpen, setShalomLabelsOpen] = useState(false);
   useEffect(() => setShalomLabelsOpen(false), [open, readScope]);
 
@@ -327,6 +331,14 @@ export default function GuideDetailsModal({
   const loaded = open && loadedScope === readScope;
   const guide = loaded ? storedGuide : null;
   const ordersDetails = loaded ? storedOrders : EMPTY_ORDERS;
+  const shalomSnapshots = useShalomReRegisterSnapshots(
+    token,
+    guide
+      ? ordersDetails
+          .filter((order) => canCheckReRegister(guide, order))
+          .map((order) => ({ orderNumber: order.externalTrackingNumber!, orderCode: order.shippingCode! }))
+      : [],
+  );
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
@@ -1849,6 +1861,24 @@ export default function GuideDetailsModal({
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 )}
+                              {/* Guía de Shalom sin movimiento tras 24 h: crear otra para el mismo pedido */}
+                              {guide && canCheckReRegister(guide, order) && (
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <ShalomReRegisterButton
+                                    key={order.externalTrackingNumber}
+                                    snapshot={shalomSnapshots[order.externalTrackingNumber!]}
+                                    companyId={companyId || ""}
+                                    orderNumber={order.externalTrackingNumber!}
+                                    orderCode={order.shippingCode!}
+                                    orderLabel={order.orderNumber}
+                                    onConfirm={() => {
+                                      setReRegisterShalom(true);
+                                      setSelectedOrderIds(new Set([order.id]));
+                                      setShalomModalOpen(true);
+                                    }}
+                                  />
+                                </div>
+                              )}
                               {order.shalomStatus === "FALLIDO" &&
                                 isShalomCourier(guide?.courierName) && (
                                   <Button
@@ -2501,7 +2531,14 @@ export default function GuideDetailsModal({
         guideId={guideId || guide?.id || ""}
         companyId={companyId || ""}
         guide={guide}
-        onClose={() => setShalomModalOpen(false)}
+        reRegister={reRegisterShalom}
+        onClose={() => {
+          setShalomModalOpen(false);
+          if (reRegisterShalom) {
+            setReRegisterShalom(false);
+            setSelectedOrderIds(new Set());
+          }
+        }}
         orders={
           selectedOrderIds.size > 0
             ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))

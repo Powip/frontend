@@ -134,6 +134,8 @@ interface SendToShalomModalProps {
   /** Guía completa (ya cargada por el padre) para poder imprimir la "Guía de
    * salida" desde el modal de éxito sin tener que volver a pedirla. */
   guide?: ShippingGuide | null;
+  /** «Volver a registrar»: crea una guía nueva aunque el pedido ya tenga una (ya confirmado). */
+  reRegister?: boolean;
 }
 
 const extractRawShalomErrorMessage = (rawError: string): string => {
@@ -237,6 +239,7 @@ export default function SendToShalomModal({
   guideId,
   companyId: providedCompanyId,
   guide,
+  reRegister = false,
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
@@ -760,6 +763,9 @@ export default function SendToShalomModal({
       quotedCurrency: "PEN",
       declaracionJurada: declaracionJurada === DECLARACION_JURADA_NINGUNA ? "" : declaracionJurada,
       ...extra,
+      // Va aquí para que también lo lleve el reintento con DNI: sin esto volvería la guía vieja.
+      // Sin `quotedAmount`: reemplazaría el costo de toda la guía de Powip con el de un solo pedido.
+      ...(reRegister && { reRegisterOrderIds: orderIds, quotedAmount: undefined }),
     });
     return res.data;
   };
@@ -830,8 +836,7 @@ export default function SendToShalomModal({
       // el costo real siempre quede registrado sin depender de ese paso
       // manual. Se usa el valor devuelto (no el estado `totalQuoted`) por
       // si React no re-renderizó todavía dentro de este mismo handler.
-      const quotedTotal =
-        totalQuoted ?? (await handleQuote({ silent: true }));
+      const quotedTotal = reRegister ? null : (totalQuoted ?? (await handleQuote({ silent: true })));
 
       const orderIds: string[] = orders.map((order) => order.id);
       const { summary, data: rawResults, errors: rawErrors, trackingData } = await sendShalomInGroups({

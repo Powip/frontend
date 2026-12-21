@@ -2614,3 +2614,29 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
     });
   });
 });
+
+describe('SendToShalomModal: «Volver a registrar en Shalom»', () => {
+  const ok = { data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [{ orderId: MOCK_ORDER.id, success: true }], errors: [] } };
+  const sends = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'));
+
+  async function submit(props: Record<string, unknown>) {
+    mockAxiosPost.mockClear();
+    mockAxiosPost.mockResolvedValue(ok);
+    const { user } = await setupValidForm(props as never);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    return sends()[0][1] as Record<string, unknown>;
+  }
+
+  it('pide guía nueva para ese pedido y no cambia el costo de la guía de Powip', async () => {
+    const payload = await submit({ reRegister: true });
+    expect(payload).toMatchObject({ onlyOrderIds: [MOCK_ORDER.id], reRegisterOrderIds: [MOCK_ORDER.id] });
+    expect(payload.quotedAmount).toBeUndefined();
+    expect(mockAxiosPost.mock.calls.some(([url]) => String(url).includes('/quote'))).toBe(false);
+  });
+
+  it('el envío normal no pide guía nueva', async () => {
+    const payload = await submit({});
+    expect(payload.reRegisterOrderIds).toBeUndefined();
+  });
+});
