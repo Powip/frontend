@@ -72,12 +72,18 @@ const apiMessage = (err: unknown, fallback: string): string => {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** «3 nuevos · 1 incompleto · 0 no entraron» (`failed` incluye los pedidos retenidos por parecerse a otro, que no son errores) */
+/**
+ * «3 nuevos · 1 incompleto · 0 no entraron» (`failed` incluye los pedidos retenidos por parecerse a otro, que no son
+ * errores). Al final, solo si son > 0, el vínculo con Shopify: «· 2 vinculados a Shopify · 1 esperando su pedido de
+ * Shopify». Un resumen viejo sin `linked` ni `waiting` queda como antes.
+ */
 const summaryLine = (s: FlujosRunSummary) =>
   [
     plural(s.created, "nuevo", "nuevos"),
     plural(s.drafts, "incompleto", "incompletos"),
     plural(s.failed, "no entró", "no entraron"),
+    ...((s.linked ?? 0) > 0 ? [plural(s.linked ?? 0, "vinculado a Shopify", "vinculados a Shopify")] : []),
+    ...((s.waiting ?? 0) > 0 ? [`${s.waiting} esperando su pedido de Shopify`] : []),
   ].join(" · ");
 
 /** «6 encontrados · 2 ya existían · 0 descartados» */
@@ -462,9 +468,12 @@ export default function FlujosConfigPage() {
                 <p className="text-xs text-gray-500 dark:text-slate-400">{summaryDetail(summary)}</p>
               </>
             ) : (
-              <p className="text-gray-500 dark:text-slate-400">
-                Aún no hay consultas: la primera se hace en los próximos minutos.
-              </p>
+              // Con la importación retenida por Powip no se consulta: la retención se explica abajo.
+              !held && (
+                <p className="text-gray-500 dark:text-slate-400">
+                  Aún no hay consultas: la primera se hace en los próximos minutos.
+                </p>
+              )
             )}
             {view.lastRunStatus === "error" && (
               <p className="text-xs text-red-700 dark:text-red-400">

@@ -41,9 +41,9 @@ export interface FlujosRunSummary {
   duplicates: number;
   skipped: number;
   failed: number;
-  /** Pedidos de Flujos vinculados a su pedido de Shopify (sin pantalla: solo viaja en el resumen). */
+  /** Pedidos de Flujos vinculados a su pedido de Shopify. La pantalla lo suma al resumen si es > 0; falta en resúmenes viejos. */
   linked?: number;
-  /** Pedidos que esperan a que el de Shopify llegue a Powip (sin pantalla). */
+  /** Pedidos que esperan a que el de Shopify llegue a Powip. La pantalla lo suma al resumen si es > 0; falta en resúmenes viejos. */
   waiting?: number;
 }
 

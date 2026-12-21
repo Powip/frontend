@@ -23,7 +23,11 @@
  *    con confirmación en la misma fila (estado del componente, nunca `window.confirm`); «Sí, traer»
  *    manda `{ allowPossibleDuplicate: true }`. Resultado `held`: aviso informativo y lista recargada.
  * 11. Retención por Powip (`held: true`, FEAT-41): muestra el texto exacto de la retención y esconde
- *    «Consultar ahora» (Pausar y Desconectar siguen); con `held: false` o sin `held` todo igual que antes.
+ *    «Consultar ahora» (Pausar y Desconectar siguen) y «Aún no hay consultas…»; con `held: false` o sin
+ *    `held` todo igual que antes.
+ * 12. Resumen con el vínculo con Shopify (FEAT-41): `linked` y `waiting` > 0 se suman al final del
+ *    resumen («· N vinculados a Shopify», «· N esperando su pedido de Shopify», con singular); en 0 o
+ *    ausentes (resúmenes viejos) no se muestran.
  *
  * Mocks aplicados:
  * - @/contexts/AuthContext → useAuth
@@ -425,6 +429,66 @@ describe('FlujosConfigPage', () => {
 
       expect(await screen.findByText(/1 no entró/)).toBeInTheDocument();
       expect(screen.queryByText(/error/i)).not.toBeInTheDocument();
+    });
+
+    it('suma al final del resumen los vinculados a Shopify y los que esperan su pedido de Shopify', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunSummary: { ...VIEW_ACTIVE.lastRunSummary!, linked: 2, waiting: 3 },
+      });
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          'Último resultado: 3 nuevos · 1 incompleto · 0 no entraron · 2 vinculados a Shopify · 3 esperando su pedido de Shopify',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('con 1 vinculado y 1 esperando usa el singular', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunSummary: { ...VIEW_ACTIVE.lastRunSummary!, linked: 1, waiting: 1 },
+      });
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          'Último resultado: 3 nuevos · 1 incompleto · 0 no entraron · 1 vinculado a Shopify · 1 esperando su pedido de Shopify',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('solo muestra los que son > 0', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunSummary: { ...VIEW_ACTIVE.lastRunSummary!, linked: 0, waiting: 2 },
+      });
+      renderPage();
+
+      expect(
+        await screen.findByText(
+          'Último resultado: 3 nuevos · 1 incompleto · 0 no entraron · 2 esperando su pedido de Shopify',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/vinculad/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['en 0', { linked: 0, waiting: 0 }],
+      ['ausentes (resumen viejo)', {}],
+    ])('con linked y waiting %s no los muestra', async (_label, extra) => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        lastRunSummary: { ...VIEW_ACTIVE.lastRunSummary!, ...extra },
+      });
+      renderPage();
+
+      expect(
+        await screen.findByText('Último resultado: 3 nuevos · 1 incompleto · 0 no entraron'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/vinculad/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/esperando su pedido/)).not.toBeInTheDocument();
     });
 
     it('preselecciona el almacén guardado', async () => {
@@ -870,6 +934,20 @@ describe('FlujosConfigPage', () => {
       expect(await screen.findByRole('button', { name: 'Consultar ahora' })).toBeInTheDocument();
       expect(screen.queryByText(HOLD_TEXT)).not.toBeInTheDocument();
       expect(screen.queryByText(/terminando de preparar la importación/)).not.toBeInTheDocument();
+    });
+
+    it('con held: true y sin consultas no dice «Aún no hay consultas»: no se va a consultar', async () => {
+      mockGetConnection.mockResolvedValue({
+        ...VIEW_ACTIVE,
+        held: true,
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunSummary: null,
+      });
+      renderPage();
+
+      expect(await screen.findByText(HOLD_TEXT)).toBeInTheDocument();
+      expect(screen.queryByText(/Aún no hay consultas/i)).not.toBeInTheDocument();
     });
 
     it('sin el campo held lo toma como false', async () => {
