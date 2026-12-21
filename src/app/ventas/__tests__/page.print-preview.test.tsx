@@ -2,13 +2,12 @@ import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 
-// FEAT-40 F5: con la bandera apagada (por defecto) los tests de abajo cubren la ruta vieja sin cambios.
-let mockLabelsEnabled = false;
+// FEAT-40 F5: el modal de etiquetas (el hook se mockea: la pantalla solo lo abre con `open`).
 let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 // Estado de la consulta del listado: «error» y «loading» sirven para comprobar que el modal de etiquetas no se desmonta.
@@ -94,13 +93,6 @@ jest.mock("@/lib/peruDate", () => ({
   todayInPeru: () => "2026-09-26",
 }));
 
-jest.mock("@/utils/bulk-receipt-printer", () => ({
-  ...jest.requireActual("@/utils/bulk-receipt-printer"),
-  buildReceiptsDocument: jest.fn(async () => "<!DOCTYPE html><html><body>ETIQUETAS</body></html>"),
-  openPrintWindow: jest.fn(() => ({ close: jest.fn() })),
-  printReceipts: jest.fn(async () => {}),
-}));
-
 jest.mock("@/components/modals/CustomerServiceModal", () => ({
   __esModule: true,
   default: ({ open, orderId }: { open: boolean; orderId: string }) => open ? <div data-testid="order-detail">{orderId}</div> : null,
@@ -143,7 +135,6 @@ jest.mock("@/components/modals/ReassignSellerModal", () => ({
 
 import axios from "axios";
 import { toast } from "sonner";
-import { buildReceiptsDocument, openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import type { OrderHeader } from "@/interfaces/IOrder";
@@ -206,7 +197,6 @@ let openSpy: jest.SpyInstance;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLabelsEnabled = false;
   mockLabelsDialog = null;
   mockSalesPageStatus = "ok";
   mockUseAuth.mockReturnValue({
@@ -228,13 +218,7 @@ beforeEach(() => {
     retry: jest.fn(),
     refetch,
   } as unknown as ReturnType<typeof useBusinessOrders>);
-  mockedAxios.get.mockImplementation(async (url: string) => {
-    const match = url.match(/order-header\/(?:manual\/)?(.+)\/receipt$/);
-    if (match) {
-      return { data: { orderId: match[1], orderNumber: match[1], customer: { fullName: "x" } } };
-    }
-    return { data: [] };
-  });
+  mockedAxios.get.mockResolvedValue({ data: [] });
   mockedAxios.patch.mockResolvedValue({ data: {} });
   openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
 });
@@ -244,155 +228,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const CONFIRM_STEP = { name: "Confirmar cambio de estado" };
-
-async function confirmStep() {
-  await screen.findByRole("region", CONFIRM_STEP);
-  return screen.getByRole("dialog");
-}
-
-async function openPreviewForAllPendientes() {
-  const view = render(<VentasPage />);
-  await screen.findByText("ORD-001");
-  const pendientesPanel = screen.getByRole("tabpanel");
-  fireEvent.click(within(pendientesPanel).getAllByRole("checkbox")[0]);
-  fireEvent.click(screen.getByRole("button", { name: /Imprimir seleccionados \(2\)/ }));
-  const dialog = await screen.findByRole("dialog");
-  const frame = (await within(dialog).findByTitle("Vista previa de etiquetas")) as HTMLIFrameElement;
-  fireEvent.load(frame);
-  const frameWindow = frame.contentWindow as Window;
-  jest.spyOn(frameWindow, "focus").mockImplementation(() => {});
-  const print = jest.spyOn(frameWindow, "print").mockImplementation(() => {});
-  const printButton = within(dialog).getByRole("button", { name: /Imprimir \/ Guardar PDF/ });
-  await waitFor(() => expect(printButton).toBeEnabled());
-  return { dialog, print, printButton, view };
-}
-
-describe("VentasPage — imprimir seleccionados en Ventas pendientes", () => {
-  it("abre la vista previa en la app sin ventana emergente y en el orden de la tabla", async () => {
-    await openPreviewForAllPendientes();
-
-    expect(openSpy).not.toHaveBeenCalled();
-    const receiptCalls = mockedAxios.get.mock.calls
-      .map(([url]) => url as string)
-      .filter((url) => url.endsWith("/receipt"));
-    expect(receiptCalls).toEqual([
-      "http://ventas/order-header/o-2/receipt",
-      "http://ventas/order-header/o-1/receipt",
-    ]);
-    expect(mockedAxios.patch).not.toHaveBeenCalled();
-    // FEAT-40 F0: cada etiqueta de la vista previa sabe la tienda de su pedido.
-    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
-    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1"]);
-  });
-
-  it("cada etiqueta de la vista previa lleva el courier de su pedido (FEAT-40 F0)", async () => {
-    useFixtureOrders(ORDERS.map((order) => ({ ...order, courier: "Shalom" })));
-    await openPreviewForAllPendientes();
-    await waitFor(() => expect(buildReceiptsDocument).toHaveBeenCalled());
-    expect(jest.mocked(buildReceiptsDocument).mock.calls[0][0].map((receipt) => receipt.labelContext?.courier)).toEqual(["Shalom", "Shalom"]);
-  });
-
-  it("cerrar la vista previa no cambia estados", async () => {
-    const { dialog } = await openPreviewForAllPendientes();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar" }));
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(mockedAxios.patch).not.toHaveBeenCalled();
-  });
-
-  it("imprimir y cancelar la confirmación no cambia estados", async () => {
-    const { print, printButton, dialog } = await openPreviewForAllPendientes();
-
-    fireEvent.click(printButton);
-    expect(print).toHaveBeenCalledTimes(1);
-    fireEvent.click(
-      within(await confirmStep()).getByRole("button", {
-        name: "Volver",
-      }),
-    );
-    await waitFor(() => expect(screen.queryByRole("region", CONFIRM_STEP)).not.toBeInTheDocument());
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cerrar" }));
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(mockedAxios.patch).not.toHaveBeenCalled();
-  });
-
-  it("solo la confirmación explícita pasa los pedidos seleccionados a PREPARADO", async () => {
-    const { printButton } = await openPreviewForAllPendientes();
-
-    fireEvent.click(printButton);
-    expect(mockedAxios.patch).not.toHaveBeenCalled();
-    expect(mockInvalidate).not.toHaveBeenCalled();
-
-    fireEvent.click(
-      within(await confirmStep()).getByRole("button", {
-        name: "Sí, marcar como PREPARADO",
-      }),
-    );
-
-    await waitFor(() => expect(mockedAxios.patch).toHaveBeenCalledTimes(2));
-    expect(mockedAxios.patch).toHaveBeenCalledWith(
-      "http://ventas/order-header/o-2",
-      expect.objectContaining({ status: "PREPARADO", userId: "user-1" }),
-    );
-    expect(mockedAxios.patch).toHaveBeenCalledWith(
-      "http://ventas/order-header/o-1",
-      expect.objectContaining({ status: "PREPARADO", userId: "user-1" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(mockInvalidate).toHaveBeenCalled();
-    // Una sola recarga: la invalidación ya refresca cada consulta activa de la vista
-    expect(refetch).not.toHaveBeenCalled();
-  });
-});
-
-
-it("blocks preparation/label printing for a selected sale whose units are still pending", async () => {
-  const prior = mockUseOrdersByStore.getMockImplementation()!();
-  mockUseOrdersByStore.mockReturnValue({ ...prior, orders: ORDERS.map((order) => ({ ...order, unitAssignmentStatus: "PENDING", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: null })) });
-  render(<VentasPage />);
-  await screen.findByText("ORD-001");
-  fireEvent.click(within(screen.getByRole("tabpanel")).getAllByRole("checkbox")[0]);
-  fireEvent.click(screen.getByRole("button", { name: /Imprimir seleccionados \(2\)/ }));
-  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/pendiente de confirmación/));
-  expect(screen.queryByTitle("Vista previa de etiquetas")).not.toBeInTheDocument();
-  expect(mockedAxios.patch).not.toHaveBeenCalled();
-});
-
-it("confirmed tracked preparation uses the authenticated status route", async () => {
-  const prior = mockUseOrdersByStore.getMockImplementation()!();
-  mockUseOrdersByStore.mockReturnValue({ ...prior, orders: ORDERS.map((order) => ({ ...order, unitAssignmentStatus: "CONFIRMED", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: 2 })) });
-  const { printButton } = await openPreviewForAllPendientes();
-  expect(mockedAxios.get).toHaveBeenCalledWith("http://ventas/order-header/manual/o-1/receipt");
-  expect(mockedAxios.get).toHaveBeenCalledWith("http://ventas/order-header/manual/o-2/receipt");
-  fireEvent.click(printButton);
-  fireEvent.click(within(await confirmStep()).getByRole("button", { name: "Sí, marcar como PREPARADO" }));
-  await waitFor(() => expect(mockedAxios.patch).toHaveBeenCalledTimes(2));
-  expect(mockedAxios.patch).toHaveBeenCalledWith("http://ventas/order-header/manual/o-1/status", expect.objectContaining({ status: "PREPARADO" }));
-  expect(mockedAxios.patch).toHaveBeenCalledWith("http://ventas/order-header/manual/o-2/status", expect.objectContaining({ status: "PREPARADO" }));
-});
-
-it.each(['company', 'user'])('hides an existing private print preview when %s changes', async (changed) => {
-  const { view } = await openPreviewForAllPendientes();
-  const prior = mockUseAuth.getMockImplementation()!();
-  const company = prior.auth?.company;
-  if (!company) throw new Error("The authenticated fixture requires a company");
-  mockUseAuth.mockReturnValue({ ...prior, auth: { ...prior.auth!,
-    company: { ...company, id: changed === 'company' ? 'company-2' : 'company-1' },
-    user: { ...prior.auth!.user, id: changed === 'user' ? 'user-2' : 'user-1' },
-  } });
-  view.rerender(<VentasPage />);
-  expect(screen.queryByTitle('Vista previa de etiquetas')).not.toBeInTheDocument();
-  expect(mockedAxios.patch).not.toHaveBeenCalled();
-});
-
-describe("FEAT-40 F5 · modal nuevo", () => {
-  beforeEach(() => {
-    mockLabelsEnabled = true;
-  });
-
+describe("FEAT-40 F5 · modal de etiquetas", () => {
   const CONFIRMED_UNITS = { unitAssignmentStatus: "CONFIRMED", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: 2 } as const;
 
   function withOrders(patch: Partial<OrderHeader> & Record<string, unknown>) {
@@ -432,11 +268,19 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     } });
   }
 
+  it("«Imprimir» abre el modal nuevo sin mirar la bandera", async () => {
+    // El mock del hook no devuelve `enabled`: la pantalla no lo lee y abre siempre el modal de etiquetas.
+    await selectTwoAndClickPrint();
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(lastLabelsRequest()).toMatchObject({ initialTab: "picking" });
+    expect(lastLabelsRequest().afterPrintConfirm).toEqual(expect.any(Function));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
   it("Pendientes: abre en Picking con confirmación; abrir no cambia estados", async () => {
     await selectTwoAndClickPrint();
-    // No se monta BulkPrintPreviewDialog ni se piden recibos: el modal nuevo carga lo suyo.
+    // La pantalla no pide recibos ni monta vistas previas propias: el modal de etiquetas carga lo suyo.
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByTitle("Vista previa de etiquetas")).toBeNull();
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     const req = lastLabelsRequest();
     // Orden de la pantalla (created_desc), como la vista previa de hoy (rulings P4).
@@ -447,7 +291,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(req.isCurrent!()).toBe(true);
     expect(mockedAxios.patch).not.toHaveBeenCalled();
     expect(receiptRequests()).toEqual([]);
-    expect(openPrintWindow).not.toHaveBeenCalled();
     expect(openSpy).not.toHaveBeenCalled();
   });
 
@@ -500,8 +343,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(req).toMatchObject({ initialTab: "picking", orders: [{ id: "o-1", orderNumber: "ORD-001" }] });
     expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
     expect(req.isCurrent!()).toBe(true);
-    expect(openPrintWindow).not.toHaveBeenCalled();
-    expect(printReceipts).not.toHaveBeenCalled();
+    expect(openSpy).not.toHaveBeenCalled();
     expect(receiptRequests()).toEqual([]);
     expect(toast.info).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
@@ -525,7 +367,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(isCurrent!()).toBe(false);
   });
 
-  it.each(["company", "user"] as const)("hides an existing private print preview when %s changes (modal nuevo)", async (changed) => {
+  it.each(["company", "user"] as const)("hides an existing private print preview when %s changes", async (changed) => {
     const view = await selectTwoAndClickPrint();
     const req = lastLabelsRequest();
     expect(req.isCurrent!()).toBe(true);
@@ -551,13 +393,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     mockSalesPageStatus = "loading";
     view.rerender(<VentasPage />);
     expect(screen.getByTestId("labels-dialog")).toBe(node);
-  });
-
-  it("con la bandera apagada no abre el modal nuevo", async () => {
-    mockLabelsEnabled = false;
-    await selectTwoAndClickPrint();
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(mockOpenLabels).not.toHaveBeenCalled();
   });
 });
 
@@ -609,14 +444,6 @@ async function openAllSales() {
 }
 
 describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
-  it("conserva la vista previa de lectura aunque el pedido pierda la confirmación física de Shopify", async () => {
-    const { view } = await openPreviewForAllPendientes();
-    useFixtureOrders(ORDERS.map((order) => ({ ...order, ccConfirmadoAt: "2026-09-23T11:00:00.000Z", externalSource: "shopify", shopifyCommercialGate: true, commercialCommittedAt: null, stockVersion: 0, salesOperationalEligible: true })));
-    view.rerender(<VentasPage />);
-    expect(screen.getByTitle("Vista previa de etiquetas")).toBeInTheDocument();
-    expect(mockedAxios.patch).not.toHaveBeenCalled();
-  });
-
   it("conserva el detalle abierto cuando cambia solo la clasificación de Atención", async () => {
     const view = render(<VentasPage />);
     await openAllSales();
@@ -647,16 +474,15 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     }
     fireEvent.click(within(panel).getAllByRole("checkbox")[0]);
     fireEvent.click(within(panel).getByRole("button", { name: /Imprimir seleccionados \(3\)/ }));
-    await waitFor(() => expect(mockedAxios.get).toHaveBeenCalledTimes(3));
-    expect(mockedAxios.get.mock.calls.map(([url]) => url)).toEqual([
-      "http://ventas/order-header/angela/receipt",
-      "http://ventas/order-header/o-2/receipt", "http://ventas/order-header/o-1/receipt",
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(lastLabelsRequest().orders).toEqual([
+      { id: "angela", orderNumber: "ORD-152907" },
+      { id: "o-2", orderNumber: "ORD-002" },
+      { id: "o-1", orderNumber: "ORD-001" },
     ]);
     expect(toast.error).not.toHaveBeenCalled();
+    expect(mockedAxios.get).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
-    // FEAT-40 F0: la impresión directa también pasa la tienda de cada pedido.
-    await waitFor(() => expect(printReceipts).toHaveBeenCalledTimes(1));
-    expect(jest.mocked(printReceipts).mock.calls[0][0].map((receipt) => receipt.labelContext?.storeId)).toEqual(["store-1", "store-1", "store-1"]);
   });
 
   it("un usuario sin permiso de Atención puede abrir una venta confirmada sin redirección", async () => {
@@ -722,6 +548,7 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /Imprimir seleccionados \(1\)/ }));
     expect(toast.error).toHaveBeenCalledWith("No se pueden imprimir 1 venta(s) (ORD-001): su stock aún no está reservado. Márcalas como Preparado con «Cambiar estado» y luego imprime las etiquetas.");
+    expect(mockOpenLabels).not.toHaveBeenCalled();
     expect(mockedAxios.get).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
   });
@@ -736,6 +563,7 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     for (const row of rows) fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /Imprimir seleccionados \(2\)/ }));
     expect(toast.error).toHaveBeenCalledWith("No se pueden imprimir 2 venta(s) (ORD-002, ORD-001): su stock aún no está reservado. Márcalas como Preparado con «Cambiar estado» y luego imprime las etiquetas.");
+    expect(mockOpenLabels).not.toHaveBeenCalled();
     expect(mockedAxios.get).not.toHaveBeenCalled();
     expect(mockedAxios.patch).not.toHaveBeenCalled();
   });
@@ -772,72 +600,50 @@ describe("Ventas — detalle y acciones solo de ventas confirmadas", () => {
     expect(within(row).getByRole("button", { name: "Ver detalle del pedido ORD-152728" })).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(within(panel).getByRole("button", { name: /Imprimir seleccionados \(1\)/ }));
-    await waitFor(() => expect(mockedAxios.get).toHaveBeenCalledWith("http://ventas/order-header/elisa/receipt"));
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    expect(lastLabelsRequest().orders).toEqual([{ id: "elisa", orderNumber: "ORD-152728" }]);
   });
 });
 
 
 describe("Ventas — impresión genérica pendiente de terminar", () => {
-  it.each(["sin confirmación física", "otra página", "solo clasificación CC"] as const)("revalida la impresión retenida si cambia a %s", async (change) => {
+  it.each(["sin confirmación física", "otra página", "solo clasificación CC"] as const)("revalida el isCurrent del modal si cambia a %s", async (change) => {
     const orders: BusinessSalesOrder[] = Array.from({ length: 12 }, (_, index) => ({
       ...makeOrder(`race-${index}`, `ORD-RACE-${index}`, `2026-09-${String(index + 1).padStart(2, "0")}T10:00:00.000Z`),
       salesOperationalEligible: true,
     }));
     useFixtureOrders(orders);
-    let finishPrint!: () => void;
-    const printNow = jest.fn();
-    const printMock = jest.mocked(printReceipts);
-    printMock.mockImplementationOnce(async (_receipts, _company, printWindow, isCurrent) => {
-      // window.onload runs after the helper returns. Hold that boundary without
-      // leaving an unresolved React act scope in the synthetic print helper.
-      finishPrint = () => {
-        if (!isCurrent?.()) { printWindow?.close(); return; }
-        printNow();
-      };
-    });
     const view = render(<VentasPage />);
-    try {
-      const panel = await openAllSales();
-      const row = (await within(panel).findByText("ORD-RACE-11")).closest("tr")!;
-      fireEvent.click(within(row).getByRole("checkbox"));
-      fireEvent.click(within(panel).getByRole("button", { name: /Imprimir seleccionados \(1\)/ }));
-      await waitFor(() => expect(printMock).toHaveBeenCalledTimes(1));
-      const isCurrent = printMock.mock.calls[0][3]!;
-      const printWindow = jest.mocked(openPrintWindow).mock.results.at(-1)!.value as Window;
-      expect(isCurrent()).toBe(true);
+    const panel = await openAllSales();
+    const row = (await within(panel).findByText("ORD-RACE-11")).closest("tr")!;
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(within(panel).getByRole("button", { name: /Imprimir seleccionados \(1\)/ }));
+    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+    const { isCurrent } = lastLabelsRequest();
+    expect(isCurrent!()).toBe(true);
 
-      if (change === "sin confirmación física") {
-        useFixtureOrders(orders.map((order) => order.id === "race-11"
-          ? { ...order, externalSource: "shopify", shopifyCommercialGate: true, commercialCommittedAt: null, stockVersion: 0, salesOperationalEligible: false, subEstadoCc: "por_confirmar" }
-          : order));
-        view.rerender(<VentasPage />);
-        expect(screen.queryByText("ORD-RACE-11")).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Ver detalle del pedido ORD-RACE-11" })).not.toBeInTheDocument();
-      } else if (change === "solo clasificación CC") {
-        useFixtureOrders(orders.map((order) => order.id === "race-11"
-          ? { ...order, ccConfirmadoAt: "2026-09-23T11:00:00.000Z", stockVersion: 1, salesOperationalEligible: true, subEstadoCc: "entrega_lima" }
-          : order));
-        view.rerender(<VentasPage />);
-        const updatedRow = screen.getByText("ORD-RACE-11").closest("tr")!;
-        expect(within(updatedRow).queryByText(/^En Atención/)).not.toBeInTheDocument();
-        expect(within(updatedRow).getByRole("button", { name: "Anular PENDIENTE" })).toBeInTheDocument();
-        expect(within(updatedRow).getByRole("button", { name: "Ver detalle del pedido ORD-RACE-11" })).toBeEnabled();
-      } else {
-        fireEvent.click(screen.getByRole("button", { name: "2" }));
-        await screen.findByText("ORD-RACE-0");
-      }
-      expect(isCurrent()).toBe(change === "solo clasificación CC");
-      await act(async () => { finishPrint(); });
-      if (change === "solo clasificación CC") {
-        expect(printNow).toHaveBeenCalledTimes(1);
-      } else {
-        await waitFor(() => expect(printWindow.close).toHaveBeenCalled());
-        expect(printNow).not.toHaveBeenCalled();
-      }
-      expect(mockedAxios.patch).not.toHaveBeenCalled();
-      expect(mockedAxios.post).not.toHaveBeenCalled();
-    } finally {
-      printMock.mockReset().mockResolvedValue(undefined);
+    if (change === "sin confirmación física") {
+      useFixtureOrders(orders.map((order) => order.id === "race-11"
+        ? { ...order, externalSource: "shopify", shopifyCommercialGate: true, commercialCommittedAt: null, stockVersion: 0, salesOperationalEligible: false, subEstadoCc: "por_confirmar" }
+        : order));
+      view.rerender(<VentasPage />);
+      expect(screen.queryByText("ORD-RACE-11")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Ver detalle del pedido ORD-RACE-11" })).not.toBeInTheDocument();
+    } else if (change === "solo clasificación CC") {
+      useFixtureOrders(orders.map((order) => order.id === "race-11"
+        ? { ...order, ccConfirmadoAt: "2026-09-23T11:00:00.000Z", stockVersion: 1, salesOperationalEligible: true, subEstadoCc: "entrega_lima" }
+        : order));
+      view.rerender(<VentasPage />);
+      const updatedRow = screen.getByText("ORD-RACE-11").closest("tr")!;
+      expect(within(updatedRow).queryByText(/^En Atención/)).not.toBeInTheDocument();
+      expect(within(updatedRow).getByRole("button", { name: "Anular PENDIENTE" })).toBeInTheDocument();
+      expect(within(updatedRow).getByRole("button", { name: "Ver detalle del pedido ORD-RACE-11" })).toBeEnabled();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "2" }));
+      await screen.findByText("ORD-RACE-0");
     }
+    expect(isCurrent!()).toBe(change === "solo clasificación CC");
+    expect(mockedAxios.patch).not.toHaveBeenCalled();
+    expect(mockedAxios.post).not.toHaveBeenCalled();
   });
 });

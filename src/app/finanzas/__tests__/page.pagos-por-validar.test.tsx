@@ -85,10 +85,6 @@ jest.mock("@/components/modals/PaymentVerificationModal", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("@/utils/bulk-receipt-printer", () => ({
-  openPrintWindow: jest.fn(),
-  printReceipts: jest.fn(),
-}));
 
 // ── Imports bajo prueba (después de los mocks) ────────────────────────────────
 
