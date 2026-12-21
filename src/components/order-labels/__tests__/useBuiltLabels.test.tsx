@@ -65,7 +65,8 @@ afterEach(() => {
 });
 
 it("pide plantillas frescas y los pedidos una sola vez, y arma la pestaña pedida", async () => {
-  client.setQueryData(orderLabelsKeys.templates("co-1"), templatesResponse({ enabled: false }));
+  // Plantillas viejas en la caché (picking en 10 × 10): si las usara en vez de pedir las frescas, el grupo no sería 10x15.
+  client.setQueryData(orderLabelsKeys.templates("co-1"), templatesResponse({ picking: defaultTemplate("picking", { size: "10x10" }) }));
   const { result, rerender } = renderHook(({ tipo }) => useBuiltLabels(orders, tipo), { wrapper, initialProps: { tipo: "picking" as LabelTipo } });
   await waitFor(() => expect(result.current.state.status).toBe("ready"));
   expect(fetchLabelTemplates).toHaveBeenCalledTimes(1);            // staleTime 0: no usa la caché

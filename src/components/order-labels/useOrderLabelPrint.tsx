@@ -3,13 +3,12 @@
 /**
  * FEAT-40 F5 — el hook de cada pantalla que imprime etiquetas (contratos §8, plan-F5 Tarea 3).
  *
- * - `enabled` copia `useOrderLabelsEnabled()`: con `false`, la pantalla imprime como hoy (ruta vieja).
  * - `open(request)` monta el modal con una clave nueva: cada apertura carga de cero (las plantillas frescas y los
  *   pedidos; `useBuiltLabels` carga una vez por montaje). Si ya había uno abierto, antes llama al `onClose` de ese
  *   (preflight m6(d)).
  * - `close()` desmonta el modal y llama al `onClose` del pedido una sola vez. Es estable (sirve en efectos).
- * - `dialog` se muestra mientras haya un pedido, sin mirar `enabled`: la carga fresca de plantillas puede apagar la
- *   bandera con el modal abierto y el modal sigue (preflight m3: se imprime igual).
+ * - `dialog` se muestra mientras haya un pedido: no espera a las plantillas (las pide el modal). Si no llegan, el modal
+ *   muestra el error con «Reintentar».
  * - P2(a): guarda la empresa y el usuario de la sesión al abrir. Si cambian (o se cierra la sesión) con el modal
  *   abierto, deja de mostrarlo en ese mismo render y lo cierra (con su `onClose`).
  * - `currentTab()` dice qué pestaña muestra el modal abierto (la inicial al abrir; después, la que eligió el usuario) o
@@ -18,14 +17,11 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useOrderLabelsEnabled } from "@/hooks/useOrderLabels";
 import type { LabelTipo } from "@/lib/order-labels/types";
 import { OrderLabelPrintDialog } from "./OrderLabelPrintDialog";
 import type { OrderLabelPrintRequest } from "./types";
 
 export interface OrderLabelPrint {
-  /** = `useOrderLabelsEnabled()`. */
-  enabled: boolean;
   /** Abre el modal; reemplaza un pedido abierto. */
   open: (request: OrderLabelPrintRequest) => void;
   /** Cierra y llama a `request.onClose` una vez. */
@@ -49,7 +45,6 @@ interface Opened extends Session {
 const sameSession = (a: Session, b: Session) => a.companyId === b.companyId && a.userId === b.userId;
 
 export function useOrderLabelPrint(): OrderLabelPrint {
-  const enabled = useOrderLabelsEnabled();
   const { auth } = useAuth();
   const companyId = auth?.company?.id ?? null;
   const userId = auth?.user?.id ?? null;
@@ -101,5 +96,5 @@ export function useOrderLabelPrint(): OrderLabelPrint {
       <OrderLabelPrintDialog key={opened.seq} {...opened.request} onClose={close} onTabChange={trackTab} />
     ) : null;
 
-  return { enabled, open, close, dialog, currentTab };
+  return { open, close, dialog, currentTab };
 }

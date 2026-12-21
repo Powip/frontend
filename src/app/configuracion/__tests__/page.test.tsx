@@ -1,11 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAgenteClave } from "@/features/agente/useAgenteClave";
-import { useOrderLabelsEnabled } from "@/hooks/useOrderLabels";
 import ConfiguracionPage from "../page";
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
-jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: jest.fn(() => false) }));
 jest.mock("@/components/header/HeaderConfig", () => ({ HeaderConfig: () => null }));
 jest.mock("../_components/HelpSection", () => ({ HelpHeaderLink: () => null, HelpSection: () => null }));
 let mockCrmAllowed = false;
@@ -17,8 +15,6 @@ const asRole = (role: string, email?: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // Sin la bandera por defecto: lo que fije un test no se filtra a los demás.
-  jest.mocked(useOrderLabelsEnabled).mockReturnValue(false);
 });
 
 afterEach(() => jest.useRealTimers());
@@ -84,13 +80,10 @@ describe("Configuración (hub)", () => {
 
 describe("Etiquetas e impresión", () => {
   const ETIQUETAS_HREF = "/configuracion/etiquetas";
-  const withFlag = (now: string) => {
-    jest.useFakeTimers({ now: new Date(now) });
-    jest.mocked(useOrderLabelsEnabled).mockReturnValue(true);
-  };
+  const at = (now: string) => jest.useFakeTimers({ now: new Date(now) });
 
-  it("admin con la bandera: tarjeta con «Nuevo» hasta el 31-01-2027", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+  it("el administrador ve la tarjeta con «Nuevo» hasta el 31-01-2027", () => {
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const link = screen.getByText("Etiquetas e impresión").closest("a");
@@ -101,7 +94,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("después de la fecha, sin «Nuevo» y sin el borde destacado, pero la tarjeta sigue", () => {
-    withFlag("2027-02-01T12:00:00-05:00");
+    at("2027-02-01T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const link = screen.getByText("Etiquetas e impresión").closest("a");
@@ -113,7 +106,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("la fecha se cuenta en hora de Lima (-05:00): el último minuto del 31-01 aún muestra «Nuevo»; el siguiente, no", () => {
-    withFlag("2027-02-01T04:59:00Z"); // 23:59 del 31-01 en Lima
+    at("2027-02-01T04:59:00Z"); // 23:59 del 31-01 en Lima
     asRole("ADMINISTRADOR");
     const { unmount } = render(<ConfiguracionPage />);
     expect(screen.getByText("Nuevo")).toBeInTheDocument();
@@ -124,22 +117,23 @@ describe("Etiquetas e impresión", () => {
     expect(screen.getByText("Etiquetas e impresión")).toBeInTheDocument();
   });
 
-  it("sin la bandera o sin rol admin, no hay tarjeta", () => {
-    jest.useFakeTimers({ now: new Date("2027-01-10T12:00:00-05:00") });
-    asRole("ADMINISTRADOR"); // bandera apagada
-    const { unmount } = render(<ConfiguracionPage />);
-    expect(screen.queryByText("Etiquetas e impresión")).not.toBeInTheDocument();
-    expect(screen.queryByText("Nuevo")).toBeNull();
-    unmount();
-    jest.mocked(useOrderLabelsEnabled).mockReturnValue(true);
-    asRole("OPERACIONES"); // bandera prendida, sin rol admin
+  it("un administrador ve «Etiquetas e impresión» sin bandera", () => {
+    at("2027-01-10T12:00:00-05:00");
+    asRole("ADMINISTRADOR");
+    render(<ConfiguracionPage />);
+    expect(screen.getByText("Etiquetas e impresión").closest("a")).toHaveAttribute("href", ETIQUETAS_HREF);
+  });
+
+  it("sin rol de administrador no hay tarjeta", () => {
+    at("2027-01-10T12:00:00-05:00");
+    asRole("OPERACIONES");
     render(<ConfiguracionPage />);
     expect(screen.queryByText("Etiquetas e impresión")).not.toBeInTheDocument();
     expect(screen.queryByText("Nuevo")).toBeNull();
   });
 
   it("va al final de la lista, después de «Integraciones» (R6b, como en el mockup)", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     const { unmount } = render(<ConfiguracionPage />);
     let hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
@@ -159,7 +153,7 @@ describe("Etiquetas e impresión", () => {
   });
 
   it("las demás tarjetas se ven igual: sin «relative» ni borde destacado", () => {
-    withFlag("2027-01-10T12:00:00-05:00");
+    at("2027-01-10T12:00:00-05:00");
     asRole("ADMINISTRADOR");
     render(<ConfiguracionPage />);
     const card = screen.getByText("Integraciones").closest("a")?.querySelector('[data-slot="card"]');

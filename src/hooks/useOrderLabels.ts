@@ -43,12 +43,3 @@ export function useLabelTemplates(): UseQueryResult<LabelTemplatesResponse> {
   const client = useContext(QueryClientContext);
   return useQuery({ ...labelTemplatesQuery(companyId ?? ""), enabled: Boolean(client && companyId) }, client ?? DETACHED_CLIENT);
 }
-
-/**
- * `false` mientras carga, sin datos o si la primera carga falla; si una recarga posterior falla, conserva el último
- * valor del servidor para esa empresa. También `false` con la bandera apagada o sin QueryClientProvider: las
- * pantallas imprimen como hoy.
- */
-export function useOrderLabelsEnabled(): boolean {
-  return useLabelTemplates().data?.enabled === true;
-}

@@ -5,7 +5,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
 import { tokenStore } from "@/lib/tokenStore";
 import { fetchLabelTemplates } from "@/services/orderLabelsService";
-import { labelTemplatesQuery, orderLabelsKeys, useLabelTemplates, useOrderLabelsEnabled } from "../useOrderLabels";
+import { labelTemplatesQuery, orderLabelsKeys, useLabelTemplates } from "../useOrderLabels";
 
 let mockCompanyId: string | null = "co-1";
 jest.mock("@/contexts/AuthContext", () => ({
@@ -33,8 +33,8 @@ describe("useOrderLabels", () => {
   it("pide las plantillas con la clave [order-labels, templates, empresa]", async () => {
     jest.mocked(fetchLabelTemplates).mockResolvedValue(templatesResponse());
     const { client, wrapper } = makeWrapper();
-    const { result } = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper });
-    await waitFor(() => expect(result.current.on).toBe(true));
+    const { result } = renderHook(() => useLabelTemplates(), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(fetchLabelTemplates).toHaveBeenCalledWith();
     expect(orderLabelsKeys.templates("co-1")).toEqual(["order-labels", "templates", "co-1"]);
     expect(orderLabelsKeys.all).toEqual(["order-labels"]);
@@ -49,31 +49,30 @@ describe("useOrderLabels", () => {
     expect(orderLabelsKeys.templates("co-1").slice(0, orderLabelsKeys.templatesAll.length)).toEqual(orderLabelsKeys.templatesAll);
   });
 
-  it("bandera apagada, error o carga → false (las pantallas imprimen como hoy)", async () => {
-    jest.mocked(fetchLabelTemplates).mockResolvedValueOnce(templatesResponse({ enabled: false }));
-    const off = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
-    expect(off.result.current.on).toBe(false);
-    await waitFor(() => expect(off.result.current.q.isSuccess).toBe(true));
-    expect(off.result.current.q.data?.enabled).toBe(false);
-    expect(off.result.current.on).toBe(false);
+  it("mientras carga no hay datos; si la primera carga falla queda en error sin datos", async () => {
+    jest.mocked(fetchLabelTemplates).mockResolvedValueOnce(templatesResponse());
+    const loading = renderHook(() => useLabelTemplates(), { wrapper: makeWrapper().wrapper });
+    expect(loading.result.current.data).toBeUndefined();
+    expect(loading.result.current.isPending).toBe(true);
+    await waitFor(() => expect(loading.result.current.isSuccess).toBe(true));
 
     jest.mocked(fetchLabelTemplates).mockRejectedValueOnce(new Error("caído"));
-    const failed = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
-    await waitFor(() => expect(failed.result.current.q.isError).toBe(true));
-    expect(failed.result.current.on).toBe(false);
+    const failed = renderHook(() => useLabelTemplates(), { wrapper: makeWrapper().wrapper });
+    await waitFor(() => expect(failed.result.current.isError).toBe(true));
+    expect(failed.result.current.data).toBeUndefined();
   });
 
   it("sin QueryClientProvider no rompe ni pide nada", () => {
-    const { result } = renderHook(() => useOrderLabelsEnabled());
-    expect(result.current).toBe(false);
+    const { result } = renderHook(() => useLabelTemplates());
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.fetchStatus).toBe("idle");
     expect(fetchLabelTemplates).not.toHaveBeenCalled();
   });
 
   it("sin empresa en la sesión no pide nada", async () => {
     mockCompanyId = null;
-    const { result } = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
-    expect(result.current.on).toBe(false);
-    expect(result.current.q.fetchStatus).toBe("idle");
+    const { result } = renderHook(() => useLabelTemplates(), { wrapper: makeWrapper().wrapper });
+    expect(result.current.fetchStatus).toBe("idle");
     expect(fetchLabelTemplates).not.toHaveBeenCalled();
   });
 
@@ -112,15 +111,15 @@ describe("useOrderLabels", () => {
       jest
         .mocked(fetchLabelTemplates)
         .mockResolvedValueOnce(templatesResponse())
-        .mockResolvedValueOnce(templatesResponse({ enabled: false }));
+        .mockResolvedValueOnce(templatesResponse({ couriers: [] }));
       const { result } = renderHook(() => useLabelTemplates(), { wrapper: appWrapper() });
-      await waitFor(() => expect(result.current.data?.enabled).toBe(true));
+      await waitFor(() => expect(result.current.data?.couriers).toHaveLength(2));
 
       const later = Date.now() + 61_000;
       jest.spyOn(Date, "now").mockReturnValue(later);
       refocus();
 
-      await waitFor(() => expect(result.current.data?.enabled).toBe(false));
+      await waitFor(() => expect(result.current.data?.couriers).toHaveLength(0));
       expect(fetchLabelTemplates).toHaveBeenCalledTimes(2);
     });
 
@@ -143,9 +142,9 @@ describe("useOrderLabels", () => {
     try {
       sessionOf("co-2");
       await expect(labelTemplatesQuery("co-1").queryFn()).rejects.toThrow();
-      const { result } = renderHook(() => ({ q: useLabelTemplates(), on: useOrderLabelsEnabled() }), { wrapper: makeWrapper().wrapper });
-      await waitFor(() => expect(result.current.q.isError).toBe(true));
-      expect(result.current.on).toBe(false);
+      const { result } = renderHook(() => useLabelTemplates(), { wrapper: makeWrapper().wrapper });
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(result.current.data).toBeUndefined();
       expect(fetchLabelTemplates).not.toHaveBeenCalled();
       expect(axiosAuth.get).not.toHaveBeenCalled();
     } finally {

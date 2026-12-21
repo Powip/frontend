@@ -88,7 +88,7 @@ export const setBlock = (t: LabelTemplate, id: string, patch: { on?: boolean; fi
 export const shalomVariant = (over: Partial<LabelTemplate> = {}): LabelTemplate =>
   defaultTemplate("despacho", { id: "tpl-shalom", courier_id: "cour-shalom", is_default: false, size: "10x10", ...over });
 export const templatesResponse = (over: Partial<LabelTemplatesResponse> = {}): LabelTemplatesResponse => ({
-  enabled: true, picking: defaultTemplate("picking"), despacho: { general: defaultTemplate("despacho"), variants: [] },
+  picking: defaultTemplate("picking"), despacho: { general: defaultTemplate("despacho"), variants: [] },
   couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-indriver", name: "Indriver 1" }],
   paper_sizes: [{ id: "ps-100x120", nombre: "Rollo 10 × 12", ancho_mm: 100, alto_mm: 120 }], ...over,
 });
