@@ -5,6 +5,7 @@ import {
   getDinsidesLabel,
   listDinsidesShipments,
   normalizeDinsidesAccount,
+  pullDinsidesShipments,
   normalizeDinsidesTimeline,
   toDinsidesUiError,
   validateDinsidesShipment,
@@ -96,6 +97,18 @@ describe("dinsidesService · llamadas", () => {
     expect(http.post).toHaveBeenLastCalledWith(expect.any(String), input, {
       headers: { "Idempotency-Key": "llave-1" },
     });
+  });
+
+  it("«Traer» manda el contexto solo si hay otras ventas con el mismo celular", async () => {
+    http.post.mockResolvedValue({ data: { results: [] } });
+    await pullDinsidesShipments(["a"]);
+    await pullDinsidesShipments(["a"], []);
+    await pullDinsidesShipments(["a"], ["b"]);
+    expect(http.post.mock.calls.map((c) => c[1])).toEqual([
+      { orderIds: ["a"] },
+      { orderIds: ["a"] },
+      { orderIds: ["a"], contextOrderIds: ["b"] },
+    ]);
   });
 
   it("la lista manda las ventas separadas por coma", async () => {

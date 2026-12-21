@@ -34,6 +34,7 @@ const districts = [
   { name: "Miraflores", hasCoverage: true },
   { name: "Rímac", hasCoverage: true },
   { name: "Santiago de Surco", hasCoverage: true },
+  { name: "Comas", hasCoverage: true },
 ];
 
 const order = (id: string, customer: Record<string, unknown> = {}) =>
@@ -78,41 +79,55 @@ beforeEach(() => {
 });
 
 describe("Registrar todos: dirección por fila", () => {
-  it("la venta sin dirección muestra la columna, avisa, se escribe a mano y se registra", async () => {
+  it("la venta sin dirección se completa sola, avisa y se registra con esa dirección", async () => {
     renderBulk([order("a"), order("sin", { address: null })]);
 
     expect(screen.getByRole("columnheader", { name: "Dirección" })).toBeInTheDocument();
-    expect(screen.getByTestId("dins-bulk-no-address")).toHaveTextContent("1 pedido");
     const box = screen.getByLabelText("Dirección del pedido P-sin");
-    expect(box).toHaveValue("");
-    expect(screen.getByLabelText("Dirección del pedido P-a")).toHaveValue(
-      "Jr. Sol 123, frente al parque",
+    expect(box).toHaveValue("Miraflores, Lima, Perú");
+    expect(screen.getByTestId("dins-bulk-auto-sin")).toHaveTextContent(
+      "La venta no tenía dirección: Dinsides coordina la ubicación con el cliente.",
     );
-
-    fireEvent.click(screen.getByTestId("dins-bulk-review"));
-    await waitFor(() => expect(stateOf("sin")).toBe("error"));
-    expect(stateOf("a")).toBe("listo");
-    expect(screen.getByTestId("dins-bulk-error-sin")).toHaveTextContent("dirección está incompleta");
-    expect(box).toHaveAttribute("aria-invalid", "true");
-    // La venta sin dirección no llegó a Dinsides.
-    expect(validate).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(box, { target: { value: "Av. Larco 345, piso 2" } });
-    expect(stateOf("sin")).toBe("sin-revisar");
+    expect(screen.queryByTestId("dins-bulk-auto-a")).not.toBeInTheDocument();
+    expect(screen.getByTestId("dins-bulk-auto-address")).toHaveTextContent(
+      "1 pedido no tenía dirección en la venta",
+    );
     expect(screen.queryByTestId("dins-bulk-no-address")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("dins-bulk-review"));
     await waitFor(() => expect(stateOf("sin")).toBe("listo"));
+    expect(stateOf("a")).toBe("listo");
+    expect(validate).toHaveBeenCalledTimes(2);
+
     fireEvent.click(screen.getByTestId("dins-bulk-register"));
     fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
     await waitFor(() => expect(stateOf("sin")).toBe("registrado"));
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         orderId: "sin",
-        direccion: { distrito: "Miraflores", linea: "Av. Larco 345, piso 2" },
+        direccion: { distrito: "Miraflores", linea: "Miraflores, Lima, Perú" },
       }),
       expect.anything(),
     );
+  });
+
+  it("escribir la dirección a mano quita el aviso de dirección automática", () => {
+    renderBulk([order("sin", { address: null })]);
+    fireEvent.change(screen.getByLabelText("Dirección del pedido P-sin"), {
+      target: { value: "Av. Larco 345, piso 2" },
+    });
+    expect(screen.queryByTestId("dins-bulk-auto-sin")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dins-bulk-auto-address")).not.toBeInTheDocument();
+  });
+
+  it("la venta que dice solo «Lima» sigue pidiendo distrito y dirección", () => {
+    renderBulk([order("l", { district: "Lima", address: "" })]);
+    expect(screen.getByTestId("dins-bulk-no-address")).toHaveTextContent("1 pedido");
+    expect(screen.queryByTestId("dins-bulk-auto-l")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Distrito del pedido P-l"), { target: { value: "Comas" } });
+    expect(screen.getByLabelText("Dirección del pedido P-l")).toHaveValue("Comas, Lima, Perú");
+    expect(screen.getByTestId("dins-bulk-auto-l")).toBeInTheDocument();
+    expect(screen.queryByTestId("dins-bulk-no-address")).not.toBeInTheDocument();
   });
 
   it("«Surco» de la venta queda elegido como «Santiago de Surco»", () => {
@@ -142,10 +157,12 @@ describe("Registrar todos: dirección por fila", () => {
     );
   });
 
-  it("con 120 pedidos sin dirección cuenta los 120 y ninguno llega a Dinsides", async () => {
+  it("con 120 pedidos sin dirección ni distrito cuenta los 120 y ninguno llega a Dinsides", async () => {
     jest.useFakeTimers();
     try {
-      renderBulk(Array.from({ length: 120 }, (_, i) => order(String(i), { address: "" })));
+      renderBulk(
+        Array.from({ length: 120 }, (_, i) => order(String(i), { address: "", district: "Lima" })),
+      );
       expect(screen.getByTestId("dins-bulk-no-address")).toHaveTextContent("120 pedidos");
       fireEvent.click(screen.getByTestId("dins-bulk-review"));
       await waitFor(

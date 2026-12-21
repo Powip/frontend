@@ -130,6 +130,23 @@ export function buildDinsidesDraft(
   };
 }
 
+/**
+ * Ventas de la guía que no se traen pero tienen el mismo celular que alguna que sí (al traer solo las seleccionadas).
+ * Ms-integrations las cuenta para no enlazar por celular un envío del portal a la venta equivocada.
+ */
+export function samePhoneOrderIds(orders: OrderDetail[], pulledIds: string[]): string[] {
+  const pulled = new Set(pulledIds);
+  const phones = new Set(
+    orders
+      .filter((order) => pulled.has(order.id))
+      .map((order) => dinsidesPhone(order.customer?.phoneNumber))
+      .filter((phone) => phone.length === 9),
+  );
+  return orders
+    .filter((order) => !pulled.has(order.id) && phones.has(dinsidesPhone(order.customer?.phoneNumber)))
+    .map((order) => order.id);
+}
+
 /** Envío vigente de cada venta (el anulado solo se muestra si no hay otro). */
 export function shipmentsByOrder(rows: DinsidesShipmentRow[]): Map<string, DinsidesShipmentRow> {
   const byOrder = new Map<string, DinsidesShipmentRow>();

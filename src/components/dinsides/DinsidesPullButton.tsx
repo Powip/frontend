@@ -12,6 +12,8 @@ interface Props {
   guideOrderIds: string[];
   /** Ventas que se traen: las seleccionadas o, si no hay selección, todas. */
   orderIds: string[];
+  /** Otras ventas de la guía con el mismo celular que alguna de `orderIds` (ver `samePhoneOrderIds`). */
+  contextOrderIds?: string[];
   hasSelection: boolean;
   /** Cuando termina: recargar la guía y sus ventas (estado, código y costo escritos en la venta). */
   onDone: () => void;
@@ -21,10 +23,16 @@ interface Props {
  * «Traer de Dinsides»: busca en Dinsides el envío de cada venta por su número de venta (también los hechos en el portal
  * de Dinsides), lo enlaza y trae estado y costo. No crea nada en Dinsides.
  */
-export function DinsidesPullButton({ guideOrderIds, orderIds, hasSelection, onDone }: Props) {
+export function DinsidesPullButton({
+  guideOrderIds,
+  orderIds,
+  contextOrderIds = [],
+  hasSelection,
+  onDone,
+}: Props) {
   const queryClient = useQueryClient();
   const pull = useMutation({
-    mutationFn: () => pullDinsidesShipments(orderIds),
+    mutationFn: () => pullDinsidesShipments(orderIds, contextOrderIds),
     onSuccess: async (items) => {
       const summary = pullSummary(items);
       if (summary.tone === "success") toast.success(summary.text);

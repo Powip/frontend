@@ -54,6 +54,9 @@ const row = (patch: Partial<BulkRow> = {}): BulkRow => ({
   linea: "Av. Larco 345, frente al parque",
   metodoCobro: "no_cobrar",
   montoCobro: "",
+  ventaLinea: "Av. Larco 345, frente al parque",
+  ventaProvincia: "Lima",
+  autoAddress: false,
   ...patch,
 });
 
@@ -81,16 +84,18 @@ describe("dirección del pedido", () => {
     expect(localProblems(row(), shared, districts, "2026-12-19").linea).toBeUndefined();
   });
 
-  it("la fila de venta sin dirección sale vacía (para escribirla a mano)", () => {
-    const order = {
-      id: "o1",
-      orderNumber: "P-1",
-      customer: { fullName: "Ana", phoneNumber: "987654321", district: "Miraflores", address: null },
-      payments: [],
-      grandTotal: 0,
-    } as unknown as OrderDetail;
-    const [built] = buildBulkRows([order], districts);
-    expect(built.linea).toBe("");
+  it("la venta sin dirección sale con la dirección automática del distrito; sin distrito, vacía", () => {
+    const order = (district: string) =>
+      ({
+        id: `o-${district}`,
+        orderNumber: "P-1",
+        customer: { fullName: "Ana", phoneNumber: "987654321", district, address: null },
+        payments: [],
+        grandTotal: 0,
+      }) as unknown as OrderDetail;
+    const [withDistrict, withoutDistrict] = buildBulkRows([order("Miraflores"), order("Lima")], districts);
+    expect(withDistrict).toMatchObject({ linea: "Miraflores, Lima, Perú", autoAddress: true });
+    expect(withoutDistrict).toMatchObject({ linea: "", autoAddress: false });
   });
 });
 

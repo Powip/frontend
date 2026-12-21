@@ -36,6 +36,7 @@ import {
   buildBulkRows,
   bulkIdempotencyKey,
   callWithRetry,
+  editBulkRow,
   localProblems,
   resultFromError,
   runInBatches,
@@ -185,6 +186,9 @@ export default function DinsidesBulkRegister({
         linea: "",
         metodoCobro: "no_cobrar",
         montoCobro: "",
+        ventaLinea: "",
+        ventaProvincia: "",
+        autoAddress: false,
       },
       shared,
       districts,
@@ -210,7 +214,7 @@ export default function DinsidesBulkRegister({
 
   const editRow = useCallback(
     (orderId: string, patch: Partial<BulkRow>) => {
-      setRows((prev) => prev.map((row) => (row.orderId === orderId ? { ...row, ...patch } : row)));
+      setRows((prev) => prev.map((row) => (row.orderId === orderId ? editBulkRow(row, patch) : row)));
       // Lo corregido hay que revisarlo otra vez.
       patchResult(orderId, undefined);
       setConfirming(false);
@@ -403,6 +407,9 @@ export default function DinsidesBulkRegister({
   const failedRows = rows.filter((row) => effective[row.orderId]?.state === "fallo");
   const noAddressCount = rows.filter(
     (row) => effective[row.orderId]?.state !== "registrado" && addressMissing(row.linea),
+  ).length;
+  const autoAddressCount = rows.filter(
+    (row) => effective[row.orderId]?.state !== "registrado" && row.autoAddress,
   ).length;
 
   const registeredCodes = rows
@@ -601,6 +608,19 @@ export default function DinsidesBulkRegister({
         </p>
       )}
 
+      {autoAddressCount > 0 && (
+        <p
+          className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-900 dark:border-yellow-700 dark:bg-yellow-500/10 dark:text-yellow-200"
+          data-testid="dins-bulk-auto-address"
+        >
+          {autoAddressCount === 1
+            ? "1 pedido no tenía dirección en la venta:"
+            : `${autoAddressCount} pedidos no tenían dirección en la venta:`}{" "}
+          se completó con el distrito y Dinsides coordina la ubicación con el cliente. Si la tienes, escríbela en
+          la columna «Dirección».
+        </p>
+      )}
+
       {/* Botones y avance */}
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -760,7 +780,12 @@ export default function DinsidesBulkRegister({
               <th className="w-[112px] px-2 py-2 font-medium">Celular</th>
               <th className="w-[170px] px-2 py-2 font-medium">Distrito</th>
               <th className="w-[240px] px-2 py-2 font-medium">Dirección</th>
-              <th className="w-[210px] px-2 py-2 font-medium">¿Se cobra al entregar?</th>
+              <th
+                className="w-[210px] px-2 py-2 font-medium"
+                title="Lo que Dinsides le cobra al cliente por el pedido (el saldo pendiente). El costo del envío va aparte."
+              >
+                Cobro contra entrega
+              </th>
               <th className="w-[170px] px-2 py-2 font-medium">Estado</th>
             </tr>
           </thead>
@@ -886,6 +911,14 @@ const BulkTableRow = memo(function BulkTableRow({
             className={cn("h-8 px-2 text-xs", invalid("linea"))}
             onChange={(e) => onEdit(row.orderId, { linea: e.target.value })}
           />
+          {row.autoAddress && (
+            <p
+              className="mt-0.5 text-[11px] leading-tight text-yellow-800 dark:text-yellow-300"
+              data-testid={`dins-bulk-auto-${row.orderId}`}
+            >
+              La venta no tenía dirección: Dinsides coordina la ubicación con el cliente.
+            </p>
+          )}
         </td>
         <td className="px-2 py-1">
           <div className="flex gap-1">

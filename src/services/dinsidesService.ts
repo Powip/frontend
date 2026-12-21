@@ -498,10 +498,17 @@ export interface DinsidesPullItem {
 }
 
 /** «Traer de Dinsides»: enlaza a cada venta su envío de Dinsides (también los del portal) y trae estado y costo. */
-export async function pullDinsidesShipments(orderIds: string[]): Promise<DinsidesPullItem[]> {
-  return (
-    await axiosAuth.post<{ results: DinsidesPullItem[] }>(`${BASE}/shipments/pull`, { orderIds })
-  ).data.results;
+/**
+ * «Traer de Dinsides». `contextOrderIds`: otras ventas de la guía con el mismo celular que no se traen; Dinsides las usa
+ * para no enlazar un envío del portal a la venta equivocada. Solo se manda si hay alguna.
+ */
+export async function pullDinsidesShipments(
+  orderIds: string[],
+  contextOrderIds: string[] = [],
+): Promise<DinsidesPullItem[]> {
+  const body = contextOrderIds.length > 0 ? { orderIds, contextOrderIds } : { orderIds };
+  return (await axiosAuth.post<{ results: DinsidesPullItem[] }>(`${BASE}/shipments/pull`, body)).data
+    .results;
 }
 
 export async function getDinsidesShipment(trackingCode: string): Promise<DinsidesShipmentData> {

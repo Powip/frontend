@@ -104,6 +104,14 @@ beforeEach(() => {
 });
 
 describe("Registrar todos en Dinsides", () => {
+  it("la columna del cobro se llama «Cobro contra entrega» y explica que el envío va aparte", () => {
+    renderBulk([order("a")]);
+    expect(screen.getByRole("columnheader", { name: "Cobro contra entrega" })).toHaveAttribute(
+      "title",
+      "Lo que Dinsides le cobra al cliente por el pedido (el saldo pendiente). El costo del envío va aparte.",
+    );
+  });
+
   it("revisa todos, marca los que tienen error con su motivo y no los registra", async () => {
     renderBulk([
       order("ok"),
