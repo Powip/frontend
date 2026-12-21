@@ -18,6 +18,8 @@ import {
   MENSAJE_SOLO_ADMIN_LOTE,
   MENSAJE_VACIO,
   UNDO_MS,
+  agruparVouchers,
+  comoVoucher,
   cuentaLabel,
   csvDownload,
   haceX,
@@ -99,14 +101,18 @@ export function ValidarPagosScreen() {
   const avisos = useQuery({ queryKey: ["vp-avisos"], queryFn: validarPagosService.avisos, enabled: yo.isSuccess, refetchInterval: 60_000 });
 
   const items = useMemo(() => {
-    const base = lista.data?.items ?? [];
+    const base = agruparVouchers(lista.data?.items ?? []);
     return pestana === "POR_VALIDAR" && chipDef.tipo === "anticipo" ? base.filter((i) => i.tipo === "ANTICIPO") : base;
   }, [lista.data, pestana, chipDef]);
 
   // Selección: si no existe en la lista, toma la primera.
   useEffect(() => {
     if (pestana === "PRECUADRE") return;
-    if (!items.find((i) => i.id === selId)) setSelId(items[0]?.id ?? null);
+    // En un voucher la fila es la de cualquiera de sus pagos: se conserva la selección del grupo.
+    if (!items.find((i) => i.id === selId)) {
+      const grupo = items.find((i) => i.voucher?.pedidos.some((o) => o.pagoId === selId));
+      setSelId(grupo?.id ?? items[0]?.id ?? null);
+    }
   }, [items, selId, pestana]);
 
   const det = useQuery({
@@ -114,7 +120,7 @@ export function ValidarPagosScreen() {
     queryFn: () => validarPagosService.detalle(selId as string),
     enabled: !!selId && pestana !== "PRECUADRE",
   });
-  const actual = det.data && det.data.id === selId ? det.data : items.find((i) => i.id === selId) ?? null;
+  const actual = det.data && det.data.id === selId ? comoVoucher(det.data) : items.find((i) => i.id === selId) ?? null;
 
   const refrescar = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["vp-lista"] });
