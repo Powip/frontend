@@ -1,3 +1,5 @@
+// Tipos del comprobante del pedido. Antes vivían en printOrderLabel.ts (borrado en
+// frontend#594); los usan la nota de venta en PDF, la guía de salida y las pantallas.
 import { type OrderDeliveryDetails, type OrderPickupContact } from "@/interfaces/IOrder";
 import type { LabelBrandCompany } from "./orderLabelFormat";
 import type { PrintableReceiptItem, PrintableReceiptTracking } from "./receiptUnitCodes";
