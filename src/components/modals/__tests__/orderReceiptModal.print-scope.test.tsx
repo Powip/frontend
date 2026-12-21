@@ -360,13 +360,19 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(axios.patch).toHaveBeenCalledTimes(2);
   });
 
-  it("ya PREPARADO: beforePrint da true sin PATCH", async () => {
-    await openReceipt("PREPARADO");
-    clickPrint();
-    await expect(lastLabelsRequest().beforePrint!(["order-1"])).resolves.toBe(true);
-    expect(axios.patch).not.toHaveBeenCalled();
-    expect(toast.success).not.toHaveBeenCalled();
-  });
+  it.each(["PREPARADO", "LLAMADO", "ASIGNADO_A_GUIA", "EN_ENVIO", "ENTREGADO", "ANULADO"])(
+    "%s: beforePrint da true sin volver a PREPARADO (sin PATCH)",
+    async (status) => {
+      const onStatusChange = jest.fn();
+      await openReceipt(status, onStatusChange);
+      clickPrint();
+      expect(mockOpenLabels).toHaveBeenCalledTimes(1);
+      await expect(lastLabelsRequest().beforePrint!(["order-1"])).resolves.toBe(true);
+      expect(axios.patch).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(onStatusChange).not.toHaveBeenCalled();
+    },
+  );
 
   it("onClose libera la operación (release): cerrar después el comprobante ya no la cancela", async () => {
     // `release` saca la operación del alcance del comprobante: el cierre cancela solo las que siguen en él.
