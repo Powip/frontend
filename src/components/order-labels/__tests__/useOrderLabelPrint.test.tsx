@@ -40,7 +40,8 @@ it("open monta el modal, close lo desmonta y llama onClose una vez", async () =>
   expect(result.current.dialog).toBeNull();
   act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
   render(<>{result.current.dialog}</>);
-  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  // El modal se carga con `next/dynamic`: llega en una microtarea, no en el mismo render.
+  expect(await screen.findByText("ORD-1")).toBeInTheDocument();
   act(() => result.current.close());
   act(() => result.current.close());
   expect(result.current.dialog).toBeNull();
@@ -95,7 +96,7 @@ it("el «Cerrar» del modal pasa por close: lo desmonta y llama onClose una vez"
   }
   render(<Host />);
   act(() => screen.getByRole("button", { name: "abrir" }).click());
-  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  expect(await screen.findByText("ORD-1")).toBeInTheDocument();
   act(() => screen.getByRole("button", { name: "cerrar" }).click());
   expect(screen.queryByText("ORD-1")).toBeNull();
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -140,13 +141,15 @@ it("con la misma sesión, volver a renderizar no cierra el modal", () => {
 });
 
 describe("currentTab: la pestaña que muestra el modal abierto (para que una pantalla sepa si reabrir Picking al recargar)", () => {
-  it("null sin modal; la inicial al abrir; sigue los cambios de pestaña del modal; null al cerrar", () => {
+  it("null sin modal; la inicial al abrir; sigue los cambios de pestaña del modal; null al cerrar", async () => {
     const { result } = renderHook(() => useOrderLabelPrint());
     expect(result.current.currentTab()).toBeNull();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     expect(result.current.currentTab()).toBe("picking");
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    // El modal llega con `next/dynamic`: se espera a que esté antes de apretar sus botones.
+    const toDespacho = await screen.findByRole("button", { name: "a despacho" });
+    act(() => toDespacho.click());
     expect(result.current.currentTab()).toBe("despacho");
     act(() => screen.getByRole("button", { name: "a picking" }).click());
     expect(result.current.currentTab()).toBe("picking");
@@ -155,21 +158,23 @@ describe("currentTab: la pestaña que muestra el modal abierto (para que una pan
     expect(result.current.currentTab()).toBeNull();
   });
 
-  it("abrir otro pedido toma su pestaña inicial, aunque el anterior estuviera en otra", () => {
+  it("abrir otro pedido toma su pestaña inicial, aunque el anterior estuviera en otra", async () => {
     const { result } = renderHook(() => useOrderLabelPrint());
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "a despacho" }).click());
+    const toDespacho = await screen.findByRole("button", { name: "a despacho" });
+    act(() => toDespacho.click());
     view.unmount();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
     expect(result.current.currentTab()).toBe("picking");
   });
 
-  it("el «Cerrar» del modal y un cambio de sesión también la dejan en null", () => {
+  it("el «Cerrar» del modal y un cambio de sesión también la dejan en null", async () => {
     const { result, rerender } = renderHook(() => useOrderLabelPrint());
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "despacho" }));
     const view = render(<>{result.current.dialog}</>);
-    act(() => screen.getByRole("button", { name: "cerrar" }).click());
+    const close = await screen.findByRole("button", { name: "cerrar" });
+    act(() => close.click());
     view.unmount();
     expect(result.current.currentTab()).toBeNull();
     act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));

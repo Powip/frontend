@@ -56,8 +56,8 @@ import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
 import { asShippingRecipient } from "@/utils/shippingRecipient";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
-import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
-import type { OrderLabelPrintRequest, OrderLabelRef } from "@/components/order-labels/types";
+import { useHostedLabelPrint } from "@/components/order-labels/useHostedLabelPrint";
+import type { OrderLabelRef } from "@/components/order-labels/types";
 import type { LabelTipo } from "@/lib/order-labels/types";
 import { canSeeDeliveryModule } from "@/config/permissions.config";
 import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
@@ -340,43 +340,17 @@ export default function GuideDetailsModal({
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
-  // FEAT-40 F5: modal de etiquetas.
-  const labels = useOrderLabelPrint();
-  const closeLabels = labels.close;
-  /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
-  const openLabelsRequest = useRef<OrderLabelPrintRequest | null>(null);
-  /**
-   * El alcance de impresión (`beginPrint`) con el que se abrió el Picking de «Imprimir etiquetas» que sigue abierto: su
-   * `isCurrent` vale solo para ese. null con el rótulo (sin `isCurrent`) o sin modal. `sawLoading`: desde que caducó, ya
-   * arrancó una recarga (distingue una recarga que falló de una que todavía no empezó).
-   */
-  const pickingScope = useRef<{ beginPrint: typeof beginPrint; sawLoading: boolean } | null>(null);
-  const openLabels = (request: OrderLabelPrintRequest, scope: typeof beginPrint | null = null) => {
-    const tracked: OrderLabelPrintRequest = {
-      ...request,
-      onClose: () => {
-        if (openLabelsRequest.current === tracked) {
-          openLabelsRequest.current = null;
-          pickingScope.current = null;
-        }
-        request.onClose?.();
-      },
-    };
-    labels.open(tracked);
-    openLabelsRequest.current = tracked;
-    pickingScope.current = scope ? { beginPrint: scope, sawLoading: false } : null;
-  };
-  const closeOpenLabels = useCallback(() => {
-    openLabelsRequest.current = null;
-    pickingScope.current = null;
-    closeLabels();
-  }, [closeLabels]);
-  // P2(c): el modal de etiquetas (Picking o Despacho) no sobrevive a este modal ni a su guía: se cierra al cerrar este
-  // modal y al cambiar de guía, empresa o usuario. No mira el token: renovarlo solo recarga la misma guía.
-  const labelsHostKey = JSON.stringify([open, companyId, userId, guideId, orderId]);
-  useEffect(() => {
-    closeOpenLabels();
-  }, [labelsHostKey, closeOpenLabels]);
+  // FEAT-40 F5: modal de etiquetas. El alcance rastreado es el de impresión (`beginPrint`) con el que se abrió el Picking de
+  // «Imprimir etiquetas» que sigue abierto: su `isCurrent` vale solo para ese. null con el rótulo (sin `isCurrent`) o sin
+  // modal. `sawLoading`: desde que caducó, ya arrancó una recarga (distingue una recarga que falló de una que todavía no
+  // empezó). P2(c): el modal de etiquetas (Picking o Despacho) no sobrevive a este modal ni a su guía: se cierra al cerrar
+  // este modal y al cambiar de guía, empresa o usuario. No mira el token: renovarlo solo recarga la misma guía.
+  const {
+    labels,
+    open: openLabels,
+    close: closeOpenLabels,
+    tracked: trackedLabels,
+  } = useHostedLabelPrint<{ beginPrint: typeof beginPrint; sawLoading: boolean }>([open, companyId, userId, guideId, orderId]);
 
   // FEAT-26: costo de envío de los pedidos que ya están en EVA — el modal de
   // envío lo suma a los nuevos al actualizar quotedAmount de la guía.
@@ -1107,7 +1081,7 @@ export default function GuideDetailsModal({
         isCurrent: () => operation.isCurrent?.() ?? false,
         onClose: () => operation.release(),
       },
-      beginPrint,
+      { beginPrint, sawLoading: false },
     );
   };
 
@@ -1119,9 +1093,9 @@ export default function GuideDetailsModal({
   // ya no está en ella), se cierra con el aviso de siempre. El rótulo no lleva `isCurrent` ni ganchos: una recarga no
   // lo toca. Cerrar este modal o cambiar de guía, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
   useEffect(() => {
-    const scope = pickingScope.current;
-    const request = openLabelsRequest.current;
-    if (!request || !scope || scope.beginPrint === beginPrint) return;
+    const entry = trackedLabels();
+    const scope = entry?.scope;
+    if (!entry || !scope || scope.beginPrint === beginPrint) return;
     if (loading) {
       scope.sawLoading = true;
       return;
@@ -1130,7 +1104,7 @@ export default function GuideDetailsModal({
     scope.sawLoading = false; // esta recarga ya se atendió
     const tab = labels.currentTab();
     if (!tab) return;
-    const fresh = request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
+    const fresh = entry.request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
     if (loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
       openPickingLabels(fresh, tab);
       return;

@@ -125,7 +125,7 @@ function chooseProduct(value: string) {
 }
 
 describe.each([
-  { name: "PreparadosTab", Tab: PreparadosTab as unknown as ComponentType<OperationsTabProps>, status: "PREPARADO" as OrderStatus, tabKey: "preparados", extra: {} },
+  { name: "PreparadosTab", Tab: PreparadosTab as unknown as ComponentType<OperationsTabProps>, status: "PREPARADO" as OrderStatus, tabKey: "preparados", extra: { dispatchLabels: { templates: null } } },
   { name: "TransitTab (En camino)", Tab: TransitTab as unknown as ComponentType<OperationsTabProps>, status: "EN_ENVIO" as OrderStatus, tabKey: "en_camino", extra: { variant: "camino" } },
   { name: "ClosedTab (Entregados)", Tab: ClosedTab as unknown as ComponentType<OperationsTabProps>, status: "ENTREGADO" as OrderStatus, tabKey: "entregados", extra: { variant: "entregados" } },
 ])("$name — exportar seleccionados", ({ Tab, status, tabKey, extra }) => {

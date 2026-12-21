@@ -1084,10 +1084,7 @@ Estado: ${sale.status}
   };
 
   // Impresión masiva genérica (sin cambiar estado)
-  const handleBulkPrintForStatus = (
-    salesList: Sale[],
-    statusLabel: string,
-  ) => {
+  const handleBulkPrintForStatus = (salesList: Sale[]) => {
     const selectedSales = salesList.filter((s) => selectedSaleIds.has(s.id));
 
     if (selectedSales.length === 0) {
@@ -2477,9 +2474,7 @@ Estado: ${sale.status}
                         anulados.filter((s) => selectedSaleIds.has(s.id))
                           .length === 0 || isPrinting
                       }
-                      onClick={() =>
-                        handleBulkPrintForStatus(anulados, "ANULADO")
-                      }
+                      onClick={() => handleBulkPrintForStatus(anulados)}
                     >
                       <Printer className="h-4 w-4 mr-2" />
                       Imprimir seleccionados (
@@ -2577,9 +2572,7 @@ Estado: ${sale.status}
                         todasLasVentas.filter((s) => selectedSaleIds.has(s.id))
                           .length === 0 || isPrinting
                       }
-                      onClick={() =>
-                        handleBulkPrintForStatus(todasLasVentas, "TODAS")
-                      }
+                      onClick={() => handleBulkPrintForStatus(todasLasVentas)}
                     >
                       <Printer className="h-4 w-4 mr-2" />
                       Imprimir seleccionados (
