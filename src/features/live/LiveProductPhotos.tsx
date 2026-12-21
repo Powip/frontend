@@ -299,7 +299,7 @@ export default function LiveProductPhotos({
                 disabled={locked}
                 aria-label="Subir nueva foto"
                 onChange={(event) => {
-                  // Se copian antes de limpiar el campo: la lista del navegador se vacía con él.
+                  // Se copian antes de limpiar el campo, porque la lista del navegador se vacía con él.
                   void upload(Array.from(event.target.files ?? []));
                   event.target.value = "";
                 }}
