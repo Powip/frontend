@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton, OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
-import type { OrderDeliveryDetails, OrderHeader, OrderPickupContact } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
@@ -51,8 +51,6 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
-import { generateQR, generateBarcode, printGuideOrderLabels, type OrderReceipt } from "@/utils/printOrderLabel";
-import { buildGuideShippingLabelsDocument } from "@/utils/guideShippingLabels";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
@@ -342,8 +340,7 @@ export default function GuideDetailsModal({
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
-  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy; la
-  // vista pública no tiene empresa en la sesión, así que también imprime como hoy).
+  // FEAT-40 F5: modal nuevo de etiquetas.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
   /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
@@ -1115,13 +1112,12 @@ export default function GuideDetailsModal({
   };
 
   // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto el modal que abrió
-  // «Imprimir etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga), como en la
-  // ruta vieja (auditoría #53). Cuando la recarga termina, se vuelve a abrir en el mismo lugar, en la pestaña en la que
-  // está el usuario (Picking o Despacho), con un pedido de impresión nuevo armado como lo arma «Imprimir etiquetas» con
-  // los mismos pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó,
-  // un pedido ya no está en ella o la bandera se apagó), se cierra con el aviso de siempre. El rótulo no lleva
-  // `isCurrent` ni ganchos: una recarga no lo toca. Cerrar este modal o cambiar de guía, empresa o usuario lo cierra
-  // antes (efecto P2(c), que corre primero).
+  // «Imprimir etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga; auditoría
+  // #53). Cuando la recarga termina, se vuelve a abrir en el mismo lugar, en la pestaña en la que está el usuario
+  // (Picking o Despacho), con un pedido de impresión nuevo armado como lo arma «Imprimir etiquetas» con los mismos
+  // pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó o un pedido
+  // ya no está en ella), se cierra con el aviso de siempre. El rótulo no lleva `isCurrent` ni ganchos: una recarga no
+  // lo toca. Cerrar este modal o cambiar de guía, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
   useEffect(() => {
     const scope = pickingScope.current;
     const request = openLabelsRequest.current;
@@ -1135,166 +1131,35 @@ export default function GuideDetailsModal({
     const tab = labels.currentTab();
     if (!tab) return;
     const fresh = request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
-    if (labels.enabled && loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
+    if (loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
       openPickingLabels(fresh, tab);
       return;
     }
     closeOpenLabels();
     toast.info("La guía se actualizó. Vuelve a abrir la vista previa para imprimir.");
-    // Corre cuando cambia el alcance o la carga; la guía, sus pedidos y la bandera se leen de este render (el recargado).
+    // Corre cuando cambia el alcance o la carga; la guía y sus pedidos se leen de este render (el recargado).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beginPrint, loaded, loading]);
 
-  // «Imprimir etiquetas»: ticket de 100 mm por pedido seleccionado (preparar y
-  // entregar). El comprobante ya está cargado; del pedido se leen courier y tienda.
-  const handlePrintOrderLabels = async () => {
+  // «Imprimir etiquetas»: abre el modal de etiquetas en Picking con los pedidos seleccionados. El comprobante ya está
+  // cargado; del pedido se leen courier y tienda.
+  const handlePrintOrderLabels = () => {
     const selected = ordersDetails.filter((o) => selectedOrderIds.has(o.id));
     if (selected.length === 0) {
       toast.warning("Selecciona al menos un pedido para imprimir");
       return;
     }
-    if (labels.enabled) {
-      openPickingLabels(selected);
-      return;
-    }
-    const operation = beginPrint();
-    try {
-      await printGuideOrderLabels(
-        () => Promise.all(selected.map(async (order) => {
-          const { data } = await axios.get<OrderHeader>(
-            `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/manual/${order.id}`,
-            { signal: operation.signal, headers: { Authorization: `Bearer ${token}` } },
-          );
-          if (data.id !== order.id) throw new Error("El pedido no corresponde a la etiqueta");
-          return {
-            receipt: order as unknown as OrderReceipt,
-            orderHeader: { ...data, courier: data.courier || guide?.courierName || null },
-          };
-        })),
-        auth?.company,
-        operation,
-      );
-    } catch {
-      if (operation.isCurrent?.()) toast.error("No se pudieron imprimir las etiquetas");
-    } finally {
-      operation.release();
-    }
+    openPickingLabels(selected);
   };
 
-  // Imprimir etiquetas de envío (una ventana, múltiples páginas) — mismo QR
-  // (link público de rastreo) y código de barras Code128 que ya usa la
-  // etiqueta de Ventas/Atención al Cliente, reutilizando esas dos funciones
-  // en vez de reimplementar la generación (ver printOrderLabel.ts).
-  const handlePrintShippingLabels = async () => {
+  // Imprimir etiquetas de envío (rótulo): FEAT-40 F5 abre el modal nuevo en Despacho con todos los pedidos de la guía,
+  // sin ventana emergente y sin ganchos (no cambia el estado).
+  const handlePrintShippingLabels = () => {
     if (ordersDetails.length === 0) {
       toast.warning("No hay pedidos para imprimir");
       return;
     }
-    if (labels.enabled) {
-      // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho con todos los pedidos de la guía, sin ventana emergente
-      // y sin ganchos (no cambia el estado).
-      openLabels({ orders: ordersDetails.map(labelRefOf), initialTab: "despacho" });
-      return;
-    }
-
-    const operation = beginPrint();
-    if (!operation.isCurrent?.()) { operation.release(); return; }
-    // Abrir la ventana ANTES de cualquier `await`: la mayoría de navegadores
-    // solo permite `window.open` como respuesta directa y síncrona al click
-    // del usuario — si se abre después de esperar el QR (asíncrono), el
-    // bloqueador de pop-ups lo descarta en silencio y devuelve null. Se
-    // completa el contenido de esta misma ventana ya abierta más abajo.
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      operation.release();
-      toast.error(
-        "No se pudo abrir la ventana de impresión — revisa el bloqueador de pop-ups del navegador",
-      );
-      return;
-    }
-    const cancel = () => { printWindow.onload = null; printWindow.close(); };
-    operation.signal?.addEventListener("abort", cancel, { once: true });
-    try {
-      printWindow.document.write(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Generando etiquetas…</title></head><body>Generando etiquetas…</body></html>",
-      );
-
-      // Subtítulo del courier derivado de las zonas reales de la guía
-      // (deliveryZones) — no hay un campo de "tipo de entrega" por pedido, así
-      // que se omite si la guía no tiene zonas cargadas en vez de inventarlo.
-      const zones = guide?.deliveryZones ?? [];
-      const courierSubtitle = zones.includes("PROVINCIAS")
-        ? "Entrega a provincia"
-        : zones.length > 0
-          ? "Entrega en Lima"
-          : "";
-      const zonaLabel =
-        zones.length > 0 ? (ZONE_LABELS[zones[0]] ?? zones[0]) : "-";
-
-      const labelsData = await Promise.all(
-        ordersDetails.map(async (order) => {
-          const trackingUrl = buildTrackingUrl(order.orderNumber);
-          // Fuente en mayor resolución (200px) que el tamaño mostrado en la
-          // etiqueta (~92px): al imprimir, un QR generado más grande y luego
-          // achicado por CSS escanea mejor que uno nativo pequeño. El código
-          // de barras suma zona de silencio (margin) y más alto/ancho — sin
-          // esa zona en blanco alrededor, un lector puede no reconocerlo.
-          const [qrDataUrl, barcodeDataUrl] = await Promise.all([
-            generateQR(trackingUrl, 200),
-            Promise.resolve(
-              generateBarcode(order.orderNumber, {
-                width: 2.4,
-                height: 55,
-                fontSize: 13,
-                margin: 10,
-              }),
-            ),
-          ]);
-          return { order, qrDataUrl, barcodeDataUrl };
-        }),
-      );
-
-      if (!operation.isCurrent?.()) { cancel(); return; }
-
-      // FEAT-40 F0: el HTML del rótulo vive en `guideShippingLabels.ts`.
-      const printContent = buildGuideShippingLabelsDocument({
-        guide,
-        entries: labelsData,
-        company: auth?.company,
-        zonaLabel,
-        courierSubtitle,
-      });
-
-      if (!operation.isCurrent?.() || printWindow.closed) { cancel(); return; }
-      await new Promise<void>((resolve, reject) => {
-        const aborted = () => { cancel(); resolve(); };
-        const cleanup = () => operation.signal?.removeEventListener("abort", aborted);
-        operation.signal?.addEventListener("abort", aborted, { once: true });
-        const printWhenLoaded = () => {
-          cleanup();
-          if (!operation.isCurrent?.() || printWindow.closed) { cancel(); resolve(); return; }
-          try {
-            printWindow.focus();
-            printWindow.print();
-            printWindow.close();
-            toast.success(`${ordersDetails.length} etiqueta(s) enviada(s) a imprimir`);
-            resolve();
-          } catch (error) { reject(error); }
-        };
-        try {
-          printWindow.document.open();
-          printWindow.document.write(printContent);
-          printWindow.onload = printWhenLoaded;
-          printWindow.document.close();
-        } catch (error) { cleanup(); reject(error); }
-      });
-    } catch {
-      cancel();
-      if (operation.isCurrent?.()) toast.error("No se pudieron imprimir las etiquetas");
-    } finally {
-      operation.signal?.removeEventListener("abort", cancel);
-      operation.release();
-    }
+    openLabels({ orders: ordersDetails.map(labelRefOf), initialTab: "despacho" });
   };
 
   return (

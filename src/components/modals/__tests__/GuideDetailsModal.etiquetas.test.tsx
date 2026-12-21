@@ -6,16 +6,14 @@ import axios from "@/lib/axiosAuth";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import GuideDetailsModal from "../GuideDetailsModal";
 
-// FEAT-40 F5: el modal nuevo de etiquetas. Con `mockLabelsEnabled = false` (cada beforeEach) los tests de hoy cubren
-// la ruta vieja sin cambios.
-let mockLabelsEnabled = false;
+// FEAT-40 F5: el modal nuevo de etiquetas (el hook de la pantalla, sin bandera).
 let mockLabelsDialog: ReactNode = null;
 /** La pestaña que muestra el modal de etiquetas (`currentTab()` del hook); null = sin modal. */
 let mockLabelsTab: "picking" | "despacho" | null = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog, currentTab: () => mockLabelsTab }),
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog, currentTab: () => mockLabelsTab }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
@@ -82,30 +80,11 @@ function setup() {
   });
   return render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
 }
-function popup() {
-  const html: string[] = [];
-  const win = {
-    document: {
-      write: jest.fn((v: string) => html.push(v)),
-      open: jest.fn(),
-      close: jest.fn(),
-      createElement: jest.fn(() => ({ textContent: "" })),
-      head: { appendChild: jest.fn((node: { textContent: string }) => html.push(node.textContent)) },
-      querySelectorAll: jest.fn(() => []),
-    },
-    onload: null as null | (() => void),
-    focus: jest.fn(),
-    print: jest.fn(),
-    close: jest.fn(),
-    closed: false,
-  };
-  const open = jest.spyOn(window, "open").mockReturnValue(win as unknown as Window);
-  return { html, win, open };
-}
+/** Espía `window.open`: con el modal nuevo ninguna impresión de la guía abre una ventana. */
+const spyWindowOpen = () => jest.spyOn(window, "open").mockReturnValue(null);
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLabelsEnabled = false;
   mockLabelsDialog = null;
   mockLabelsTab = null;
   jest.mocked(useAuth).mockReturnValue({
@@ -126,41 +105,6 @@ test("el botón va justo antes de «Exportar Excel»", async () => {
   expect(names.indexOf("Imprimir etiquetas")).toBe(names.indexOf("Exportar Excel") - 1);
 });
 
-test("sin pedidos marcados avisa y no abre ventana", async () => {
-  setup();
-  const { open } = popup();
-  fireEvent.click(await button());
-  expect(toast.warning).toHaveBeenCalledWith("Selecciona al menos un pedido para imprimir");
-  expect(open).not.toHaveBeenCalled();
-});
-
-test("una etiqueta por pedido marcado, con courier de la guía y sin líneas de relleno en lo que falta", async () => {
-  setup();
-  const { html, win } = popup();
-  await button();
-  fireEvent.click(screen.getByText("Seleccionar todos").previousElementSibling!);
-  fireEvent.click(await button());
-  await waitFor(() => expect(win.onload).not.toBeNull());
-  win.onload!();
-  const out = html.join("");
-  // FEAT-40 auditoría #78: lo que falta no se imprime (ni «Código: -», ni «Entrega: -», ni «Ref: -», ni «Tel/DNI: -»).
-  expect(out).not.toContain('class="tracking-section"');
-  expect(out).not.toMatch(/class="tracking-value">-</);
-  expect(out).not.toMatch(/Entrega:|<b>Ref:<\/b>|<b>DNI:<\/b>|<b>-<\/b>/);
-  expect(out).toContain("<b>Tel:</b> 999999999");
-    expect(html[html.length - 1]).toContain("size: 100mm 150mm");
-  expect(out.match(/class="label-page"/g)).toHaveLength(2);
-  expect(out.match(/page-break-after: always/g)).toHaveLength(1);
-  // FEAT-40 F0: el encabezado es la marca de la tienda del pedido, sin razón social ni RUC.
-  expect(out.match(/<div class="company-name">Central<\/div>/g)).toHaveLength(2);
-  expect(out).not.toContain("AMA SAC");
-  expect(out).not.toContain("RUC ");
-  for (const text of ["ORD-1", "ORD-2", "COURIER MIKE", "Almacén<br/><b>Central</b>"]) {
-    expect(out).toContain(text);
-  }
-  expect(win.print).toHaveBeenCalledTimes(1);
-});
-
 describe("FEAT-40 F5 · modal nuevo", () => {
   const RELOADED = "La guía se actualizó. Vuelve a abrir la vista previa para imprimir.";
   const SHIPPING = "Imprimir etiqueta de envío";
@@ -178,7 +122,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
   const hint = { courierId: "courier-mike", courier: "COURIER MIKE" };
 
   beforeEach(() => {
-    mockLabelsEnabled = true;
     mockCloseLabels.mockReset();
   });
 
@@ -220,7 +163,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     jest.mocked(axios.get).mock.calls.filter(([url]) => /\/order-header\/manual\/order-\d$/.test(String(url)));
 
   it("«Imprimir etiquetas»: Picking con los pedidos marcados en el orden de la pantalla, sin ganchos", async () => {
-    const { open } = popup();
+    const open = spyWindowOpen();
     await openGuide();
     selectOrder("ORD-3");
     selectOrder("ORD-1");
@@ -244,8 +187,8 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
-  it("rótulo: Despacho con todos los pedidos de la guía, sin ventana emergente", async () => {
-    const { open } = popup();
+  it("«Imprimir rótulos» abre Despacho con todos los pedidos de la guía sin abrir ventana", async () => {
+    const open = spyWindowOpen();
     await openGuide();
     selectOrder("ORD-2");
     fireEvent.click(screen.getByRole("button", { name: /Imprimir etiqueta de (despacho|envío)/ }));
@@ -266,8 +209,18 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
+  it("rótulo sin pedidos en la guía: avisa y no abre el modal ni una ventana", async () => {
+    const open = spyWindowOpen();
+    jest.mocked(axios.get).mockImplementation(async () => ({ data: { ...guide3, orderIds: [] } }));
+    render(<GuideDetailsModal {...props} />);
+    fireEvent.click(await screen.findByRole("button", { name: SHIPPING }));
+    expect(toast.warning).toHaveBeenCalledWith("No hay pedidos para imprimir");
+    expect(mockOpenLabels).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("sin selección sigue el aviso de hoy", async () => {
-    const { open } = popup();
+    const open = spyWindowOpen();
     await openGuide();
     fireEvent.click(screen.getByRole("button", { name: "Imprimir etiquetas" }));
     expect(toast.warning).toHaveBeenCalledWith("Selecciona al menos un pedido para imprimir");
@@ -286,15 +239,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(lastLabelsRequest().orders.map((o) => [o.courierId, o.courier])).toEqual(
       [1, 2, 3].map(() => [null, "COURIER MIKE"]),
     );
-  });
-
-  it("bandera apagada: el rótulo abre la ventana de hoy y no el modal nuevo", async () => {
-    mockLabelsEnabled = false;
-    const { open } = popup();
-    await openGuide();
-    fireEvent.click(screen.getByRole("button", { name: SHIPPING }));
-    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
-    expect(mockOpenLabels).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -377,17 +321,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it("recarga en Despacho del modal de «Imprimir etiquetas» que ya no se puede armar → se cierra con el aviso de hoy", async () => {
-    const { view, req } = await openLabelsOn("picking");
-    mockLabelsTab = "despacho";
-    mockCloseLabels.mockImplementation(() => req.onClose?.());
-    mockLabelsEnabled = false;
-    await renewToken(view);
-    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
-    expect(toast.info).toHaveBeenCalledWith(RELOADED);
-    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
-  });
-
   it("recarga con Picking abierto y un pedido que ya no está en la guía: no se arma el mismo pedido → se cierra con el aviso de hoy", async () => {
     const { view, req } = await openLabelsOn("picking");
     mockLabelsTab = "picking";
@@ -400,17 +333,6 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     await renewToken(view);
     await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
     expect(toast.info).toHaveBeenCalledTimes(1);
-    expect(toast.info).toHaveBeenCalledWith(RELOADED);
-    expect(mockOpenLabels).toHaveBeenCalledTimes(1);
-  });
-
-  it("recarga con Picking abierto y la bandera ya apagada → se cierra con el aviso de hoy", async () => {
-    const { view, req } = await openLabelsOn("picking");
-    mockLabelsTab = "picking";
-    mockCloseLabels.mockImplementation(() => req.onClose?.());
-    mockLabelsEnabled = false;
-    await renewToken(view);
-    await waitFor(() => expect(mockCloseLabels).toHaveBeenCalledTimes(1));
     expect(toast.info).toHaveBeenCalledWith(RELOADED);
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
