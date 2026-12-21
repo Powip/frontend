@@ -57,6 +57,7 @@ export function fictitiousSampleOrder(storeId: string | null, courier?: { id: st
     adelanto_metodo: "YAPE",
     metodo_pago: "YAPE",
     nota: "Llamar antes de despachar.",
+    asesora: "María Pérez",
   };
 }
 

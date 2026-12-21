@@ -25,7 +25,7 @@ export type CustomFieldType = "text" | "img" | "data";
 export type DataFieldKey =
   | "numero" | "fecha" | "entrega" | "estado" | "tienda" | "canal" | "cliente" | "telefono" | "dni" | "direccion" | "referencia"
   | "distrito" | "provincia" | "departamento" | "courier" | "modalidad" | "almacen" | "guia" | "tracking"
-  | "oficina" | "codigo_envio" | "metodo" | "total" | "adelanto" | "cobrar" | "items" | "unidades" | "nota";
+  | "oficina" | "codigo_envio" | "metodo" | "total" | "adelanto" | "cobrar" | "items" | "unidades" | "nota" | "asesora";
 export interface CustomField {
   type: CustomFieldType;
   text?: string;           // text: texto con variables {clave}
@@ -121,6 +121,7 @@ export interface LabelOrder {
   adelanto_metodo: string | null; // código del sistema (YAPE, MERCADO_PAGO…); el renderer lo rotula
   metodo_pago: string | null;   // ídem; sin «contra entrega»
   nota: string | null;          // customerNotes: la nota que hoy imprime la etiqueta (F0); NUNCA `notes` (nota interna)
+  asesora?: string | null;     // seller_name del pedido (quien vendió); vacío → null. Opcional: un ms-ventas viejo no lo manda
 }
 
 export interface LabelTemplatesResponse {
