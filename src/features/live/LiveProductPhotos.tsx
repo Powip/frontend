@@ -142,7 +142,7 @@ export default function LiveProductPhotos({
   const full = state.chosen.length >= LIVE_MAX_PHOTOS;
   const galleryIndex = new Map(gallery.map((item, index) => [item.url, index]));
 
-  // Las fotos suben una tras otra; si una falla, las demás siguen.
+  // Las fotos suben una tras otra, no en paralelo; si una falla, las demás siguen.
   const upload = async (files: File[]) => {
     if (!files.length || uploading) return;
     const problems: string[] = [];
