@@ -59,6 +59,12 @@ export interface PagoFinanzas {
   chequeos: { monto: Chequeo; fecha: Chequeo; destino: Chequeo; autenticidad: Chequeo; nroOperacion: Chequeo; captura: Chequeo };
   pedido: { total: number; pagadoValidado: number; saldoSiApruebas: number; estado: string | null };
   apruebaEnLote: boolean;
+  /** Un solo voucher para varios pedidos: el grupo se aprueba, rechaza o revierte entero. */
+  voucher?: {
+    id: string;
+    total: number;
+    pedidos: { pagoId: string; orderId: string | null; orderNumber: string | null; cliente: string; monto: number }[];
+  } | null;
   historial?: HistorialPago[];
   duplicado?: {
     by: "operation" | "image";
@@ -172,6 +178,7 @@ export const validarPagosService = {
   checkOp: async (metodo: string, nro: string) =>
     (await axiosAuth.get<{ available: boolean; message: string | null }>(`${BASE}/pagos/check-op`, { params: { metodo, nro } })).data,
   registrar: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos`, form)).data,
+  registrarVoucher: async (form: FormData) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/vouchers`, form)).data,
   cuentas: async () => (await axiosAuth.get<CuentaTienda[]>(`${BASE}/cuentas`)).data,
   crearCuenta: async (b: { metodo: string; numero: string; alias?: string; titular?: string }) =>
     (await axiosAuth.post<CuentaTienda>(`${BASE}/cuentas`, b)).data,
