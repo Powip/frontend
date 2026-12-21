@@ -478,11 +478,12 @@ it("keeps the original order layout and current CC buttons for a pending Shopify
   expect(screen.getByTestId("cc-payment-modal")).toHaveTextContent("ORD-CC-001 · order-cc-1");
 });
 
-function mockSaleReceipt() {
+function mockSaleReceipt(status = "PENDIENTE", logs: unknown[] = []) {
   const get = jest.mocked(axiosAuth.get).getMockImplementation()!;
   jest.mocked(axiosAuth.get).mockImplementation(async (url, config) => {
+    if (String(url).endsWith("/log-ventas/order-cc-1")) return { data: logs };
     if (String(url).endsWith("/receipt")) return { data: {
-      orderId: currentOrder.id, orderNumber: currentOrder.orderNumber, status: "PENDIENTE",
+      orderId: currentOrder.id, orderNumber: currentOrder.orderNumber, status,
       customer: currentOrder.customer,
       items: [{ productName: "Audífonos Bluetooth", quantity: 1, unitPrice: 79.9, subtotal: 79.9 }],
       payments: [], totals: { productsTotal: 79.9, grandTotal: 79.9, taxTotal: 0, shippingTotal: 0, discountTotal: 0, totalPaid: 0, pendingAmount: 79.9 },
@@ -505,12 +506,16 @@ it("confirms the purchase and its dispatch in one step: the order leaves CC with
   const user = userEvent.setup();
   await confirmPurchaseAndDispatch(user);
 
-  expect(await screen.findByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
+  // ORD-172753 (21-12): con la llamada de Operaciones a la vista, «CONFIRMA ENTREGA» lo saltaba a LLAMADO.
+  expect(await screen.findByRole("heading", { name: "Confirmado por Atención al cliente" })).toBeInTheDocument();
+  expect(screen.getByText(/está en Ventas como Pendiente/)).toBeInTheDocument();
   expect(confirmarVentaCc).toHaveBeenCalledTimes(1);
   expect(confirmarDespacho).toHaveBeenCalledTimes(1);
   expect(onOrderUpdated).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Gestión de llamada" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /CONFIRMA ENTREGA/ })).not.toBeInTheDocument();
 });
 
 it("keeps the same layout and offers only the dispatch again when it fails after confirming the purchase", async () => {
@@ -570,24 +575,50 @@ it("lets a Shopify sale confirmer manage the order using only its actual permiss
 
 it("does not offer to confirm the dispatch again once a Shopify COD sale has left CC", async () => {
   // confirmarDespacho (and a paid Shopify order) clear sub_estado_cc: null means the
-  // order is already in Operaciones, not a contact still waiting for confirmation.
+  // order already left CC, not a contact still waiting for confirmation.
   currentOrder = order({ canalOrigen: "shopify_cod", commercialStage: "SALE", commercialStockState: "QUEUED", subEstadoCc: null });
-  const get = jest.mocked(axiosAuth.get).getMockImplementation()!;
-  jest.mocked(axiosAuth.get).mockImplementation(async (url, config) => {
-    if (String(url).endsWith("/receipt")) return { data: {
-      orderId: currentOrder.id, orderNumber: currentOrder.orderNumber, status: "PENDIENTE",
-      customer: currentOrder.customer,
-      items: [{ productName: "Audífonos Bluetooth", quantity: 1, unitPrice: 79.9, subtotal: 79.9 }],
-      payments: [], totals: { productsTotal: 79.9, grandTotal: 79.9, taxTotal: 0, shippingTotal: 0, discountTotal: 0, totalPaid: 0, pendingAmount: 79.9 },
-    } };
-    return get(url, config);
-  });
+  mockSaleReceipt();
   renderModal();
 
   expect(await screen.findByText("Audífonos Bluetooth")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Confirmado por Atención al cliente" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /CONFIRMA ENTREGA/ })).not.toBeInTheDocument();
+});
+
+it("keeps the Operaciones delivery call once the COD sale CC sent to Ventas is prepared", async () => {
+  currentOrder = order({ canalOrigen: "shopify_cod", commercialStage: "SALE", commercialStockState: "QUEUED", subEstadoCc: null });
+  mockSaleReceipt("PREPARADO");
+  renderModal();
+
+  expect(await screen.findByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /CONFIRMA ENTREGA/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Confirmado por Atención al cliente" })).not.toBeInTheDocument();
+});
+
+it("recognizes a Shopify deposit sale CC sent to Ventas by its dispatch confirmation in the history", async () => {
+  // Depósito, Yape o Plin (#574): sin canalOrigen, lo único que dice que pasó por CC es el log.
+  currentOrder = order({ externalSource: "shopify", canalOrigen: null, commercialStage: "SALE", commercialStockState: "QUEUED", subEstadoCc: null });
+  mockSaleReceipt("PENDIENTE", [{
+    id: 1, orderId: "order-cc-1", operacion: "UPDATE", timestamp: "2026-12-21T17:04:03.907Z", userId: "cc-user-1",
+    comentarios: "Compra previamente confirmada: pedido preparado para despacho desde CC",
+    data: { tipo: "CC_CONFIRMAR_DESPACHO", nuevoEstado: "PENDIENTE" },
+  }]);
+  renderModal();
+
+  expect(await screen.findByRole("heading", { name: "Confirmado por Atención al cliente" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /CONFIRMA ENTREGA/ })).not.toBeInTheDocument();
+});
+
+it("keeps the delivery call for a pending Shopify sale that never went through CC", async () => {
+  currentOrder = order({ externalSource: "shopify", canalOrigen: null, commercialStage: "SALE", commercialStockState: "QUEUED", subEstadoCc: null });
+  mockSaleReceipt();
+  renderModal();
+
+  expect(await screen.findByRole("heading", { name: "Gestión de llamada" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /CONFIRMA ENTREGA/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Confirmado por Atención al cliente" })).not.toBeInTheDocument();
 });
 
 it("opens the Lead editor in place from the pencil in Gestión CC, with its data loaded", async () => {
