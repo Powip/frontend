@@ -25,6 +25,7 @@ import type { LabelTipo } from "@/lib/order-labels/types";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
 import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelection";
+import { CcFlujosAviso } from "@/components/atencion-cliente/cc-v2/CcFlujosAviso";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
 import { assignmentBlockReason, requiresAuthenticatedSaleMutation, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -1198,6 +1199,7 @@ export default function CustomerServiceModal({
                   </div>
                 </DialogHeader>
                 {!isPendingPurchase && orderHeader && <UnitAssignmentNotice order={orderHeader} />}
+                {orderHeader && <CcFlujosAviso confirmation={orderHeader.flujosConfirmation} className="max-w-none" />}
                 {!isAnulado && orderHeader?.commercialStage === "SALE" && orderHeader.commercialStockState === "DEFERRED" && <p className="text-sm text-amber-700">{salesPhysicalOperationBlockReason(orderHeader)}{orderHeader.commercialLeadId && !canPrepareDeferredManualOrder(orderHeader) && <a className="ml-1 font-semibold underline" href={commercialLeadHref(orderHeader.commercialLeadId)}>Preparar reserva de stock</a>}</p>}
                 {!isPendingPurchase && orderHeader && <SaleUnitLifecycleButtons order={orderHeader} onAction={setLifecycleAction} />}
 

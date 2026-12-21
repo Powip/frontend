@@ -273,6 +273,19 @@ export interface CcPedidoPrevio {
   createdAt: string;
 }
 
+/**
+ * Pedido de Shopify que Flujos Inteligentes confirmó por su lado (FEAT-41). Sale de la tabla de
+ * vínculos de ms-ventas.
+ * - `CONFIRMED`: Powip confirmó la compra solo.
+ * - `REVIEW`: la asesora tiene que revisar y confirmar; `notice` dice por qué («Confirmado por Flujos…»).
+ * - `ALREADY_HANDLED`: el pedido ya estaba gestionado, cancelado o anulado; solo se vinculó.
+ */
+export interface FlujosConfirmation {
+  outcome: "CONFIRMED" | "REVIEW" | "ALREADY_HANDLED";
+  notice: string | null;
+  linkedAt: string;
+}
+
 export interface OrderHeader extends UnitAssignmentState {
   id: string;
   waLastNotice?: unknown;
@@ -421,6 +434,8 @@ export interface OrderHeader extends UnitAssignmentState {
   ccEtiqueta?: "compra_confirmada_pendiente_despacho" | null;
   /** Solo respuesta de Atención al cliente: el mismo cliente ya tiene un pedido en camino, despachado o entregado. */
   ccPedidoPrevio?: CcPedidoPrevio | null;
+  /** Solo respuesta de Atención al cliente (lista y detalle): vínculo con Flujos; null sin vínculo y en pedidos que no son de Shopify. */
+  flujosConfirmation?: FlujosConfirmation | null;
   ccAgenteId?: string | null;
   ccConfirmadoAt?: string | null;
   ccConfirmadoBy?: string | null;

@@ -41,6 +41,10 @@ export interface FlujosRunSummary {
   duplicates: number;
   skipped: number;
   failed: number;
+  /** Pedidos de Flujos vinculados a su pedido de Shopify. La pantalla lo suma al resumen si es > 0; falta en resúmenes viejos. */
+  linked?: number;
+  /** Pedidos que esperan a que el de Shopify llegue a Powip. La pantalla lo suma al resumen si es > 0; falta en resúmenes viejos. */
+  waiting?: number;
 }
 
 export interface FlujosConnectionView {
@@ -63,6 +67,11 @@ export interface FlujosConnectionView {
   lastRunSummary: FlujosRunSummary | null;
   /** Mensaje en español para el usuario (p. ej. el del token vencido). */
   lastError: string | null;
+  /**
+   * `true`: Powip retiene la importación de esta empresa (no entra ningún pedido, ni con «Consultar
+   * ahora»). Es una decisión de Powip, distinta de la «Pausa» del comerciante. Ausente = `false`.
+   */
+  held?: boolean;
 }
 
 export type FlujosTestCode =

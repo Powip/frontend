@@ -197,6 +197,25 @@ it.each([null, "", " \n "])("omits the order comments section when notes are %p"
   expect(screen.queryByRole("region", { name: "Comentarios del pedido" })).not.toBeInTheDocument();
 });
 
+it("shows the Flujos notice in the order detail when Flujos confirmed with changes (REVIEW)", async () => {
+  const notice = "Confirmado por Flujos con cambios: total S/ 120,00 (Shopify S/ 110,00).";
+  currentOrder = order({ flujosConfirmation: { outcome: "REVIEW", notice, linkedAt: "2026-12-20T15:00:00.000Z" } });
+  renderModal();
+
+  expect(await screen.findByTestId("cc-flujos-aviso")).toHaveTextContent(notice);
+});
+
+it.each([null, { outcome: "CONFIRMED", notice: null, linkedAt: "2026-12-20T15:00:00.000Z" }] as const)(
+  "omits the Flujos notice when there is nothing to review (%p)",
+  async (flujosConfirmation) => {
+    currentOrder = order({ flujosConfirmation });
+    renderModal();
+
+    await screen.findByText("Audífonos Bluetooth");
+    expect(screen.queryByTestId("cc-flujos-aviso")).not.toBeInTheDocument();
+  },
+);
+
 it("reviews and confirms the Lead from CC without requesting a sale receipt", async () => {
   const { onOrderUpdated } = renderModal();
   const user = userEvent.setup();
