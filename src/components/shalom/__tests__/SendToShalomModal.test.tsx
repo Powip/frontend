@@ -2315,7 +2315,7 @@ describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» ant
   });
 });
 
-describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
+describe('SendToShalomModal — FEAT-40 F5 modal de etiquetas', () => {
   const FAILED_ORDER = {
     ...MOCK_ORDER,
     id: 'order-failed',

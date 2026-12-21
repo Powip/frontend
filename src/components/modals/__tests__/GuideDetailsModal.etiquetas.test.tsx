@@ -80,7 +80,7 @@ function setup() {
   });
   return render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
 }
-/** Espía `window.open`: con el modal nuevo ninguna impresión de la guía abre una ventana. */
+/** Espía `window.open`: con el modal de etiquetas ninguna impresión de la guía abre una ventana. */
 const spyWindowOpen = () => jest.spyOn(window, "open").mockReturnValue(null);
 
 beforeEach(() => {
@@ -105,7 +105,7 @@ test("el botón va justo antes de «Exportar Excel»", async () => {
   expect(names.indexOf("Imprimir etiquetas")).toBe(names.indexOf("Exportar Excel") - 1);
 });
 
-describe("FEAT-40 F5 · modal nuevo", () => {
+describe("FEAT-40 F5 · modal de etiquetas", () => {
   const RELOADED = "La guía se actualizó. Vuelve a abrir la vista previa para imprimir.";
   const SHIPPING = "Imprimir etiqueta de envío";
   // Tres pedidos para ver el orden de la pantalla; el courier de la guía va como pista (P6).

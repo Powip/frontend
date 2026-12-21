@@ -256,7 +256,7 @@ export default function CustomerServiceModal({
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
   const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, printScopeEnabled);
-  // FEAT-40 F5: modal nuevo de etiquetas.
+  // FEAT-40 F5: modal de etiquetas.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
   /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
@@ -870,7 +870,7 @@ export default function CustomerServiceModal({
 
   const handlePrintShippingReceipt = () => {
     if (!receipt || !shippingGuide) return;
-    // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho, sin ganchos (no cambia el estado). El courier de la
+    // FEAT-40 F5: el rótulo abre el modal de etiquetas en Despacho, sin ganchos (no cambia el estado). El courier de la
     // guía va como pista por si el pedido llega sin courier (P6).
     openLabels({
       orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber, courier: shippingGuide.courierName ?? null }],

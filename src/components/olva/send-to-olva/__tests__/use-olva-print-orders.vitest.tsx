@@ -112,7 +112,7 @@ describe("useOlvaPrintOrders", () => {
   });
 });
 
-describe("useOlvaPrintOrders · etiquetas de despacho (modal nuevo)", () => {
+describe("useOlvaPrintOrders · etiquetas de despacho (modal de etiquetas)", () => {
   const first = buildOrderDetail({ id: "o-1", orderNumber: "ORD-1" });
   const second = buildOrderDetail({ id: "o-2", orderNumber: "ORD-2" });
   const lastRequest = () => labels.open.mock.calls.at(-1)?.[0] as OrderLabelPrintRequest;

@@ -255,7 +255,7 @@ describe('CustomerServiceModal: tracked status transitions', () => {
 
 });
 
-describe('FEAT-40 F5 · modal nuevo', () => {
+describe('FEAT-40 F5 · modal de etiquetas', () => {
   const QUESTION = '¿Se imprimió correctamente el recibo?';
   const pending = { ...base, status: 'PENDIENTE' };
   const props = { open: true, orderId: 'order-1', onClose: jest.fn(), hideCallManagement: true, shippingGuide: null };

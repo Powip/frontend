@@ -340,7 +340,7 @@ export default function GuideDetailsModal({
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
-  // FEAT-40 F5: modal nuevo de etiquetas.
+  // FEAT-40 F5: modal de etiquetas.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
   /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
@@ -1094,7 +1094,7 @@ export default function GuideDetailsModal({
     courier: guide?.courierName ?? null,
   });
 
-  // FEAT-40 F5: «Imprimir etiquetas» con el modal nuevo. Picking con los pedidos marcados, en el orden de la pantalla.
+  // FEAT-40 F5: «Imprimir etiquetas» con el modal de etiquetas. Picking con los pedidos marcados, en el orden de la pantalla.
   // Sin ganchos: imprimir desde la guía no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de
   // la guía (P2(d)); al cerrarse, la operación se libera. Abre en Picking; al reabrirlo tras una recarga, en la pestaña
   // en la que estaba el usuario.
@@ -1152,7 +1152,7 @@ export default function GuideDetailsModal({
     openPickingLabels(selected);
   };
 
-  // Imprimir etiquetas de envío (rótulo): FEAT-40 F5 abre el modal nuevo en Despacho con todos los pedidos de la guía,
+  // Imprimir etiquetas de envío (rótulo): FEAT-40 F5 abre el modal de etiquetas en Despacho con todos los pedidos de la guía,
   // sin ventana emergente y sin ganchos (no cambia el estado).
   const handlePrintShippingLabels = () => {
     if (ordersDetails.length === 0) {
