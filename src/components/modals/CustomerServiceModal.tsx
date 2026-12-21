@@ -150,7 +150,7 @@ interface LogEntry {
   userName?: string | null;
   isSystemGenerated?: boolean;
   /** FEAT-33 A7: `actor` (CUSTOMER | SYSTEM | USER) y, en entradas viejas de Live, el código de la acción. */
-  data?: { actor?: string; action?: string } | null;
+  data?: { actor?: string; action?: string; tipo?: string } | null;
 }
 
 // Labels legibles para shippingGuide.status — mismos valores que ya
@@ -1119,6 +1119,12 @@ export default function CustomerServiceModal({
   const isLiveSale = receipt ? saleOriginLabel(receipt) !== null || ["POWIP_LIVE", "POWIP_LINK"].includes(receipt.closingChannel ?? "") : false;
   const isScheduledDelivery =
     !!receipt?.externalSource && receipt?.callStatus === "SCHEDULED";
+  // CC ya lo mandó a Ventas: queda Pendiente hasta que lo preparen. La llamada de Operaciones no va acá:
+  // «CONFIRMA ENTREGA» encadena PENDIENTE → PREPARADO → LLAMADO y lo saltaba a Operaciones (ORD-172753).
+  // La contraentrega se reconoce por el canal; un depósito o Yape de Shopify, solo por el log de CC.
+  const ccSentToSales = !isPendingPurchase && !ccSubEstado && !isAnulado &&
+    ["PENDIENTE", "PAGADO"].includes(receipt?.status ?? "") &&
+    (isCcConfirmableCod(canalOrigen) || logs.some((log) => log.data?.tipo === "CC_CONFIRMAR_DESPACHO"));
   const customerNotes = orderHeader?.customerNotes ?? receipt?.customerNotes;
   const internalNotes = orderHeader?.notes ?? receipt?.notes;
   const orderNotes = customerNotes ?? internalNotes;
@@ -2093,6 +2099,13 @@ export default function CustomerServiceModal({
                           onOrderUpdated?.();
                         }}
                       />
+                    ) : ccSentToSales ? (
+                      <div role="status" className="border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-950 rounded-lg p-4">
+                        <h3 className="font-semibold text-green-700 dark:text-green-400">Confirmado por Atención al cliente</h3>
+                        <p className="text-sm text-green-600 dark:text-green-400 mt-1">
+                          El pedido está en Ventas como Pendiente. La llamada de entrega se gestiona en Operaciones cuando pase a Preparado.
+                        </p>
+                      </div>
                     ) : isScheduledDelivery ? (
                       <ScheduledDeliverySection
                         orderId={orderId}
