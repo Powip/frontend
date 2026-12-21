@@ -40,7 +40,8 @@ it("open monta el modal, close lo desmonta y llama onClose una vez", async () =>
   expect(result.current.dialog).toBeNull();
   act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
   render(<>{result.current.dialog}</>);
-  expect(screen.getByText("ORD-1")).toBeInTheDocument();
+  // El modal se carga con `next/dynamic`: llega en una microtarea, no en el mismo render.
+  expect(await screen.findByText("ORD-1")).toBeInTheDocument();
   act(() => result.current.close());
   act(() => result.current.close());
   expect(result.current.dialog).toBeNull();

@@ -16,10 +16,20 @@
  *   pedido de impresión nuevo (auditoría #53) sin depender de la pestaña inicial.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/contexts/AuthContext";
 import type { LabelTipo } from "@/lib/order-labels/types";
-import { OrderLabelPrintDialog } from "./OrderLabelPrintDialog";
 import type { OrderLabelPrintRequest } from "./types";
+
+/**
+ * El modal se carga aparte (code splitting): su código (armado, paginador, vista previa) no pesa en ninguna pantalla
+ * anfitriona hasta que se abre una vista previa. Solo en el navegador (no tiene nada que renderizar en el servidor) y
+ * sin indicador mientras baja: el modal muestra su propio «Generando etiquetas…» al montarse.
+ */
+const OrderLabelPrintDialog = dynamic(() => import("./OrderLabelPrintDialog").then((m) => m.OrderLabelPrintDialog), {
+  ssr: false,
+  loading: () => null,
+});
 
 export interface OrderLabelPrint {
   /** Abre el modal; reemplaza un pedido abierto. */
