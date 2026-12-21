@@ -1,10 +1,12 @@
 import {
   type BulkRow,
   type BulkShared,
+  autoAddressLine,
   buildBulkInput,
   buildBulkRows,
   bulkIdempotencyKey,
   callWithRetry,
+  editBulkRow,
   localProblems,
   resultFromError,
   runInBatches,
@@ -18,6 +20,10 @@ const districts: DinsidesDistrict[] = [
   { name: "Miraflores", hasCoverage: true },
   { name: "Ancón", hasCoverage: true },
   { name: "Pachacámac", hasCoverage: false },
+  { name: "Rímac", hasCoverage: true },
+  { name: "Comas", hasCoverage: true },
+  { name: "Callao", hasCoverage: true },
+  { name: "Santiago de Surco", hasCoverage: true },
 ];
 const shared: BulkShared = {
   servicio: "entrega",
@@ -56,6 +62,9 @@ const baseRow = (patch: Partial<BulkRow> = {}): BulkRow => ({
   linea: "Jr. Sol 123, frente al parque",
   metodoCobro: "no_cobrar",
   montoCobro: "",
+  ventaLinea: "Jr. Sol 123, frente al parque",
+  ventaProvincia: "Lima",
+  autoAddress: false,
   ...patch,
 });
 
@@ -88,6 +97,66 @@ describe("filas del registro masivo", () => {
     const [row] = buildBulkRows([order("a", {}, { district: "Miraflorez" })], districts);
     expect(row.distrito).toBe("");
     expect(localProblems(row, shared, districts, TODAY).distrito).toMatch(/«Miraflorez».*Elige/);
+  });
+});
+
+describe("dirección automática", () => {
+  it("arma «distrito, Lima|Callao, Perú» sin repetir el distrito ni «Lima» sola", () => {
+    expect(autoAddressLine("Rimac", "Rímac", "Lima")).toBe("Rímac, Lima, Perú");
+    expect(autoAddressLine("Surco", "Santiago de Surco", "Lima")).toBe("Santiago de Surco, Lima, Perú");
+    expect(autoAddressLine("Lima", "Comas", "Lima")).toBe("Comas, Lima, Perú");
+    expect(autoAddressLine("", "Callao", "Prov. Const. del Callao")).toBe("Callao, Callao, Perú");
+    expect(autoAddressLine("Mz A Lt 5", "Comas", "")).toBe("Mz A Lt 5, Comas, Lima, Perú");
+    expect(autoAddressLine("Rimac", "", "Lima")).toBe("");
+  });
+
+  it("la venta sin dirección queda con la automática; la que tiene dirección, igual que antes", () => {
+    const rows = buildBulkRows(
+      [order("r", {}, { district: "Rimac", address: "Rimac" }), order("ok")],
+      districts,
+    );
+    expect(rows[0]).toMatchObject({
+      distrito: "Rímac",
+      linea: "Rímac, Lima, Perú",
+      autoAddress: true,
+      ventaLinea: "Rimac",
+    });
+    expect(rows[1]).toMatchObject({ linea: "Jr. Sol 123, frente al parque", autoAddress: false });
+    expect(localProblems(rows[0], shared, districts, TODAY).linea).toBeUndefined();
+  });
+
+  it("sin distrito («Lima» sola) no completa nada; al elegir el distrito, sí", () => {
+    const [row] = buildBulkRows([order("l", {}, { district: "Lima", address: "" })], districts);
+    expect(row).toMatchObject({ distrito: "", linea: "", autoAddress: false });
+    expect(editBulkRow(row, { distrito: "Comas" })).toMatchObject({
+      linea: "Comas, Lima, Perú",
+      autoAddress: true,
+    });
+  });
+
+  it("cambiar el distrito rehace la automática; escribirla a mano la deja fija; vaciar el distrito vuelve a la de la venta", () => {
+    const auto = baseRow({
+      ventaLinea: "Rimac",
+      linea: "Rímac, Lima, Perú",
+      distrito: "Rímac",
+      autoAddress: true,
+    });
+    expect(editBulkRow(auto, { distrito: "Comas" })).toMatchObject({
+      linea: "Comas, Lima, Perú",
+      autoAddress: true,
+    });
+    const typed = editBulkRow(auto, { linea: "Jr. Luna 456, piso 2" });
+    expect(typed).toMatchObject({ linea: "Jr. Luna 456, piso 2", autoAddress: false });
+    expect(editBulkRow(typed, { distrito: "Comas" }).linea).toBe("Jr. Luna 456, piso 2");
+    expect(editBulkRow(auto, { distrito: "" })).toMatchObject({ linea: "Rimac", autoAddress: false });
+  });
+
+  it("media dirección escrita a mano y cambio de distrito: su texto queda como prefijo", () => {
+    const partial = baseRow({ ventaLinea: "", linea: "Mz B", distrito: "Rímac", autoAddress: false });
+    expect(editBulkRow(partial, { distrito: "Comas" })).toMatchObject({
+      linea: "Mz B, Comas, Lima, Perú",
+      autoAddress: true,
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-// Registro masivo de Dinsides: la dirección es obligatoria (mínimo 10 letras o números).
+// Registro masivo de Dinsides: la dirección es obligatoria (mínimo 10 letras o números); si la venta no la tiene, se completa con el distrito.
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import {
   type DinsidesDistrict,
@@ -9,7 +9,7 @@ import {
   type DinsidesUiError,
   toDinsidesUiError,
 } from "@/services/dinsidesService";
-import { buildDinsidesDraft, dinsidesPhone, isGenericLima } from "./dinsidesGuide";
+import { buildDinsidesDraft, dinsidesPhone, isGenericLima, matchDinsidesDistrict } from "./dinsidesGuide";
 
 /**
  * Registro masivo en Dinsides: lógica sin pantalla. Cada pedido de la guía es una fila editable; se revisa (sin crear)
@@ -38,6 +38,12 @@ export interface BulkRow {
   linea: string;
   metodoCobro: DinsidesPaymentMethod;
   montoCobro: string;
+  /** Dirección tal como está en la venta (sin espacios de más). */
+  ventaLinea: string;
+  /** Provincia de la venta: decide «Lima» o «Callao» en la dirección automática. */
+  ventaProvincia: string;
+  /** `true` si la dirección la armó Powip con el distrito porque la venta no tenía una. */
+  autoAddress: boolean;
 }
 
 export type BulkField = "nombre" | "telefono" | "distrito" | "linea" | "monto" | "contenido" | "fecha";
@@ -73,16 +79,23 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
     if (seen.has(order.id)) continue;
     seen.add(order.id);
     const draft = buildDinsidesDraft(order, districts);
+    const ventaLinea = draft.linea ?? "";
+    const ventaProvincia = order.customer?.province?.trim() ?? "";
+    const distrito = draft.distrito ?? "";
+    const auto = !!distrito && addressMissing(ventaLinea);
     rows.push({
       orderId: order.id,
       orderNumber: order.orderNumber,
       ventaDistrito: order.customer?.district?.trim() ?? "",
       nombre: draft.nombre ?? "",
       telefono: draft.telefono ?? "",
-      distrito: draft.distrito ?? "",
-      linea: draft.linea ?? "",
+      distrito,
+      linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
       metodoCobro: draft.montoCobro ? "efectivo" : "no_cobrar",
       montoCobro: draft.montoCobro ? String(draft.montoCobro) : "",
+      ventaLinea,
+      ventaProvincia,
+      autoAddress: auto,
     });
   }
   return rows;
@@ -99,6 +112,52 @@ export const ADDRESS_INCOMPLETE_MESSAGE = `La dirección está incompleta: escri
 
 /** `true` si el pedido no tiene una dirección que Dinsides acepte. */
 export const addressMissing = (line: string): boolean => addressChars(line) < MIN_ADDRESS_CHARS;
+
+const plainText = (value: string): string =>
+  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Dirección para una venta que no la tiene: «<lo que traía la venta>, <Distrito>, <Lima | Callao>, Perú». Lo de la
+ * venta va delante solo si no es el mismo distrito ni «Lima» sola. Dinsides ubica la zona por el distrito y coordina
+ * el punto exacto con el cliente. Sin distrito devuelve "" (no se adivina).
+ */
+export function autoAddressLine(saleLine: string, district: string, saleProvince: string): string {
+  if (!district) return "";
+  const sale = saleLine.trim();
+  const sameDistrict = matchDinsidesDistrict([{ name: district, hasCoverage: true }], sale) === district;
+  const prefix = sale && !sameDistrict && !isGenericLima(sale) ? `${sale}, ` : "";
+  const city = plainText(saleProvince).includes("callao") ? "Callao" : "Lima";
+  return `${prefix}${district}, ${city}, Perú`;
+}
+
+/** Lo que la persona (o la venta) puso delante de la dirección automática de la fila. */
+function autoPrefix(row: BulkRow): string {
+  const tail = autoAddressLine("", row.distrito, row.ventaProvincia);
+  if (row.linea === tail) return "";
+  return row.linea.endsWith(`, ${tail}`) ? row.linea.slice(0, -(tail.length + 2)) : row.ventaLinea;
+}
+
+/**
+ * Cambia una fila. Escribir la dirección la deja fija; cambiar el distrito rehace la automática (o completa una
+ * dirección que todavía no alcanza) y quitarlo devuelve la dirección de la venta.
+ */
+export function editBulkRow(row: BulkRow, patch: Partial<BulkRow>): BulkRow {
+  if (patch.linea !== undefined) return { ...row, ...patch, autoAddress: false };
+  if (patch.distrito === undefined || patch.distrito === row.distrito) return { ...row, ...patch };
+  const distrito = patch.distrito;
+  if (!distrito)
+    return row.autoAddress
+      ? { ...row, ...patch, linea: row.ventaLinea, autoAddress: false }
+      : { ...row, ...patch };
+  if (!row.autoAddress && !addressMissing(row.linea)) return { ...row, ...patch };
+  const prefix = row.autoAddress ? autoPrefix(row) : row.linea;
+  return {
+    ...row,
+    ...patch,
+    linea: autoAddressLine(prefix, distrito, row.ventaProvincia),
+    autoAddress: true,
+  };
+}
 
 /** Problemas que se ven sin llamar a Dinsides. Vacío = el pedido puede ir a revisión. */
 export function localProblems(
