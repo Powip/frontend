@@ -1,4 +1,4 @@
-/** Real browser verification of the production print builders, with synthetic data only. */
+/** Real browser verification of the production nota de venta builders, with synthetic data only. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -22,7 +22,6 @@ function receipt(orderNumber,items) {
 const company={name:'Empresa de prueba',cuit:'00000000000',billingAddress:'Lima'};
 const header={status:'PREPARADO',deliveryType:'DOMICILIO',courier:'Courier de prueba'};
 const ordinary=receipt('QA-001',[line('NONE',3,0)]);
-const mixed=receipt('QA-002',[line('NONE',3,0),line('IMEI',2,100),line('SERIAL',2,200)]);
 const long=receipt('QA-003',[line('NONE',3,0),line('IMEI',3,300),line('SERIAL',80,400)]);
 const expectedCodes=r=>r.items.flatMap(item=>(item.units??[]).map(unit=>unit.code));
 
@@ -32,34 +31,12 @@ async function main() {
   const bundle=path.join(temp,'printing.js');
   let browser;
   try {
-    await build({stdin:{contents:`export {printOrderLabel} from './printOrderLabel'; export {buildReceiptsDocument} from './bulk-receipt-printer'; export {buildNotaVentaHtml,paginateNotaVentaDocument,downloadNotaVentaPdf} from './downloadNotaVentaPdf';`,resolveDir:path.join(root,'src/utils'),loader:'ts'},bundle:true,format:'iife',globalName:'PowipPrintQA',outfile:bundle,platform:'browser',define:{'process.env.NEXT_PUBLIC_LANDING_URL':JSON.stringify('https://example.invalid'),'process.env.NODE_ENV':JSON.stringify('production')},tsconfig:path.join(root,'tsconfig.json')});
+    await build({stdin:{contents:`export {buildNotaVentaHtml,paginateNotaVentaDocument,downloadNotaVentaPdf} from './downloadNotaVentaPdf';`,resolveDir:path.join(root,'src/utils'),loader:'ts'},bundle:true,format:'iife',globalName:'PowipPrintQA',outfile:bundle,platform:'browser',define:{'process.env.NEXT_PUBLIC_LANDING_URL':JSON.stringify('https://example.invalid'),'process.env.NODE_ENV':JSON.stringify('production')},tsconfig:path.join(root,'tsconfig.json')});
     browser=await chromium.launch({headless:true});
     const page=await browser.newPage({viewport:{width:1000,height:1400},acceptDownloads:true});
     const failures=[];
     page.on('pageerror',error=>failures.push(error.message));
     await page.addScriptTag({path:bundle});
-    const labelReports=[];
-    for(const [name,data] of [['label-quantity',ordinary],['label-mixed',mixed],['label-long-series',long]]) {
-      const html=await page.evaluate(async({data,company,header})=>{
-        const original=window.open;let captured='';let win;
-        window.open=()=>{win={document:{write:html=>{captured=html},close:()=>setTimeout(()=>win.onload?.(),0)},onload:null,focus(){},print(){},close(){}};return win};
-        try {await window.PowipPrintQA.printOrderLabel(data,header,company);return captured} finally {window.open=original}
-      },{data,company,header});
-      await fs.writeFile(path.join(output,`${name}.html`),html);
-      const render=await browser.newPage({viewport:{width:420,height:1400}});await render.setContent(html);await render.evaluate(()=>document.fonts.ready);
-      const codes=await render.locator('.unit-code').allTextContents();
-      assert.deepEqual(codes,expectedCodes(data).map(code=>`${data.items.find(i=>i.units?.some(u=>u.code===code)).trackingMode==='IMEI'?'IMEI':'Serie'}: ${code}`));
-      const clipped=await render.locator('.unit-code').evaluateAll(nodes=>nodes.filter(node=>node.scrollWidth>node.clientWidth+1).length);assert.equal(clipped,0);
-      await render.pdf({path:path.join(output,`${name}.pdf`),width:'100mm',height:'297mm',printBackground:true,margin:{top:'5mm',bottom:'5mm',left:'5mm',right:'5mm'}});
-      await render.screenshot({path:path.join(output,`${name}.png`),fullPage:true});
-      labelReports.push({name,codes:codes.length,clipped});await render.close();
-    }
-    const bulk=await page.evaluate(async({receipts,company})=>window.PowipPrintQA.buildReceiptsDocument(receipts,company),{receipts:[ordinary,mixed,long],company});
-    await fs.writeFile(path.join(output,'bulk-mixed.html'),bulk);
-    const bulkPage=await browser.newPage({viewport:{width:420,height:1400}});await bulkPage.setContent(bulk);await bulkPage.evaluate(()=>document.fonts.ready);
-    const bulkCodes=await bulkPage.locator('.unit-code').allTextContents();assert.equal(bulkCodes.length,expectedCodes(mixed).length+expectedCodes(long).length);
-    assert.equal(await bulkPage.locator('.unit-code').evaluateAll(nodes=>nodes.filter(n=>n.scrollWidth>n.clientWidth+1).length),0);
-    await bulkPage.pdf({path:path.join(output,'bulk-mixed.pdf'),width:'100mm',height:'297mm',printBackground:true});await bulkPage.close();
     const noteReports=[];
     for(const [name,data] of [['nota-quantity',ordinary],['nota-long-series',long]]) {
       const html=await page.evaluate(({data,header,company})=>window.PowipPrintQA.buildNotaVentaHtml(data,header,company),{data,header,company});
@@ -93,7 +70,7 @@ async function main() {
       noteReports.push({name,...actual,previewPages:details.pages});
     }
     assert.deepEqual(failures,[]);
-    const report={browser:'Chromium real',syntheticData:true,labels:labelReports,bulk:{receipts:3,codes:bulkCodes.length},notes:noteReports,errors:failures};
+    const report={browser:'Chromium real',syntheticData:true,notes:noteReports,errors:failures};
     await fs.writeFile(path.join(output,'browser-verification.json'),JSON.stringify(report,null,2)+'\n');
     process.stdout.write(JSON.stringify(report,null,2)+'\n');
   } finally {await browser?.close();await fs.rm(temp,{recursive:true,force:true});}

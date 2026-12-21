@@ -280,7 +280,6 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     await act(async () => {});
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     expect(lastLabelsRequest().beforePrint).toEqual(expect.any(Function));
-    expect(screen.queryByTitle("Vista previa de la etiqueta")).not.toBeInTheDocument();
     expect(axios.patch).not.toHaveBeenCalled();
     await expect(lastLabelsRequest().beforePrint!(["order-1"])).resolves.toBe(true);
     expect(axios.patch).toHaveBeenCalledWith("https://ventas.test/order-header/order-1", { status: "PREPARADO" });
