@@ -9,7 +9,7 @@ import {
   type OrderReceipt,
   PRINT_DELIVERY_TYPE_LABEL,
   type PrintLabelCompany,
-} from "@/utils/printOrderLabel";
+} from "@/utils/orderReceipt";
 import {
   escapePrintHtml,
   getPrintableUnitCodes,

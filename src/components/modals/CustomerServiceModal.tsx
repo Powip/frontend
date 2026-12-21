@@ -124,7 +124,7 @@ import { MesaOrderBanner } from "@/components/atencion-cliente/cc-v2/mesa/MesaOr
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
 import { getAvailableStatuses, getStatusChainSteps, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { isJunkDni } from "@/utils/junk-document.util";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { OrderEvidenceSection } from "@/components/orders/OrderEvidenceSection";

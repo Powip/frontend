@@ -40,7 +40,7 @@ import type { ProDefaults } from "@/features/shipping/types";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { advancesAwaitingApproval } from "@/utils/guideOrderBalance";
 import { usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { saleReceiptUrl, requiresAuthenticatedSaleMutation } from "@/services/saleTrackingService";
 import type { ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import ShalomShippingLabelsModal from "@/components/modals/ShalomShippingLabelsModal";

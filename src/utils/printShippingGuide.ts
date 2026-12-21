@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { generateBarcode } from "./printOrderLabel";
+import { generateBarcode } from "./printCodes";
 import { GUIDE_STATUS_LABEL, ZONE_LABELS } from "@/constants/operationsDomain";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { getGoogleMapsUrl } from "@/components/shared/MapsLink";

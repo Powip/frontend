@@ -6,7 +6,7 @@ import {
   saleReceiptUrl,
   type UnitAssignmentState,
 } from "@/services/saleTrackingService";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 
 export type PrintableOrder = OrderDetail;
 
