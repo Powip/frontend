@@ -18,17 +18,15 @@ import { toast } from "sonner";
 import { Upload, Truck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
-import { buildOrderLabelDocument } from "@/utils/printOrderLabel";
-import { OrderLabelPreviewDialog } from "./OrderLabelPreviewDialog";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { OrderHeader } from "@/interfaces/IOrder";
 import { operationalStatus } from "@/utils/orderState";
 import { buildTrackingUrl } from "@/lib/trackingToken";
 
-// FEAT-40 F0: lo que se abre en la vista previa (pedido, comprobante y la
-// operación de impresión que se cancela si cambia la sesión o el pedido). F5
-// arma lo mismo para el modal nuevo, sin guardarlo en el estado.
+// FEAT-40: lo que se abre en el modal de etiquetas (pedido, comprobante y la
+// operación de impresión que se cancela si cambia la sesión o el pedido). Se
+// arma al pulsar «Imprimir» y no se guarda en el estado.
 type LabelPreviewState = {
   receipt: any;
   orderHeader: OrderHeader;
@@ -64,8 +62,7 @@ export default function OrderReceiptModal({
   const receipt = loadedKey === receiptKey ? loadedReceipt : null;
   const orderHeader = loadedKey === receiptKey ? loadedHeader : null;
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [labelPreview, setLabelPreview] = useState<LabelPreviewState | null>(null);
-  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
+  // FEAT-40 F5: modal de etiquetas.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
   // P2(c): el modal de etiquetas no sobrevive a su alcance de impresión. `beginPrint` cambia al cerrar el
@@ -143,7 +140,7 @@ export default function OrderReceiptModal({
     setReceiptRevision((revision) => revision + 1);
   };
 
-  // «Imprimir»: corre las guardas de hoy y abre la vista previa. Abrirla no
+  // «Imprimir»: corre las guardas de hoy y abre el modal de etiquetas. Abrirlo no
   // cambia el estado; el paso a PREPARADO va en `prepareBeforePrint`.
   const handlePrint = () => {
     if (!receipt || !orderHeader || !canOperateCommercialOrder(orderHeader)) { toast.error(orderHeader ? salesPhysicalOperationBlockReason(orderHeader) || "Gestiona y prepara la compra desde el Lead antes de imprimir." : "Vuelve a cargar el pedido antes de imprimir."); return; }
@@ -152,32 +149,22 @@ export default function OrderReceiptModal({
       toast.error(blocked);
       return;
     }
-    if (labels.enabled) {
-      // FEAT-40 F5: abrir no cambia el estado. El modal llama a `beforePrint` antes de imprimir picking y
-      // `prepareBeforePrint` pasa a PREPARADO como hoy; al cerrarse, la operación se libera.
-      const preview: LabelPreviewState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
-      labels.open({
-        orders: [{ id: orderHeader.id, orderNumber: orderHeader.orderNumber }],
-        initialTab: "picking",
-        isCurrent: () => preview.operation.isCurrent?.() ?? false,
-        beforePrint: () => prepareBeforePrint(preview),
-        onClose: () => preview.operation.release(),
-      });
-      return;
-    }
-    labelPreview?.operation.release();
-    setLabelPreview({ receipt, orderHeader, operation: beginPrint(), prepared: { current: false } });
+    // FEAT-40 F5: abrir no cambia el estado. El modal llama a `beforePrint` antes de imprimir picking y
+    // `prepareBeforePrint` pasa a PREPARADO como hoy; al cerrarse, la operación se libera.
+    const preview: LabelPreviewState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
+    labels.open({
+      orders: [{ id: orderHeader.id, orderNumber: orderHeader.orderNumber }],
+      initialTab: "picking",
+      isCurrent: () => preview.operation.isCurrent?.() ?? false,
+      beforePrint: () => prepareBeforePrint(preview),
+      onClose: () => preview.operation.release(),
+    });
   };
 
-  const closeLabelPreview = () => {
-    labelPreview?.operation.release();
-    setLabelPreview(null);
-  };
-
-  // «Imprimir etiqueta» en la vista previa: PENDIENTE y PAGADO pasan a
+  // «Imprimir etiqueta» en el modal de etiquetas: PENDIENTE y PAGADO pasan a
   // PREPARADO antes de imprimir (PAGADO confirma el cobro, pero el paquete aún
   // debe pasar a PREPARADO al imprimir). Si falla, avisa y da false: no se
-  // imprime y nunca rechaza. Lo usan la vista previa de F0 y el modal de F5.
+  // imprime y nunca rechaza.
   const prepareBeforePrint = async (preview: LabelPreviewState): Promise<boolean> => {
     const { receipt: previewReceipt, orderHeader: previewHeader, operation, prepared } = preview;
     if (!operation.isCurrent?.()) return false;
@@ -317,20 +304,6 @@ export default function OrderReceiptModal({
         </div>
       </DialogContent>
 
-      {labelPreview && (
-        <OrderLabelPreviewDialog
-          open
-          buildDocument={() =>
-            buildOrderLabelDocument(
-              [{ receipt: labelPreview.receipt, context: labelPreview.orderHeader }],
-              auth?.company,
-            )
-          }
-          onBeforePrint={() => prepareBeforePrint(labelPreview)}
-          isCurrent={() => labelPreview.operation.isCurrent?.() ?? false}
-          onClose={closeLabelPreview}
-        />
-      )}
       {/* Fuera de DialogContent: la carga o el error del comprobante no lo desmontan. */}
       {labels.dialog}
 
