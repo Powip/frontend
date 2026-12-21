@@ -85,6 +85,20 @@ describe('SourceBadge', () => {
       render(<SourceBadge source="flujos" />);
       expect(screen.queryByText('Powip')).not.toBeInTheDocument();
     });
+
+    it('usa el color teal con el que el resto de la app pinta a Flujos (canal y tarjeta de integraciones)', () => {
+      render(<SourceBadge source="flujos" />);
+      const pill = screen.getByText('Flujos');
+      expect(pill).toHaveClass(
+        'text-teal-700',
+        'dark:text-teal-400',
+        'bg-teal-50',
+        'dark:bg-teal-950/40',
+        'border-teal-200',
+        'dark:border-teal-900',
+      );
+      expect(pill.className).not.toMatch(/violet/);
+    });
   });
 
   describe('fallback "Powip"', () => {
