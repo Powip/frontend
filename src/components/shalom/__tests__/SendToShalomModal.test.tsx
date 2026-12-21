@@ -66,14 +66,12 @@ jest.mock('@/contexts/AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
-// FEAT-40 F5: el modal nuevo de etiquetas. Con `mockLabelsEnabled = false` (cada beforeEach) los tests de hoy cubren la
-// ruta vieja sin cambios.
-let mockLabelsEnabled = false;
+// FEAT-40 F5: el modal de etiquetas, la única forma de imprimir las etiquetas de despacho.
 let mockLabelsDialog: React.ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock('@/components/order-labels/useOrderLabelPrint', () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
 
 jest.mock('@/services/userService', () => ({
@@ -102,10 +100,6 @@ jest.mock('@/lib/axiosAuth', () => ({
     get: (...args: unknown[]) => mockAuthGet(...args),
     post: (...args: unknown[]) => mockAuthPost(...args),
   },
-}));
-jest.mock('@/utils/printOrderLabel', () => ({
-  printOrderLabelsBatch: jest.fn().mockResolvedValue(undefined),
-  generateBarcode: jest.fn().mockReturnValue(''),
 }));
 jest.mock('@/utils/printShippingGuide', () => ({
   printShippingGuide: jest.fn().mockResolvedValue(undefined),
@@ -232,7 +226,6 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { getUserProfile } from '@/services/userService';
 import SendToShalomModal, { generateDistinctSecurityCodes, isValidSecurityCode } from '../SendToShalomModal';
-import { printOrderLabelsBatch } from '@/utils/printOrderLabel';
 import { printShippingGuide } from '@/utils/printShippingGuide';
 import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
 
@@ -457,7 +450,6 @@ function GuideModalTestWrapper({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLabelsEnabled = false;
   mockLabelsDialog = null;
   mockUseAuth.mockReturnValue(MOCK_AUTH as unknown as ReturnType<typeof useAuth>);
   mockGetUserProfile.mockResolvedValue({
@@ -485,7 +477,7 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('SendToShalomModal — private serialized labels', () => {
+describe('SendToShalomModal — private serialized guide', () => {
   const guide = {
     id: 'guide-1', guideNumber: 'G-1', storeId: 'store-1',
     orderIds: [MOCK_ORDER.id], status: 'CREADA' as const, courierName: 'Shalom',
@@ -511,89 +503,6 @@ describe('SendToShalomModal — private serialized labels', () => {
     mockToast.success.mockClear();
     return { user, view, order };
   }
-
-  it.each(['CONFIRMED', 'UNKNOWN', 'PENDING_SELECTION'])('fetches %s labels only from the authenticated receipt route', async (state) => {
-    const { user } = await successfulModal(state);
-    const receipt = { orderId: MOCK_ORDER.id, companyId: 'company-1', stockVersion: 2 };
-    (axios.get as jest.Mock).mockResolvedValue({ data: receipt });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
-    expect(axios.get).toHaveBeenCalledWith(`http://ventas/order-header/manual/${MOCK_ORDER.id}/receipt`, {
-      headers: { Authorization: 'Bearer fake-token' }, signal: expect.any(AbortSignal),
-    });
-    expect(printOrderLabelsBatch).toHaveBeenCalledWith(
-      [expect.objectContaining({ receipt })], MOCK_AUTH.auth.company, expect.any(Function), expect.any(AbortSignal),
-    );
-  });
-
-  it('preserves the NONE receipt route', async () => {
-    const { user } = await successfulModal('NONE');
-    (axios.get as jest.Mock).mockResolvedValue({ data: { orderId: MOCK_ORDER.id } });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
-    expect(axios.get).toHaveBeenCalledWith(`http://ventas/order-header/${MOCK_ORDER.id}/receipt`, expect.any(Object));
-  });
-
-  it('does not fall back to a public receipt after authenticated rejection', async () => {
-    const { user } = await successfulModal();
-    (axios.get as jest.Mock).mockRejectedValue({ response: { status: 401 } });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/No se pudieron cargar/)));
-    expect(axios.get).toHaveBeenCalledTimes(1);
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { orderId: 'another-order', stockVersion: 2 },
-    { orderId: MOCK_ORDER.id, companyId: 'another-company', stockVersion: 2 },
-    { orderId: MOCK_ORDER.id, stockVersion: 1 },
-  ])('does not print a receipt with mismatched identity or older version %p', async (receipt) => {
-    const { user } = await successfulModal();
-    (axios.get as jest.Mock).mockResolvedValue({ data: receipt });
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalled());
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
-
-  it.each(['company', 'user', 'token', 'version', 'close'])('ignores a late receipt after the %s changes', async (change) => {
-    const { user, view, order } = await successfulModal();
-    let resolveReceipt!: (result: unknown) => void;
-    (axios.get as jest.Mock).mockImplementation(() => new Promise(resolve => { resolveReceipt = resolve; }));
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(1));
-    if (['company', 'user', 'token'].includes(change)) {
-      mockUseAuth.mockReturnValue({ auth: {
-        ...MOCK_AUTH.auth,
-        ...(change === 'company' ? { company: { ...MOCK_AUTH.auth.company, id: 'company-2' } } : {}),
-        ...(change === 'user' ? { user: { id: 'user-2' } } : {}),
-        ...(change === 'token' ? { accessToken: 'new-token' } : {}),
-      } } as unknown as ReturnType<typeof useAuth>);
-    }
-    view.rerender(<SendToShalomModal {...BASE_PROPS} open={change !== 'close'}
-      orders={[change === 'version' ? { ...order, stockVersion: 3 } : order]} />);
-    await act(async () => resolveReceipt({ data: { orderId: MOCK_ORDER.id, stockVersion: 2 } }));
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-    expect(mockToast.success).not.toHaveBeenCalled();
-  });
-
-  it('refuses to print an old NONE batch after the open modal changes user', async () => {
-    const { user, view, order } = await successfulModal('NONE');
-    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, user: { id: 'user-2' } } } as unknown as ReturnType<typeof useAuth>);
-    view.rerender(<SendToShalomModal {...BASE_PROPS} orders={[order]} />);
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    expect(axios.get).not.toHaveBeenCalled();
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-    expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/sesión o empresa cambió/));
-  });
-
-  it('does not request private receipts without a current token', async () => {
-    const { user, view, order } = await successfulModal();
-    mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, accessToken: null } } as unknown as ReturnType<typeof useAuth>);
-    view.rerender(<SendToShalomModal {...BASE_PROPS} orders={[order]} />);
-    await user.click(screen.getByRole('button', { name: /imprimir etiquetas/i }));
-    expect(axios.get).not.toHaveBeenCalled();
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
-  });
 
   const guideReceipt = () => ({
     orderId: MOCK_ORDER.id, companyId: 'company-1', status: 'EN_ENVIO',
@@ -1497,7 +1406,6 @@ describe('SendToShalomModal: etiqueta oficial de envío', () => {
     expect(JSON.parse(screen.getByTestId('shalom-label-orders').textContent!)).toEqual([
       expect.objectContaining({ id: MOCK_ORDER.id, courier: 'Shalom', externalTrackingNumber: '101818469', shippingCode: 'WJPH' }),
     ]);
-    expect(printOrderLabelsBatch).not.toHaveBeenCalled();
     expect(printShippingGuide).not.toHaveBeenCalled();
   });
 
@@ -2464,8 +2372,6 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
     mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, ...auth } } as unknown as ReturnType<typeof useAuth>);
 
   describe('«Imprimir etiquetas de despacho»', () => {
-    beforeEach(() => { mockLabelsEnabled = true; });
-
     it('abre Despacho con los pedidos exitosos, sin ganchos, sin recibos y sin la ruta vieja', async () => {
       const { user } = await sendAndFinish();
       await user.click(printButton());
@@ -2478,7 +2384,6 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
         expect(lastLabelsRequest()).not.toHaveProperty(name);
       }
       expect(axios.get).not.toHaveBeenCalled();
-      expect(printOrderLabelsBatch).not.toHaveBeenCalled();
       expect(mockToast.success).not.toHaveBeenCalled();
       expect(mockToast.error).not.toHaveBeenCalled();
     });
@@ -2534,22 +2439,10 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
       expect(mockToast.error).toHaveBeenCalledWith(expect.stringMatching(/sesión o empresa cambió/));
       expect(mockOpenLabels).not.toHaveBeenCalled();
     });
-
-    it('sin la bandera sigue la ruta de hoy y no abre el modal nuevo', async () => {
-      mockLabelsEnabled = false;
-      const { user } = await sendAndFinish([MOCK_ORDER], {
-        data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [{ orderId: MOCK_ORDER.id, success: true }], errors: [] },
-      });
-      (axios.get as jest.Mock).mockResolvedValue({ data: { orderId: MOCK_ORDER.id } });
-      await user.click(printButton());
-      await waitFor(() => expect(printOrderLabelsBatch).toHaveBeenCalledTimes(1));
-      expect(mockOpenLabels).not.toHaveBeenCalled();
-    });
   });
 
   describe('el modal de etiquetas está siempre montado y no sobrevive al anfitrión (P2(c))', () => {
     beforeEach(() => {
-      mockLabelsEnabled = true;
       mockLabelsDialog = <div data-testid="labels-dialog" />;
     });
 

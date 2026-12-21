@@ -1,6 +1,5 @@
 import axios from "axios";
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
-import type { OrderHeader } from "@/interfaces/IOrder";
 import { API } from "@/lib/api";
 import {
   requiresAuthenticatedSaleMutation,
@@ -12,13 +11,10 @@ import type { OrderReceipt } from "@/utils/printOrderLabel";
 export type PrintableOrder = OrderDetail;
 
 // The guide modal loads orders as `OrderDetail`, a looser shape than the sale services expect
-// (`UnitAssignmentState`, `OrderHeader`). The fields they read are present at runtime, so these
-// two seams are the only casts, instead of `any` all through the flow.
+// (`UnitAssignmentState`). The fields they read are present at runtime, so this seam is the only
+// cast, instead of `any` all through the flow.
 export const asSaleState = (order: PrintableOrder): UnitAssignmentState =>
   order as unknown as UnitAssignmentState;
-
-export const asOrderHeader = (order: PrintableOrder): OrderHeader =>
-  order as unknown as OrderHeader;
 
 export interface ReceiptRequestContext {
   companyId: string;
