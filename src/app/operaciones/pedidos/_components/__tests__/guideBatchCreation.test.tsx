@@ -1,19 +1,17 @@
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axios from "@/lib/axiosAuth";
-import { AxiosError, type AxiosResponse } from "axios";
 import { toast } from "sonner";
 import type { CreateGuideData } from "@/components/modals/CreateGuideModal";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import { mapOrderToSale, type PedidosActions, type Sale } from "../types";
 
-let mockLabelsEnabled = false;
 let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
-  useOrderLabelPrint: () => ({ enabled: mockLabelsEnabled, open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
+  useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
 const lastLabelsRequest = () => mockOpenLabels.mock.calls.at(-1)![0] as OrderLabelPrintRequest;
 
@@ -68,7 +66,6 @@ jest.mock("../AtencionTab", () => ({ AtencionTab: () => null }));
 jest.mock("@/components/orders/OrderDetailModal", () => ({ OrderDetailModalProvider: ({ children }: { children: ReactNode }) => children }));
 jest.mock("@/app/operaciones/_shared/GlobalScanner", () => ({ GlobalScanner: () => null }));
 jest.mock("@/utils/exportSalesExcel", () => ({ exportSalesToExcel: jest.fn() }));
-jest.mock("@/utils/bulk-receipt-printer", () => ({ openPrintWindow: jest.fn(), printReceipts: jest.fn() }));
 jest.mock("@/components/modals/CreateGuideModal", () => ({
   __esModule: true,
   default: (props: typeof mockModalProps) => {
@@ -95,7 +92,6 @@ jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({
 
 import { PedidosContent } from "../PedidosContent";
 import NuevaGuiaDialog from "../../../guias/_components/NuevaGuiaDialog";
-import { openPrintWindow, printReceipts } from "@/utils/bulk-receipt-printer";
 
 const guides: CreateGuideData[] = [
   { storeId: "store-a", orderIds: ["order-1", "order-2"], deliveryZones: ["PROVINCIAS"], deliveryType: "COURIER", courierName: "Courier", courierId: "courier", orderCarrierCosts: { "order-1": 8, "order-2": 12 } },
@@ -104,7 +100,6 @@ const guides: CreateGuideData[] = [
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockLabelsEnabled = false;
   mockLabelsDialog = null;
   mockPedidosState = { isLoading: false, isError: false };
   mockAuth = null;
@@ -412,67 +407,19 @@ test("Devuelto por courier muestra el mensaje del servidor si lo rechaza (FEAT-2
   expect(toast.error).toHaveBeenCalledWith("Solo un pedido enviado puede volver del courier (está en PREPARADO).");
 });
 
-describe("Pedidos — receipt batch identity and scope", () => {
-  const printWindow = { close: jest.fn() } as unknown as Window;
+describe("FEAT-40 F5 · modal de etiquetas", () => {
+  let windowOpen: jest.SpyInstance;
   beforeEach(() => {
-    mockAuth = { company: { id: "company-1" }, user: { id: "user-1" } };
-    jest.mocked(openPrintWindow).mockReturnValue(printWindow);
-    jest.mocked(printReceipts).mockResolvedValue(undefined);
-  });
-  it("prints confirmed tracked and NONE receipts through their corresponding routes", async () => {
-    const selected = mockOrders.slice(0, 2).map((order, i) => ({ ...order, courier: i === 0 ? "Shalom" : null, unitAssignmentStatus: i === 0 ? "CONFIRMED" : "NONE", unitCatalogValidated: true, stockVersion: 1, confirmedStockVersion: 1 }));
-    jest.mocked(axios.get).mockImplementation(async (url) => ({ data: { orderId: url.match(/order-header\/(?:manual\/)?([^/]+)\/receipt/)![1], orderNumber: "ORD", customer: { fullName: "Cliente" } } }));
-    render(<PedidosContent />);
-    await act(async () => { await mockActions.onBulkPrint(selected as unknown as Sale[]); });
-    expect(axios.get).toHaveBeenCalledWith(expect.stringContaining("/manual/order-1/receipt"));
-    expect(axios.get).toHaveBeenCalledWith(expect.stringMatching(/\/order-header\/order-2\/receipt$/));
-    expect(jest.mocked(printReceipts).mock.calls[0][0].map(receipt => receipt.orderId)).toEqual(["order-1", "order-2"]);
-    // FEAT-40 F0: cada etiqueta del lote sabe su tienda y su courier.
-    expect(jest.mocked(printReceipts).mock.calls[0][0][0].labelContext).toEqual(
-      expect.objectContaining({ storeId: "store-a", courier: "Shalom" }),
-    );
-  });
-  it("never prints a fulfilled response belonging to another order", async () => {
-    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
-    jest.mocked(axios.get).mockResolvedValue({ data: { orderId: "other-order" } });
-    render(<PedidosContent />);
-    await act(async () => { await mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });
-    expect(printReceipts).not.toHaveBeenCalled();
-    expect(printWindow.close).toHaveBeenCalled();
-    errors.mockRestore();
-  });
-  it("discards an in-flight batch on a user change", async () => {
-    let resolveReceipt!: (value: any) => void;
-    jest.mocked(axios.get).mockReturnValue(new Promise(resolve => { resolveReceipt = resolve; }));
-    const view = render(<PedidosContent />);
-    let work: unknown;
-    act(() => { work = mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });
-    mockAuth = { company: { id: "company-1" }, user: { id: "user-2" } };
-    view.rerender(<PedidosContent />);
-    await act(async () => { resolveReceipt({ data: { orderId: "order-1" } }); await work; });
-    expect(printReceipts).not.toHaveBeenCalled();
-    expect(printWindow.close).toHaveBeenCalled();
-    expect(axios.patch).not.toHaveBeenCalled();
-  });
-});
-
-
-describe("FEAT-40 F5 · modal nuevo", () => {
-  const printWindow = { close: jest.fn() } as unknown as Window;
-  beforeEach(() => {
-    mockLabelsEnabled = true;
     mockAuth = { company: { id: "company-1" }, user: { id: "user-1" } };
     mockOrders[0] = { ...mockOrders[0], status: "PENDIENTE" };
-    jest.mocked(openPrintWindow).mockReturnValue(printWindow);
-    jest.mocked(printReceipts).mockResolvedValue(undefined);
+    windowOpen = jest.spyOn(window, "open").mockImplementation(() => null);
   });
 
-  it("abre el modal en Picking sin ventana ni PATCH, y afterPrint pasa a PREPARADO como hoy", async () => {
+  it("abre el modal en Picking sin ventana ni PATCH, y afterPrint pasa a PREPARADO", async () => {
     const selected = [mockOrders[0], mockOrders[1]] as unknown as Sale[];
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint(selected); });
-    expect(openPrintWindow).not.toHaveBeenCalled();
-    expect(printReceipts).not.toHaveBeenCalled();
+    expect(windowOpen).not.toHaveBeenCalled();
     expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining("/receipt"));
     expect(axios.patch).not.toHaveBeenCalled();
     const req = lastLabelsRequest();
@@ -484,16 +431,16 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(mockRefetch).toHaveBeenCalled();
   });
 
-  it("la guarda de hoy sigue frenando antes de abrir", async () => {
+  it("la guarda frena antes de abrir el modal", async () => {
     const blocked = { ...mockOrders[0], unitAssignmentStatus: "CONFIRMED", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: 1 } as unknown as Sale;
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([blocked]); });
     expect(mockOpenLabels).not.toHaveBeenCalled();
-    expect(openPrintWindow).not.toHaveBeenCalled();
+    expect(windowOpen).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("La nueva selección de unidades está pendiente de confirmación"));
   });
 
-  it("sin pedidos seleccionados avisa como hoy y no abre nada", async () => {
+  it("sin pedidos seleccionados avisa y no abre nada", async () => {
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([]); });
     expect(mockOpenLabels).not.toHaveBeenCalled();
@@ -509,7 +456,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-header/order-2"), expect.objectContaining({ status: "PREPARADO" }));
   });
 
-  it("afterPrint no relanza si el PATCH falla: mismo aviso de hoy", async () => {
+  it("afterPrint no relanza si el PATCH falla: avisa que no pasaron a PREPARADO", async () => {
     jest.mocked(axios.patch).mockRejectedValue(new Error("boom"));
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });
@@ -545,15 +492,13 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(screen.getByTestId("labels-dialog")).toBe(node);
   });
 
-  it("con la bandera apagada imprime por la ruta vieja y pasa a PREPARADO después de imprimir", async () => {
-    mockLabelsEnabled = false;
-    jest.mocked(axios.get).mockImplementation(async (url) => ({ data: { orderId: url.match(/order-header\/(?:manual\/)?([^/]+)\/receipt/)![1], orderNumber: "ORD", customer: { fullName: "Cliente" } } }));
+  it("«Imprimir» abre el modal de etiquetas en Picking aunque las plantillas no hayan llegado", async () => {
+    // Las plantillas nunca llegan en este test (sin QueryClientProvider): igual abre el modal.
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([mockOrders[0], mockOrders[1]] as unknown as Sale[]); });
-    expect(mockOpenLabels).not.toHaveBeenCalled();
-    expect(printReceipts).toHaveBeenCalledTimes(1);
-    expect(axios.patch).toHaveBeenCalledTimes(1);
-    expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-header/order-1"), expect.objectContaining({ status: "PREPARADO" }));
+    expect(mockOpenLabels).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "picking" }));
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(axios.get).not.toHaveBeenCalledWith(expect.stringContaining("/receipt"));
   });
 });
 
@@ -589,54 +534,6 @@ describe("Pedidos — anulación en envío conserva la reserva hasta retorno fí
     expect(axios.patch).toHaveBeenCalledWith(expect.stringMatching(/\/order-header\/order-1$/), { status: "ANULADO", cancellationReason: "OTHER", notes: "Cliente canceló", userId: "operator" });
     expect(axios.get).not.toHaveBeenCalled();
     expect(screen.queryByTestId("lifecycle-flow")).not.toBeInTheDocument();
-  });
-});
-
-describe("Pedidos — motivo del fallo al imprimir etiquetas en lote", () => {
-  const printWindow = { close: jest.fn() } as unknown as Window;
-  const httpError = (status: number) =>
-    new AxiosError(`Request failed with status code ${status}`, "ERR_BAD_RESPONSE", undefined, undefined, { status, data: {} } as AxiosResponse);
-  const receiptFor = (url: string) => ({ data: { orderId: url.match(/order-header\/(?:manual\/)?([^/]+)\/receipt/)![1], orderNumber: "ORD", customer: { fullName: "Cliente" } } });
-
-  beforeEach(() => {
-    mockAuth = { company: { id: "company-1" }, user: { id: "user-1" } };
-    jest.mocked(openPrintWindow).mockReturnValue(printWindow);
-    jest.mocked(printReceipts).mockResolvedValue(undefined);
-    jest.spyOn(console, "error").mockImplementation(() => {});
-  });
-  afterEach(() => {
-    jest.mocked(axios.get).mockReset();
-    jest.mocked(printReceipts).mockReset();
-    jest.mocked(console.error).mockRestore();
-  });
-
-  it("nombra el pedido y el motivo cuando no se pudo obtener ninguno", async () => {
-    jest.mocked(axios.get).mockRejectedValue(httpError(404));
-    render(<PedidosContent />);
-    await act(async () => { await mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("ORD-1: El pedido no se encontró"));
-    expect(printReceipts).not.toHaveBeenCalled();
-    expect(printWindow.close).toHaveBeenCalled();
-  });
-
-  it("nombra el pedido y el motivo cuando solo algunos fallan e imprime el resto", async () => {
-    jest.mocked(axios.get).mockImplementation(async (url) => {
-      if (url.includes("order-1")) throw httpError(500);
-      return receiptFor(url);
-    });
-    render(<PedidosContent />);
-    await act(async () => { await mockActions.onBulkPrint(mockOrders.slice(0, 2) as unknown as Sale[]); });
-    expect(jest.mocked(printReceipts).mock.calls[0][0].map((receipt) => receipt.orderId)).toEqual(["order-2"]);
-    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Se imprimieron 1 etiqueta(s)."));
-    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("ORD-1: El servidor falló (HTTP 500)"));
-  });
-
-  it("incluye el motivo cuando falla la generación de las etiquetas", async () => {
-    jest.mocked(axios.get).mockImplementation(async (url) => receiptFor(url));
-    jest.mocked(printReceipts).mockRejectedValue(new Error("No se pudo cargar el logo"));
-    render(<PedidosContent />);
-    await act(async () => { await mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });
-    expect(toast.error).toHaveBeenCalledWith("No se pudieron generar las etiquetas: No se pudo cargar el logo");
   });
 });
 

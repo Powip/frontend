@@ -4,11 +4,13 @@
  */
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 import type { OperationsPedidosQuery } from "@/services/operationsPedidosService";
 
 const mockHookCalls: OperationsPedidosQuery[] = [];
-/** FEAT-40: las plantillas de etiquetas (y la bandera, que sale de ellas). Por defecto, sin cargar: bandera apagada. */
-let mockLabelTemplates: { isSuccess: boolean; data?: { enabled: boolean } } = { isSuccess: false };
+/** FEAT-40: las plantillas de etiquetas. Por defecto, sin cargar. */
+let mockLabelTemplates: { isSuccess: boolean; data?: LabelTemplatesResponse } = { isSuccess: false };
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
@@ -33,7 +35,6 @@ jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessDat
 jest.mock("@/hooks/useOrderLabels", () => ({
   ...jest.requireActual("@/hooks/useOrderLabels"),
   useLabelTemplates: () => mockLabelTemplates,
-  useOrderLabelsEnabled: () => mockLabelTemplates.data?.enabled === true,
 }));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" }, user: { id: "user-1" } } }) }));
@@ -59,7 +60,6 @@ jest.mock("@/components/modals/CancellationModal", () => ({ __esModule: true, de
 jest.mock("@/components/ventas/RescheduleDialog", () => ({ RescheduleDialog: () => null }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/utils/exportSalesExcel", () => ({ exportSalesToExcel: jest.fn() }));
-jest.mock("@/utils/bulk-receipt-printer", () => ({ openPrintWindow: jest.fn(), printReceipts: jest.fn() }));
 
 import { PedidosContent } from "../PedidosContent";
 
@@ -214,29 +214,15 @@ describe("PedidosContent — estados vacíos y cargas", () => {
   });
 });
 
-// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale solo con la bandera de etiquetas.
+// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale siempre, con las plantillas llegadas o no.
 describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
-  const column = () => screen.queryByRole("columnheader", { name: "Etiqueta de despacho" });
-
-  it("con la bandera apagada (o las plantillas sin cargar) no está", () => {
+  it.each([
+    ["cargadas", { isSuccess: true, data: templatesResponse() }],
+    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }],
+  ])("está con las plantillas %s", (_name, templates) => {
+    mockLabelTemplates = templates;
     render(<PedidosContent />);
-    expect(column()).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Etiqueta de despacho" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Subestado" })).toBeInTheDocument();
-  });
-
-  it("con la bandera prendida está, también si la última carga de plantillas falló (la celda dice «—»)", () => {
-    mockLabelTemplates = { isSuccess: true, data: { enabled: true } };
-    const view = render(<PedidosContent />);
-    expect(column()).toBeInTheDocument();
-    view.unmount();
-    mockLabelTemplates = { isSuccess: false, data: { enabled: true } };
-    render(<PedidosContent />);
-    expect(column()).toBeInTheDocument();
-  });
-
-  it("con la bandera apagada en la respuesta, no está aunque las plantillas hayan cargado", () => {
-    mockLabelTemplates = { isSuccess: true, data: { enabled: false } };
-    render(<PedidosContent />);
-    expect(column()).not.toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import type { OrderHeader } from "@/interfaces/IOrder";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { getOrderCollectionAmount } from "@/utils/orderCollectionAmount";
 import { operationalStatus } from "@/utils/orderState";
 

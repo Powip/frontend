@@ -4,7 +4,7 @@ import { canPrepareDeferredManualOrder, salesPhysicalOperationBlockReason, sales
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
-import { assignmentBlockReason, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
+import { assignmentBlockReason, saleMutationUrl } from "@/services/saleTrackingService";
 import { OperationsDataError } from "@/app/operaciones/_shared/OperationsDataError";
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { useOperationsPedidos } from "@/hooks/useOperationsPedidos";
@@ -37,11 +37,8 @@ import { getStatusChainSteps, getStatusLabel } from "@/utils/domain/orders-statu
 import { advanceRowsFromSales } from "@/utils/guideOrderBalance";
 import { isDispatchStatus, usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
 import { exportSalesToExcel } from "@/utils/exportSalesExcel";
-import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
-import { toLabelOrderContext } from "@/utils/printOrderLabel";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { useLabelTemplates } from "@/hooks/useOrderLabels";
-import { describeReceiptError, summarizeReceiptFailures, type ReceiptFailure } from "@/utils/receipt-error-message";
 
 import { OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
@@ -138,21 +135,16 @@ export function PedidosContent() {
   const activePrintScope = useRef(printScope);
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
-  const printWindows = useRef(new Set<Window>());
   const labels = useOrderLabelPrint();
-  const { enabled: labelsEnabled, open: openLabels } = labels;
-  // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados, solo con la bandera prendida. Mismas
-  // plantillas que la bandera (una sola consulta); si la última carga falló, la columna muestra «—».
+  const { open: openLabels } = labels;
+  // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados. Mismas plantillas que el modal (una
+  // sola consulta); si la última carga falló, la columna muestra «—».
   const labelTemplates = useLabelTemplates();
-  const dispatchLabels = labelsEnabled
-    ? { templates: labelTemplates.isSuccess ? labelTemplates.data : null }
-    : null;
+  const dispatchLabels = { templates: labelTemplates.isSuccess ? labelTemplates.data : null };
   useEffect(() => {
     setIsBulkLoading(false);
     return () => {
       printEpoch.current += 1;
-      for (const win of printWindows.current) win.close();
-      printWindows.current.clear();
     };
   }, [printScope]);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -693,7 +685,7 @@ export function PedidosContent() {
   // acá no hace falta el diálogo de confirmación: seleccionar e imprimir
   // en lote ya es la confirmación explícita. La cola Pendientes avanza
   // a PREPARADO; las etapas posteriores conservan su estado.
-  // Lo llaman la ruta vieja (después de `printReceipts`) y el modal nuevo (`afterPrint`).
+  // Lo llama el modal de etiquetas (`afterPrint`).
   const prepareAfterPrint = useCallback(async (printedSales: Sale[]) => {
     const toPrepare = printedSales.filter(
       (sale) => getStatusChainSteps(sale.status, "PREPARADO").length > 0,
@@ -716,89 +708,25 @@ export function PedidosContent() {
     }
   }, [getUserInfo, fetchOrders, patchOrderWithAssignment]);
 
-  const handleBulkPrint = useCallback(async (selected: Sale[]) => {
+  const handleBulkPrint = useCallback((selected: Sale[]) => {
     if (selected.length === 0) {
       toast.warning("No hay pedidos seleccionados para imprimir");
       return;
     }
 
-    // Abrir la ventana ANTES de cualquier await: si se abre después de
-    // esperar las requests de abajo, el navegador la bloquea en silencio
-    // (así se veía el bug: "queda cargando y da error" con varios pedidos).
     const blocked = selected.map((sale) => salesPhysicalOperationBlockReason(sale) || assignmentBlockReason(sale, "PREPARADO")).find(Boolean);
     if (blocked) { toast.error(blocked); return; }
 
-    // FEAT-40 F5: con la bandera prendida, el modal nuevo imprime (sin ventana ni recibos de acá) y, al
-    // terminar el lote de picking, `afterPrint` pasa a PREPARADO como la ruta vieja.
-    if (labelsEnabled) {
-      const epoch = printEpoch.current;
-      const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
-      openLabels({
-        orders: selected.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
-        initialTab: "picking",
-        isCurrent,
-        afterPrint: (ids) => prepareAfterPrint(selected.filter((sale) => ids.includes(sale.id))),
-      });
-      return;
-    }
-
-    const printWindow = openPrintWindow();
-    if (!printWindow) {
-      toast.error("No se pudo abrir la ventana de impresión. Verifica que los popups no estén bloqueados.");
-      return;
-    }
-    printWindows.current.add(printWindow);
+    // FEAT-40 F5: abre el modal de etiquetas; al terminar el lote de picking, `afterPrint` pasa a PREPARADO.
     const epoch = printEpoch.current;
     const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
-
-    setIsBulkLoading(true);
-    try {
-      const results = await Promise.allSettled(
-        selected.map(async (sale) => {
-          const result = await axios.get<ReceiptData>(saleReceiptUrl(API_VENTAS || "", sale.id, sale));
-          if (result.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return result;
-        }),
-      );
-      if (!isCurrent()) return;
-
-      const receipts: ReceiptData[] = [];
-      const printedSales: Sale[] = [];
-      const failures: ReceiptFailure[] = [];
-      results.forEach((result, i) => {
-        if (result.status === "fulfilled") {
-          receipts.push({ ...result.value.data, labelContext: toLabelOrderContext(selected[i]) });
-          printedSales.push(selected[i]);
-        } else {
-          failures.push({ orderNumber: selected[i].orderNumber, reason: describeReceiptError(result.reason) });
-          console.error(`Error al obtener el comprobante de ${selected[i].orderNumber}`, result.reason);
-        }
-      });
-
-      if (receipts.length === 0) {
-        printWindow.close();
-        toast.error(`No se pudo obtener ningún pedido seleccionado. ${summarizeReceiptFailures(failures)}`);
-        return;
-      }
-
-      await printReceipts(receipts, auth?.company, printWindow, isCurrent);
-      if (!isCurrent()) return;
-
-      if (failures.length > 0) {
-        toast.warning(`Se imprimieron ${receipts.length} etiqueta(s). No se pudo obtener el recibo de ${summarizeReceiptFailures(failures)}`);
-      }
-
-      await prepareAfterPrint(printedSales);
-    } catch (error) {
-      printWindow.close();
-      if (!isCurrent()) return;
-      console.error("Error al generar etiquetas en lote", error);
-      toast.error(`No se pudieron generar las etiquetas: ${describeReceiptError(error)}`);
-    } finally {
-      printWindows.current.delete(printWindow);
-      if (isCurrent()) setIsBulkLoading(false);
-    }
-  }, [auth?.company, printScope, labelsEnabled, openLabels, prepareAfterPrint]);
+    openLabels({
+      orders: selected.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber })),
+      initialTab: "picking",
+      isCurrent,
+      afterPrint: (ids) => prepareAfterPrint(selected.filter((sale) => ids.includes(sale.id))),
+    });
+  }, [printScope, openLabels, prepareAfterPrint]);
 
   const handleBulkWhatsApp = useCallback((selected: Sale[]) => {
     if (selected.length === 0) {

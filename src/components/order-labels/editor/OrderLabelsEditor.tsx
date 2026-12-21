@@ -4,8 +4,7 @@
  * FEAT-40 F3 — pantalla «Etiquetas e impresión» (`/configuracion/etiquetas`, mockup `vEtq`).
  *
  * Junta los paneles del editor sobre el borrador de `useLabelEditor`: todo cambio (plantillas, medidas, logos) queda
- * pendiente hasta «Guardar cambios». Solo para administradores (`hasAdminAccess`) y con la bandera `enabled` de la
- * empresa (contratos §7, §9).
+ * pendiente hasta «Guardar cambios». Solo para administradores (`hasAdminAccess`; contratos §7, §9).
  *
  * Cabecera del mockup (`vEtq`, auditoría #4 y #5): miga «Configuración › Etiquetas e impresión» (Configuración es un
  * enlace a `/configuracion`), título con su bajada a la izquierda y, a la derecha, la barra «Cambios sin guardar» (solo
@@ -86,7 +85,6 @@ const LEAVE_GUARD: UnsavedChangesGuardOptions = {
   guardHistory: { fallbackHref: CONFIG_HREF },
   guardLogout: true,
 };
-const DISABLED = "Todavía no está disponible para tu empresa";
 const LOAD_ERROR = "No se pudieron cargar las etiquetas.";
 const UNREADABLE_IMAGE = "No se pudo leer la imagen. Usa un PNG o JPG.";
 const USES_GENERAL = "Este courier usa la General: elige General o crea una variante";
@@ -427,9 +425,7 @@ export function OrderLabelsEditor() {
   );
 
   let body: ReactNode;
-  if (status === "disabled") {
-    body = <p className="text-center text-sm text-muted-foreground">{DISABLED}</p>;
-  } else if (status === "error") {
+  if (status === "error") {
     body = (
       <div className="flex flex-col items-center gap-3 py-10 text-center">
         <p className="text-sm text-muted-foreground">{LOAD_ERROR}</p>

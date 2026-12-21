@@ -27,8 +27,8 @@
  *   - `beforePrint` antes de imprimir, con los pedidos del lote que todavía no pasaron; `false` o un error → no se
  *     imprime y esos pedidos se pueden reintentar.
  *   - `afterPrint` después de imprimir, con los que todavía no pasaron.
- *   - `afterPrintConfirm`: después de imprimir se abre el paso «¿Marcar como PREPARADO?» (copia del de
- *     `BulkPrintPreviewDialog`) con los impresos sin confirmar. «Sí» los confirma; si ya se imprimieron todos los
+ *   - `afterPrintConfirm`: después de imprimir se abre el paso «¿Marcar como PREPARADO?» con los impresos
+ *     sin confirmar. «Sí» los confirma; si ya se imprimieron todos los
  *     lotes de picking cierra el modal, si no vuelve a la vista previa para el otro lote. «Volver» no cambia nada, y
  *     cerrar con impresos sin confirmar lo avisa. Mientras confirma no se puede cerrar ni volver.
  *   `current()` se vuelve a mirar después de cada espera (P2(f): una impresión cortada por `shouldPrint` también se
@@ -378,7 +378,7 @@ export function OrderLabelPrintDialog(props: OrderLabelPrintDialogProps) {
           </section>
         )}
 
-        {/* Oculta (no desmontada) durante la confirmación, como en BulkPrintPreviewDialog: al volver no se recarga. */}
+        {/* Oculta (no desmontada) durante la confirmación: al volver no se recarga. */}
         <Tabs
           value={tab}
           onValueChange={(value) => {

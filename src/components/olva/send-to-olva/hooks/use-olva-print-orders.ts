@@ -1,15 +1,8 @@
 import { useEffect } from "react";
-import { toast } from "sonner";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { useAuth } from "@/contexts/AuthContext";
-import { printOrderLabelsBatch } from "@/utils/printOrderLabel";
 import { printShippingGuide } from "@/utils/printShippingGuide";
-import {
-  asOrderHeader,
-  fetchOrderReceipt,
-  loadPrintableGuideOrders,
-  type PrintableOrder,
-} from "../utils/fetch-order-receipts";
+import { loadPrintableGuideOrders, type PrintableOrder } from "../utils/fetch-order-receipts";
 import { usePrintScopeGuard } from "./use-print-scope-guard";
 
 type UseOlvaPrintOrdersParams = Parameters<typeof usePrintScopeGuard>[0] & {
@@ -22,7 +15,7 @@ export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
   const { auth } = useAuth();
   const { guide, open, companyId, guideId, courierIdByOrder } = params;
   const { isPrinting, run } = usePrintScopeGuard(params);
-  // FEAT-40 F5: with the flag on, the dispatch labels go through the shared preview/print modal.
+  // FEAT-40 F5: the dispatch labels go through the shared preview/print modal.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
 
@@ -57,41 +50,20 @@ export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
     run(
       orders,
       { errorMessage: "No se pudieron cargar los datos de los pedidos para imprimir" },
-      async (context) => {
-        if (labels.enabled) {
-          // Same guards as before (nothing to print, session or company changed) and the same messages; the modal
-          // loads the orders and the templates itself, so no receipts here. Dispatch has no status hooks.
-          // P6: the guide's courier is only a hint, for an order added to the guide without a courier of its own
-          // (it would otherwise print with the General template); an order that has one keeps it.
-          labels.open({
-            initialTab: "despacho",
-            orders: orders.map(({ id, orderNumber }) => ({
-              id,
-              orderNumber,
-              courierId: courierIdByOrder?.get(id) ?? guide?.courierId ?? null,
-              courier: guide?.courierName ?? null,
-            })),
-          });
-          return;
-        }
-
-        const receipts = await Promise.all(
-          orders.map((order) => fetchOrderReceipt(order, context)),
-        );
-
-        if (!context.isCurrent()) return;
-
-        await printOrderLabelsBatch(
-          orders.map((order, index) => ({
-            receipt: receipts[index],
-            orderHeader: asOrderHeader(order),
+      async () => {
+        // Same guards as before (nothing to print, session or company changed) and the same messages; the modal
+        // loads the orders and the templates itself, so no receipts here. Dispatch has no status hooks.
+        // P6: the guide's courier is only a hint, for an order added to the guide without a courier of its own
+        // (it would otherwise print with the General template); an order that has one keeps it.
+        labels.open({
+          initialTab: "despacho",
+          orders: orders.map(({ id, orderNumber }) => ({
+            id,
+            orderNumber,
+            courierId: courierIdByOrder?.get(id) ?? guide?.courierId ?? null,
+            courier: guide?.courierName ?? null,
           })),
-          auth?.company,
-          context.isCurrent,
-          context.signal,
-        );
-
-        if (context.isCurrent()) toast.success(`${orders.length} etiqueta(s) enviadas a imprimir`);
+        });
       },
     );
 
@@ -100,7 +72,5 @@ export function useOlvaPrintOrders(params: UseOlvaPrintOrdersParams) {
     printGuide,
     printLabels,
     labelsDialog: labels.dialog,
-    // The results button says «de despacho» only when the new modal is the one that opens
-    labelsEnabled: labels.enabled,
   };
 }

@@ -129,19 +129,12 @@ describe("Columna «Etiqueta» (FEAT-40 F5)", () => {
     return render(<CourierCardsTable companyId="co-1" {...rest} />);
   };
 
-  it("sin plantillas (bandera apagada) la tabla queda como hoy", async () => {
-    renderTable({ labelTemplates: { ...withVariant, enabled: false }, canEditLabels: true });
-    expect(await screen.findByText("Plana S/ 3.00")).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Etiqueta" })).toBeNull();
-    expect(screen.queryByText("Variante propia")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Configurar etiqueta" })).toBeNull();
-  });
-
-  it("sin plantillas cargadas (undefined) la tabla queda como hoy y el detalle ocupa 7 columnas", async () => {
+  it("sin plantillas cargadas (undefined) la tabla no muestra las columnas de etiqueta y el detalle ocupa 7 columnas", async () => {
     renderTable({ canEditLabels: true });
     const row = await screen.findByRole("row", { name: "Moto Juan" });
     expect(screen.queryByRole("columnheader", { name: "Etiqueta" })).toBeNull();
     expect(screen.getAllByRole("columnheader")).toHaveLength(7);
+    expect(screen.queryByRole("link", { name: /Configurar etiqueta/ })).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: "Guías de Moto Juan" }));
     expect(
       await screen.findByText("No hay guías registradas para este courier."),

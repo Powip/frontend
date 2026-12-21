@@ -20,8 +20,8 @@
  * `aria-hidden`: se le hace `focus()` antes de `print()` y Chrome avisa si el elemento enfocado está oculto para la
  * accesibilidad. Tampoco lleva `sandbox` (se decide en F5, con navegadores reales).
  *
- * A diferencia de la Fase 0 (`printOrderLabel`, ventana emergente que se cierra apenas vuelve `print()` y espera
- * el `load` sin tope), acá no se abre otra ventana: no la frena el bloqueador de ventanas emergentes.
+ * No se abre otra ventana (el iframe vive en la misma página): no la frena el bloqueador de ventanas emergentes, y la
+ * espera de imágenes y letras tiene tope.
  */
 
 /** El mismo estilo que usa print-js: no se ve ni ocupa lugar, y el navegador lo sigue imprimiendo. */

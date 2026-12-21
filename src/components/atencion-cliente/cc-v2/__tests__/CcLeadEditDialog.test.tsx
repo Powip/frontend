@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import { updateDatosClienteCC } from "@/services/atencionClienteService";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { CcLeadEditDialog } from "../CcLeadEditDialog";
 
 jest.mock("@/services/atencionClienteService", () => ({ updateDatosClienteCC: jest.fn() }));

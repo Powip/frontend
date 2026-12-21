@@ -125,8 +125,8 @@ export function PreparadosTab({
   /** Pedidos que acaban de entrar a una guía: se quitan de la selección para que no vuelvan a otra guía. */
   assignedToGuide?: { ids: string[]; n: number } | null;
   /**
-   * FEAT-40: columna «Etiqueta de despacho», solo con la bandera de etiquetas prendida (sin esto, la tabla queda como
-   * hoy). `templates` null = las plantillas todavía no cargaron o fallaron.
+   * FEAT-40: columna «Etiqueta de despacho»; sin esta prop la tabla no la muestra. `templates` null = las plantillas
+   * todavía no cargaron o fallaron.
    */
   dispatchLabels?: { templates: LabelTemplatesResponse | null } | null;
 }) {

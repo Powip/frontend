@@ -117,7 +117,7 @@ export default function CourierCardsTable({
   onGoToZones?: () => void;
   /** Abre la ficha de este courier al entrar (enlace `?courier=<id>`). */
   initialCourierId?: string | null;
-  /** FEAT-40 F5 — plantillas de etiquetas de la empresa. Con la bandera apagada o sin ellas, la tabla queda como antes. */
+  /** FEAT-40 F5 — plantillas de etiquetas de la empresa. Sin ellas (cargando o con error), la tabla no muestra las columnas de etiqueta. */
   labelTemplates?: LabelTemplatesResponse;
   /** FEAT-40 F5 — ofrece «Configurar etiqueta» (el editor es solo de administradores). */
   canEditLabels?: boolean;
@@ -218,7 +218,7 @@ export default function CourierCardsTable({
   const all = data?.couriers ?? [];
   const marketplace = all.filter((courier) => courier.profile.courierClass === "MARKETPLACE");
   const listed = showMarketplace ? all : all.filter((courier) => courier.profile.courierClass !== "MARKETPLACE");
-  const labelColumn = labelTemplates?.enabled ? labelTemplates : null;
+  const labelColumn = labelTemplates ?? null;
   const withoutTariff = listed.filter((courier) => courier.isActive && !courier.hasTariff && courier.profile.courierClass !== "MARKETPLACE");
 
   return (

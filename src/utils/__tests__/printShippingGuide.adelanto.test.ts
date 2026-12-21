@@ -1,7 +1,7 @@
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import { printShippingGuide } from "../printShippingGuide";
 
-jest.mock("../printOrderLabel", () => ({ generateBarcode: () => "" }));
+jest.mock("../printCodes", () => ({ generateBarcode: () => "" }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn() } }));
 
 const guide = { guideNumber: "GE-001", courierName: "Shalom", deliveryZones: [], status: "APROBADA" as const, created_at: "2026-11-12T23:11:37Z" };

@@ -23,7 +23,6 @@ import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
 import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import type { LabelTipo } from "@/lib/order-labels/types";
-import { printCustomerShippingLabel } from "@/utils/printCustomerShippingLabel";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { SaleUnitLifecycleButtons } from "@/components/registrar-venta/SaleUnitLifecycleActions";
 import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelection";
@@ -125,7 +124,7 @@ import { MesaOrderBanner } from "@/components/atencion-cliente/cc-v2/mesa/MesaOr
 import { OrderHeader, OrderStatus, SubEstadoCc } from "@/interfaces/IOrder";
 import { getAvailableStatuses, getStatusChainSteps, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { isJunkDni } from "@/utils/junk-document.util";
-import { printOrderLabel, type OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { downloadNotaVentaPdf } from "@/utils/downloadNotaVentaPdf";
 import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { OrderEvidenceSection } from "@/components/orders/OrderEvidenceSection";
@@ -257,7 +256,7 @@ export default function CustomerServiceModal({
   const [receiptRevision, setReceiptRevision] = useState(0);
   const printScopeEnabled = Boolean(open && orderId && auth?.company?.id && auth?.user?.id);
   const beginPrint = useReceiptPrintScope(`${receiptKey}:${receiptRevision}`, printScopeEnabled);
-  // FEAT-40 F5: modal nuevo de etiquetas (con la bandera apagada, `labels.enabled` es false y se imprime como hoy).
+  // FEAT-40 F5: modal de etiquetas.
   const labels = useOrderLabelPrint();
   const closeLabels = labels.close;
   /** El pedido de etiquetas que abrió este modal y sigue abierto (su `onClose` lo suelta). */
@@ -785,7 +784,7 @@ export default function CustomerServiceModal({
     } finally { operation.release(); }
   };
 
-  // Después de imprimir el recibo (ruta vieja y `afterPrint` del modal nuevo): la pregunta de hoy, solo si la operación
+  // Después de imprimir el recibo (`afterPrint` del modal): la pregunta de confirmación, solo si la operación
   // sigue vigente y el pedido todavía puede pasar a PREPARADO.
   const askPrintConfirmation = (operation: ReturnType<typeof beginPrint>, printed: CustomerServiceReceipt) => {
     if (!operation.isCurrent?.()) return;
@@ -796,25 +795,17 @@ export default function CustomerServiceModal({
     }
   };
 
-  const handlePrint = async () => {
+  const handlePrint = () => {
     if (!receipt || isPendingPurchase) return;
     if (orderHeader && canPrepareDeferredManualOrder(orderHeader)) {
       toast.error(salesPhysicalOperationBlockReason(orderHeader));
       return;
     }
-    if (labels.enabled) {
-      openPickingLabels(receipt);
-      return;
-    }
-    const operation = beginPrint();
-    try {
-      await printOrderLabel(receipt, orderHeader, auth?.company, operation);
-      askPrintConfirmation(operation, receipt);
-    } finally { operation.release(); }
+    openPickingLabels(receipt);
   };
 
-  // FEAT-40 F5 (decisión 4): «Imprimir» con el modal nuevo. Abrir no pregunta ni cambia el estado. Al imprimir picking,
-  // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de hoy (no quedan dos
+  // FEAT-40 F5 (decisión 4): «Imprimir» con el modal de etiquetas. Abrir no pregunta ni cambia el estado. Al imprimir picking,
+  // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de confirmación (no quedan dos
   // diálogos superpuestos). Al cerrarse, la operación se libera. `isCurrent` vale para esta recarga del pedido. Abre en
   // Picking; al reabrirlo tras una recarga, en la pestaña en la que estaba el usuario.
   const openPickingLabels = (printed: CustomerServiceReceipt, initialTab: LabelTipo = "picking") => {
@@ -837,8 +828,8 @@ export default function CustomerServiceModal({
   // Una recarga del mismo pedido (p. ej. la sincronización silenciosa de Shalom) deja sin efecto el modal que abrió
   // «Imprimir», porque su `isCurrent` depende de la recarga, como en F0 (auditoría #53). Cuando la recarga termina, se
   // vuelve a abrir en el mismo lugar, en la pestaña en la que está el usuario (Picking o Despacho), con un pedido de
-  // impresión nuevo armado como lo arma «Imprimir» (sin aviso). Si con lo recargado no se puede (el pedido no cargó, ya
-  // no se imprime desde acá o la bandera se apagó), se cierra con el aviso de siempre. El rótulo no tiene ganchos ni
+  // impresión nuevo armado como lo arma «Imprimir» (sin aviso). Si con lo recargado no se puede (el pedido no cargó o ya
+  // no se imprime desde acá), se cierra con el aviso de siempre. El rótulo no tiene ganchos ni
   // `isCurrent`: una recarga no lo toca. Cerrar este modal o cambiar de pedido, empresa o usuario lo cierra antes
   // (efecto P2(c), que corre primero).
   useEffect(() => {
@@ -846,13 +837,13 @@ export default function CustomerServiceModal({
     if (!openLabelsRequest.current || revision === null || revision === receiptRevision || loading) return;
     const tab = labels.currentTab();
     if (!tab) return;
-    if (labels.enabled && receipt && !isPendingPurchase && !(orderHeader && canPrepareDeferredManualOrder(orderHeader))) {
+    if (receipt && !isPendingPurchase && !(orderHeader && canPrepareDeferredManualOrder(orderHeader))) {
       openPickingLabels(receipt, tab);
       return;
     }
     closeOpenLabels();
     toast.info("El pedido se actualizó. Vuelve a abrir la vista previa para imprimir.");
-    // Corre al cambiar la recarga y al terminar de cargar; el pedido y la bandera se leen de este render (el recargado).
+    // Corre al cambiar la recarga y al terminar de cargar; el pedido se lee de este render (el recargado).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [receiptRevision, loading]);
 
@@ -877,22 +868,14 @@ export default function CustomerServiceModal({
     }
   };
 
-  const handlePrintShippingReceipt = async () => {
+  const handlePrintShippingReceipt = () => {
     if (!receipt || !shippingGuide) return;
-    if (labels.enabled) {
-      // FEAT-40 F5: el rótulo abre el modal nuevo en Despacho, sin ganchos (no cambia el estado). El courier de la
-      // guía va como pista por si el pedido llega sin courier (P6).
-      openLabels({
-        orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber, courier: shippingGuide.courierName ?? null }],
-        initialTab: "despacho",
-      });
-      return;
-    }
-    const operation = beginPrint();
-    try {
-      // FEAT-40 F0: la tienda del pedido define la marca del remitente.
-      await printCustomerShippingLabel({ ...receipt, storeId: orderHeader?.storeId }, shippingGuide, auth?.company, operation);
-    } finally { operation.release(); }
+    // FEAT-40 F5: el rótulo abre el modal de etiquetas en Despacho, sin ganchos (no cambia el estado). El courier de la
+    // guía va como pista por si el pedido llega sin courier (P6).
+    openLabels({
+      orders: [{ id: receipt.orderId, orderNumber: receipt.orderNumber, courier: shippingGuide.courierName ?? null }],
+      initialTab: "despacho",
+    });
   };
 
   const handleConfirmCancellation = async (

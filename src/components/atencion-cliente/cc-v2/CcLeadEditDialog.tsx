@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import type { OrderHeader } from "@/interfaces/IOrder";
 import { updateDatosClienteCC } from "@/services/atencionClienteService";
 import { isJunkDni } from "@/utils/junk-document.util";
-import type { OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { channelLabel } from "@/utils/saleLabels";
 import { isJunkLocationValue } from "./ccDeliveryData";
 

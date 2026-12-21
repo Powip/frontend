@@ -125,7 +125,6 @@ export interface LabelOrder {
 }
 
 export interface LabelTemplatesResponse {
-  enabled: boolean;                    // ORDER_LABELS_V2_COMPANIES incluye la empresa (o es "*")
   picking: LabelTemplate;
   despacho: { general: LabelTemplate; variants: LabelTemplate[] };  // solo de couriers activos (un courier desactivado vuelve a la General)
   couriers: { id: string; name: string }[];                         // couriers ACTIVOS de la empresa ("isActive")

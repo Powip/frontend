@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import axios from "@/lib/axiosAuth";
-import { generateQR } from "@/utils/printOrderLabel";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import GuideDetailsModal, { type OrderDetail, type ShippingGuide } from "../GuideDetailsModal";
 
@@ -54,10 +53,6 @@ jest.mock("@/components/modals/ShalomShippingLabelsModal", () => ({
   __esModule: true,
   default: ({ open, orders }: { open: boolean; orders: unknown[] }) =>
     open ? <div data-testid="shalom-label-orders">{JSON.stringify(orders)}</div> : null,
-}));
-jest.mock("@/utils/printOrderLabel", () => ({
-  generateQR: jest.fn().mockResolvedValue("data:image/png;base64,qr"),
-  generateBarcode: () => "",
 }));
 jest.mock("@/utils/printShippingGuide", () => ({
   printShippingGuide: jest.fn().mockResolvedValue(undefined),
@@ -121,32 +116,11 @@ function setup(data = receipt(), guideData = guide) {
   }));
   return render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
 }
-function popup() {
-  const html: string[] = [];
-  const win = {
-    document: {
-      open: jest.fn(),
-      write: jest.fn((value: string) => html.push(value)),
-      close: jest.fn(),
-    },
-    focus: jest.fn(),
-    print: jest.fn(),
-    close: jest.fn(),
-    closed: false,
-    onload: null as null | (() => void),
-  };
-  win.document.open.mockImplementation(() => {
-    win.onload = null;
-  });
-  jest.spyOn(window, "open").mockReturnValue(win as unknown as Window);
-  return { html, win };
-}
 beforeEach(() => {
   jest.clearAllMocks();
   setAuth(session());
   process.env.NEXT_PUBLIC_API_VENTAS = "https://ventas.test";
   process.env.NEXT_PUBLIC_API_COURIER = "https://courier.test";
-  jest.mocked(generateQR).mockResolvedValue("data:image/png;base64,qr");
   jest.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -258,113 +232,6 @@ describe("GuideDetailsModal: lectura e impresión con IMEI/series", () => {
     expect(data.items[0].units).toBeUndefined();
     expect(data.items[0].unitIds).toBeUndefined();
   });
-  it("la etiqueta de bulto incluye códigos completos por producto y escapa el texto", async () => {
-    const data = receipt();
-    data.items[0].productName = '<script>alert("producto")</script>';
-    data.customer.fullName = '<img src=x onerror="alert(1)">';
-    const print = popup();
-    setup(data);
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    await waitFor(() => expect(print.html).toHaveLength(2));
-    const doc = new DOMParser().parseFromString(print.html[1], "text/html");
-    expect(doc.querySelector(".unit-code")?.textContent).toBe(`Serie: ${code}`);
-    expect(doc.querySelector(".lc-unit-item")?.textContent).toContain(data.items[0].productName);
-    expect(doc.querySelector("script,[onerror]")).toBeNull();
-    expect(print.win.print).not.toHaveBeenCalled();
-    await act(async () => print.win.onload?.());
-    expect(print.win.print).toHaveBeenCalledTimes(1);
-  });
-  it("la etiqueta NONE conserva el diseño sin agregar un bloque de productos", async () => {
-    const data = receipt();
-    data.items = [
-      { productName: "Accesorio", sku: "A", quantity: 1, unitPrice: 100, trackingMode: "NONE" },
-    ];
-    const print = popup();
-    setup(data);
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    await waitFor(() => expect(print.html).toHaveLength(2));
-    expect(print.html[1]).not.toContain('class="lc-row lc-unit-item"');
-    expect(print.html[1]).not.toContain('class="unit-codes"');
-    expect(print.html[1]).toContain("1 ítem");
-    await act(async () => print.win.onload?.());
-  });
-  it("la etiqueta de guía usa la entrega aceptada del comprobante en vez de la oficina anterior", async () => {
-    const data = {
-      ...receipt(),
-      shippingOffice: "Oficina anterior",
-      delivery: {
-        type: "AGENCY",
-        department: "Ancash",
-        province: "Huaraz",
-        district: "Huaraz",
-        address: "Av. Nueva 456",
-        agency: "Shalom Huaraz",
-      },
-    };
-    const print = popup();
-    setup(data);
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    await waitFor(() => expect(print.html).toHaveLength(2));
-    const doc = new DOMParser().parseFromString(print.html[1], "text/html");
-    // FEAT-40 F0 (doc §7.7): en recojo en agencia se imprime la agencia, no la dirección del cliente.
-    expect(doc.body.textContent).toContain("Agencia: Shalom Huaraz");
-    expect(doc.body.textContent).not.toContain("Av. Nueva 456");
-    expect(doc.body.textContent).not.toContain("Oficina anterior");
-    await act(async () => print.win.onload?.());
-  });
-  it("conserva el lote completo en orden y el aviso del pedido aún no confirmado", async () => {
-    const second = {
-      ...receipt(),
-      id: "order-2",
-      orderId: "order-2",
-      orderNumber: "PED-002",
-      unitAssignmentStatus: "PENDING",
-    };
-    jest.mocked(axios.get).mockImplementation(async (url) => ({
-      data: String(url).includes("shipping-guides")
-        ? { ...guide, orderIds: ["order-1", "order-2"] }
-        : String(url).includes("order-2")
-          ? second
-          : receipt(),
-    }));
-    const print = popup();
-    render(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    await waitFor(() => expect(print.html).toHaveLength(2));
-    const doc = new DOMParser().parseFromString(print.html[1], "text/html");
-    const labels = [...doc.querySelectorAll(".label-page")];
-    expect(labels).toHaveLength(2);
-    expect(labels[0].querySelector(".lc-order-number")?.textContent).toBe("PED-001");
-    expect(labels[0].querySelector(".unit-code")?.textContent).toBe(`Serie: ${code}`);
-    expect(labels[1].querySelector(".lc-order-number")?.textContent).toBe("PED-002");
-    expect(labels[1].querySelector(".unit-code")).toBeNull();
-    expect(labels[1].textContent).toContain("Códigos pendientes de confirmación");
-    await act(async () => print.win.onload?.());
-  });
-  it("cierra la etiqueta mientras genera QR si cambia la sesión", async () => {
-    const qr = deferred<string>();
-    jest.mocked(generateQR).mockReturnValue(qr.promise);
-    const print = popup(),
-      view = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    setAuth(session("company-1", "user-2"));
-    view.rerender(<GuideDetailsModal open guideId="guide-1" onClose={jest.fn()} />);
-    expect(print.win.close).toHaveBeenCalled();
-    await act(async () => qr.resolve("data:image/png;base64,qr"));
-    expect(print.html).toHaveLength(1);
-    expect(print.win.print).not.toHaveBeenCalled();
-  });
-  it("cierra la ventana ya cargada al cerrar el modal antes de imprimir", async () => {
-    const print = popup(),
-      view = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "Imprimir etiqueta de envío" }));
-    await waitFor(() => expect(print.html).toHaveLength(2));
-    const lateLoad = print.win.onload;
-    view.rerender(<GuideDetailsModal open={false} guideId="guide-1" onClose={jest.fn()} />);
-    await act(async () => lateLoad?.());
-    expect(print.win.close).toHaveBeenCalled();
-    expect(print.win.print).not.toHaveBeenCalled();
-  });
 });
 
 describe("GuideDetailsModal: etiqueta oficial de envío Shalom", () => {
@@ -390,7 +257,6 @@ describe("GuideDetailsModal: etiqueta oficial de envío Shalom", () => {
       expect(
         screen.queryByRole("button", { name: "Imprimir etiqueta de envío" }),
       ).not.toBeInTheDocument();
-      expect(generateQR).not.toHaveBeenCalled();
       expect(printShippingGuide).not.toHaveBeenCalled();
     },
   );

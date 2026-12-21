@@ -2,15 +2,17 @@
  * FEAT-40 F5 — `useOrderLabelPrint()`, el hook por pantalla (plan-F5 Tarea 3; rulings P2(a) y P5; preflight m6(d)).
  * El modal se mockea: acá solo importa cuándo se monta, con qué pedido y cuándo se llama `onClose`.
  */
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen } from "@testing-library/react";
+import { tokenStore } from "@/lib/tokenStore";
+import { fetchLabelTemplates } from "@/services/orderLabelsService";
 import type { OrderLabelPrintDialogProps } from "../OrderLabelPrintDialog";
 import { useOrderLabelPrint } from "../useOrderLabelPrint";
 
-let mockEnabled = false;
 let mockAuth: { user: { id: string } | null; company: { id: string } | null } | null = null;
 
-jest.mock("@/hooks/useOrderLabels", () => ({ useOrderLabelsEnabled: () => mockEnabled }));
+jest.mock("@/services/orderLabelsService", () => ({ fetchLabelTemplates: jest.fn() }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: mockAuth }) }));
 jest.mock("../OrderLabelPrintDialog", () => ({
   OrderLabelPrintDialog: ({ orders, onClose, onTabChange }: OrderLabelPrintDialogProps) => (
@@ -25,16 +27,16 @@ jest.mock("../OrderLabelPrintDialog", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockEnabled = false;
   mockAuth = { user: { id: "u-1" }, company: { id: "co-1" } };
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  tokenStore.set(null);
+});
 
-it("enabled copia la bandera; open monta el modal, close lo desmonta y llama onClose una vez", async () => {
-  mockEnabled = true;
+it("open monta el modal, close lo desmonta y llama onClose una vez", async () => {
   const onClose = jest.fn();
   const { result } = renderHook(() => useOrderLabelPrint());
-  expect(result.current.enabled).toBe(true);
   expect(result.current.dialog).toBeNull();
   act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking", onClose }));
   render(<>{result.current.dialog}</>);
@@ -43,6 +45,19 @@ it("enabled copia la bandera; open monta el modal, close lo desmonta y llama onC
   act(() => result.current.close());
   expect(result.current.dialog).toBeNull();
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("open() monta el modal aunque las plantillas no hayan llegado", () => {
+  // Las plantillas no las pide el hook sino el modal: con la sesión de «co-1» y el pedido de plantillas colgado, abrir igual monta.
+  tokenStore.set("tok", JSON.stringify(["u-1", "co-1"]));
+  jest.mocked(fetchLabelTemplates).mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useOrderLabelPrint(), { wrapper });
+  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
+  expect(result.current.dialog).not.toBeNull();
+  expect(result.current).not.toHaveProperty("enabled");
+  expect(fetchLabelTemplates).not.toHaveBeenCalled();
 });
 
 it("abrir de nuevo monta un modal nuevo (clave distinta)", () => {
@@ -84,16 +99,6 @@ it("el «Cerrar» del modal pasa por close: lo desmonta y llama onClose una vez"
   act(() => screen.getByRole("button", { name: "cerrar" }).click());
   expect(screen.queryByText("ORD-1")).toBeNull();
   expect(onClose).toHaveBeenCalledTimes(1);
-});
-
-it("el modal sigue abierto aunque la bandera se apague mientras está abierto (la carga fresca de plantillas)", () => {
-  mockEnabled = true;
-  const { result, rerender } = renderHook(() => useOrderLabelPrint());
-  act(() => result.current.open({ orders: [{ id: "o-1", orderNumber: "ORD-1" }], initialTab: "picking" }));
-  mockEnabled = false;
-  rerender();
-  expect(result.current.enabled).toBe(false);
-  expect(result.current.dialog).not.toBeNull();
 });
 
 it("close es estable entre renders", () => {
