@@ -26,6 +26,10 @@ export function labelTemplatesQuery(companyId: string) {
       return fetchLabelTemplates();
     },
     staleTime: 60_000,
+    // La app apaga esto por defecto (QueryProvider). Aquí va prendido: si en otra pestaña u otra PC se guardó una
+    // plantilla, lo que se muestra fuera del modal de impresión (la columna «Etiqueta de despacho» de Preparados,
+    // Couriers y Tarifas, Tiendas) se pone al día al volver a la pestaña. Con menos de 60 s no pide nada.
+    refetchOnWindowFocus: true,
   };
 }
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import axiosAuth from "@/lib/axiosAuth";
 import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
 import { tokenStore } from "@/lib/tokenStore";
@@ -85,6 +85,55 @@ describe("useOrderLabels", () => {
     expect(query.staleTime).toBe(60_000);
     await query.queryFn();
     expect(fetchLabelTemplates).toHaveBeenCalledWith();
+  });
+
+  describe("al volver a la pestaña (la app apaga refetchOnWindowFocus por defecto)", () => {
+    /** Como QueryProvider: 5 min de frescura y sin recargar al enfocar, salvo que la consulta diga otra cosa. */
+    const appWrapper = () => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: 5 * 60 * 1000, refetchOnWindowFocus: false } },
+      });
+      const AppProviders = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      );
+      return AppProviders;
+    };
+    const refocus = () =>
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      focusManager.setFocused(undefined);
+    });
+
+    it("con plantillas de hace más de 60 s las vuelve a pedir (otra pestaña u otra PC guardó en el editor)", async () => {
+      jest
+        .mocked(fetchLabelTemplates)
+        .mockResolvedValueOnce(templatesResponse())
+        .mockResolvedValueOnce(templatesResponse({ enabled: false }));
+      const { result } = renderHook(() => useLabelTemplates(), { wrapper: appWrapper() });
+      await waitFor(() => expect(result.current.data?.enabled).toBe(true));
+
+      const later = Date.now() + 61_000;
+      jest.spyOn(Date, "now").mockReturnValue(later);
+      refocus();
+
+      await waitFor(() => expect(result.current.data?.enabled).toBe(false));
+      expect(fetchLabelTemplates).toHaveBeenCalledTimes(2);
+    });
+
+    it("dentro de los 60 s no vuelve a pedir nada", async () => {
+      jest.mocked(fetchLabelTemplates).mockResolvedValue(templatesResponse());
+      const { result } = renderHook(() => useLabelTemplates(), { wrapper: appWrapper() });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      refocus();
+
+      expect(result.current.fetchStatus).toBe("idle");
+      expect(fetchLabelTemplates).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("la sesión ya es de otra empresa: la queryFn de la clave vieja falla sin pedir nada (no cachea datos ajenos)", async () => {
