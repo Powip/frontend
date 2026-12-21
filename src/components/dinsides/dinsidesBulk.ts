@@ -82,7 +82,8 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
     const ventaLinea = draft.linea ?? "";
     const ventaProvincia = order.customer?.province?.trim() ?? "";
     const distrito = draft.distrito ?? "";
-    const auto = !!distrito && addressMissing(ventaLinea);
+    // «Lima» sola en la venta no dice el distrito: aunque Dinsides tenga uno llamado «Lima», no se completa solo.
+    const auto = !!distrito && addressMissing(ventaLinea) && !isGenericLima(order.customer?.district);
     rows.push({
       orderId: order.id,
       orderNumber: order.orderNumber,

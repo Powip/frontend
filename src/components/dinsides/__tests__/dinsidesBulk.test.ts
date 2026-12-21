@@ -125,6 +125,13 @@ describe("dirección automática", () => {
     expect(localProblems(rows[0], shared, districts, TODAY).linea).toBeUndefined();
   });
 
+  it("venta que dice solo «Lima» no se completa aunque Dinsides tenga un distrito «Lima»", () => {
+    const withLima = [...districts, { name: "Lima", hasCoverage: true }];
+    const [row] = buildBulkRows([order("l", {}, { district: "Lima", address: "Lima" })], withLima);
+    expect(row).toMatchObject({ distrito: "Lima", linea: "Lima", autoAddress: false });
+    expect(localProblems(row, shared, withLima, TODAY).linea).toBeDefined();
+  });
+
   it("sin distrito («Lima» sola) no completa nada; al elegir el distrito, sí", () => {
     const [row] = buildBulkRows([order("l", {}, { district: "Lima", address: "" })], districts);
     expect(row).toMatchObject({ distrito: "", linea: "", autoAddress: false });
