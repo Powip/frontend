@@ -22,6 +22,8 @@
  * 10. Pedido retenido por parecerse a otro (`possibleDuplicateOf`): «Traer igual» en vez de «Reintentar»,
  *    con confirmación en la misma fila (estado del componente, nunca `window.confirm`); «Sí, traer»
  *    manda `{ allowPossibleDuplicate: true }`. Resultado `held`: aviso informativo y lista recargada.
+ * 11. Retención por Powip (`held: true`, FEAT-41): muestra el texto exacto de la retención y esconde
+ *    «Consultar ahora» (Pausar y Desconectar siguen); con `held: false` o sin `held` todo igual que antes.
  *
  * Mocks aplicados:
  * - @/contexts/AuthContext → useAuth
@@ -829,6 +831,66 @@ describe('FlujosConfigPage', () => {
       );
       expect(screen.getByText(/Pedidos que no entraron \(1\)/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Traer igual' })).toBeInTheDocument();
+    });
+  });
+
+  describe('retención por Powip (held)', () => {
+    const HOLD_TEXT =
+      'Tu conexión quedó guardada. Powip está terminando de preparar la importación de Flujos para tu empresa; los pedidos empiezan a entrar en breve.';
+
+    it('con held: true muestra el texto exacto y esconde «Consultar ahora»', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, held: true });
+      renderPage();
+
+      expect(await screen.findByText(HOLD_TEXT)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Consultar ahora' })).not.toBeInTheDocument();
+    });
+
+    it('con held: true el resto de los botones del administrador siguen', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, held: true });
+      renderPage();
+
+      expect(await screen.findByText(HOLD_TEXT)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Pausar' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Desconectar' })).toBeInTheDocument();
+    });
+
+    it('con held: true un usuario sin permisos de administrador también ve el texto', async () => {
+      mockUseAuth.mockReturnValue(MOCK_AUTH_NON_ADMIN as unknown as ReturnType<typeof useAuth>);
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, held: true });
+      renderPage();
+
+      expect(await screen.findByText(HOLD_TEXT)).toBeInTheDocument();
+    });
+
+    it('con held: false sigue igual que hoy: sin texto y con «Consultar ahora»', async () => {
+      mockGetConnection.mockResolvedValue({ ...VIEW_ACTIVE, held: false });
+      renderPage();
+
+      expect(await screen.findByRole('button', { name: 'Consultar ahora' })).toBeInTheDocument();
+      expect(screen.queryByText(HOLD_TEXT)).not.toBeInTheDocument();
+      expect(screen.queryByText(/terminando de preparar la importación/)).not.toBeInTheDocument();
+    });
+
+    it('sin el campo held lo toma como false', async () => {
+      mockGetConnection.mockResolvedValue(VIEW_ACTIVE);
+      renderPage();
+
+      expect(await screen.findByRole('button', { name: 'Consultar ahora' })).toBeInTheDocument();
+      expect(screen.queryByText(HOLD_TEXT)).not.toBeInTheDocument();
+    });
+
+    it('al guardar una conexión retenida, el aviso es el texto de la retención y no «entrarán solos»', async () => {
+      mockSaveConnection.mockResolvedValue({ ...VIEW_ACTIVE, held: true });
+      renderPage();
+
+      const user = await pickWarehouse('Tienda Principal — Almacén Central');
+      await user.type(screen.getByLabelText(/^token$/i), TEST_TOKEN);
+      await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+
+      await waitFor(() => expect(mockSaveConnection).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith(HOLD_TEXT);
+      expect(await screen.findByText(HOLD_TEXT)).toBeInTheDocument();
     });
   });
 

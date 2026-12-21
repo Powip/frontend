@@ -37,6 +37,13 @@ import type {
 
 const NOT_ENABLED_MESSAGE = "Flujos Inteligentes todavía no está habilitado para tu empresa.";
 
+/**
+ * Powip retiene la importación de la empresa (`held`): puede conectarse y probar su token, pero no entra
+ * ningún pedido hasta que Powip lo suelte. No es la «Pausa» del comerciante.
+ */
+const HELD_MESSAGE =
+  "Tu conexión quedó guardada. Powip está terminando de preparar la importación de Flujos para tu empresa; los pedidos empiezan a entrar en breve.";
+
 const TOKEN_EXPIRED_FALLBACK =
   "El token no es válido o ya venció. Crea uno nuevo en Flujos › Integraciones y pégalo aquí.";
 
@@ -266,7 +273,11 @@ export default function FlujosConfigPage() {
       setView(saved);
       setFlujosToken("");
       setTestResult(null);
-      toast.success("Flujos Inteligentes quedó activo. Los pedidos nuevos entrarán a Powip solos.");
+      toast.success(
+        saved.held === true
+          ? HELD_MESSAGE
+          : "Flujos Inteligentes quedó activo. Los pedidos nuevos entrarán a Powip solos.",
+      );
     } catch (err: unknown) {
       setSaveError(apiMessage(err, "No se pudo guardar la conexión. Inténtalo de nuevo."));
     } finally {
@@ -388,6 +399,8 @@ export default function FlujosConfigPage() {
         ? "text-amber-700 dark:text-amber-400"
         : "text-red-700 dark:text-red-400";
   const summary = view.lastRunSummary;
+  // Un `held` ausente (backend anterior) cuenta como `false`.
+  const held = view.held === true;
 
   return (
     <div className="max-w-xl mx-auto py-8 px-4 space-y-4">
@@ -458,6 +471,14 @@ export default function FlujosConfigPage() {
                 La última consulta no se pudo completar. Powip lo vuelve a intentar solo.
               </p>
             )}
+            {held && (
+              <p
+                role="status"
+                className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-400"
+              >
+                {HELD_MESSAGE}
+              </p>
+            )}
             {status === "UNAVAILABLE" && (
               <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
                 {view.lastError ?? "Flujos no respondió en la última consulta. Powip lo vuelve a intentar solo."}
@@ -506,20 +527,23 @@ export default function FlujosConfigPage() {
                   Activar
                 </button>
               )}
-              <button
-                type="button"
-                // Con el token vencido el servidor no consulta: el aviso de arriba dice qué hacer.
-                disabled={busy || !view.isActive || needsNewToken}
-                onClick={() =>
-                  runAction("sync", syncFlujosNow, {
-                    success: "Consultando Flujos. Los pedidos nuevos entrarán a Powip en unos minutos.",
-                    failure: "No se pudo consultar Flujos. Inténtalo de nuevo.",
-                  })
-                }
-                className={BTN_SECONDARY}
-              >
-                Consultar ahora
-              </button>
+              {/* Con la importación retenida por Powip no se consulta: el aviso de arriba dice por qué. */}
+              {!held && (
+                <button
+                  type="button"
+                  // Con el token vencido el servidor no consulta: el aviso de arriba dice qué hacer.
+                  disabled={busy || !view.isActive || needsNewToken}
+                  onClick={() =>
+                    runAction("sync", syncFlujosNow, {
+                      success: "Consultando Flujos. Los pedidos nuevos entrarán a Powip en unos minutos.",
+                      failure: "No se pudo consultar Flujos. Inténtalo de nuevo.",
+                    })
+                  }
+                  className={BTN_SECONDARY}
+                >
+                  Consultar ahora
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}

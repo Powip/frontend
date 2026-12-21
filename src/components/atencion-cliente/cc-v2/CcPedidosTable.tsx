@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton } from "@/components/orders/OrderDetailModal";
 import { CcPedidoPrevioAviso } from "./CcPedidoPrevioAviso";
+import { CcFlujosAviso } from "./CcFlujosAviso";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
 import { parseWhatsAppLastNotice } from "@/features/whatsapp/utils/last-notice.util";
@@ -294,6 +295,7 @@ export function CcPedidosTable({
                     )}
                   </div>
                   <CcPedidoPrevioAviso previo={order.ccPedidoPrevio} />
+                  <CcFlujosAviso confirmation={order.flujosConfirmation} />
                 </TableCell>
 
                 <TableCell className="text-xs">{phone}</TableCell>
