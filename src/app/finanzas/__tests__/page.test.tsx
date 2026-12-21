@@ -739,8 +739,7 @@ describe('Finanzas — impresión de etiquetas en Entregados (FEAT-40 F5)', () =
     makeOrderHeader({ id: 'order-2', orderNumber: 'ORD-002', status: 'ENTREGADO' }),
   ];
 
-  it('«Imprimir» abre el modal nuevo sin mirar la bandera', async () => {
-    // El mock del hook no devuelve `enabled`: la pantalla no lo lee y abre siempre el modal de etiquetas.
+  it('«Imprimir» abre el modal de etiquetas en Picking', async () => {
     await selectAndPrint(entregados());
     await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
     expect(lastLabelsRequest()).toMatchObject({ initialTab: 'picking' });
@@ -787,7 +786,7 @@ describe('Finanzas — impresión de etiquetas en Entregados (FEAT-40 F5)', () =
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it.each(['company', 'user'])('el isCurrent que pasa es el de hoy y da false si cambia %s', async (changed) => {
+  it.each(['company', 'user'])('el isCurrent que pasa vale true y da false si cambia %s', async (changed) => {
     const view = await selectAndPrint(entregados());
     await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(1));
     const { isCurrent } = lastLabelsRequest();

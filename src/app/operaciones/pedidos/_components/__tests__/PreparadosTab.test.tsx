@@ -836,8 +836,8 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
   });
 });
 
-// FEAT-40 (auditoría #19, mockup L810–819): con la bandera prendida, cada pedido por despachar muestra qué etiqueta de
-// despacho le toca, resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
+// FEAT-40 (auditoría #19, mockup L810–819): cada pedido por despachar muestra qué etiqueta de despacho le toca,
+// resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
 describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => {
   const BASE_HEADERS = ["", "N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Courier de la venta", "Envío cobrado", "Total / Saldo", "Subestado", "Acciones"];
   const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
@@ -863,7 +863,7 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
 
   beforeEach(() => jest.clearAllMocks());
 
-  it("con la bandera apagada (sin la columna) la tabla queda idéntica", () => {
+  it("sin la prop dispatchLabels la tabla no tiene la columna", () => {
     renderTab(sales());
     expect(headers()).toEqual(BASE_HEADERS);
     expect(screen.queryByText("General")).not.toBeInTheDocument();
@@ -889,7 +889,7 @@ describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => 
     expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
   });
 
-  it("sin pedidos, el aviso ocupa también la columna nueva (y sin ella, las de hoy)", () => {
+  it("sin pedidos, el aviso ocupa también la columna nueva (y sin ella, solo las 10 de base)", () => {
     const { unmount } = renderTab([], makeActions(), { dispatchLabels: { templates } });
     expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "11");
     unmount();

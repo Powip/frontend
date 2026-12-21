@@ -784,7 +784,7 @@ export default function CustomerServiceModal({
     } finally { operation.release(); }
   };
 
-  // Después de imprimir el recibo (`afterPrint` del modal nuevo): la pregunta de hoy, solo si la operación
+  // Después de imprimir el recibo (`afterPrint` del modal): la pregunta de confirmación, solo si la operación
   // sigue vigente y el pedido todavía puede pasar a PREPARADO.
   const askPrintConfirmation = (operation: ReturnType<typeof beginPrint>, printed: CustomerServiceReceipt) => {
     if (!operation.isCurrent?.()) return;
@@ -804,8 +804,8 @@ export default function CustomerServiceModal({
     openPickingLabels(receipt);
   };
 
-  // FEAT-40 F5 (decisión 4): «Imprimir» con el modal nuevo. Abrir no pregunta ni cambia el estado. Al imprimir picking,
-  // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de hoy (no quedan dos
+  // FEAT-40 F5 (decisión 4): «Imprimir» con el modal de etiquetas. Abrir no pregunta ni cambia el estado. Al imprimir picking,
+  // el modal llama a `afterPrint`, que cierra el modal de etiquetas y abre la misma pregunta de confirmación (no quedan dos
   // diálogos superpuestos). Al cerrarse, la operación se libera. `isCurrent` vale para esta recarga del pedido. Abre en
   // Picking; al reabrirlo tras una recarga, en la pestaña en la que estaba el usuario.
   const openPickingLabels = (printed: CustomerServiceReceipt, initialTab: LabelTipo = "picking") => {

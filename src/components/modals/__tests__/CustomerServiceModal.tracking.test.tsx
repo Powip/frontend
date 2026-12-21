@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { OrderLabelPrintRequest } from '@/components/order-labels/types';
 
-// FEAT-40 F5: el modal nuevo de etiquetas (el hook de la pantalla, sin bandera).
+// FEAT-40 F5: el modal de etiquetas (el hook de la pantalla).
 let mockLabelsDialog: ReactNode = null;
 /** La pestaña que muestra el modal de etiquetas (`currentTab()` del hook); null = sin modal. */
 let mockLabelsTab: 'picking' | 'despacho' | null = null;
@@ -314,7 +314,7 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     } };
   }
 
-  it('«Imprimir» abre Picking sin preguntar ni PATCH; afterPrint cierra el modal de etiquetas y abre la pregunta de hoy', async () => {
+  it('«Imprimir» abre Picking sin preguntar ni PATCH; afterPrint cierra el modal de etiquetas y abre la pregunta de confirmación', async () => {
     mockLabelsDialog = <div data-testid="labels-dialog" />;
     await openOrder();
     clickPrint();
@@ -445,7 +445,7 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(mockCloseLabels).not.toHaveBeenCalled();
     expect(toast.info).not.toHaveBeenCalled();
     expect(axios.patch).not.toHaveBeenCalled();
-    // Sus ganchos son los de hoy: afterPrint cierra el modal de etiquetas y abre la pregunta.
+    // Sus ganchos son los mismos que los de «Imprimir»: afterPrint cierra el modal de etiquetas y abre la pregunta.
     mockCloseLabels.mockImplementation(() => fresh.onClose?.());
     await act(async () => { await fresh.afterPrint!(['order-1']); });
     expect(mockCloseLabels).toHaveBeenCalledTimes(1);
@@ -472,18 +472,6 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(axios.patch).not.toHaveBeenCalled();
   });
 
-  it('una recarga con Picking abierto lo vuelve a abrir en la pestaña del usuario aunque el hook no informe bandera', async () => {
-    const { shalom, routeGuide, finishSync } = holdShalomSync();
-    await openLabelsOn('picking', shalom, routeGuide);
-    mockLabelsTab = 'despacho';
-    mockCloseLabels.mockClear();
-    await finishSync();
-    await waitFor(() => expect(mockOpenLabels).toHaveBeenCalledTimes(2));
-    expect(lastLabelsRequest()).toMatchObject({ initialTab: 'despacho', orders: [{ id: 'order-1', orderNumber: 'ORD-0001' }] });
-    expect(mockCloseLabels).not.toHaveBeenCalled();
-    expect(toast.info).not.toHaveBeenCalled();
-  });
-
   it('si el modal de etiquetas se cierra con «Los pedidos cambiaron…» mientras el pedido recarga, al terminar no se reabre ni avisa (sin bucle)', async () => {
     const { shalom, routeGuide } = holdShalomSync();
     let finish!: () => void;
@@ -508,7 +496,7 @@ describe('FEAT-40 F5 · modal nuevo', () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it('recarga del pedido con Picking abierto que falla (el pedido no cargó) → se cierra con el aviso de hoy', async () => {
+  it('recarga del pedido con Picking abierto que falla (el pedido no cargó) → se cierra con el aviso', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const { shalom, routeGuide } = holdShalomSync();
     let finish!: () => void;

@@ -140,7 +140,7 @@ export default function OrderReceiptModal({
     setReceiptRevision((revision) => revision + 1);
   };
 
-  // «Imprimir»: corre las guardas de hoy y abre el modal de etiquetas. Abrirlo no
+  // «Imprimir»: corre las guardas y abre el modal de etiquetas. Abrirlo no
   // cambia el estado; el paso a PREPARADO va en `prepareBeforePrint`.
   const handlePrint = () => {
     if (!receipt || !orderHeader || !canOperateCommercialOrder(orderHeader)) { toast.error(orderHeader ? salesPhysicalOperationBlockReason(orderHeader) || "Gestiona y prepara la compra desde el Lead antes de imprimir." : "Vuelve a cargar el pedido antes de imprimir."); return; }
@@ -150,7 +150,7 @@ export default function OrderReceiptModal({
       return;
     }
     // FEAT-40 F5: abrir no cambia el estado. El modal llama a `beforePrint` antes de imprimir picking y
-    // `prepareBeforePrint` pasa a PREPARADO como hoy; al cerrarse, la operación se libera.
+    // `prepareBeforePrint` pasa a PREPARADO; al cerrarse, la operación se libera.
     const preview: LabelPreviewState = { receipt, orderHeader, operation: beginPrint(), prepared: { current: false } };
     labels.open({
       orders: [{ id: orderHeader.id, orderNumber: orderHeader.orderNumber }],

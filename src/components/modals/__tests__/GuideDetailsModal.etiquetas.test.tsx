@@ -6,7 +6,7 @@ import axios from "@/lib/axiosAuth";
 import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 import GuideDetailsModal from "../GuideDetailsModal";
 
-// FEAT-40 F5: el modal nuevo de etiquetas (el hook de la pantalla, sin bandera).
+// FEAT-40 F5: el modal de etiquetas (el hook de la pantalla).
 let mockLabelsDialog: ReactNode = null;
 /** La pestaña que muestra el modal de etiquetas (`currentTab()` del hook); null = sin modal. */
 let mockLabelsTab: "picking" | "despacho" | null = null;
@@ -181,7 +181,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect([req.beforePrint, req.afterPrint, req.afterPrintConfirm]).toEqual([undefined, undefined, undefined]);
     // P2(d): el alcance de impresión de la guía (epoch + alcance).
     expect(req.isCurrent!()).toBe(true);
-    // Ni la ruta vieja (ventana y lectura de cada pedido) ni cambios de estado.
+    // Sin ventana emergente, sin leer cada pedido y sin cambios de estado.
     expect(open).not.toHaveBeenCalled();
     expect(headerReads()).toHaveLength(0);
     expect(axios.patch).not.toHaveBeenCalled();
@@ -219,7 +219,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("sin selección sigue el aviso de hoy", async () => {
+  it("sin selección avisa y no abre nada", async () => {
     const open = spyWindowOpen();
     await openGuide();
     fireEvent.click(screen.getByRole("button", { name: "Imprimir etiquetas" }));
@@ -321,7 +321,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it("recarga con Picking abierto y un pedido que ya no está en la guía: no se arma el mismo pedido → se cierra con el aviso de hoy", async () => {
+  it("recarga con Picking abierto y un pedido que ya no está en la guía: no se arma el mismo pedido → se cierra con el aviso", async () => {
     const { view, req } = await openLabelsOn("picking");
     mockLabelsTab = "picking";
     mockCloseLabels.mockImplementation(() => req.onClose?.());
@@ -337,7 +337,7 @@ describe("FEAT-40 F5 · modal nuevo", () => {
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
   });
 
-  it("recarga con Picking abierto que falla (la guía no cargó) → se cierra con el aviso de hoy, recién al fallar", async () => {
+  it("recarga con Picking abierto que falla (la guía no cargó) → se cierra con el aviso, recién al fallar", async () => {
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     const { view, req } = await openLabelsOn("picking");
     mockLabelsTab = "picking";

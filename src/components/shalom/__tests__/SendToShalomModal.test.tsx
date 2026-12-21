@@ -2372,7 +2372,7 @@ describe('SendToShalomModal — FEAT-40 F5 modal nuevo', () => {
     mockUseAuth.mockReturnValue({ auth: { ...MOCK_AUTH.auth, ...auth } } as unknown as ReturnType<typeof useAuth>);
 
   describe('«Imprimir etiquetas de despacho»', () => {
-    it('abre Despacho con los pedidos exitosos, sin ganchos, sin recibos y sin la ruta vieja', async () => {
+    it('abre Despacho con los pedidos exitosos, sin ganchos ni recibos', async () => {
       const { user } = await sendAndFinish();
       await user.click(printButton());
       expect(mockOpenLabels).toHaveBeenCalledTimes(1);

@@ -4,11 +4,13 @@
  */
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 import type { OperationsPedidosQuery } from "@/services/operationsPedidosService";
 
 const mockHookCalls: OperationsPedidosQuery[] = [];
 /** FEAT-40: las plantillas de etiquetas. Por defecto, sin cargar. */
-let mockLabelTemplates: { isSuccess: boolean; data?: Record<string, unknown> } = { isSuccess: false };
+let mockLabelTemplates: { isSuccess: boolean; data?: LabelTemplatesResponse } = { isSuccess: false };
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
@@ -215,9 +217,8 @@ describe("PedidosContent — estados vacíos y cargas", () => {
 // FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale siempre, con las plantillas llegadas o no.
 describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
   it.each([
-    ["sin cargar (la celda dice «—»)", { isSuccess: false }],
-    ["cargadas", { isSuccess: true, data: { enabled: true } }],
-    ["con la última carga fallida", { isSuccess: false, data: { enabled: true } }],
+    ["cargadas", { isSuccess: true, data: templatesResponse() }],
+    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }],
   ])("está con las plantillas %s", (_name, templates) => {
     mockLabelTemplates = templates;
     render(<PedidosContent />);

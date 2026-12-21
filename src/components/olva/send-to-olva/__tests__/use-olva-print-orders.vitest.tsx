@@ -138,15 +138,6 @@ describe("useOlvaPrintOrders · etiquetas de despacho (modal nuevo)", () => {
     };
   });
 
-  it("imprime con el modal nuevo y no devuelve labelsEnabled", async () => {
-    const { result } = renderHost();
-
-    await act(() => result.current.printLabels([first, second]));
-
-    expect(result.current).not.toHaveProperty("labelsEnabled");
-    expect(labels.open).toHaveBeenCalledWith(expect.objectContaining({ initialTab: "despacho" }));
-  });
-
   it("printLabels abre Despacho sin pedir recibos", async () => {
     const { result } = renderHost();
 
@@ -209,7 +200,7 @@ describe("useOlvaPrintOrders · etiquetas de despacho (modal nuevo)", () => {
     }
   });
 
-  it("sin pedidos exitosos avisa como hoy y no abre el modal", async () => {
+  it("sin pedidos exitosos avisa y no abre el modal", async () => {
     const { result } = renderHost();
 
     await act(() => result.current.printLabels([]));

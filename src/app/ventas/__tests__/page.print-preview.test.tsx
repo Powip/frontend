@@ -268,8 +268,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     } });
   }
 
-  it("«Imprimir» abre el modal nuevo sin mirar la bandera", async () => {
-    // El mock del hook no devuelve `enabled`: la pantalla no lo lee y abre siempre el modal de etiquetas.
+  it("«Imprimir» abre el modal de etiquetas en Picking", async () => {
     await selectTwoAndClickPrint();
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     expect(lastLabelsRequest()).toMatchObject({ initialTab: "picking" });
@@ -283,7 +282,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mockOpenLabels).toHaveBeenCalledTimes(1);
     const req = lastLabelsRequest();
-    // Orden de la pantalla (created_desc), como la vista previa de hoy (rulings P4).
+    // Orden de la pantalla (created_desc) (rulings P4).
     expect(req).toMatchObject({ initialTab: "picking", orders: [{ id: "o-2", orderNumber: "ORD-002" }, { id: "o-1", orderNumber: "ORD-001" }] });
     expect(req.afterPrintConfirm).toEqual(expect.any(Function));
     expect(req.afterPrint).toBeUndefined();
@@ -294,7 +293,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(openSpy).not.toHaveBeenCalled();
   });
 
-  it("afterPrintConfirm pasa a PREPARADO solo los confirmados, con la ruta y los avisos de hoy", async () => {
+  it("afterPrintConfirm pasa a PREPARADO solo los confirmados, con sus avisos", async () => {
     withOrders(CONFIRMED_UNITS);
     await selectTwoAndClickPrint();
     await act(async () => { await lastLabelsRequest().afterPrintConfirm!(["o-1"]); });
@@ -302,11 +301,11 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(mockedAxios.patch).toHaveBeenCalledWith("http://ventas/order-header/manual/o-1/status", expect.objectContaining({ status: "PREPARADO", userId: "user-1" }));
     expect(toast.success).toHaveBeenCalledWith("1 pedido(s) actualizados a PREPARADO");
     expect(mockInvalidate).toHaveBeenCalled();
-    // Limpia la selección, como hoy.
+    // Limpia la selección.
     expect(screen.getByRole("button", { name: /Imprimir seleccionados \(0\)/ })).toBeDisabled();
   });
 
-  it("afterPrintConfirm avisa por pedido como hoy y no rechaza si un PATCH falla", async () => {
+  it("afterPrintConfirm avisa por pedido y no rechaza si un PATCH falla", async () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockedAxios.patch.mockRejectedValueOnce(new Error("boom"));
     await selectTwoAndClickPrint();
@@ -321,14 +320,14 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(toast.error).toHaveBeenCalledWith("1 pedido(s) no pudieron ser actualizados");
   });
 
-  it("afterPrintConfirm muestra el aviso de stock insuficiente de hoy", async () => {
+  it("afterPrintConfirm muestra el aviso de stock insuficiente", async () => {
     withOrders({ hasStockIssue: true });
     await selectTwoAndClickPrint();
     await act(async () => { await lastLabelsRequest().afterPrintConfirm!(["o-2", "o-1"]); });
     expect(await screen.findByText("Atención: Stock Insuficiente")).toBeInTheDocument();
   });
 
-  it("las guardas de hoy siguen frenando (unidades pendientes)", async () => {
+  it("las guardas frenan antes de abrir (unidades pendientes)", async () => {
     withOrders({ unitAssignmentStatus: "PENDING", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: null });
     await selectTwoAndClickPrint();
     expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/pendiente de confirmación/));
@@ -352,7 +351,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
   it.each([
     ["anulados", "cambia la sesión"], ["anulados", "el pedido deja de verse"],
     ["todas", "cambia la sesión"], ["todas", "el pedido deja de verse"],
-  ] as const)("%s: el isCurrent que pasa es el de hoy y da false si %s", async (tab, change) => {
+  ] as const)("%s: el isCurrent que pasa vale true y da false si %s", async (tab, change) => {
     const view = await selectInTabAndClickPrint(tab);
     const { isCurrent } = lastLabelsRequest();
     expect(isCurrent!()).toBe(true);

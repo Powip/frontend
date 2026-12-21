@@ -1141,8 +1141,8 @@ export default function GuideDetailsModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beginPrint, loaded, loading]);
 
-  // «Imprimir etiquetas»: abre el modal de etiquetas en Picking con los pedidos seleccionados. El comprobante ya está
-  // cargado; del pedido se leen courier y tienda.
+  // «Imprimir etiquetas»: abre el modal de etiquetas en Picking con los pedidos seleccionados. El modal carga sus propios
+  // datos (plantillas y pedidos); el courier de la guía va como pista (`labelRefOf`).
   const handlePrintOrderLabels = () => {
     const selected = ordersDetails.filter((o) => selectedOrderIds.has(o.id));
     if (selected.length === 0) {

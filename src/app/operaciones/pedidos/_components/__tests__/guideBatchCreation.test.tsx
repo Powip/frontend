@@ -415,7 +415,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     windowOpen = jest.spyOn(window, "open").mockImplementation(() => null);
   });
 
-  it("abre el modal en Picking sin ventana ni PATCH, y afterPrint pasa a PREPARADO como hoy", async () => {
+  it("abre el modal en Picking sin ventana ni PATCH, y afterPrint pasa a PREPARADO", async () => {
     const selected = [mockOrders[0], mockOrders[1]] as unknown as Sale[];
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint(selected); });
@@ -431,7 +431,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(mockRefetch).toHaveBeenCalled();
   });
 
-  it("la guarda de hoy sigue frenando antes de abrir", async () => {
+  it("la guarda frena antes de abrir el modal", async () => {
     const blocked = { ...mockOrders[0], unitAssignmentStatus: "CONFIRMED", unitCatalogValidated: true, stockVersion: 2, confirmedStockVersion: 1 } as unknown as Sale;
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([blocked]); });
@@ -440,7 +440,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("La nueva selección de unidades está pendiente de confirmación"));
   });
 
-  it("sin pedidos seleccionados avisa como hoy y no abre nada", async () => {
+  it("sin pedidos seleccionados avisa y no abre nada", async () => {
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([]); });
     expect(mockOpenLabels).not.toHaveBeenCalled();
@@ -456,7 +456,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(axios.patch).toHaveBeenCalledWith(expect.stringContaining("/order-header/order-2"), expect.objectContaining({ status: "PREPARADO" }));
   });
 
-  it("afterPrint no relanza si el PATCH falla: mismo aviso de hoy", async () => {
+  it("afterPrint no relanza si el PATCH falla: avisa que no pasaron a PREPARADO", async () => {
     jest.mocked(axios.patch).mockRejectedValue(new Error("boom"));
     render(<PedidosContent />);
     await act(async () => { await mockActions.onBulkPrint([mockOrders[0]] as unknown as Sale[]); });

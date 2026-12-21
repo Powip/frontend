@@ -717,8 +717,7 @@ export function PedidosContent() {
     const blocked = selected.map((sale) => salesPhysicalOperationBlockReason(sale) || assignmentBlockReason(sale, "PREPARADO")).find(Boolean);
     if (blocked) { toast.error(blocked); return; }
 
-    // FEAT-40 F5: el modal imprime (sin ventana ni recibos de acá) y, al terminar el lote de picking,
-    // `afterPrint` pasa a PREPARADO.
+    // FEAT-40 F5: abre el modal de etiquetas; al terminar el lote de picking, `afterPrint` pasa a PREPARADO.
     const epoch = printEpoch.current;
     const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
     openLabels({

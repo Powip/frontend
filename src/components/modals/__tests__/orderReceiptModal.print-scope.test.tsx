@@ -274,8 +274,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
       "Compra confirmada. Prepara la reserva de stock desde el Lead antes de preparar o despachar el pedido.",
     ],
   ];
-  it("«Imprimir etiqueta» abre el modal nuevo con beforePrint (PATCH PREPARADO) aunque no haya bandera", async () => {
-    // El mock del hook no trae `enabled`: el comprobante no lo mira y abre siempre el modal nuevo.
+  it("«Imprimir etiqueta» abre el modal de etiquetas con beforePrint (PATCH PREPARADO)", async () => {
     await openReceipt("PENDIENTE");
     clickPrint();
     await act(async () => {});
@@ -300,7 +299,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
   });
 
   it.each(["PENDIENTE", "PAGADO"])(
-    "«Imprimir» abre el modal en Picking sin PATCH; beforePrint hace el PATCH de hoy y deja imprimir (%s)",
+    "«Imprimir» abre el modal en Picking sin PATCH; beforePrint hace el PATCH y deja imprimir (%s)",
     async (status) => {
       const onStatusChange = jest.fn();
       await openReceipt(status, onStatusChange);
@@ -326,7 +325,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(axios.patch).toHaveBeenCalledTimes(1);
   });
 
-  it("pedido pagado con series reservadas: beforePrint usa el endpoint autenticado de hoy", async () => {
+  it("pedido pagado con series reservadas: beforePrint usa el endpoint autenticado", async () => {
     loadOrder("PAGADO", true);
     render(<OrderReceiptModal {...props} />);
     await screen.findByText("NV-001");
@@ -349,7 +348,7 @@ describe("FEAT-40 F5 · modal de etiquetas", () => {
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
-  it("sin mensaje del backend, beforePrint da false con el aviso de hoy y se puede reintentar", async () => {
+  it("sin mensaje del backend, beforePrint da false con el aviso y se puede reintentar", async () => {
     jest.mocked(axios.patch).mockRejectedValueOnce(new Error("Network Error"));
     await openReceipt("PENDIENTE");
     clickPrint();
