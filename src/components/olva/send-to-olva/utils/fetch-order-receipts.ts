@@ -28,7 +28,6 @@ function assertReceiptMatchesOrder(
   receipt: OrderReceipt | undefined,
   order: PrintableOrder,
   companyId: string,
-  requireItems: boolean,
 ): asserts receipt is OrderReceipt {
   const staleStock =
     Number.isSafeInteger(order.stockVersion) &&
@@ -40,17 +39,17 @@ function assertReceiptMatchesOrder(
     receipt.orderId !== order.id ||
     (receipt.companyId !== undefined && receipt.companyId !== companyId) ||
     staleStock ||
-    (requireItems && (typeof receipt.status !== "string" || !Array.isArray(receipt.items)))
+    typeof receipt.status !== "string" ||
+    !Array.isArray(receipt.items)
   ) {
     throw new Error(MISMATCH_MESSAGE);
   }
 }
 
-/** The public receipt of an order, checked to be that order's, in this company, and not stale. */
+/** The public receipt of an order, checked to be that order's, in this company, not stale, and with its status and items. */
 async function fetchOrderReceipt(
   order: PrintableOrder,
   { companyId, token, signal }: ReceiptRequestContext,
-  { requireItems = false }: { requireItems?: boolean } = {},
 ): Promise<OrderReceipt> {
   const { data } = await axios.get<OrderReceipt>(
     saleReceiptUrl(API.ventas, order.id, asSaleState(order)),
@@ -60,7 +59,7 @@ async function fetchOrderReceipt(
     },
   );
 
-  assertReceiptMatchesOrder(data, order, companyId, requireItems);
+  assertReceiptMatchesOrder(data, order, companyId);
 
   return data;
 }
@@ -77,7 +76,7 @@ export function loadPrintableGuideOrders(
     orders.map(async (order) => {
       if (!requiresAuthenticatedSaleMutation(asSaleState(order))) return order;
 
-      const receipt = await fetchOrderReceipt(order, context, { requireItems: true });
+      const receipt = await fetchOrderReceipt(order, context);
 
       return {
         ...order,

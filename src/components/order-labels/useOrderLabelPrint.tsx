@@ -70,6 +70,14 @@ export function useOrderLabelPrint(): OrderLabelPrint {
     sessionRef.current = { companyId, userId };
   });
 
+  // El código del modal se baja al montar la pantalla, sin abrirlo. Así viene del mismo deploy que la pantalla: si hubo
+  // otro deploy antes de la primera impresión, el fragmento que pediría `dynamic` ya no existiría y la pantalla caería con
+  // un ChunkLoadError. De paso, la primera apertura no espera la descarga. El mismo especificador que `dynamic` (mismo
+  // fragmento). Si la descarga falla, no se avisa: `dynamic` vuelve a pedirlo al abrir.
+  useEffect(() => {
+    void import("./OrderLabelPrintDialog").catch(() => {});
+  }, []);
+
   const close = useCallback(() => {
     const request = requestRef.current;
     if (!request) return;
