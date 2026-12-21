@@ -96,3 +96,29 @@ export function mensajeDelServidor(error: unknown, respaldo: string): string {
   if (Array.isArray(m) && typeof m[0] === "string") return m[0];
   return respaldo;
 }
+
+/** Un voucher de varios pedidos se muestra como UN solo pago: total del voucher y la lista de sus pedidos. */
+export function comoVoucher<T extends PagoFinanzas>(p: T): T {
+  if (!p.voucher) return p;
+  const { total, pedidos } = p.voucher;
+  return {
+    ...p,
+    monto: total,
+    montoComprobante: total,
+    cliente: `Voucher de ${pedidos.length} pedidos`,
+    orderNumber: pedidos.map((o) => o.orderNumber).join(", "),
+  };
+}
+
+/** La API devuelve un pago por pedido: deja una sola fila por voucher. */
+export function agruparVouchers<T extends PagoFinanzas>(items: T[]): T[] {
+  const vistos = new Set<string>();
+  return items
+    .filter((p) => {
+      if (!p.voucher) return true;
+      if (vistos.has(p.voucher.id)) return false;
+      vistos.add(p.voucher.id);
+      return true;
+    })
+    .map(comoVoucher);
+}

@@ -149,6 +149,21 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
           </div>
         </div>
 
+        {p.voucher ? (
+          <div className="rounded-lg border p-3 text-sm" data-testid="bloque-voucher">
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">
+              Pedidos de este voucher · se aprueban o rechazan juntos
+            </p>
+            <ul className="divide-y text-[#1F2937]">
+              {p.voucher.pedidos.map((o) => (
+                <li key={o.pagoId} className="flex justify-between gap-2 py-1">
+                  <span className="min-w-0 truncate"><span className="font-medium">{o.orderNumber}</span> · {o.cliente}</span>
+                  <span className="shrink-0 font-semibold">{soles(o.monto)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
         <div className="rounded-lg border p-3 text-sm" data-testid="bloque-pedido">
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#6B7280]">Pedido</p>
           <div className="grid grid-cols-3 gap-2 text-[#1F2937]">
@@ -160,6 +175,7 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <p className="mt-2 text-xs text-[#156588]">🔑 Al aprobar se libera la clave de recojo y el pedido queda pagado completo.</p>
           )}
         </div>
+        )}
 
         {p.estado === "RECHAZADO" && p.motivoRechazo && (
           <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">Rechazado: {motivoLabel(p.motivoRechazo)}{p.nota ? ` · ${p.nota}` : ""}</p>
@@ -188,20 +204,20 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <span className="mr-auto hidden text-[11px] text-[#6B7280] 2xl:block">
               <kbd className="rounded border px-1">A</kbd> aprobar · <kbd className="rounded border px-1">R</kbd> rechazar · <kbd className="rounded border px-1">↑</kbd><kbd className="rounded border px-1">↓</kbd> moverse
             </span>
-            {!p.repetido && (
+            {!p.repetido && !p.voucher && (
               <Button variant="outline" size="sm" onClick={onCorregir} disabled={ocupado} data-testid="btn-corregir"><Pencil /> Corregir monto</Button>
             )}
             <Button variant="destructive" size="sm" onClick={onRechazar} disabled={ocupado} data-testid="btn-rechazar">
-              <X /> {p.repetido ? "Rechazar · Comprobante repetido" : "Rechazar"}
+              <X /> {p.repetido ? "Rechazar · Comprobante repetido" : p.voucher ? "Rechazar voucher" : "Rechazar"}
             </Button>
             {!p.repetido && (
-              <Button size="sm" onClick={onAprobar} disabled={ocupado} data-testid="btn-aprobar"><Check /> Aprobar {soles(p.monto)}</Button>
+              <Button size="sm" onClick={onAprobar} disabled={ocupado} data-testid="btn-aprobar"><Check /> Aprobar {p.voucher ? "voucher " : ""}{soles(p.monto)}</Button>
             )}
           </>
         )}
         {pendiente && !puedeValidar && <p className="text-xs text-[#6B7280]">No tienes permiso para esta acción.</p>}
         {p.estado === "APROBADO" && isAdmin && (
-          <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-revertir">Revertir a por validar</Button>
+          <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-revertir">{p.voucher ? "Revertir voucher a por validar" : "Revertir a por validar"}</Button>
         )}
         {p.estado === "RECHAZADO" && puedeValidar && (
           <Button variant="outline" size="sm" onClick={onRevertir} disabled={ocupado} data-testid="btn-volver-revisar">Volver a revisar</Button>
