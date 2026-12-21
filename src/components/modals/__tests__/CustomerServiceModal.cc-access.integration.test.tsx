@@ -24,8 +24,6 @@ jest.mock("axios", () => ({ __esModule: true, default: { defaults: {}, get: jest
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/hooks/useSaleLifecycleRouting", () => ({ useSaleLifecycleRouting: () => async () => false }));
-jest.mock("@/utils/printCustomerShippingLabel", () => ({ printCustomerShippingLabel: jest.fn() }));
-jest.mock("@/utils/printOrderLabel", () => ({ printOrderLabel: jest.fn() }));
 jest.mock("@/utils/downloadNotaVentaPdf", () => ({ downloadNotaVentaPdf: jest.fn() }));
 jest.mock("@/hooks/useQrCode", () => ({ useQRCode: () => "" }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({ __esModule: true, default: () => null }));

@@ -25,7 +25,6 @@ import { buildPendingOrderDetail } from "../customerServiceOrderDetail";
 
 jest.mock("@/hooks/useSaleLifecycleRouting", () => ({ useSaleLifecycleRouting: jest.fn(() => async () => false) }));
 jest.mock("@/hooks/useReceiptPrintScope", () => ({ useReceiptPrintScope: () => () => undefined }));
-jest.mock("@/utils/printCustomerShippingLabel", () => ({ printCustomerShippingLabel: jest.fn() }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({ __esModule: true, default: ({ open, action, orderId }: { open: boolean; action: string; orderId: string }) => open ? <div data-testid="cc-unit-lifecycle">{action} · {orderId}</div> : null }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleActions", () => ({ SaleUnitLifecycleButtons: () => null }));
 jest.mock("@/components/registrar-venta/SaleUnitSelection", () => ({ UnitAssignmentNotice: () => null }));
@@ -48,7 +47,6 @@ jest.mock("@/services/atencionClienteService", () => ({
 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock("@/hooks/useQrCode", () => ({ useQRCode: () => "" }));
-jest.mock("@/utils/printOrderLabel", () => ({ printOrderLabel: jest.fn() }));
 jest.mock("@/utils/downloadNotaVentaPdf", () => ({ downloadNotaVentaPdf: jest.fn() }));
 jest.mock("../CancellationModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("../AddProductsModal", () => ({ __esModule: true, default: () => null }));
