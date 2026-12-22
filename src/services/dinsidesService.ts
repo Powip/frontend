@@ -196,6 +196,8 @@ export interface DinsidesShipmentRow {
   shippingCostSource?: "registro" | "cotizado" | null;
   agencyNumber: number | null;
   cancelReason: string | null;
+  /** La venta se anuló en Powip y el envío sigue vigente: la tienda decide si lo anula. */
+  saleVoided?: boolean;
   mode: string | null;
   source: string | null;
   createdAt: string | null;
@@ -214,9 +216,16 @@ export interface DinsidesTimelineStep {
   at: string | null;
 }
 
-export interface DinsidesCancelReason {
-  code: string;
-  name: string;
+/** Qué pasa si se anula ahora (lo decide Dinsides según el estado del envío). */
+export interface DinsidesCancellation {
+  trackingCode: string;
+  cancellable: boolean;
+  /** `true` si Dinsides cobra por anular. */
+  charged: boolean;
+  requiresNote: boolean;
+  minNoteLength: number;
+  /** Por qué no se puede anular, si no se puede. */
+  reason: string | null;
 }
 
 // ─── NOMBRES ────────────────────────────────────────────
@@ -437,15 +446,6 @@ export async function getDinsidesAgencies(departamento?: string): Promise<Dinsid
     .filter((row): row is DinsidesAgency => row !== null);
 }
 
-export async function getDinsidesCancelReasons(): Promise<DinsidesCancelReason[]> {
-  return list((await axiosAuth.get<unknown>(`${BASE}/catalog/cancel-reasons`)).data)
-    .map((row) => {
-      const code = text(row.codigo);
-      return code ? { code, name: text(row.nombre) ?? code } : null;
-    })
-    .filter((row): row is DinsidesCancelReason => row !== null);
-}
-
 export async function quoteDinsides(input: DinsidesQuoteInput): Promise<number | null> {
   return dinsidesPrice((await axiosAuth.post<DinsidesShipmentData>(`${BASE}/quote`, input)).data);
 }
@@ -565,18 +565,24 @@ export async function getDinsidesLabel(
   }
 }
 
+/** Antes de anular: si se puede y si tiene costo. No anula nada. */
+export async function getDinsidesCancellation(trackingCode: string): Promise<DinsidesCancellation> {
+  return (
+    await axiosAuth.get<DinsidesCancellation>(
+      `${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancellation`,
+    )
+  ).data;
+}
+
+/** Anula el envío. La nota se manda solo si anular tiene costo: mandarla es aceptar el cobro. */
 export async function cancelDinsidesShipment(
   trackingCode: string,
-  motivo: string,
-  detalle?: string,
+  nota?: string,
 ): Promise<DinsidesShipmentData> {
   return (
     await axiosAuth.post<DinsidesShipmentData>(
       `${BASE}/shipments/${encodeURIComponent(trackingCode)}/cancel`,
-      {
-        motivo,
-        ...(detalle?.trim() ? { detalle: detalle.trim() } : {}),
-      },
+      nota?.trim() ? { nota: nota.trim() } : {},
     )
   ).data;
 }
