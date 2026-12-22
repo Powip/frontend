@@ -50,6 +50,8 @@ import CourierAssignmentModal from "@/components/modals/CourierAssignmentModal";
 import ReassignSellerModal from "@/components/modals/ReassignSellerModal";
 import { RescheduleDialog } from "@/components/ventas/RescheduleDialog";
 import { CourierReturnDialog } from "@/components/orders/CourierReturnDialog";
+import { PedirLlamadaDialog } from "@/components/orders/PedirLlamadaDialog";
+import { useLlamadasOpsActiva } from "@/hooks/useCod";
 
 import { PreparadosTab } from "./PreparadosTab";
 import { TransitTab } from "./TransitTab";
@@ -163,6 +165,8 @@ export function PedidosContent() {
   const [isAssigningCourier, setIsAssigningCourier] = useState(false);
   const [reassignSale, setReassignSale] = useState<Sale | null>(null);
   const [isReassigning, setIsReassigning] = useState(false);
+  const [llamadaSale, setLlamadaSale] = useState<Sale | null>(null);
+  const llamadasOpsActiva = useLlamadasOpsActiva();
   const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTarget>(null);
 
   useEffect(() => {
@@ -822,6 +826,7 @@ export function PedidosContent() {
     onMarkNoAnswer: handleMarkNoAnswer,
     onBulkMarkNoAnswer: handleBulkMarkNoAnswer,
     onDeliveryReschedule: (sale) => setRescheduleTarget({ saleIds: [sale.id] }),
+    ...(llamadasOpsActiva ? { onPedirLlamada: setLlamadaSale } : {}),
     onBulkDeliveryReschedule: (ids) => setRescheduleTarget({ saleIds: ids }),
     onOpenCreateGuide: (selected) => {
       void guardAdvance(
@@ -1008,6 +1013,8 @@ export function PedidosContent() {
           onOpenChange={(v) => !v && setRescheduleTarget(null)}
           onConfirm={handleRescheduleConfirm}
         />
+
+        {llamadaSale && <PedirLlamadaDialog pedido={llamadaSale} onClose={() => setLlamadaSale(null)} />}
 
         <GlobalScanner open={scannerOpen} onOpenChange={setScannerOpen} />
       </div>

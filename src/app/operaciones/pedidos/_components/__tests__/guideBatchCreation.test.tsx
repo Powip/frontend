@@ -10,6 +10,7 @@ import { mapOrderToSale, type PedidosActions, type Sale } from "../types";
 let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
+jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
   useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));

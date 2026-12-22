@@ -497,6 +497,9 @@ export function PreparadosTab({
                         <DropdownMenuItem onClick={() => actions.onOpenPayment(sale)}>
                           {sale.hasPendingApprovalPayments ? "Cobros (pendientes de aprobar)" : "Registrar cobro"}
                         </DropdownMenuItem>
+                        {actions.onPedirLlamada && (
+                          <DropdownMenuItem onClick={() => actions.onPedirLlamada?.(sale)}>Pedir llamada al cliente</DropdownMenuItem>
+                        )}
                         {canChangeStatus && (
                           <>
                             <DropdownMenuSeparator />

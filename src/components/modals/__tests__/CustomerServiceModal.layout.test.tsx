@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -160,6 +160,18 @@ describe("CustomerServiceModal — Promo del día y Evidencia en la columna izqu
     expect(row).toHaveClass("grid", "lg:grid-cols-2");
     expect(evidence?.parentElement).toBe(leftColumn);
     expect(row?.lastElementChild).toBe(historial);
+  });
+
+  it("con panel propio: va primero en el resumen, en lugar de la gestión de siempre", async () => {
+    render(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={null} renderGestion={() => <p>Panel propio</p>} />);
+    await screen.findByRole("heading", { name: "Evidencia de despacho" });
+    expect(screen.getByRole("tabpanel", { name: "Resumen" }).firstElementChild).toBe(screen.getByText("Panel propio"));
+    expect(screen.queryByRole("button", { name: "Más acciones" })).not.toBeInTheDocument();
+    Element.prototype.scrollIntoView = jest.fn(); // jsdom no lo trae y el selector lo usa
+    fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+    expect(await screen.findAllByRole("option")).not.toHaveLength(0);
+    expect(screen.queryByRole("option", { name: "ANULADO" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Gestión de llamada" })).not.toBeInTheDocument();
   });
 });
 
