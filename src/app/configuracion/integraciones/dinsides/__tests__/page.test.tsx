@@ -9,7 +9,7 @@
  * 6. Revisa (sin crear) y registra un envío con llave de registro.
  * 7. Agencia Shalom: pide los datos de quien recoge y valida la clave de recojo.
  * 8. Errores por campo de Dinsides.
- * 9. Lista: anula con motivo del catálogo.
+ * 9. Lista: anula avisando si tiene costo.
  * 10. Desconectar pide confirmación.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -29,7 +29,7 @@ jest.mock("@/services/dinsidesService", () => {
     getDinsidesAccount: jest.fn(),
     getDinsidesDistricts: jest.fn(),
     getDinsidesAgencies: jest.fn(),
-    getDinsidesCancelReasons: jest.fn(),
+    getDinsidesCancellation: jest.fn(),
     quoteDinsides: jest.fn(),
     validateDinsidesShipment: jest.fn(),
     createDinsidesShipment: jest.fn(),
@@ -411,34 +411,69 @@ describe("Dinsides · cotizar y registrar", () => {
 });
 
 describe("Dinsides · envíos", () => {
-  it("anula con un motivo del catálogo", async () => {
+  const openCancel = async (
+    cancellation: Partial<service.DinsidesCancellation>,
+    row: Partial<service.DinsidesShipmentRow> = {},
+  ) => {
     api.listDinsidesShipments.mockResolvedValue({
-      items: [registeredRow],
+      items: [{ ...registeredRow, ...row }],
       total: 1,
       page: 1,
       perPage: 10,
     });
-    api.getDinsidesCancelReasons.mockResolvedValue([
-      { code: "cliente_desiste", name: "El cliente ya no lo quiere" },
-    ]);
+    api.getDinsidesCancellation.mockResolvedValue({
+      trackingCode: "TEST-1001",
+      cancellable: true,
+      charged: false,
+      requiresNote: false,
+      minNoteLength: 5,
+      reason: null,
+      ...cancellation,
+    });
     api.cancelDinsidesShipment.mockResolvedValue({ codigo: "TEST-1001", estado: "anulado" });
     await renderActive();
-    const row = await screen.findByTestId("dins-row-TEST-1001");
-    await userEvent.click(within(row).getByRole("button", { name: "Anular" }));
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("option", { name: "El cliente ya no lo quiere" }),
-      ).toBeInTheDocument(),
-    );
-    await userEvent.selectOptions(byId("dins-cancel-reason"), "cliente_desiste");
+    const line = await screen.findByTestId("dins-row-TEST-1001");
+    await userEvent.click(within(line).getByRole("button", { name: "Anular" }));
+    return screen.findByRole("dialog");
+  };
+
+  it("anula sin costo: lo dice y no pide nota", async () => {
+    const dialog = await openCancel({});
+    expect(await within(dialog).findByTestId("dins-cancel-free")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Anular envío" }));
+    await waitFor(() =>
+      expect(api.cancelDinsidesShipment).toHaveBeenCalledWith("TEST-1001", undefined),
+    );
+  });
+
+  it("anular con costo: avisa del cobro y exige la nota", async () => {
+    const dialog = await openCancel({ charged: true, requiresNote: true });
+    expect(await within(dialog).findByTestId("dins-cancel-charged")).toHaveTextContent(
+      "te va a cobrar",
+    );
+    const button = within(dialog).getByRole("button", { name: "Anular y aceptar el cobro" });
+    expect(button).toBeDisabled();
+    await userEvent.type(byId("dins-cancel-note"), "abc");
+    expect(button).toBeDisabled();
+    await userEvent.type(byId("dins-cancel-note"), " el cliente canceló");
+    await userEvent.click(button);
     await waitFor(() =>
       expect(api.cancelDinsidesShipment).toHaveBeenCalledWith(
         "TEST-1001",
-        "cliente_desiste",
-        undefined,
+        "abc el cliente canceló",
       ),
     );
+  });
+
+  it("si ya no se puede anular dice por qué; la venta anulada en Powip se avisa en la lista", async () => {
+    const dialog = await openCancel(
+      { cancellable: false, reason: "Ya fue recogido." },
+      { saleVoided: true },
+    );
+    expect(await within(dialog).findByTestId("dins-cancel-blocked")).toHaveTextContent(
+      "Ya fue recogido.",
+    );
+    expect(within(dialog).getByRole("button", { name: "Anular envío" })).toBeDisabled();
+    expect(screen.getByTestId("dins-sale-voided-TEST-1001")).toHaveTextContent("sigue vigente");
   });
 });

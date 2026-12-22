@@ -72,6 +72,11 @@ export function DinsidesOrderShipmentCell({ orderIds, orderId }: Props) {
     <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="dins-order-cell">
       <span className="font-semibold">{row.trackingCode}</span>
       <DinsidesStatusBadge status={row.status} />
+      {row.saleVoided && (
+        <span className="text-yellow-800 dark:text-yellow-300">
+          Venta anulada: el envío sigue vigente en Dinsides
+        </span>
+      )}
       {row.status !== "anulado" && cost !== null && Number.isFinite(cost) && (
         <span className="text-muted-foreground">
           Envío {formatSoles(cost)}
