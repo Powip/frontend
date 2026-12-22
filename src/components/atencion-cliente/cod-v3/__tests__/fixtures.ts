@@ -1,4 +1,4 @@
-import type { AsesoraCod, ConfigCod, ContextoCod, FichaCod, LeadCod, PromoCod, PromoOfrecida, ResumenCod } from "@/services/codService";
+import type { AsesoraCod, CierreCod, ConfigCod, ContextoCod, FichaCod, LeadCod, MovimientosCod, PromoCod, PromoOfrecida, ResumenCod, UpsellCod } from "@/services/codService";
 
 export const T1 = "11111111-1111-4111-8111-111111111111";
 export const T2 = "22222222-2222-4222-8222-222222222222";
@@ -77,4 +77,29 @@ export const promo = (extra: Partial<PromoCod> = {}): PromoCod => ({
 export const promoFicha = (extra: Partial<PromoOfrecida> = {}): PromoOfrecida => ({
   id: "pr-1", nombre: "Gorra Andina", mensaje: "Va en el mismo envío", precio: 29, agregado: false, imagen: null,
   variantes: [{ variantId: "g-1", nombre: "Gorra Andina", variante: "Negro", sku: "G1", precio: 39, stock: 0, imagen: null }, { variantId: "g-2", nombre: "Gorra Andina", variante: "Rojo", sku: "G2", precio: 39, stock: 5, imagen: null }], ...extra,
+});
+
+export const movimientos = (extra: Partial<MovimientosCod> = {}): MovimientosCod => ({
+  kpis: { facturacion: 1200, confirmados: 8, pendienteMonto: 900, pendientes: 6, anteriores: 0, porCobrar: 450, perdidas: 2, perdidasMonto: 180, ticket: 150 },
+  embudo: { ingresados: 20, gestionados: 16, confirmados: 8, despachados: 6, entregados: 3 },
+  distribucion: { entrada: 4, gestion: 6, ganado: 8, perdido: 2 }, operaciones: { porDespachar: 2, enRuta: 2, entregado: 3, rechazado: 1 }, antiguedad: [2, 1, 2, 1],
+  asesoras: [{ id: YO, nombre: "Anthuane Díaz", asignados: 12, gestionados: 10, confirmados: 5, efectividad: 50, conUpsell: 2, upsell: 60, facturacion: 800, ticket: 160 }],
+  tiendas: [{ id: T1, nombre: "KUNCA", ingresados: 20, confirmados: 8, efectividad: 40, facturacion: 1200, ticketBase: 140, ticket: 150, upsell: 80, pendientes: 6, pendienteMonto: 900 }],
+  intentos: [5, 2, 1, 0], perdidas: [{ nombre: "Duplicado", n: 2 }], ...extra,
+});
+
+export const cierre = (extra: Partial<CierreCod> = {}): CierreCod => ({
+  ingresados: 10, confirmadosDeIngresados: 5, perdidos: 1, enGestion: 4, ventas: 6, facturacion: 1000,
+  estados: [{ nombre: "Por confirmar", color: "#DC2626", n: 4 }, { nombre: "Confirmado", color: "#16A34A", n: 5 }, { nombre: "Duplicado", color: "#6B7180", n: 1 }],
+  upsell: { pedidos: 2, monto: 100, ticketSin: 150, ticketCon: 166.67 }, verCostos: true, costo: 400, ventasSinCosto: 0,
+  productos: [
+    { producto: "Casaca", tienda: "KUNCA", porConfirmar: 4, enGestion: 0, confirmadas: 5, despachadas: 2, entregadas: 1, perdidas: 1, upsell: 0, ingreso: 750, costo: 300 },
+    { producto: "Gorra", tienda: "KUNCA", porConfirmar: 0, enGestion: 0, confirmadas: 2, despachadas: 0, entregadas: 0, perdidas: 0, upsell: 2, ingreso: 100, costo: null },
+  ], guardado: null, ...extra,
+});
+
+export const upsell = (extra: Partial<UpsellCod> = {}): UpsellCod => ({
+  kpis: { monto: 90, unidades: 3, pedidos: 2, confirmados: 8, facturacion: 900 },
+  detalle: [{ pedidoId: "lead-1", numero: "ORD-163800", cliente: "Rosa Quispe", confirmadoAt: "2026-12-22T15:00:00.000Z", producto: "Gorra", cantidad: 3, precio: 30, subtotal: 90, agrego: "Nicol Vargas", confirmo: "Nicol Vargas", tienda: "KUNCA" }],
+  ranking: [{ id: NICOL, nombre: "Nicol Vargas", pedidos: 2, confirmados: 4, monto: 90 }], productos: [{ producto: "Gorra", unidades: 3, monto: 90 }], ...extra,
 });

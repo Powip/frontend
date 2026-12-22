@@ -91,6 +91,12 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 - **Promo del día en la ficha:** `CodFichaPromos.tsx`; el precio lo pone el backend a partir de `promoId`.
 - **Ficha, oculto por ahora:** POWIP Link, registro en Shalom por API y recordatorio automático de pago.
 - **Deploy:** después de ms-ventas T1 a T5 y de sus dos migraciones. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
+- **Reportes (T6): Movimientos, Cierre del día y Upsell** (`CodMovimientos`, `CodCierre`, `CodUpsell`; piezas en `CodPiezas.tsx`, fechas en `codPeriodos.ts`, Excel en `codExcel.ts`):
+  - Los números vienen calculados de ms-ventas; la pantalla no suma ventas. Días de Lima, hasta 92 por consulta, refresco cada 60 s.
+  - Toda barra por partes usa `BarraTramos`: número, leyenda con cantidad y `title`; el color nunca va solo.
+  - Costos, publicidad y margen solo con `verCostos` (lo decide el servidor), también en el Excel. Si falta un costo o el gasto está en otra moneda, se muestra «—»: no se inventa un margen.
+  - El gasto automático sale de `useAdvertisingSummaryV11`; lo escrito a mano viaja con `manual: true`. Sin poder leerlo no se guarda el cierre.
+  - Lo regularizado (vendido fuera de Powip) se muestra aparte y no suma a las ventas.
 
 ## Notas de seguridad
 

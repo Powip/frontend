@@ -1,10 +1,14 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { type ContextoCod, type FiltroLeadsCod, type FiltroResumenCod, getContextoCod, getLeadsCod, getResumenCod, presenciaCod } from "@/services/codService";
+import {
+  type ContextoCod, type FiltroLeadsCod, type FiltroPeriodoCod, type FiltroResumenCod, getCierreCod, getContextoCod, getLeadsCod, getMovimientosCod, getResumenCod, getUpsellCod, presenciaCod,
+} from "@/services/codService";
 
 const CADA_MS = 20_000;
 const LATIDO_MS = 60_000;
+/** Los reportes leen todo el periodo: se refrescan más despacio que la Bandeja. */
+const REPORTE_MS = 60_000;
 
 /** Contexto de Gestión COD v3; `null` si la empresa no la tiene, mientras carga o si falla: se ve la pantalla de siempre. */
 export function useContextoCod(): ContextoCod | null {
@@ -32,6 +36,14 @@ export function useResumenCod(filtro: FiltroResumenCod) {
     refetchInterval: CADA_MS, placeholderData: keepPreviousData, retry: false,
   });
 }
+
+const reporte = { refetchInterval: REPORTE_MS, staleTime: 15_000, placeholderData: keepPreviousData, retry: false } as const;
+export const useMovimientosCod = (filtro: FiltroPeriodoCod, enabled: boolean) =>
+  useQuery({ queryKey: ["cod", "movimientos", filtro], queryFn: ({ signal }) => getMovimientosCod(filtro, signal), enabled, ...reporte });
+export const useCierreCod = (filtro: FiltroPeriodoCod, enabled: boolean) =>
+  useQuery({ queryKey: ["cod", "cierre", filtro], queryFn: ({ signal }) => getCierreCod(filtro, signal), enabled, ...reporte });
+export const useUpsellCod = (filtro: FiltroPeriodoCod & { asesora?: string }, enabled: boolean) =>
+  useQuery({ queryKey: ["cod", "upsell", filtro], queryFn: ({ signal }) => getUpsellCod(filtro, signal), enabled, ...reporte });
 
 export function useRefrescarCod() {
   const client = useQueryClient();

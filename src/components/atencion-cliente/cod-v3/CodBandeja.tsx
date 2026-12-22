@@ -16,10 +16,12 @@ const leads = (n: number) => (n === 1 ? "1 lead" : `${n} leads`);
 
 interface Filtro { vista: VistaCod; estado: string; asesora: string; orden: OrdenCod; anteriores: boolean; pagina: number }
 
-export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto, onCorrecciones }: {
+export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto, onCorrecciones, criticos = 0 }: {
   contexto: ContextoCod; tienda: string; onAbrirLead: (id: string) => void; onConfigurarReparto?: () => void;
   /** Cuántos leads tienen datos por corregir: el número de la pestaña. */
   onCorrecciones?: (cuantos: number) => void;
+  /** Al subir, muestra los abiertos más antiguos primero (lo pide Movimientos). */
+  criticos?: number;
 }) {
   const gestor = contexto.rol === "gestor";
   const base: VistaCod = gestor ? "equipo" : "mios";
@@ -42,6 +44,12 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
   // biome-ignore lint/correctness/useExhaustiveDependencies: son los filtros que la disparan, no valores que use.
   useEffect(() => { setElegidos(new Map()); setF((v) => (v.pagina === 1 ? v : { ...v, pagina: 1 })); }, [tienda, q, f.vista, f.estado, f.asesora, f.anteriores]);
   const filtrar = (cambio: Partial<Filtro>) => setF((v) => ({ ...v, pagina: 1, ...cambio }));
+
+  useEffect(() => {
+    if (!criticos) return;
+    setTexto("");
+    setF({ vista: base, estado: "abiertos", asesora: "", orden: "antiguos", anteriores: false, pagina: 1 });
+  }, [criticos, base]);
 
   const alcance = { tienda: tienda || undefined, vista: f.vista, asesora: f.asesora || undefined, anteriores: f.anteriores || undefined } as const;
   const resumen = useResumenCod(alcance).data;

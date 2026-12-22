@@ -4,9 +4,12 @@ import { useState } from "react";
 import { usePresenciaCod } from "@/hooks/useCod";
 import type { ContextoCod } from "@/services/codService";
 import { CodBandeja } from "./CodBandeja";
+import { CodCierre } from "./CodCierre";
 import { CodConfiguracion, type SeccionConfig } from "./CodConfiguracion";
 import { CodCorrecciones } from "./CodCorrecciones";
 import { CodFicha } from "./CodFicha";
+import { CodMovimientos } from "./CodMovimientos";
+import { CodUpsell } from "./CodUpsell";
 
 /** Gestión COD v3 (FEAT-42), igual a `GestionCOD.html`. Los estilos están en `src/styles/cod-v3.css`. */
 export function CodV3View({ contexto, onOtrasColas }: {
@@ -16,14 +19,17 @@ export function CodV3View({ contexto, onOtrasColas }: {
 }) {
   const [tienda, setTienda] = useState("");
   const [lead, setLead] = useState<string | null>(null);
-  const [pestana, setPestana] = useState<"bandeja" | "correcciones" | "configuracion">("bandeja");
+  const [pestana, setPestana] = useState<"bandeja" | "movimientos" | "cierre" | "upsell" | "correcciones" | "configuracion">("bandeja");
   const [seccion, setSeccion] = useState<SeccionConfig>("estados");
   const [porCorregir, setPorCorregir] = useState(0);
+  /** Cada pedido de «Verlos en la bandeja» suma uno. */
+  const [criticos, setCriticos] = useState(0);
   usePresenciaCod();
   const gestor = contexto.rol === "gestor";
   const configurar = (cual: SeccionConfig) => { setLead(null); setSeccion(cual); setPestana("configuracion"); };
   const pestanas = [
-    { id: "bandeja", nombre: "Bandeja" }, { id: "correcciones", nombre: "Correcciones", n: porCorregir },
+    { id: "bandeja", nombre: "Bandeja" }, { id: "movimientos", nombre: "Movimientos" }, { id: "cierre", nombre: "Cierre del día" }, { id: "upsell", nombre: "Upsell" },
+    { id: "correcciones", nombre: "Correcciones", n: porCorregir },
     ...(gestor ? [{ id: "configuracion", nombre: "Configuración" }] : []),
   ] as { id: typeof pestana; nombre: string; n?: number }[];
   return (
@@ -55,7 +61,10 @@ export function CodV3View({ contexto, onOtrasColas }: {
           ? (
             <>
               {/* Sigue montada: no pierde los filtros y avisa con sonido desde cualquier pestaña. */}
-              <div hidden={pestana !== "bandeja"}><CodBandeja contexto={contexto} tienda={tienda} onAbrirLead={setLead} onConfigurarReparto={() => configurar("reparto")} onCorrecciones={setPorCorregir} /></div>
+              <div hidden={pestana !== "bandeja"}><CodBandeja contexto={contexto} tienda={tienda} onAbrirLead={setLead} onConfigurarReparto={() => configurar("reparto")} onCorrecciones={setPorCorregir} criticos={criticos} /></div>
+              {pestana === "movimientos" ? <CodMovimientos contexto={contexto} tienda={tienda} onCriticos={() => { setCriticos((n) => n + 1); setPestana("bandeja"); }} /> : null}
+              {pestana === "cierre" ? <CodCierre contexto={contexto} tienda={tienda} /> : null}
+              {pestana === "upsell" ? <CodUpsell contexto={contexto} tienda={tienda} onAbrir={setLead} /> : null}
               {pestana === "correcciones" ? <CodCorrecciones key={tienda} contexto={contexto} tienda={tienda} onAbrir={setLead} /> : null}
               {pestana === "configuracion" && gestor ? <CodConfiguracion contexto={contexto} seccion={seccion} onSeccion={setSeccion} /> : null}
             </>

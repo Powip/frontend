@@ -248,3 +248,49 @@ export const crearPromoCod = async (promo: { tiendaId: string; productoId: strin
 };
 export const editarPromoCod = async (id: string, cambio: { precio?: number; mensaje?: string | null; activa?: boolean }) => { await axiosAuth.patch(`${COD}/promos/${id}`, cambio); };
 export const quitarPromoCod = async (id: string) => { await axiosAuth.delete(`${COD}/promos/${id}`); };
+
+/* Reportes: Movimientos, Cierre del día y Upsell. Los días son de Lima (`aaaa-mm-dd`). */
+export interface FiltroPeriodoCod { desde: string; hasta: string; tienda?: string }
+export type OperacionCod = "porDespachar" | "enRuta" | "entregado" | "rechazado";
+export interface MovimientosCod {
+  kpis: { facturacion: number; confirmados: number; pendienteMonto: number; pendientes: number; /** Abiertos de más de 30 días. */ anteriores: number; porCobrar: number; perdidas: number; perdidasMonto: number; ticket: number };
+  embudo: { ingresados: number; gestionados: number; confirmados: number; despachados: number; entregados: number };
+  distribucion: { entrada: number; gestion: number; ganado: number; perdido: number };
+  operaciones: Record<OperacionCod, number>;
+  /** 0–1, 2, 3–5 y 6 o más días. */
+  antiguedad: number[];
+  asesoras: { id: string; nombre: string; asignados: number; gestionados: number; confirmados: number; efectividad: number; conUpsell: number; upsell: number; facturacion: number; ticket: number }[];
+  tiendas: { id: string; nombre: string; ingresados: number; confirmados: number; efectividad: number; facturacion: number; ticketBase: number; ticket: number; upsell: number; pendientes: number; pendienteMonto: number }[];
+  /** Ventas confirmadas tras 0, 1, 2 y 3 o más intentos. */
+  intentos: number[];
+  perdidas: { nombre: string; n: number }[];
+}
+export interface DetalleMovimientoCod {
+  numero: string; tienda: string; cliente: string | null; telefono: string | null; ingresoAt: string; estado: string | null; asesora: string | null;
+  confirmadoPor: string | null; confirmadoAt: string | null; operacion: OperacionCod | null; intentos: number; productos: string; upsell: number; total: number; pagado: number;
+}
+export type PlataformaCod = "meta" | "tiktok" | "google";
+export interface GastoCod { plataforma: PlataformaCod; monto: number; manual: boolean }
+export interface RegularizacionCod { leads: number; ventas: number; facturacion: number; nota?: string }
+export interface CierreCod {
+  ingresados: number; confirmadosDeIngresados: number; perdidos: number; enGestion: number; ventas: number; facturacion: number;
+  estados: { nombre: string; color: string; n: number }[];
+  upsell: { pedidos: number; monto: number; ticketSin: number; ticketCon: number };
+  /** Acceso a Finanzas. Sin él, los costos llegan en null. */
+  verCostos: boolean;
+  costo: number | null; ventasSinCosto: number;
+  productos: { producto: string; tienda: string; porConfirmar: number; enGestion: number; confirmadas: number; despachadas: number; entregadas: number; perdidas: number; upsell: number; ingreso: number; costo: number | null }[];
+  guardado: { por: string | null; at: string; ingresados: number; ventas: number; facturacion: number; publicidad: GastoCod[] | null; regularizacion: RegularizacionCod | null } | null;
+}
+export interface UpsellCod {
+  kpis: { monto: number; unidades: number; pedidos: number; confirmados: number; facturacion: number };
+  detalle: { pedidoId: string; numero: string; cliente: string | null; confirmadoAt: string; producto: string; cantidad: number; precio: number; subtotal: number; agrego: string | null; confirmo: string | null; tienda: string }[];
+  ranking: { id: string; nombre: string; pedidos: number; confirmados: number; monto: number }[];
+  productos: { producto: string; unidades: number; monto: number }[];
+}
+
+export const getMovimientosCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await axiosAuth.get<MovimientosCod>(`${COD}/movimientos`, { params, signal })).data;
+export const getDetalleMovimientosCod = async (params: FiltroPeriodoCod) => (await axiosAuth.get<DetalleMovimientoCod[]>(`${COD}/movimientos/detalle`, { params })).data;
+export const getCierreCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await axiosAuth.get<CierreCod>(`${COD}/cierre`, { params, signal })).data;
+export const guardarCierreCod = async (cierre: FiltroPeriodoCod & { publicidad: GastoCod[]; regularizacion?: RegularizacionCod }) => { await axiosAuth.post(`${COD}/cierre`, cierre); };
+export const getUpsellCod = async (params: FiltroPeriodoCod & { asesora?: string }, signal?: AbortSignal) => (await axiosAuth.get<UpsellCod>(`${COD}/upsell`, { params, signal })).data;
