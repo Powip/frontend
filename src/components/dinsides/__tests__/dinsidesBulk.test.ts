@@ -375,6 +375,9 @@ describe("etiquetas en un solo PDF", () => {
         if (code === "B") throw new Error("boom");
         return onePage();
       },
+      async () => {
+        throw new Error("todo o nada");
+      },
       (done) => progress.push(done),
     );
     expect(out.ok).toEqual(["A", "C"]);
@@ -390,9 +393,26 @@ describe("etiquetas en un solo PDF", () => {
   });
 
   it("sin ninguna etiqueta no entrega PDF", async () => {
-    const out = await downloadMergedLabels(["A"], async () => {
+    const fail = async () => {
       throw new Error("x");
-    });
+    };
+    const out = await downloadMergedLabels(["A"], fail, fail);
     expect(out.blob).toBeNull();
+  });
+
+  it("pide de a 50 en un solo PDF y no baja ninguna suelta", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    const bytes = new Uint8Array(await doc.save());
+    const single = jest.fn();
+    const group = jest.fn(async (_codes: string[]) => new Blob([bytes]));
+    const codes = Array.from({ length: 120 }, (_, i) => `C${i}`);
+    const progress: number[] = [];
+    const out = await downloadMergedLabels(codes, single, group, (done) => progress.push(done));
+    expect(group.mock.calls.map(([list]) => list.length)).toEqual([50, 50, 20]);
+    expect(single).not.toHaveBeenCalled();
+    expect(out.ok).toEqual(codes);
+    expect(progress).toEqual([50, 100, 120]);
   });
 });

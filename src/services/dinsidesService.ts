@@ -525,7 +525,11 @@ export async function getDinsidesShipment(trackingCode: string): Promise<Dinside
 
 export type DinsidesLabelKind = "label" | "agency-label" | "agency-ticket";
 
-/** Etiqueta en PDF. Pasa por Powip: el token de la tienda nunca llega al navegador. */
+export type DinsidesLabelFormat = "a4_6" | "a4_9" | "ticket";
+
+/** Máximo de etiquetas por PDF en Dinsides. */
+export const DINSIDES_LABELS_MAX = 50;
+
 /** Texto de un Blob. `Blob.text()` no existe en navegadores viejos: se usa FileReader en ese caso. */
 function readBlobText(blob: Blob): Promise<string> {
   if (typeof blob.text === "function") return blob.text();
@@ -537,22 +541,11 @@ function readBlobText(blob: Blob): Promise<string> {
   });
 }
 
-export async function getDinsidesLabel(
-  trackingCode: string,
-  kind: DinsidesLabelKind = "label",
-  formato?: "a4_6" | "a4_9" | "ticket",
-): Promise<Blob> {
+/** Pide un PDF. Con `responseType: blob` el error también llega como Blob: se lee como JSON para mostrar el mensaje. */
+async function fetchPdf(request: () => Promise<{ data: Blob }>): Promise<Blob> {
   try {
-    const response = await axiosAuth.get<Blob>(
-      `${BASE}/shipments/${encodeURIComponent(trackingCode)}/${kind}`,
-      {
-        params: kind === "label" && formato ? { formato } : undefined,
-        responseType: "blob",
-      },
-    );
-    return response.data;
+    return (await request()).data;
   } catch (error) {
-    // Con `responseType: blob` el error también llega como Blob: se lee como JSON para mostrar el mensaje.
     const data: unknown = axios.isAxiosError(error) ? error.response?.data : null;
     if (axios.isAxiosError(error) && error.response && data instanceof Blob) {
       try {
@@ -563,6 +556,34 @@ export async function getDinsidesLabel(
     }
     throw error;
   }
+}
+
+/** Etiqueta en PDF. Pasa por Powip: el token de la tienda nunca llega al navegador. */
+export function getDinsidesLabel(
+  trackingCode: string,
+  kind: DinsidesLabelKind = "label",
+  formato?: DinsidesLabelFormat,
+): Promise<Blob> {
+  return fetchPdf(() =>
+    axiosAuth.get<Blob>(`${BASE}/shipments/${encodeURIComponent(trackingCode)}/${kind}`, {
+      params: kind === "label" && formato ? { formato } : undefined,
+      responseType: "blob",
+    }),
+  );
+}
+
+/** Etiquetas de hasta 50 envíos en un PDF, acomodadas en la hoja. Todo o nada: si una no se puede, no sale ninguna. */
+export function getDinsidesLabels(
+  codigos: string[],
+  formato?: DinsidesLabelFormat,
+): Promise<Blob> {
+  return fetchPdf(() =>
+    axiosAuth.post<Blob>(
+      `${BASE}/labels`,
+      { codigos, ...(formato ? { formato } : {}) },
+      { responseType: "blob" },
+    ),
+  );
 }
 
 /** Antes de anular: si se puede y si tiene costo. No anula nada. */

@@ -7,6 +7,7 @@ import {
   type DinsidesAccount,
   type DinsidesShipmentRow,
   getDinsidesLabel,
+  getDinsidesLabels,
   validateDinsidesShipment,
 } from "@/services/dinsidesService";
 
@@ -15,6 +16,7 @@ jest.mock("@/services/dinsidesService", () => ({
   createDinsidesShipment: jest.fn(),
   validateDinsidesShipment: jest.fn(),
   getDinsidesLabel: jest.fn(),
+  getDinsidesLabels: jest.fn(),
 }));
 jest.mock("@/app/configuracion/integraciones/dinsides/_components/dinsidesUi", () => ({
   ...jest.requireActual("@/app/configuracion/integraciones/dinsides/_components/dinsidesUi"),
@@ -24,6 +26,7 @@ jest.mock("@/app/configuracion/integraciones/dinsides/_components/dinsidesUi", (
 const create = createDinsidesShipment as jest.Mock;
 const validate = validateDinsidesShipment as jest.Mock;
 const label = getDinsidesLabel as jest.Mock;
+const labels = getDinsidesLabels as jest.Mock;
 
 const account = {
   mode: "test",
@@ -262,7 +265,7 @@ describe("Registrar todos en Dinsides", () => {
     const doc = await PDFDocument.create();
     doc.addPage();
     const bytes = await doc.save();
-    label.mockImplementation(async () => new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+    labels.mockImplementation(async () => new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
     const existing = new Map<string, DinsidesShipmentRow>([
       ["a", { orderId: "a", trackingCode: "DIN-1", status: "registrado" } as DinsidesShipmentRow],
       ["b", { orderId: "b", trackingCode: "DIN-2", status: "en_ruta" } as DinsidesShipmentRow],
@@ -274,7 +277,8 @@ describe("Registrar todos en Dinsides", () => {
     await waitFor(() =>
       expect(screen.getByTestId("dins-bulk-label-note")).toHaveTextContent("2 etiquetas"),
     );
-    expect(label).toHaveBeenCalledTimes(2);
+    expect(labels).toHaveBeenCalledWith(["DIN-1", "DIN-2"], "a4_6");
+    expect(label).not.toHaveBeenCalled();
   });
 
   it("con 120 pedidos revisa y registra todos, sin pasar de 2 llamadas a la vez", async () => {
