@@ -208,7 +208,7 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
           ? <div className="empty" role="alert"><p>No se pudieron cargar los leads.</p><button type="button" className="btn" onClick={() => { void lista.refetch(); if (numeros.isError) void numeros.refetch(); }}>Reintentar</button></div>
           : lista.isPending ? <div className="empty">Cargando leads…</div>
           : filas.length
-            ? <CodTabla leads={filas} agenda={f.vista === "agenda"} gestor={gestor} ahora={ahora} asesoras={asesoras} elegidos={elegidos} ocupado={ocupado} tiendaDe={tiendaDe}
+            ? <CodTabla leads={filas} agenda={f.vista === "agenda"} libres={f.vista === "libres"} gestor={gestor} ahora={ahora} asesoras={asesoras} elegidos={elegidos} ocupado={ocupado} tiendaDe={tiendaDe}
                 onElegir={elegir} onAbrir={onAbrirLead} onTomar={tomar} onAsignar={(l, id) => { if (id) void asignar([l.id], id); }} />
             : <div className="empty">{vacio}</div>}
       </div>

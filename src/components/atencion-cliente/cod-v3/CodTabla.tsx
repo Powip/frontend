@@ -3,11 +3,13 @@
 import { MessageCircle } from "lucide-react";
 import { Fragment } from "react";
 import type { AsesoraEquipo, LeadCod } from "@/services/codService";
-import { antiguedad, GRUPOS_AGENDA, type GrupoAgenda, grupoAgenda, iniciales, linkWhatsApp, minutosParaReasignar, nombreCanal, primerNombre, relativoSeguimiento, SEGUIMIENTOS, soles, tonoAntiguedad } from "./codFormat";
+import { antiguedad, fechaYHora, GRUPOS_AGENDA, type GrupoAgenda, grupoAgenda, iniciales, linkWhatsApp, minutosParaReasignar, nombreCanal, primerNombre, relativoSeguimiento, SEGUIMIENTOS, soles, tonoAntiguedad } from "./codFormat";
 
 interface Props {
   leads: LeadCod[];
   agenda: boolean;
+  /** «Sin asignar» / «Disponibles»: suma la fecha en que entró a Powip. */
+  libres?: boolean;
   gestor: boolean;
   ahora: Date;
   /** Asesoras que reciben leads (solo supervisor). */
@@ -57,6 +59,12 @@ function Asesora({ lead, gestor, asesoras, ahora, ocupado, onTomar, onAsignar }:
   );
 }
 
+function Ingreso({ at }: { at?: string }) {
+  if (!at) return <span className="mut">—</span>;
+  const { fecha, hora } = fechaYHora(at);
+  return <><div className="xs fijo">{fecha}</div><div className="mut xs">{hora}</div></>;
+}
+
 export function CodTabla(p: Props) {
   const { leads, ahora, elegidos, agenda } = p;
   const todos = leads.length > 0 && leads.every((l) => elegidos.has(l.id));
@@ -66,7 +74,7 @@ export function CodTabla(p: Props) {
       <thead>
         <tr>
           <th className="c-sel"><input type="checkbox" aria-label="Seleccionar todos" checked={todos} onChange={(e) => p.onElegir(leads, e.target.checked)} /></th>
-          <th>Lead</th><th className="c-cli">Cliente</th><th className="c-ped">Pedido</th><th>Estado</th><th>Intentos</th><th>Antigüedad</th><th>Asesora</th><th className="der">Acciones</th>
+          <th>Lead</th>{p.libres ? <th title="Cuándo entró el lead a Powip">Fecha</th> : null}<th className="c-cli">Cliente</th><th className="c-ped">Pedido</th><th>Estado</th><th>Intentos</th><th>Antigüedad</th><th>Asesora</th><th className="der">Acciones</th>
         </tr>
       </thead>
       <tbody>
@@ -89,6 +97,7 @@ export function CodTabla(p: Props) {
                   <div className="b fijo">{l.numero}</div>
                   <div className="mut xs">{l.externo ? `${l.externo} · ` : ""}<span className="tag t-gray">{p.tiendaDe(l.tiendaId)}</span> {nombreCanal(l.canal)}</div>
                 </td>
+                {p.libres ? <td><Ingreso at={l.ingresoAt} /></td> : null}
                 <td>
                   <div className="b">{l.cliente.nombre}</div>
                   <div className="mut xs">{l.cliente.telefono ?? <span className="malo">Sin teléfono</span>}{l.cliente.departamento ? ` · ${l.cliente.departamento}` : ""}</div>

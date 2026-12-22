@@ -85,6 +85,12 @@ export function fechaHora(iso: string) {
   return `${dos(l.getUTCDate())}/${dos(l.getUTCMonth() + 1)} ${horaLima(fecha)}`;
 }
 
+/** «22/12/2026» y «19:00» por separado, en hora de Lima. */
+export function fechaYHora(iso: string) {
+  const fecha = new Date(iso), l = enLima(fecha);
+  return { fecha: `${dos(l.getUTCDate())}/${dos(l.getUTCMonth() + 1)}/${l.getUTCFullYear()}`, hora: horaLima(fecha) };
+}
+
 /** Atajos de «¿cuándo?». Uno que ya pasó (Hoy 7 p. m. a las 8) no se ofrece. */
 export function atajosSeguimiento(tipo: TipoSeguimiento, ahora: Date): { nombre: string; venceAt: string }[] {
   const en = (min: number) => new Date(ahora.getTime() + min * MIN);

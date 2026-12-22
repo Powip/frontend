@@ -61,6 +61,8 @@ export interface LeadCod {
   canal: string | null;
   tiendaId: string;
   llegoAt: string;
+  /** Cuándo entró a Powip (`llegoAt` es la fecha de la venta, que en Shopify puede ser anterior). */
+  ingresoAt?: string;
   abierto: boolean;
   tipo: TipoEstadoCod;
   estado: { id: string; nombre: string; color: string } | null;
