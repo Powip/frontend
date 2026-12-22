@@ -27,7 +27,7 @@ export function CodV3View({ contexto, onOtrasColas }: {
   const [criticos, setCriticos] = useState(0);
   usePresenciaCod();
   const llamadasActivas = useLlamadasOpsActiva();
-  const llamadas = useLlamadasOps({ estado: "por_coordinar", ...(tienda ? { tienda } : {}) }, llamadasActivas);
+  const llamadas = useLlamadasOps({ estado: "por_coordinar", ...(tienda ? { tienda } : {}) }, llamadasActivas, 60_000);
   const gestor = contexto.rol === "gestor";
   const configurar = (cual: SeccionConfig) => { setLead(null); setSeccion(cual); setPestana("configuracion"); };
   const pestanas = [
@@ -65,7 +65,7 @@ export function CodV3View({ contexto, onOtrasColas }: {
           ? (
             <>
               {/* Sigue montada: no pierde los filtros y avisa con sonido desde cualquier pestaña. */}
-              <div hidden={pestana !== "bandeja"}><CodBandeja contexto={contexto} tienda={tienda} onAbrirLead={setLead} onConfigurarReparto={() => configurar("reparto")} onCorrecciones={setPorCorregir} criticos={criticos} /></div>
+              <div hidden={pestana !== "bandeja"}><CodBandeja visible={pestana === "bandeja"} contexto={contexto} tienda={tienda} onAbrirLead={setLead} onConfigurarReparto={() => configurar("reparto")} onCorrecciones={setPorCorregir} criticos={criticos} /></div>
               {pestana === "movimientos" ? <CodMovimientos contexto={contexto} tienda={tienda} onCriticos={() => { setCriticos((n) => n + 1); setPestana("bandeja"); }} /> : null}
               {pestana === "cierre" ? <CodCierre contexto={contexto} tienda={tienda} /> : null}
               {pestana === "upsell" ? <CodUpsell contexto={contexto} tienda={tienda} onAbrir={setLead} /> : null}

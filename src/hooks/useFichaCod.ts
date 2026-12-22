@@ -1,8 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/atencion-cliente/cod-v3/toastCod";
 import { apiErrorMessage } from "@/lib/orderStock";
+import { cadaCuanto } from "./codRefresco";
 import { type FichaCod, getFichaCod } from "@/services/codService";
+
+/** Completar la ficha guarda varios campos seguidos: la lista de atrás se actualiza una vez al terminar, no por cada uno. */
+const LISTAS_MS = 1_500;
 
 /**
  * La ficha de un lead y sus acciones, que van de a una y en orden: «Confirmar venta» espera a que
@@ -11,9 +15,21 @@ import { type FichaCod, getFichaCod } from "@/services/codService";
 export function useFichaCod(id: string) {
   const client = useQueryClient();
   const clave = useMemo(() => ["cod", "ficha", id], [id]);
-  const consulta = useQuery({ queryKey: clave, queryFn: ({ signal }) => getFichaCod(id, signal), refetchInterval: 20_000, retry: false });
+  const consulta = useQuery({ queryKey: clave, queryFn: ({ signal }) => getFichaCod(id, signal), staleTime: 5_000, refetchInterval: cadaCuanto(30_000), retry: false });
   const cola = useRef<Promise<unknown>>(Promise.resolve());
   const [enCurso, setEnCurso] = useState(0);
+
+  const pendiente = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listas = useCallback(() => {
+    if (pendiente.current) clearTimeout(pendiente.current);
+    pendiente.current = null;
+    void client.invalidateQueries({ predicate: ({ queryKey: [tema, que] }) => tema === "cod" && que !== "ficha" && !String(que).startsWith("llamadas-ops") });
+  }, [client]);
+  const avisarListas = useCallback(() => {
+    if (pendiente.current) clearTimeout(pendiente.current);
+    pendiente.current = setTimeout(listas, LISTAS_MS);
+  }, [listas]);
+  useEffect(() => () => { if (pendiente.current) listas(); }, [listas]);
 
   const encolar = useCallback(<T,>(tarea: () => Promise<T>): Promise<T> => {
     const turno = cola.current.then(tarea);
@@ -26,8 +42,8 @@ export function useFichaCod(id: string) {
     const nueva = await tarea();
     await client.cancelQueries({ queryKey: clave });
     client.setQueryData(clave, nueva);
-    void client.invalidateQueries({ predicate: (q) => q.queryKey[0] === "cod" && q.queryKey[1] !== "ficha" });
-  }, [client, clave]);
+    avisarListas();
+  }, [client, clave, avisarListas]);
 
   /** Guardado de un campo: no bloquea los botones. Lanza si falla. */
   const guardar = useCallback((tarea: () => Promise<FichaCod>) => encolar(() => aplicar(tarea)), [aplicar, encolar]);

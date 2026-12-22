@@ -8,6 +8,9 @@ import type { LlamadaOps } from "@/services/codService";
 import { CodV3View } from "../CodV3View";
 import { contexto, lead, resumen, T1 } from "./fixtures";
 
+/** Toda acción lleva un tiempo límite. */
+const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
+
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));
@@ -68,7 +71,7 @@ describe("Llamadas de Operaciones", () => {
     await abrir(user);
     post.mockImplementation((url: string) => Promise.resolve({ data: url.endsWith("/resultado") ? llamada({ estado: "listo_ruta" }) : {} }) as never);
     await user.click(await screen.findByRole("button", { name: "Listo para ruta: ORD-163700" }));
-    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/llamadas-ops\/ll-1\/resultado$/), { resultado: "listo_ruta" });
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/llamadas-ops\/ll-1\/resultado$/), { resultado: "listo_ruta" }, CON_LIMITE);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ORD-163700 vuelve a Operaciones para salir a ruta", { position: "bottom-center" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
@@ -95,7 +98,7 @@ describe("Llamadas de Operaciones", () => {
     expect(toast.error).toHaveBeenCalledWith("Elige una fecha y hora que todavía no pasó", { position: "bottom-center" });
     fireEvent.change(within(modal).getByLabelText(/Programar rellamada/), { target: { value: "2099-01-05T10:30" } });
     await user.click(within(modal).getByRole("button", { name: "Agendar" }));
-    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/ll-1\/resultado$/), { resultado: "reprogramado", rellamadaAt: "2099-01-05T15:30:00.000Z" });
+    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/ll-1\/resultado$/), { resultado: "reprogramado", rellamadaAt: "2099-01-05T15:30:00.000Z" }, CON_LIMITE);
   });
 
   it("solo el supervisor puede anular la venta", async () => {

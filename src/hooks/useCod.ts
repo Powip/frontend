@@ -1,11 +1,14 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { cadaCuanto, estadoHttp } from "./codRefresco";
 import {
   type ContextoCod, type FiltroLeadsCod, type FiltroLlamadasOps, type FiltroPeriodoCod, type FiltroResumenCod, getCierreCod, getContextoCod, getLeadsCod, getLlamadasOps, getLlamadasOpsActiva, getMovimientosCod, getResumenCod, getUpsellCod, presenciaCod,
 } from "@/services/codService";
 
-const CADA_MS = 20_000;
+export const CADA_MS = 30_000;
+/** Al volver a un filtro ya visto se muestra enseguida lo que había y se pide de nuevo si pasó este tiempo. */
+const FRESCO_MS = 5_000;
 const LATIDO_MS = 60_000;
 /** Los reportes leen todo el periodo: se refrescan más despacio que la Bandeja. */
 const REPORTE_MS = 60_000;
@@ -23,21 +26,27 @@ export function useContextoCod(): ContextoCod | null {
   return data?.habilitado ? data : null;
 }
 
-export function useLeadsCod(filtro: FiltroLeadsCod) {
+/** `activa` false = la Bandeja no está a la vista: conserva lo que tiene y no pide nada. */
+export function useLeadsCod(filtro: FiltroLeadsCod, activa = true) {
   return useQuery({
-    queryKey: ["cod", "leads", filtro], queryFn: ({ signal }) => getLeadsCod(filtro, signal),
-    refetchInterval: CADA_MS, placeholderData: keepPreviousData, retry: false,
+    queryKey: ["cod", "leads", filtro], queryFn: ({ signal }) => getLeadsCod(filtro, signal), enabled: activa, staleTime: FRESCO_MS,
+    refetchInterval: cadaCuanto(CADA_MS), placeholderData: keepPreviousData, retry: false,
   });
 }
 
 export function useResumenCod(filtro: FiltroResumenCod) {
-  return useQuery({
-    queryKey: ["cod", "resumen", filtro], queryFn: ({ signal }) => getResumenCod(filtro, signal),
-    refetchInterval: CADA_MS, placeholderData: keepPreviousData, retry: false,
+  const client = useQueryClient();
+  const consulta = useQuery({
+    queryKey: ["cod", "resumen", filtro], queryFn: ({ signal }) => getResumenCod(filtro, signal), staleTime: FRESCO_MS,
+    refetchInterval: cadaCuanto(CADA_MS), placeholderData: keepPreviousData, retry: false,
   });
+  // 404 = la empresa ya no tiene esta pantalla: el contexto dice cuál mostrar, sin recargar la página.
+  const apagada = estadoHttp(consulta.error) === 404;
+  useEffect(() => { if (apagada) void client.invalidateQueries({ queryKey: ["cod-contexto"] }); }, [apagada, client]);
+  return consulta;
 }
 
-const reporte = { refetchInterval: REPORTE_MS, staleTime: 15_000, placeholderData: keepPreviousData, retry: false } as const;
+const reporte = { refetchInterval: cadaCuanto(REPORTE_MS), staleTime: 15_000, placeholderData: keepPreviousData, retry: false } as const;
 export const useMovimientosCod = (filtro: FiltroPeriodoCod, enabled: boolean) =>
   useQuery({ queryKey: ["cod", "movimientos", filtro], queryFn: ({ signal }) => getMovimientosCod(filtro, signal), enabled, ...reporte });
 export const useCierreCod = (filtro: FiltroPeriodoCod, enabled: boolean) =>
@@ -50,8 +59,8 @@ export function useLlamadasOpsActiva(): boolean {
   const { data } = useQuery({ queryKey: ["cod", "llamadas-ops-activa"], queryFn: ({ signal }) => getLlamadasOpsActiva(signal), staleTime: 5 * 60_000, retry: false });
   return data === true;
 }
-export const useLlamadasOps = (filtro: FiltroLlamadasOps, enabled = true) =>
-  useQuery({ queryKey: ["cod", "llamadas-ops", filtro], queryFn: ({ signal }) => getLlamadasOps(filtro, signal), enabled, refetchInterval: CADA_MS, placeholderData: keepPreviousData, retry: false });
+export const useLlamadasOps = (filtro: FiltroLlamadasOps, enabled = true, cadaMs = CADA_MS) =>
+  useQuery({ queryKey: ["cod", "llamadas-ops", filtro], queryFn: ({ signal }) => getLlamadasOps(filtro, signal), enabled, staleTime: FRESCO_MS, refetchInterval: cadaCuanto(cadaMs), placeholderData: keepPreviousData, retry: false });
 
 export function useRefrescarCod() {
   const client = useQueryClient();

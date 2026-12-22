@@ -17,7 +17,7 @@ it("pide un motivo, lo manda y se cierra", async () => {
   await user.click(screen.getByRole("button", { name: "Dirección no ubicada" }));
   await user.type(screen.getByLabelText("Motivo"), ": falta el número");
   await user.click(screen.getByRole("button", { name: "Pedir llamada" }));
-  expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/llamadas-ops$/), { pedidoId: "o-1", motivo: "Dirección no ubicada: falta el número" });
+  expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/llamadas-ops$/), { pedidoId: "o-1", motivo: "Dirección no ubicada: falta el número" }, expect.objectContaining({ timeout: expect.any(Number) }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(toast.success).toHaveBeenCalled();
 });

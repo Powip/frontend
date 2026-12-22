@@ -7,6 +7,9 @@ import type { FichaCod, PromoOfrecida } from "@/services/codService";
 import { CodFicha } from "../CodFicha";
 import { contexto, COU_MO, COU_SH, couriers, ficha, NICOL, promoFicha } from "./fixtures";
 
+/** Toda acción lleva un tiempo límite. */
+const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
+
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
@@ -67,7 +70,7 @@ describe("ficha del lead", () => {
     await user.click(distrito); await user.tab();
     expect(patch).not.toHaveBeenCalled();
     await user.clear(distrito); await user.type(distrito, "Santiago"); await user.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { distrito: "Santiago" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1$/), { distrito: "Santiago" }, CON_LIMITE));
   });
 
   it("un DNI mal escrito no se manda ni se pierde, y no deja confirmar", async () => {
@@ -86,7 +89,7 @@ describe("ficha del lead", () => {
     const { user } = montar();
     const telefono = await screen.findByLabelText("Teléfono");
     await user.clear(telefono); await user.type(telefono, "+51 911 222 333"); await user.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), { telefono: "911222333" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), { telefono: "911222333" }, CON_LIMITE));
   });
 
   it("confirma después de guardar lo que se estaba escribiendo", async () => {
@@ -98,7 +101,7 @@ describe("ficha del lead", () => {
     await user.click(confirmar());
     await waitFor(() => expect(onCerrar).toHaveBeenCalled());
     expect(orden).toEqual(["guardar", "confirmar"]);
-    expect(post).toHaveBeenCalledWith(expect.stringMatching(/lead-1\/confirmar$/), { totalEsperado: 189 });
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/lead-1\/confirmar$/), { totalEsperado: 189 }, CON_LIMITE);
     expect(toast.success).toHaveBeenCalledWith("✓ ORD-163800 pasó a Comercial › Ventas · venta de Anthuane Díaz · upsell S/ 39.00", { position: "bottom-center" });
   });
 
@@ -116,14 +119,14 @@ describe("ficha del lead", () => {
     const { user } = montar();
     await screen.findByRole("option", { name: "L" });
     await user.selectOptions(screen.getByLabelText("Variante de Casaca"), "v-l");
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-1$/), { variantId: "v-l" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-1$/), { variantId: "v-l" }, CON_LIMITE));
     await waitFor(() => expect(screen.getByRole("button", { name: "Una más de Gorra" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Una más de Gorra" }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-2$/), { cantidad: 2 }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-2$/), { cantidad: 2 }, CON_LIMITE));
     await user.type(screen.getByLabelText("Agregar producto de KUNCA"), "med");
     await user.click(await screen.findByRole("button", { name: /Medias/ }));
     await user.click(await screen.findByRole("button", { name: /^(?=.*med)(?!.*Medias)/ }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "med", cantidad: 1 }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "med", cantidad: 1 }, CON_LIMITE));
   });
 
   it("el buscador muestra un producto por tarjeta y su grilla de color y talla", async () => {
@@ -139,7 +142,7 @@ describe("ficha del lead", () => {
     // La celda en venta muestra lo que ya tiene el pedido; sin stock se puede agregar igual.
     expect(grilla.getByRole("button", { name: /3 u\./ })).toHaveTextContent("1");
     await user.click(grilla.getByRole("button", { name: /bajo pedido/ }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "n-l", cantidad: 1 }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "n-l", cantidad: 1 }, CON_LIMITE));
     // Queda abierta para seguir agregando.
     expect(tabla()).not.toBeNull();
     await user.click(screen.getByLabelText("Teléfono"));
@@ -151,7 +154,7 @@ describe("ficha del lead", () => {
     const { user } = montar();
     const linea = await screen.findByLabelText("Variante de Casaca");
     await user.selectOptions(linea, await within(linea).findByRole("option", { name: "L · bajo pedido" }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-1$/), { variantId: "v-l" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-1$/), { variantId: "v-l" }, CON_LIMITE));
   });
 
   it("sin almacén en el pedido avisa que no se ve el stock", async () => {
@@ -186,9 +189,9 @@ describe("ficha del lead", () => {
     const { user } = montar();
     await screen.findByRole("option", { name: "Santiago" });
     await user.selectOptions(screen.getByLabelText("Agencia de destino"), "13");
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { agenciaId: "13" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { agenciaId: "13" }, CON_LIMITE));
     await user.selectOptions(screen.getByLabelText("Método de envío"), "domicilio");
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { metodo: "domicilio", courierId: COU_MO }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { metodo: "domicilio", courierId: COU_MO }, CON_LIMITE));
     expect(COU_SH).not.toBe(COU_MO);
   });
 
@@ -205,7 +208,7 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(screen.getByLabelText("Courier")).toHaveValue(COU_SH));
     await screen.findByRole("option", { name: "Santiago" });
     await user.selectOptions(screen.getByLabelText("Agencia de destino"), "13");
-    expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_SH, agenciaId: "13" });
+    expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_SH, agenciaId: "13" }, CON_LIMITE);
   });
 
   it("a domicilio, sin courier no marca error: lo elige Operaciones", async () => {
@@ -224,13 +227,13 @@ describe("ficha del lead", () => {
     const { user } = montar();
     post.mockImplementation((url: string) => (url.endsWith("/leads/estado") ? Promise.resolve({ data: { cambiados: 1, cerrados: 0, errores: [] } }) : responder(guardada)) as never);
     await user.click(await screen.findByRole("button", { name: "Contactado" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/leads\/estado$/), { ids: ["lead-1"], estadoId: "e-co" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/leads\/estado$/), { ids: ["lead-1"], estadoId: "e-co" }, CON_LIMITE));
     await waitFor(() => expect(screen.getByRole("button", { name: "Reprogramado" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Reprogramado" }));
     await user.click(await screen.findByRole("button", { name: "Mañana 10 a. m." }));
     await user.click(screen.getByRole("button", { name: "Guardar «Reprogramado»" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/leads\/estado$/),
-      { ids: ["lead-1"], estadoId: "e-re", venceAt: expect.stringMatching(/T15:00:00.000Z$/) }));
+      { ids: ["lead-1"], estadoId: "e-re", venceAt: expect.stringMatching(/T15:00:00.000Z$/) }, CON_LIMITE));
   });
 
   it("agenda un seguimiento, guarda notas con Enter y cierra sin venta con motivo", async () => {
@@ -238,16 +241,16 @@ describe("ficha del lead", () => {
     await user.click(await screen.findByRole("button", { name: "💰 Espera pago" }));
     await user.click(screen.getByRole("button", { name: "En 1 h" }));
     await user.click(screen.getByRole("button", { name: "Agendar" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/seguimiento$/), { tipo: "pago", venceAt: expect.any(String) }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/seguimiento$/), { tipo: "pago", venceAt: expect.any(String) }, CON_LIMITE));
     await user.type(screen.getByLabelText("Nota interna"), "llama su hija{Enter}");
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/notas$/), { texto: "llama su hija" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/notas$/), { texto: "llama su hija" }, CON_LIMITE));
     const cerrar = screen.getByRole("button", { name: "Cerrar sin venta" });
     expect(cerrar).toBeDisabled();
     await user.selectOptions(screen.getByLabelText("Motivo del cierre"), "e-an");
     await waitFor(() => expect(cerrar).toBeEnabled());
     post.mockResolvedValueOnce({ data: { cambiados: 1, cerrados: 1, errores: [] } } as never);
     await user.click(cerrar);
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/leads\/estado$/), { ids: ["lead-1"], estadoId: "e-an" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/leads\/estado$/), { ids: ["lead-1"], estadoId: "e-an" }, CON_LIMITE));
   });
 
   it("el supervisor confirma sin adelanto con un motivo, solo si es lo único que falta", async () => {
@@ -256,7 +259,7 @@ describe("ficha del lead", () => {
     const dialogo = await screen.findByRole("dialog", { name: "¿Confirmar sin adelanto?" });
     post.mockResolvedValueOnce({ data: { numero: "ORD-163800", vendedor: "A", total: 189, upsell: 0 } } as never);
     await user.click(within(dialogo).getByRole("button", { name: /Confirmar venta/ }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/confirmar$/), { totalEsperado: 189, sinAdelantoMotivo: "Cliente recurrente con buen historial" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/confirmar$/), { totalEsperado: 189, sinAdelantoMotivo: "Cliente recurrente con buen historial" }, CON_LIMITE));
   });
 
   it("una venta confirmada se ve pero no se edita; un perdido se puede reabrir", async () => {
@@ -270,7 +273,7 @@ describe("ficha del lead", () => {
   it("reabre un lead perdido", async () => {
     const { user } = montar(ficha({ abierto: false, tipo: "perdido", estado: { id: "e-an", nombre: "Duplicado", color: "#888888" }, puede: { gestionar: false, tomar: false, asignar: false, sinAdelanto: false, reabrir: true } }), "gestor");
     await user.click(await screen.findByRole("button", { name: "Reabrir" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/reabrir$/)));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/reabrir$/), undefined, CON_LIMITE));
   });
 
   it("con Escape guarda lo escrito antes de cerrar", async () => {
@@ -278,7 +281,7 @@ describe("ficha del lead", () => {
     await user.type(await screen.findByLabelText(/Referencia/), "puerta azul");
     await user.keyboard("{Escape}");
     expect(onCerrar).toHaveBeenCalled();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), { referencia: "puerta azul" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.any(String), { referencia: "puerta azul" }, CON_LIMITE));
   });
 
   it("si la ficha no carga lo dice y deja reintentar", async () => {
@@ -308,7 +311,7 @@ describe("promo del día", () => {
     expect(screen.getByText("S/ 218.00")).toBeInTheDocument();
     expect(screen.getByLabelText("Variante de la promo Gorra Andina")).toHaveValue("g-2");
     await user.click(screen.getByRole("button", { name: "＋ Agregar" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/items$/), { variantId: "g-2", cantidad: 1, promoId: "pr-1" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/items$/), { variantId: "g-2", cantidad: 1, promoId: "pr-1" }, CON_LIMITE));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Promo agregada: +S/ 29.00 al ticket", { position: "bottom-center" }));
   });
 

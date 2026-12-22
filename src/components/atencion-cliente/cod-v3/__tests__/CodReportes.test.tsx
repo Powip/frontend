@@ -10,6 +10,9 @@ import { CodV3View } from "../CodV3View";
 import { hoyLima, periodoDe } from "../codPeriodos";
 import { asesora, cierre, contexto, ficha, movimientos, NICOL, resumen, T1, upsell } from "./fixtures";
 
+/** Toda acción lleva un tiempo límite. */
+const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
+
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));
@@ -138,7 +141,7 @@ describe("Cierre del día", () => {
     await user.click(screen.getByRole("button", { name: "Guardar cierre" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/cierre$/), {
       desde: hoy, hasta: hoy, publicidad: [{ plataforma: "meta", monto: 100, manual: false }, { plataforma: "google", monto: 30, manual: true }],
-    }));
+    }, CON_LIMITE));
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Cierre guardado."), { position: "bottom-center" });
   });
   it("si no se pudo leer la publicidad, no guarda un cierre con S/ 0", async () => {
@@ -164,7 +167,7 @@ describe("Cierre del día", () => {
     await user.type(screen.getByLabelText("Ventas confirmadas"), "2");
     await user.type(screen.getByLabelText("Facturación (S/)"), "150.5");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ regularizacion: { leads: 4, ventas: 2, facturacion: 150.5 } })));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ regularizacion: { leads: 4, ventas: 2, facturacion: 150.5 } }), CON_LIMITE));
   });
   it("la asesora mira el cierre pero no lo guarda", async () => {
     await montar("Cierre del día", "asesora");

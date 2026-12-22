@@ -6,6 +6,9 @@ import axiosAuth from "@/lib/axiosAuth";
 import { CodV3View } from "../CodV3View";
 import { asesora, CONFIG, contexto, ficha, NICOL, promo, resumen, T1, T2 } from "./fixtures";
 
+/** Toda acción lleva un tiempo límite. */
+const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
+
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));
@@ -69,9 +72,9 @@ describe("estados", () => {
     await abrir(user);
     const nombre = await screen.findByLabelText("Nombre de Contactado");
     await user.clear(nombre); await user.type(nombre, "Conversado{Enter}");
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados\/e-co$/), { nombre: "Conversado" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados\/e-co$/), { nombre: "Conversado" }, CON_LIMITE));
     await user.click(screen.getByRole("switch", { name: "Contactado cuenta como intento" }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/e-co$/), { cuentaIntento: true }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/e-co$/), { cuentaIntento: true }, CON_LIMITE));
     expect(screen.queryByRole("button", { name: "Quitar Por confirmar" })).not.toBeInTheDocument();
   });
 
@@ -83,7 +86,7 @@ describe("estados", () => {
     const dialogo = await screen.findByRole("dialog");
     await user.selectOptions(within(dialogo).getByLabelText("Sus leads pasan a"), "e-ep");
     await user.click(within(dialogo).getByRole("button", { name: "Quitar estado" }));
-    await waitFor(() => expect(del).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados\/e-co$/), { data: { destinoId: "e-ep" } }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados\/e-co$/), { data: { destinoId: "e-ep" }, timeout: expect.any(Number) }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Estado quitado · 3 leads pasaron a «Esperando pago»", { position: "bottom-center" }));
   });
 
@@ -93,7 +96,7 @@ describe("estados", () => {
     await user.click(await screen.findByRole("button", { name: "＋ Nuevo estado" }));
     await user.type(await screen.findByLabelText("Nombre"), "Pide descuento");
     await user.click(screen.getByRole("button", { name: "Crear estado" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados$/), expect.objectContaining({ nombre: "Pide descuento", tipo: "gestion" })));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados$/), expect.objectContaining({ nombre: "Pide descuento", tipo: "gestion" }), CON_LIMITE));
   });
 });
 
@@ -102,10 +105,10 @@ describe("reglas", () => {
     const { user } = montar();
     await abrir(user, "Reparto de leads");
     await user.click(await screen.findByRole("radio", { name: /Bandeja común/ }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { repartoModo: "bandeja" }, { params: {} }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { repartoModo: "bandeja" }, { params: {}, timeout: expect.any(Number) }));
     const tope = await screen.findByLabelText("Tope de Nicol Vargas");
     await user.clear(tope); await user.type(tope, "25"); await user.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/cod/asesoras/${NICOL}$`)), { topeAbiertos: 25 }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/cod/asesoras/${NICOL}$`)), { topeAbiertos: 25 }, CON_LIMITE));
   });
 
   it("un número fuera de rango no se guarda", async () => {
@@ -122,9 +125,9 @@ describe("reglas", () => {
     await abrir(user, "Reglas para confirmar");
     await user.selectOptions(await screen.findByLabelText("Aplica a"), T2);
     await user.click(await screen.findByRole("switch", { name: "Referencia" }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { reqReferencia: true }, { params: { tienda: T2 } }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { reqReferencia: true }, { params: { tienda: T2 }, timeout: expect.any(Number) }));
     await user.click(screen.getByRole("button", { name: "Volver a la regla del negocio" }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { adelantoMonto: null }, { params: { tienda: T2 } }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/config$/), { adelantoMonto: null }, { params: { tienda: T2 }, timeout: expect.any(Number) }));
     expect(screen.queryByRole("switch", { name: /DNI/ })).not.toBeInTheDocument();
   });
 });
@@ -136,15 +139,15 @@ describe("promos del día", () => {
     expect(await screen.findByText("4 und")).toBeInTheDocument();
     const precio = screen.getByLabelText("Precio promo de Gorra Andina");
     await user.clear(precio); await user.type(precio, "25.5"); await user.tab();
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/promos\/pr-1$/), { precio: 25.5 }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/promos\/pr-1$/), { precio: 25.5 }, CON_LIMITE));
     await user.click(screen.getByRole("switch", { name: "Gorra Andina activa" }));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/pr-1$/), { activa: false }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/pr-1$/), { activa: false }, CON_LIMITE));
     await user.click(screen.getByRole("button", { name: "＋ Agregar promo" }));
     await user.click(await screen.findByRole("button", { name: /Medias/ }));
     await user.selectOptions(screen.getByLabelText("Variante"), "m-2");
     const nuevo = screen.getByLabelText("Precio promo");
     await user.clear(nuevo); await user.type(nuevo, "15");
     await user.click(screen.getByRole("button", { name: "Agregar" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/promos$/), { tiendaId: T1, productoId: "prod-2", variantId: "m-2", precio: 15 }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/promos$/), { tiendaId: T1, productoId: "prod-2", variantId: "m-2", precio: 15 }, CON_LIMITE));
   });
 });

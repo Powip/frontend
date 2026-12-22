@@ -12,16 +12,19 @@ import { useAvisosCod } from "./useAvisosCod";
 
 /** El servidor acepta hasta 100 por acción. */
 const MAX_EN_GRUPO = 100;
+const MIN_BUSQUEDA = 2;
 const leads = (n: number) => (n === 1 ? "1 lead" : `${n} leads`);
 
 interface Filtro { vista: VistaCod; estado: string; asesora: string; orden: OrdenCod; anteriores: boolean; pagina: number }
 
-export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto, onCorrecciones, criticos = 0 }: {
+export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto, onCorrecciones, criticos = 0, visible = true }: {
   contexto: ContextoCod; tienda: string; onAbrirLead: (id: string) => void; onConfigurarReparto?: () => void;
   /** Cuántos leads tienen datos por corregir: el número de la pestaña. */
   onCorrecciones?: (cuantos: number) => void;
   /** Al subir, muestra los abiertos más antiguos primero (lo pide Movimientos). */
   criticos?: number;
+  /** Oculta detrás de otra pestaña: siguen los números y los avisos; la lista descansa. */
+  visible?: boolean;
 }) {
   const gestor = contexto.rol === "gestor";
   const base: VistaCod = gestor ? "equipo" : "mios";
@@ -37,7 +40,7 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
   const refrescar = useRefrescarCod();
 
   useEffect(() => {
-    const espera = setTimeout(() => setQ(texto.trim()), 300);
+    const espera = setTimeout(() => setQ(texto.trim().length >= MIN_BUSQUEDA ? texto.trim() : ""), 400);
     return () => clearTimeout(espera);
   }, [texto]);
   // Lo elegido es de lo que se ve: con otro filtro se empieza de nuevo.
@@ -52,11 +55,12 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
   }, [criticos, base]);
 
   const alcance = { tienda: tienda || undefined, vista: f.vista, asesora: f.asesora || undefined, anteriores: f.anteriores || undefined } as const;
-  const resumen = useResumenCod(alcance).data;
+  const numeros = useResumenCod(alcance);
+  const resumen = numeros.data;
   const verAgenda = () => filtrar({ vista: "agenda", asesora: "", estado: "abiertos" });
   const esperandoPago = contexto.estados.find((e) => e.codigo === "esperando_pago")?.id ?? "abiertos";
   useAvisosCod({ sonar: resumen?.avisos.sonar, gestor, onAbrir: onAbrirLead, onAgenda: verAgenda });
-  const lista = useLeadsCod({ ...alcance, estado: f.estado, q: q || undefined, orden: f.orden, pagina: f.pagina });
+  const lista = useLeadsCod({ ...alcance, estado: f.estado, q: q || undefined, orden: f.orden, pagina: f.pagina }, visible);
   const filas = lista.data?.items ?? [];
   // Si la página quedó vacía (los leads salieron), se vuelve a la última que existe.
   const paginas = lista.data?.paginas ?? 1;
@@ -122,6 +126,13 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
 
   return (
     <>
+      {numeros.isError || (lista.isError && lista.data) ? (
+        <div className="note w" role="status">
+          <span aria-hidden="true">⚠</span>
+          <div>No se pudo actualizar. {resumen ? "Lo que ves puede tener unos minutos; se reintenta solo." : "Se reintenta solo."}</div>
+          <button type="button" className="btn sm" disabled={numeros.isFetching} onClick={() => { void numeros.refetch(); void lista.refetch(); }}>{lista.isError && !lista.data ? "Actualizar números" : "Reintentar"}</button>
+        </div>
+      ) : null}
       <KpisCod kpis={resumen?.kpis} gestor={gestor} />
       {resumen ? (
         <>
@@ -194,7 +205,7 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto,
 
       <div className={`card tbl-card ${lista.isPlaceholderData ? "viejo" : ""}`}>
         {lista.isError && !lista.data
-          ? <div className="empty" role="alert"><p>No se pudieron cargar los leads.</p><button type="button" className="btn" onClick={() => void refrescar()}>Reintentar</button></div>
+          ? <div className="empty" role="alert"><p>No se pudieron cargar los leads.</p><button type="button" className="btn" onClick={() => { void lista.refetch(); if (numeros.isError) void numeros.refetch(); }}>Reintentar</button></div>
           : lista.isPending ? <div className="empty">Cargando leads…</div>
           : filas.length
             ? <CodTabla leads={filas} agenda={f.vista === "agenda"} gestor={gestor} ahora={ahora} asesoras={asesoras} elegidos={elegidos} ocupado={ocupado} tiendaDe={tiendaDe}

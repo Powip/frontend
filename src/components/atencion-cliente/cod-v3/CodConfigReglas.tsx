@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { GuardarCod } from "@/hooks/useCodConfig";
+import { cadaCuanto } from "@/hooks/codRefresco";
 import { type AsesoraCod, type CambiosConfigCod, type ConfigCod, type ContextoCod, editarAsesoraCod, getAsesorasCod, type TiendaCod } from "@/services/codService";
 import { Interruptor, NumeroAjuste, Opcion } from "./CodAjustes";
 import { iniciales } from "./codFormat";
@@ -63,7 +64,7 @@ export function ReglasReparto(p: PropsReglas) {
 }
 
 export function EquipoReparto({ contexto, guardar, ocupado }: { contexto: ContextoCod; guardar: GuardarCod; ocupado: boolean }) {
-  const { data, isError } = useQuery({ queryKey: ["cod-asesoras", contexto.usuarioId], queryFn: ({ signal }) => getAsesorasCod(signal), refetchInterval: 30_000, retry: false });
+  const { data, isError } = useQuery({ queryKey: ["cod-asesoras", contexto.usuarioId], queryFn: ({ signal }) => getAsesorasCod(signal), refetchInterval: cadaCuanto(60_000), retry: false });
   return (
     <div className="card tbl-card">
       <div className="caja-t"><b>Asesoras de Gestión COD</b> <span className="mut xs">· vale para todas las tiendas</span></div>

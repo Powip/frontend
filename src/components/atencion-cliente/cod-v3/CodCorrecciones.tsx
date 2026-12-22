@@ -2,7 +2,8 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useAhora } from "@/hooks/useCod";
+import { cadaCuanto } from "@/hooks/codRefresco";
+import { CADA_MS, useAhora } from "@/hooks/useCod";
 import { type ContextoCod, getCorreccionesCod } from "@/services/codService";
 import { antiguedad, nombreCanal } from "./codFormat";
 
@@ -12,7 +13,7 @@ export function CodCorrecciones({ contexto, tienda, onAbrir }: { contexto: Conte
   const ahora = useAhora();
   const filtro = { ...(tienda ? { tienda } : {}), pagina };
   const { data, isError, refetch } = useQuery({
-    queryKey: ["cod", "correcciones", filtro], queryFn: ({ signal }) => getCorreccionesCod(filtro, signal), refetchInterval: 20_000, placeholderData: keepPreviousData, retry: false,
+    queryKey: ["cod", "correcciones", filtro], queryFn: ({ signal }) => getCorreccionesCod(filtro, signal), staleTime: 5_000, refetchInterval: cadaCuanto(CADA_MS), placeholderData: keepPreviousData, retry: false,
   });
   return (
     <>
