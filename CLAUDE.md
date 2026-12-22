@@ -84,7 +84,9 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 - **Dónde está:** `src/components/atencion-cliente/cod-v3/`, contrato en `src/services/codService.ts`, hooks en `src/hooks/useCod.ts` (refresco cada 20 s; tras cada acción se invalida `["cod"]`).
 - **Estilos:** son los del mockup `GestionCOD.html`, en `src/styles/cod-v3.css`, todo bajo `.cod-v3`. Un diálogo nuevo lleva `cod-v3` en su `DialogContent`.
 - **Reglas:** textos, colores por antigüedad y horas (siempre de Lima) en `codFormat.ts`, no en los componentes. La Bandeja trae los últimos 30 días; los anteriores se piden con `anteriores` y la búsqueda los encuentra siempre.
-- **Deploy:** después de ms-ventas T1 y T2 y de su migración. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
+- **Ficha del lead:** `CodFicha.tsx` (cajón) y `CodFicha{Datos,Productos,Pago,Envio,Gestion}.tsx`. Todo pasa por la cola de `useFichaCod`: los campos se guardan al salir y confirmar espera a que terminen. Si algo quedó sin guardar, avisa «Revisa: …» y no confirma. Lo que falta para confirmar lo decide el backend (`checklist.faltan`); no recalcularlo en la pantalla.
+- **Ficha, oculto por ahora:** POWIP Link, registro en Shalom por API y recordatorio automático de pago.
+- **Deploy:** después de ms-ventas T1, T2 y T3 y de su migración. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
 
 ## Notas de seguridad
 

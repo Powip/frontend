@@ -2,10 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CodV3View } from "@/components/atencion-cliente/cod-v3/CodV3View";
-import { OrderDetailModalProvider, useOrderDetailModal } from "@/components/orders/OrderDetailModal";
 import { Button } from "@/components/ui/button";
 import { useContextoCod } from "@/hooks/useCod";
-import type { ContextoCod } from "@/services/codService";
 import { AtencionClienteClasica } from "./AtencionClienteClasica";
 
 /** Gestión COD v3 (FEAT-42) en las empresas que la tienen; en las demás, la pantalla de siempre. */
@@ -27,14 +25,5 @@ export default function AtencionClientePage() {
       </>
     );
   }
-  return (
-    <OrderDetailModalProvider editLeadInPlace>
-      <CodV3 contexto={contexto} onOtrasColas={() => setClasica(true)} />
-    </OrderDetailModalProvider>
-  );
-}
-
-function CodV3(props: { contexto: ContextoCod; onOtrasColas: () => void }) {
-  const { openOrderDetail } = useOrderDetailModal();
-  return <CodV3View {...props} onAbrirLead={openOrderDetail} />;
+  return <CodV3View contexto={contexto} onOtrasColas={() => setClasica(true)} />;
 }

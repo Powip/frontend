@@ -1,4 +1,4 @@
-import type { ContextoCod, LeadCod, ResumenCod } from "@/services/codService";
+import type { ContextoCod, FichaCod, LeadCod, ResumenCod } from "@/services/codService";
 
 export const T1 = "11111111-1111-4111-8111-111111111111";
 export const T2 = "22222222-2222-4222-8222-222222222222";
@@ -39,3 +39,25 @@ export const resumen = (rol: "gestor" | "asesora", extra: Partial<ResumenCod> = 
   reparto: { modo: "auto", reasignar: true, reasignarMin: 30, reasignarDestino: "siguiente", conectadas: ["Nicol Vargas"], ausente: false },
   alertas: { total: 0, items: [] }, ...extra,
 });
+
+export const COU_SH = "33333333-3333-4333-8333-333333333333";
+export const COU_MO = "44444444-4444-4444-8444-444444444444";
+export const couriers = [{ id: COU_MO, nombre: "Motorizado Lima", tipo: "otro" as const }, { id: COU_SH, nombre: "Shalom", tipo: "shalom" as const }];
+
+export const ficha = (extra: Partial<FichaCod> = {}): FichaCod => {
+  const { cliente: _c, items: _i, faltan: _f, ...fila } = lead();
+  return {
+    ...fila, tiendaNombre: "KUNCA", recurrente: null,
+    cliente: { nombre: "Rosa Quispe", telefono: "51953448082", dni: "45678912", departamento: "Cusco", provincia: "Cusco", distrito: "Wanchaq", direccion: "Av. La Cultura 100", referencia: null },
+    envio: { metodo: "agencia", courier: "Shalom", courierId: COU_SH, agencia: "Wanchaq", agenciaId: "12", registro: null, fechaEntrega: null },
+    productos: [
+      { id: "it-1", variantId: "v-m", nombre: "Casaca", variante: "M", sku: "CAS-M", cantidad: 1, precio: 150, subtotal: 150, upsell: false, cambiada: false, imagen: null, agregadoPor: null },
+      { id: "it-2", variantId: "g-u", nombre: "Gorra", variante: null, sku: "GOR", cantidad: 1, precio: 39, subtotal: 39, upsell: true, cambiada: false, imagen: null, agregadoPor: "Nicol Vargas" },
+    ],
+    montos: { original: 150, upsell: 39, envio: 0, total: 189 },
+    pagos: [{ id: "p-1", monto: 30, metodo: "YAPE", operacion: "778812", comprobanteUrl: "https://x.test/c.jpg", estado: "por_validar" }],
+    checklist: { faltan: [], adelantoRequerido: 30, adelantoPagado: 30 }, sinAdelanto: null,
+    historial: [{ tipo: "creado", detalle: {}, quien: null, at: new Date().toISOString() }],
+    puede: { gestionar: true, tomar: false, asignar: false, sinAdelanto: false, reabrir: false }, ...extra,
+  };
+};

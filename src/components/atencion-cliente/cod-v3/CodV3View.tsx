@@ -4,14 +4,16 @@ import { useState } from "react";
 import { usePresenciaCod } from "@/hooks/useCod";
 import type { ContextoCod } from "@/services/codService";
 import { CodBandeja } from "./CodBandeja";
+import { CodFicha } from "./CodFicha";
 
 /** Gestión COD v3 (FEAT-42), igual a `GestionCOD.html`. Los estilos están en `src/styles/cod-v3.css`. */
-export function CodV3View({ contexto, onAbrirLead, onOtrasColas }: {
-  contexto: ContextoCod; onAbrirLead: (id: string) => void;
+export function CodV3View({ contexto, onOtrasColas }: {
+  contexto: ContextoCod;
   /** Lo que no es COD (Entrega Lima, carritos, Pre-Ventas) sigue en la pantalla de siempre. */
   onOtrasColas?: () => void;
 }) {
   const [tienda, setTienda] = useState("");
+  const [lead, setLead] = useState<string | null>(null);
   usePresenciaCod();
   return (
     <div className="cod-v3 pagina">
@@ -30,9 +32,10 @@ export function CodV3View({ contexto, onAbrirLead, onOtrasColas }: {
       </header>
       <main className="view">
         {contexto.tiendas.length
-          ? <CodBandeja contexto={contexto} tienda={tienda} onAbrirLead={onAbrirLead} />
+          ? <CodBandeja contexto={contexto} tienda={tienda} onAbrirLead={setLead} />
           : <div className="card empty">Ninguna tienda tiene una integración de pedidos activa. Conecta Shopify en Configuración › Integraciones.</div>}
       </main>
+      {lead ? <CodFicha key={lead} contexto={contexto} id={lead} onCerrar={() => setLead(null)} /> : null}
     </div>
   );
 }

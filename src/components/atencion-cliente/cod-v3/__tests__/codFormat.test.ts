@@ -1,5 +1,5 @@
 import type { LeadCod } from "@/services/codService";
-import { antiguedad, fechaLimaISO, grupoAgenda, iniciales, linkWhatsApp, minutosParaReasignar, relativoSeguimiento, soles, tonoAntiguedad } from "../codFormat";
+import { antiguedad, atajosSeguimiento, fechaHora, linkRecordatorioPago, fechaLimaISO, grupoAgenda, iniciales, linkWhatsApp, minutosParaReasignar, relativoSeguimiento, soles, tonoAntiguedad } from "../codFormat";
 
 const AHORA = new Date("2026-12-22T21:00:00.000Z"); // 16:00 en Lima
 const en = (min: number) => new Date(AHORA.getTime() + min * 60_000).toISOString();
@@ -58,5 +58,21 @@ describe("codFormat", () => {
     expect(url).toContain("https://wa.me/51953448082?text=");
     expect(decodeURIComponent(url)).toContain("Hola Rosa, te escribimos de KUNCA por tu pedido #2001: 2 × Polo. Total: S/ 100.00.");
     expect(linkWhatsApp({ ...lead, cliente: { ...lead.cliente, telefono: null } }, "KUNCA")).toBeNull();
+  });
+
+  it("ofrece atajos en hora de Lima y no los que ya pasaron", () => {
+    const de = (tipo: "tarde" | "dia" | "pago", ahora = AHORA) => atajosSeguimiento(tipo, ahora).map((a) => `${a.nombre} → ${fechaHora(a.venceAt)}`);
+    expect(de("dia")).toEqual(["Mañana 10 a. m. → 23/12 10:00", "Mañana 4 p. m. → 23/12 16:00", "Pasado mañana 10 a. m. → 24/12 10:00"]);
+    expect(de("tarde")).toContain("Hoy 7 p. m. → 22/12 19:00");
+    // 20:30 en Lima ya es el 23 en UTC: «mañana» sigue siendo el 23.
+    const noche = new Date("2026-12-23T01:30:00.000Z");
+    expect(de("pago", noche)).toEqual(["En 1 h → 22/12 21:30", "En 3 h → 22/12 23:30", "Mañana 10 a. m. → 23/12 10:00"]);
+  });
+
+  it("el recordatorio de pago dice cuánto falta", () => {
+    const datos = { numero: "ORD-1", externo: "#2001", total: 189, cliente: { nombre: "Rosa Quispe", telefono: "953448082" }, items: [] };
+    expect(decodeURIComponent(linkRecordatorioPago(datos, "KUNCA", 30) ?? "")).toContain("tu adelanto de S/ 30.00");
+    expect(decodeURIComponent(linkRecordatorioPago(datos, "KUNCA", 0) ?? "")).toContain("la captura de tu pago");
+    expect(linkRecordatorioPago({ ...datos, cliente: { nombre: "Rosa", telefono: null } }, "KUNCA", 30)).toBeNull();
   });
 });

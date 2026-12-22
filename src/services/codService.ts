@@ -96,6 +96,44 @@ export interface FiltroLeadsCod extends FiltroResumenCod { estado?: string; q?: 
 
 export interface ResultadoEstado { cambiados: number; cerrados: number; errores: { id: string; numero: string; motivo: string }[] }
 
+export interface EventoCod { tipo: string; detalle: Record<string, unknown>; quien: string | null; at: string }
+export interface ProductoFicha {
+  id: string; variantId: string | null; nombre: string; variante: string | null; sku: string | null; cantidad: number; precio: number; subtotal: number;
+  upsell: boolean; cambiada: boolean; imagen: string | null; agregadoPor: string | null;
+}
+export type MetodoPagoCod = "YAPE" | "PLIN" | "BCP" | "INTERBANK";
+export interface PagoFicha {
+  id: string; monto: number; metodo: string; operacion: string | null; comprobanteUrl: string | null; estado: "por_validar" | "validado" | "rechazado";
+}
+export type SeccionFicha = "datos" | "productos" | "pago" | "envio";
+export interface FichaCod extends Omit<LeadCod, "cliente" | "items" | "faltan"> {
+  tiendaNombre: string;
+  cliente: {
+    nombre: string; telefono: string | null; dni: string | null; departamento: string | null; provincia: string | null; distrito: string | null;
+    direccion: string | null; referencia: string | null;
+  };
+  envio: {
+    metodo: "agencia" | "domicilio" | "tienda"; courier: string | null; courierId: string | null; agencia: string | null; agenciaId: string | null;
+    registro: string | null; fechaEntrega: string | null;
+  };
+  productos: ProductoFicha[];
+  montos: { original: number; upsell: number; envio: number; total: number };
+  pagos: PagoFicha[];
+  checklist: { faltan: { seccion: SeccionFicha; etiqueta: string }[]; adelantoRequerido: number; adelantoPagado: number };
+  sinAdelanto: string | null;
+  /** Del más nuevo al más viejo. */
+  historial: EventoCod[];
+  puede: { gestionar: boolean; tomar: boolean; asignar: boolean; sinAdelanto: boolean; reabrir: boolean };
+}
+export type DatosCliente = Partial<Record<"nombre" | "telefono" | "dni" | "departamento" | "provincia" | "distrito" | "direccion" | "referencia", string>>;
+export interface CambioEnvio {
+  metodo?: "agencia" | "domicilio"; courierId?: string | null; agenciaId?: string | null; agencia?: string | null; registro?: string | null; fechaEntrega?: string | null;
+}
+export interface CourierCod { id: string; nombre: string; tipo: "shalom" | "olva" | "otro" }
+export interface AgenciaCod { id: string; nombre: string; direccion: string; departamento: string; provincia: string; distrito: string }
+export interface ProductoCod { variantId: string; nombre: string; variante: string | null; sku: string | null; precio: number; stock: number | null; imagen: string | null }
+export interface VentaConfirmada { numero: string; vendedor: string; total: number; upsell: number }
+
 export const getContextoCod = async (signal?: AbortSignal) =>
   (await axiosAuth.get<ContextoCod | { habilitado: false }>(`${COD}/contexto`, { signal })).data;
 export const getLeadsCod = async (params: FiltroLeadsCod, signal?: AbortSignal) =>
@@ -109,3 +147,42 @@ export const cambiarEstadoLeadsCod = async (cuerpo: { ids: string[]; estadoId: s
   (await axiosAuth.post<ResultadoEstado>(`${COD}/leads/estado`, cuerpo)).data;
 /** Sin `ausente`, solo mantiene «conectada». */
 export const presenciaCod = async (ausente?: boolean) => { await axiosAuth.post(`${COD}/presencia`, ausente === undefined ? {} : { ausente }); };
+
+/** Ficha del lead (T3). Cada acción devuelve la ficha como quedó; `confirmar`, el resumen de la venta. */
+const LEAD = (id: string) => `${COD}/leads/${id}`;
+export const getFichaCod = async (id: string, signal?: AbortSignal) => (await axiosAuth.get<FichaCod>(LEAD(id), { signal })).data;
+export const guardarClienteCod = async (id: string, datos: DatosCliente) => (await axiosAuth.patch<FichaCod>(LEAD(id), datos)).data;
+export const guardarEnvioCod = async (id: string, envio: CambioEnvio) => (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/envio`, envio)).data;
+export const agregarNotaCod = async (id: string, texto: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/notas`, { texto })).data;
+export const agendarCod = async (id: string, cuerpo: { tipo: TipoSeguimiento; venceAt: string; nota?: string }) =>
+  (await axiosAuth.post<FichaCod>(`${LEAD(id)}/seguimiento`, cuerpo)).data;
+export const cerrarSeguimientoCod = async (id: string, estado: "hecho" | "cancelado") => (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/seguimiento`, { estado })).data;
+/** Solo anota que se le escribió: el mensaje sale por WhatsApp Web. */
+export const anotarRecordatorioCod = async (id: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/recordatorio`)).data;
+export const agregarItemCod = async (id: string, variantId: string, cantidad: number) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/items`, { variantId, cantidad })).data;
+export const cambiarItemCod = async (id: string, itemId: string, cambio: { variantId?: string; cantidad?: number }) =>
+  (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/items/${itemId}`, cambio)).data;
+export const quitarItemCod = async (id: string, itemId: string) => (await axiosAuth.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
+/** Repetir `capturaId` no duplica el pago. */
+export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura: File }) => {
+  const cuerpo = new FormData();
+  cuerpo.append("capturaId", pago.capturaId); cuerpo.append("monto", String(pago.monto)); cuerpo.append("metodo", pago.metodo);
+  cuerpo.append("operacion", pago.operacion); cuerpo.append("file", pago.captura);
+  return (await axiosAuth.post<FichaCod>(`${LEAD(id)}/pagos`, cuerpo)).data;
+};
+export const adjuntarCapturaCod = async (id: string, pagoId: string, captura: File) => {
+  const cuerpo = new FormData();
+  cuerpo.append("file", captura);
+  return (await axiosAuth.post<FichaCod>(`${LEAD(id)}/pagos/${pagoId}/captura`, cuerpo)).data;
+};
+export const reabrirLeadCod = async (id: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/reabrir`)).data;
+export const confirmarVentaCod = async (id: string, cuerpo: { totalEsperado: number; sinAdelantoMotivo?: string }) =>
+  (await axiosAuth.post<VentaConfirmada>(`${LEAD(id)}/confirmar`, cuerpo)).data;
+export const getProductosCod = async (id: string, q: string, signal?: AbortSignal) =>
+  (await axiosAuth.get<ProductoCod[]>(`${LEAD(id)}/productos`, { params: { q }, signal })).data;
+export const getVariantesCod = async (id: string, itemId: string, signal?: AbortSignal) =>
+  (await axiosAuth.get<ProductoCod[]>(`${LEAD(id)}/items/${itemId}/variantes`, { signal })).data;
+export const getCouriersCod = async (signal?: AbortSignal) => (await axiosAuth.get<CourierCod[]>(`${COD}/couriers`, { signal })).data;
+export const getAgenciasCod = async (params: { departamento?: string; provincia?: string }, signal?: AbortSignal) =>
+  (await axiosAuth.get<AgenciaCod[]>(`${COD}/agencias`, { params, signal })).data;
+export const getAsesorasCod = async (signal?: AbortSignal) => (await axiosAuth.get<{ id: string; nombre: string }[]>(`${COD}/asesoras`, { signal })).data;

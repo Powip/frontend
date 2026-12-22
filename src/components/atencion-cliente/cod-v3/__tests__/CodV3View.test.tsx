@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
 import type { LeadCod, ResumenCod } from "@/services/codService";
 import { CodV3View } from "../CodV3View";
-import { contexto, lead, NICOL, resumen, T1 } from "./fixtures";
+import { contexto, ficha, lead, NICOL, resumen, T1 } from "./fixtures";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -14,13 +14,13 @@ const get = jest.mocked(axiosAuth.get);
 const post = jest.mocked(axiosAuth.post);
 let client: QueryClient;
 
-function montar(rol: "gestor" | "asesora", leads: LeadCod[] = [lead()], extra: Partial<ResumenCod> = {}, onAbrirLead = jest.fn()) {
+function montar(rol: "gestor" | "asesora", leads: LeadCod[] = [lead()], extra: Partial<ResumenCod> = {}) {
   get.mockImplementation((url: string) => Promise.resolve({
-    data: url.endsWith("/cod/leads") ? { items: leads, total: leads.length, pagina: 1, paginas: 1 } : resumen(rol, extra),
+    data: /\/(variantes|couriers|agencias|asesoras)$/.test(url) ? [] : url.endsWith("/leads/lead-1") ? ficha() : url.endsWith("/cod/leads") ? { items: leads, total: leads.length, pagina: 1, paginas: 1 } : resumen(rol, extra),
   }) as never);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><CodV3View contexto={contexto(rol)} onAbrirLead={onAbrirLead} /></QueryClientProvider>);
-  return { user: userEvent.setup(), onAbrirLead };
+  render(<QueryClientProvider client={client}><CodV3View contexto={contexto(rol)} /></QueryClientProvider>);
+  return { user: userEvent.setup() };
 }
 /** Parámetros con los que se pidió la lista por última vez. */
 const pedido = () => get.mock.calls.filter(([url]) => String(url).endsWith("/cod/leads")).at(-1)?.[1]?.params;
@@ -56,13 +56,15 @@ describe("Bandeja de la asesora", () => {
   });
 
   it("filtra por estado, busca, y abre la ficha al tocar la fila", async () => {
-    const { user, onAbrirLead } = montar("asesora");
+    const { user } = montar("asesora");
     await user.click(await screen.findByRole("button", { name: /Contactado/ }));
     await waitFor(() => expect(pedido()).toMatchObject({ estado: "e-co" }));
     await user.type(screen.getByRole("searchbox"), "rosa");
     await waitFor(() => expect(pedido()).toMatchObject({ q: "rosa" }));
     await user.click(await screen.findByText("Rosa Quispe"));
-    expect(onAbrirLead).toHaveBeenCalledWith("lead-1");
+    const cajon = await screen.findByRole("dialog", { name: "ORD-163800 · Rosa Quispe" });
+    await user.click(within(cajon).getByRole("button", { name: "Cerrar la ficha" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("los leads de más de 30 días se ven aparte", async () => {

@@ -9,9 +9,6 @@ jest.mock("@/components/atencion-cliente/cod-v3/CodV3View", () => ({
   CodV3View: ({ onOtrasColas }: { onOtrasColas: () => void }) => <button type="button" onClick={onOtrasColas}>COD v3 · otras colas</button>,
 }));
 jest.mock("../AtencionClienteClasica", () => ({ AtencionClienteClasica: () => <p>Pantalla de siempre</p> }));
-jest.mock("@/components/orders/OrderDetailModal", () => ({
-  OrderDetailModalProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>, useOrderDetailModal: () => ({ openOrderDetail: jest.fn() }),
-}));
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 

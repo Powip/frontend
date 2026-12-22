@@ -79,11 +79,37 @@ export function fechaLimaISO(valor: string): string | null {
 /** Una fecha como valor de `datetime-local`, en hora de Lima. */
 export const valorFechaLima = (fecha: Date) => enLima(fecha).toISOString().slice(0, 16);
 
-export function linkWhatsApp(lead: LeadCod, tienda: string): string | null {
-  const numero = toWhatsAppDigits(lead.cliente.telefono);
-  if (!numero) return null;
+/** «22/12 19:00», en hora de Lima. */
+export function fechaHora(iso: string) {
+  const fecha = new Date(iso), l = enLima(fecha);
+  return `${dos(l.getUTCDate())}/${dos(l.getUTCMonth() + 1)} ${horaLima(fecha)}`;
+}
+
+/** Atajos de «¿cuándo?». Uno que ya pasó (Hoy 7 p. m. a las 8) no se ofrece. */
+export function atajosSeguimiento(tipo: TipoSeguimiento, ahora: Date): { nombre: string; venceAt: string }[] {
+  const en = (min: number) => new Date(ahora.getTime() + min * MIN);
+  const aLas = (dias: number, hora: number) => new Date((diaLima(ahora) + dias) * 24 * 60 * MIN + hora * 60 * MIN - LIMA_MS);
+  const opciones: Record<TipoSeguimiento, [string, Date][]> = {
+    tarde: [["En 30 min", en(30)], ["En 1 h", en(60)], ["En 2 h", en(120)], ["Hoy 7 p. m.", aLas(0, 19)]],
+    dia: [["Mañana 10 a. m.", aLas(1, 10)], ["Mañana 4 p. m.", aLas(1, 16)], ["Pasado mañana 10 a. m.", aLas(2, 10)]],
+    pago: [["En 1 h", en(60)], ["En 3 h", en(180)], ["Hoy 7 p. m.", aLas(0, 19)], ["Mañana 10 a. m.", aLas(1, 10)]],
+  };
+  return opciones[tipo].filter(([, fecha]) => fecha > ahora).map(([nombre, fecha]) => ({ nombre, venceAt: fecha.toISOString() }));
+}
+
+const enlace = (telefono: string | null, texto: string) => {
+  const numero = toWhatsAppDigits(telefono);
+  return numero ? `https://wa.me/${numero}?text=${encodeURIComponent(texto)}` : null;
+};
+export interface DatosWhatsApp {
+  numero: string; externo: string | null; total: number; cliente: { nombre: string; telefono: string | null }; items: { nombre: string; cantidad: number }[];
+}
+export function linkWhatsApp(lead: DatosWhatsApp, tienda: string): string | null {
   const productos = lead.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(", ");
-  const texto = `Hola ${primerNombre(lead.cliente.nombre)}, te escribimos de ${tienda} por tu pedido ${lead.externo ?? lead.numero}`
-    + `${productos ? `: ${productos}` : ""}. Total: ${soles(lead.total)}. ¿Nos confirmas para enviártelo?`;
-  return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+  return enlace(lead.cliente.telefono, `Hola ${primerNombre(lead.cliente.nombre)}, te escribimos de ${tienda} por tu pedido ${lead.externo ?? lead.numero}`
+    + `${productos ? `: ${productos}` : ""}. Total: ${soles(lead.total)}. ¿Nos confirmas para enviártelo?`);
+}
+export function linkRecordatorioPago(lead: DatosWhatsApp, tienda: string, falta: number): string | null {
+  return enlace(lead.cliente.telefono, `Hola ${primerNombre(lead.cliente.nombre)}, te escribimos de ${tienda}. Para enviar tu pedido ${lead.externo ?? lead.numero} `
+    + `${falta > 0 ? `nos falta tu adelanto de ${soles(falta)}` : "nos falta la captura de tu pago"}. Cuando lo hagas, mándanos la captura por aquí. ¡Gracias!`);
 }
