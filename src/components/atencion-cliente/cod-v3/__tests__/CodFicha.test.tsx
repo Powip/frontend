@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
-import type { FichaCod } from "@/services/codService";
+import type { FichaCod, PromoOfrecida } from "@/services/codService";
 import { CodFicha } from "../CodFicha";
-import { contexto, COU_MO, COU_SH, couriers, ficha, NICOL } from "./fixtures";
+import { contexto, COU_MO, COU_SH, couriers, ficha, NICOL, promoFicha } from "./fixtures";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
@@ -19,11 +19,13 @@ let guardada: FichaCod | null;
 const responder = (f: FichaCod | null) => { guardada = f; return Promise.resolve({ data: f }) as never; };
 const variante = (id: string, v: string | null, nombre = "Casaca", precio = 150) => ({ variantId: id, nombre, variante: v, sku: id, precio, stock: 4, imagen: null });
 
+let promos: PromoOfrecida[] = [];
 function montar(inicial: FichaCod | null = ficha(), rol: "gestor" | "asesora" = "asesora") {
   guardada = inicial;
   get.mockImplementation((url: string) => {
     const data = url.endsWith("/variantes") ? [variante("v-m", "M"), variante("v-l", "L")]
       : url.endsWith("/productos") ? [variante("med", null, "Medias", 20)]
+      : url.endsWith("/promos") ? promos
       : url.endsWith("/couriers") ? couriers
       : url.endsWith("/agencias") ? [{ id: "12", nombre: "Wanchaq", direccion: "", departamento: "CUSCO", provincia: "CUSCO", distrito: "WANCHAQ" }, { id: "13", nombre: "Santiago", direccion: "", departamento: "CUSCO", provincia: "CUSCO", distrito: "SANTIAGO" }]
       : url.endsWith("/asesoras") ? [{ id: NICOL, nombre: "Nicol Vargas" }] : guardada;
@@ -38,7 +40,7 @@ function montar(inicial: FichaCod | null = ficha(), rol: "gestor" | "asesora" = 
 const confirmar = () => screen.getByRole("button", { name: /Confirmar venta/ });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  jest.clearAllMocks(); promos = [];
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "55555555-5555-4555-8555-555555555555" });
   post.mockImplementation(() => responder(guardada)); patch.mockImplementation(() => responder(guardada)); del.mockImplementation(() => responder(guardada));
 });
@@ -228,4 +230,31 @@ it("si el lead pasó a otra asesora con la ficha abierta, lo dice y deja de edit
   await act(() => client.invalidateQueries({ queryKey: ["cod", "ficha"] }));
   expect(await screen.findByText(/Este lead ya no está contigo. Lo está gestionando Nicol Vargas./)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Confirmar venta/ })).not.toBeInTheDocument();
+});
+
+describe("promo del día", () => {
+  it("la agrega a precio promo, en una variante con stock", async () => {
+    promos = [promoFicha()];
+    const { user } = montar();
+    expect(await screen.findByText(/ofrécela en la llamada/)).toBeInTheDocument();
+    expect(screen.getByText("Va en el mismo envío")).toBeInTheDocument();
+    expect(screen.getByText("S/ 218.00")).toBeInTheDocument();
+    expect(screen.getByLabelText("Variante de la promo Gorra Andina")).toHaveValue("g-2");
+    await user.click(screen.getByRole("button", { name: "＋ Agregar" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/items$/), { variantId: "g-2", cantidad: 1, promoId: "pr-1" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Promo agregada: +S/ 29.00 al ticket"));
+  });
+
+  it("agregada o sin stock no se puede volver a agregar", async () => {
+    promos = [promoFicha({ agregado: true }), promoFicha({ id: "pr-2", nombre: "Medias", variantes: [{ ...promoFicha().variantes[0], nombre: "Medias" }] })];
+    montar();
+    expect(await screen.findByText("✓ Agregado")).toBeInTheDocument();
+    expect(screen.getByText("Sin stock")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "＋ Agregar" })).not.toBeInTheDocument();
+  });
+
+  it("sin promos lo dice", async () => {
+    montar();
+    expect(await screen.findByText(/KUNCA no tiene promos activas hoy/)).toBeInTheDocument();
+  });
 });

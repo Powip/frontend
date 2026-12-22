@@ -86,8 +86,11 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 - **Reglas:** textos, colores por antigüedad y horas (siempre de Lima) en `codFormat.ts`, no en los componentes. La Bandeja trae los últimos 30 días; los anteriores se piden con `anteriores` y la búsqueda los encuentra siempre.
 - **Ficha del lead:** `CodFicha.tsx` (cajón) y `CodFicha{Datos,Productos,Pago,Envio,Gestion}.tsx`. Todo pasa por la cola de `useFichaCod`: los campos se guardan al salir y confirmar espera a que terminen. Si algo quedó sin guardar, avisa «Revisa: …» y no confirma. Lo que falta para confirmar lo decide el backend (`checklist.faltan`); no recalcularlo en la pantalla.
 - **Avisos:** `resumen.avisos`, calculados por el backend. `useAvisosCod` suena y muestra el aviso una vez por seguimiento y hora (clave en `sessionStorage`). El navegador solo deja sonar después del primer clic en la página.
+- **Pestañas:** Bandeja (queda montada aunque no se vea: conserva los filtros y sigue avisando), Correcciones y Configuración (solo gestor). El número de Correcciones sale de `resumen.correcciones`.
+- **Configuración:** `CodConfiguracion.tsx` y `CodConfig{Estados,Reglas,Promos}.tsx`, con las piezas de `CodAjustes.tsx`. Cada cambio se guarda solo con `useGuardarCod`, que refresca todo lo de Gestión COD. Solo el reparto y las reglas para confirmar cambian por tienda (`propias` = lo que la tienda tiene distinto; `null` = volver a la regla del negocio). DNI y dirección se muestran fijos: el despacho los exige.
+- **Promo del día en la ficha:** `CodFichaPromos.tsx`; el precio lo pone el backend a partir de `promoId`.
 - **Ficha, oculto por ahora:** POWIP Link, registro en Shalom por API y recordatorio automático de pago.
-- **Deploy:** después de ms-ventas T1 a T4 y de su migración. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
+- **Deploy:** después de ms-ventas T1 a T5 y de sus dos migraciones. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
 
 ## Notas de seguridad
 

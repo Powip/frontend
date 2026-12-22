@@ -1,4 +1,4 @@
-import type { ContextoCod, FichaCod, LeadCod, ResumenCod } from "@/services/codService";
+import type { AsesoraCod, ConfigCod, ContextoCod, FichaCod, LeadCod, PromoCod, PromoOfrecida, ResumenCod } from "@/services/codService";
 
 export const T1 = "11111111-1111-4111-8111-111111111111";
 export const T2 = "22222222-2222-4222-8222-222222222222";
@@ -35,7 +35,7 @@ export const resumen = (rol: "gestor" | "asesora", extra: Partial<ResumenCod> = 
   kpis: { porGestionar: 12, sinAsignar: 3, vencidos: 4, alertaVencidoH: 24, agendaHoy: 5, agendaVencidos: 2, esperandoAdelanto: 1, confirmadosHoy: 6, gestionadosHoy: 8, efectividadHoy: 75, facturacionHoy: 1200, upsellHoy: 90 },
   vistas: rol === "gestor" ? { libres: 3, equipo: 12, agenda: 5, agendaVencidos: 2 } : { mios: 12, agenda: 5, agendaVencidos: 2 },
   chips: { abiertos: 12, confirmados: 6, perdidos: 1, estados: { "e-pc": 9, "e-co": 3 } },
-  anteriores: 40,
+  anteriores: 40, correcciones: 2,
   equipo: rol === "gestor" ? [{ id: NICOL, nombre: "Nicol Vargas", conectada: true, recibeLeads: true, abiertos: 7, vencidos: 1, seguimientosVencidos: 2, confirmadosHoy: 3, efectividadHoy: 60 }] : null,
   reparto: { modo: "auto", reasignar: true, reasignarMin: 30, reasignarDestino: "siguiente", conectadas: ["Nicol Vargas"], ausente: false },
   alertas: { total: 0, items: [] }, avisos: { sonar: [], sinAsignar: 0, pagosVencidos: 0, pagoVenceH: 48 }, ...extra,
@@ -62,3 +62,19 @@ export const ficha = (extra: Partial<FichaCod> = {}): FichaCod => {
     puede: { gestionar: true, tomar: false, asignar: false, sinAdelanto: false, reabrir: false }, ...extra,
   };
 };
+
+export const CONFIG: ConfigCod = {
+  repartoModo: "auto", soloConectadas: true, recurrenteMismaAsesora: true, reasignarActivo: true, reasignarMin: 30, reasignarDestino: "siguiente", reasignarMax: 2,
+  reqDni: true, reqDireccion: true, reqReferencia: false, reqAdelanto: true, adelantoMonto: 30, reqComprobante: true, permitirPagoPorValidar: true, reqAgencia: true, reqRegistroCourier: false,
+  maxIntentos: 3, estadoAlAgotar: null, alertaVencidoH: 24, segAvisoAsesora: true, segAvisoSupervisorMin: 30, segPagoRecordatorio: false, segPagoCadaH: 3, segPagoMax: 2, segPagoVenceH: 48, segPagoAnularAuto: false, llamadasOpsActivo: true,
+};
+export const asesora = (extra: Partial<AsesoraCod> = {}): AsesoraCod => ({
+  id: NICOL, nombre: "Nicol Vargas", recibeLeads: true, topeAbiertos: 40, tiendas: null, supervisora: false, ausente: false, conectada: true, abiertos: 7, ultimoPedidoAt: null, ...extra,
+});
+export const promo = (extra: Partial<PromoCod> = {}): PromoCod => ({
+  id: "pr-1", tienda: { id: T1, nombre: "KUNCA" }, productoId: "prod-1", variantId: null, producto: "Gorra Andina", variante: null, precioNormal: 39, precio: 29, mensaje: "Va en el mismo envío", activa: true, agregadosMes: 4, ...extra,
+});
+export const promoFicha = (extra: Partial<PromoOfrecida> = {}): PromoOfrecida => ({
+  id: "pr-1", nombre: "Gorra Andina", mensaje: "Va en el mismo envío", precio: 29, agregado: false, imagen: null,
+  variantes: [{ variantId: "g-1", nombre: "Gorra Andina", variante: "Negro", sku: "G1", precio: 39, stock: 0, imagen: null }, { variantId: "g-2", nombre: "Gorra Andina", variante: "Rojo", sku: "G2", precio: 39, stock: 5, imagen: null }], ...extra,
+});

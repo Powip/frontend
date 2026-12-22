@@ -16,8 +16,10 @@ const leads = (n: number) => (n === 1 ? "1 lead" : `${n} leads`);
 
 interface Filtro { vista: VistaCod; estado: string; asesora: string; orden: OrdenCod; anteriores: boolean; pagina: number }
 
-export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto }: {
+export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto, onCorrecciones }: {
   contexto: ContextoCod; tienda: string; onAbrirLead: (id: string) => void; onConfigurarReparto?: () => void;
+  /** Cuántos leads tienen datos por corregir: el número de la pestaña. */
+  onCorrecciones?: (cuantos: number) => void;
 }) {
   const gestor = contexto.rol === "gestor";
   const base: VistaCod = gestor ? "equipo" : "mios";
@@ -98,6 +100,8 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto 
     ...(gestor ? [{ id: "equipo" as const, nombre: "Todo el equipo", n: resumen?.vistas.equipo }] : []),
     { id: "agenda", nombre: gestor ? "Agenda del equipo" : "Mi agenda", n: resumen?.vistas.agenda, vencidos: resumen?.vistas.agendaVencidos },
   ];
+  const porCorregir = resumen?.correcciones;
+  useEffect(() => { if (porCorregir !== undefined) onCorrecciones?.(porCorregir); }, [porCorregir, onCorrecciones]);
   const chips = [
     { id: "abiertos", nombre: "Abiertos", n: resumen?.chips.abiertos, color: "var(--p)" },
     ...contexto.estados.filter((e) => e.tipo === "entrada" || e.tipo === "gestion").map((e) => ({ id: e.id, nombre: e.nombre, n: resumen?.chips.estados[e.id] ?? 0, color: e.color })),

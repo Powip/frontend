@@ -5,9 +5,10 @@ import { useEffect, useId, useState } from "react";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { agregarItemCod, cambiarItemCod, type FichaCod, getProductosCod, getVariantesCod, type ProductoFicha, quitarItemCod } from "@/services/codService";
 import { Seccion } from "./CodCampo";
+import { CodFichaPromos } from "./CodFichaPromos";
 import { soles } from "./codFormat";
 
-export function CodFichaProductos({ ficha, editable, lista, acciones }: { ficha: FichaCod; editable: boolean; lista?: boolean; acciones: AccionesFicha }) {
+export function CodFichaProductos({ ficha, editable, lista, acciones, onConfigurarPromos }: { ficha: FichaCod; editable: boolean; lista?: boolean; acciones: AccionesFicha; onConfigurarPromos?: () => void }) {
   const { montos } = ficha;
   return (
     <Seccion titulo="2 · Productos" lista={lista} ayuda={editable ? "Cambia variante o cantidad. Lo que agregues cuenta como upsell." : undefined}>
@@ -18,6 +19,7 @@ export function CodFichaProductos({ ficha, editable, lista, acciones }: { ficha:
         {ficha.productos.length ? null : <p className="mut">El pedido no tiene productos.</p>}
       </div>
       {editable ? <Buscador ficha={ficha} acciones={acciones} /> : null}
+      {editable ? <CodFichaPromos ficha={ficha} acciones={acciones} onConfigurar={onConfigurarPromos} /> : null}
       <div className="totales">
         <div className="tot mut"><span>Pedido original</span><span>{soles(montos.original)}</span></div>
         {montos.upsell > 0 ? <div className="tot morado"><span>Upsell</span><span>+ {soles(montos.upsell)}</span></div> : null}

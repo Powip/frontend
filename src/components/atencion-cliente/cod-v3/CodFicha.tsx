@@ -21,7 +21,7 @@ import { antiguedad, iniciales, nombreCanal, soles } from "./codFormat";
 import { EstadoPill } from "./CodTabla";
 
 /** La ficha del lead: el cajón del mockup. Los datos se guardan solos; cada botón deja la ficha como quedó en el servidor. */
-export function CodFicha({ contexto, id, onCerrar }: { contexto: ContextoCod; id: string; onCerrar: () => void }) {
+export function CodFicha({ contexto, id, onCerrar, onConfigurarPromos }: { contexto: ContextoCod; id: string; onCerrar: () => void; onConfigurarPromos?: () => void }) {
   const { ficha, error, isFetching, refetch, ocupado, guardar, accion, ejecutar } = useFichaCod(id);
   const client = useQueryClient();
   const ahora = useAhora();
@@ -85,7 +85,7 @@ export function CodFicha({ contexto, id, onCerrar }: { contexto: ContextoCod; id
                   {perdida ? <div className="note w" role="alert">Este lead ya no está contigo. {apiErrorMessage(error, "Pasó a otra asesora.")}</div> : null}
                   <Cierre ficha={ficha} ocupado={ocupado} onReabrir={() => void accion(() => reabrirLeadCod(id), "No se pudo reabrir.")} />
                   <CodFichaDatos {...campos} ficha={ficha} lista={completa("datos")} onGuardar={(etiqueta, datos) => guardarCampo(etiqueta, () => guardarClienteCod(id, datos))} />
-                  <CodFichaProductos ficha={ficha} editable={editable} lista={completa("productos")} acciones={acciones} />
+                  <CodFichaProductos ficha={ficha} editable={editable} lista={completa("productos")} acciones={acciones} onConfigurarPromos={onConfigurarPromos} />
                   <CodFichaPago ficha={ficha} editable={editable} lista={completa("pago")} acciones={acciones} captura={captura} onCaptura={setCaptura} />
                   <CodFichaEnvio {...campos} ficha={ficha} lista={completa("envio")} acciones={acciones} onGuardar={(etiqueta, envio) => guardarCampo(etiqueta, () => guardarEnvioCod(id, envio))} />
                 </div>
