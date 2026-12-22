@@ -2497,7 +2497,7 @@ export default function CustomerServiceModal({
                     {(!isPendingPurchase || canManageCc) && <div className="border-t pt-3">
                       <div className="flex gap-2">
                         <Textarea
-                          aria-label="Comentario de Gestión CC"
+                          aria-label="Comentario de Gestión COD"
                           value={newComment}
                           onChange={(e) => setNewComment(e.target.value)}
                           placeholder="Escribe un comentario..."

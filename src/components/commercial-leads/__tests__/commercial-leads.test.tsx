@@ -917,7 +917,7 @@ it.each([
     sources: [], quotationId: null, liveCheckoutId: null,
   });
   await renderDetail();
-  expect(screen.getByText("Atención al cliente > Gestión CC > pestaña Correcciones")).toBeInTheDocument();
+  expect(screen.getByText("Atención al cliente > Gestión COD > pestaña Correcciones")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Solicitar preparación del pedido" })).not.toBeInTheDocument();
   expect(screen.queryByText(/Reserva diferida/)).not.toBeInTheDocument();
   if (canFix) expect(screen.getByRole("link", { name: "Corregir pedido" })).toHaveAttribute("href", "/atencion-cliente?tab=correcciones&orderId=order-a");

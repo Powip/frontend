@@ -768,7 +768,7 @@ export function CodSection({ conversation }: { conversation: Conversation }) {
   if (list.length === 0) return null;
   return (
     <section className="space-y-2" aria-label="Contra entrega">
-      <SectionTitle>Contra entrega (Gestión CC)</SectionTitle>
+      <SectionTitle>Contra entrega (Gestión COD)</SectionTitle>
       <ul className="space-y-1.5">
         {list.map((o) => (
           <CodCard key={o.id} conversationId={conversation.id} link={o} />

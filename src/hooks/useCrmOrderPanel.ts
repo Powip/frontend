@@ -202,7 +202,7 @@ export function useCodMutations(conversationId: string, orderId: string) {
     cancel: useMutation({
       mutationFn: ({ reason, detail }: { reason: CancelReason; detail?: string }) =>
         cancelCod(conversationId, orderId, reason, detail),
-      onSuccess: done("Pedido anulado en Gestión CC"),
+      onSuccess: done("Pedido anulado en Gestión COD"),
       onError,
     }),
     reschedule: useMutation({

@@ -138,7 +138,8 @@ export interface CambioEnvio {
 }
 export interface CourierCod { id: string; nombre: string; tipo: "shalom" | "olva" | "otro" }
 export interface AgenciaCod { id: string; nombre: string; direccion: string; departamento: string; provincia: string; distrito: string }
-export interface ProductoCod { variantId: string; nombre: string; variante: string | null; sku: string | null; precio: number; stock: number | null; imagen: string | null }
+/** `producto` y `atributos` arman la grilla de color y talla del buscador. */
+export interface ProductoCod { variantId: string; producto?: string; nombre: string; variante: string | null; atributos?: Record<string, string>; sku: string | null; precio: number; stock: number | null; imagen: string | null }
 /** Promo del día como la ve la asesora en la ficha. */
 export interface PromoOfrecida { id: string; nombre: string; mensaje: string | null; precio: number; agregado: boolean; imagen: string | null; variantes: ProductoCod[] }
 

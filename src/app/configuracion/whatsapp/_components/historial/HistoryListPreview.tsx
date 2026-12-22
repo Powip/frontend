@@ -16,7 +16,7 @@ export function HistoryListPreview() {
         level={3}
         titleId="history-list-preview-title"
         title="Así se ve en las listas de pedidos"
-        description="El botón de WhatsApp de cada pedido en Ventas, Operaciones y Gestión CC muestra el último aviso cuando POWIP lo informa. Sin dato, el botón se ve como hoy."
+        description="El botón de WhatsApp de cada pedido en Ventas, Operaciones y Gestión COD muestra el último aviso cuando POWIP lo informa. Sin dato, el botón se ve como hoy."
       />
       <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
         {EXAMPLES.map((example) => (

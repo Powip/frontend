@@ -168,9 +168,9 @@ export function CcSaleConfirmationPanel({
   return (
     <section
       className={embedded ? "space-y-3 text-sm" : "space-y-3 rounded-lg border p-4 text-sm"}
-      aria-label="Confirmación de venta en Gestión CC"
+      aria-label="Confirmación de venta en Gestión COD"
     >
-      {!embedded && <h3 className="font-semibold">Gestión CC</h3>}
+      {!embedded && <h3 className="font-semibold">Gestión COD</h3>}
       <p>La compra sigue pendiente de confirmación del vendedor.</p>
       {!canRequestConfirmation || (capabilities.data?.enabled && !capabilities.data.canConfirm) ? (
         <p className="text-muted-foreground">Necesitas el permiso Confirmar compras para confirmar esta venta.</p>

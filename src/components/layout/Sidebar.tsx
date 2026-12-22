@@ -418,7 +418,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: Headphones,
         children: [
           {
-            name: "Gestión CC",
+            name: "Gestión COD",
             href: "/atencion-cliente",
             icon: Headphones,
             badge: "Nuevo",

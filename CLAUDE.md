@@ -89,6 +89,8 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 - **Mensajes:** con `toast` de `cod-v3/toastCod.ts`, no de `sonner`: abajo al centro, para no tapar la asesora ni la ✕ de la ficha; en el celular, arriba, para no tapar «Confirmar venta» (cubre el encabezado unos segundos). En la pantalla, «Pagado» suma lo que Finanzas todavía no validó y lo aclara.
 - **Pestañas:** Bandeja (queda montada aunque no se vea: conserva los filtros y sigue avisando), Correcciones y Configuración (solo gestor). El número de Correcciones sale de `resumen.correcciones`.
 - **Configuración:** `CodConfiguracion.tsx` y `CodConfig{Estados,Reglas,Promos}.tsx`, con las piezas de `CodAjustes.tsx`. Cada cambio se guarda solo con `useGuardarCod`, que refresca todo lo de Gestión COD. Solo el reparto y las reglas para confirmar cambian por tienda (`propias` = lo que la tienda tiene distinto; `null` = volver a la regla del negocio). DNI y dirección se muestran fijos: el despacho los exige.
+- **Agregar productos (`CodBuscadorProductos.tsx`):** usa la grilla de Registrar venta (`ProductSearchMatrix`): un producto por tarjeta y color × talla adentro. Sin stock se agrega bajo pedido, igual que allá. Un cambio en esa grilla se ve en las dos pantallas.
+- **Nombre visible:** «Gestión COD» (antes «Gestión CC»), también para las empresas que ven la pantalla clásica.
 - **Promo del día en la ficha:** `CodFichaPromos.tsx`; el precio lo pone el backend a partir de `promoId`.
 - **Ficha, oculto por ahora:** POWIP Link, registro en Shalom por API y recordatorio automático de pago.
 - **Deploy:** después de ms-ventas T1 a T7 y de sus cuatro migraciones. Si sale antes, `cod/contexto` da 404 y se ve la clásica.
