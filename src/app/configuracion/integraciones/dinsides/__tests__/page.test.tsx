@@ -12,7 +12,7 @@
  * 9. Lista: anula con motivo del catálogo.
  * 10. Desconectar pide confirmación.
  */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 
@@ -310,6 +310,39 @@ describe("Dinsides · cotizar y registrar", () => {
     expect(await screen.findByTestId("dins-field-errors")).toHaveTextContent(
       "El teléfono no es válido.",
     );
+  });
+
+  it("no deja enviar un domingo y lo explica", async () => {
+    await renderActive();
+    await fillDelivery();
+    fireEvent.change(byId("dins-date"), { target: { value: "2027-01-03" } });
+    expect(screen.getByText(/no trabaja los domingos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revisar envío" })).toBeDisabled();
+  });
+
+  it("envío igual a otro: muestra cuál y solo se repite si la persona lo confirma", async () => {
+    api.validateDinsidesShipment
+      .mockRejectedValueOnce(
+        axiosError(409, {
+          code: "ENVIO_DUPLICADO",
+          message: "Dinsides ve un envío igual.",
+          existingTrackingCode: "AAA111",
+        }),
+      )
+      .mockResolvedValueOnce({
+        dryRun: true,
+        replayed: false,
+        shipment: { precio: { monto: 12 }, avisos: ["Dinsides confirma el flete."] },
+      });
+    await renderActive();
+    await fillDelivery();
+    await userEvent.click(screen.getByRole("button", { name: "Revisar envío" }));
+    expect(await screen.findByText("AAA111")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("dins-allow-duplicate"));
+    expect(await screen.findByTestId("dins-notices")).toHaveTextContent("confirma el flete");
+    const calls = api.validateDinsidesShipment.mock.calls;
+    expect(calls[0][0].permitirDuplicado).toBeUndefined();
+    expect(calls[1][0].permitirDuplicado).toBe(true);
   });
 
   it("agencia Shalom: pide quién recoge y rechaza una clave fácil", async () => {

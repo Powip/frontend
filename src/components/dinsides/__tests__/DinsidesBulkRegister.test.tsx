@@ -308,4 +308,65 @@ describe("Registrar todos en Dinsides", () => {
       jest.useRealTimers();
     }
   }, 90000);
+
+  it("si falla un dato que vale para todos lo dice una vez arriba y deja de preguntar", async () => {
+    validate.mockRejectedValue(
+      http(422, {
+        code: "VALIDACION",
+        message: "Hay 1 campo con error.",
+        fields: [{ campo: "contenido", codigo: "X", mensaje: "El contenido no es válido." }],
+      }),
+    );
+    renderBulk(Array.from({ length: 30 }, (_, i) => order(`o${i}`)));
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    const banner = await screen.findByTestId("dins-bulk-common-error");
+    expect(banner).toHaveTextContent("El contenido no es válido.");
+    expect(validate.mock.calls.length).toBeLessThan(10);
+    expect(screen.getByLabelText("¿Qué lleva cada paquete?")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.getAllByText(/El contenido no es válido/)).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText("¿Qué lleva cada paquete?"), {
+      target: { value: "Ropa" },
+    });
+    expect(screen.queryByTestId("dins-bulk-common-error")).not.toBeInTheDocument();
+  });
+
+  it("muestra la fecha, el turno y los avisos de Dinsides, y confirma con la fecha real", async () => {
+    validate.mockResolvedValue({
+      dryRun: true,
+      replayed: false,
+      shipment: {
+        precio: { monto: 7 },
+        fecha_envio: "2027-01-05",
+        turno: "tarde",
+        avisos: ["El envío pasa al 05/01/2027."],
+      },
+    });
+    renderBulk([order("a")]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    expect(screen.getByTestId("dins-bulk-row-a")).toHaveTextContent(
+      "Sale el 05/01/2027 por la tarde",
+    );
+    expect(screen.getByTestId("dins-bulk-notice-a")).toHaveTextContent("pasa al 05/01/2027");
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    expect(screen.getByTestId("dins-bulk-confirm")).toHaveTextContent("05/01/2027");
+  });
+
+  it("envío repetido: solo se manda «permitir» si la persona lo confirma", async () => {
+    validate.mockRejectedValueOnce(
+      http(409, { code: "ENVIO_DUPLICADO", message: "Hay uno igual.", existingTrackingCode: "AAA1" }),
+    );
+    renderBulk([order("a")]);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    const button = await screen.findByTestId("dins-bulk-duplicate-a");
+    expect(screen.getByTestId("dins-bulk-error-a")).toHaveTextContent("AAA1");
+    expect(validate.mock.calls[0][0].permitirDuplicado).toBeUndefined();
+    fireEvent.click(button);
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    expect(validate.mock.calls[1][0].permitirDuplicado).toBe(true);
+  });
 });
