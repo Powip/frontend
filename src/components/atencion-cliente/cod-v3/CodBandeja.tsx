@@ -67,7 +67,7 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto 
   const asignar = (ids: string[], asesoraId: string) => hacer(async () => {
     const r = await asignarLeadsCod(ids, asesoraId);
     if (r.asignados) toast.success(`${leads(r.asignados)} para ${asesoras.find((a) => a.id === asesoraId)?.nombre ?? "la asesora"}`);
-    if (r.omitidos.length) toast.warning(`${leads(r.omitidos.length)} no se movieron: ya no están abiertos.`);
+    if (r.omitidos) toast.warning(`${leads(r.omitidos)} no se movieron: ya no están abiertos.`);
     setElegidos(new Map());
     setAsignarA("");
   }, "No se pudo asignar");

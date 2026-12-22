@@ -104,7 +104,7 @@ export const getResumenCod = async (params: FiltroResumenCod, signal?: AbortSign
   (await axiosAuth.get<ResumenCod>(`${COD}/resumen`, { params, signal })).data;
 export const tomarLeadCod = async (id: string) => { await axiosAuth.post(`${COD}/leads/${id}/tomar`); };
 export const asignarLeadsCod = async (ids: string[], asesoraId: string) =>
-  (await axiosAuth.post<{ asignados: number; omitidos: string[] }>(`${COD}/leads/asignar`, { ids, asesoraId })).data;
+  (await axiosAuth.post<{ asignados: number; omitidos: number }>(`${COD}/leads/asignar`, { ids, asesoraId })).data;
 export const cambiarEstadoLeadsCod = async (cuerpo: { ids: string[]; estadoId: string; nota?: string; venceAt?: string }) =>
   (await axiosAuth.post<ResultadoEstado>(`${COD}/leads/estado`, cuerpo)).data;
 /** Sin `ausente`, solo mantiene «conectada». */

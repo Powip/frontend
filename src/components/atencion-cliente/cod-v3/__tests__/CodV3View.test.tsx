@@ -106,9 +106,10 @@ describe("Bandeja del supervisor", () => {
 
   it("asigna un lead desde la fila", async () => {
     const { user } = montar("gestor", [lead({ asesora: null })]);
-    post.mockResolvedValue({ data: { asignados: 1, omitidos: [] } } as never);
+    post.mockResolvedValue({ data: { asignados: 1, omitidos: 2 } } as never);
     await user.selectOptions(await screen.findByLabelText("Asignar ORD-163800"), NICOL);
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/asignar$/), { ids: ["lead-1"], asesoraId: NICOL }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("2 leads no se movieron: ya no están abiertos."));
   });
 
   it("cambia el estado en grupo; si pide fecha la exige, y muestra los que no se pudieron", async () => {
