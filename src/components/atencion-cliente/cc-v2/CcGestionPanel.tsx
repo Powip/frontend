@@ -247,7 +247,7 @@ export function CcGestionPanel({
       onUpdated();
       queryClient.invalidateQueries({ queryKey: ["orders"] });
       toast.success(
-        ventaConfirmada ? "Venta confirmada y despacho enviado a Ventas" : "Despacho confirmado desde Gestión CC",
+        ventaConfirmada ? "Venta confirmada y despacho enviado a Ventas" : "Despacho confirmado desde Gestión COD",
       );
     } catch (err) {
       if (ventaConfirmada) {
@@ -362,7 +362,7 @@ export function CcGestionPanel({
       ) : null}
       {/* Header */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="font-semibold text-sm">Gestión CC</h3>
+        <h3 className="font-semibold text-sm">Gestión COD</h3>
         <div className="flex items-center gap-2 flex-wrap">
           <AliclikStatusBadge
             aliclikDispatchStatus={aliclikDispatchStatus}

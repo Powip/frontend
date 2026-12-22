@@ -1,9 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
-import { agregarItemCod, cambiarItemCod, type FichaCod, getProductosCod, getVariantesCod, type ProductoFicha, quitarItemCod } from "@/services/codService";
+import { cambiarItemCod, type FichaCod, getVariantesCod, type ProductoFicha, quitarItemCod } from "@/services/codService";
+import { CodBuscadorProductos } from "./CodBuscadorProductos";
 import { Seccion } from "./CodCampo";
 import { CodFichaPromos } from "./CodFichaPromos";
 import { soles } from "./codFormat";
@@ -18,7 +18,7 @@ export function CodFichaProductos({ ficha, editable, lista, acciones, onConfigur
         ))}
         {ficha.productos.length ? null : <p className="mut">El pedido no tiene productos.</p>}
       </div>
-      {editable ? <Buscador ficha={ficha} acciones={acciones} /> : null}
+      {editable ? <CodBuscadorProductos ficha={ficha} acciones={acciones} /> : null}
       {editable ? <CodFichaPromos ficha={ficha} acciones={acciones} onConfigurar={onConfigurarPromos} /> : null}
       <div className="totales">
         <div className="tot mut"><span>Pedido original</span><span>{soles(montos.original)}</span></div>
@@ -50,8 +50,8 @@ function Linea({ leadId, producto: p, unica, editable, acciones: { ocupado, acci
       {editable && variantes.length > 1
         ? <select className="sel xs" aria-label={`Variante de ${p.nombre}`} value={p.variantId ?? ""} disabled={ocupado} onChange={(e) => cambiar({ variantId: e.target.value })}>
             {variantes.map((v) => (
-              <option key={v.variantId} value={v.variantId} disabled={v.stock !== null && v.stock <= 0 && v.variantId !== p.variantId}>
-                {`${v.variante ?? "Única"}${v.stock !== null && v.stock <= 0 ? " · sin stock" : ""}`}
+              <option key={v.variantId} value={v.variantId}>
+                {`${v.variante ?? "Única"}${v.stock !== null && v.stock <= 0 ? " · bajo pedido" : ""}`}
               </option>
             ))}
           </select>
@@ -66,44 +66,6 @@ function Linea({ leadId, producto: p, unica, editable, acciones: { ocupado, acci
         ? <button type="button" className="icon-btn mini" aria-label={`Quitar ${p.nombre}`} disabled={ocupado || unica}
             title={unica ? "El pedido necesita al menos un producto" : "Quitar"} onClick={() => void accion(() => quitarItemCod(leadId, p.id), "No se pudo quitar el producto.")}>✕</button>
         : <span />}
-    </div>
-  );
-}
-
-function Buscador({ ficha, acciones: { ocupado, accion } }: { ficha: FichaCod; acciones: AccionesFicha }) {
-  const id = useId();
-  const [texto, setTexto] = useState("");
-  const [q, setQ] = useState("");
-  const [abierto, setAbierto] = useState(false);
-  useEffect(() => { const espera = setTimeout(() => setQ(texto.trim()), 300); return () => clearTimeout(espera); }, [texto]);
-  const { data, isError, isFetching } = useQuery({
-    queryKey: ["cod-productos", ficha.id, q], queryFn: ({ signal }) => getProductosCod(ficha.id, q, signal), enabled: abierto, staleTime: 60_000, retry: false,
-  });
-  const agregar = async (variantId: string) => {
-    if (await accion(() => agregarItemCod(ficha.id, variantId, 1), "No se pudo agregar el producto.")) { setTexto(""); setAbierto(false); }
-  };
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: solo cierra la lista cuando el foco sale del buscador
-    <div className="buscador" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setAbierto(false); }}>
-      <label htmlFor={id} className="sr-only">{`Agregar producto de ${ficha.tiendaNombre}`}</label>
-      <input id={id} className="sel" type="search" autoComplete="off" placeholder={`＋ Agregar producto de ${ficha.tiendaNombre}: nombre o SKU…`} value={texto}
-        onFocus={() => setAbierto(true)} onChange={(e) => { setTexto(e.target.value); setAbierto(true); }} />
-      {abierto ? (
-        <ul className="resultados">
-          {isError ? <li className="malo">No se pudo buscar. Intenta de nuevo.</li> : null}
-          {!data && isFetching ? <li className="mut">Buscando…</li> : null}
-          {data && !data.length ? <li className="mut">No hay productos con ese nombre.</li> : null}
-          {data?.map((p) => (
-            <li key={p.variantId}>
-              <button type="button" disabled={ocupado || (p.stock !== null && p.stock <= 0)} onClick={() => void agregar(p.variantId)}>
-                <span className="crece"><b>{p.nombre}</b>{p.variante ? ` · ${p.variante}` : ""}</span>
-                <span className="mut xs">{p.stock === null ? "" : p.stock > 0 ? `${p.stock} en stock` : "sin stock"}</span>
-                <span className="b">{soles(p.precio)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }

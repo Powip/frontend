@@ -383,7 +383,7 @@ it("saves the CC history comment with the authenticated client while a Shopify C
   renderModal();
   const user = userEvent.setup();
 
-  await user.type(await screen.findByRole("textbox", { name: "Comentario de Gestión CC" }), "Cliente confirma contacto por WhatsApp");
+  await user.type(await screen.findByRole("textbox", { name: "Comentario de Gestión COD" }), "Cliente confirma contacto por WhatsApp");
   await user.click(screen.getByRole("button", { name: "Guardar comentario" }));
   await waitFor(() => expect(axiosAuth.post).toHaveBeenCalledTimes(1));
   expect(axiosAuth.post).toHaveBeenCalledWith(expect.stringMatching(/\/log-ventas$/), expect.objectContaining({
@@ -488,7 +488,7 @@ it("keeps the original order layout and current CC buttons for a pending Shopify
   expect(screen.getByTitle("Editar Pedido")).toBeDisabled();
   const history = screen.getByRole("heading", { name: "Historial / Comentarios" }).parentElement!.parentElement!;
   expect(history.parentElement).toHaveClass("lg:grid-cols-2");
-  expect(within(history).getByRole("textbox", { name: "Comentario de Gestión CC" })).toBeInTheDocument();
+  expect(within(history).getByRole("textbox", { name: "Comentario de Gestión COD" })).toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Pagos" }));
   expect(screen.getByText("Sin pagos registrados")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Gestionar pagos" }));
@@ -530,7 +530,7 @@ it("confirms the purchase and its dispatch in one step: the order leaves CC with
   expect(confirmarDespacho).toHaveBeenCalledTimes(1);
   expect(onOrderUpdated).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Gestión COD" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Gestión de llamada" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CONFIRMA ENTREGA/ })).not.toBeInTheDocument();
 });
@@ -583,7 +583,7 @@ it("lets a Shopify sale confirmer manage the order using only its actual permiss
   expect(screen.getByTitle("Editar Pedido")).toBeEnabled();
   await userEvent.click(screen.getByTitle("Editar Pedido"));
   expect(onEditOrder).toHaveBeenCalledTimes(1);
-  expect(screen.getAllByRole("heading", { name: "Gestión CC" })).toHaveLength(1);
+  expect(screen.getAllByRole("heading", { name: "Gestión COD" })).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Editar DNI y dirección" })).toBeEnabled();
   expect(screen.queryByRole("link", { name: /Lead/i })).not.toBeInTheDocument();
   expect(getCcOrderConfirmationCapabilities).toHaveBeenCalledWith("order-cc-1");
@@ -599,7 +599,7 @@ it("does not offer to confirm the dispatch again once a Shopify COD sale has lef
 
   expect(await screen.findByText("Audífonos Bluetooth")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Confirmar despacho" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Gestión CC" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Gestión COD" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Confirmado por Atención al cliente" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /CONFIRMA ENTREGA/ })).not.toBeInTheDocument();
 });
@@ -638,7 +638,7 @@ it("keeps the delivery call for a pending Shopify sale that never went through C
   expect(screen.queryByRole("heading", { name: "Confirmado por Atención al cliente" })).not.toBeInTheDocument();
 });
 
-it("opens the Lead editor in place from the pencil in Gestión CC, with its data loaded", async () => {
+it("opens the Lead editor in place from the pencil in Gestión COD, with its data loaded", async () => {
   currentOrder = order();
   const session = jest.mocked(useAuth)();
   jest.mocked(useAuth).mockReturnValue(authSession({

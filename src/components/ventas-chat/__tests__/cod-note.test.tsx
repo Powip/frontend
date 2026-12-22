@@ -21,7 +21,7 @@ describe("Aviso COD (B5)", () => {
   it("cuenta los COD que esperan llamada y nombra a quienes los gestionan", () => {
     render(<CodNote storeIds={["s1", "s2"]} />);
     const note = screen.getByTestId("cod-note");
-    expect(note).toHaveTextContent("6 pedidos COD van a Gestión CC con Milagros y Diego");
+    expect(note).toHaveTextContent("6 pedidos COD van a Gestión COD con Milagros y Diego");
     expect(screen.getByRole("link", { name: "Ver" })).toHaveAttribute("href", "/atencion-cliente");
     expect(kpis).toHaveBeenCalledWith("cod", ["s1", "s2"]);
     expect(agentes).toHaveBeenCalledWith(["s1", "s2"], "co");

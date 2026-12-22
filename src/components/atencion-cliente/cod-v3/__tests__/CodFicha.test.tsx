@@ -17,14 +17,16 @@ const del = jest.mocked(axiosAuth.delete);
 let client: QueryClient;
 let guardada: FichaCod | null;
 const responder = (f: FichaCod | null) => { guardada = f; return Promise.resolve({ data: f }) as never; };
-const variante = (id: string, v: string | null, nombre = "Casaca", precio = 150) => ({ variantId: id, nombre, variante: v, sku: id, precio, stock: 4, imagen: null });
+const variante = (id: string, v: string | null, nombre = "Casaca", precio = 150) => ({ variantId: id, nombre, variante: v, sku: id, precio, stock: 4 as number | null, imagen: null });
+let catalogo: ReturnType<typeof variante>[] = [];
+let tallas: ReturnType<typeof variante>[] = [];
 
 let promos: PromoOfrecida[] = [];
 function montar(inicial: FichaCod | null = ficha(), rol: "gestor" | "asesora" = "asesora") {
   guardada = inicial;
   get.mockImplementation((url: string) => {
-    const data = url.endsWith("/variantes") ? [variante("v-m", "M"), variante("v-l", "L")]
-      : url.endsWith("/productos") ? [variante("med", null, "Medias", 20)]
+    const data = url.endsWith("/variantes") ? tallas
+      : url.endsWith("/productos") ? catalogo
       : url.endsWith("/promos") ? promos
       : url.endsWith("/couriers") ? couriers
       : url.endsWith("/agencias") ? [{ id: "12", nombre: "Wanchaq", direccion: "", departamento: "CUSCO", provincia: "CUSCO", distrito: "WANCHAQ" }, { id: "13", nombre: "Santiago", direccion: "", departamento: "CUSCO", provincia: "CUSCO", distrito: "SANTIAGO" }]
@@ -37,10 +39,11 @@ function montar(inicial: FichaCod | null = ficha(), rol: "gestor" | "asesora" = 
   render(<QueryClientProvider client={client}><CodFicha contexto={contexto(rol)} id="lead-1" onCerrar={onCerrar} /></QueryClientProvider>);
   return { user: userEvent.setup(), onCerrar };
 }
+const celda = (id: string, color: string, talla: string, stock: number | null) => ({ ...variante(id, `${color} / ${talla}`, "Buzo", 40), producto: "buzo", atributos: { Color: color, Talla: talla }, stock });
 const confirmar = () => screen.getByRole("button", { name: /Confirmar venta/ });
 
 beforeEach(() => {
-  jest.clearAllMocks(); promos = [];
+  jest.clearAllMocks(); promos = []; catalogo = [variante("med", null, "Medias", 20)]; tallas = [variante("v-m", "M"), variante("v-l", "L")];
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "55555555-5555-4555-8555-555555555555" });
   post.mockImplementation(() => responder(guardada)); patch.mockImplementation(() => responder(guardada)); del.mockImplementation(() => responder(guardada));
 });
@@ -119,7 +122,43 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-2$/), { cantidad: 2 }));
     await user.type(screen.getByLabelText("Agregar producto de KUNCA"), "med");
     await user.click(await screen.findByRole("button", { name: /Medias/ }));
+    await user.click(await screen.findByRole("button", { name: /^(?=.*med)(?!.*Medias)/ }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "med", cantidad: 1 }));
+  });
+
+  it("el buscador muestra un producto por tarjeta y su grilla de color y talla", async () => {
+    catalogo = [celda("n-m", "Negro", "M", 12), celda("n-l", "Negro", "L", 0), celda("v-m", "Verde", "M", 3), variante("med", null, "Medias", 20)];
+    const { user } = montar();
+    await user.click(await screen.findByLabelText("Agregar producto de KUNCA"));
+    const tarjeta = await screen.findByRole("button", { name: /Buzo.*3 variantes.*15 u\..*S\/ 40\.00/ });
+    const tabla = () => screen.queryByRole("columnheader", { name: /Color.*Talla/ })?.closest("table") ?? null;
+    expect(tabla()).toBeNull();
+    await user.click(tarjeta);
+    const grilla = within(tabla()!);
+    expect(grilla.getByRole("columnheader", { name: /Color.*Talla/ })).toBeInTheDocument();
+    // La celda en venta muestra lo que ya tiene el pedido; sin stock se puede agregar igual.
+    expect(grilla.getByRole("button", { name: /3 u\./ })).toHaveTextContent("1");
+    await user.click(grilla.getByRole("button", { name: /bajo pedido/ }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/items$/), { variantId: "n-l", cantidad: 1 }));
+    // Queda abierta para seguir agregando.
+    expect(tabla()).not.toBeNull();
+    await user.click(screen.getByLabelText("Teléfono"));
+    expect(tabla()).toBeNull();
+  });
+
+  it("la talla sin stock de una línea se puede elegir bajo pedido", async () => {
+    tallas = [variante("v-m", "M"), { ...variante("v-l", "L"), stock: 0 }];
+    const { user } = montar();
+    const linea = await screen.findByLabelText("Variante de Casaca");
+    await user.selectOptions(linea, await within(linea).findByRole("option", { name: "L · bajo pedido" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/items\/it-1$/), { variantId: "v-l" }));
+  });
+
+  it("sin almacén en el pedido avisa que no se ve el stock", async () => {
+    catalogo = [celda("n-m", "Negro", "M", null)];
+    const { user } = montar();
+    await user.click(await screen.findByLabelText("Agregar producto de KUNCA"));
+    expect(await screen.findByText(/todavía no tiene almacén/)).toBeInTheDocument();
   });
 
   it("registra el pago con la captura pegada; al reintentar no lo duplica", async () => {
