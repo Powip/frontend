@@ -3,6 +3,7 @@
 @import "./whatsapp.css";
 @import "./crm-chat.css";
 @import "./superadmin.css";
+@import "./cod-v3.css";
 
 @custom-variant dark (&:is(.dark *));
 
