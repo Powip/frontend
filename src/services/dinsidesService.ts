@@ -129,6 +129,8 @@ export interface DinsidesShipmentInput {
   observaciones?: string;
   recojoDireccion?: string;
   recojoTurno?: "manana" | "tarde";
+  /** Registrar aunque Dinsides vea otro envío igual (`ENVIO_DUPLICADO`). Solo si la persona lo confirmó. */
+  permitirDuplicado?: boolean;
 }
 
 export interface DinsidesShipmentData {
@@ -158,6 +160,8 @@ export interface DinsidesShipmentData {
     } | null;
   } | null;
   linea_de_tiempo?: unknown;
+  /** Avisos sobre un envío aceptado: cambió la fecha, flete por confirmar… */
+  avisos?: unknown;
   /** Modo de prueba: Dinsides no da el detalle y Powip muestra su copia. */
   copiaLocal?: boolean;
   valido?: boolean;

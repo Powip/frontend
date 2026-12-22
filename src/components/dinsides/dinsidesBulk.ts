@@ -10,6 +10,13 @@ import {
   toDinsidesUiError,
 } from "@/services/dinsidesService";
 import { buildDinsidesDraft, dinsidesPhone, isGenericLima, matchDinsidesDistrict } from "./dinsidesGuide";
+import {
+  agencyChargeMessage,
+  agencyDocumentMessage,
+  isAgencyDistrict,
+  isSunday,
+  SUNDAY_MESSAGE,
+} from "./dinsidesRules";
 
 /**
  * Registro masivo en Dinsides: lógica sin pantalla. Cada pedido de la guía es una fila editable; se revisa (sin crear)
@@ -44,9 +51,31 @@ export interface BulkRow {
   ventaProvincia: string;
   /** `true` si la dirección la armó Powip con el distrito porque la venta no tenía una. */
   autoAddress: boolean;
+  /** DNI de la venta. Solo se manda si el destino es una agencia, que es donde Dinsides lo exige. */
+  documento?: string;
+  /** La persona confirmó que no es el mismo envío que Dinsides ve repetido. */
+  permitirDuplicado?: boolean;
 }
 
-export type BulkField = "nombre" | "telefono" | "distrito" | "linea" | "monto" | "contenido" | "fecha";
+/** Datos de arriba, iguales para todos los pedidos. */
+export type BulkSharedField = "contenido" | "fecha" | "servicio" | "tamano" | "recojo" | "turno";
+export type BulkField =
+  | "nombre"
+  | "telefono"
+  | "documento"
+  | "distrito"
+  | "linea"
+  | "monto"
+  | BulkSharedField;
+
+const SHARED_FIELDS: readonly string[] = [
+  "contenido",
+  "fecha",
+  "servicio",
+  "tamano",
+  "recojo",
+  "turno",
+] satisfies BulkSharedField[];
 
 export type BulkRowState = "listo" | "error" | "fallo" | "registrado";
 
@@ -61,6 +90,15 @@ export interface BulkResult {
   price?: number | null;
   /** `true` si ya existía un envío de ese pedido (no se creó otro). */
   already?: boolean;
+  /** El error no es de este pedido: les pasará a todos (fecha, recojo, cuenta de Dinsides…). */
+  common?: boolean;
+  /** Dinsides ve otro envío igual: la persona puede confirmar que son dos. */
+  duplicate?: boolean;
+  /** Avisos de Dinsides sobre el envío aceptado. */
+  notices?: string[];
+  /** Fecha y turno que asignó Dinsides (pueden no ser los pedidos). */
+  date?: string | null;
+  shift?: string | null;
 }
 
 export const BULK_PAYMENT_LABELS: Record<string, string> = {
@@ -90,6 +128,7 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
       ventaDistrito: order.customer?.district?.trim() ?? "",
       nombre: draft.nombre ?? "",
       telefono: draft.telefono ?? "",
+      documento: draft.documento ?? "",
       distrito,
       linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
       metodoCobro: draft.montoCobro ? "efectivo" : "no_cobrar",
@@ -197,9 +236,15 @@ export function localProblems(
       problems.monto =
         "Se cobra al entregar pero el monto es 0. Pon el monto o elige «Ya pagado».";
   }
+  if (isAgencyDistrict(row.distrito)) {
+    if (!row.documento?.trim()) problems.documento = agencyDocumentMessage(row.distrito);
+    if (shared.servicio === "entrega" && row.metodoCobro !== "no_cobrar")
+      problems.monto = agencyChargeMessage(row.distrito);
+  }
   if (!shared.contenido.trim()) problems.contenido = "Escribe qué lleva el paquete (arriba).";
   if (!shared.fechaEnvio) problems.fecha = "Elige la fecha de envío (arriba).";
   else if (shared.fechaEnvio < today) problems.fecha = "La fecha de envío ya pasó.";
+  else if (isSunday(shared.fechaEnvio)) problems.fecha = SUNDAY_MESSAGE;
   return problems;
 }
 
@@ -229,6 +274,9 @@ export function buildBulkInput(
   if (row.orderNumber) input.referenciaExterna = row.orderNumber;
   if (shared.recojoDireccion) input.recojoDireccion = shared.recojoDireccion;
   if (shared.recojoTurno) input.recojoTurno = shared.recojoTurno;
+  if (isAgencyDistrict(row.distrito) && row.documento?.trim())
+    input.documento = row.documento.trim();
+  if (row.permitirDuplicado) input.permitirDuplicado = true;
   return input;
 }
 
@@ -244,6 +292,12 @@ export function bulkIdempotencyKey(input: DinsidesShipmentInput): string {
 }
 
 const FIELD_MATCHERS: [RegExp, BulkField][] = [
+  // Lo de «recojo» va primero: `recojo.direccion` no es la dirección del cliente.
+  [/turno/i, "turno"],
+  [/^recojo/i, "recojo"],
+  [/^servicio/i, "servicio"],
+  [/^(tamano|medidas)/i, "tamano"],
+  [/documento/i, "documento"],
   [/telefono|celular/i, "telefono"],
   [/distrito/i, "distrito"],
   [/linea|direccion/i, "linea"],
@@ -257,6 +311,43 @@ const FIELD_MATCHERS: [RegExp, BulkField][] = [
 export function bulkFieldFor(dinsidesField: string): BulkField | null {
   for (const [pattern, field] of FIELD_MATCHERS) if (pattern.test(dinsidesField)) return field;
   return null;
+}
+
+/** Rechazos de la cuenta de la tienda, no de un pedido: repetir con los demás da lo mismo. */
+const ACCOUNT_CODES = new Set([
+  "reconnect_required",
+  "SCOPE_INSUFICIENTE",
+  "CLIENTE_NO_ACTIVO",
+  "CLIENTE_BLOQUEADO_MORA",
+  "CANAL_NO_HABILITADO",
+  "DUENO_NO_HABILITADO",
+  "ENVIO_NORMAL_NO_HABILITADO",
+  "MARCA_NO_HABILITADA",
+  "LIMITE_DIARIO",
+]);
+
+/** `true` si el error vale para todos los pedidos: solo falló un dato de arriba o es de la cuenta. */
+export function isCommonError(error: DinsidesUiError): boolean {
+  const names = Object.keys(error.fields);
+  if (!names.length) return !!error.code && ACCOUNT_CODES.has(error.code);
+  return names.every((name) => SHARED_FIELDS.includes(bulkFieldFor(name) ?? ""));
+}
+
+export interface CommonError {
+  message: string;
+  fields: Partial<Record<BulkField, string>>;
+  count: number;
+}
+
+/** El error que comparten los pedidos, para decirlo una sola vez arriba. `null` = no hay. */
+export function commonErrorOf(results: (BulkResult | undefined)[]): CommonError | null {
+  const failed = results.filter((result) => result?.common) as BulkResult[];
+  if (!failed.length) return null;
+  return {
+    message: [...new Set(failed.map((result) => result.message ?? ""))].filter(Boolean).join(" "),
+    fields: Object.assign({}, ...failed.map((result) => result.fields ?? {})),
+    count: failed.length,
+  };
 }
 
 /** Fallos que se arreglan esperando un poco; no son culpa de los datos del pedido. */
@@ -301,6 +392,8 @@ export function resultFromError(
   return {
     state,
     message,
+    ...(isCommonError(error) ? { common: true } : {}),
+    ...(error.code === "ENVIO_DUPLICADO" ? { duplicate: true } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
     ...(error.existingTrackingCode ? { trackingCode: error.existingTrackingCode } : {}),
   };

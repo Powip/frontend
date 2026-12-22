@@ -18,6 +18,7 @@ import {
   type DinsidesDistrict,
   type DinsidesPaymentMethod,
   type DinsidesService,
+  type DinsidesShipmentData,
   type DinsidesShipmentRow,
   type DinsidesSize,
   dinsidesPrice,
@@ -36,6 +37,7 @@ import {
   buildBulkRows,
   bulkIdempotencyKey,
   callWithRetry,
+  commonErrorOf,
   editBulkRow,
   localProblems,
   resultFromError,
@@ -43,6 +45,14 @@ import {
   summarize,
 } from "./dinsidesBulk";
 import { downloadMergedLabels, type LabelFailure } from "./dinsidesLabels";
+import {
+  defaultPickup,
+  firstShippingDay,
+  isAgencyDistrict,
+  pickupProblem,
+  shiftLabel,
+  shipmentNotices,
+} from "./dinsidesRules";
 
 interface Props {
   orders: OrderDetail[];
@@ -72,6 +82,18 @@ const REVIEW_POOL = { concurrency: 4, batchSize: 20, batchPauseMs: 300 };
 // Registrar es más suave: de a 2, tandas de 10 y una pausa de 1 s (≈ 60 por minuto como máximo).
 const CREATE_POOL = { concurrency: 2, batchSize: 10, batchPauseMs: 1000 };
 
+/** Tras tantos rechazos seguidos por un dato común, se deja de preguntar por los demás pedidos: darían lo mismo. */
+const COMMON_ERRORS_TO_STOP = 3;
+
+/** Lo que Dinsides decidió sobre un envío aceptado: fecha, turno y avisos. */
+const acceptedInfo = (shipment: DinsidesShipmentData) => ({
+  notices: shipmentNotices(shipment),
+  date: typeof shipment.fecha_envio === "string" ? shipment.fecha_envio.slice(0, 10) : null,
+  shift: shiftLabel(shipment.turno),
+});
+
+const dayLabel = (day: string) => day.split("-").reverse().join("/");
+
 const isLive = (row: DinsidesShipmentRow | undefined): row is DinsidesShipmentRow =>
   !!row && row.status !== "anulado";
 
@@ -99,10 +121,9 @@ export default function DinsidesBulkRegister({
     tamano: (account.sizes.find((option) => option.value === "estandar")?.value ??
       account.sizes[0]?.value ??
       "estandar") as DinsidesSize,
-    fechaEnvio: today,
+    fechaEnvio: firstShippingDay(today),
     contenido: "Pedido de la tienda",
-    recojoDireccion:
-      brandInfo?.pickupAddresses.find((address) => address.isDefault)?.alias ?? "",
+    recojoDireccion: defaultPickup(brandInfo?.pickupAddresses ?? []),
     recojoTurno: "",
   }));
   const [rows, setRows] = useState<BulkRow[]>(() => buildBulkRows(orders, districts));
@@ -119,6 +140,8 @@ export default function DinsidesBulkRegister({
   const [labelNote, setLabelNote] = useState<string | null>(null);
 
   const stopRef = useRef(false);
+  /** Rechazos por un dato común en esta corrida. */
+  const commonRef = useRef(0);
   const mountedRef = useRef(true);
   const sharedRef = useRef(shared);
   sharedRef.current = shared;
@@ -161,6 +184,9 @@ export default function DinsidesBulkRegister({
           state: "registrado",
           trackingCode: live.trackingCode,
           already: own?.state === "registrado" ? own.already : true,
+          ...(own?.state === "registrado"
+            ? { notices: own.notices, date: own.date, shift: own.shift }
+            : {}),
         };
       return own;
     },
@@ -173,6 +199,7 @@ export default function DinsidesBulkRegister({
     return map;
   }, [rows, resultOf]);
   const summary = useMemo(() => summarize(rows, effective), [rows, effective]);
+  const commonError = useMemo(() => commonErrorOf(Object.values(effective)), [effective]);
 
   const sharedProblems = useMemo(() => {
     const probe = localProblems(
@@ -194,9 +221,24 @@ export default function DinsidesBulkRegister({
       districts,
       today,
     );
-    return { contenido: probe.contenido, fecha: probe.fecha };
-  }, [shared, districts, today]);
-  const sharedOk = !sharedProblems.contenido && !sharedProblems.fecha;
+    return {
+      contenido: probe.contenido,
+      fecha: probe.fecha,
+      recojo:
+        pickupProblem(brandInfo?.pickupAddresses ?? [], shared.recojoDireccion, shared.servicio) ??
+        undefined,
+    };
+  }, [shared, districts, today, brandInfo]);
+  const sharedMessage = sharedProblems.contenido ?? sharedProblems.fecha ?? sharedProblems.recojo;
+  const sharedOk = !sharedMessage;
+  /** Marca en rojo el dato de arriba que falta o que Dinsides rechazó. */
+  const sharedInvalid = (field: BulkField) =>
+    !!sharedProblems[field as keyof typeof sharedProblems] || !!commonError?.fields[field];
+  const sharedBorder = (field: BulkField) =>
+    sharedInvalid(field) ? "border-red-400 dark:border-red-500" : "";
+  const noteFailure = (result: BulkResult) => {
+    if (result.common && ++commonRef.current >= COMMON_ERRORS_TO_STOP) stopRef.current = true;
+  };
   const running = phase !== "idle";
 
   const changeShared = <K extends keyof BulkShared>(key: K, value: BulkShared[K]) => {
@@ -249,6 +291,7 @@ export default function DinsidesBulkRegister({
         patchResult(row.orderId, {
           state: "listo",
           price: dinsidesPrice(outcome.value.shipment),
+          ...acceptedInfo(outcome.value.shipment),
         });
       } else if (
         outcome.error.code === "already_registered" ||
@@ -260,7 +303,9 @@ export default function DinsidesBulkRegister({
           trackingCode: outcome.error.existingTrackingCode ?? undefined,
         });
       } else {
-        patchResult(row.orderId, resultFromError(outcome.error, "error", row.distrito));
+        const failed = resultFromError(outcome.error, "error", row.distrito);
+        noteFailure(failed);
+        patchResult(row.orderId, failed);
       }
     } finally {
       setBusy(row.orderId, false);
@@ -270,6 +315,7 @@ export default function DinsidesBulkRegister({
   const reviewAll = async () => {
     if (running || !sharedOk) return;
     stopRef.current = false;
+    commonRef.current = 0;
     setPhase("revisando");
     setReport(null);
     setConfirming(false);
@@ -319,6 +365,7 @@ export default function DinsidesBulkRegister({
           state: "registrado",
           trackingCode: shipment.codigo,
           already: replayed,
+          ...acceptedInfo(shipment),
         });
         if (replayed) tally.yaEstaban++;
         else tally.registrados++;
@@ -335,6 +382,7 @@ export default function DinsidesBulkRegister({
         return;
       }
       const failed = resultFromError(error, "fallo", row.distrito);
+      noteFailure(failed);
       patchResult(row.orderId, failed);
       tally.fallaron.push({ orderNumber: row.orderNumber, message: failed.message ?? "Falló." });
     } finally {
@@ -345,6 +393,7 @@ export default function DinsidesBulkRegister({
   const registerRows = async (targets: BulkRow[]) => {
     if (running || !targets.length) return;
     stopRef.current = false;
+    commonRef.current = 0;
     setPhase("registrando");
     setReport(null);
     setConfirming(false);
@@ -404,6 +453,10 @@ export default function DinsidesBulkRegister({
   };
 
   const readyRows = rows.filter((row) => effective[row.orderId]?.state === "listo");
+  // Dinsides puede mover la fecha (corte del turno, día no operativo): se confirma la real.
+  const readyDates = [
+    ...new Set(readyRows.map((row) => effective[row.orderId]?.date ?? shared.fechaEnvio)),
+  ].sort();
   const failedRows = rows.filter((row) => effective[row.orderId]?.state === "fallo");
   const noAddressCount = rows.filter(
     (row) => effective[row.orderId]?.state !== "registrado" && addressMissing(row.linea),
@@ -411,6 +464,20 @@ export default function DinsidesBulkRegister({
   const autoAddressCount = rows.filter(
     (row) => effective[row.orderId]?.state !== "registrado" && row.autoAddress,
   ).length;
+
+  const reviewOneRef = useRef(reviewOne);
+  reviewOneRef.current = reviewOne;
+  /** «No es el mismo»: vuelve a revisar el pedido aceptando el parecido; después se registra como los demás. */
+  const allowDuplicate = useCallback(
+    (orderId: string) => {
+      const row = rowsRef.current.find((item) => item.orderId === orderId);
+      if (!row) return;
+      editRow(orderId, { permitirDuplicado: true });
+      stopRef.current = false;
+      void reviewOneRef.current({ ...row, permitirDuplicado: true });
+    },
+    [editRow],
+  );
 
   const registeredCodes = rows
     .map((row) => effective[row.orderId])
@@ -495,7 +562,7 @@ export default function DinsidesBulkRegister({
             value={shared.fechaEnvio}
             disabled={running}
             className="mt-1 h-8"
-            aria-invalid={!!sharedProblems.fecha}
+            aria-invalid={sharedInvalid("fecha")}
             onChange={(e) => changeShared("fechaEnvio", e.target.value)}
           />
         </label>
@@ -507,7 +574,7 @@ export default function DinsidesBulkRegister({
             maxLength={200}
             disabled={running}
             className="mt-1 h-8"
-            aria-invalid={!!sharedProblems.contenido}
+            aria-invalid={sharedInvalid("contenido")}
             onChange={(e) => changeShared("contenido", e.target.value)}
           />
         </label>
@@ -517,7 +584,8 @@ export default function DinsidesBulkRegister({
             id="dins-bulk-service"
             value={shared.servicio}
             disabled={running}
-            className="mt-1 h-8 py-0"
+            aria-invalid={sharedInvalid("servicio")}
+            className={cn("mt-1 h-8 py-0", sharedBorder("servicio"))}
             onChange={(e) => changeShared("servicio", e.target.value as DinsidesService)}
           >
             {services.map((option) => (
@@ -533,7 +601,8 @@ export default function DinsidesBulkRegister({
             id="dins-bulk-size"
             value={shared.tamano}
             disabled={running}
-            className="mt-1 h-8 py-0"
+            aria-invalid={sharedInvalid("tamano")}
+            className={cn("mt-1 h-8 py-0", sharedBorder("tamano"))}
             onChange={(e) => changeShared("tamano", e.target.value as DinsidesSize)}
           >
             {account.sizes.map((option) => (
@@ -550,7 +619,8 @@ export default function DinsidesBulkRegister({
               id="dins-bulk-pickup"
               value={shared.recojoDireccion}
               disabled={running}
-              className="mt-1 h-8 py-0"
+              aria-invalid={sharedInvalid("recojo")}
+              className={cn("mt-1 h-8 py-0", sharedBorder("recojo"))}
               onChange={(e) => changeShared("recojoDireccion", e.target.value)}
             >
               <option value="">La predeterminada</option>
@@ -572,7 +642,8 @@ export default function DinsidesBulkRegister({
               id="dins-bulk-shift"
               value={shared.recojoTurno}
               disabled={running}
-              className="mt-1 h-8 py-0"
+              aria-invalid={sharedInvalid("turno")}
+              className={cn("mt-1 h-8 py-0", sharedBorder("turno"))}
               onChange={(e) =>
                 changeShared("recojoTurno", e.target.value as BulkShared["recojoTurno"])
               }
@@ -588,12 +659,28 @@ export default function DinsidesBulkRegister({
         ) : (
           <span />
         )}
-        {(sharedProblems.contenido || sharedProblems.fecha) && (
+        {sharedMessage && (
           <p className="col-span-full text-xs text-red-600 dark:text-red-400" role="alert">
-            {sharedProblems.contenido ?? sharedProblems.fecha}
+            {sharedMessage}
           </p>
         )}
       </div>
+
+      {commonError && !running && (
+        <div
+          className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+          role="alert"
+          data-testid="dins-bulk-common-error"
+        >
+          <p className="font-semibold">Dinsides no acepta estos envíos por algo que vale para todos:</p>
+          <p>{commonError.message}</p>
+          <p className="mt-1 text-xs">
+            {Object.keys(commonError.fields).length > 0
+              ? "Corrige arriba el dato marcado en rojo y toca «Revisar todos» otra vez."
+              : "No es un error de los pedidos. Cuando esté resuelto, toca «Revisar todos» otra vez."}
+          </p>
+        </div>
+      )}
 
       {noAddressCount > 0 && (
         <p
@@ -676,7 +763,7 @@ export default function DinsidesBulkRegister({
         >
           <span>
             Vas a registrar <b>{readyRows.length}</b> {readyRows.length === 1 ? "envío" : "envíos"}{" "}
-            en Dinsides para el <b>{shared.fechaEnvio.split("-").reverse().join("/")}</b>.
+            en Dinsides para el <b>{readyDates.map(dayLabel).join(" y el ")}</b>.
             {summary.sinRevisar + summary.conError > 0 &&
               ` Los otros ${summary.sinRevisar + summary.conError} no se registran: corrígelos y vuelve a revisarlos.`}
           </span>
@@ -801,6 +888,7 @@ export default function DinsidesBulkRegister({
                 paymentMethods={account.paymentMethods}
                 onEdit={editRow}
                 onLabel={downloadOneLabel}
+                onAllowDuplicate={allowDuplicate}
               />
             ))}
             {visible.length === 0 && (
@@ -826,6 +914,7 @@ interface RowProps {
   paymentMethods: DinsidesAccount["paymentMethods"];
   onEdit: (orderId: string, patch: Partial<BulkRow>) => void;
   onLabel: (trackingCode: string) => void;
+  onAllowDuplicate: (orderId: string) => void;
 }
 
 const BulkTableRow = memo(function BulkTableRow({
@@ -837,10 +926,12 @@ const BulkTableRow = memo(function BulkTableRow({
   paymentMethods,
   onEdit,
   onLabel,
+  onAllowDuplicate,
 }: RowProps) {
   const registered = result?.state === "registrado";
   const failed = result?.state === "error" || result?.state === "fallo";
   const fieldError = (field: BulkField) => (failed ? result?.fields?.[field] : undefined);
+  const accepted = registered || result?.state === "listo";
   const disabled = registered || locked;
   const charges = row.metodoCobro !== "no_cobrar";
   const payments = ["no_cobrar", ...paymentMethods.map((p) => p.value).filter((v) => v !== "no_cobrar")];
@@ -899,6 +990,18 @@ const BulkTableRow = memo(function BulkTableRow({
               </option>
             ))}
           </FieldSelect>
+          {isAgencyDistrict(row.distrito) && (
+            <Input
+              aria-label={`Documento del pedido ${row.orderNumber}`}
+              value={row.documento ?? ""}
+              maxLength={20}
+              placeholder="DNI de quien recibe"
+              disabled={disabled}
+              aria-invalid={!!fieldError("documento")}
+              className={cn("mt-1 h-8 px-2 text-xs", invalid("documento"))}
+              onChange={(e) => onEdit(row.orderId, { documento: e.target.value })}
+            />
+          )}
         </td>
         <td className="px-2 py-1">
           <Input
@@ -991,6 +1094,22 @@ const BulkTableRow = memo(function BulkTableRow({
             ) : (
               <Badge variant="outline">Sin revisar</Badge>
             )}
+            {accepted && result?.date && (
+              <span className="text-[11px] text-gray-500 dark:text-slate-400">
+                Sale el {dayLabel(result.date)}
+                {result.shift ? ` ${result.shift}` : ""}
+              </span>
+            )}
+            {accepted &&
+              result?.notices?.map((notice) => (
+                <span
+                  key={notice}
+                  className="text-[11px] leading-tight text-yellow-800 dark:text-yellow-300"
+                  data-testid={`dins-bulk-notice-${row.orderId}`}
+                >
+                  {notice}
+                </span>
+              ))}
           </div>
         </td>
       </tr>
@@ -1001,7 +1120,21 @@ const BulkTableRow = memo(function BulkTableRow({
         >
           <td />
           <td colSpan={6} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
-            {result.message}
+            {result.common ? "Mira el aviso rojo de arriba: es el mismo dato para todos." : result.message}
+            {result.duplicate && (
+              <span className="mt-1 block">
+                {result.trackingCode ? `El otro envío es ${result.trackingCode}. ` : ""}
+                <button
+                  type="button"
+                  className="font-semibold underline underline-offset-2 disabled:opacity-50"
+                  disabled={locked || busy}
+                  onClick={() => onAllowDuplicate(row.orderId)}
+                  data-testid={`dins-bulk-duplicate-${row.orderId}`}
+                >
+                  No es el mismo, revisar y registrar igual
+                </button>
+              </span>
+            )}
           </td>
         </tr>
       )}
