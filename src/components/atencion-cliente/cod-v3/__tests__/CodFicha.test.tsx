@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
@@ -219,4 +219,13 @@ describe("ficha del lead", () => {
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByLabelText("DNI")).toBeInTheDocument();
   });
+});
+
+it("si el lead pasó a otra asesora con la ficha abierta, lo dice y deja de editar", async () => {
+  montar();
+  expect(await screen.findByLabelText("Teléfono")).toBeEnabled();
+  get.mockImplementation(() => Promise.reject({ response: { status: 403, data: { message: "Lo está gestionando Nicol Vargas." } } }) as never);
+  await act(() => client.invalidateQueries({ queryKey: ["cod", "ficha"] }));
+  expect(await screen.findByText(/Este lead ya no está contigo. Lo está gestionando Nicol Vargas./)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Confirmar venta/ })).not.toBeInTheDocument();
 });

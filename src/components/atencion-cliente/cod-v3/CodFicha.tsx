@@ -29,7 +29,9 @@ export function CodFicha({ contexto, id, onCerrar }: { contexto: ContextoCod; id
   const [sinAdelanto, setSinAdelanto] = useState(false);
   const borradores = useRef(new Set<string>());
   const acciones = { ocupado, accion, ejecutar };
-  const editable = !!ficha?.abierto && ficha.puede.gestionar;
+  // Se reasignó con la ficha abierta: lo que se ve quedó viejo y el servidor ya no acepta cambios.
+  const perdida = !!ficha && (error as { response?: { status?: number } } | null)?.response?.status === 403;
+  const editable = !!ficha?.abierto && ficha.puede.gestionar && !perdida;
 
   const onBorrador = useCallback((etiqueta: string, pendiente: boolean) => { if (pendiente) borradores.current.add(etiqueta); else borradores.current.delete(etiqueta); }, []);
   const guardarCampo = useCallback(async (etiqueta: string, tarea: () => Promise<FichaCod>) => {
@@ -80,6 +82,7 @@ export function CodFicha({ contexto, id, onCerrar }: { contexto: ContextoCod; id
                 onTomar={() => void ejecutar(async () => { await tomarLeadCod(id); await refrescarTodo(); }, "No se pudo tomar el lead.")} />
               <div className="db">
                 <div className="col">
+                  {perdida ? <div className="note w" role="alert">Este lead ya no está contigo. {apiErrorMessage(error, "Pasó a otra asesora.")}</div> : null}
                   <Cierre ficha={ficha} ocupado={ocupado} onReabrir={() => void accion(() => reabrirLeadCod(id), "No se pudo reabrir.")} />
                   <CodFichaDatos {...campos} ficha={ficha} lista={completa("datos")} onGuardar={(etiqueta, datos) => guardarCampo(etiqueta, () => guardarClienteCod(id, datos))} />
                   <CodFichaProductos ficha={ficha} editable={editable} lista={completa("productos")} acciones={acciones} />

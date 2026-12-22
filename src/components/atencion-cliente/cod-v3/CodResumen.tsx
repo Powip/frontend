@@ -101,3 +101,24 @@ export function AlertaCod({ alertas, gestor, ahora, onAbrir, onAgenda }: {
     </div>
   );
 }
+
+/** Lo que se está quedando: leads sin asesora y pagos que no llegan. */
+export function AvisosCod({ avisos: a, onLibres, onPagos }: { avisos: ResumenCod["avisos"]; onLibres: () => void; onPagos: () => void }) {
+  const varios = (n: number, uno: string, muchos: string) => (n === 1 ? `1 lead ${uno}` : `${n} leads ${muchos}`);
+  return (
+    <>
+      {a.sinAsignar ? (
+        <div className="note w" role="status">
+          <span className="crece">{varios(a.sinAsignar, "lleva", "llevan")} más de 15 min sin asesora.</span>
+          <button type="button" className="btn sm" onClick={onLibres}>Ver sin asignar</button>
+        </div>
+      ) : null}
+      {a.pagosVencidos ? (
+        <div className="note w" role="status">
+          <span className="crece">{varios(a.pagosVencidos, "espera", "esperan")} el pago hace más de {a.pagoVenceH} h. Escríbeles otra vez o cierra el lead.</span>
+          <button type="button" className="btn sm" onClick={onPagos}>Ver esperando pago</button>
+        </div>
+      ) : null}
+    </>
+  );
+}

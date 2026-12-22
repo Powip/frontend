@@ -1,5 +1,5 @@
 import { toWhatsAppDigits } from "@/lib/phone";
-import type { LeadCod, TipoSeguimiento } from "@/services/codService";
+import type { TipoSeguimiento } from "@/services/codService";
 
 /** Reglas de texto, tiempo y color de Gestión COD v3. La hora es siempre la de Lima (UTC−5, sin horario de verano). */
 const MIN = 60_000;

@@ -6,8 +6,9 @@ import { useAhora, useLeadsCod, useRefrescarCod, useResumenCod } from "@/hooks/u
 import { apiErrorMessage } from "@/lib/orderStock";
 import { asignarLeadsCod, cambiarEstadoLeadsCod, type ContextoCod, type EstadoCod, type LeadCod, type OrdenCod, tomarLeadCod, type VistaCod } from "@/services/codService";
 import { FechaDialogo, WhatsAppDialogo } from "./CodDialogos";
-import { AlertaCod, EquipoCod, KpisCod, RepartoCod } from "./CodResumen";
+import { AlertaCod, AvisosCod, EquipoCod, KpisCod, RepartoCod } from "./CodResumen";
 import { CodTabla } from "./CodTabla";
+import { useAvisosCod } from "./useAvisosCod";
 
 /** El servidor acepta hasta 100 por acción. */
 const MAX_EN_GRUPO = 100;
@@ -42,6 +43,9 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto 
 
   const alcance = { tienda: tienda || undefined, vista: f.vista, asesora: f.asesora || undefined, anteriores: f.anteriores || undefined } as const;
   const resumen = useResumenCod(alcance).data;
+  const verAgenda = () => filtrar({ vista: "agenda", asesora: "", estado: "abiertos" });
+  const esperandoPago = contexto.estados.find((e) => e.codigo === "esperando_pago")?.id ?? "abiertos";
+  useAvisosCod({ sonar: resumen?.avisos.sonar, gestor, onAbrir: onAbrirLead, onAgenda: verAgenda });
   const lista = useLeadsCod({ ...alcance, estado: f.estado, q: q || undefined, orden: f.orden, pagina: f.pagina });
   const filas = lista.data?.items ?? [];
   // Si la página quedó vacía (los leads salieron), se vuelve a la última que existe.
@@ -114,7 +118,9 @@ export function CodBandeja({ contexto, tienda, onAbrirLead, onConfigurarReparto 
             onAsesora={(id) => filtrar({ vista: "equipo", asesora: id, estado: "abiertos" })}
             onTodas={() => filtrar({ vista: "equipo", asesora: "", estado: "abiertos" })} />
           <RepartoCod reparto={resumen.reparto} onCambiar={gestor ? onConfigurarReparto : undefined} />
-          <AlertaCod alertas={resumen.alertas} gestor={gestor} ahora={ahora} onAbrir={onAbrirLead} onAgenda={() => filtrar({ vista: "agenda", asesora: "", estado: "abiertos" })} />
+          <AlertaCod alertas={resumen.alertas} gestor={gestor} ahora={ahora} onAbrir={onAbrirLead} onAgenda={verAgenda} />
+          <AvisosCod avisos={resumen.avisos} onLibres={() => filtrar({ vista: "libres", asesora: "", estado: "abiertos" })}
+            onPagos={() => filtrar({ vista: base, asesora: "", estado: esperandoPago })} />
         </>
       ) : null}
 

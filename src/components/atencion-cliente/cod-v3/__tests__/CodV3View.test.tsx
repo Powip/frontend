@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import axiosAuth from "@/lib/axiosAuth";
+import { playTone, unlockSound } from "@/lib/crmSound";
 import type { LeadCod, ResumenCod } from "@/services/codService";
 import { CodV3View } from "../CodV3View";
 import { contexto, ficha, lead, NICOL, resumen, T1 } from "./fixtures";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
-jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
+jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));
 
 const get = jest.mocked(axiosAuth.get);
 const post = jest.mocked(axiosAuth.post);
@@ -25,7 +27,7 @@ function montar(rol: "gestor" | "asesora", leads: LeadCod[] = [lead()], extra: P
 /** Parámetros con los que se pidió la lista por última vez. */
 const pedido = () => get.mock.calls.filter(([url]) => String(url).endsWith("/cod/leads")).at(-1)?.[1]?.params;
 
-beforeEach(() => { jest.clearAllMocks(); post.mockResolvedValue({ data: {} } as never); });
+beforeEach(() => { jest.clearAllMocks(); sessionStorage.clear(); post.mockResolvedValue({ data: {} } as never); });
 afterEach(() => client.clear());
 
 describe("Bandeja de la asesora", () => {
@@ -145,5 +147,51 @@ describe("Bandeja del supervisor", () => {
   it("la presencia la marca quien atiende", async () => {
     montar("asesora");
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/presencia$/), {}));
+  });
+});
+
+describe("avisos", () => {
+  const suena = (id: string, cliente: string, extra = {}) => ({ id, cliente, tipo: "tarde" as const, venceAt: "2026-12-22T15:00:00.000Z", asesora: "Nicol Vargas", ...extra });
+  const avisos = (extra: Partial<ResumenCod["avisos"]>) => ({ avisos: { sonar: [], sinAsignar: 0, pagosVencidos: 0, pagoVenceH: 48, ...extra } });
+
+  it("a la hora acordada suena una sola vez y deja abrir la ficha", async () => {
+    montar("asesora", [lead()], avisos({ sonar: [suena("lead-1", "Luis Soto")] }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    const [texto, opciones] = jest.mocked(toast.info).mock.calls[0];
+    expect(texto).toBe("🔔 📞 Luis — es la hora acordada");
+    expect(playTone).toHaveBeenCalledTimes(1);
+    const accion = opciones?.action as unknown as { onClick: () => void };
+    act(() => accion.onClick());
+    expect(await screen.findByRole("dialog", { name: /ORD-163800/ })).toBeInTheDocument();
+    await act(() => client.invalidateQueries({ queryKey: ["cod", "resumen"] }));
+    expect(toast.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("si reprograman el mismo lead, vuelve a sonar a la nueva hora", async () => {
+    sessionStorage.setItem("cod-avisos", JSON.stringify(["lead-1|2026-12-22T14:00:00.000Z"]));
+    montar("asesora", [lead()], avisos({ sonar: [suena("lead-1", "Luis Soto")] }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+  });
+
+  it("varios a la vez salen en un solo aviso; a la supervisora le dice que nadie los atendió", async () => {
+    montar("gestor", [lead()], avisos({ sonar: [suena("a", "Luis Soto"), suena("b", "Ana Paz", { tipo: "pago" })] }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(toast.info).mock.calls[0][0]).toBe("🔔 📞 Luis (Nicol), 💰 Ana (Nicol) — siguen sin atender");
+  });
+
+  it("pide el permiso de sonido con el primer clic", async () => {
+    const { user } = montar("asesora");
+    await user.click(await screen.findByText("Mis ventas hoy"));
+    expect(unlockSound).toHaveBeenCalled();
+  });
+
+  it("avisa de los leads sin asesora y de los pagos que no llegan, y lleva a verlos", async () => {
+    const { user } = montar("gestor", [lead()], avisos({ sinAsignar: 3, pagosVencidos: 2 }));
+    expect(await screen.findByText(/3 leads llevan más de 15 min sin asesora/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ver sin asignar" }));
+    await waitFor(() => expect(pedido()).toMatchObject({ vista: "libres" }));
+    expect(screen.getByText(/2 leads esperan el pago hace más de 48 h/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ver esperando pago" }));
+    await waitFor(() => expect(pedido()).toMatchObject({ vista: "equipo", estado: "e-ep" }));
   });
 });

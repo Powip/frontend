@@ -89,6 +89,11 @@ export interface ResumenCod {
     conectadas: string[]; ausente: boolean;
   };
   alertas: { total: number; items: { id: string; cliente: string; tipo: TipoSeguimiento; venceAt: string; asesora: string | null }[] };
+  avisos: {
+    /** Seguimientos que acaban de llegar a su hora: suenan una vez. */
+    sonar: { id: string; cliente: string; tipo: TipoSeguimiento; venceAt: string; asesora: string | null }[];
+    sinAsignar: number; pagosVencidos: number; pagoVenceH: number;
+  };
 }
 
 export interface FiltroResumenCod { tienda?: string; vista?: VistaCod; asesora?: string; anteriores?: true }

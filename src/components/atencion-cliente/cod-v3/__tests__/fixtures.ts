@@ -11,6 +11,7 @@ const estado = (id: string, nombre: string, tipo: "entrada" | "gestion" | "ganad
 export const ESTADOS = [
   estado("e-pc", "Por confirmar", "entrada"),
   estado("e-co", "Contactado", "gestion"),
+  estado("e-ep", "Esperando pago", "gestion", { codigo: "esperando_pago" }),
   estado("e-re", "Reprogramado", "gestion", { pideFecha: true }),
   estado("e-ok", "Confirmado", "ganado"),
   estado("e-an", "Duplicado", "perdido"),
@@ -37,7 +38,7 @@ export const resumen = (rol: "gestor" | "asesora", extra: Partial<ResumenCod> = 
   anteriores: 40,
   equipo: rol === "gestor" ? [{ id: NICOL, nombre: "Nicol Vargas", conectada: true, recibeLeads: true, abiertos: 7, vencidos: 1, seguimientosVencidos: 2, confirmadosHoy: 3, efectividadHoy: 60 }] : null,
   reparto: { modo: "auto", reasignar: true, reasignarMin: 30, reasignarDestino: "siguiente", conectadas: ["Nicol Vargas"], ausente: false },
-  alertas: { total: 0, items: [] }, ...extra,
+  alertas: { total: 0, items: [] }, avisos: { sonar: [], sinAsignar: 0, pagosVencidos: 0, pagoVenceH: 48 }, ...extra,
 });
 
 export const COU_SH = "33333333-3333-4333-8333-333333333333";
