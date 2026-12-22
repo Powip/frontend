@@ -1,7 +1,28 @@
+import type { AxiosRequestConfig } from "axios";
 import axiosAuth from "@/lib/axiosAuth";
 
 /** Gestión COD v3 (FEAT-42): contrato de `cod/*` en ms-ventas. La empresa y el usuario salen del token. */
 const COD = `${process.env.NEXT_PUBLIC_API_VENTAS}/cod`;
+
+/** Sin límite, una pantalla puede quedar «cargando» para siempre si el servidor no contesta. */
+const LEER_MS = 20_000;
+const GUARDAR_MS = 45_000;
+const SUBIR_MS = 120_000;
+
+/** Que no haya respuesta no quiere decir que no se haya guardado. */
+async function guardando<T>(pedido: Promise<T>): Promise<T> {
+  try { return await pedido; } catch (error) {
+    if ((error as { code?: string } | null)?.code !== "ECONNABORTED") throw error;
+    throw Object.assign(new Error("Sin respuesta"), { response: { data: { message: "El servidor tardó demasiado en responder. Revisa si se guardó antes de repetirlo." } } });
+  }
+}
+const http = {
+  get: <T>(url: string, config?: AxiosRequestConfig) => axiosAuth.get<T>(url, { timeout: LEER_MS, ...config }),
+  post: <T>(url: string, cuerpo?: unknown) => guardando(axiosAuth.post<T>(url, cuerpo, { timeout: cuerpo instanceof FormData ? SUBIR_MS : GUARDAR_MS })),
+  put: <T>(url: string, cuerpo?: unknown, config?: AxiosRequestConfig) => guardando(axiosAuth.put<T>(url, cuerpo, { timeout: GUARDAR_MS, ...config })),
+  patch: <T>(url: string, cuerpo?: unknown) => guardando(axiosAuth.patch<T>(url, cuerpo, { timeout: GUARDAR_MS })),
+  delete: <T>(url: string, config?: AxiosRequestConfig) => guardando(axiosAuth.delete<T>(url, { timeout: GUARDAR_MS, ...config })),
+};
 
 export type TipoEstadoCod = "entrada" | "gestion" | "ganado" | "perdido";
 export type TipoSeguimiento = "tarde" | "dia" | "pago";
@@ -172,83 +193,83 @@ export interface CorreccionCod {
 export interface VentaConfirmada { numero: string; vendedor: string; total: number; upsell: number }
 
 export const getContextoCod = async (signal?: AbortSignal) =>
-  (await axiosAuth.get<ContextoCod | { habilitado: false }>(`${COD}/contexto`, { signal })).data;
+  (await http.get<ContextoCod | { habilitado: false }>(`${COD}/contexto`, { signal })).data;
 export const getLeadsCod = async (params: FiltroLeadsCod, signal?: AbortSignal) =>
-  (await axiosAuth.get<PaginaLeads>(`${COD}/leads`, { params, signal })).data;
+  (await http.get<PaginaLeads>(`${COD}/leads`, { params, signal })).data;
 export const getResumenCod = async (params: FiltroResumenCod, signal?: AbortSignal) =>
-  (await axiosAuth.get<ResumenCod>(`${COD}/resumen`, { params, signal })).data;
-export const tomarLeadCod = async (id: string) => { await axiosAuth.post(`${COD}/leads/${id}/tomar`); };
+  (await http.get<ResumenCod>(`${COD}/resumen`, { params, signal })).data;
+export const tomarLeadCod = async (id: string) => { await http.post(`${COD}/leads/${id}/tomar`); };
 export const asignarLeadsCod = async (ids: string[], asesoraId: string) =>
-  (await axiosAuth.post<{ asignados: number; omitidos: number }>(`${COD}/leads/asignar`, { ids, asesoraId })).data;
+  (await http.post<{ asignados: number; omitidos: number }>(`${COD}/leads/asignar`, { ids, asesoraId })).data;
 export const cambiarEstadoLeadsCod = async (cuerpo: { ids: string[]; estadoId: string; nota?: string; venceAt?: string }) =>
-  (await axiosAuth.post<ResultadoEstado>(`${COD}/leads/estado`, cuerpo)).data;
+  (await http.post<ResultadoEstado>(`${COD}/leads/estado`, cuerpo)).data;
 /** Sin `ausente`, solo mantiene «conectada». */
-export const presenciaCod = async (ausente?: boolean) => { await axiosAuth.post(`${COD}/presencia`, ausente === undefined ? {} : { ausente }); };
+export const presenciaCod = async (ausente?: boolean) => { await http.post(`${COD}/presencia`, ausente === undefined ? {} : { ausente }); };
 
 /** Ficha del lead (T3). Cada acción devuelve la ficha como quedó; `confirmar`, el resumen de la venta. */
 const LEAD = (id: string) => `${COD}/leads/${id}`;
-export const getFichaCod = async (id: string, signal?: AbortSignal) => (await axiosAuth.get<FichaCod>(LEAD(id), { signal })).data;
-export const guardarClienteCod = async (id: string, datos: DatosCliente) => (await axiosAuth.patch<FichaCod>(LEAD(id), datos)).data;
-export const guardarEnvioCod = async (id: string, envio: CambioEnvio) => (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/envio`, envio)).data;
-export const agregarNotaCod = async (id: string, texto: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/notas`, { texto })).data;
+export const getFichaCod = async (id: string, signal?: AbortSignal) => (await http.get<FichaCod>(LEAD(id), { signal })).data;
+export const guardarClienteCod = async (id: string, datos: DatosCliente) => (await http.patch<FichaCod>(LEAD(id), datos)).data;
+export const guardarEnvioCod = async (id: string, envio: CambioEnvio) => (await http.patch<FichaCod>(`${LEAD(id)}/envio`, envio)).data;
+export const agregarNotaCod = async (id: string, texto: string) => (await http.post<FichaCod>(`${LEAD(id)}/notas`, { texto })).data;
 export const agendarCod = async (id: string, cuerpo: { tipo: TipoSeguimiento; venceAt: string; nota?: string }) =>
-  (await axiosAuth.post<FichaCod>(`${LEAD(id)}/seguimiento`, cuerpo)).data;
-export const cerrarSeguimientoCod = async (id: string, estado: "hecho" | "cancelado") => (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/seguimiento`, { estado })).data;
+  (await http.post<FichaCod>(`${LEAD(id)}/seguimiento`, cuerpo)).data;
+export const cerrarSeguimientoCod = async (id: string, estado: "hecho" | "cancelado") => (await http.patch<FichaCod>(`${LEAD(id)}/seguimiento`, { estado })).data;
 /** Solo anota que se le escribió: el mensaje sale por WhatsApp Web. */
-export const anotarRecordatorioCod = async (id: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/recordatorio`)).data;
+export const anotarRecordatorioCod = async (id: string) => (await http.post<FichaCod>(`${LEAD(id)}/recordatorio`)).data;
 /** Con `promoId`, entra al precio de la promo del día. */
 export const agregarItemCod = async (id: string, variantId: string, cantidad: number, promoId?: string) =>
-  (await axiosAuth.post<FichaCod>(`${LEAD(id)}/items`, { variantId, cantidad, ...(promoId ? { promoId } : {}) })).data;
-export const getPromosLeadCod = async (id: string, signal?: AbortSignal) => (await axiosAuth.get<PromoOfrecida[]>(`${LEAD(id)}/promos`, { signal })).data;
+  (await http.post<FichaCod>(`${LEAD(id)}/items`, { variantId, cantidad, ...(promoId ? { promoId } : {}) })).data;
+export const getPromosLeadCod = async (id: string, signal?: AbortSignal) => (await http.get<PromoOfrecida[]>(`${LEAD(id)}/promos`, { signal })).data;
 export const cambiarItemCod = async (id: string, itemId: string, cambio: { variantId?: string; cantidad?: number }) =>
-  (await axiosAuth.patch<FichaCod>(`${LEAD(id)}/items/${itemId}`, cambio)).data;
-export const quitarItemCod = async (id: string, itemId: string) => (await axiosAuth.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
+  (await http.patch<FichaCod>(`${LEAD(id)}/items/${itemId}`, cambio)).data;
+export const quitarItemCod = async (id: string, itemId: string) => (await http.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
 /** Repetir `capturaId` no duplica el pago. */
 export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura: File }) => {
   const cuerpo = new FormData();
   cuerpo.append("capturaId", pago.capturaId); cuerpo.append("monto", String(pago.monto)); cuerpo.append("metodo", pago.metodo);
   cuerpo.append("operacion", pago.operacion); cuerpo.append("file", pago.captura);
-  return (await axiosAuth.post<FichaCod>(`${LEAD(id)}/pagos`, cuerpo)).data;
+  return (await http.post<FichaCod>(`${LEAD(id)}/pagos`, cuerpo)).data;
 };
 export const adjuntarCapturaCod = async (id: string, pagoId: string, captura: File) => {
   const cuerpo = new FormData();
   cuerpo.append("file", captura);
-  return (await axiosAuth.post<FichaCod>(`${LEAD(id)}/pagos/${pagoId}/captura`, cuerpo)).data;
+  return (await http.post<FichaCod>(`${LEAD(id)}/pagos/${pagoId}/captura`, cuerpo)).data;
 };
-export const reabrirLeadCod = async (id: string) => (await axiosAuth.post<FichaCod>(`${LEAD(id)}/reabrir`)).data;
+export const reabrirLeadCod = async (id: string) => (await http.post<FichaCod>(`${LEAD(id)}/reabrir`)).data;
 export const confirmarVentaCod = async (id: string, cuerpo: { totalEsperado: number; sinAdelantoMotivo?: string }) =>
-  (await axiosAuth.post<VentaConfirmada>(`${LEAD(id)}/confirmar`, cuerpo)).data;
+  (await http.post<VentaConfirmada>(`${LEAD(id)}/confirmar`, cuerpo)).data;
 export const getProductosCod = async (id: string, q: string, signal?: AbortSignal) =>
-  (await axiosAuth.get<ProductoCod[]>(`${LEAD(id)}/productos`, { params: { q }, signal })).data;
+  (await http.get<ProductoCod[]>(`${LEAD(id)}/productos`, { params: { q }, signal })).data;
 export const getVariantesCod = async (id: string, itemId: string, signal?: AbortSignal) =>
-  (await axiosAuth.get<ProductoCod[]>(`${LEAD(id)}/items/${itemId}/variantes`, { signal })).data;
-export const getCouriersCod = async (signal?: AbortSignal) => (await axiosAuth.get<CourierCod[]>(`${COD}/couriers`, { signal })).data;
+  (await http.get<ProductoCod[]>(`${LEAD(id)}/items/${itemId}/variantes`, { signal })).data;
+export const getCouriersCod = async (signal?: AbortSignal) => (await http.get<CourierCod[]>(`${COD}/couriers`, { signal })).data;
 export const getAgenciasCod = async (params: { departamento?: string; provincia?: string }, signal?: AbortSignal) =>
-  (await axiosAuth.get<AgenciaCod[]>(`${COD}/agencias`, { params, signal })).data;
-export const getAsesorasCod = async (signal?: AbortSignal) => (await axiosAuth.get<AsesoraCod[]>(`${COD}/asesoras`, { signal })).data;
+  (await http.get<AgenciaCod[]>(`${COD}/agencias`, { params, signal })).data;
+export const getAsesorasCod = async (signal?: AbortSignal) => (await http.get<AsesoraCod[]>(`${COD}/asesoras`, { signal })).data;
 
 export const getCorreccionesCod = async (params: { tienda?: string; pagina: number }, signal?: AbortSignal) =>
-  (await axiosAuth.get<{ items: CorreccionCod[]; total: number; pagina: number; paginas: number }>(`${COD}/correcciones`, { params, signal })).data;
+  (await http.get<{ items: CorreccionCod[]; total: number; pagina: number; paginas: number }>(`${COD}/correcciones`, { params, signal })).data;
 
 const deTienda = (tienda: string) => (tienda ? { tienda } : {});
 export const getConfigCod = async (tienda: string, signal?: AbortSignal) =>
-  (await axiosAuth.get<ConfigCodGuardada>(`${COD}/config`, { params: deTienda(tienda), signal })).data;
-export const guardarConfigCod = async (tienda: string, cambios: CambiosConfigCod) => { await axiosAuth.put(`${COD}/config`, cambios, { params: deTienda(tienda) }); };
+  (await http.get<ConfigCodGuardada>(`${COD}/config`, { params: deTienda(tienda), signal })).data;
+export const guardarConfigCod = async (tienda: string, cambios: CambiosConfigCod) => { await http.put(`${COD}/config`, cambios, { params: deTienda(tienda) }); };
 export const editarAsesoraCod = async (id: string, cambio: Partial<Pick<AsesoraCod, "recibeLeads" | "topeAbiertos" | "tiendas">>) => {
-  await axiosAuth.patch(`${COD}/asesoras/${id}`, cambio);
+  await http.patch(`${COD}/asesoras/${id}`, cambio);
 };
-export const crearEstadoCod = async (estado: Required<CambioEstadoCod> & { tipo: "gestion" | "perdido" }) => { await axiosAuth.post(`${COD}/estados`, estado); };
-export const editarEstadoCod = async (id: string, cambio: CambioEstadoCod) => { await axiosAuth.patch(`${COD}/estados/${id}`, cambio); };
+export const crearEstadoCod = async (estado: Required<CambioEstadoCod> & { tipo: "gestion" | "perdido" }) => { await http.post(`${COD}/estados`, estado); };
+export const editarEstadoCod = async (id: string, cambio: CambioEstadoCod) => { await http.patch(`${COD}/estados/${id}`, cambio); };
 export const quitarEstadoCod = async (id: string, destinoId: string) =>
-  (await axiosAuth.delete<{ movidos: number }>(`${COD}/estados/${id}`, { data: { destinoId } })).data;
-export const getPromosCod = async (signal?: AbortSignal) => (await axiosAuth.get<PromoCod[]>(`${COD}/promos`, { signal })).data;
+  (await http.delete<{ movidos: number }>(`${COD}/estados/${id}`, { data: { destinoId } })).data;
+export const getPromosCod = async (signal?: AbortSignal) => (await http.get<PromoCod[]>(`${COD}/promos`, { signal })).data;
 export const getProductosPromoCod = async (q: string, signal?: AbortSignal) =>
-  (await axiosAuth.get<ProductoPromo[]>(`${COD}/promos/productos`, { params: { q }, signal })).data;
+  (await http.get<ProductoPromo[]>(`${COD}/promos/productos`, { params: { q }, signal })).data;
 export const crearPromoCod = async (promo: { tiendaId: string; productoId: string; variantId?: string; precio: number; mensaje?: string }) => {
-  await axiosAuth.post(`${COD}/promos`, promo);
+  await http.post(`${COD}/promos`, promo);
 };
-export const editarPromoCod = async (id: string, cambio: { precio?: number; mensaje?: string | null; activa?: boolean }) => { await axiosAuth.patch(`${COD}/promos/${id}`, cambio); };
-export const quitarPromoCod = async (id: string) => { await axiosAuth.delete(`${COD}/promos/${id}`); };
+export const editarPromoCod = async (id: string, cambio: { precio?: number; mensaje?: string | null; activa?: boolean }) => { await http.patch(`${COD}/promos/${id}`, cambio); };
+export const quitarPromoCod = async (id: string) => { await http.delete(`${COD}/promos/${id}`); };
 
 /* Reportes: Movimientos, Cierre del día y Upsell. Los días son de Lima (`aaaa-mm-dd`). */
 export interface FiltroPeriodoCod { desde: string; hasta: string; tienda?: string }
@@ -290,11 +311,11 @@ export interface UpsellCod {
   productos: { producto: string; unidades: number; monto: number }[];
 }
 
-export const getMovimientosCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await axiosAuth.get<MovimientosCod>(`${COD}/movimientos`, { params, signal })).data;
-export const getDetalleMovimientosCod = async (params: FiltroPeriodoCod) => (await axiosAuth.get<DetalleMovimientoCod[]>(`${COD}/movimientos/detalle`, { params })).data;
-export const getCierreCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await axiosAuth.get<CierreCod>(`${COD}/cierre`, { params, signal })).data;
-export const guardarCierreCod = async (cierre: FiltroPeriodoCod & { publicidad: GastoCod[]; regularizacion?: RegularizacionCod }) => { await axiosAuth.post(`${COD}/cierre`, cierre); };
-export const getUpsellCod = async (params: FiltroPeriodoCod & { asesora?: string }, signal?: AbortSignal) => (await axiosAuth.get<UpsellCod>(`${COD}/upsell`, { params, signal })).data;
+export const getMovimientosCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await http.get<MovimientosCod>(`${COD}/movimientos`, { params, signal })).data;
+export const getDetalleMovimientosCod = async (params: FiltroPeriodoCod) => (await http.get<DetalleMovimientoCod[]>(`${COD}/movimientos/detalle`, { params })).data;
+export const getCierreCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await http.get<CierreCod>(`${COD}/cierre`, { params, signal })).data;
+export const guardarCierreCod = async (cierre: FiltroPeriodoCod & { publicidad: GastoCod[]; regularizacion?: RegularizacionCod }) => { await http.post(`${COD}/cierre`, cierre); };
+export const getUpsellCod = async (params: FiltroPeriodoCod & { asesora?: string }, signal?: AbortSignal) => (await http.get<UpsellCod>(`${COD}/upsell`, { params, signal })).data;
 
 /* Llamadas que Operaciones pide sobre ventas ya confirmadas, antes de salir a ruta. No son leads. */
 export type EstadoLlamadaOps = "por_coordinar" | "no_contesta" | "reprogramado" | "listo_ruta";
@@ -306,8 +327,8 @@ export interface LlamadasOps { conteos: Record<EstadoLlamadaOps, number>; items:
 export interface FiltroLlamadasOps { estado: EstadoLlamadaOps; tienda?: string }
 
 /** Si la empresa las usa. Responde a cualquier usuario: Operaciones no tiene acceso a Gestión COD. */
-export const getLlamadasOpsActiva = async (signal?: AbortSignal) => (await axiosAuth.get<{ activa: boolean }>(`${COD}/llamadas-ops/activa`, { signal })).data?.activa === true;
-export const getLlamadasOps = async (params: FiltroLlamadasOps, signal?: AbortSignal) => (await axiosAuth.get<LlamadasOps>(`${COD}/llamadas-ops`, { params, signal })).data;
-export const pedirLlamadaOps = async (pedidoId: string, motivo: string) => { await axiosAuth.post(`${COD}/llamadas-ops`, { pedidoId, motivo }); };
+export const getLlamadasOpsActiva = async (signal?: AbortSignal) => (await http.get<{ activa: boolean }>(`${COD}/llamadas-ops/activa`, { signal })).data?.activa === true;
+export const getLlamadasOps = async (params: FiltroLlamadasOps, signal?: AbortSignal) => (await http.get<LlamadasOps>(`${COD}/llamadas-ops`, { params, signal })).data;
+export const pedirLlamadaOps = async (pedidoId: string, motivo: string) => { await http.post(`${COD}/llamadas-ops`, { pedidoId, motivo }); };
 export const resolverLlamadaOps = async (id: string, resultado: Exclude<EstadoLlamadaOps, "por_coordinar">, rellamadaAt?: string) =>
-  (await axiosAuth.post<LlamadaOps>(`${COD}/llamadas-ops/${id}/resultado`, { resultado, ...(rellamadaAt ? { rellamadaAt } : {}) })).data;
+  (await http.post<LlamadaOps>(`${COD}/llamadas-ops/${id}/resultado`, { resultado, ...(rellamadaAt ? { rellamadaAt } : {}) })).data;

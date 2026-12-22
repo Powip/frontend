@@ -8,6 +8,9 @@ import type { LeadCod, ResumenCod } from "@/services/codService";
 import { CodV3View } from "../CodV3View";
 import { contexto, ficha, lead, NICOL, resumen, T1 } from "./fixtures";
 
+/** Toda acción lleva un tiempo límite. */
+const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
+
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 const ABAJO = { position: "bottom-center" };
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
@@ -19,7 +22,7 @@ let client: QueryClient;
 
 function montar(rol: "gestor" | "asesora", leads: LeadCod[] = [lead()], extra: Partial<ResumenCod> = {}) {
   get.mockImplementation((url: string) => Promise.resolve({
-    data: /\/(variantes|couriers|agencias|asesoras)$/.test(url) ? [] : url.endsWith("/leads/lead-1") ? ficha() : url.endsWith("/cod/leads") ? { items: leads, total: leads.length, pagina: 1, paginas: 1 } : resumen(rol, extra),
+    data: /\/(variantes|couriers|agencias|asesoras)$/.test(url) ? [] : url.endsWith("/cod/correcciones") ? { items: [], total: 0, pagina: 1, paginas: 1 } : url.endsWith("/leads/lead-1") ? ficha() : url.endsWith("/cod/leads") ? { items: leads, total: leads.length, pagina: 1, paginas: 1 } : resumen(rol, extra),
   }) as never);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><CodV3View contexto={contexto(rol)} /></QueryClientProvider>);
@@ -55,7 +58,7 @@ describe("Bandeja de la asesora", () => {
     expect(pedido()).toMatchObject({ vista: "libres" });
     await user.click(await screen.findByRole("button", { name: "Tomar" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Otra asesora lo tomó.", ABAJO));
-    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/tomar$/));
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/tomar$/), undefined, CON_LIMITE);
   });
 
   it("filtra por estado, busca, y abre la ficha al tocar la fila", async () => {
@@ -106,14 +109,15 @@ describe("Bandeja del supervisor", () => {
     await user.click(await screen.findByRole("button", { name: /Nicol Vargas/ }));
     await waitFor(() => expect(pedido()).toMatchObject({ vista: "equipo", asesora: NICOL }));
     await user.click(screen.getByRole("button", { name: "Ver todo el equipo" }));
-    await waitFor(() => expect(pedido()?.asesora).toBeUndefined());
+    // Lo que ya se vio hace un momento no se vuelve a pedir.
+    await waitFor(() => expect(screen.getByLabelText("Asesora")).toHaveValue(""));
   });
 
   it("asigna un lead desde la fila", async () => {
     const { user } = montar("gestor", [lead({ asesora: null })]);
     post.mockResolvedValue({ data: { asignados: 1, omitidos: 2 } } as never);
     await user.selectOptions(await screen.findByLabelText("Asignar ORD-163800"), NICOL);
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/asignar$/), { ids: ["lead-1"], asesoraId: NICOL }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/asignar$/), { ids: ["lead-1"], asesoraId: NICOL }, CON_LIMITE));
     await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("2 leads no se movieron: ya no están abiertos.", ABAJO));
   });
 
@@ -133,7 +137,7 @@ describe("Bandeja del supervisor", () => {
     await user.type(within(dialogo).getByLabelText("¿Cuándo volver a llamar?"), "2099-12-23T10:30");
     await user.click(within(dialogo).getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/estado$/),
-      { ids: ["lead-1", "lead-2"], estadoId: "e-re", venceAt: "2099-12-23T15:30:00.000Z" }));
+      { ids: ["lead-1", "lead-2"], estadoId: "e-re", venceAt: "2099-12-23T15:30:00.000Z" }, CON_LIMITE));
     expect(toast.warning).toHaveBeenCalledWith("No se pudo con 1 lead", { ...ABAJO, description: "ORD-2: Ya se confirmó." });
   });
 
@@ -147,7 +151,7 @@ describe("Bandeja del supervisor", () => {
 
   it("la presencia la marca quien atiende", async () => {
     montar("asesora");
-    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/presencia$/), {}));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/presencia$/), {}, CON_LIMITE));
   });
 });
 
@@ -155,6 +159,51 @@ it("la fila cuenta lo que pagó aunque Finanzas no lo haya validado, y la carta 
   montar("gestor", [lead({ pagado: 0, porValidar: 30 })]);
   expect(await screen.findByText("Pagó S/ 30.00")).toHaveAttribute("title", "S/ 30.00 por validar");
   expect(screen.getByRole("button", { name: /Sin asignar 3 abiertos 1 vencidos/ })).toBeInTheDocument();
+});
+
+describe("sin cargar de más al servidor", () => {
+  const veces = (fin: string) => get.mock.calls.filter(([url]) => String(url).endsWith(fin)).length;
+
+  it("desde otra pestaña la lista descansa y los avisos siguen; al volver se actualiza", async () => {
+    const { user } = montar("asesora");
+    await screen.findByText("ORD-163800");
+    await user.click(screen.getByRole("button", { name: /Correcciones/ }));
+    const [listas, resumenes] = [veces("/cod/leads"), veces("/cod/resumen")];
+    await act(() => client.invalidateQueries({ queryKey: ["cod"] }));
+    expect(veces("/cod/leads")).toBe(listas);
+    expect(veces("/cod/resumen")).toBe(resumenes + 1);
+    await user.click(screen.getByRole("button", { name: "Bandeja" }));
+    await waitFor(() => expect(veces("/cod/leads")).toBe(listas + 1));
+  });
+
+  it("una sola letra no busca", async () => {
+    const { user } = montar("asesora");
+    await screen.findByText("ORD-163800");
+    await user.type(screen.getByRole("searchbox"), "r");
+    await act(() => new Promise((listo) => setTimeout(listo, 600)));
+    expect(pedido()?.q).toBeUndefined();
+  });
+
+  it("si los números dejan de llegar lo avisa, sin borrar lo que se ve", async () => {
+    const { user } = montar("asesora");
+    await screen.findByText("ORD-163800");
+    get.mockRejectedValue({ response: { status: 503 } });
+    await act(() => client.invalidateQueries({ queryKey: ["cod"] }));
+    expect(await screen.findByText(/No se pudo actualizar/)).toBeInTheDocument();
+    expect(screen.getByText("ORD-163800")).toBeInTheDocument();
+    const antes = veces("/cod/resumen");
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => expect(veces("/cod/resumen")).toBe(antes + 1));
+  });
+
+  it("si a la empresa le apagan esta pantalla, vuelve a preguntar cuál le toca", async () => {
+    montar("asesora");
+    await screen.findByText("ORD-163800");
+    const invalidar = jest.spyOn(client, "invalidateQueries");
+    get.mockRejectedValue({ response: { status: 404 } });
+    await act(() => client.refetchQueries({ queryKey: ["cod", "resumen"] }));
+    await waitFor(() => expect(invalidar).toHaveBeenCalledWith({ queryKey: ["cod-contexto"] }));
+  });
 });
 
 describe("avisos", () => {
