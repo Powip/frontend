@@ -131,6 +131,8 @@ jest.mock("@/components/ui/button", () => {
     title,
     type,
     "aria-label": ariaLabel,
+    asChild: _asChild,
+    ...rest
   }: {
     children?: React.ReactNode;
     onClick?: () => void;
@@ -138,10 +140,13 @@ jest.mock("@/components/ui/button", () => {
     title?: string;
     type?: "button" | "submit" | "reset";
     "aria-label"?: string;
+    asChild?: boolean;
   }) =>
     R.createElement(
       "button",
       {
+        // Lo que suma un disparador de Radix (ref, onPointerDown…): sin eso el menú no abre.
+        ...rest,
         onClick,
         disabled: !!disabled,
         title,
@@ -391,6 +396,20 @@ describe("PreparadosTab — asignar a guía", () => {
 
     expect(actions.onOpenCreateGuide).toHaveBeenCalledTimes(1);
     expect(actions.onOpenCreateGuide).toHaveBeenCalledWith([expect.objectContaining({ id: "sale-preparado-1", status: "PREPARADO" })]);
+  });
+
+  it("«Pedir llamada» sale en «Más acciones» solo si Gestión COD la tiene prendida", async () => {
+    const user = userEvent.setup();
+    const onPedirLlamada = jest.fn();
+    const { unmount } = renderTab([makeSale()], makeActions({ onPedirLlamada }));
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pedir llamada al cliente" }));
+    expect(onPedirLlamada).toHaveBeenCalledWith(expect.objectContaining({ id: makeSale().id }));
+    unmount();
+    renderTab([makeSale()]);
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    expect(await screen.findByRole("menuitem", { name: "Editar pedido" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Pedir llamada al cliente" })).not.toBeInTheDocument();
   });
 
   it("sin selección el botón masivo queda en (0) deshabilitado, y 'Asignar a guía de salida' solo avisa", async () => {

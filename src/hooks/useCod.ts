@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  type ContextoCod, type FiltroLeadsCod, type FiltroPeriodoCod, type FiltroResumenCod, getCierreCod, getContextoCod, getLeadsCod, getMovimientosCod, getResumenCod, getUpsellCod, presenciaCod,
+  type ContextoCod, type FiltroLeadsCod, type FiltroLlamadasOps, type FiltroPeriodoCod, type FiltroResumenCod, getCierreCod, getContextoCod, getLeadsCod, getLlamadasOps, getLlamadasOpsActiva, getMovimientosCod, getResumenCod, getUpsellCod, presenciaCod,
 } from "@/services/codService";
 
 const CADA_MS = 20_000;
@@ -44,6 +44,14 @@ export const useCierreCod = (filtro: FiltroPeriodoCod, enabled: boolean) =>
   useQuery({ queryKey: ["cod", "cierre", filtro], queryFn: ({ signal }) => getCierreCod(filtro, signal), enabled, ...reporte });
 export const useUpsellCod = (filtro: FiltroPeriodoCod & { asesora?: string }, enabled: boolean) =>
   useQuery({ queryKey: ["cod", "upsell", filtro], queryFn: ({ signal }) => getUpsellCod(filtro, signal), enabled, ...reporte });
+
+/** Si la empresa usa «Llamadas de Operaciones». Mientras carga o si falla: no. */
+export function useLlamadasOpsActiva(): boolean {
+  const { data } = useQuery({ queryKey: ["cod", "llamadas-ops-activa"], queryFn: ({ signal }) => getLlamadasOpsActiva(signal), staleTime: 5 * 60_000, retry: false });
+  return data === true;
+}
+export const useLlamadasOps = (filtro: FiltroLlamadasOps, enabled = true) =>
+  useQuery({ queryKey: ["cod", "llamadas-ops", filtro], queryFn: ({ signal }) => getLlamadasOps(filtro, signal), enabled, refetchInterval: CADA_MS, placeholderData: keepPreviousData, retry: false });
 
 export function useRefrescarCod() {
   const client = useQueryClient();

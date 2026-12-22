@@ -294,3 +294,19 @@ export const getDetalleMovimientosCod = async (params: FiltroPeriodoCod) => (awa
 export const getCierreCod = async (params: FiltroPeriodoCod, signal?: AbortSignal) => (await axiosAuth.get<CierreCod>(`${COD}/cierre`, { params, signal })).data;
 export const guardarCierreCod = async (cierre: FiltroPeriodoCod & { publicidad: GastoCod[]; regularizacion?: RegularizacionCod }) => { await axiosAuth.post(`${COD}/cierre`, cierre); };
 export const getUpsellCod = async (params: FiltroPeriodoCod & { asesora?: string }, signal?: AbortSignal) => (await axiosAuth.get<UpsellCod>(`${COD}/upsell`, { params, signal })).data;
+
+/* Llamadas que Operaciones pide sobre ventas ya confirmadas, antes de salir a ruta. No son leads. */
+export type EstadoLlamadaOps = "por_coordinar" | "no_contesta" | "reprogramado" | "listo_ruta";
+export interface LlamadaOps {
+  id: string; pedidoId: string; numero: string; tiendaId: string; cliente: string | null; telefono: string | null; motivo: string;
+  estado: EstadoLlamadaOps; intentos: number; rellamadaAt: string | null; pidio: string | null; pedidoAt: string; resolvio: string | null; resueltoAt: string | null;
+}
+export interface LlamadasOps { conteos: Record<EstadoLlamadaOps, number>; items: LlamadaOps[] }
+export interface FiltroLlamadasOps { estado: EstadoLlamadaOps; tienda?: string }
+
+/** Si la empresa las usa. Responde a cualquier usuario: Operaciones no tiene acceso a Gestión COD. */
+export const getLlamadasOpsActiva = async (signal?: AbortSignal) => (await axiosAuth.get<{ activa: boolean }>(`${COD}/llamadas-ops/activa`, { signal })).data?.activa === true;
+export const getLlamadasOps = async (params: FiltroLlamadasOps, signal?: AbortSignal) => (await axiosAuth.get<LlamadasOps>(`${COD}/llamadas-ops`, { params, signal })).data;
+export const pedirLlamadaOps = async (pedidoId: string, motivo: string) => { await axiosAuth.post(`${COD}/llamadas-ops`, { pedidoId, motivo }); };
+export const resolverLlamadaOps = async (id: string, resultado: Exclude<EstadoLlamadaOps, "por_coordinar">, rellamadaAt?: string) =>
+  (await axiosAuth.post<LlamadaOps>(`${COD}/llamadas-ops/${id}/resultado`, { resultado, ...(rellamadaAt ? { rellamadaAt } : {}) })).data;

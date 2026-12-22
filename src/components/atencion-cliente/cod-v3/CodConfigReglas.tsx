@@ -160,6 +160,8 @@ export function ReglasIntentos(p: PropsReglas & { contexto: ContextoCod }) {
         <span><NumeroAjuste nombre="Avisar si no paga en" valor={c.segPagoVenceH} min={1} max={720} onGuardar={(segPagoVenceH) => poner({ segPagoVenceH })} /> h</span>
       </Opcion>
       <Si {...p} clave="segPagoAnularAuto" titulo="Cerrar solo el lead que no pagó" ayuda="Al pasar ese tiempo se cierra como perdido. Apagado, solo avisa." />
+      <h3 className="tipo-h">Llamadas de Operaciones</h3>
+      <Si {...p} clave="llamadasOpsActivo" titulo="Operaciones puede pedir llamadas" ayuda="Para ventas ya confirmadas que hay que llamar antes de salir a ruta. Apagado, la pestaña y el botón de Operaciones no aparecen." />
     </div>
   );
 }

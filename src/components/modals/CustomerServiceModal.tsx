@@ -28,7 +28,7 @@ import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelec
 import { CcFlujosAviso } from "@/components/atencion-cliente/cc-v2/CcFlujosAviso";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
 import { assignmentBlockReason, requiresAuthenticatedSaleMutation, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -232,6 +232,8 @@ interface Props {
   initialTab?: "resumen" | "seguimiento" | "pagos" | "reasignacion";
   /** Gestión CC: el lápiz de un Lead abre su edición aquí, sin ir a Registrar venta. */
   editLeadInPlace?: boolean;
+  /** Panel propio de quien abre el modal, al inicio del resumen. `anular` abre la anulación de siempre. */
+  renderGestion?: (acciones: { anular: () => void }) => ReactNode;
 }
 
 export default function CustomerServiceModal({
@@ -247,6 +249,7 @@ export default function CustomerServiceModal({
   onOpenCreateGuide,
   initialTab,
   editLeadInPlace = false,
+  renderGestion,
 }: Props) {
   const router = useRouter();
   const { auth, hasPermission } = useAuth();
@@ -1186,7 +1189,7 @@ export default function CustomerServiceModal({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {getAvailableStatuses(receipt.status as OrderStatus).filter((status) => status === receipt.status || !salesStatusBlockReason(orderHeader ?? {}, status)).map(
+                        {getAvailableStatuses(receipt.status as OrderStatus).filter((status) => status === receipt.status || (!(renderGestion && status === "ANULADO") && !salesStatusBlockReason(orderHeader ?? {}, status))).map(
                           (s) => (
                             <SelectItem key={s} value={s}>
                               {s}
@@ -1225,6 +1228,7 @@ export default function CustomerServiceModal({
                   </div>
 
                   <TabsContent value="resumen" className="pt-3 space-y-4">
+              {renderGestion?.({ anular: () => void handleChangeStatus("ANULADO") })}
               {enMesaCod && orderHeader?.id === orderId && orderHeader.storeId ? (
                 <MesaOrderBanner
                   orderId={orderId}
@@ -2402,7 +2406,8 @@ export default function CustomerServiceModal({
                   <div className="border border-border rounded-lg p-3">
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="font-semibold">Historial / Comentarios</h3>
-                      {!isPendingPurchase && <DropdownMenu>
+                      {/* Con panel propio, anular lo decide ese panel (en Gestión COD, solo el supervisor). */}
+                      {!isPendingPurchase && !renderGestion && <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" size="sm">
                             Más acciones

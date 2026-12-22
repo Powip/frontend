@@ -426,6 +426,8 @@ export interface PedidosActions {
   onMarkNoAnswer: (saleId: string) => void;
   onBulkMarkNoAnswer: (ids: string[]) => void;
   onDeliveryReschedule: (sale: Sale) => void;
+  /** Pide a Atención al cliente que llame antes de salir a ruta. Sin la acción, el botón no aparece (FEAT-42 T7). */
+  onPedirLlamada?: (sale: Sale) => void;
   onBulkDeliveryReschedule: (ids: string[]) => void;
   onOpenCreateGuide: (selected: Sale[]) => void;
   onOpenAddToGuide: (selected: Sale[]) => void;
