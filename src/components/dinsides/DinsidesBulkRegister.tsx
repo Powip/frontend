@@ -23,6 +23,7 @@ import {
   type DinsidesSize,
   dinsidesPrice,
   getDinsidesLabel,
+  getDinsidesLabels,
   toDinsidesUiError,
   validateDinsidesShipment,
 } from "@/services/dinsidesService";
@@ -493,6 +494,7 @@ export default function DinsidesBulkRegister({
       const merged = await downloadMergedLabels(
         registeredCodes,
         (code) => getDinsidesLabel(code, "label", "a4_6"),
+        (codes) => getDinsidesLabels(codes, "a4_6"),
         (done, total) => mountedRef.current && setLabelBusy({ done, total }),
       );
       if (!mountedRef.current) return;
