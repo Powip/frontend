@@ -113,6 +113,16 @@ describe("Bandeja del supervisor", () => {
     await waitFor(() => expect(screen.getByLabelText("Asesora")).toHaveValue(""));
   });
 
+  it("en «Sin asignar» muestra la fecha en que el lead entró a Powip, en hora de Lima", async () => {
+    const { user } = montar("gestor", [lead({ asesora: null, ingresoAt: "2026-12-23T02:05:00.000Z" })]);
+    await screen.findByText("ORD-163800");
+    expect(screen.queryByRole("columnheader", { name: "Fecha" })).not.toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /Sin asignar/ })[0]);
+    expect(await screen.findByRole("columnheader", { name: "Fecha" })).toBeInTheDocument();
+    expect(screen.getByText("22/12/2026")).toBeInTheDocument();
+    expect(screen.getByText("21:05")).toBeInTheDocument();
+  });
+
   it("asigna un lead desde la fila", async () => {
     const { user } = montar("gestor", [lead({ asesora: null })]);
     post.mockResolvedValue({ data: { asignados: 1, omitidos: 2 } } as never);
