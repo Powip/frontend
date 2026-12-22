@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { toWhatsAppDigits } from "@/lib/phone";
 import {

@@ -139,7 +139,7 @@ describe("Cierre del día", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/cierre$/), {
       desde: hoy, hasta: hoy, publicidad: [{ plataforma: "meta", monto: 100, manual: false }, { plataforma: "google", monto: 30, manual: true }],
     }));
-    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Cierre guardado."));
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Cierre guardado."), { position: "bottom-center" });
   });
   it("si no se pudo leer la publicidad, no guarda un cierre con S/ 0", async () => {
     publicidad([], { data: undefined, isError: true });

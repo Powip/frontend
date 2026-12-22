@@ -74,7 +74,7 @@ describe("ficha del lead", () => {
     expect(screen.getByText("Ingresa 8 dígitos")).toBeInTheDocument();
     expect(patch).not.toHaveBeenCalled();
     await user.click(confirmar());
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Revisa: DNI"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Revisa: DNI", { position: "bottom-center" }));
     expect(post).not.toHaveBeenCalled();
     expect(dni).toHaveValue("123");
   });
@@ -96,7 +96,7 @@ describe("ficha del lead", () => {
     await waitFor(() => expect(onCerrar).toHaveBeenCalled());
     expect(orden).toEqual(["guardar", "confirmar"]);
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/lead-1\/confirmar$/), { totalEsperado: 189 });
-    expect(toast.success).toHaveBeenCalledWith("✓ ORD-163800 pasó a Comercial › Ventas · venta de Anthuane Díaz · upsell S/ 39.00");
+    expect(toast.success).toHaveBeenCalledWith("✓ ORD-163800 pasó a Comercial › Ventas · venta de Anthuane Díaz · upsell S/ 39.00", { position: "bottom-center" });
   });
 
   it("si no se pudo guardar un dato, no confirma con el dato anterior", async () => {
@@ -104,8 +104,8 @@ describe("ficha del lead", () => {
     patch.mockImplementation(() => Promise.reject({ response: { status: 409, data: { message: "Otra persona lo está editando." } } }) as never);
     await user.type(await screen.findByLabelText(/Referencia/), "frente al parque");
     await user.click(confirmar());
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Revisa: Referencia"));
-    expect(toast.error).toHaveBeenCalledWith("Otra persona lo está editando.");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Revisa: Referencia", { position: "bottom-center" }));
+    expect(toast.error).toHaveBeenCalledWith("Otra persona lo está editando.", { position: "bottom-center" });
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -151,6 +151,34 @@ describe("ficha del lead", () => {
     await user.selectOptions(screen.getByLabelText("Método de envío"), "domicilio");
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { metodo: "domicilio", courierId: COU_MO }));
     expect(COU_SH).not.toBe(COU_MO);
+  });
+
+  it("lo por validar cuenta como pagado y baja lo que cobra el courier", async () => {
+    montar();
+    const monto = async (rotulo: string) => (await screen.findByText(rotulo)).parentElement;
+    expect(await monto("Pagado")).toHaveTextContent("S/ 30.00");
+    expect(await monto("Pagado")).toHaveTextContent("S/ 30.00 por validar");
+    expect(await monto("Cobra el courier al entregar")).toHaveTextContent("S/ 159.00");
+  });
+
+  it("en agencia sin courier propone Shalom y guarda los dos al elegir la agencia", async () => {
+    const { user } = montar(ficha({ envio: { metodo: "agencia", courier: null, courierId: null, agencia: null, agenciaId: null, registro: null, fechaEntrega: null } }));
+    await waitFor(() => expect(screen.getByLabelText("Courier")).toHaveValue(COU_SH));
+    await screen.findByRole("option", { name: "Santiago" });
+    await user.selectOptions(screen.getByLabelText("Agencia de destino"), "13");
+    expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { courierId: COU_SH, agenciaId: "13" });
+  });
+
+  it("a domicilio, sin courier no marca error: lo elige Operaciones", async () => {
+    montar(ficha({ envio: { metodo: "domicilio", courier: null, courierId: null, agencia: null, agenciaId: null, registro: null, fechaEntrega: null } }));
+    const courier = await screen.findByLabelText("Courier");
+    expect(courier).not.toHaveClass("err");
+    expect(screen.getByRole("option", { name: "Lo elige Operaciones" })).toBeInTheDocument();
+  });
+
+  it("dice el estado del pedido anterior en palabras", async () => {
+    montar(ficha({ recurrente: { id: "o-9", numero: "ORD-1500", estado: "EN_ENVIO" } }));
+    expect(await screen.findByText(/Este cliente ya compró/)).toHaveTextContent("ORD-1500 · En envío.");
   });
 
   it("registra un intento y agenda el estado que pide fecha", async () => {
@@ -242,7 +270,7 @@ describe("promo del día", () => {
     expect(screen.getByLabelText("Variante de la promo Gorra Andina")).toHaveValue("g-2");
     await user.click(screen.getByRole("button", { name: "＋ Agregar" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/items$/), { variantId: "g-2", cantidad: 1, promoId: "pr-1" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Promo agregada: +S/ 29.00 al ticket"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Promo agregada: +S/ 29.00 al ticket", { position: "bottom-center" }));
   });
 
   it("agregada o sin stock no se puede volver a agregar", async () => {

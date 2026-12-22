@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import { useAhora, useLlamadasOps, useRefrescarCod } from "@/hooks/useCod";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { type ContextoCod, type EstadoLlamadaOps, type LlamadaOps, resolverLlamadaOps } from "@/services/codService";

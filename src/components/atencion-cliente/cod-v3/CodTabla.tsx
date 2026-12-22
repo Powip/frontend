@@ -99,7 +99,7 @@ export function CodTabla(p: Props) {
                 </td>
                 <td>
                   <div className="xs">{productos}</div>
-                  <div className="b">{soles(l.total)} {l.pagado ? <span className="tag t-ok" title={l.porValidar ? `${soles(l.porValidar)} por validar` : undefined}>{`Pagó ${soles(l.pagado)}`}</span> : null}</div>
+                  <div className="b">{soles(l.total)} {l.pagado + l.porValidar > 0 ? <span className="tag t-ok" title={l.porValidar ? `${soles(l.porValidar)} por validar` : undefined}>{`Pagó ${soles(l.pagado + l.porValidar)}`}</span> : null}</div>
                 </td>
                 <td>
                   <EstadoPill estado={l.estado} />

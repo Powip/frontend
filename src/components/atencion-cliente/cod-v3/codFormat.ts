@@ -113,3 +113,9 @@ export function linkRecordatorioPago(lead: DatosWhatsApp, tienda: string, falta:
   return enlace(lead.cliente.telefono, `Hola ${primerNombre(lead.cliente.nombre)}, te escribimos de ${tienda}. Para enviar tu pedido ${lead.externo ?? lead.numero} `
     + `${falta > 0 ? `nos falta tu adelanto de ${soles(falta)}` : "nos falta la captura de tu pago"}. Cuando lo hagas, mándanos la captura por aquí. ¡Gracias!`);
 }
+
+/** Estado de un pedido como se lee: «EN_ENVIO» → «En envío». */
+export const estadoPedido = (estado: string) => {
+  const texto = estado.toLowerCase().replace(/_/g, " ").replace("envio", "envío").replace("guia", "guía");
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};

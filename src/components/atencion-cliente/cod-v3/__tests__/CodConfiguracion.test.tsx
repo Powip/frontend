@@ -84,7 +84,7 @@ describe("estados", () => {
     await user.selectOptions(within(dialogo).getByLabelText("Sus leads pasan a"), "e-ep");
     await user.click(within(dialogo).getByRole("button", { name: "Quitar estado" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/estados\/e-co$/), { data: { destinoId: "e-ep" } }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Estado quitado · 3 leads pasaron a «Esperando pago»"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Estado quitado · 3 leads pasaron a «Esperando pago»", { position: "bottom-center" }));
   });
 
   it("crea un estado", async () => {

@@ -69,7 +69,7 @@ describe("Llamadas de Operaciones", () => {
     post.mockImplementation((url: string) => Promise.resolve({ data: url.endsWith("/resultado") ? llamada({ estado: "listo_ruta" }) : {} }) as never);
     await user.click(await screen.findByRole("button", { name: "Listo para ruta: ORD-163700" }));
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/llamadas-ops\/ll-1\/resultado$/), { resultado: "listo_ruta" });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ORD-163700 vuelve a Operaciones para salir a ruta"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ORD-163700 vuelve a Operaciones para salir a ruta", { position: "bottom-center" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe("Llamadas de Operaciones", () => {
     post.mockImplementation((url: string) => (url.endsWith("/resultado")
       ? Promise.reject({ response: { status: 409, data: { message: "Nicol ya la devolvió a Operaciones." } } }) : Promise.resolve({ data: {} })) as never);
     await user.click(await screen.findByRole("button", { name: "No contesta: ORD-163700" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Nicol ya la devolvió a Operaciones."));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Nicol ya la devolvió a Operaciones.", { position: "bottom-center" }));
   });
 
   it("en el detalle: no contesta suma el intento y agenda la rellamada", async () => {
@@ -92,7 +92,7 @@ describe("Llamadas de Operaciones", () => {
     await user.click(within(modal).getByRole("button", { name: /NO CONTESTA \(1\/3\)/ }));
     expect(await within(modal).findByText("Intentos: 1/3")).toBeInTheDocument();
     await user.click(within(modal).getByRole("button", { name: "Agendar" }));
-    expect(toast.error).toHaveBeenCalledWith("Elige una fecha y hora que todavía no pasó");
+    expect(toast.error).toHaveBeenCalledWith("Elige una fecha y hora que todavía no pasó", { position: "bottom-center" });
     fireEvent.change(within(modal).getByLabelText(/Programar rellamada/), { target: { value: "2099-01-05T10:30" } });
     await user.click(within(modal).getByRole("button", { name: "Agendar" }));
     expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/ll-1\/resultado$/), { resultado: "reprogramado", rellamadaAt: "2099-01-05T15:30:00.000Z" });

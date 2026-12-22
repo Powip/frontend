@@ -39,7 +39,10 @@ export function EquipoCod({ resumen, activa, onLibres, onAsesora, onTodas }: {
       <div className="equipo">
         <button type="button" className={`card carta ${activa === "libres" ? "on" : ""}`} aria-pressed={activa === "libres"} onClick={onLibres}>
           <span className="quien"><span className="av sm rojo">!</span><b>Sin asignar</b></span>
-          <span className="datos"><span><b>{kpis.sinAsignar}</b> abiertos</span></span>
+          <span className="datos">
+            <span><b>{kpis.sinAsignar}</b> abiertos</span>
+            {kpis.sinAsignarVencidos ? <span className="malo"><b className="n">{kpis.sinAsignarVencidos}</b> vencidos</span> : null}
+          </span>
         </button>
         {equipo.map((a) => (
           <button type="button" key={a.id} className={`card carta ${activa === a.id ? "on" : ""}`} aria-pressed={activa === a.id} onClick={() => onAsesora(a.id)}>

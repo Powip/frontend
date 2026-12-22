@@ -3,7 +3,7 @@
 import * as Dialogo from "@radix-ui/react-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAhora } from "@/hooks/useCod";
 import { useFichaCod } from "@/hooks/useFichaCod";
@@ -17,7 +17,7 @@ import { CodFichaEnvio } from "./CodFichaEnvio";
 import { CodFichaGestion, CodHistorial } from "./CodFichaGestion";
 import { CodFichaPago, errorCaptura } from "./CodFichaPago";
 import { CodFichaProductos } from "./CodFichaProductos";
-import { antiguedad, iniciales, nombreCanal, soles } from "./codFormat";
+import { estadoPedido, antiguedad, iniciales, nombreCanal, soles } from "./codFormat";
 import { EstadoPill } from "./CodTabla";
 
 /** La ficha del lead: el cajón del mockup. Los datos se guardan solos; cada botón deja la ficha como quedó en el servidor. */
@@ -131,7 +131,7 @@ function Encabezado({ ficha: f, contexto, ahora, ocupado, onAsignar, onTomar }: 
           {f.confirmadoPor ? <>Vendedor: <b>{f.confirmadoPor}</b> (confirmó la venta)</> : <span className="mut">Vendedor: sin vendedor · la venta es de quien la confirme</span>}
           {f.reasignaciones ? <> · <span className="tag t-warn">Reasignado {f.reasignaciones}×</span></> : null}
         </p>
-        {f.recurrente ? <p className="xs azul">↺ Este cliente ya compró: <b>{f.recurrente.numero}</b> · {f.recurrente.estado}. Revisa que no sea duplicado.</p> : null}
+        {f.recurrente ? <p className="xs azul">↺ Este cliente ya compró: <b>{f.recurrente.numero}</b> · {estadoPedido(f.recurrente.estado)}. Revisa que no sea duplicado.</p> : null}
       </div>
       <div className="fila">
         <span className="mut xs">Asesora</span>

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/atencion-cliente/cod-v3/toastCod";
 import { apiErrorMessage } from "@/lib/orderStock";
 
 /** Guarda un ajuste de Gestión COD y refresca lo que depende de él. `false` si falló: ya avisó. */

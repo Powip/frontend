@@ -76,7 +76,7 @@ export interface AsesoraEquipo {
 
 export interface ResumenCod {
   kpis: {
-    porGestionar: number; sinAsignar: number; vencidos: number; alertaVencidoH: number; agendaHoy: number; agendaVencidos: number;
+    porGestionar: number; sinAsignar: number; sinAsignarVencidos: number; vencidos: number; alertaVencidoH: number; agendaHoy: number; agendaVencidos: number;
     esperandoAdelanto: number; confirmadosHoy: number; gestionadosHoy: number; efectividadHoy: number; facturacionHoy: number; upsellHoy: number;
   };
   vistas: Partial<Record<VistaCod | "agendaVencidos", number>>;

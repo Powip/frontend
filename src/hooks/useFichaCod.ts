@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/atencion-cliente/cod-v3/toastCod";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { type FichaCod, getFichaCod } from "@/services/codService";
 

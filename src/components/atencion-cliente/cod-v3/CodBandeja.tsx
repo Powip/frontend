@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import { useAhora, useLeadsCod, useRefrescarCod, useResumenCod } from "@/hooks/useCod";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { asignarLeadsCod, cambiarEstadoLeadsCod, type ContextoCod, type EstadoCod, type LeadCod, type OrdenCod, tomarLeadCod, type VistaCod } from "@/services/codService";

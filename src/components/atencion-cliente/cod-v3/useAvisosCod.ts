@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import { playTone, unlockSound } from "@/lib/crmSound";
 import type { ResumenCod } from "@/services/codService";
 import { primerNombre, SEGUIMIENTOS } from "./codFormat";
@@ -41,7 +41,7 @@ export function useAvisosCod({ sonar, gestor, onAbrir, onAgenda }: {
     playTone("campana", VOLUMEN);
     const [uno] = nuevos;
     toast.info(`🔔 ${quien} — ${fin}`, {
-      duration: 15_000,
+      duration: 15_000, closeButton: true,
       action: nuevos.length === 1 ? { label: "Abrir", onClick: () => onAbrir(uno.id) } : { label: "Ver agenda", onClick: onAgenda },
     });
   }, [sonar, gestor]);

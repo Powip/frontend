@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "./toastCod";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { adjuntarCapturaCod, type FichaCod, type MetodoPagoCod, registrarPagoCod } from "@/services/codService";
 import { Seccion } from "./CodCampo";
@@ -20,7 +20,9 @@ export function CodFichaPago({ ficha, editable, lista, acciones, captura, onCapt
 }) {
   const { total } = ficha.montos;
   const { adelantoRequerido, adelantoPagado } = ficha.checklist;
-  const cobra = Math.max(0, total - ficha.pagado);
+  // Lo que falta validar ya cuenta: si Finanzas lo rechaza, el courier vuelve a cobrarlo.
+  const pagado = ficha.pagado + ficha.porValidar;
+  const cobra = Math.max(0, total - pagado);
   const adjuntar = (pagoId: string, archivo: File | undefined) => {
     const mal = archivo ? errorCaptura(archivo) : null;
     if (mal) toast.error(mal);
@@ -31,7 +33,7 @@ export function CodFichaPago({ ficha, editable, lista, acciones, captura, onCapt
       ayuda={adelantoRequerido > 0 ? <>Adelanto mínimo para confirmar: <b>{soles(adelantoRequerido)}</b></> : "Esta tienda no pide adelanto"}>
       <div className="grid3 montos">
         <div className="card"><div className="mut xs">Total</div><b>{soles(total)}</b></div>
-        <div className="card verde"><div className="mut xs">Pagado</div><b>{soles(ficha.pagado)}</b></div>
+        <div className="card verde"><div className="mut xs">Pagado</div><b>{soles(pagado)}</b>{ficha.porValidar > 0 ? <div className="mut xs">{soles(ficha.porValidar)} por validar</div> : null}</div>
         <div className="card ambar"><div className="mut xs">Cobra el courier al entregar</div><b>{soles(cobra)}</b></div>
       </div>
       {ficha.pagos.length ? (

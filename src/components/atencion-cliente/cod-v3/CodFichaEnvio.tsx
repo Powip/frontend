@@ -23,8 +23,12 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
   const id = useId();
   const { envio, cliente } = ficha;
   const { data: couriers = [] } = useQuery({ queryKey: ["cod-couriers"], queryFn: ({ signal }) => getCouriersCod(signal), enabled: editable, staleTime: 5 * 60_000, retry: false });
-  const courier = couriers.find((c) => c.id === envio.courierId);
   const enAgencia = envio.metodo === "agencia";
+  /** Sin courier ni agencia se propone el de siempre; se guarda junto con la agencia. */
+  const sugerido = editable && enAgencia && !envio.courierId && !envio.courier && !envio.agencia ? courierPorDefecto(couriers, "agencia") : null;
+  const courierId = envio.courierId ?? sugerido;
+  const courier = couriers.find((c) => c.id === courierId);
+  const conSugerido = (cambio: CambioEnvio): CambioEnvio => (sugerido && (cambio.agencia || cambio.agenciaId) ? { courierId: sugerido, ...cambio } : cambio);
   const conCatalogo = enAgencia && courier?.tipo === "shalom";
   const lugar = { departamento: cliente.departamento ?? undefined, provincia: cliente.provincia ?? undefined };
   const agencias = useQuery({
@@ -33,10 +37,10 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
   });
   const cambiar = (cambio: CambioEnvio) => void acciones.accion(() => guardarEnvioCod(ficha.id, cambio), "No se pudo cambiar el envío.");
   const disabled = !editable || acciones.ocupado;
-  const nombreCourier = envio.courier ?? "el courier";
+  const nombreCourier = envio.courier ?? courier?.nombre ?? "el courier";
   const opciones = envio.metodo === "tienda" ? [] : couriers.filter((c) => sirve(c, envio.metodo as Metodo) || c.id === envio.courierId);
   const campo = (etiqueta: string, clave: "agencia" | "registro", valor: string | null) => ({
-    etiqueta, valor: valor ?? "", disabled: !editable, autoComplete: "off", onBorrador, onGuardar: (texto: string) => onGuardar(etiqueta, { [clave]: texto || null }),
+    etiqueta, valor: valor ?? "", disabled: !editable, autoComplete: "off", onBorrador, onGuardar: (texto: string) => onGuardar(etiqueta, conSugerido({ [clave]: texto || null })),
   });
   const actualFuera = !!envio.agencia && !agencias.data?.some((a) => a.id === envio.agenciaId);
 
@@ -54,9 +58,9 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
       {envio.metodo === "tienda" ? null : (
         <div className="f">
           <label htmlFor={`${id}c`}>Courier</label>
-          <select id={`${id}c`} value={envio.courierId ?? ""} disabled={disabled} className={editable && !envio.courierId ? "err" : undefined}
+          <select id={`${id}c`} value={courierId ?? ""} disabled={disabled} className={editable && enAgencia && !courierId ? "err" : undefined}
             onChange={(e) => cambiar({ courierId: e.target.value || null })}>
-            {envio.courierId ? null : <option value="">{envio.courier ? `${envio.courier} (elige la ficha)` : "Elegir…"}</option>}
+            {courierId ? null : <option value="">{envio.courier ? `${envio.courier} (elige la ficha)` : enAgencia ? "Elegir…" : "Lo elige Operaciones"}</option>}
             {envio.courierId && !opciones.some((c) => c.id === envio.courierId) ? <option value={envio.courierId}>{envio.courier ?? "Courier actual"}</option> : null}
             {opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
@@ -66,7 +70,7 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
         <div className="f">
           <label htmlFor={`${id}a`}>Agencia de destino</label>
           <select id={`${id}a`} value={envio.agenciaId ?? (envio.agencia ? "__actual" : "")} disabled={disabled} className={editable && !envio.agencia ? "err" : undefined}
-            onChange={(e) => cambiar({ agenciaId: e.target.value || null })}>
+            onChange={(e) => cambiar(conSugerido({ agenciaId: e.target.value || null }))}>
             {envio.agencia ? null : <option value="">{agencias.data ? `Elegir (${agencias.data.length} en ${cliente.departamento})…` : "Elegir…"}</option>}
             {actualFuera ? <option value={envio.agenciaId ?? "__actual"}>{envio.agencia}</option> : null}
             {agencias.data?.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}

@@ -9,6 +9,7 @@ import { CodV3View } from "../CodV3View";
 import { contexto, ficha, lead, NICOL, resumen, T1 } from "./fixtures";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+const ABAJO = { position: "bottom-center" };
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/crmSound", () => ({ playTone: jest.fn(() => true), unlockSound: jest.fn(async () => true) }));
 
@@ -53,7 +54,7 @@ describe("Bandeja de la asesora", () => {
     await user.click(await screen.findByRole("button", { name: /Disponibles/ }));
     expect(pedido()).toMatchObject({ vista: "libres" });
     await user.click(await screen.findByRole("button", { name: "Tomar" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Otra asesora lo tomó."));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Otra asesora lo tomó.", ABAJO));
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/lead-1\/tomar$/));
   });
 
@@ -113,7 +114,7 @@ describe("Bandeja del supervisor", () => {
     post.mockResolvedValue({ data: { asignados: 1, omitidos: 2 } } as never);
     await user.selectOptions(await screen.findByLabelText("Asignar ORD-163800"), NICOL);
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/asignar$/), { ids: ["lead-1"], asesoraId: NICOL }));
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("2 leads no se movieron: ya no están abiertos."));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith("2 leads no se movieron: ya no están abiertos.", ABAJO));
   });
 
   it("cambia el estado en grupo; si pide fecha la exige, y muestra los que no se pudieron", async () => {
@@ -133,7 +134,7 @@ describe("Bandeja del supervisor", () => {
     await user.click(within(dialogo).getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/cod\/leads\/estado$/),
       { ids: ["lead-1", "lead-2"], estadoId: "e-re", venceAt: "2099-12-23T15:30:00.000Z" }));
-    expect(toast.warning).toHaveBeenCalledWith("No se pudo con 1 lead", { description: "ORD-2: Ya se confirmó." });
+    expect(toast.warning).toHaveBeenCalledWith("No se pudo con 1 lead", { ...ABAJO, description: "ORD-2: Ya se confirmó." });
   });
 
   it("filtra por tienda y limpia la selección al cambiar de filtro", async () => {
@@ -150,6 +151,12 @@ describe("Bandeja del supervisor", () => {
   });
 });
 
+it("la fila cuenta lo que pagó aunque Finanzas no lo haya validado, y la carta «Sin asignar» sus vencidos", async () => {
+  montar("gestor", [lead({ pagado: 0, porValidar: 30 })]);
+  expect(await screen.findByText("Pagó S/ 30.00")).toHaveAttribute("title", "S/ 30.00 por validar");
+  expect(screen.getByRole("button", { name: /Sin asignar 3 abiertos 1 vencidos/ })).toBeInTheDocument();
+});
+
 describe("avisos", () => {
   const suena = (id: string, cliente: string, extra = {}) => ({ id, cliente, tipo: "tarde" as const, venceAt: "2026-12-22T15:00:00.000Z", asesora: "Nicol Vargas", ...extra });
   const avisos = (extra: Partial<ResumenCod["avisos"]>) => ({ avisos: { sonar: [], sinAsignar: 0, pagosVencidos: 0, pagoVenceH: 48, ...extra } });
@@ -159,6 +166,8 @@ describe("avisos", () => {
     await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
     const [texto, opciones] = jest.mocked(toast.info).mock.calls[0];
     expect(texto).toBe("🔔 📞 Luis — es la hora acordada");
+    // Arriba a la derecha tapaba la asesora y la ✕ de la ficha.
+    expect(opciones).toMatchObject({ ...ABAJO, closeButton: true });
     expect(playTone).toHaveBeenCalledTimes(1);
     const accion = opciones?.action as unknown as { onClick: () => void };
     act(() => accion.onClick());

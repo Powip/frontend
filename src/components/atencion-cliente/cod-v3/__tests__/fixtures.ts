@@ -27,12 +27,12 @@ export const lead = (extra: Partial<LeadCod> = {}): LeadCod => ({
   abierto: true, tipo: "entrada", estado: { id: "e-pc", nombre: "Por confirmar", color: "#DC2626" },
   cliente: { nombre: "Rosa Quispe", telefono: "953448082", departamento: "Cusco" }, faltan: ["DNI"], recurrente: { id: "o-9", numero: "ORD-1500", estado: "ENTREGADO" },
   items: [{ nombre: "Casaca", cantidad: 1, upsell: false }, { nombre: "Gorra", cantidad: 1, upsell: true }],
-  total: 189, pagado: 30, porValidar: 30, intentos: 1, maxIntentos: 3, asesora: { id: YO, nombre: "Anthuane Díaz" }, reasignaciones: 0,
+  total: 189, pagado: 0, porValidar: 30, intentos: 1, maxIntentos: 3, asesora: { id: YO, nombre: "Anthuane Díaz" }, reasignaciones: 0,
   reasignaAt: null, confirmadoPor: null, seguimiento: null, ...extra,
 });
 
 export const resumen = (rol: "gestor" | "asesora", extra: Partial<ResumenCod> = {}): ResumenCod => ({
-  kpis: { porGestionar: 12, sinAsignar: 3, vencidos: 4, alertaVencidoH: 24, agendaHoy: 5, agendaVencidos: 2, esperandoAdelanto: 1, confirmadosHoy: 6, gestionadosHoy: 8, efectividadHoy: 75, facturacionHoy: 1200, upsellHoy: 90 },
+  kpis: { porGestionar: 12, sinAsignar: 3, sinAsignarVencidos: 1, vencidos: 4, alertaVencidoH: 24, agendaHoy: 5, agendaVencidos: 2, esperandoAdelanto: 1, confirmadosHoy: 6, gestionadosHoy: 8, efectividadHoy: 75, facturacionHoy: 1200, upsellHoy: 90 },
   vistas: rol === "gestor" ? { libres: 3, equipo: 12, agenda: 5, agendaVencidos: 2 } : { mios: 12, agenda: 5, agendaVencidos: 2 },
   chips: { abiertos: 12, confirmados: 6, perdidos: 1, estados: { "e-pc": 9, "e-co": 3 } },
   anteriores: 40, correcciones: 2,
