@@ -25,7 +25,7 @@ function montar(rol: "gestor" | "asesora" = "gestor", propias: string[] = [], co
       : u.endsWith("/cod/correcciones") ? { items: correcciones, total: correcciones.length, pagina: 1, paginas: 1 }
       : u.endsWith("/cod/config") ? { efectiva: CONFIG, propias: opciones?.params?.tienda ? propias : [] }
       : u.endsWith("/cod/asesoras") ? [asesora()]
-      : u.endsWith("/promos/productos") ? [{ id: "prod-2", nombre: "Medias", precio: 20, variantes: [{ id: "m-1", nombre: "S", precio: 20 }, { id: "m-2", nombre: "L", precio: 22 }] }]
+      : u.endsWith("/promos/productos") ? [{ id: "prod-2", nombre: "Medias", precio: 20, variantes: [["m-1", "Negro", "S", 20], ["m-2", "Negro", "L", 22], ["m-3", "Rojo", "S", 20]].map(([id, Color, Talla, precio]) => ({ id, nombre: `${Color} / ${Talla}`, precio, sku: id, atributos: { Color, Talla }, imagen: null, stock: 4 })) }]
       : u.endsWith("/cod/promos") ? [promo()] : resumen(rol);
     return Promise.resolve({ data }) as never;
   });
@@ -144,7 +144,11 @@ describe("promos del día", () => {
     await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/pr-1$/), { activa: false }, CON_LIMITE));
     await user.click(screen.getByRole("button", { name: "＋ Agregar promo" }));
     await user.click(await screen.findByRole("button", { name: /Medias/ }));
-    await user.selectOptions(screen.getByLabelText("Variante"), "m-2");
+    const grilla = screen.getAllByRole("table").at(-1) as HTMLElement;
+    expect(within(grilla).getByText("Rojo")).toBeInTheDocument();
+    await user.click(within(within(grilla).getByText("Negro").closest("tr") as HTMLElement).getAllByRole("button")[1]);
+    expect(screen.getByText("Medias · Negro / L")).toBeInTheDocument();
+    expect(screen.getByText("normal S/ 22.00")).toBeInTheDocument();
     const nuevo = screen.getByLabelText("Precio promo");
     await user.clear(nuevo); await user.type(nuevo, "15");
     await user.click(screen.getByRole("button", { name: "Agregar" }));

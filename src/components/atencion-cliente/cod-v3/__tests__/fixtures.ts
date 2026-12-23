@@ -52,8 +52,8 @@ export const ficha = (extra: Partial<FichaCod> = {}): FichaCod => {
     cliente: { nombre: "Rosa Quispe", telefono: "51953448082", dni: "45678912", departamento: "Cusco", provincia: "Cusco", distrito: "Wanchaq", direccion: "Av. La Cultura 100", referencia: null },
     envio: { metodo: "agencia", courier: "Shalom", courierId: COU_SH, agencia: "Wanchaq", agenciaId: "12", registro: null, fechaEntrega: null },
     productos: [
-      { id: "it-1", variantId: "v-m", nombre: "Casaca", variante: "M", sku: "CAS-M", cantidad: 1, precio: 150, subtotal: 150, upsell: false, cambiada: false, imagen: null, agregadoPor: null },
-      { id: "it-2", variantId: "g-u", nombre: "Gorra", variante: null, sku: "GOR", cantidad: 1, precio: 39, subtotal: 39, upsell: true, cambiada: false, imagen: null, agregadoPor: "Nicol Vargas" },
+      { id: "it-1", variantId: "v-m", nombre: "Casaca", variante: "M", sku: "CAS-M", cantidad: 1, precio: 150, pvp: 150, subtotal: 150, upsell: false, cambiada: false, imagen: null, agregadoPor: null },
+      { id: "it-2", variantId: "g-u", nombre: "Gorra", variante: null, sku: "GOR", cantidad: 1, precio: 39, pvp: 39, subtotal: 39, upsell: true, cambiada: false, imagen: null, agregadoPor: "Nicol Vargas" },
     ],
     montos: { original: 150, upsell: 39, envio: 0, total: 189 },
     pagos: [{ id: "p-1", monto: 30, metodo: "YAPE", operacion: "778812", comprobanteUrl: "https://x.test/c.jpg", estado: "por_validar" }],

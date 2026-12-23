@@ -128,7 +128,9 @@ export interface ResultadoEstado { cambiados: number; cerrados: number; errores:
 
 export interface EventoCod { tipo: string; detalle: Record<string, unknown>; quien: string | null; at: string }
 export interface ProductoFicha {
-  id: string; variantId: string | null; nombre: string; variante: string | null; sku: string | null; cantidad: number; precio: number; subtotal: number;
+  id: string; variantId: string | null; nombre: string; variante: string | null; sku: string | null; cantidad: number;
+  /** `precio`: lo que paga por unidad; `pvp`: sin rebajas. */
+  precio: number; pvp?: number; subtotal: number;
   upsell: boolean; cambiada: boolean; imagen: string | null; agregadoPor: string | null;
 }
 export type MetodoPagoCod = "YAPE" | "PLIN" | "BCP" | "INTERBANK";
@@ -187,7 +189,8 @@ export interface PromoCod {
   id: string; tienda: { id: string; nombre: string }; productoId: string; variantId: string | null; producto: string; variante: string | null;
   precioNormal: number; precio: number; mensaje: string | null; activa: boolean; /** Unidades en ventas confirmadas este mes. */ agregadosMes: number;
 }
-export interface ProductoPromo { id: string; nombre: string; precio: number; variantes: { id: string; nombre: string; precio: number }[] }
+export interface VariantePromo { id: string; nombre: string; precio: number; sku?: string; atributos?: Record<string, string>; imagen?: string | null; stock?: number }
+export interface ProductoPromo { id: string; nombre: string; precio: number; variantes: VariantePromo[] }
 export interface CorreccionCod {
   id: string; numero: string; externo: string | null; canal: string | null; tiendaId: string; llegoAt: string;
   cliente: { nombre: string; telefono: string | null }; problemas: string[]; asesora: { id: string; nombre: string } | null;
@@ -225,6 +228,10 @@ export const agregarItemCod = async (id: string, variantId: string, cantidad: nu
 export const getPromosLeadCod = async (id: string, signal?: AbortSignal) => (await http.get<PromoOfrecida[]>(`${LEAD(id)}/promos`, { signal })).data;
 export const cambiarItemCod = async (id: string, itemId: string, cambio: { variantId?: string; cantidad?: number }) =>
   (await http.patch<FichaCod>(`${LEAD(id)}/items/${itemId}`, cambio)).data;
+export interface CambioPrecio { modo: "precio" | "porcentaje" | "monto" | "restaurar"; valor?: number }
+/** Sin `itemId`, cambia todos los productos menos regalos, packs y promos del día. */
+export const cambiarPreciosCod = async (id: string, cambio: CambioPrecio & { itemId?: string }) =>
+  (await http.patch<FichaCod>(`${LEAD(id)}/precios`, cambio)).data;
 export const quitarItemCod = async (id: string, itemId: string) => (await http.delete<FichaCod>(`${LEAD(id)}/items/${itemId}`)).data;
 /** Repetir `capturaId` no duplica el pago. */
 export const registrarPagoCod = async (id: string, pago: { capturaId: string; monto: number; metodo: MetodoPagoCod; operacion: string; captura: File }) => {

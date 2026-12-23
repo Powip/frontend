@@ -64,6 +64,41 @@ describe("ficha del lead", () => {
     expect(screen.queryByRole("button", { name: /sin adelanto/i })).not.toBeInTheDocument();
   });
 
+  it("cambia el precio de una línea como en Registrar venta y muestra el PVP tachado", async () => {
+    const { user } = montar();
+    patch.mockImplementation(() => responder(ficha({ productos: ficha().productos.map((p) => (p.id === "it-1" ? { ...p, precio: 135, subtotal: 135 } : p)) })));
+    await user.click(await screen.findByRole("button", { name: "Cambiar precio de Casaca" }));
+    const editor = within(screen.getByRole("region", { name: "Precio de Casaca" }));
+    await user.click(editor.getByRole("button", { name: "10%" }));
+    await user.click(editor.getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/lead-1\/precios$/), { modo: "porcentaje", valor: 10, itemId: "it-1" }, CON_LIMITE));
+    expect(await screen.findByText("S/ 150.00", { selector: "s" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Precio de Casaca" })).not.toBeInTheDocument();
+  });
+
+  it("precio general: aplica a todos, aplica % y restaura el PVP", async () => {
+    const { user } = montar();
+    await user.type(await screen.findByLabelText(/para todos los productos/, { selector: "[placeholder='0.00']" }), "99,90");
+    await user.click(screen.getByRole("button", { name: "Aplicar a todos" }));
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/precios$/), { modo: "precio", valor: 99.9 }, CON_LIMITE));
+    const rebaja = screen.getByLabelText("% de descuento para todos los productos");
+    await waitFor(() => expect(rebaja).toBeEnabled());
+    await user.type(rebaja, "120");
+    expect(screen.getByRole("button", { name: "Aplicar %" })).toBeDisabled();
+    await user.clear(rebaja); await user.type(rebaja, "15{Enter}");
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/precios$/), { modo: "porcentaje", valor: 15 }, CON_LIMITE));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Restaurar PVP" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Restaurar PVP" }));
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/precios$/), { modo: "restaurar" }, CON_LIMITE));
+  });
+
+  it("sin permiso para editar no ofrece cambiar precios", async () => {
+    montar(ficha({ puede: { ...ficha().puede, gestionar: false } }));
+    await screen.findByText("Pedido original");
+    expect(screen.queryByText("Precio general")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cambiar precio/ })).not.toBeInTheDocument();
+  });
+
   it("guarda un dato al salir del campo y solo si cambió", async () => {
     const { user } = montar();
     const distrito = await screen.findByLabelText("Distrito");
