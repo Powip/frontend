@@ -76,6 +76,7 @@ const renderBulk = (
   orders: OrderDetail[],
   shipments?: Map<string, DinsidesShipmentRow>,
   refetch: () => Promise<Map<string, DinsidesShipmentRow> | undefined> = async () => shipments,
+  payer = true,
 ) => {
   const onChanged = jest.fn();
   const view = render(
@@ -89,6 +90,9 @@ const renderBulk = (
       onChanged={onChanged}
     />,
   );
+  // Quién paga el envío se elige siempre; estas pruebas usan «el negocio» salvo que digan otra cosa.
+  if (payer && screen.queryByTestId("dins-bulk-payer-tienda"))
+    fireEvent.click(screen.getByTestId("dins-bulk-payer-tienda"));
   return { ...view, onChanged };
 };
 
@@ -107,11 +111,11 @@ beforeEach(() => {
 });
 
 describe("Registrar todos en Dinsides", () => {
-  it("la columna del cobro se llama «Cobro contra entrega» y explica que el envío va aparte", () => {
+  it("la columna del cobro se llama «Cobro contra entrega» y explica qué suma", () => {
     renderBulk([order("a")]);
     expect(screen.getByRole("columnheader", { name: "Cobro contra entrega" })).toHaveAttribute(
       "title",
-      "Lo que Dinsides le cobra al cliente por el pedido (el saldo pendiente). El costo del envío va aparte.",
+      "Lo que Dinsides le cobra al cliente al entregar: lo que falta pagar del pedido y, si lo paga el cliente, el envío.",
     );
   });
 
@@ -250,14 +254,78 @@ describe("Registrar todos en Dinsides", () => {
     expect(create.mock.calls.filter((call) => call[0].orderId === "b")).toHaveLength(1);
   });
 
-  it("pasar de «cobrar» a «Ya pagado» limpia el monto y deja el pedido sin error", async () => {
+  it("no cobrar un pedido con saldo exige el motivo", async () => {
     renderBulk([order("a", {}, 50)]);
-    fireEvent.change(screen.getByLabelText("Cobro del pedido P-a"), {
-      target: { value: "no_cobrar" },
+    const method = screen.getByLabelText("Cobro del pedido P-a");
+    expect(method).toHaveValue("efectivo");
+    expect(method).not.toHaveTextContent("Ya pagado");
+    fireEvent.change(method, { target: { value: "no_cobrar" } });
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("error"));
+    expect(screen.getByTestId("dins-bulk-error-a")).toHaveTextContent("Faltan cobrar S/ 50.00");
+    expect(validate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Motivo del cobro del pedido P-a"), {
+      target: { value: "Pagó por Yape" },
     });
     fireEvent.click(screen.getByTestId("dins-bulk-review"));
     await waitFor(() => expect(stateOf("a")).toBe("listo"));
-    expect(validate.mock.calls[0][0]).toMatchObject({ metodoCobro: "no_cobrar", montoCobro: 0 });
+    expect(validate.mock.calls[0][0]).toMatchObject({
+      metodoCobro: "no_cobrar",
+      montoCobro: 0,
+      pagaEnvio: "tienda",
+      motivoCobro: "Pagó por Yape",
+    });
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    expect(screen.getByTestId("dins-bulk-confirm-amounts")).toHaveTextContent("P-a («Pagó por Yape»)");
+  });
+
+  it("sin elegir quién paga el envío no se revisa ni se registra", async () => {
+    renderBulk([order("a", {}, 50)], undefined, undefined, false);
+    expect(screen.getByTestId("dins-bulk-payer-missing")).toHaveTextContent("1 pedido");
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("error"));
+    expect(screen.getByTestId("dins-bulk-error-a")).toHaveTextContent("Elige quién paga el envío.");
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it("si el envío lo paga el cliente suma la tarifa al saldo y lo confirma con montos", async () => {
+    renderBulk([order("a", {}, 80), order("b", {}, 0), order("c", {}, 20)], undefined, undefined, false);
+    fireEvent.click(screen.getByTestId("dins-bulk-payer-comprador"));
+    fireEvent.change(screen.getByLabelText("Quién paga el envío del pedido P-c"), {
+      target: { value: "tienda" },
+    });
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
+    await waitFor(() => expect(stateOf("b")).toBe("listo"));
+    await waitFor(() => expect(stateOf("c")).toBe("listo"));
+    fireEvent.click(screen.getByTestId("dins-bulk-register"));
+    const box = screen.getByTestId("dins-bulk-confirm-amounts");
+    expect(box).toHaveTextContent("Dinsides les cobra a 3 clientes: S/ 114.00");
+    expect(box).toHaveTextContent("P-a · Cliente a: S/ 87.00 (Saldo S/ 80.00 + envío S/ 7.00)");
+    expect(box).toHaveTextContent("Tu negocio paga 1 envío: S/ 7.00");
+    fireEvent.click(screen.getByTestId("dins-bulk-confirm-yes"));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+    const sent = Object.fromEntries(create.mock.calls.map(([input]) => [input.orderId, input]));
+    expect(sent.a).toMatchObject({ montoCobro: 87, cobroEnvio: 7, pagaEnvio: "comprador" });
+    expect(sent.b).toMatchObject({ montoCobro: 7, cobroEnvio: 7, metodoCobro: "efectivo" });
+    expect(sent.c).toMatchObject({ montoCobro: 20, pagaEnvio: "tienda" });
+    expect(sent.c.cobroEnvio).toBeUndefined();
+  });
+
+  it("si Dinsides no da la tarifa pide escribirla y no registra", async () => {
+    validate.mockResolvedValue({ dryRun: true, replayed: false, shipment: {} });
+    renderBulk([order("a", {}, 80)], undefined, undefined, false);
+    fireEvent.click(screen.getByTestId("dins-bulk-payer-comprador"));
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("error"));
+    expect(screen.getByTestId("dins-bulk-error-a")).toHaveTextContent("no dio la tarifa");
+    fireEvent.change(screen.getByLabelText("Envío que paga el cliente del pedido P-a"), {
+      target: { value: "10" },
+    });
+    expect(screen.getByLabelText("Monto a cobrar del pedido P-a")).toHaveValue(90);
+    fireEvent.click(screen.getByTestId("dins-bulk-review"));
+    await waitFor(() => expect(stateOf("a")).toBe("listo"));
   });
 
   it("junta todas las etiquetas de los registrados con un botón", async () => {

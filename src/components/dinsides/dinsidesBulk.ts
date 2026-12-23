@@ -2,13 +2,13 @@
 import type { OrderDetail } from "@/components/modals/GuideDetailsModal";
 import {
   type DinsidesDistrict,
-  type DinsidesPaymentMethod,
   type DinsidesService,
   type DinsidesShipmentInput,
   type DinsidesSize,
   type DinsidesUiError,
   toDinsidesUiError,
 } from "@/services/dinsidesService";
+import { chargeInput, chargeProblem, type DinsidesCharge, editCharge, initialCharge, PAYER_MESSAGE } from "./dinsidesCharge";
 import { buildDinsidesDraft, dinsidesPhone, isGenericLima, matchDinsidesDistrict } from "./dinsidesGuide";
 import {
   agencyChargeMessage,
@@ -34,7 +34,7 @@ export interface BulkShared {
 }
 
 /** Datos de un pedido, editables en la tabla. */
-export interface BulkRow {
+export interface BulkRow extends DinsidesCharge {
   orderId: string;
   orderNumber: string;
   /** Distrito tal como está en la venta (para explicar por qué no calzó con Dinsides). */
@@ -43,8 +43,6 @@ export interface BulkRow {
   telefono: string;
   distrito: string;
   linea: string;
-  metodoCobro: DinsidesPaymentMethod;
-  montoCobro: string;
   /** Dirección tal como está en la venta (sin espacios de más). */
   ventaLinea: string;
   /** Provincia de la venta: decide «Lima» o «Callao» en la dirección automática. */
@@ -65,6 +63,7 @@ export type BulkField =
   | "documento"
   | "distrito"
   | "linea"
+  | "paga"
   | "monto"
   | BulkSharedField;
 
@@ -101,8 +100,10 @@ export interface BulkResult {
   shift?: string | null;
 }
 
+const CHARGE_FIELDS = ["pagaEnvio", "envio", "metodoCobro", "montoCobro", "motivo"] as const;
+
 export const BULK_PAYMENT_LABELS: Record<string, string> = {
-  no_cobrar: "Ya pagado",
+  no_cobrar: "No cobrar",
   efectivo: "Efectivo",
   yape_plin: "Yape / Plin",
   pos: "POS",
@@ -131,8 +132,7 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
       documento: draft.documento ?? "",
       distrito,
       linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
-      metodoCobro: draft.montoCobro ? "efectivo" : "no_cobrar",
-      montoCobro: draft.montoCobro ? String(draft.montoCobro) : "",
+      ...initialCharge(draft.saldo ?? null, draft.envioEnVenta),
       ventaLinea,
       ventaProvincia,
       autoAddress: auto,
@@ -182,6 +182,7 @@ function autoPrefix(row: BulkRow): string {
  * dirección que todavía no alcanza) y quitarlo devuelve la dirección de la venta.
  */
 export function editBulkRow(row: BulkRow, patch: Partial<BulkRow>): BulkRow {
+  if (CHARGE_FIELDS.some((field) => patch[field] !== undefined)) return editCharge(row, patch);
   if (patch.linea !== undefined) return { ...row, ...patch, autoAddress: false };
   if (patch.distrito === undefined || patch.distrito === row.distrito) return { ...row, ...patch };
   const distrito = patch.distrito;
@@ -230,12 +231,8 @@ export function localProblems(
 
   if (addressMissing(row.linea)) problems.linea = ADDRESS_INCOMPLETE_MESSAGE;
 
-  if (row.metodoCobro !== "no_cobrar") {
-    const amount = Number(row.montoCobro);
-    if (!(amount > 0 && Number.isFinite(amount)))
-      problems.monto =
-        "Se cobra al entregar pero el monto es 0. Pon el monto o elige «Ya pagado».";
-  }
+  const charge = chargeProblem(row);
+  if (charge) problems[charge === PAYER_MESSAGE ? "paga" : "monto"] = charge;
   if (isAgencyDistrict(row.distrito)) {
     if (!row.documento?.trim()) problems.documento = agencyDocumentMessage(row.distrito);
     if (shared.servicio === "entrega" && row.metodoCobro !== "no_cobrar")
@@ -254,7 +251,6 @@ export function buildBulkInput(
   shared: BulkShared,
   brand: string | null,
 ): DinsidesShipmentInput {
-  const charges = row.metodoCobro !== "no_cobrar";
   const input: DinsidesShipmentInput = {
     orderId: row.orderId,
     nombre: row.nombre.trim(),
@@ -262,8 +258,7 @@ export function buildBulkInput(
     servicio: shared.servicio,
     tamano: shared.tamano,
     contenido: shared.contenido.trim(),
-    metodoCobro: row.metodoCobro,
-    montoCobro: charges ? Number(row.montoCobro) : 0,
+    ...chargeInput(row),
     fechaEnvio: shared.fechaEnvio,
     direccion: {
       distrito: row.distrito,

@@ -32,6 +32,8 @@ export interface BusinessSalesPage {
   page: number;
   totalPages: number;
   counts?: { pendientes: number; anuladas: number; todas: number; pendientesAntiguos?: number } | null;
+  /** El rol Ventas no recibe los montos del negocio (ms-ventas los manda vacíos). */
+  totalsHidden?: boolean;
   kpis?: {
     pendientes: number;
     anuladas: number;

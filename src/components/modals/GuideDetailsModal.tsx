@@ -49,6 +49,7 @@ import { GoogleMapsUrlField } from "@/components/shared/GoogleMapsUrlField";
 import { formatGoogleMapsClipboardLine } from "@/components/shared/MapsLink";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
+import { mapWithLimit } from "@/lib/mapWithLimit";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
@@ -177,6 +178,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** Envío ya sumado en `grandTotal`. */
+    shippingTotal?: number;
   };
 
   // ✅ AGREGAR AMBAS VERSIONES (snake_case Y camelCase)
@@ -435,7 +438,7 @@ export default function GuideDetailsModal({
       if (new Set(requestedIds).size !== requestedIds.length) {
         throw new Error("La guía contiene pedidos duplicados");
       }
-      const orders = await Promise.all(requestedIds.map(async (id) => {
+      const orders = await mapWithLimit(requestedIds, 4, async (id) => {
         const route = authenticated ? `manual/${id}/receipt` : `${id}/receipt`;
         const response = await axios.get<OrderDetail>(
           `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${route}`, config,
@@ -450,7 +453,7 @@ export default function GuideDetailsModal({
           // Public courier reads never become a source of private unit identities.
           items: authenticated ? response.data.items : response.data.items.map(({ unitIds: _ids, units: _units, ...item }) => item),
         };
-      }));
+      });
       if (!current()) return;
       setGuide(res.data);
       setOrdersDetails(orders);

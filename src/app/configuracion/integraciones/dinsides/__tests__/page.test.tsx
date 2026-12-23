@@ -253,6 +253,9 @@ describe("Dinsides · cotizar y registrar", () => {
     await userEvent.selectOptions(byId("dins-district"), "Miraflores");
     await userEvent.type(byId("dins-address"), "Av. Larco 450");
     await userEvent.type(byId("dins-content"), "Polo");
+    // Si se cobra o no, lo elige la persona: nunca viene puesto.
+    expect(screen.getByRole("button", { name: "Revisar envío" })).toBeDisabled();
+    await userEvent.selectOptions(byId("dins-payment"), "no_cobrar");
   };
 
   it("revisa sin crear y luego registra con llave de registro", async () => {

@@ -11,6 +11,22 @@ import {
   formatSoles,
 } from "@/app/configuracion/integraciones/mercourier/_components/mercourierUi";
 import {
+  chargeDetail,
+  chargeInput,
+  chargeMismatch,
+  chargeProblem,
+  type DinsidesCharge,
+  editCharge,
+  initialCharge,
+  MAX_REASON,
+  nothingToCollect,
+  NO_RATE_MESSAGE,
+  type ShippingPayer,
+  shippingUnknown,
+  withQuotedShipping,
+} from "@/components/dinsides/dinsidesCharge";
+import { limaSuggestion } from "@/components/dinsides/dinsidesGuide";
+import {
   agencyChargeMessage,
   agencyDocumentMessage,
   defaultPickup,
@@ -55,7 +71,12 @@ export interface DinsidesDraft {
   documento?: string;
   linea?: string;
   distrito?: string;
-  montoCobro?: number;
+  /** Lo que falta pagar de la venta. `null` = no se pudo calcular. */
+  saldo?: number | null;
+  /** Envío que la venta ya tiene sumado en su total. */
+  envioEnVenta?: number;
+  /** La venta dice solo «Lima», que no es un distrito. */
+  esLima?: boolean;
   contenido?: string;
 }
 
@@ -70,7 +91,7 @@ interface Props {
   onCreated: (shipment: DinsidesShipmentData) => void;
 }
 
-interface FormState {
+interface FormState extends DinsidesCharge {
   nombre: string;
   telefono: string;
   documento: string;
@@ -79,8 +100,8 @@ interface FormState {
   distrito: string;
   linea: string;
   contenido: string;
-  metodoCobro: DinsidesPaymentMethod;
-  montoCobro: string;
+  /** Envío suelto (sin venta): si se cobra al entregar lo elige la persona, nunca viene puesto. */
+  cobroElegido: boolean;
   fechaEnvio: string;
   referenciaExterna: string;
   observaciones: string;
@@ -120,8 +141,14 @@ function toInput(
     tamano: form.tamano as DinsidesSize,
     contenido: form.contenido.trim(),
     // Shalom no cobra al entregar: el comprador recoge en la agencia.
-    metodoCobro: agency ? "no_cobrar" : form.metodoCobro,
-    montoCobro: agency || form.metodoCobro === "no_cobrar" ? 0 : Number(form.montoCobro),
+    ...(agency
+      ? { metodoCobro: "no_cobrar" as const, montoCobro: 0, ...(orderId ? { pagaEnvio: form.pagaFlete } : {}) }
+      : orderId
+        ? chargeInput(form)
+        : {
+            metodoCobro: form.metodoCobro,
+            montoCobro: form.metodoCobro === "no_cobrar" ? 0 : Number(form.montoCobro),
+          }),
     fechaEnvio: form.fechaEnvio,
   };
   if (brand) input.marca = brand;
@@ -201,8 +228,8 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
       : "",
     linea: draft?.linea ?? "",
     contenido: draft?.contenido ?? "",
-    metodoCobro: draft?.montoCobro ? "efectivo" : "no_cobrar",
-    montoCobro: draft?.montoCobro ? String(draft.montoCobro) : "",
+    ...initialCharge(draft?.saldo ?? null, draft?.envioEnVenta),
+    cobroElegido: false,
     fechaEnvio: firstShippingDay(todayLima()),
     referenciaExterna: draft?.referenciaExterna ?? "",
     observaciones: "",
@@ -255,13 +282,17 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     };
   }, [agency, agencies]);
 
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const update = (change: (prev: FormState) => FormState) => {
+    setForm(change);
     setReview(null);
     setError(null);
     idempotencyKey.current = newIdempotencyKey();
     allowDuplicate.current = false;
   };
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    update((prev) => ({ ...prev, [key]: value }));
+  const setCharge = (patch: Partial<DinsidesCharge>) =>
+    update((prev) => ({ ...editCharge(prev, patch), cobroElegido: true }));
 
   const departments = [
     ...new Set(
@@ -272,9 +303,19 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     (item) => !form.departamento || item.department === form.departamento,
   );
 
-  const charges = !agency && form.metodoCobro !== "no_cobrar";
+  // Con una venta de Powip el cobro sale de lo que falta pagar y de quién paga el envío.
+  const fromOrder = !!draft?.orderId;
+  const charges =
+    !agency && form.metodoCobro !== "no_cobrar" && (fromOrder || form.cobroElegido);
   const amount = Number(form.montoCobro);
-  const amountOk = !charges || (amount > 0 && Number.isFinite(amount));
+  const chargeIssue = !agency && fromOrder ? chargeProblem(form) : null;
+  const amountOk =
+    agency ||
+    (fromOrder
+      ? !chargeIssue
+      : form.cobroElegido && (!charges || (amount > 0 && Number.isFinite(amount))));
+  const paid = fromOrder && nothingToCollect(form);
+  const lima = draft?.esLima && !form.distrito ? limaSuggestion(districts) : "";
   const keyProblem = agency && form.claveRecojo ? shalomKeyProblem(form.claveRecojo) : null;
   const agencyOk =
     !agency ||
@@ -288,7 +329,11 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
   // «Shalom», «Olva» y «Marvisur» como distrito: el paquete va a esa agencia en Lima.
   const agencyDistrict = !agency && isAgencyDistrict(form.distrito);
   const agencyCharge = agencyDistrict && form.servicio === "entrega" && charges;
-  const dateProblem = isSunday(form.fechaEnvio) ? SUNDAY_MESSAGE : null;
+  const dateProblem = isSunday(form.fechaEnvio)
+    ? SUNDAY_MESSAGE
+    : form.fechaEnvio && form.fechaEnvio < todayLima()
+      ? "La fecha de envío ya pasó. Elige hoy u otro día."
+      : null;
   const pickupIssue = pickupProblem(pickups, form.recojoDireccion, form.servicio);
   const complete =
     !dateProblem &&
@@ -310,13 +355,26 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     setError(null);
     setCreated(null);
     try {
-      setReview(
-        (
-          await validateDinsidesShipment(
-            toInput(form, brand, draft?.orderId, allowDuplicate.current),
-          )
-        ).shipment,
+      const { shipment } = await validateDinsidesShipment(
+        toInput(form, brand, draft?.orderId, allowDuplicate.current),
       );
+      if (fromOrder && !agency) {
+        // La tarifa que dio Dinsides completa el envío que paga el cliente.
+        const quoted = withQuotedShipping(form, dinsidesPrice(shipment));
+        const problem = shippingUnknown(quoted) ? NO_RATE_MESSAGE : chargeProblem(quoted);
+        setForm(quoted);
+        if (problem) {
+          setError({
+            code: null,
+            message: problem,
+            fields: {},
+            retryAfterSeconds: null,
+            existingTrackingCode: null,
+          });
+          return;
+        }
+      }
+      setReview(shipment);
     } catch (err) {
       setError(toDinsidesUiError(err, "No se pudo revisar el envío. Vuelve a intentar."));
     } finally {
@@ -463,6 +521,16 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                     }
                   />
                 </div>
+              )}
+              {lima && (
+                <button
+                  type="button"
+                  className="mt-1 text-left text-xs font-semibold text-primary underline-offset-2 hover:underline"
+                  onClick={() => set("distrito", lima)}
+                  data-testid="dins-lima"
+                >
+                  La venta dice «Lima». ¿Es {lima}?
+                </button>
               )}
               {draft?.distrito && !form.distrito && (
                 <FieldError
@@ -656,6 +724,16 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
           </div>
         )}
 
+        {agency && !!draft?.saldo && (
+          <p
+            className="rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-900 md:col-span-2 dark:border-yellow-700 dark:bg-yellow-500/10 dark:text-yellow-200"
+            data-testid="dins-agency-debt"
+          >
+            Faltan pagar {formatSoles(draft.saldo)} y en agencia Dinsides no cobra. No entregues la
+            clave de recojo hasta que el cliente pague.
+          </p>
+        )}
+
         <div>
           <Label htmlFor="dins-content" className="mb-2 block">
             Contenido del paquete
@@ -684,18 +762,60 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
 
         {!agency && (
           <>
+            {fromOrder && (
+              <div>
+                <Label htmlFor="dins-payer" className="mb-2 block">
+                  ¿Quién paga el envío?
+                </Label>
+                <FieldSelect
+                  id="dins-payer"
+                  value={form.pagaEnvio}
+                  onChange={(e) => setCharge({ pagaEnvio: e.target.value as ShippingPayer })}
+                >
+                  <option value="">Elige quién lo paga</option>
+                  <option value="comprador">El cliente</option>
+                  <option value="tienda">Tu negocio</option>
+                </FieldSelect>
+              </div>
+            )}
+            {fromOrder && form.pagaEnvio === "comprador" && form.envioEnVenta === 0 && (
+              <div>
+                <Label htmlFor="dins-shipping" className="mb-2 block">
+                  Envío que paga el cliente (S/)
+                </Label>
+                <Input
+                  id="dins-shipping"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  placeholder="La tarifa sale al revisar"
+                  value={form.envio}
+                  onChange={(e) => setCharge({ envio: e.target.value })}
+                />
+              </div>
+            )}
             <div>
               <Label htmlFor="dins-payment" className="mb-2 block">
                 ¿Se cobra al entregar?
               </Label>
               <FieldSelect
                 id="dins-payment"
-                value={form.metodoCobro}
-                onChange={(e) => set("metodoCobro", e.target.value as DinsidesPaymentMethod)}
+                value={fromOrder || form.cobroElegido ? form.metodoCobro : ""}
+                onChange={(e) =>
+                  setCharge({ metodoCobro: e.target.value as DinsidesPaymentMethod })
+                }
               >
-                <option value="no_cobrar">No, ya está pagado</option>
+                {!fromOrder && (
+                  <option value="" disabled>
+                    Elige una opción
+                  </option>
+                )}
+                <option value="no_cobrar">
+                  {fromOrder && !paid ? "No cobrar" : "No, ya está pagado"}
+                </option>
                 {account.paymentMethods
-                  .filter((option) => option.value !== "no_cobrar")
+                  .filter((option) => option.value !== "no_cobrar" && !paid)
                   .map((option) => (
                     <option key={option.value} value={option.value}>
                       Sí, con{" "}
@@ -719,11 +839,29 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                   step="0.01"
                   inputMode="decimal"
                   value={form.montoCobro}
-                  onChange={(e) => set("montoCobro", e.target.value)}
+                  onChange={(e) => setCharge({ montoCobro: e.target.value })}
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-slate-400">
-                  Es el total que paga el cliente al recibir.
+                  {fromOrder ? chargeDetail(form) : "Es el total que paga el cliente al recibir."}
                 </p>
+              </div>
+            )}
+            {fromOrder && chargeMismatch(form) && (
+              <div className="md:col-span-2">
+                <Label htmlFor="dins-reason" className="mb-2 block">
+                  ¿Por qué se cobra distinto?
+                </Label>
+                <Input
+                  id="dins-reason"
+                  value={form.motivo}
+                  maxLength={MAX_REASON}
+                  onChange={(e) => setCharge({ motivo: e.target.value })}
+                />
+              </div>
+            )}
+            {chargeIssue && (
+              <div className="md:col-span-2" data-testid="dins-charge-problem">
+                <FieldError messages={[chargeIssue]} />
               </div>
             )}
           </>
@@ -846,6 +984,26 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                   {formatSoles(price)}
                 </dd>
               </dl>
+              {fromOrder && !agency && (
+                <div className="mt-2 space-y-1" data-testid="dins-review-charge">
+                  <p>
+                    {charges ? (
+                      <>
+                        Dinsides le cobra a {form.nombre.trim()}{" "}
+                        <b>{formatSoles(form.montoCobro)}</b> ({chargeDetail(form)}).
+                      </>
+                    ) : (
+                      `Dinsides no le cobra nada a ${form.nombre.trim()}.`
+                    )}
+                  </p>
+                  {form.pagaEnvio === "tienda" && (
+                    <p>
+                      Tu negocio paga el envío: <b>{formatSoles(price)}</b>.
+                    </p>
+                  )}
+                  {chargeMismatch(form) && <p>Motivo del cobro distinto: {form.motivo.trim()}</p>}
+                </div>
+              )}
               <ShipmentNotices data={review} />
             </div>
           )}

@@ -25,7 +25,7 @@ export const isAgencyDistrict = (district: string): boolean =>
 export const agencyDocumentMessage = (district: string): string =>
   `Falta el documento (DNI) de quien recibe: Dinsides lo pide para ${district}.`;
 export const agencyChargeMessage = (district: string): string =>
-  `En ${district} Dinsides no cobra al entregar. Cobra antes y elige que ya está pagado, o cambia el distrito.`;
+  `En ${district} Dinsides no cobra al entregar. Cobra antes, elige «No cobrar» y escribe el motivo, o cambia el distrito.`;
 
 /** Dirección de recojo por defecto: la predeterminada si tiene cobertura; si no, la primera que la tenga. */
 export const defaultPickup = (addresses: DinsidesPickupAddress[]): string =>

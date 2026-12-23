@@ -10,6 +10,7 @@ import { useBusinessOrders } from "@/hooks/useBusinessOrders";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import axios from "@/lib/axiosAuth";
+import { mapWithLimit } from "@/lib/mapWithLimit";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { toast } from "sonner";
@@ -266,21 +267,20 @@ export default function PlanificacionTab() {
     if (ids.length === 0) return;
     setBusy(true);
     try {
-      await Promise.all(
-        ids.map((id) =>
-          axios.patch(
-            `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${id}`,
-            {
-              callStatus: "CONFIRMED",
-              // Limpiar la fecha comprometida: tanto esta pantalla como Por
-              // Despachar agrupan por `callbackAt` cuando existe — si no se
-              // limpia, el pedido confirmado sigue cayendo en el mismo día
-              // futuro en vez de pasar a "hoy".
-              callbackAt: null,
-              ...getUserInfo(),
-            },
-          ),
+      await mapWithLimit(ids, 4, (id) =>
+        axios.patch(
+          `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${id}`,
+          {
+            callStatus: "CONFIRMED",
+            // Limpiar la fecha comprometida: tanto esta pantalla como Por
+            // Despachar agrupan por `callbackAt` cuando existe — si no se
+            // limpia, el pedido confirmado sigue cayendo en el mismo día
+            // futuro en vez de pasar a "hoy".
+            callbackAt: null,
+            ...getUserInfo(),
+          },
         ),
+        { keepGoing: true },
       );
       toast.success(
         ids.length === 1
@@ -300,16 +300,15 @@ export default function PlanificacionTab() {
     if (!rescheduleDate || selectedItems.length === 0) return;
     setBusy(true);
     try {
-      await Promise.all(
-        selectedItems.map((it) =>
-          axios.patch(
-            `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${it.order.id}`,
-            {
-              callbackAt: new Date(rescheduleDate).toISOString(),
-              ...getUserInfo(),
-            },
-          ),
+      await mapWithLimit(selectedItems, 4, (it) =>
+        axios.patch(
+          `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${it.order.id}`,
+          {
+            callbackAt: new Date(rescheduleDate).toISOString(),
+            ...getUserInfo(),
+          },
         ),
+        { keepGoing: true },
       );
       toast.success("Reprogramado a otro día");
       setSelectedIds(new Set());
