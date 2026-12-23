@@ -17,7 +17,7 @@ import { StockStateBadge } from "@/components/orders/StockStateBadge";
 import { useSaleLifecycleRouting } from "@/hooks/useSaleLifecycleRouting";
 import SaleUnitLifecycleModal from "@/components/registrar-venta/SaleUnitLifecycleModal";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
-import { assignmentBlockReason, hasUnitAssignment, unitAssignmentLabel, requiresAuthenticatedSaleStatusMutation, saleMutationUrl, saleReceiptUrl, type UnitAssignmentState } from "@/services/saleTrackingService";
+import { assignmentBlockReason, hasUnitAssignment, unitAssignmentLabel, requiresAuthenticatedSaleStatusMutation, saleMutationUrl, type UnitAssignmentState } from "@/services/saleTrackingService";
 import Link from "next/link";
 import Image from "next/image";
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
@@ -120,8 +120,8 @@ import {
 } from "@/utils/domain/orders-status-flow";
 import { SaleSecondaryDetails } from "@/components/ventas/SaleSecondaryDetails";
 import { StatusSelect } from "@/components/ventas/StatusSelect";
-import { openPrintWindow, printReceipts, ReceiptData } from "@/utils/bulk-receipt-printer";
-import { BulkPrintPreviewDialog } from "@/components/ventas/BulkPrintPreviewDialog";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
+import type { OrderLabelRef } from "@/components/order-labels/types";
 import CommentsTimelineModal from "@/components/modals/CommentsTimelineModal";
 import PaymentVerificationModal from "@/components/modals/PaymentVerificationModal";
 import {
@@ -195,6 +195,8 @@ export interface Sale extends UnitAssignmentState {
   id: string;
   waLastNotice?: WhatsAppLastNotice | null;
   storeId: string;
+  /** FEAT-40 F0: courier del pedido, para la etiqueta del lote. */
+  courier?: string | null;
   inventoryId?: string | null;
   stockStoreId?: string | null;
   customerId: string;
@@ -263,6 +265,11 @@ function printBlockedMessage(sales: Sale[], reason: string) {
   const numbers = sales.map((sale) => sale.orderNumber);
   const list = numbers.length > 5 ? `${numbers.slice(0, 5).join(", ")} y ${numbers.length - 5} más` : numbers.join(", ");
   return `No se pueden imprimir ${sales.length} venta(s) (${list}): ${reason}`;
+}
+
+/** FEAT-40 F5: los pedidos que se le pasan al modal de etiquetas, en el orden de la pantalla. */
+function toLabelRefs(sales: Sale[]): OrderLabelRef[] {
+  return sales.map((sale) => ({ id: sale.id, orderNumber: sale.orderNumber }));
 }
 const SalesOrderDetailModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
 
@@ -372,6 +379,7 @@ function mapOrderToSale(order: BusinessSalesOrder): Sale {
       order.payments.length > 0 ? order.payments[0].paymentMethod : "—",
     deliveryType: order.deliveryType.replace("_", " "),
     deliveryLabel: deliveryLabel(order),
+    courier: order.courier ?? null,
     salesRegion: order.salesRegion,
     district: order.customer.district ?? "",
     city: order.customer.city ?? "",
@@ -478,11 +486,6 @@ function VentasContent() {
   const [selectedSaleForPayment, setSelectedSaleForPayment] =
     useState<Sale | null>(null);
 
-  // Estado para modal de confirmación de impresión
-  const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
-  const [pendingPrintSales, setPendingPrintSales] = useState<Sale[]>([]);
-  const [pendingPrintScope, setPendingPrintScope] = useState("");
-
   const [importModalOpen, setImportModalOpen] = useState(false);
 
   // Estado para alerta de stock bajo/nulo post-impresión
@@ -567,17 +570,19 @@ function VentasContent() {
   const activePrintScope = useRef(printScope);
   activePrintScope.current = printScope;
   const printEpoch = useRef(0);
-  const printWindows = useRef(new Set<Window>());
+  // FEAT-40 F5: modal de etiquetas.
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
   useEffect(() => {
-    setPrintPreviewOpen(false);
-    setPendingPrintSales([]);
     setIsPrinting(false);
     return () => {
       printEpoch.current += 1;
-      for (const win of printWindows.current) win.close();
-      printWindows.current.clear();
     };
   }, [printScope]);
+  // Otra empresa u otro usuario: el modal de etiquetas tampoco queda abierto (el hook también lo cierra solo, P2(a)).
+  useEffect(() => {
+    closeLabels();
+  }, [printScope, closeLabels]);
   const routeSaleLifecycle = useSaleLifecycleRouting();
   const router = useRouter();
 
@@ -1016,29 +1021,21 @@ Estado: ${sale.status}
       );
       return;
     }
-    setPendingPrintSales(selectedPendientes);
-    setPendingPrintScope(printScope);
-    setPrintPreviewOpen(true);
+    // FEAT-40 F5: abrir no cambia estados. «¿Marcar como PREPARADO?» sale dentro del modal después de imprimir
+    // picking y pasa solo los pedidos impresos y confirmados.
+    const epoch = printEpoch.current;
+    labels.open({
+      orders: toLabelRefs(selectedPendientes),
+      initialTab: "picking",
+      isCurrent: () => epoch === printEpoch.current && printScope === activePrintScope.current,
+      afterPrintConfirm: (ids) => confirmPreparedSales(selectedPendientes.filter((sale) => ids.includes(sale.id))),
+    });
   };
 
-  const fetchPrintReceipt = useCallback(async (sale: { id: string } & UnitAssignmentState) => {
-    const currentSale = mutationSale(sale.id);
-    if (!currentSale) throw new Error("Vuelve a cargar el pedido antes de imprimirlo.");
-    const blocked = salesPhysicalOperationBlockReason(currentSale);
-    if (blocked) throw new Error(blocked);
-    const epoch = printEpoch.current;
-    const res = await axiosAuth.get<ReceiptData>(
-      saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, currentSale),
-    );
-    if (printScope !== activePrintScope.current || epoch !== printEpoch.current)
-      throw new Error("La sesión cambió. Vuelve a abrir la vista previa.");
-    if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-    return res.data;
-  }, [printScope, mutationSale]);
-
-  // Confirmar impresión y cambiar estados
-  const handleConfirmPrint = async () => {
-    if (pendingPrintSales.length === 0 || pendingPrintScope !== printScope || !canFulfillIds(pendingPrintSales.map((sale) => sale.id))) return;
+  // Pasar a PREPARADO los pedidos impresos y confirmados. Maneja los errores por pedido con sus avisos y no rechaza:
+  // lo llama el modal de etiquetas (`afterPrintConfirm`).
+  const confirmPreparedSales = async (sales: Sale[]) => {
+    if (sales.length === 0 || !canFulfillIds(sales.map((sale) => sale.id))) return;
     const epoch = printEpoch.current;
     const isCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
 
@@ -1047,10 +1044,10 @@ Estado: ${sale.status}
     let errorCount = 0;
 
     // Identificar órdenes con problemas de stock para informar al usuario al final
-    const issues = pendingPrintSales.filter((s) => s.hasStockIssue);
+    const issues = sales.filter((s) => s.hasStockIssue);
     setOrdersWithStockIssue(issues);
 
-    for (const sale of pendingPrintSales) {
+    for (const sale of sales) {
       const currentSale = mutationSale(sale.id);
       if (!isCurrent() || !currentSale) { setIsPrinting(false); return; }
       const newStatus = "PREPARADO";
@@ -1086,16 +1083,8 @@ Estado: ${sale.status}
     }
   };
 
-  const handleClosePrintPreview = () => {
-    setPrintPreviewOpen(false);
-    setPendingPrintSales([]);
-  };
-
   // Impresión masiva genérica (sin cambiar estado)
-  const handleBulkPrintForStatus = async (
-    salesList: Sale[],
-    statusLabel: string,
-  ) => {
+  const handleBulkPrintForStatus = (salesList: Sale[]) => {
     const selectedSales = salesList.filter((s) => selectedSaleIds.has(s.id));
 
     if (selectedSales.length === 0) {
@@ -1103,51 +1092,12 @@ Estado: ${sale.status}
       return;
     }
     if (!canReadIds(selectedSales.map((sale) => sale.id))) return;
-
-    // Abrir la ventana ANTES de cualquier await: si se abre después de
-    // esperar las requests de abajo, el navegador la bloquea en silencio.
-    const printWindow = openPrintWindow();
-    if (!printWindow) {
-      toast.error("No se pudo abrir la ventana de impresión. Verifica que los popups no estén bloqueados.");
-      return;
-    }
-    printWindows.current.add(printWindow);
     const epoch = printEpoch.current;
-    const isPrintSessionCurrent = () => epoch === printEpoch.current && printScope === activePrintScope.current;
-    const isCurrent = () => isPrintSessionCurrent() && canReadIds(selectedSales.map((sale) => sale.id));
+    const isCurrent = () =>
+      epoch === printEpoch.current && printScope === activePrintScope.current && canReadIds(selectedSales.map((sale) => sale.id));
 
-    setIsPrinting(true);
-    toast.info(`Preparando ${selectedSales.length} recibo(s) para imprimir...`);
-
-    try {
-      const receipts = await Promise.all(
-        selectedSales.map(async (sale) => {
-          const currentSale = visibleSale(sale.id);
-          if (!currentSale) throw new Error("Vuelve a cargar el pedido antes de imprimirlo.");
-          const res = await axiosAuth.get<ReceiptData>(
-            saleReceiptUrl(process.env.NEXT_PUBLIC_API_VENTAS || "", sale.id, currentSale),
-          );
-          if (res.data?.orderId !== sale.id) throw new Error("El comprobante no corresponde al pedido seleccionado.");
-          return res.data;
-        }),
-      );
-
-      // Imprimir usando la utilidad compartida (formato compacto con QR)
-      if (!isCurrent()) { printWindow.close(); return; }
-      await printReceipts(receipts, auth?.company, printWindow, isCurrent);
-      if (!isCurrent()) return;
-
-      toast.success(`${selectedSales.length} recibo(s) enviados a imprimir`);
-      setSelectedIdsForActiveTab(new Set());
-    } catch (error) {
-      printWindow.close();
-      if (!isCurrent()) return;
-      console.error("Error en impresión masiva", error);
-      toast.error("Error al preparar los recibos para imprimir");
-    } finally {
-      printWindows.current.delete(printWindow);
-      if (isPrintSessionCurrent()) setIsPrinting(false);
-    }
+    // FEAT-40 F5: Anulados y Todas solo imprimen; el modal no cambia estados (sin ganchos).
+    labels.open({ orders: toLabelRefs(selectedSales), initialTab: "picking", isCurrent });
   };
 
   const bulkStatusChangeNow = async (newStatus: OrderStatus) => {
@@ -2524,9 +2474,7 @@ Estado: ${sale.status}
                         anulados.filter((s) => selectedSaleIds.has(s.id))
                           .length === 0 || isPrinting
                       }
-                      onClick={() =>
-                        handleBulkPrintForStatus(anulados, "ANULADO")
-                      }
+                      onClick={() => handleBulkPrintForStatus(anulados)}
                     >
                       <Printer className="h-4 w-4 mr-2" />
                       Imprimir seleccionados (
@@ -2624,9 +2572,7 @@ Estado: ${sale.status}
                         todasLasVentas.filter((s) => selectedSaleIds.has(s.id))
                           .length === 0 || isPrinting
                       }
-                      onClick={() =>
-                        handleBulkPrintForStatus(todasLasVentas, "TODAS")
-                      }
+                      onClick={() => handleBulkPrintForStatus(todasLasVentas)}
                     >
                       <Printer className="h-4 w-4 mr-2" />
                       Imprimir seleccionados (
@@ -2809,16 +2755,8 @@ Estado: ${sale.status}
         />
 
         {lifecycle && mutationSale(lifecycle.orderId) && <SaleUnitLifecycleModal open {...lifecycle} onClose={() => setLifecycle(null)} onUpdated={refetchOrders} />}
-        <BulkPrintPreviewDialog
-          key={printScope}
-          scopeKey={printScope}
-          open={printPreviewOpen && pendingPrintScope === printScope && canMutateIds(pendingPrintSales.map((sale) => sale.id))}
-          orders={pendingPrintSales}
-          company={auth?.company}
-          fetchReceipt={fetchPrintReceipt}
-          onConfirm={handleConfirmPrint}
-          onClose={handleClosePrintPreview}
-        />
+        {/* FEAT-40 F5: modal de etiquetas. Va fuera de las pestañas: la carga o el error del listado no lo desmontan. */}
+        {labels.dialog}
         {/* Modal de alerta de stock insuficiente */}
         {advanceDialog}
 

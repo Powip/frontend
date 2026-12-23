@@ -1,11 +1,13 @@
 import axios from "axios";
 import {
+  assignPosPointApi,
   deleteSunatDocumentSequenceApi,
   getSunatDocumentSequenceApi,
   getSunatDocumentSequencesApi,
   initializeSunatDocumentSequenceApi,
   setDefaultSunatDocumentSequenceApi,
 } from "../api/sunat-document-sequence.api";
+import type { AssignPosPointRequestDto } from "../dto/assign-pos-point-request.dto";
 import type { DeleteSunatDocumentSequenceQuery } from "../dto/delete-sunat-document-sequence.query";
 import type { GetSunatDocumentSequenceQuery } from "../dto/get-sunat-document-sequence.query";
 import type { InitializeSunatDocumentSequenceRequestDto } from "../dto/initialize-sunat-document-sequence-request.dto";
@@ -50,6 +52,14 @@ export async function setDefaultSunatDocumentSequence(
   requestDto: SetDefaultSunatDocumentSequenceRequestDto,
 ): Promise<SunatDocumentSequence> {
   const responseDto = await setDefaultSunatDocumentSequenceApi(requestDto);
+
+  return toSunatDocumentSequence(responseDto);
+}
+
+export async function assignPosPoint(
+  requestDto: AssignPosPointRequestDto,
+): Promise<SunatDocumentSequence> {
+  const responseDto = await assignPosPointApi(requestDto);
 
   return toSunatDocumentSequence(responseDto);
 }

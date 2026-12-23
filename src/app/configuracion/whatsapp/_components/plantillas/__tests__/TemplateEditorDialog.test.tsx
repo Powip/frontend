@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -16,6 +17,10 @@ jest.mock("@/contexts/AuthContext", () => ({
     },
     selectedStoreId: "s-1",
   })),
+}));
+
+jest.mock("@/hooks/useCrmPlan", () => ({
+  useCrmAccess: () => ({ isSuccess: false, data: undefined }),
 }));
 
 beforeAll(() => {
@@ -250,7 +255,12 @@ describe("TemplateEditorDialog · descarte", () => {
 
   it("al reabrir no conserva datos de la sesión anterior", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<TemplatesTab canManage businessName="LIVII Store" />);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TemplatesTab canManage businessName="LIVII Store" />
+      </QueryClientProvider>,
+    );
     await user.click(screen.getByRole("button", { name: "Nueva plantilla" }));
     await user.click(screen.getByRole("textbox", { name: "Nombre interno" }));
     await user.paste("Borrador viejo");

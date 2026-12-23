@@ -7,6 +7,8 @@
  * - source="google_sheets" renderiza el pill "Google Sheets".
  * - source="yavendio" (y variantes de mayúsculas) renderiza el pill
  *   "Yavendio" — fix FEAT-13 Fase 3a (antes caía al fallback "Powip").
+ * - source="flujos" (y variantes de mayúsculas) renderiza el pill "Flujos"
+ *   (FEAT-41; antes caía al fallback "Powip").
  * - Cualquier otro valor, incluidos null/undefined y fuentes desconocidas,
  *   cae al pill de fallback "Powip".
  *
@@ -64,6 +66,38 @@ describe('SourceBadge', () => {
     it('ya NO cae en el fallback genérico "Powip"', () => {
       render(<SourceBadge source="yavendio" />);
       expect(screen.queryByText('Powip')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('source="flujos" (FEAT-41)', () => {
+    it('muestra el pill "Flujos" con su title descriptivo', () => {
+      render(<SourceBadge source="flujos" />);
+      expect(screen.getByText('Flujos')).toBeInTheDocument();
+      expect(screen.getByTitle('Pedido importado desde Flujos Inteligentes')).toBeInTheDocument();
+    });
+
+    it('reconoce el valor en mayúsculas ("FLUJOS")', () => {
+      render(<SourceBadge source="FLUJOS" />);
+      expect(screen.getByText('Flujos')).toBeInTheDocument();
+    });
+
+    it('ya NO cae en el fallback genérico "Powip"', () => {
+      render(<SourceBadge source="flujos" />);
+      expect(screen.queryByText('Powip')).not.toBeInTheDocument();
+    });
+
+    it('usa el color teal con el que el resto de la app pinta a Flujos (canal y tarjeta de integraciones)', () => {
+      render(<SourceBadge source="flujos" />);
+      const pill = screen.getByText('Flujos');
+      expect(pill).toHaveClass(
+        'text-teal-700',
+        'dark:text-teal-400',
+        'bg-teal-50',
+        'dark:bg-teal-950/40',
+        'border-teal-200',
+        'dark:border-teal-900',
+      );
+      expect(pill.className).not.toMatch(/violet/);
     });
   });
 

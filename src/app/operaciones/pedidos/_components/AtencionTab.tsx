@@ -7,7 +7,7 @@ import { StockStateBadge } from "@/components/orders/StockStateBadge";
 import { OrderOriginLabel } from "../../_shared/OrderOriginLabel";
 
 import { WhatsAppLastNoticeIndicator } from "@/components/whatsapp/WhatsAppLastNoticeIndicator";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -26,7 +26,13 @@ import {
   Copy,
   PackageX,
   Send,
+  Undo2,
 } from "lucide-react";
+import axiosAuth from "@/lib/axiosAuth";
+import { API } from "@/lib/api";
+import { OPS_PERMISSIONS } from "@/config/operationsPermissions";
+import { ReturnToPreparedDialog } from "./ReturnToPreparedDialog";
+import { previewReturnToPrepared, releaseSalesToPrepared } from "./returnToPrepared";
 import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
 import { ShalomRetrySend } from "./ShalomRetrySend";
 import { saveManualShalomGuide } from "./shalomAlertActions";
@@ -119,6 +125,14 @@ export function AtencionTab({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
   const [retrySale, setRetrySale] = useState<Sale | null>(null);
+  // «Devolver a Preparado»: foto de los pedidos elegidos al abrir el diálogo.
+  const [returnSales, setReturnSales] = useState<Sale[] | null>(null);
+  // Estable: el diálogo consulta a ms-ventas una sola vez al abrir (Despachados con el stock salido).
+  const returnPreview = useCallback(
+    (toCheck: Parameters<typeof previewReturnToPrepared>[0]) => previewReturnToPrepared(toCheck, axiosAuth, API.ventas ?? ""),
+    [],
+  );
+  const canReturnToPrepared = actions.can(OPS_PERMISSIONS.MANAGE_GUIDES);
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(sales);
 
@@ -296,6 +310,17 @@ export function AtencionTab({
           <span className="text-xs font-semibold text-muted-foreground">
             {selectedSales.length} seleccionados
           </span>
+          {subView === "trabados" && canReturnToPrepared && (
+            <Button
+              size="sm"
+              className="h-8 gap-1 text-xs"
+              title="Saca los pedidos de su guía y los deja en Preparados para asignarles una guía nueva"
+              onClick={() => setReturnSales(selectedSales)}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Devolver a Preparado
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -512,6 +537,19 @@ export function AtencionTab({
         onPageChange={setPage}
         itemName="pedidos"
       />
+
+      {returnSales && (
+        <ReturnToPreparedDialog
+          sales={returnSales}
+          onClose={() => setReturnSales(null)}
+          release={(eligible) => releaseSalesToPrepared(eligible, axiosAuth, API.courier ?? "")}
+          preview={returnPreview}
+          onReleased={() => {
+            setSelectedIds(new Set());
+            onResolved?.();
+          }}
+        />
+      )}
 
       {retrySale && (
         <ShalomRetrySend

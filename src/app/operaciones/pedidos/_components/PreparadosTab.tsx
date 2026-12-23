@@ -21,6 +21,7 @@ import {
   Printer,
   Truck,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -37,10 +38,12 @@ import { OrderDetailButton } from "@/components/orders/OrderDetailModal";
 import { BulkStatusSelect } from "@/components/ventas/BulkStatusSelect";
 import { OPS_PERMISSIONS } from "@/config/operationsPermissions";
 import type { OrderStatus } from "@/interfaces/IOrder";
+import { idKey, resolveTemplate } from "@/lib/order-labels/resolve";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 import { getAvailableStatuses, getStatusLabel } from "@/utils/domain/orders-status-flow";
 import { OrderOriginLabel } from "../../_shared/OrderOriginLabel";
 import { GuideEligibilityDialog } from "./GuideEligibilityDialog";
-import { GuideBlockReason, splitGuideEligibility } from "./guideEligibility";
+import { GuideBlockReason, isShalomAgencyPending, splitGuideEligibility } from "./guideEligibility";
 import type { GuideReviewReturn } from "./guideReviewReturn";
 import { NumberedPagination } from "./NumberedPagination";
 import { useBulkTools } from "./useBulkTools";
@@ -60,6 +63,7 @@ const BLOCK_SUMMARY_LABEL: Record<GuideBlockReason, string> = {
   HAS_GUIDE: "que ya tiene(n) guía",
   MISSING_DELIVERY_TYPE: "sin tipo de entrega configurado",
   UNSUPPORTED_DELIVERY_TYPE: "con un tipo de entrega que no admite guía",
+  SHALOM_AGENCY_PENDING: "de Shalom sin agencia de destino (por confirmar): elígela desde \"Asignar a guía\"",
 };
 
 /** Subestado de un pedido preparado: Contactado = LLAMADO, No contactado = PREPARADO. */
@@ -92,6 +96,18 @@ export function SubstateBadge({ sale }: { sale: Sale }) {
   );
 }
 
+/**
+ * FEAT-40 (auditoría #19, mockup L810–819) — qué etiqueta de despacho le toca al pedido: «General» o «Variante <courier>».
+ * Se resuelve igual que al imprimir (`resolveTemplate`: el id del courier del pedido, si no su nombre normalizado, si no
+ * la General; una variante de un courier desactivado no vale). Sin plantillas (cargando o con error) la celda dice «—».
+ */
+function dispatchLabelText(sale: Sale, templates: LabelTemplatesResponse): string {
+  const template = resolveTemplate("despacho", { courier_id: sale.courierId ?? null, courier: sale.courier ?? null }, templates);
+  if (template === templates.despacho.general) return "General";
+  const courier = templates.couriers.find((c) => idKey(c.id) === idKey(template.courier_id));
+  return `Variante ${courier?.name ?? sale.courier ?? ""}`.trim();
+}
+
 export function PreparadosTab({
   data,
   state,
@@ -101,12 +117,15 @@ export function PreparadosTab({
   guideReturn,
   onGuideReturnHandled,
   assignedToGuide,
+  dispatchLabels,
 }: OperationsTabProps & {
   /** Vuelta desde /registrar-venta: se restaura la selección y, solo si el pedido se guardó, se reabre la revisión. */
   guideReturn?: GuideReviewReturn | null;
   onGuideReturnHandled?: () => void;
   /** Pedidos que acaban de entrar a una guía: se quitan de la selección para que no vuelvan a otra guía. */
   assignedToGuide?: { ids: string[]; n: number } | null;
+  /** FEAT-40: columna «Etiqueta de despacho». `templates` null = las plantillas todavía no cargaron o fallaron. */
+  dispatchLabels: { templates: LabelTemplatesResponse | null };
 }) {
   const selection = usePedidosSelection(data.sales);
   const [guideReview, setGuideReview] = useState<{ ids: string[]; updatedId: string | null } | null>(null);
@@ -132,6 +151,8 @@ export function PreparadosTab({
   // Los datos de la página (frescos) van al final para que ganen sobre los de la selección (posiblemente viejos).
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(data.sales);
+  // 10 columnas de base + «Etiqueta de despacho» (+ «N° Externo» si algún pedido lo trae).
+  const columnCount = 11 + (showExternalCol ? 1 : 0);
   const known = useMemo(() => new Map([...selection.selected, ...data.sales].map((sale) => [sale.id, sale])), [data.sales, selection.selected]);
   const { eligible, blocked } = splitGuideEligibility(selection.selected);
   const bulkStatuses = useMemo(() => computeBulkAvailableStatuses(selection.selected), [selection.selected]);
@@ -357,20 +378,21 @@ export function PreparadosTab({
               <TableHead className="text-right">Envío cobrado</TableHead>
               <TableHead>Total / Saldo</TableHead>
               <TableHead>Subestado</TableHead>
+              <TableHead>Etiqueta de despacho</TableHead>
               <TableHead className="text-right">Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {data.loading && (
               <TableRow>
-                <TableCell colSpan={10 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={columnCount} className="py-8 text-center text-sm text-muted-foreground">
                   Cargando pedidos…
                 </TableCell>
               </TableRow>
             )}
             {!data.loading && data.sales.length === 0 && (
               <TableRow>
-                <TableCell colSpan={10 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={columnCount} className="py-8 text-center text-sm text-muted-foreground">
                   Sin pedidos preparados
                 </TableCell>
               </TableRow>
@@ -412,6 +434,11 @@ export function PreparadosTab({
                   {saleAgencyLabel(sale.deliveryAgency) && (
                     <div className="text-xs text-muted-foreground">Agencia {saleAgencyLabel(sale.deliveryAgency)}</div>
                   )}
+                  {isShalomAgencyPending(sale) && (
+                    <div className="text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="agencia-por-confirmar">
+                      Agencia por confirmar
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
                   <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} />
@@ -427,6 +454,15 @@ export function PreparadosTab({
                 </TableCell>
                 <TableCell>
                   <SubstateBadge sale={sale} />
+                </TableCell>
+                <TableCell>
+                  {dispatchLabels.templates ? (
+                    <Badge variant="secondary" className="whitespace-nowrap font-medium">
+                      {dispatchLabelText(sale, dispatchLabels.templates)}
+                    </Badge>
+                  ) : (
+                    <span className="text-sm text-muted-foreground">—</span>
+                  )}
                 </TableCell>
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">
@@ -461,6 +497,9 @@ export function PreparadosTab({
                         <DropdownMenuItem onClick={() => actions.onOpenPayment(sale)}>
                           {sale.hasPendingApprovalPayments ? "Cobros (pendientes de aprobar)" : "Registrar cobro"}
                         </DropdownMenuItem>
+                        {actions.onPedirLlamada && (
+                          <DropdownMenuItem onClick={() => actions.onPedirLlamada?.(sale)}>Pedir llamada al cliente</DropdownMenuItem>
+                        )}
                         {canChangeStatus && (
                           <>
                             <DropdownMenuSeparator />
@@ -517,6 +556,7 @@ export function PreparadosTab({
             setGuideReview(null);
             actions.onOpenCreateGuide(list);
           }}
+          onAgencySaved={() => actions.onAgencySaved?.()}
           onEditDeliveryType={(sale) => {
             setGuideReview(null);
             actions.onEditDeliveryType(sale, { selectedIds: reviewSales.map((s) => s.id), dayKey: "" });

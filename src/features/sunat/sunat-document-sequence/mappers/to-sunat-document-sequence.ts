@@ -11,5 +11,6 @@ export function toSunatDocumentSequence(
     series: dto.series,
     nextCorrelative: dto.nextCorrelative,
     isDefault: dto.isDefault,
+    posPointId: dto.posPointId ?? null,
   };
 }

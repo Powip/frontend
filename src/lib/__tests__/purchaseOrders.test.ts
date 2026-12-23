@@ -366,11 +366,11 @@ describe("textos", () => {
     expect(formatDay(null)).toBe("—");
   });
 
-  it("solo se devuelve lo recibido y no devuelto, sin IMEI/serie", () => {
+  it("solo se devuelve lo recibido y no devuelto, también con IMEI/serie", () => {
     const received = order({ status: "RECIBIDA", lines: [line({ receivedQuantity: 24, returnedQuantity: 24 })] });
     expect(canReturnOrder(received)).toBe(false);
     expect(canReturnOrder({ ...received, lines: [line({ receivedQuantity: 24, returnedQuantity: 2 })] })).toBe(true);
-    expect(canReturnOrder({ ...received, hasTrackedUnits: true, lines: [line({ receivedQuantity: 24 })] })).toBe(false);
+    expect(canReturnOrder({ ...received, hasTrackedUnits: true, lines: [line({ receivedQuantity: 24 })] })).toBe(true);
   });
 });
 

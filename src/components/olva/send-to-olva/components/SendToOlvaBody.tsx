@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import type { OrderDetail, ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -103,8 +103,17 @@ export function SendToOlvaBody({
     phase.backToEdit();
   };
 
+  // FEAT-40 F5: the labels modal opens from the results but must survive the view changing under it (retry goes back
+  // to the form), so every view returns it at the same place: React keeps it mounted across them.
+  const withLabelsDialog = (view: ReactNode) => (
+    <>
+      {view}
+      {printing.labelsDialog}
+    </>
+  );
+
   if (eligibleOrders.length === 0 && phase.results.length === 0) {
-    return (
+    return withLabelsDialog(
       <div className="grid gap-4">
         <Alert>
           <AlertDescription>
@@ -115,12 +124,12 @@ export function SendToOlvaBody({
         <Button type="button" className="justify-self-end" onClick={onClose}>
           Cerrar
         </Button>
-      </div>
+      </div>,
     );
   }
 
   if (phase.view === SEND_TO_OLVA_VIEWS.RESULTS) {
-    return (
+    return withLabelsDialog(
       <OlvaResultsPanel
         results={phase.results}
         ordersById={ordersById}
@@ -133,11 +142,11 @@ export function SendToOlvaBody({
         onPrintGuide={printing.printGuide}
         onPrintOlvaLabels={() => olvaLabels.print(phase.results)}
         onShareWhatsApp={shareWhatsApp}
-      />
+      />,
     );
   }
 
-  return (
+  return withLabelsDialog(
     <Form {...form}>
       <OlvaCardMarksContext.Provider value={cardMarks}>
         <form onSubmit={form.handleSubmit(submit)} noValidate className="grid gap-4">
@@ -160,6 +169,6 @@ export function SendToOlvaBody({
           />
         </form>
       </OlvaCardMarksContext.Provider>
-    </Form>
+    </Form>,
   );
 }

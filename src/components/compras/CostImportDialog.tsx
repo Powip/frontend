@@ -193,10 +193,10 @@ export default function CostImportDialog({ companyId, onClose, onSaved }: Props)
                       <td className="p-2 font-mono text-xs">{row.code || "—"}</td>
                       <td className="p-2">{row.productName ?? "—"}</td>
                       <td className="p-2 text-right">
-                        {row.variantId ? <Money value={preview.current.get(row.variantId) ?? null} decimals={4} /> : "—"}
+                        {row.variantId ? <Money value={preview.current.get(row.variantId) ?? null} /> : "—"}
                       </td>
                       <td className="p-2 text-right">
-                        <Money value={row.cost} decimals={4} />
+                        <Money value={row.cost} />
                       </td>
                       <td className={row.status === "ok" ? "p-2 text-teal-700 dark:text-teal-300" : "p-2 text-destructive"}>
                         {row.status === "ok" ? "Se carga" : row.problem}

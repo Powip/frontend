@@ -39,7 +39,7 @@ jest.mock("@/lib/axiosAuth", () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
 }));
-jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
 jest.mock("@/services/crmCallsService", () => ({
   listCalls: jest.fn().mockResolvedValue([]),
   getCallStats: jest.fn(),
@@ -578,5 +578,137 @@ describe("Próximos seguimientos en el panel", () => {
     expect(
       await p.findByText("No hay seguimientos automáticos programados para este chat."),
     ).toBeInTheDocument();
+  });
+});
+
+jest.mock("@/services/crmQueues", () => ({
+  moveConversationQueue: jest.fn(),
+  getTeamScope: jest.fn(),
+  setUserScope: jest.fn(),
+}));
+
+describe("Bandeja por colas (CRM v16)", () => {
+  const queuesOn = (over: Partial<InboxSummary> = {}) =>
+    summary({
+      queuesEnabled: true,
+      queues: [
+        { queue: "venta", name: "Ventas", hint: "Leads nuevos · Pau primero", count: 6 },
+        { queue: "rescate", name: "Rescate", hint: "Lo que Pau no cerró", count: 1 },
+      ],
+      stores: [],
+      ...over,
+    });
+
+  it("con colas apagadas no pinta la franja ni filtra por cola", async () => {
+    setup();
+    await screen.findByRole("group", { name: "Indicadores de la bandeja" });
+    expect(screen.queryByTestId("queue-bar")).not.toBeInTheDocument();
+    await waitFor(() => expect(s.listConversations).toHaveBeenCalled());
+    expect(lastListParams().queue).toBeUndefined();
+    expect(screen.queryByTestId("queue-reason-bar")).not.toBeInTheDocument();
+  });
+
+  it("filtra la lista por la cola elegida y explica por qué llegó el chat", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup(conv({ queue: "rescate", queueReasonText: "Pau no cerró en 24 h" }));
+    await screen.findByTestId("queue-bar");
+    await waitFor(() => expect(lastListParams().queue).toBe("venta"));
+    fireEvent.click(screen.getByTestId("queue-rescate"));
+    await waitFor(() => expect(lastListParams().queue).toBe("rescate"));
+    expect(s.getInboxSummary).toHaveBeenCalledWith(undefined, "rescate");
+    expect(await screen.findByTestId("queue-reason")).toHaveTextContent("Pau no cerró en 24 h");
+    const bar = await screen.findByTestId("queue-reason-bar");
+    expect(bar).toHaveTextContent("Rescate");
+    expect(bar).toHaveTextContent("Por qué te llegó: Pau no cerró en 24 h");
+  });
+
+  it("la barra de motivo deja mover el chat y no repite «Tomar» de la cabecera", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup(conv({ queue: "venta", assignedUserId: "u1", assignedUserName: "Jairo" }));
+    const bar = within(await screen.findByTestId("queue-reason-bar"));
+    expect(bar.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
+    const select = bar.getByRole("combobox", { name: "Mover a otra cola" });
+    expect([...(select as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
+      "Mover a…",
+      "Rescate",
+      "Atención al cliente",
+      "Confirmación COD",
+    ]);
+  });
+
+  it("una cola sin permiso avisa y no cambia la lista", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    setup();
+    fireEvent.click(await screen.findByTestId("queue-cod"));
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("«Confirmación COD»"));
+    expect(lastListParams().queue).toBe("venta");
+  });
+});
+
+describe("Pau en el chat · pausa y rescate (CRM v16)", () => {
+  const queuesOn = () =>
+    summary({
+      queuesEnabled: true,
+      queues: [{ queue: "venta", name: "Ventas", hint: "", count: 1 }],
+      stores: [],
+    });
+
+  it("con colas activas y Pau en auto, la cabecera pausa a Pau solo en este chat", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    s.updateConversation.mockResolvedValue(conv({ pauEnabled: false, pauPausedAt: new Date().toISOString() }));
+    setup(conv({ pauEnabled: true }));
+    const btn = await screen.findByTestId("pau-pause-btn");
+    expect(btn).toHaveAccessibleName("Pau activo en este chat");
+    expect(btn).toHaveAttribute("title", "Pausa a Pau solo en este chat");
+    // El interruptor ya no se repite en la barra de Pau.
+    const pau = within(await screen.findByRole("region", { name: "Pau" }));
+    expect(pau.queryByRole("button", { name: "Tomar" })).not.toBeInTheDocument();
+    fireEvent.click(btn);
+    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { pauEnabled: false }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Pau pausado en este chat. Sigue activo en los demás."),
+    );
+  });
+
+  it("si el administrador no lo permite, avisa con el mensaje de ms-crm", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    s.updateConversation.mockRejectedValue(new Error("El administrador no permite pausar a Pau en el chat"));
+    setup(conv({ pauEnabled: true }));
+    fireEvent.click(await screen.findByTestId("pau-pause-btn"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("El administrador no permite pausar a Pau en el chat"),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("pausado: reactiva a Pau y la lista marca «Pau pausado»", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    setup(conv({ pauEnabled: false, pauPausedAt: new Date().toISOString(), pauPausedBy: "ana@tienda.pe" }));
+    expect(await screen.findByTestId("pau-paused-flag")).toHaveTextContent("Pau pausado");
+    expect(screen.getByTestId("pau-paused-flag")).toHaveAttribute("title", "Pausado por ana");
+    const btn = await screen.findByTestId("pau-pause-btn");
+    expect(btn).toHaveAccessibleName("Pau pausado en este chat");
+    fireEvent.click(btn);
+    await waitFor(() => expect(s.updateConversation).toHaveBeenCalledWith("c1", { pauEnabled: true }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Pau vuelve a responder en este chat"));
+  });
+
+  it("sin colas o en copiloto no hay botón en la cabecera; sin pausa explícita no hay etiqueta", async () => {
+    s.getPauSettings.mockResolvedValue(settings("auto"));
+    setup(conv({ pauEnabled: false }));
+    await screen.findByRole("region", { name: "Pau" });
+    expect(screen.queryByTestId("pau-pause-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pau-paused-flag")).not.toBeInTheDocument();
+  });
+
+  it("en copiloto con colas tampoco hay botón de pausa", async () => {
+    s.getInboxSummary.mockResolvedValue(queuesOn());
+    s.getPauSettings.mockResolvedValue(settings("copilot"));
+    setup(conv());
+    await screen.findByRole("region", { name: "Pau" });
+    expect(screen.queryByTestId("pau-pause-btn")).not.toBeInTheDocument();
   });
 });

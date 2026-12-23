@@ -126,12 +126,63 @@ export async function updateSubEstadoCC(
   orderId: string,
   nuevoSubEstado: SubEstadoCc,
   comentario?: string,
+  /** Solo con «reprogramado»: fecha y hora acordada de la rellamada (ISO, a futuro). */
+  callbackAt?: string,
 ): Promise<{ autoCanceled: boolean }> {
   const res = await axiosAuth.patch<{ autoCanceled: boolean }>(
     `${BASE}/atencion-al-cliente/pedidos/${orderId}/sub-estado`,
-    { nuevoSubEstado, comentario },
+    callbackAt ? { nuevoSubEstado, comentario, callbackAt } : { nuevoSubEstado, comentario },
   );
   return res.data;
+}
+
+/* ── CRM v16 fase 5: Mesa de la caller (Gestión COD) ───────────────── */
+
+/** Grupos de la Mesa, en orden de prioridad (el primero se atiende antes). */
+export type MesaGrupo = "llamar" | "listo" | "val" | "agenda" | "pau" | "nc";
+export const MESA_GRUPOS: MesaGrupo[] = ["llamar", "listo", "val", "agenda", "pau", "nc"];
+
+export interface MesaItem {
+  grupo: MesaGrupo;
+  /** Datos que faltan para confirmar: «DNI», «Departamento», «Provincia», «Distrito», «Dirección», «Agencia». */
+  faltan: string[];
+  adelanto: { estado: "pagado" | "por_validar" | "no"; monto: number };
+  envio: "domicilio" | "agencia";
+  agencia: string | null;
+  dni: string | null;
+  order: OrderHeader;
+}
+
+export interface MesaResponse {
+  items: MesaItem[];
+  counts: Record<MesaGrupo, number>;
+  total: number;
+  /** true = hay más pedidos que los 200 que trae la Mesa (usa la Lista para el resto). */
+  truncated: boolean;
+  horas: number;
+  generatedAt: string;
+}
+
+export interface MesaFilters {
+  storeIds: string[];
+  /** Horas sin adelanto antes de pasar a «Llamar ahora». */
+  horas?: number;
+  agenteId?: string;
+  unassigned?: boolean;
+}
+
+export async function getMesaCc(filters: MesaFilters, signal?: AbortSignal): Promise<MesaResponse> {
+  const params = new URLSearchParams(ccStoreParams({ storeIds: filters.storeIds }));
+  if (filters.horas !== undefined) params.set("horas", String(filters.horas));
+  if (filters.unassigned) params.set("unassigned", "true");
+  else if (filters.agenteId) params.set("agenteId", filters.agenteId);
+  return (await axiosAuth.get<MesaResponse>(`${BASE}/atencion-al-cliente/mesa?${params}`, { signal })).data;
+}
+
+/** Mesa de trabajo: ms-ventas dice si la cuenta la puede usar (misma regla del CRM, sin correos). */
+export async function getMesaCcAcceso(signal?: AbortSignal): Promise<boolean> {
+  const res = await axiosAuth.get<{ acceso?: boolean }>(`${BASE}/atencion-al-cliente/mesa/acceso`, { signal });
+  return res.data?.acceso === true;
 }
 
 export async function updateDatosClienteCC(
@@ -206,14 +257,39 @@ export async function reassignSeller(
   });
 }
 
+/**
+ * Asigna el pedido a una asesora o lo devuelve a la bolsa común (`nuevoAgenteId` null). Solo administración.
+ * `agenteActualId` es la asesora que se veía en pantalla: si otra persona ya la cambió, responde 409.
+ */
 export async function reasignarPedido(
   orderId: string,
   nuevoAgenteId: string | null,
+  agenteActualId?: string | null,
 ): Promise<void> {
   await axiosAuth.patch(
     `${BASE}/atencion-al-cliente/pedidos/${orderId}/reasignar`,
-    { nuevoAgenteId },
+    agenteActualId === undefined ? { nuevoAgenteId } : { nuevoAgenteId, agenteActualId },
   );
+}
+
+export interface ResultadoAsignacionCc {
+  asignados: string[];
+  conflictos: { id: string; motivo: "NO_ENCONTRADO" | "FUERA_DE_COLA" | "CAMBIO_DE_ASESOR"; agenteActualId?: string | null }[];
+}
+
+/** Máximo de pedidos por llamada (igual que el backend). */
+export const MAX_ASIGNACION_MASIVA = 100;
+
+/** Asignación masiva (solo administración). Los pedidos que otra persona ya movió vuelven en `conflictos`. */
+export async function asignarPedidosCc(
+  pedidos: { id: string; agenteActualId: string | null }[],
+  nuevoAgenteId: string | null,
+): Promise<ResultadoAsignacionCc> {
+  const res = await axiosAuth.post<ResultadoAsignacionCc>(`${BASE}/atencion-al-cliente/pedidos/asignar`, {
+    pedidos,
+    nuevoAgenteId,
+  });
+  return res.data;
 }
 
 export async function getKpisFinancieros(

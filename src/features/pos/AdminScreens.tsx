@@ -306,7 +306,7 @@ export function AuditoriaScreen() {
   return (
     <PosFrame
       titulo="Auditoría"
-      descripcion="Descuentos, anulaciones, devoluciones, movimientos de caja y todo lo que pidió PIN de supervisor."
+      descripcion="Descuentos, anulaciones, devoluciones y movimientos de caja."
       soloAdmin
     >
       <Auditoria />

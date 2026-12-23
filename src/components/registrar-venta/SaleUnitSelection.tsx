@@ -150,8 +150,8 @@ function SaleUnitLine({
     onChange(line.id, next);
   };
   return (
-    <fieldset disabled={disabled} className="space-y-2 rounded border p-3">
-      <legend className="px-1 font-medium">
+    <fieldset disabled={disabled} className="min-w-0 space-y-2 rounded border p-3">
+      <legend className="max-w-full break-words px-1 font-medium">
         {line.sku} · {Object.values(line.attributes ?? {}).join(" · ") || line.productName}
         {line.isGift ? " · Regalo" : ""}
       </legend>
@@ -161,7 +161,7 @@ function SaleUnitLine({
       {selectedUnits.length > 0 && (
         <ul aria-label={`Unidades seleccionadas ${line.sku}`} className="space-y-1">
           {selectedUnits.map((unit) => (
-            <li key={unit.id} className="flex items-center gap-2 text-sm">
+            <li key={unit.id} className="flex flex-wrap items-center gap-2 text-sm">
               <code>{unit.code}</code>
               <span>
                 {unit.status === "RESERVED" ? "Reservada para esta venta" : "Seleccionada"}
@@ -183,7 +183,7 @@ function SaleUnitLine({
       </label>
       <input
         id={`units-${line.id}`}
-        className="h-9 w-full rounded border px-3"
+        className="h-9 w-full min-w-0 rounded border px-3"
         value={q}
         maxLength={200}
         onChange={(event) => {
@@ -230,7 +230,7 @@ function SaleUnitLine({
           })}
         </ul>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -249,7 +249,7 @@ function SaleUnitLine({
         >
           Anterior
         </Button>
-        <span>
+        <span className="whitespace-nowrap text-sm">
           {page} / {pages}
         </span>
         <Button

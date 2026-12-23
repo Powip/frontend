@@ -131,6 +131,8 @@ jest.mock("@/components/ui/button", () => {
     title,
     type,
     "aria-label": ariaLabel,
+    asChild: _asChild,
+    ...rest
   }: {
     children?: React.ReactNode;
     onClick?: () => void;
@@ -138,10 +140,13 @@ jest.mock("@/components/ui/button", () => {
     title?: string;
     type?: "button" | "submit" | "reset";
     "aria-label"?: string;
+    asChild?: boolean;
   }) =>
     R.createElement(
       "button",
       {
+        // Lo que suma un disparador de Radix (ref, onPointerDown…): sin eso el menú no abre.
+        ...rest,
         onClick,
         disabled: !!disabled,
         title,
@@ -223,6 +228,13 @@ jest.mock("@/components/ventas/SalesTableFilters", () => {
 });
 
 jest.mock("sonner", () => ({ toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() } }));
+jest.mock("@/components/atencion-cliente/cc-v2/CcShalomAgencyPicker", () => ({
+  CcShalomAgencyPicker: ({ orderId, onSaved }: { orderId: string; onSaved: () => void }) => (
+    <button type="button" data-testid={`picker-${orderId}`} onClick={onSaved}>
+      elegir agencia
+    </button>
+  ),
+}));
 // Qué parte de la selección cumple los filtros lo decide el servidor; aquí no hay filtros activos.
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/hooks/useOperationsPedidos", () => ({
@@ -239,6 +251,8 @@ import { emptyTabState, type OperationsTabData } from "../tabState";
 import type { GuideReviewReturn } from "../guideReviewReturn";
 import type { PedidosActions, Sale } from "../types";
 import type { OrderStatus } from "@/interfaces/IOrder";
+import { defaultTemplate, shalomVariant, templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -323,7 +337,10 @@ function makeData(sales: Sale[], overrides: Partial<OperationsTabData> = {}): Op
 function renderTab(
   sales: Sale[],
   actions: PedidosActions = makeActions(),
-  extra: { guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState> } = {},
+  extra: {
+    guideReturn?: GuideReviewReturn | null; onGuideReturnHandled?: () => void; onState?: jest.Mock; data?: Partial<OperationsTabData>; state?: ReturnType<typeof emptyTabState>;
+    dispatchLabels?: { templates: LabelTemplatesResponse | null };
+  } = {},
 ) {
   const onState = extra.onState ?? jest.fn();
   const state = extra.state ?? emptyTabState();
@@ -337,6 +354,7 @@ function renderTab(
       guideReturn={extra.guideReturn}
       onGuideReturnHandled={extra.onGuideReturnHandled}
       assignedToGuide={assignedToGuide}
+      dispatchLabels={extra.dispatchLabels ?? { templates: null }}
     />
   );
   const view = render(ui(sales), { wrapper: OrderDetailModalProvider });
@@ -378,6 +396,20 @@ describe("PreparadosTab — asignar a guía", () => {
 
     expect(actions.onOpenCreateGuide).toHaveBeenCalledTimes(1);
     expect(actions.onOpenCreateGuide).toHaveBeenCalledWith([expect.objectContaining({ id: "sale-preparado-1", status: "PREPARADO" })]);
+  });
+
+  it("«Pedir llamada» sale en «Más acciones» solo si Gestión COD la tiene prendida", async () => {
+    const user = userEvent.setup();
+    const onPedirLlamada = jest.fn();
+    const { unmount } = renderTab([makeSale()], makeActions({ onPedirLlamada }));
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pedir llamada al cliente" }));
+    expect(onPedirLlamada).toHaveBeenCalledWith(expect.objectContaining({ id: makeSale().id }));
+    unmount();
+    renderTab([makeSale()]);
+    await user.click(screen.getByRole("button", { name: /^Más acciones de/ }));
+    expect(await screen.findByRole("menuitem", { name: "Editar pedido" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Pedir llamada al cliente" })).not.toBeInTheDocument();
   });
 
   it("sin selección el botón masivo queda en (0) deshabilitado, y 'Asignar a guía de salida' solo avisa", async () => {
@@ -504,6 +536,30 @@ describe("PreparadosTab — asignar a guía", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("No tiene tipo de entrega configurado")).toBeInTheDocument();
     expect(within(dialog).queryByText(/retiro en tienda/i)).not.toBeInTheDocument();
+  });
+
+  it("Shalom con recojo en agencia y sin agencia: la fila dice «Agencia por confirmar», la revisión pide elegirla y al guardar recarga", async () => {
+    const user = userEvent.setup();
+    const actions = makeActions({ onAgencySaved: jest.fn() });
+    renderTab([makeSale({ id: "sale-shalom", orderNumber: "ORD-SHALOM-1", deliveryType: "PUNTO_EXTERNO", courier: "Shalom", deliveryAgency: null })], actions);
+
+    expect(screen.getByTestId("agencia-por-confirmar")).toHaveTextContent("Agencia por confirmar");
+    await selectLastRow(user);
+    await user.click(bulkGuideButton("0 de 1"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Falta confirmar la agencia de Shalom de destino")).toBeInTheDocument();
+    await user.click(within(dialog).getByTestId("picker-sale-shalom"));
+    expect(actions.onAgencySaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("Shalom con agencia elegida u otro courier sin agencia: no se marcan «por confirmar»", () => {
+    renderTab([
+      makeSale({ id: "sale-a", orderNumber: "ORD-A", deliveryType: "PUNTO_EXTERNO", courier: "Shalom", deliveryAgency: "Shalom — LIMA - JESUS MARIA" }),
+      makeSale({ id: "sale-b", orderNumber: "ORD-B", deliveryType: "PUNTO_EXTERNO", courier: "Olva Courier", deliveryAgency: null }),
+    ]);
+
+    expect(screen.queryByTestId("agencia-por-confirmar")).not.toBeInTheDocument();
   });
 
   it("selección mixta: lista los bloqueados con motivo, permite editar solo el de retiro y genera explícitamente para los elegibles", async () => {
@@ -796,5 +852,57 @@ describe("PreparadosTab — courier de la venta, envío cobrado y zona (6.9)", (
   it("sin zona calculada no la inventa", () => {
     renderTab([makeSale({ id: "a", orderNumber: "ORD-A", district: "Miraflores", city: "Lima", province: "Lima", deliveryZone: null })]);
     expect(cell("ORD-A", "Distrito")).toHaveTextContent(/^Miraflores$/);
+  });
+});
+
+// FEAT-40 (auditoría #19, mockup L810–819): cada pedido por despachar muestra qué etiqueta de despacho le toca,
+// resuelta igual que la impresión (`resolveTemplate`: id del courier, luego el nombre, luego General).
+describe("PreparadosTab — FEAT-40 · columna «Etiqueta de despacho»", () => {
+  const BASE_HEADERS = ["", "N° Orden", "Fecha de Venta", "Cliente", "Distrito", "Courier de la venta", "Envío cobrado", "Total / Saldo", "Subestado", "Acciones"];
+  const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+  const cell = (orderNumber: string, header: string) => {
+    const row = screen.getByText(orderNumber).closest("tr") as HTMLElement;
+    return within(row).getAllByRole("cell")[headers().indexOf(header)];
+  };
+  const templates = templatesResponse({
+    couriers: [{ id: "cour-shalom", name: "Shalom" }, { id: "cour-olva", name: "Olva Courier" }, { id: "cour-indriver", name: "Indriver 1" }],
+    despacho: {
+      general: defaultTemplate("despacho"),
+      // La de un courier desactivado no vale (vuelve a la General), como al imprimir.
+      variants: [shalomVariant(), shalomVariant({ id: "tpl-olva", courier_id: "cour-olva" }), shalomVariant({ id: "tpl-x", courier_id: "cour-inactivo" })],
+    },
+  });
+  const sales = () => [
+    makeSale({ id: "a", orderNumber: "ORD-A", courierId: "COUR-SHALOM", courier: "Otro nombre" }),
+    makeSale({ id: "b", orderNumber: "ORD-B", courierId: null, courier: "olva" }),
+    makeSale({ id: "c", orderNumber: "ORD-C", courierId: "cour-indriver", courier: "Indriver 1" }),
+    makeSale({ id: "d", orderNumber: "ORD-D", courierId: null, courier: null }),
+    makeSale({ id: "e", orderNumber: "ORD-E", courierId: "cour-inactivo", courier: "Shalom" }),
+  ];
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("chip «General» o «Variante <courier>» por pedido, resuelto como la impresión", () => {
+    renderTab(sales(), makeActions(), { dispatchLabels: { templates } });
+    expect(headers()).toEqual([...BASE_HEADERS.slice(0, -1), "Etiqueta de despacho", "Acciones"]);
+    // Con id manda el id (sin mirar el nombre); sin id, el nombre normalizado («olva» = «Olva Courier»).
+    expect(cell("ORD-A", "Etiqueta de despacho")).toHaveTextContent(/^Variante Shalom$/);
+    expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^Variante Olva Courier$/);
+    // Sin variante propia, sin courier o con un courier desactivado: la General.
+    expect(cell("ORD-C", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+    expect(cell("ORD-D", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+    expect(cell("ORD-E", "Etiqueta de despacho")).toHaveTextContent(/^General$/);
+  });
+
+  it("si las plantillas todavía no cargaron o fallaron, «—»", () => {
+    renderTab(sales().slice(0, 2), makeActions(), { dispatchLabels: { templates: null } });
+    expect(headers()).toContain("Etiqueta de despacho");
+    expect(cell("ORD-A", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
+    expect(cell("ORD-B", "Etiqueta de despacho")).toHaveTextContent(/^—$/);
+  });
+
+  it("sin pedidos, el aviso ocupa también la columna de la etiqueta de despacho (10 de base + 1)", () => {
+    renderTab([], makeActions(), { dispatchLabels: { templates } });
+    expect(screen.getByText("Sin pedidos preparados").closest("td")).toHaveAttribute("colspan", "11");
   });
 });

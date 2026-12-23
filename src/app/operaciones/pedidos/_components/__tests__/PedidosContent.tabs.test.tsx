@@ -4,9 +4,15 @@
  */
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { templatesResponse } from "@/lib/order-labels/__tests__/fixtures";
+import type { LabelTemplatesResponse } from "@/lib/order-labels/types";
 import type { OperationsPedidosQuery } from "@/services/operationsPedidosService";
 
 const mockHookCalls: OperationsPedidosQuery[] = [];
+/** FEAT-40: las plantillas de etiquetas. Por defecto, sin cargar. */
+let mockLabelTemplates: { isSuccess: boolean; data?: LabelTemplatesResponse } = { isSuccess: false };
+/** Los pedidos que devuelve la consulta del servidor. Por defecto, ninguno. */
+let mockOrders: unknown[] = [];
 let mockSearch = "";
 const mockInvalidate = jest.fn();
 
@@ -18,7 +24,7 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
     mockHookCalls.push(query);
     return {
       data: {
-        data: [], total: 0, page: query.page, totalPages: 1,
+        data: mockOrders, total: mockOrders.length, page: query.page, totalPages: 1,
         counts: { preparados: 32, preparadosContactados: 24, preparadosNoContactados: 8, enCamino: 41, despachados: 18, entregados: 156, anulados: 12, historial: 168, atencion: 3 },
         window: { days: 30, from: null, to: null, explicit: false },
       },
@@ -27,7 +33,12 @@ jest.mock("@/hooks/useOperationsPedidos", () => ({
   },
   useVisibleSelection: () => ({ visibleIds: null, loading: false }),
 }));
+jest.mock("@/hooks/useCod", () => ({ useLlamadasOpsActiva: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));
+jest.mock("@/hooks/useOrderLabels", () => ({
+  ...jest.requireActual("@/hooks/useOrderLabels"),
+  useLabelTemplates: () => mockLabelTemplates,
+}));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["store-a"], canFetch: true }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "company-1" }, user: { id: "user-1" } } }) }));
 jest.mock("@/contexts/OperationsRoleContext", () => ({ useOperationsRole: () => ({ can: () => true }) }));
@@ -52,7 +63,6 @@ jest.mock("@/components/modals/CancellationModal", () => ({ __esModule: true, de
 jest.mock("@/components/ventas/RescheduleDialog", () => ({ RescheduleDialog: () => null }));
 jest.mock("@/components/registrar-venta/SaleUnitLifecycleModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/utils/exportSalesExcel", () => ({ exportSalesToExcel: jest.fn() }));
-jest.mock("@/utils/bulk-receipt-printer", () => ({ openPrintWindow: jest.fn(), printReceipts: jest.fn() }));
 
 import { PedidosContent } from "../PedidosContent";
 
@@ -63,6 +73,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockHookCalls.length = 0;
   mockSearch = "";
+  mockLabelTemplates = { isSuccess: false };
+  mockOrders = [];
 });
 
 describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
@@ -101,6 +113,29 @@ describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
     render(<PedidosContent />);
 
     expect(heading()).toHaveTextContent("Despachados");
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
+  });
+
+  it("?tab=camino&qf=en-agencia abre En camino con «En agencia» (no remapea a Despachados)", () => {
+    mockSearch = "tab=camino&qf=en-agencia";
+    render(<PedidosContent />);
+
+    expect(heading()).toHaveTextContent("En camino");
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+  });
+
+  it("el chip «En agencia» manda quick=en-agencia al servidor en En camino y en Despachados; los otros chips siguen solo en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery().quick).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^en agencia$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "en-agencia" });
+    fireEvent.click(screen.getByRole("button", { name: /por confirmar entrega/i }));
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
   });
 
@@ -180,5 +215,29 @@ describe("PedidosContent — estados vacíos y cargas", () => {
     expect(screen.getByText("Sin pedidos preparados")).toBeInTheDocument();
     act(() => { fireEvent.click(screen.getByTestId("tab-card-entregados")); });
     expect(screen.getByText(/sin pedidos entregados en este período/i)).toBeInTheDocument();
+  });
+});
+
+// FEAT-40 (auditoría #19): la columna «Etiqueta de despacho» de Preparados sale siempre, con las plantillas llegadas o no.
+describe("PedidosContent — FEAT-40 · columna «Etiqueta de despacho» en Preparados", () => {
+  const preparado = {
+    id: "o-1", orderNumber: "ORD-1", customer: { id: "c-1", fullName: "Cliente 1", phoneNumber: "999111222" },
+    deliveryType: "DOMICILIO", grandTotal: "50.00", status: "PREPARADO", salesRegion: "LIMA", items: [], payments: [],
+    created_at: "2026-10-01T12:00:00.000Z", updated_at: "2026-10-01T12:00:00.000Z",
+  };
+
+  it.each([
+    ["cargadas (la celda dice «General»)", { isSuccess: true, data: templatesResponse() }, /^General$/],
+    ["sin cargar o con la última carga fallida (la celda dice «—»)", { isSuccess: false }, /^—$/],
+  ])("está con las plantillas %s", (_name, templates, expectedCell) => {
+    mockLabelTemplates = templates;
+    mockOrders = [preparado];
+    render(<PedidosContent />);
+    expect(screen.getByRole("columnheader", { name: "Etiqueta de despacho" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Subestado" })).toBeInTheDocument();
+
+    const column = screen.getAllByRole("columnheader").findIndex((h) => h.textContent === "Etiqueta de despacho");
+    const row = screen.getByText("ORD-1").closest("tr") as HTMLElement;
+    expect(within(row).getAllByRole("cell")[column]).toHaveTextContent(expectedCell);
   });
 });

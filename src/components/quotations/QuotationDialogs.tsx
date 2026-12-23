@@ -24,10 +24,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import SaleUnitSelection from "@/components/registrar-venta/SaleUnitSelection";
+import { useAuth } from "@/contexts/AuthContext";
+import type { CartItem } from "@/interfaces/IOrder";
 import { getLeadPaymentCapabilities } from "@/services/leadPaymentsService";
 import {
   commentQuotation,
   convertQuotation,
+  getQuotationUnitRequirements,
   reconcileQuotationLeadPayment,
   registerQuotationPayment,
   reviewQuotationPayment,
@@ -54,12 +58,14 @@ import {
   statusClasses,
   statusLabels,
 } from "./quotationHelpers";
+import { LayawayProgress } from "./LayawayProgress";
 
 export const quotationPdfUrl = (quotation: Pick<Quotation, "publicUrl">) =>
   `${quotation.publicUrl.replace(/\/$/, "")}/pdf`;
 
 const tabLabels = {
   PENDIENTES: "Pendiente",
+  APARTADOS: "Apartado",
   POR_CONVERTIR: "Por convertir",
   CONVERTIDAS: "Convertida",
   VENCIDAS: "Vencida",
@@ -154,7 +160,9 @@ function Summary({
       )}
       {deposit > 0 && (
         <div className="flex justify-between text-primary">
-          <span>Adelanto registrado</span>
+          <span>
+            {quotation.paymentType === "ABONOS" ? "Abonos registrados" : "Adelanto registrado"}
+          </span>
           <strong>−{showMoney(deposit)}</strong>
         </div>
       )}
@@ -279,8 +287,9 @@ export function QuotationPaymentDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const layaway = quotation.paymentType === "ABONOS" ? (quotation.layaway ?? null) : null;
   const [amount, setAmount] = useState(
-    quotation.payments?.length ? "" : String(quotation.suggestedDeposit || ""),
+    layaway || quotation.payments?.length ? "" : String(quotation.suggestedDeposit || ""),
   );
   const [method, setMethod] = useState<QuotationPayment["method"]>("YAPE_QR");
   const [file, setFile] = useState<File | null>(null);
@@ -291,11 +300,21 @@ export function QuotationPaymentDialog({
       ? activeQuotationPayment(quotation)
       : undefined;
   const overpayment = Number(amount) > Number(quotation.total) + quotationShipping(quotation);
+  const noun = layaway ? "abono" : "adelanto";
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!Number.isFinite(Number(amount)) || Number(amount) <= 0)
       return setError("Ingresa un monto válido mayor a cero.");
+    if (layaway) {
+      const value = Math.round(Number(amount) * 100) / 100;
+      if (value > layaway.remaining + 0.005)
+        return setError(`El abono supera lo que falta pagar (${money(layaway.remaining)}).`);
+      if (layaway.minimum && value < layaway.minimum && value + 0.005 < layaway.remaining)
+        return setError(
+          `El abono mínimo es ${money(layaway.minimum)} (o el saldo que falta, ${money(layaway.remaining)}).`,
+        );
+    }
     if (
       file &&
       (!["image/jpeg", "image/png", "application/pdf"].includes(file.type) ||
@@ -311,10 +330,14 @@ export function QuotationPaymentDialog({
         method,
         proofUrl,
       });
-      toast.success("Adelanto registrado. Pendiente de aprobación.");
+      toast.success(
+        layaway
+          ? "Abono registrado. Finanzas lo revisa antes de sumarlo a lo pagado."
+          : "Adelanto registrado. Pendiente de aprobación.",
+      );
       onSaved();
     } catch (failure) {
-      setError(errorMessage(failure, "No se pudo registrar el adelanto."));
+      setError(errorMessage(failure, `No se pudo registrar el ${noun}.`));
     } finally {
       setSaving(false);
     }
@@ -323,15 +346,30 @@ export function QuotationPaymentDialog({
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Registrar adelanto</DialogTitle>
+          <DialogTitle>{layaway ? "Registrar abono" : "Registrar adelanto"}</DialogTitle>
           <DialogDescription>
             {quotation.number} · {quotation.customerName}. El comprobante se revisará antes de
             aprobar el pago.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-4">
-          <Summary quotation={quotation} />
-          {pending && (
+          {layaway ? (
+            <div className="rounded-xl border bg-muted/30 p-4">
+              <LayawayProgress
+                layaway={layaway}
+                expired={quotationStatus(quotation) === "VENCIDA"}
+              />
+              {layaway.inReview > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Hay {money(layaway.inReview)} en revisión de Finanzas: ya se descuentan de lo que
+                  falta.
+                </p>
+              )}
+            </div>
+          ) : (
+            <Summary quotation={quotation} />
+          )}
+          {pending && !layaway && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm dark:bg-amber-500/10">
               <strong>Adelanto pendiente de aprobación: {money(pending.amount)}</strong>
               <p className="mt-1 text-xs">
@@ -342,15 +380,25 @@ export function QuotationPaymentDialog({
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="payment-amount">Monto del adelanto (S/) *</Label>
+              <Label htmlFor="payment-amount">Monto del {noun} (S/) *</Label>
               <Input
                 id="payment-amount"
                 type="number"
                 min="0.01"
                 step="0.01"
+                max={layaway ? layaway.remaining : undefined}
+                placeholder={layaway ? `Hasta ${money(layaway.remaining)}` : undefined}
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
               />
+              {layaway && (
+                <p className="text-xs text-muted-foreground">
+                  {layaway.minimum
+                    ? `Mínimo ${money(Math.min(layaway.minimum, layaway.remaining))} · `
+                    : "Monto libre · "}
+                  hasta {money(layaway.remaining)}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="payment-method">Método *</Label>
@@ -368,7 +416,7 @@ export function QuotationPaymentDialog({
               </select>
             </div>
           </div>
-          {overpayment && (
+          {overpayment && !layaway && (
             <p
               role="status"
               className="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10"
@@ -402,7 +450,7 @@ export function QuotationPaymentDialog({
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {saving ? "Registrando…" : "Registrar adelanto"}
+              {saving ? "Registrando…" : layaway ? "Registrar abono" : "Registrar adelanto"}
             </Button>
           </DialogFooter>
         </form>
@@ -479,6 +527,8 @@ export function QuotationDetailDialog({
 
   const status = quotationStatus(quotation);
   const tab = quotationTab(quotation);
+  const layawayView = quotation.paymentType === "ABONOS" ? (quotation.layaway ?? null) : null;
+  const layawayLocked = Boolean(layawayView && !layawayView.fullyPaid);
   const [comment, setComment] = useState("");
   const [commenting, setCommenting] = useState(false);
   async function addComment() {
@@ -514,7 +564,7 @@ export function QuotationDetailDialog({
           <DialogTitle className="flex items-center gap-3">
             {quotation.number}
             <span
-              className={`rounded-full border px-2.5 py-1 text-xs ${tab === "POR_CONVERTIR" ? "border-primary/30 bg-primary/10 text-primary" : statusClasses[status]}`}
+              className={`rounded-full border px-2.5 py-1 text-xs ${tab === "POR_CONVERTIR" || tab === "APARTADOS" ? "border-primary/30 bg-primary/10 text-primary" : statusClasses[status]}`}
             >
               {tabLabels[tab] ?? statusLabels[status]}
             </span>
@@ -535,18 +585,26 @@ export function QuotationDetailDialog({
               <p className="mt-1 font-medium">
                 {quotation.paymentType === "ADELANTO"
                   ? `Con adelanto de ${money(quotation.suggestedDeposit)}`
-                  : "Pago completo"}
+                  : quotation.paymentType === "ABONOS"
+                    ? `Anticipo (abonos)${quotation.suggestedDeposit ? ` · mínimo ${money(quotation.suggestedDeposit)}` : ""}`
+                    : "Pago completo"}
               </p>
             </div>
             <div>
-              <p className="text-muted-foreground">Vigencia</p>
+              <p className="text-muted-foreground">
+                {layawayView ? "Plazo del apartado" : "Vigencia"}
+              </p>
               <p className="mt-1 font-medium">
-                {quotation.customerConfirmed && status !== "CONVERTIDA"
-                  ? "Confirmada · ya no vence"
-                  : new Date(quotation.expiresAt).toLocaleString("es-PE", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
+                {layawayView
+                  ? layawayView.dueAt
+                    ? `${status === "VENCIDA" ? "Venció el " : "Hasta "}${new Date(layawayView.dueAt).toLocaleDateString("es-PE", { dateStyle: "medium" })}`
+                    : "Empieza con el primer abono"
+                  : quotation.customerConfirmed && status !== "CONVERTIDA"
+                    ? "Confirmada · ya no vence"
+                    : new Date(quotation.expiresAt).toLocaleString("es-PE", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
               </p>
             </div>
             <div>
@@ -617,6 +675,12 @@ export function QuotationDetailDialog({
               </tbody>
             </table>
           </div>
+          {layawayView && status !== "CONVERTIDA" && (
+            <div className="rounded-xl border p-4" data-testid="quotation-layaway">
+              <p className="mb-2 text-sm font-semibold">Avance del apartado</p>
+              <LayawayProgress layaway={layawayView} expired={status === "VENCIDA"} />
+            </div>
+          )}
           <Summary quotation={quotation} />
           <ReceiptBox quotation={quotation} />
           {quotation.internalNote && (
@@ -627,7 +691,11 @@ export function QuotationDetailDialog({
           )}
           {quotation.payments?.length > 0 && (
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold">Historial de adelantos</h3>
+              <h3 className="text-sm font-semibold">
+                {quotation.paymentType === "ABONOS"
+                  ? "Historial de abonos"
+                  : "Historial de adelantos"}
+              </h3>
               {capsError && (
                 <p role="alert" className="text-sm text-destructive">
                   {capsError}
@@ -804,9 +872,11 @@ export function QuotationDetailDialog({
           </Button>
           {status !== "CONVERTIDA" && (
             <>
-              <Button variant="outline" onClick={onPayment}>
-                Registrar adelanto
-              </Button>
+              {!(layawayView && (layawayView.remaining <= 0 || status === "VENCIDA")) && (
+                <Button variant="outline" onClick={onPayment}>
+                  {layawayView ? "Registrar abono" : "Registrar adelanto"}
+                </Button>
+              )}
               {status === "PREVENTA" && (
                 <>
                   <Button variant="outline" onClick={onEdit}>
@@ -816,7 +886,13 @@ export function QuotationDetailDialog({
                     className="bg-primary text-primary-foreground hover:bg-primary/90"
                     disabled={
                       !canConvert ||
+                      layawayLocked ||
                       (!quotationHasUnlinkedLines(quotation) && quotationHasStockIssue(quotation))
+                    }
+                    title={
+                      layawayLocked
+                        ? "La venta se crea cuando Finanzas apruebe el total del apartado."
+                        : undefined
                     }
                     onClick={onConvert}
                   >
@@ -869,6 +945,40 @@ export function QuotationConvertDialog({
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { auth } = useAuth();
+  // Productos con IMEI/serie: se elige una unidad libre por cantidad antes de crear la venta.
+  const [unitInventoryId, setUnitInventoryId] = useState("");
+  const [unitLines, setUnitLines] = useState<CartItem[]>([]);
+  const [unitsState, setUnitsState] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    setUnitsState("loading");
+    getQuotationUnitRequirements(quotation.id, controller.signal)
+      .then((result) => {
+        setUnitInventoryId(result.inventoryId ?? "");
+        setUnitLines(
+          result.lines.map((line) => ({
+            id: line.productVariantId,
+            inventoryItemId: "",
+            variantId: line.productVariantId,
+            productName: line.name,
+            sku: line.sku,
+            quantity: line.quantity,
+            price: 0,
+            discount: 0,
+            trackingMode: line.trackingMode,
+            unitIds: [],
+            units: [],
+          })),
+        );
+        setUnitsState("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUnitsState("error");
+      });
+    return () => controller.abort();
+  }, [quotation.id]);
+  const missingUnits = unitLines.filter((line) => (line.unitIds?.length ?? 0) !== line.quantity);
   const update = (key: keyof typeof fields, value: string) =>
     setFields((previous) => ({ ...previous, [key]: value }));
   const shipping = fields.deliveryType === "DOMICILIO" ? Number(fields.shippingTotal) || 0 : 0;
@@ -889,6 +999,12 @@ export function QuotationConvertDialog({
       return setError("El DNI debe tener 8 dígitos.");
     if (!Number.isFinite(Number(fields.shippingTotal)) || Number(fields.shippingTotal) < 0)
       return setError("Ingresa un costo de envío válido.");
+    if (!hasUnlinkedLines && unitsState !== "ready")
+      return setError("No se pudo revisar qué productos llevan IMEI o serie. Cierra y vuelve a abrir.");
+    if (!hasUnlinkedLines && missingUnits.length)
+      return setError(
+        `${missingUnits[0].sku}: selecciona exactamente ${missingUnits[0].quantity} IMEI/series, uno por unidad.`,
+      );
     setSaving(true);
     setError("");
     const payload: ConvertQuotationInput = {
@@ -905,6 +1021,14 @@ export function QuotationConvertDialog({
         | "YAPE_QR"
         | "MERCADO_PAGO"
         | "TRANSFERENCIA",
+      ...(unitLines.length
+        ? {
+            units: unitLines.map((line) => ({
+              productVariantId: line.variantId,
+              unitIds: line.unitIds ?? [],
+            })),
+          }
+        : {}),
     };
     try {
       const saved = await convertQuotation(quotation.id, payload);
@@ -1100,6 +1224,30 @@ export function QuotationConvertDialog({
               )}
             </div>
           </div>
+          {!hasUnlinkedLines && unitsState === "error" && (
+            <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+              No se pudo revisar qué productos llevan IMEI o serie. Cierra y vuelve a abrir.
+            </p>
+          )}
+          {!hasUnlinkedLines && unitsState === "ready" && unitLines.length > 0 && (
+            <div className="rounded-xl border p-4">
+              <SaleUnitSelection
+                companyId={auth?.company?.id ?? quotation.storeId}
+                inventoryId={unitInventoryId}
+                cart={unitLines}
+                disabled={saving}
+                onChange={(lineId, units) =>
+                  setUnitLines((lines) =>
+                    lines.map((line) =>
+                      line.id === lineId
+                        ? { ...line, units, unitIds: units.map((unit) => unit.id) }
+                        : line,
+                    ),
+                  )
+                }
+              />
+            </div>
+          )}
           {error && (
             <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
               {error}
@@ -1111,7 +1259,13 @@ export function QuotationConvertDialog({
             </Button>
             <Button
               type="submit"
-              disabled={saving || (!hasUnlinkedLines && quotationHasStockIssue(quotation))}
+              disabled={
+                saving ||
+                (!hasUnlinkedLines &&
+                  (quotationHasStockIssue(quotation) ||
+                    unitsState !== "ready" ||
+                    missingUnits.length > 0))
+              }
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

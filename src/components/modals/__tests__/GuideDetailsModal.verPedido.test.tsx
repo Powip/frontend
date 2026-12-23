@@ -22,7 +22,6 @@ jest.mock("@/components/eva/SendToEvaGuideModal", () => ({ __esModule: true, def
 jest.mock("@/components/olva/send-to-olva/SendToOlvaModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/components/olva/OlvaOrderShipmentCell", () => ({ OlvaOrderShipmentCell: () => null }));
 jest.mock("@/components/modals/ShalomShippingLabelsModal", () => ({ __esModule: true, default: () => null }));
-jest.mock("@/utils/printOrderLabel", () => ({ generateQR: jest.fn().mockResolvedValue("data:image/png;base64,qr"), generateBarcode: () => "" }));
 jest.mock("@/utils/printShippingGuide", () => ({ printShippingGuide: jest.fn().mockResolvedValue(undefined) }));
 
 const guide: ShippingGuide = { id: "guide-1", companyId: "company-1", guideNumber: "GUIA-001", storeId: "store-1", orderIds: ["order-1"], status: "CREADA", created_at: "2026-11-12T23:11:37Z", updated_at: "2026-11-12T23:11:37Z" };

@@ -3,9 +3,14 @@ import type { Client } from "@/interfaces/ICliente";
 import type { CreateChatQuoteInput } from "@/types/crm";
 import type { AiCartLine, StorePolicy } from "@/types/crmOrderPanel";
 import type { QuotationAddress, QuotationPaymentType } from "@/types/quotations";
+import { packWithoutPicks, type CartPackInfo } from "./packsChat";
+
+export type ChatQuotePaymentType = Exclude<QuotationPaymentType, "ABONOS">;
 
 export interface CartLine {
   productVariantId: string;
+  /** Producto del Core (para upsells). Puede faltar en líneas viejas o de la IA. */
+  productId?: string;
   name: string;
   variant: string;
   sku: string;
@@ -13,6 +18,12 @@ export interface CartLine {
   unitPrice: number;
   quantity: number;
   stock: number;
+  /** Precio antes de aplicar una promo de Core (para devolverlo si la promo se cae). */
+  listPrice?: number;
+  /** Promo de Core aplicada a la línea (v16, 17.2). */
+  promoId?: string;
+  /** Pack de Core con las tallas de cada prenda (v16, 18.2). */
+  pack?: CartPackInfo;
 }
 
 /** Lo que hace falta para crear un POWIP Link desde el chat. */
@@ -23,7 +34,8 @@ export interface QuoteDraft {
   storeId: string;
   inventoryId: string;
   cart: CartLine[];
-  paymentType: QuotationPaymentType;
+  // El chat solo arma pago completo o adelanto; los abonos se crean desde Cotizaciones.
+  paymentType: ChatQuotePaymentType;
   /** Adelanto escrito; vacío sugiere el 30 % del total. */
   deposit: string;
   client: Client | null | undefined;
@@ -77,7 +89,7 @@ export function cartLineFromAi(l: AiCartLine): CartLine {
 const isDeposit = (d: QuoteDraft) => d.paymentType === "ADELANTO";
 
 /** Lo que impide crear el link, en el orden en que se le avisa a la vendedora. */
-const CHECKS: Array<[(d: QuoteDraft) => boolean, string]> = [
+const CHECKS: Array<[(d: QuoteDraft) => boolean, string | ((d: QuoteDraft) => string)]> = [
   [(d) => !d.name.trim(), "Completa el nombre del cliente."],
   [(d) => !d.phone, "Guarda el teléfono del cliente antes de armar el pedido."],
   [(d) => (d.phone ?? "").length > 20, "El teléfono debe tener hasta 20 caracteres."],
@@ -88,6 +100,7 @@ const CHECKS: Array<[(d: QuoteDraft) => boolean, string]> = [
     (d) => d.cart.some((l) => !Number.isInteger(l.quantity) || l.quantity < 1),
     "Cada producto necesita una cantidad entera mayor a cero.",
   ],
+  [(d) => !!packWithoutPicks(d.cart), (d) => `Faltan las tallas del ${packWithoutPicks(d.cart)?.name ?? "pack"}.`],
   [
     (d) => d.cart.some((l) => l.quantity > l.stock),
     "Hay productos sin stock suficiente. Reduce la cantidad o quita la línea.",
@@ -98,7 +111,8 @@ const CHECKS: Array<[(d: QuoteDraft) => boolean, string]> = [
 
 /** Primer motivo por el que no se puede crear el link; null si está completo. */
 export function quoteDraftError(draft: QuoteDraft): string | null {
-  return CHECKS.find(([fails]) => fails(draft))?.[1] ?? null;
+  const message = CHECKS.find(([fails]) => fails(draft))?.[1];
+  return typeof message === "function" ? message(draft) : (message ?? null);
 }
 
 /**
@@ -134,6 +148,9 @@ function quoteLine(l: CartLine): CreateChatQuoteInput["lines"][number] {
     isManual: false,
     isPack: false,
     isGift: false,
+    // Pack de Core (18.2): Core descuenta el stock de cada prenda; «a elegir» lleva las tallas.
+    ...(l.pack ? { corePack: true } : {}),
+    ...(l.pack?.packChoice?.length ? { packChoice: l.pack.packChoice } : {}),
     // El servidor solo acepta URL http(s); sin imagen se omite.
     ...(l.imageUrl && /^https?:\/\//i.test(l.imageUrl) ? { imageUrl: l.imageUrl } : {}),
   };

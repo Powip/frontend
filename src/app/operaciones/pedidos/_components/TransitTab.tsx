@@ -29,7 +29,7 @@ import { OperationsFilterBar } from "./OperationsFilterBar";
 import { OperationsTabHeading } from "./OperationsTabsHeader";
 import { DiasBadge, HiddenSelectionNotice, WhatsAppIcon, formatDateTime } from "./shared";
 import type { OperationsTabProps } from "./tabState";
-import { ITEMS_PER_PAGE, computeBulkAvailableStatuses, daysSince, money, type Sale } from "./types";
+import { ITEMS_PER_PAGE, computeBulkAvailableStatuses, daysInAgency, daysSince, money, type Sale } from "./types";
 import { usePedidosSelection } from "./usePedidosSelection";
 
 const ZONE_MAP = new Map(DELIVERY_ZONES.map((zone) => [zone.value, zone]));
@@ -83,6 +83,9 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
   // FEAT-31: «N° Externo» solo se dibuja si algún pedido de la pestaña lo trae.
   const showExternalCol = hasExternalOrderNumbers(data.sales);
   const guideView = state.view === "guia";
+  // «En agencia»: el servidor ya filtra y ordena por días en agencia; aquí solo se agrega esa columna.
+  const agencyView = state.quick === "en-agencia";
+  const colCount = 12 + (showExternalCol ? 1 : 0) + (agencyView ? 1 : 0);
   const bulkStatuses = computeBulkAvailableStatuses(selection.selected);
   const statusOptions: OrderStatus[] = isCamino ? ["ASIGNADO_A_GUIA", "EN_ENVIO"] : ["DESPACHADO"];
 
@@ -203,6 +206,10 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros rápidos">
+          <button type="button" aria-pressed={agencyView} className={chipClass(agencyView)}
+            onClick={() => onState({ quick: agencyView ? undefined : "en-agencia" })}>
+            En agencia
+          </button>
           {!isCamino && (
             <>
               <button type="button" aria-pressed={state.quick === "agencia-por-vencer"} className={chipClass(state.quick === "agencia-por-vencer")}
@@ -322,6 +329,7 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
                 <TableHead>Fecha de Venta</TableHead>
                 <TableHead>Fecha de Procesado</TableHead>
                 <TableHead>Cliente</TableHead>
+                {agencyView && <TableHead>Días en agencia</TableHead>}
                 <TableHead>Distrito</TableHead>
                 <TableHead>Guía</TableHead>
                 <TableHead>Courier</TableHead>
@@ -334,13 +342,13 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
             <TableBody>
               {data.loading && (
                 <TableRow>
-                  <TableCell colSpan={12 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">Cargando pedidos…</TableCell>
+                  <TableCell colSpan={colCount} className="py-8 text-center text-sm text-muted-foreground">Cargando pedidos…</TableCell>
                 </TableRow>
               )}
               {!data.loading && data.sales.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={12 + (showExternalCol ? 1 : 0)} className="py-8 text-center text-sm text-muted-foreground">
-                    {isCamino ? "Sin pedidos en camino" : "Sin pedidos despachados"}
+                  <TableCell colSpan={colCount} className="py-8 text-center text-sm text-muted-foreground">
+                    {agencyView ? "Sin pedidos en agencia" : isCamino ? "Sin pedidos en camino" : "Sin pedidos despachados"}
                   </TableCell>
                 </TableRow>
               )}
@@ -364,6 +372,11 @@ export function TransitTab({ variant, data, state, query, onState, actions }: Op
                       <div className="font-medium">{sale.clientName}</div>
                       <div className="text-xs text-muted-foreground">{sale.phoneNumber}</div>
                     </TableCell>
+                    {agencyView && (
+                      <TableCell data-testid="agency-days">
+                        <DiasBadge days={daysInAgency(sale)} />
+                      </TableCell>
+                    )}
                     <TableCell className="text-sm">{sale.district || "—"}</TableCell>
                     <TableCell className="text-sm">
                       {sale.guideNumber ? (

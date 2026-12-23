@@ -11,6 +11,11 @@ jest.mock("@/features/sunat/extra-ruc/hooks/use-extra-ruc-summary", () => ({
   useExtraRucSummary: () => ({ data: undefined }),
 }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+// La venta del CRM tiene su propio servicio; aquí responde «apagada» (las tarjetas dicen Próximamente).
+jest.mock("@/services/crmBillingService", () => ({
+  ...jest.requireActual("@/services/crmBillingService"),
+  fetchCrmBilling: jest.fn().mockRejectedValue(new Error("sin CRM")),
+}));
 jest.mock("@/services/onboardingService", () => ({
   fetchPlans: jest.fn().mockResolvedValue([
     { id: "p-basic", name: "Basic", price: 99, durationInDays: 30 },

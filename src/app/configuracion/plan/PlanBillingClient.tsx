@@ -1,5 +1,6 @@
 "use client";
 
+import { CrmAddOnActions } from "./CrmAddOnActions";
 import { ExtraRucPlanLine } from "./ExtraRucPlanLine";
 import ShopifyBillingView from "./ShopifyBillingView";
 import Link from "next/link";
@@ -21,7 +22,9 @@ import {
   FUTURE_ADDONS,
   planOrderCap,
 } from "@/lib/planCommercial";
+import { fetchCrmBilling } from "@/services/crmBillingService";
 import { fetchAddOns, fetchPlans } from "@/services/onboardingService";
+import type { CrmBilling } from "@/types/crmBilling";
 import type { BackendAddOn, BackendPlan } from "@/types/onboarding";
 import {
   addAddOn,
@@ -75,6 +78,19 @@ export default function PlanBillingClient() {
   useEffect(() => {
     if (isAdmin) void load();
   }, [isAdmin, load]);
+
+  // Venta del CRM: planes, lo que ya tiene la empresa y si puede comprar. Si falla, las tarjetas dicen «Próximamente».
+  const [crm, setCrm] = useState<CrmBilling | null>(null);
+  const loadCrm = useCallback(async () => {
+    try {
+      setCrm(await fetchCrmBilling());
+    } catch {
+      setCrm(null);
+    }
+  }, []);
+  useEffect(() => {
+    if (isAdmin) void loadCrm();
+  }, [isAdmin, loadCrm]);
 
   // Catálogo público: para mostrar planes y add-ons aunque la cuenta todavía no esté en Flow.
   useEffect(() => {
@@ -197,7 +213,7 @@ export default function PlanBillingClient() {
         <h1 className="text-2xl font-semibold text-foreground">Mi plan y add-ons</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           Activa lo que tu negocio necesita. Los add-ons se suman a tu próximo cobro: al agregarlos hoy no se cobra
-          nada.
+          nada. El CRM es distinto: pagas el primer mes al comprarlo y se renueva cada mes.
         </p>
       </div>
 
@@ -416,7 +432,11 @@ export default function PlanBillingClient() {
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {ADDON_CARDS.map((card) => {
-            const { active, available, price, status } = addOnStatus(card);
+            const isCrmCard = card.code === "crm" || card.code === "crm_pau";
+            const crmOption = isCrmCard ? crm?.options.find((o) => o.code === card.code) : undefined;
+            const status0 = addOnStatus(card);
+            const { active, available, status } = status0;
+            const price = crmOption?.monthlyAmount ?? status0.price;
             const Icon = card.icon;
             return (
               <div
@@ -442,7 +462,15 @@ export default function PlanBillingClient() {
                   {card.code === "sunat" && <ExtraRucPlanLine />}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {status === "active" && active && (
+                  {isCrmCard && (
+                    <CrmAddOnActions
+                      code={card.code as "crm" | "crm_pau"}
+                      crm={crm}
+                      isOwner={billing.isOwner}
+                      onChanged={() => void loadCrm()}
+                    />
+                  )}
+                  {!isCrmCard && status === "active" && active && (
                     <>
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
                         <Check className="h-3 w-3" aria-hidden />
@@ -472,7 +500,7 @@ export default function PlanBillingClient() {
                         ))}
                     </>
                   )}
-                  {status === "available" && available && (
+                  {!isCrmCard && status === "available" && available && (
                     <>
                       {operable ? (
                         <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: "add", addOn: available })}>
@@ -488,7 +516,7 @@ export default function PlanBillingClient() {
                       ) : null}
                     </>
                   )}
-                  {status === "soon" && (
+                  {!isCrmCard && status === "soon" && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                       <Lock className="h-3 w-3" aria-hidden />
                       Próximamente

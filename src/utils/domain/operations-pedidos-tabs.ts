@@ -245,7 +245,9 @@ export const getOperationsTabDef = (key: OperationsTabKey): OperationsTabDef =>
 
 /** Filtros rápidos del Tablero que hoy dependen del tracking del courier. */
 const TRACKING_QUICK_FILTERS = ["agencia-por-vencer", "por-confirmar"] as const;
-export type OperationsTrackingQuickFilter = (typeof TRACKING_QUICK_FILTERS)[number];
+/** `en-agencia` (Shalom EN_DESTINO) vale en En camino y Despachados; no remapea el antiguo `camino`. */
+const URL_QUICK_FILTERS = [...TRACKING_QUICK_FILTERS, "en-agencia"] as const;
+export type OperationsTrackingQuickFilter = (typeof URL_QUICK_FILTERS)[number];
 
 /**
  * Compatibilidad de URLs (`?tab=…&qf=…`): `por-despachar` y `despachar` pasan a
@@ -261,7 +263,7 @@ export function resolveOperationsTab(
   }
   if (tab === "por-despachar" || tab === "despachar" || tab === "pendientes") return { tab: DEFAULT_OPERATIONS_TAB };
   if (tab && OPERATIONS_TAB_KEYS.has(tab)) {
-    const quick = (TRACKING_QUICK_FILTERS as readonly string[]).includes(qf ?? "") ? (qf as OperationsTrackingQuickFilter) : undefined;
+    const quick = (URL_QUICK_FILTERS as readonly string[]).includes(qf ?? "") ? (qf as OperationsTrackingQuickFilter) : undefined;
     return { tab: tab as OperationsTabKey, ...(quick ? { quick } : {}) };
   }
   return { tab: DEFAULT_OPERATIONS_TAB };

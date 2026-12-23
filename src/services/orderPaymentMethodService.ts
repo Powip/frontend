@@ -66,18 +66,5 @@ export async function correctOrderPaymentMethod(
   ).data;
 }
 
-export function orderMethodLabel(method: string): string {
-  const labels: Record<string, string> = {
-    YAPE: "Yape",
-    PLIN: "Plin",
-    CONTRAENTREGA: "Contraentrega",
-    CONTRA_ENTREGA: "Contraentrega",
-    BCP: "BCP",
-    BANCO_NACION: "Banco de la Nación",
-    MERCADO_PAGO: "Mercado Pago",
-    POS: "POS",
-    TRANSFERENCIA: "Transferencia",
-    EFECTIVO: "Efectivo",
-  };
-  return labels[method] ?? method;
-}
+// El mapa vive en un módulo puro para que la etiqueta de pedido (FEAT-40) lo use sin cargar axios.
+export { orderMethodLabel } from "@/utils/paymentMethodLabel";

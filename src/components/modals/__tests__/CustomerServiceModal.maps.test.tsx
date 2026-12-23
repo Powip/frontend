@@ -47,7 +47,6 @@ jest.mock('@/components/ui/dialog', () => {
 });
 
 jest.mock('@/utils/downloadNotaVentaPdf', () => ({ downloadNotaVentaPdf: jest.fn() }));
-jest.mock('@/utils/printOrderLabel', () => ({ printOrderLabel: jest.fn() }));
 jest.mock('@/hooks/useQrCode', () => ({ useQRCode: () => '' }));
 jest.mock('@/hooks/useCcPurchaseConfirmationAccess', () => ({ useCcPurchaseConfirmationAccess: () => ({ canConfirm: false }) }));
 jest.mock('@/services/shalomService', () => ({ trackShalomGuide: jest.fn() }));

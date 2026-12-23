@@ -315,7 +315,7 @@ const transferReceiveHandler: ActionHandler<TransferReceivePayload, TransferOper
 const COUNT_UNRESOLVED_MESSAGE: Record<string, string> = {
   no_encontrado: "no es de ningún producto de tu catálogo",
   ambiguo: "es de más de un producto: cuenta ese producto a mano",
-  fuera_del_conteo: "no es parte de este conteo",
+  fuera_del_conteo: "no es parte de este conteo; si tiene IMEI o serie, no se cuenta aquí",
 };
 
 /**

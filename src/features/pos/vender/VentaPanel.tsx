@@ -8,6 +8,7 @@ import {
   Loader2,
   Minus,
   PackagePlus,
+  Paperclip,
   PauseCircle,
   Plus,
   QrCode,
@@ -35,14 +36,17 @@ import {
   posApi,
 } from "@/services/posService";
 import { AvisoCobroPendiente, esCobroPendiente } from "../AvisoCobroPos";
-import { inputCls, PinDialog, POS_KEYS } from "../PosUi";
+import { requiereSunat } from "../emisionSunat";
+import { inputCls, POS_KEYS } from "../PosUi";
 import {
   COMPROBANTES,
   esQr,
   estadoCobro,
+  faltaSerie,
   type LineaCarrito,
   METODOS,
   metodoLabel,
+  nombreSerie,
   r2,
   r3,
   type Sugerencia,
@@ -50,6 +54,7 @@ import {
   sugerenciasDeCierre,
 } from "../posCalc";
 import {
+  agruparPorProducto,
   armarVenta,
   type Carrito,
   type ItemCatalogo,
@@ -58,6 +63,15 @@ import {
   nombreItem,
   type useColaOffline,
 } from "./carrito";
+import {
+  aceptaComprobante,
+  type ComprobantePago,
+  subirComprobantes,
+  validarComprobante,
+} from "./comprobantePago";
+import { ProductoGrupo } from "./ProductoGrupo";
+import { SeriesDialog } from "./SeriesDialog";
+import { avisarEmision, useEmisionSunat } from "./useEmisionSunat";
 import { ClienteNuevoDialog, RecetaDialog } from "./VentaModales";
 
 interface Props {
@@ -83,7 +97,6 @@ const igual = (a?: string | null, b?: string) =>
   !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function VentaPanel({
-  acceso,
   pv,
   caja,
   carrito,
@@ -109,10 +122,16 @@ export function VentaPanel({
   const [recetaPara, setRecetaPara] = useState<ItemCatalogo | null>(null);
   const [qr, setQr] = useState<{ metodo: PosMetodo; monto: number } | null>(null);
   const [vale, setVale] = useState<string | null>(null);
-  const [pin, setPin] = useState<string | null>(null);
+  /** Línea del carrito a la que se le eligen series o IMEI. */
+  const [seriesDe, setSeriesDe] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [enviandoSunat, setEnviandoSunat] = useState(false);
   const [cobroPendiente, setCobroPendiente] = useState(false);
+  // Comprobantes opcionales por fila de pago (el archivo no se guarda con la venta: se sube después de cobrar).
+  const [comprobantes, setComprobantes] = useState<Record<number, ComprobantePago | undefined>>({});
   const baseMesa = useRef<LineaCarrito[]>([]);
+  const archivoRef = useRef<HTMLInputElement>(null);
+  const [subiendoPara, setSubiendoPara] = useState<number | null>(null);
 
   const companyId = auth?.company?.id;
   const clientes = useQuery({
@@ -151,10 +170,22 @@ export function VentaPanel({
       .slice(0, 120);
   }, [vendibles, q, categoria]);
 
+  const grupos = useMemo(() => agruparPorProducto(visibles), [visibles]);
+
   const agregarItem = (i: ItemCatalogo) => {
     if (cfg.get(i.variantId)?.requiereReceta && !e.receta) return setRecetaPara(i);
-    carrito.agregar(lineaDeItem(i, cfg.get(i.variantId)));
+    meterLinea(lineaDeItem(i, cfg.get(i.variantId)));
   };
+  /** Un producto con serie o IMEI abre de una vez la ventana para elegir la unidad. */
+  const meterLinea = (linea: LineaCarrito) => {
+    carrito.agregar(linea);
+    if (linea.trackingMode) setSeriesDe(linea.id);
+  };
+  const lineaSeries = e.lineas.find((l) => l.id === seriesDe && l.trackingMode) ?? null;
+  const seriesUsadas = useMemo(
+    () => new Set(e.lineas.filter((l) => l.id !== seriesDe).flatMap((l) => l.unitIds ?? [])),
+    [e.lineas, seriesDe],
+  );
   const agregarPorCodigo = (codigo: string) => {
     const item = vendibles.find((i) => igual(i.sku, codigo) || igual(i.companySku, codigo));
     if (!item) return toast.error(`Código «${codigo}» no encontrado en este punto de venta.`);
@@ -247,12 +278,39 @@ export function VentaPanel({
   };
 
   const cobro = estadoCobro(totales.total, e.pagos, e.credito, !!qr);
-  const topeDescuento = r2((totales.subtotal * acceso.config.descuentoMaxPct) / 100);
   const agregarPago = (metodo: PosMetodo) => {
     if (cobro.falta <= 0) return toast.info("El total ya está cubierto.");
     if (esQr(metodo)) return setQr({ metodo, monto: cobro.falta });
     if (metodo === "VALE") return setVale("");
     set({ pagos: [...e.pagos, { metodo, monto: e.credito === "ADELANTO" ? 0 : cobro.falta }] });
+  };
+  // Sin pagos no hay comprobantes; si cambia el método de una fila, su comprobante ya no aplica.
+  useEffect(() => {
+    setComprobantes((prev) => {
+      const sig = Object.fromEntries(
+        Object.entries(prev).filter(([k, c]) => c && e.pagos[Number(k)]?.metodo === c.metodo),
+      );
+      return Object.keys(sig).length === Object.keys(prev).length ? prev : sig;
+    });
+  }, [e.pagos]);
+  const quitarPago = (k: number) => {
+    setComprobantes((prev) =>
+      Object.fromEntries(
+        Object.entries(prev)
+          .filter(([i]) => Number(i) !== k)
+          .map(([i, c]) => [Number(i) > k ? Number(i) - 1 : Number(i), c]),
+      ),
+    );
+    set({ pagos: e.pagos.filter((_x, j) => j !== k) });
+  };
+  const elegirComprobante = (archivo: File | undefined) => {
+    const k = subiendoPara;
+    setSubiendoPara(null);
+    if (!archivo || k === null) return;
+    const falla = validarComprobante(archivo);
+    if (falla) return toast.error(falla);
+    const metodo = e.pagos[k]?.metodo;
+    if (metodo) setComprobantes((prev) => ({ ...prev, [k]: { metodo, archivo } }));
   };
   const usarVale = useMutation({
     mutationFn: () => posApi.vale((vale ?? "").trim().toUpperCase()),
@@ -320,6 +378,8 @@ export function VentaPanel({
 
   const validar = () => {
     if (!e.lineas.length) return "Agrega productos a la venta.";
+    const sinSerie = faltaSerie(e.lineas);
+    if (sinSerie) return sinSerie;
     if (e.comprobante === "FACTURA" && (!/^\d{11}$/.test(e.ruc) || e.razonSocial.trim().length < 2))
       return "La factura necesita RUC de 11 dígitos y razón social.";
     if (e.credito !== "NO" && !e.cliente?.id)
@@ -329,30 +389,69 @@ export function VentaPanel({
     return "";
   };
 
-  const enviar = async (conPin?: string) => {
-    const body = armarVenta(carrito, caja, conPin);
+  const emitirSunat = useEmisionSunat();
+  const enviar = async () => {
+    const body = armarVenta(carrito, caja);
     const encolar = () => {
+      // Sin red no se puede confirmar que el IMEI o la serie sigan libres: otra caja pudo venderla y, al sincronizar,
+      // la venta se rechazaría cuando el cliente ya se fue con el producto.
+      if (body.items.some((i) => i.unitIds?.length))
+        return void toast.error(
+          "Sin conexión no se puede vender un producto con IMEI o serie. Espera a que vuelva la red para cobrar.",
+        );
       cola.encolar(body);
       toast.warning(
         "Sin conexión: la venta quedó guardada en este equipo y se enviará al volver la red.",
       );
       carrito.vaciar();
     };
-    if (!cola.enLinea) return encolar();
+    const proofs = Object.fromEntries(
+      Object.entries(comprobantes).filter(([k, c]) => c && e.pagos[Number(k)]?.metodo === c.metodo),
+    );
+    if (!cola.enLinea) {
+      if (Object.keys(proofs).length)
+        toast.warning(
+          "Sin conexión: los comprobantes no se envían. Súbelos luego desde el pedido.",
+        );
+      return encolar();
+    }
     setEnviando(true);
     try {
       const venta = await posApi.crearVenta(body);
       setCobroPendiente(false);
       carrito.vaciar();
+      if (Object.keys(proofs).length) {
+        if (venta.orderId)
+          void subirComprobantes(venta.orderId, venta.pagos, proofs).then((n) =>
+            n
+              ? toast.warning(`${n} comprobante(s) no se pudieron subir. Súbelos desde el pedido.`)
+              : toast.success("Comprobante guardado."),
+          );
+        else toast.warning("Esta venta no creó pedido: el comprobante no se guardó.");
+      }
+      // Boleta/factura: se emite en SUNAT con la serie del punto. Si falla, la venta queda PENDIENTE.
+      let final = venta;
+      if (requiereSunat(venta)) {
+        setEnviandoSunat(true);
+        try {
+          final = avisarEmision(venta, await emitirSunat(venta));
+        } finally {
+          setEnviandoSunat(false);
+        }
+      }
       qc.invalidateQueries({ queryKey: ["pos"] });
-      onVenta(venta);
+      onVenta(final);
     } catch (error) {
       if (!isAxiosError(error) || !error.response) return encolar();
       if (esCobroPendiente(error)) setCobroPendiente(true);
+      // Otra caja vendió la serie elegida: la lista se vuelve a pedir al abrir la ventana.
+      qc.invalidateQueries({ queryKey: ["pos", "series"] });
       const mensaje = errorTexto(error, "No se pudo registrar la venta.");
-      // El servidor no deja vender sin stock salvo con PIN de supervisor.
-      if (error.response.status === 409 && mensaje.startsWith("Sin stock suficiente") && !conPin)
-        return setPin(mensaje);
+      // Si el servidor no deja vender sin stock, se explica cómo habilitarlo.
+      if (error.response.status === 409 && mensaje.startsWith("Sin stock suficiente"))
+        return toast.error(
+          `${mensaje} Para vender sin stock, activa «Permitir vender con stock 0» en la configuración del POS.`,
+        );
       toast.error(mensaje);
     } finally {
       setEnviando(false);
@@ -361,10 +460,6 @@ export function VentaPanel({
   const cobrar = () => {
     const falla = validar();
     if (falla) return toast.error(falla);
-    if (totales.descuento > topeDescuento)
-      return setPin(
-        `El descuento de ${soles(totales.descuento)} supera el ${acceso.config.descuentoMaxPct} % permitido.`,
-      );
     void enviar();
   };
 
@@ -438,49 +533,15 @@ export function VentaPanel({
           </p>
         ) : visibles.length ? (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {visibles.map((i) => {
-              const stock = Number(i.availableStock) || 0;
-              const c = cfg.get(i.variantId);
-              return (
-                <button
-                  key={i.inventoryItemId}
-                  type="button"
-                  data-testid="pos-producto"
-                  onClick={() => agregarItem(i)}
-                  className="flex flex-col rounded-lg border p-2 text-left transition-colors hover:border-primary hover:bg-primary/5"
-                >
-                  {i.imageUrl ? (
-                    // biome-ignore lint/performance/noImgElement: miniatura externa del catálogo
-                    <img
-                      src={i.imageUrl}
-                      alt=""
-                      loading="lazy"
-                      className="mb-2 h-20 w-full rounded-md object-cover"
-                    />
-                  ) : (
-                    <div className="mb-2 flex h-20 w-full items-center justify-center rounded-md bg-muted font-montserrat text-2xl font-bold text-muted-foreground">
-                      {i.productName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="line-clamp-2 text-xs font-medium text-foreground">
-                    {nombreItem(i)}
-                  </span>
-                  <span className="mt-1 text-sm font-bold text-primary">
-                    {soles(i.price)}
-                    {c?.pesable ? ` / ${c.unidadMedida || "kg"}` : ""}
-                  </span>
-                  <span
-                    className={cn(
-                      "text-[11px]",
-                      stock > 0 ? "text-muted-foreground" : "text-destructive",
-                    )}
-                  >
-                    {stock > 0 ? `Stock: ${stock}` : "Sin stock"}
-                    {c?.requiereReceta ? " · Con receta" : ""}
-                  </span>
-                </button>
-              );
-            })}
+            {grupos.map((g) => (
+              <ProductoGrupo
+                key={g.clave}
+                grupo={g}
+                cfg={cfg}
+                abierto={grupos.length === 1 && !!q.trim()}
+                onElegir={agregarItem}
+              />
+            ))}
           </div>
         ) : (
           <p className="mt-6 text-sm text-muted-foreground">
@@ -731,6 +792,26 @@ export function VentaPanel({
                           <span className="text-destructive"> · stock {l.stock}</span>
                         )}
                       </p>
+                      {l.trackingMode && (
+                        <button
+                          type="button"
+                          data-testid="pos-elegir-serie"
+                          onClick={() => setSeriesDe(l.id)}
+                          className={cn(
+                            "mt-0.5 max-w-full truncate text-left text-xs font-medium underline-offset-2 hover:underline",
+                            (l.unitIds?.length ?? 0) < l.qty
+                              ? "text-destructive"
+                              : "text-[#4C2FB5]",
+                          )}
+                        >
+                          {l.unitCodes?.length
+                            ? `${nombreSerie(l) === "IMEI" ? "IMEI" : "Serie"}: ${l.unitCodes.join(", ")}`
+                            : `Elegir ${nombreSerie(l)}`}
+                          {(l.unitIds?.length ?? 0) < l.qty
+                            ? ` · faltan ${l.qty - (l.unitIds?.length ?? 0)}`
+                            : ""}
+                        </button>
+                      )}
                     </div>
                     {l.tipo === "REGALO" ? (
                       <Badge variant="success">Gratis</Badge>
@@ -971,6 +1052,18 @@ export function VentaPanel({
                   </div>
                 </div>
               )}
+              <input
+                ref={archivoRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                data-testid="pos-comprobante-archivo"
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(ev) => {
+                  elegirComprobante(ev.target.files?.[0]);
+                  ev.target.value = "";
+                }}
+              />
               {e.pagos.map((p, k) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: los pagos no tienen id y solo se agregan o quitan
                 <div key={k} className="flex items-center gap-2 text-sm">
@@ -998,10 +1091,41 @@ export function VentaPanel({
                     }
                     className={cn(inputCls, "w-28")}
                   />
+                  {aceptaComprobante(p.metodo) &&
+                    (comprobantes[k] ? (
+                      <span
+                        data-testid="pos-comprobante-nombre"
+                        className="flex max-w-[9rem] items-center gap-1 truncate text-xs text-muted-foreground"
+                      >
+                        <Paperclip className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{comprobantes[k]?.archivo.name}</span>
+                        <button
+                          type="button"
+                          aria-label="Quitar comprobante"
+                          onClick={() => setComprobantes((prev) => ({ ...prev, [k]: undefined }))}
+                          className="hover:text-destructive"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="pos-comprobante-subir"
+                        onClick={() => {
+                          setSubiendoPara(k);
+                          archivoRef.current?.click();
+                        }}
+                      >
+                        <Paperclip className="h-3 w-3" /> Subir comprobante
+                      </Button>
+                    ))}
                   <button
                     type="button"
                     aria-label="Quitar pago"
-                    onClick={() => set({ pagos: e.pagos.filter((_x, j) => j !== k) })}
+                    onClick={() => quitarPago(k)}
                     className="text-muted-foreground hover:text-destructive"
                   >
                     <X className="h-4 w-4" />
@@ -1032,7 +1156,8 @@ export function VentaPanel({
             disabled={!e.lineas.length || enviando}
             onClick={cobrar}
           >
-            {enviando && <Loader2 className="h-4 w-4 animate-spin" />} Cobrar y emitir comprobante
+            {enviando && <Loader2 className="h-4 w-4 animate-spin" />}{" "}
+            {enviandoSunat ? "Enviando a SUNAT…" : "Cobrar y emitir comprobante"}
           </Button>
           {!cola.enLinea && (
             <p className="text-center text-xs text-yellow-700 dark:text-yellow-400">
@@ -1047,7 +1172,7 @@ export function VentaPanel({
         onClose={() => setRecetaPara(null)}
         onOk={(receta) => {
           set({ receta });
-          if (recetaPara) carrito.agregar(lineaDeItem(recetaPara, cfg.get(recetaPara.variantId)));
+          if (recetaPara) meterLinea(lineaDeItem(recetaPara, cfg.get(recetaPara.variantId)));
           setRecetaPara(null);
         }}
       />
@@ -1066,14 +1191,12 @@ export function VentaPanel({
           })
         }
       />
-      <PinDialog
-        open={pin !== null}
-        detalle={pin ?? undefined}
-        onClose={() => setPin(null)}
-        onOk={(valor) => {
-          setPin(null);
-          void enviar(valor);
-        }}
+      <SeriesDialog
+        linea={lineaSeries}
+        inventoryId={pv.inventoryId}
+        usadas={seriesUsadas}
+        onGuardar={(unidades) => lineaSeries && carrito.ponerSeries(lineaSeries.id, unidades)}
+        onClose={() => setSeriesDe(null)}
       />
     </div>
   );

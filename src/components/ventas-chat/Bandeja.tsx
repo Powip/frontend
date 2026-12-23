@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useCrmEvents } from "@/hooks/useCrmChat";
+import { useCrmEvents, useInboxSummary } from "@/hooks/useCrmChat";
+import { isChatQueue, type ChatQueue } from "@/types/crmQueues";
+import { activeQueue } from "./QueueBar";
 import { useCrmMe } from "@/hooks/useCrmMe";
 import ConversationList from "./ConversationList";
 import InboxIndicators, { type InboxIndicator } from "./InboxIndicators";
@@ -16,7 +18,10 @@ import { useVista } from "./VistaContext";
 export default function Bandeja() {
   const router = useRouter();
   const pathname = usePathname();
-  const urlId = useSearchParams()?.get("c") || null;
+  const params = useSearchParams();
+  const urlId = params?.get("c") || null;
+  // «?cola=atencion» (Abrir en Bandeja desde WhatsApp): entra directo a esa cola.
+  const urlQueue = params?.get("cola") ?? "";
   const [selectedId, setSelectedId] = useState<string | null>(urlId);
   // Sigue a la URL (volver desde registrar-venta, atrás/adelante del navegador).
   useEffect(() => setSelectedId(urlId), [urlId]);
@@ -42,6 +47,11 @@ export default function Bandeja() {
   const [storeChoice, setStoreChoice] = useState("");
   // Si la tienda elegida deja de existir, se vuelve a «todas».
   const storeId = stores.some((s) => s.id === storeChoice) ? storeChoice : undefined;
+  // v16: con colas activas la Bandeja muestra una cola a la vez (entra por «Ventas»).
+  const [queueChoice, setQueueChoice] = useState<ChatQueue>(() =>
+    isChatQueue(urlQueue) ? urlQueue : "venta",
+  );
+  const queue = activeQueue(useInboxSummary(storeId).data, queueChoice);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -71,7 +81,7 @@ export default function Bandeja() {
         <MyDay onOpenChat={(id) => select(id)} compact={focused} />
 
         {!focused && (
-          <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} />
+          <InboxIndicators active={indicator} onChange={setIndicator} storeId={storeId} queue={queue} />
         )}
       </div>
 
@@ -83,7 +93,7 @@ export default function Bandeja() {
           a todo el ancho, con tope de alto y scroll propio, para que el chat no quede angosto. */}
       <div
         className={cn(
-          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
+          "grid min-h-[max(420px,calc(100dvh-1.5rem))] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl border bg-card shadow-sm",
           focused
             ? "md:grid-cols-[300px_minmax(0,1fr)]"
             : "md:grid-cols-[300px_minmax(0,1fr)] min-[87.5rem]:grid-cols-[330px_minmax(0,1fr)]",
@@ -104,6 +114,8 @@ export default function Bandeja() {
             onIndicatorChange={setIndicator}
             storeId={storeId}
             onStoreChange={setStoreChoice}
+            queue={queue}
+            onQueueChange={setQueueChoice}
           />
         </div>
         <div

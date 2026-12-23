@@ -275,7 +275,7 @@ export default function PurchasesReportView() {
                       <td className="p-2">{row.productName || "Producto fuera del catálogo"}</td>
                       <td className="p-2 text-right tabular-nums">{row.units}</td>
                       <td className="p-2 text-right"><Money value={row.amount} /></td>
-                      <td className="p-2 text-right"><Money value={typeof row.amount === "number" ? (row.units > 0 ? row.amount / row.units : null) : undefined} decimals={4} /></td>
+                      <td className="p-2 text-right"><Money value={typeof row.amount === "number" ? (row.units > 0 ? row.amount / row.units : null) : undefined} /></td>
                       <td className="p-2 text-muted-foreground">{(row.productId ? suppliersByProduct.get(row.productId) : undefined)?.join(", ") || "—"}</td>
                     </tr>
                   ))}

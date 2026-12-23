@@ -210,10 +210,10 @@ export default function PurchaseOrderDetailDialog({ order: summary, access, ware
                     <td className="p-2 text-right tabular-nums">{line.receivedQuantity}</td>
                     <td className="p-2 text-right tabular-nums">{line.returnedQuantity}</td>
                     <td className="p-2 text-right">
-                      <Money value={line.unitCostNet} decimals={4} />
+                      <Money value={line.unitCostNet} />
                     </td>
                     <td className="p-2 text-right">
-                      <Money value={line.entryCost} decimals={4} />
+                      <Money value={line.entryCost} />
                     </td>
                     <td className="p-2 text-right">
                       <Money value={lineNet(line)} />

@@ -170,17 +170,18 @@ beforeEach(() => {
 });
 
 describe("WhatsAppSettingsPage", () => {
-  it("muestra el título y las seis pestañas", async () => {
+  it("muestra el título y las siete pestañas", async () => {
     await renderPage();
     expect(
-      screen.getByRole("heading", { level: 1, name: "Notificaciones por WhatsApp" }),
+      screen.getByRole("heading", { level: 1, name: "WhatsApp y canales" }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Conexión",
+      "Conexión y números",
       "Plantillas",
-      "Programación",
+      "Programación de avisos",
       "Conversaciones",
       "Historial de envíos",
+      "Horarios y límites",
       "Bajas, alertas y permisos",
     ]);
   });
@@ -203,13 +204,13 @@ describe("WhatsAppSettingsPage", () => {
   it("usa la preferencia guardada si la URL no indica pestaña", async () => {
     window.localStorage.setItem(WHATSAPP_TAB_STORAGE_KEY, "programacion");
     await renderPage();
-    await waitFor(() => expect(selectedTabName()).toBe("Programación"));
+    await waitFor(() => expect(selectedTabName()).toBe("Programación de avisos"));
   });
 
   it("ignora valores desconocidos y vuelve a Conexión", async () => {
     window.localStorage.setItem(WHATSAPP_TAB_STORAGE_KEY, "otra");
     await renderPage("tab=no-existe");
-    expect(selectedTabName()).toBe("Conexión");
+    expect(selectedTabName()).toBe("Conexión y números");
   });
 
   it("al cambiar de pestaña actualiza la URL y la preferencia sin perder otros parámetros", async () => {

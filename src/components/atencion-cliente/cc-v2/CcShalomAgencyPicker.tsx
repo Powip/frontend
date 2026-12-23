@@ -15,7 +15,7 @@ export interface CcShalomAgencyOptions {
   location: AgencyLocation;
   /** Agencia ya guardada en el pedido, si hay. */
   current?: string | null;
-  /** El pedido tiene dirección propia: sin ella el backend no guarda la agencia. */
+  /** Hay datos del pedido sobre los que guardar la agencia (el backend crea la entrega propia si aún no existe). */
   editable: boolean;
 }
 
@@ -39,7 +39,7 @@ export function CcShalomAgencyPicker({ orderId, location, current, editable, dis
         <p className="text-muted-foreground">
           {!hasAgencyLocation(location)
             ? "Primero completa la ciudad del pedido (departamento, provincia y distrito) para elegir una agencia."
-            : "Este pedido no tiene dirección propia: no se puede guardar una agencia."}
+            : "Este pedido no tiene datos de entrega: no se puede guardar una agencia."}
         </p>
         {shown ? <p>Agencia actual: <span className="font-medium">{shown}</span></p> : null}
       </div>

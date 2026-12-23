@@ -17,6 +17,7 @@ import {
   Ship,
   ShoppingBag,
   Truck,
+  Workflow,
 } from "lucide-react";
 import Link from "next/link";
 import { CourierAddonNotice, useCourierLocked } from "@/components/couriers/CourierAddonNotice";
@@ -36,6 +37,7 @@ import { useMerchantMercadoPagoConnected } from "@/hooks/useMerchantMercadoPagoC
 import type { AdvertisingProviderWire } from "@/services/advertisingService";
 import { getAliclikCredentials } from "@/services/aliclikService";
 import { getEvaCredentials } from "@/services/evaService";
+import { type FlujosConnectionStatus, getFlujosConnection } from "@/services/flujosService";
 import { getShalomConfig } from "@/services/shalomService";
 import { getYavendioConfig } from "@/services/yavendioService";
 
@@ -193,6 +195,18 @@ const INTEGRATIONS: IntegrationDef[] = [
     methodTag: "API Key",
   },
   {
+    id: "flujos",
+    title: "Flujos Inteligentes",
+    description: "Trae solos a Powip los pedidos que recibes en Flujos.",
+    icon: Workflow,
+    href: "/configuracion/integraciones/flujos",
+    color: "text-teal-600 dark:text-teal-400",
+    bgColor: "bg-teal-50 dark:bg-teal-950/40",
+    category: "canal",
+    categoryLabel: "Canal de venta · Pedidos por chat",
+    methodTag: "API Key",
+  },
+  {
     id: "shopify",
     title: "Shopify",
     description:
@@ -279,6 +293,12 @@ const INTEGRATIONS: IntegrationDef[] = [
   },
 ];
 
+/** Con estos estados Flujos ya no trae pedidos: la conexión existe, pero el token no sirve. */
+const FLUJOS_STATUSES_WITHOUT_WORKING_TOKEN: readonly FlujosConnectionStatus[] = [
+  "TOKEN_INVALID",
+  "IP_NOT_ALLOWED",
+];
+
 /** Estado manual (sin backend) de los partners de servicio — ver `IntegrationDef.externalLink`. */
 const MANUAL_PARTNER_IDS = INTEGRATIONS.filter((i) => !i.href).map((i) => i.id);
 const manualStorageKey = (companyId: string) => `powip:integraciones-manuales:${companyId}`;
@@ -342,12 +362,17 @@ export default function IntegracionesHubPage() {
 
   // Mercado Pago se muestra solo a las empresas que Ventas habilita.
   const mercadoPago = useMerchantMercadoPagoAvailability(token, companyId);
+  // Flujos Inteligentes, solo a las empresas habilitadas (`enabled` de su estado). Mientras carga, o si
+  // la consulta falla, la tarjeta no se muestra.
+  const [flujosEnabled, setFlujosEnabled] = useState(false);
   const integrations = useMemo(
     () =>
       INTEGRATIONS.filter(
-        (integration) => integration.id !== "mercadopago" || mercadoPago === "available",
+        (integration) =>
+          (integration.id !== "mercadopago" || mercadoPago === "available") &&
+          (integration.id !== "flujos" || flujosEnabled),
       ),
-    [mercadoPago],
+    [mercadoPago, flujosEnabled],
   );
   const mercadoPagoConnected = useMerchantMercadoPagoConnected({
     token,
@@ -401,21 +426,31 @@ export default function IntegracionesHubPage() {
     let cancelled = false;
 
     (async () => {
-      const [shalom, olvaSenderProfiles, aliclik, eva, yavendio, shopify, mercourier, dinsides] =
-        await Promise.allSettled([
-          getShalomConfig(token, companyId),
-          getOlvaSenderProfiles(),
-          getAliclikCredentials(token, companyId),
-          getEvaCredentials(token, companyId),
-          getYavendioConfig(token, companyId),
-          axios
-            .get(`${API_INTEGRATIONS}/shopify/status/${companyId}`, {
-              headers: { Authorization: `Bearer ${token}` },
-            })
-            .then((res) => res.data),
-          getMercourierConnection(),
-          getDinsidesConnection(),
-        ]);
+      const [
+        shalom,
+        olvaSenderProfiles,
+        aliclik,
+        eva,
+        yavendio,
+        shopify,
+        mercourier,
+        dinsides,
+        flujos,
+      ] = await Promise.allSettled([
+        getShalomConfig(token, companyId),
+        getOlvaSenderProfiles(),
+        getAliclikCredentials(token, companyId),
+        getEvaCredentials(token, companyId),
+        getYavendioConfig(token, companyId),
+        axios
+          .get(`${API_INTEGRATIONS}/shopify/status/${companyId}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .then((res) => res.data),
+        getMercourierConnection(),
+        getDinsidesConnection(),
+        getFlujosConnection(token),
+      ]);
       if (cancelled) return;
 
       // Verificamos si la llamada devolvió perfiles de Olva con éxito y tiene elementos
@@ -424,6 +459,7 @@ export default function IntegracionesHubPage() {
         Array.isArray(olvaSenderProfiles.value) &&
         olvaSenderProfiles.value.length > 0;
 
+      setFlujosEnabled(flujos.status === "fulfilled" && flujos.value?.enabled === true);
       setStatusMap({
         shalom: shalom.status === "fulfilled" && !!shalom.value?.isActive,
         aliclik: aliclik.status === "fulfilled" && !!aliclik.value?.isActive,
@@ -432,6 +468,13 @@ export default function IntegracionesHubPage() {
         mercourier: mercourier.status === "fulfilled" && mercourier.value?.connected === true,
         dinsides: dinsides.status === "fulfilled" && dinsides.value?.connected === true,
         yavendio: yavendio.status === "fulfilled" && !!yavendio.value?.isActive,
+        // 12-16: con el token vencido o rechazado la tarjeta deja de decir «Conectado».
+        flujos:
+          flujos.status === "fulfilled" &&
+          flujos.value?.enabled === true &&
+          flujos.value.connected === true &&
+          flujos.value.isActive === true &&
+          !FLUJOS_STATUSES_WITHOUT_WORKING_TOKEN.includes(flujos.value.status),
         shopify:
           shopify.status === "fulfilled" &&
           Array.isArray(shopify.value) &&

@@ -52,6 +52,19 @@ describe("variantes para Recepciones (FEAT-24 H2-F)", () => {
     expect(variant.tracksLots).toBe(true);
   });
 
+  it("marca las variantes de productos con serie o IMEI (las demás, sin la clave)", async () => {
+    jest.mocked(axiosAuth.post).mockResolvedValue({
+      data: [
+        { id: "v1", sku: "IPAD", attributeValues: {}, product: { name: "iPad", companyId: COMPANY, trackingMode: "SERIAL" } },
+        { id: "v2", sku: "CEL", attributeValues: {}, product: { name: "Celular", companyId: COMPANY, trackingMode: "IMEI" } },
+        { id: "v3", sku: "POLO", attributeValues: {}, product: { name: "Polo", companyId: COMPANY, trackingMode: "NONE" } },
+      ],
+    });
+    const variants = await fetchVariantsByIds(["v1", "v2", "v3"], COMPANY);
+    expect(variants.map((variant) => variant.unitMode)).toEqual(["SERIAL", "IMEI", undefined]);
+    expect("unitMode" in variants[2]).toBe(false);
+  });
+
   it("parte los ids en bloques de 200 y no llama sin ids", async () => {
     jest.mocked(axiosAuth.post).mockResolvedValue({ data: [] });
     await fetchVariantsByIds([], COMPANY);

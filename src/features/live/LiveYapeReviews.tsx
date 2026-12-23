@@ -21,6 +21,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import SaleUnitSelection from "@/components/registrar-venta/SaleUnitSelection";
+import type { CartItem } from "@/interfaces/IOrder";
+import type { InventoryUnit } from "@/services/inventoryTrackingService";
 import { LiveEmpty, LiveErrorBanner, LivePanel } from "./LiveShared";
 import {
   getLiveYapeReviewProof,
@@ -32,7 +35,7 @@ import {
   safeLiveUrl,
 } from "./liveService";
 import { createLivePolling, type LivePollingController } from "./livePolling";
-import type { LiveCheckoutSnapshot, LiveYapeReview } from "./types";
+import type { LiveCheckoutSnapshot, LiveOrderUnits, LiveYapeReview } from "./types";
 
 export default function LiveYapeReviews({
   storeId,
@@ -310,7 +313,26 @@ export function ReviewDialog({
   const [choice, setChoice] = useState<string>(REJECTION_REASONS[0]);
   const decisionReason =
     decision === "reject" && choice !== "Otro" ? choice : reason.trim();
-  const ready = decision === "approve" ? Boolean(operation.trim()) : decisionReason.length >= 3;
+  const units = decision === "approve" ? review.units : null;
+  // Live con IMEI/serie: la reserva fue por cantidad; el negocio elige cada unidad al validar el pago.
+  const needsUnits = Boolean(units?.lines.length && units.assignmentStatus === "PENDING_SELECTION");
+  const [chosen, setChosen] = useState<Record<string, InventoryUnit[]>>({});
+  const unitsComplete =
+    !needsUnits ||
+    Boolean(
+      units?.ready &&
+        units.lines.every((line) => (chosen[line.orderItemId]?.length ?? 0) === line.quantity),
+    );
+  const unitSelections = needsUnits
+    ? (units?.lines ?? []).map((line) => ({
+        orderItemId: line.orderItemId,
+        unitIds: (chosen[line.orderItemId] ?? []).map((unit) => unit.id),
+      }))
+    : undefined;
+  const ready =
+    decision === "approve"
+      ? Boolean(operation.trim()) && unitsComplete
+      : decisionReason.length >= 3;
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -349,7 +371,7 @@ export function ReviewDialog({
   }, [storeId, review.checkoutId, review.manualPayment?.hasProof, decision]);
   async function submit() {
     if (lock.current || !confirmed || !ready) return;
-    const selection = `${storeId}/${review.checkoutId}/${decision}/${operation.trim()}/${decisionReason}`;
+    const selection = `${storeId}/${review.checkoutId}/${decision}/${operation.trim()}/${decisionReason}/${JSON.stringify(unitSelections ?? [])}`;
     const id = command.current?.selection === selection ? command.current.key : crypto.randomUUID();
     command.current = { selection, key: id };
     lock.current = true;
@@ -361,7 +383,11 @@ export function ReviewDialog({
         review.checkoutId,
         decision,
         decision === "approve"
-          ? { operationNumber: operation.trim(), idempotencyKey: id }
+          ? {
+              operationNumber: operation.trim(),
+              idempotencyKey: id,
+              ...(unitSelections ? { unitSelections } : {}),
+            }
           : { reason: decisionReason, idempotencyKey: id },
       );
       if (active.current) onComplete(result);
@@ -511,6 +537,18 @@ export function ReviewDialog({
               />
             </label>
           )}
+          {decision === "approve" && units?.lines.length ? (
+            <LiveUnitPicker
+              storeId={storeId}
+              units={units}
+              needsUnits={needsUnits}
+              chosen={chosen}
+              disabled={busy}
+              onChange={(orderItemId, next) =>
+                setChosen((previous) => ({ ...previous, [orderItemId]: next }))
+              }
+            />
+          ) : null}
           <label className="flex items-start gap-2 rounded-xl border p-3 text-sm">
             <input
               type="checkbox"
@@ -547,5 +585,68 @@ export function ReviewDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Selección de IMEI/serie al validar un Yape de Live. Sin unidad elegida por cada cantidad no se aprueba. */
+function LiveUnitPicker({
+  storeId,
+  units,
+  needsUnits,
+  chosen,
+  disabled,
+  onChange,
+}: {
+  storeId: string;
+  units: LiveOrderUnits;
+  needsUnits: boolean;
+  chosen: Record<string, InventoryUnit[]>;
+  disabled: boolean;
+  onChange: (orderItemId: string, units: InventoryUnit[]) => void;
+}) {
+  if (!needsUnits)
+    return (
+      <p role="status" className="rounded-xl border bg-muted/30 p-3 text-sm">
+        Las unidades con IMEI o serie de este pedido ya se eligieron. Puedes revisarlas en el
+        pedido.
+      </p>
+    );
+  if (!units.ready)
+    return (
+      <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        La reserva del pedido se está confirmando con inventario. Espera unos segundos y vuelve a
+        abrir este pago para elegir el IMEI o la serie.
+      </p>
+    );
+  // SaleUnitSelection trabaja con líneas del carrito: se adaptan las prendas del pedido Live.
+  const cart = units.lines.map(
+    (line) =>
+      ({
+        id: line.orderItemId,
+        variantId: line.variantId,
+        sku: line.sku,
+        productName: line.productName,
+        attributes: line.attributes,
+        quantity: line.quantity,
+        trackingMode: line.trackingMode,
+        unitIds: (chosen[line.orderItemId] ?? []).map((unit) => unit.id),
+        units: chosen[line.orderItemId] ?? [],
+      }) as unknown as CartItem,
+  );
+  return (
+    <div className="rounded-xl border p-3">
+      <p className="text-sm text-muted-foreground">
+        Este pedido lleva productos con IMEI o serie. Elige la unidad que entregarás por cada
+        prenda antes de validar el pago.
+      </p>
+      <SaleUnitSelection
+        companyId={storeId}
+        inventoryId={units.inventoryId}
+        orderId={units.orderId}
+        cart={cart}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import { adsGet, type AdsSettings } from "@/services/advertisingV22Service";
 import { getLiveAvailability } from "@/lib/liveAvailability";
 import { useTheme } from "next-themes";
 import {
+  Bot,
   Menu,
   Sun,
   Moon,
@@ -41,6 +42,7 @@ import {
   Zap,
   Megaphone,
   Landmark,
+  BadgeCheck,
   Handshake,
   LayoutList,
   Plug,
@@ -55,6 +57,7 @@ import {
   StickyNote,
   SlidersHorizontal,
   TrendingUp,
+  PiggyBank,
 } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -69,7 +72,11 @@ import {
 } from "@/components/ui/layout/avatar";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
+import { useVerPau } from "@/features/agente/useAgenteAcceso";
 import { useCrmAccess } from "@/hooks/useCrmPlan";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { VENTAS_CHAT_ROOT, visibleCrmTabs } from "@/app/comercial/ventas-chat/tabs";
+import { confirmLeaveIfUnsaved } from "@/hooks/useUnsavedChangesGuard";
 import { CRM_VIEW_EVENT, readCrmFocused } from "@/components/ventas-chat/VistaContext";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -94,6 +101,7 @@ import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
+import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
 import PowipLogo from "./logo";
 
@@ -112,10 +120,15 @@ interface SidebarProps {
 /** Evento de window que abre el menú completo en móvil cuando la barra lateral está oculta. */
 export const OPEN_NAV_EVENT = "powip:open-nav";
 
+/** Nombre del módulo del CRM en el menú lateral (el mismo que usa la v16 y la pantalla). */
+const CRM_MODULE_NAME = "Ventas por chat";
+
 interface NavigationItem {
   name: string;
   href?: string;
   icon: React.ElementType;
+  /** Módulo que se contrata aparte: lleva la etiqueta «Add-on» junto al nombre. */
+  addon?: boolean;
   children?: {
     name: string;
     href: string;
@@ -151,9 +164,15 @@ function NavItemBadge({
 }
 
 /** Etiqueta «Add-on» del mockup 152 para módulos que se contratan aparte. */
-function AddonBadge() {
+function AddonBadge({ compact = false }: { compact?: boolean }) {
   return (
-    <span className="ml-auto shrink-0 whitespace-nowrap rounded-md bg-primary px-1.5 py-px text-[9.5px] font-bold text-white">
+    <span
+      className={cn(
+        "ml-auto shrink-0 whitespace-nowrap rounded-md bg-primary py-px font-bold text-white",
+        // En la fila del módulo (más ancha de contenido) se achica para que el nombre entre completo.
+        compact ? "px-1 text-[9px]" : "px-1.5 text-[9.5px]",
+      )}
+    >
       Add-on
     </span>
   );
@@ -174,9 +193,17 @@ const ADMIN_SECCION_DE = new Map<string, string>(
   ],
 );
 
+/** El hijo abre un grupo nuevo del desplegable (p. ej. «Hoy», «Qué vendemos» en Ventas por chat). */
+function startsGroup(children: { group?: string }[], i: number): boolean {
+  const group = children[i]?.group;
+  return !!group && (i === 0 || children[i - 1]?.group !== group);
+}
+
 export function isChildActive(pathname: string, href: string) {
   if (pathname === href) return true;
   if (SECTION_ROOTS.includes(href) && pathname.startsWith(`${href}/`)) return true;
+  // Pantallas del CRM: siguen activas en sus subrutas (p. ej. una conversación abierta).
+  if (href.startsWith(`${VENTAS_CHAT_ROOT}/`) && pathname.startsWith(`${href}/`)) return true;
   const raizAdmin = ADMIN_SECCION_DE.get(pathname);
   return raizAdmin !== undefined && raizAdmin === href;
 }
@@ -199,6 +226,24 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // consulta falla o tarda, el menú no lo muestra.
   const crmAccess = useCrmAccess(!!auth?.company?.id);
   const canAccessCrm = crmAccess.isSuccess && crmAccess.data?.allowed === true;
+  // «WhatsApp y canales» va con el CRM (misma respuesta de ms-crm).
+  const routeExtras = useMemo(() => ({ crm: canAccessCrm }), [canAccessCrm]);
+  // Módulo propio del menú (v16, capítulo 5): sus pantallas por grupo, con el mismo filtro que
+  // aplicaba el CRM a sus pestañas (administración solo admin, Pau solo con Pau pagado).
+  const crmMe = useCrmMe(canAccessCrm);
+  const crmPauPaid = crmAccess.data?.pau === true;
+  const crmChildren = useMemo(
+    () =>
+      canAccessCrm
+        ? visibleCrmTabs({ isAdmin: crmMe.isAdmin, pauPaid: crmPauPaid }).map((t) => ({
+            name: t.label,
+            href: t.href,
+            icon: t.icon,
+            group: t.group,
+          }))
+        : [],
+    [canAccessCrm, crmMe.isAdmin, crmPauPaid],
+  );
   const commercialAccess = useQuery({
     queryKey: ["commercial-leads-capabilities", auth?.user.id, auth?.company?.id, auth?.user.role, auth?.user.permissions],
     queryFn: getCommercialLeadCapabilities,
@@ -225,6 +270,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { theme, setTheme } = useTheme();
+  // Con cambios sin guardar en una pantalla que lo pide (editor de etiquetas), primero pregunta.
+  const handleLogout = () =>
+    confirmLeaveIfUnsaved(() => {
+      logout();
+      router.push("/login");
+    });
 
   const navigation: NavigationItem[] = useMemo(
     () => [
@@ -243,6 +294,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      { name: "Pau", icon: Bot, href: "/pau" },
       {
         name: "Comercial",
         icon: ShoppingCart,
@@ -253,16 +305,6 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             href: "/ventas",
             icon: ShoppingCart,
           },
-          ...(canAccessCrm
-            ? [
-                {
-                  name: "Ventas por chat",
-                  href: "/comercial/ventas-chat",
-                  icon: MessageCircle,
-                  addon: true,
-                },
-              ]
-            : []),
           {
             name: "Cotizaciones",
             href: "/cotizaciones",
@@ -270,6 +312,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             badge: "Nuevo",
             badgeUntil: "2026-11-28T23:59:59-05:00",
           },
+          // Anticipos: módulo en prueba; lo muestra ms-ventas (GET /anticipos/acceso).
+          { name: "Anticipos", href: "/anticipos", icon: PiggyBank, badge: "Nuevo", badgeUntil: "2027-01-31T23:59:59-05:00" },
           {
             name: "Registrar venta",
             href: "/registrar-venta",
@@ -298,6 +342,11 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           },
         ],
       },
+      // CRM: un módulo más del menú, con sus pantallas en desplegable por grupo (v16, capítulo 5).
+      // Solo con acceso confirmado por ms-crm (correo permitido y pago).
+      ...(crmChildren.length > 0
+        ? [{ name: CRM_MODULE_NAME, icon: MessageCircle, addon: true, children: crmChildren }]
+        : []),
       {
         name: "Operaciones",
         icon: Truck,
@@ -369,7 +418,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: Headphones,
         children: [
           {
-            name: "Gestión CC",
+            name: "Gestión COD",
             href: "/atencion-cliente",
             icon: Headphones,
             badge: "Nuevo",
@@ -383,6 +432,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         icon: DollarSign,
         children: [
           { name: "Resumen", href: "/finanzas", icon: BarChart },
+          { name: "Validar pagos", href: "/finanzas/validar-pagos", icon: BadgeCheck },
           {
             name: "Facturación",
             href: "/facturacion",
@@ -429,7 +479,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Usuarios y roles", href: "/usuarios", icon: UserCog },
           { name: "Configuración", href: "/configuracion", icon: Settings },
           {
-            name: "WhatsApp",
+            name: "WhatsApp y canales",
             href: "/configuracion/whatsapp",
             icon: WhatsAppIcon,
             badge: "Nuevo",
@@ -470,7 +520,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         href: "/superadmin",
       },
     ],
-    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, canAccessCrm],
+    [canViewCommercialLeads, canManageCommercialLeadTypes, canAccessLive, crmChildren],
   );
 
   // Auto-colapsar en móviles y en la vista enfocada de Ventas por chat (barra de íconos).
@@ -545,7 +595,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // FEAT-24 H8-D5: al rol COURIER solo le queda su portal (Modo almacén); el resto del menú se le cierra.
   const courierOnly = isCourierRole(auth?.user.role);
   // Campanita de alertas (WhatsApp, Shalom caído, clave secreta vista): todo administrador de empresa.
-  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp siguen con canSeeWhatsAppTab.
+  // El backend solo entrega a cada admin los avisos de su empresa; los módulos de WhatsApp van con el acceso al CRM.
   const isCompanyAdmin = isCompanyAdminRole(auth?.user.role);
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
@@ -558,12 +608,17 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
   // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
   const posAcceso = usePosAcceso(!courierOnly);
+  // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
+  const anticiposAcceso = useAnticiposAcceso(!courierOnly);
+
+  // Pantalla de la Pau principal: solo quien ya usa Pau (lo decide ms-agente).
+  const verPau = useVerPau();
 
   // Filtrar navegación por permisos y mostrar Superadmin solo a autorizados
   const filteredNavigation = navigation
     .filter((item: NavigationItem) => {
       if (courierOnly)
-        return item.href ? hasRouteAccess(item.href, auth?.user) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user));
+        return item.href ? hasRouteAccess(item.href, auth?.user, routeExtras) : (item.children ?? []).some((child) => hasRouteAccess(child.href, auth?.user, routeExtras));
       if (item.name === "Publicidad")
         return !advertisingAccess.isError && advertisingAccess.data?.capabilities.view === true;
       // Super Admin: el dato platformAdmin del token de ms-auth (FEAT-37 T3-1)
@@ -571,12 +626,13 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
         return isSuperadmin(auth?.user);
       }
 
+      if (item.name === "Pau") return verPau;
       if (item.name === "Equipo") return !!equipoAcceso.data;
       if (item.name === "Punto de Venta") return !!posAcceso.data;
 
       // Administración: el grupo se muestra a quien puede abrir /administracion (permiso VIEW_FINANCES o superadmin).
       if (item.name === "Administración") {
-        return hasRouteAccess("/administracion", auth?.user);
+        return hasRouteAccess("/administracion", auth?.user, routeExtras);
       }
 
       if (item.name === "Partners Admin") {
@@ -588,14 +644,14 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
       return hasPermission(requiredPermission);
     })
     .map((item: NavigationItem) => {
-      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user)) {
+      if (item.name === "Partners Admin" && item.href && !hasRouteAccess(item.href, auth?.user, routeExtras)) {
         return { ...item, href: "/partners/admin/solicitudes" };
       }
       if (item.children) {
         return {
           ...item,
           children: item.children.filter((child: { name: string; href?: string }) => {
-            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user);
+            if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user, routeExtras);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
@@ -605,11 +661,12 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 !!posAcceso.data &&
                 (posAcceso.data.esAdmin || !POS_SOLO_ADMIN.includes(child.href))
               );
-            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user) && isCompanyOwnerAuth(auth);
+            if (child.href === "/anticipos") return anticiposAcceso.data?.acceso === true;
+            if (child.href === CODIGOS_ENTREGA_HREF) return hasRouteAccess(child.href, auth?.user, routeExtras) && isCompanyOwnerAuth(auth);
             // Enlaces que se deciden por rol (Finanzas, Compras, Administración…): se ocultan con la
             // misma regla que AuthGuard aplica a la ruta (ROUTE_PERMISSIONS). Se filtra por href y no
             // por nombre porque "Resumen" existe en Finanzas y en Administración.
-            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user);
+            if (child.href && isAccessGatedRoute(child.href)) return hasRouteAccess(child.href, auth?.user, routeExtras);
             // También filtramos sub-ítems que puedan ser de superadmin si existieran
             if (
               child.name.toLowerCase().includes("superadmin") ||
@@ -747,12 +804,22 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     >
                       <DropdownMenuLabel className="text-gray-500 dark:text-gray-400 text-xs font-semibold uppercase px-2 py-1.5">
                         {item.name}
+                        {item.addon && " · Add-on"}
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator className="bg-gray-100 dark:bg-gray-800" />
-                      {item.children?.map((child) => (
+                      {item.children?.map((child, i, all) => [
+                        startsGroup(all, i) && (
+                          <DropdownMenuLabel
+                            key={`grupo-${child.group}`}
+                            className="px-2 pb-0.5 pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
+                          >
+                            {child.group}
+                          </DropdownMenuLabel>
+                        ),
                         <DropdownMenuItem key={child.name} asChild>
                           <Link
                             href={child.href}
+                            aria-current={isChildActive(pathname, child.href) ? "page" : undefined}
                             className={cn(
                               "flex items-center gap-2.5 px-2 py-2 cursor-pointer rounded-md transition-colors",
                               isChildActive(pathname, child.href)
@@ -787,10 +854,10 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                               child={child}
                               isCurrentPage={isChildActive(pathname, child.href)}
                             />
-                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                            {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                           </Link>
-                        </DropdownMenuItem>
-                      ))}
+                        </DropdownMenuItem>,
+                      ])}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : hasChildren && !isCollapsed ? (
@@ -798,14 +865,16 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     <Button
                       variant="ghost"
                       onClick={() => toggleSubmenu(item.name)}
+                      title={item.addon ? `${item.name} · Add-on` : undefined}
                       className={cn(
-                        "flex items-center justify-between h-10 w-full gap-2 px-3 rounded-lg transition duration-200",
+                        "flex items-center justify-between h-10 w-full px-3 rounded-lg transition duration-200",
+                        item.addon ? "gap-1.5" : "gap-2",
                         isActive
                           ? "bg-primary/5 text-primary font-semibold shadow-sm"
                           : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100",
                       )}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={cn("flex items-center min-w-0", item.addon ? "gap-2" : "gap-2.5")}>
                         <span className="relative shrink-0">
                           <Icon
                             className={cn(
@@ -821,6 +890,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                           {item.name}
                         </span>
                       </div>
+                      {item.addon && <AddonBadge compact />}
                       {isOpen ? (
                         <ChevronUp className="h-3 w-3 opacity-50" />
                       ) : (
@@ -829,9 +899,23 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                     </Button>
                     {isOpen && (
                       <div className="ml-5 flex flex-col gap-1 mt-1 border-l-2 pl-3 border-gray-100 dark:border-gray-800">
-                        {item.children?.map((child) => (
+                        {item.children?.map((child, i, all) => (
                           <div key={child.name}>
-                            <Link href={child.href} className="w-full">
+                            {startsGroup(all, i) && (
+                              <p
+                                className={cn(
+                                  "px-3 pb-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500",
+                                  i > 0 && "pt-2",
+                                )}
+                              >
+                                {child.group}
+                              </p>
+                            )}
+                            <Link
+                              href={child.href}
+                              className="w-full"
+                              aria-current={isChildActive(pathname, child.href) ? "page" : undefined}
+                            >
                               <Button
                                 variant="ghost"
                                 className={cn(
@@ -868,7 +952,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                                   child={child}
                                   isCurrentPage={isChildActive(pathname, child.href)}
                                 />
-                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : null}
+                                {child.href === "/inventario" ? <InventoryAlertsBadge /> : child.href === "/cotizaciones" ? <QuotationsToConvertBadge /> : child.href === "/anticipos" ? <AnticiposMetaBadge /> : null}
                               </Button>
                             </Link>
                           </div>
@@ -966,10 +1050,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 mx-auto"
-              onClick={() => {
-                logout();
-                router.push("/login");
-              }}
+              onClick={handleLogout}
             >
               <LogOut className="h-4 w-4 text-red" />
             </Button>
@@ -1013,10 +1094,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
                 size="icon"
                 className="h-8 w-8 shrink-0"
                 aria-label="Cerrar sesión"
-                onClick={() => {
-                  logout();
-                  router.push("/login");
-                }}
+                onClick={handleLogout}
               >
                 <LogOut className="h-4 w-4 text-red" />
               </Button>

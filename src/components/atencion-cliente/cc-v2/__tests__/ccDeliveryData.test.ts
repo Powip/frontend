@@ -1,5 +1,5 @@
 import type { OrderDeliverySnapshot } from "@/interfaces/IOrder";
-import { hasCompleteDeliveryLocation, isJunkLocationValue } from "../ccDeliveryData";
+import { hasCompleteDeliveryLocation, isAgencyDelivery, isJunkLocationValue, shalomAgencyOptions } from "../ccDeliveryData";
 
 const customer = {
   province: "Lima",
@@ -76,5 +76,37 @@ describe("hasCompleteDeliveryLocation", () => {
   it("sin pedido cargado todavía: false", () => {
     expect(hasCompleteDeliveryLocation(null)).toBe(false);
     expect(hasCompleteDeliveryLocation(undefined)).toBe(false);
+  });
+
+  it("a agencia (PUNTO_EXTERNO) la dirección es opcional, la ciudad no", () => {
+    const shopify = { ...customer, address: "-" };
+    expect(hasCompleteDeliveryLocation({ customer: shopify, deliveryType: "PUNTO_EXTERNO" })).toBe(true);
+    expect(hasCompleteDeliveryLocation({ customer: shopify, deliveryType: "DOMICILIO" })).toBe(false);
+    expect(hasCompleteDeliveryLocation({ customer: { ...shopify, district: "" }, deliveryType: "PUNTO_EXTERNO" })).toBe(false);
+  });
+
+  it("con snapshot manda su tipo", () => {
+    expect(hasCompleteDeliveryLocation({ customer, deliverySnapshot: snapshot({ type: "AGENCY", address: "" }) })).toBe(true);
+    expect(hasCompleteDeliveryLocation({ customer, deliveryType: "PUNTO_EXTERNO", deliverySnapshot: snapshot({ type: "HOME", address: "" }) })).toBe(false);
+  });
+});
+
+describe("isAgencyDelivery", () => {
+  it("detecta agencia por el snapshot o por el tipo de entrega", () => {
+    expect(isAgencyDelivery({ deliveryType: "PUNTO_EXTERNO" })).toBe(true);
+    expect(isAgencyDelivery({ deliverySnapshot: snapshot({ type: "AGENCY" }) })).toBe(true);
+    expect(isAgencyDelivery({ deliveryType: "DOMICILIO" })).toBe(false);
+    expect(isAgencyDelivery(null)).toBe(false);
+  });
+});
+
+describe("shalomAgencyOptions", () => {
+  it("un pedido sin entrega propia (Shopify) deja elegir la agencia con la ubicación del cliente", () => {
+    const options = shalomAgencyOptions({ customer: { ...customer, address: "-" } });
+    expect(options?.editable).toBe(true);
+    expect(options?.location).toEqual({ department: "Lima", province: "Lima", district: "Miraflores" });
+  });
+  it("sin cliente ni entrega propia no se puede guardar", () => {
+    expect(shalomAgencyOptions({ customer: null })?.editable).toBe(false);
   });
 });

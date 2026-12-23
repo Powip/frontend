@@ -172,7 +172,7 @@ export function CodCard({ settings }: { settings: CrmSettings }) {
         })}
       </div>
       <Link href="/atencion-cliente" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
-        Abrir Gestión CC
+        Abrir Gestión COD
       </Link>
     </AjustesCard>
   );

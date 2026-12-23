@@ -8,6 +8,7 @@ import {
   Lock,
   MonitorSmartphone,
   PauseCircle,
+  PiggyBank,
   ScanLine,
   Store,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PacksProvider } from "@/contexts/PacksContext";
+import { useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import { Pastilla } from "@/features/equipo/EquipoUi";
 import {
   type PosAcceso,
@@ -41,6 +43,7 @@ import {
   useCatalogo,
   useColaOffline,
   useProductoConfig,
+  type VentaRechazada,
 } from "./carrito";
 import {
   CotizacionPanel,
@@ -121,6 +124,92 @@ function Vender({ acceso }: { acceso: PosAcceso }) {
   );
 }
 
+/** Ventas hechas sin conexión que el servidor rechazó al volver la red: quedan a la vista hasta que la caja decida. */
+function VentasRechazadas({
+  rechazadas,
+  enLinea,
+  onReintentar,
+  onDescartar,
+}: {
+  rechazadas: VentaRechazada[];
+  enLinea: boolean;
+  onReintentar: (clientUuid: string) => void;
+  onDescartar: (clientUuid: string) => void;
+}) {
+  const [porDescartar, setPorDescartar] = useState<string | null>(null);
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground"
+    >
+      <p className="font-semibold text-destructive">
+        {rechazadas.length === 1
+          ? "1 venta hecha sin conexión no se registró."
+          : `${rechazadas.length} ventas hechas sin conexión no se registraron.`}{" "}
+        <span className="font-normal text-foreground">
+          El cliente ya pagó: corrige el motivo y reintenta, o descártala si ya la registraste de
+          otra forma.
+        </span>
+      </p>
+      <ul className="space-y-2">
+        {rechazadas.map((r) => {
+          const v = r.venta;
+          const total = v.items.reduce((t, i) => t + i.cantidad * i.precio, 0) - (v.descuento ?? 0);
+          const uuid = v.clientUuid;
+          return (
+            <li
+              key={uuid}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">
+                  {soloHora(v.vendidaEn)} · {soles(total)} · {v.items.length} producto(s)
+                  {v.cliente?.nombre ? ` · ${v.cliente.nombre}` : ""}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {v.items.map((i) => `${i.cantidad} × ${i.nombre}`).join(", ")}
+                </p>
+                <p className="text-xs text-destructive">Motivo: {r.motivo}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!enLinea}
+                  onClick={() => onReintentar(uuid)}
+                >
+                  Reintentar
+                </Button>
+                {porDescartar === uuid ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => {
+                        setPorDescartar(null);
+                        onDescartar(uuid);
+                      }}
+                    >
+                      Sí, descartar
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPorDescartar(null)}>
+                      No
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => setPorDescartar(uuid)}>
+                    Descartar
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv: PosPuntoVenta }) {
   const qc = useQueryClient();
   const carrito = useCarrito();
@@ -141,7 +230,16 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
   const [modo, setModo] = useState<Modo>("venta");
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [ticket, setTicket] = useState<PosVenta | null>(null);
+  // Atajo a Anticipos: solo si ms-ventas da acceso al módulo (GET /anticipos/acceso).
+  const anticiposAcceso = useAnticiposAcceso();
 
+  // Boletas y facturas de este punto que SUNAT aún no confirmó (se reintentan desde su ticket).
+  const pendientesSunat = useQuery({
+    queryKey: ["pos", "ventas", "sunat-pendientes", pv.id],
+    queryFn: () => posApi.ventas({ sunatEstado: "PENDIENTE", puntoVentaId: pv.id }),
+    staleTime: 15_000,
+    retry: false,
+  });
   const resumen = useQuery({
     queryKey: POS_KEYS.resumenCaja(caja.id),
     queryFn: () => posApi.resumenCaja(caja.id),
@@ -229,6 +327,16 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
             >
               <ScanLine className="h-4 w-4" /> Escanear con celular
             </Button>
+            {anticiposAcceso.data?.acceso && (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="pos-abonar-anticipo"
+                onClick={() => window.open("/anticipos?ficha", "_blank", "noopener")}
+              >
+                <PiggyBank className="h-4 w-4" /> Abonar a anticipo
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -292,6 +400,34 @@ function Mostrador({ acceso, caja, pv }: { acceso: PosAcceso; caja: PosCaja; pv:
             Enviar ahora
           </Button>
         </div>
+      )}
+
+      {(pendientesSunat.data?.length ?? 0) > 0 && (
+        <div
+          data-testid="pos-pendientes-sunat"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800 dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-300"
+        >
+          <span>
+            {pendientesSunat.data?.length} comprobante(s) pendientes en SUNAT. Abre el ticket y usa
+            «Reintentar SUNAT».
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setTicket(pendientesSunat.data?.[0] ?? null)}
+          >
+            Ver el primero
+          </Button>
+        </div>
+      )}
+
+      {cola.rechazadas.length > 0 && (
+        <VentasRechazadas
+          rechazadas={cola.rechazadas}
+          enLinea={cola.enLinea}
+          onReintentar={cola.reintentar}
+          onDescartar={cola.descartar}
+        />
       )}
 
       <div className="flex flex-wrap gap-2">

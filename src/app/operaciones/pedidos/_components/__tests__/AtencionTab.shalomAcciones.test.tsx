@@ -40,7 +40,7 @@ const sale = {
   updatedAt: new Date().toISOString(),
 } as unknown as Sale;
 
-const actions = { salesChannels: [], companyId: "company-1" } as unknown as PedidosActions;
+const actions = { can: () => true, salesChannels: [], companyId: "company-1" } as unknown as PedidosActions;
 
 async function openSubView(onResolved = jest.fn()) {
   const user = userEvent.setup();

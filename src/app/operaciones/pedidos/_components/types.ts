@@ -90,6 +90,7 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   evaStatus?: string | null;
   evaSyncedAt?: string | null;
   shalomStatus?: string | null;
+  shalomStatusAt?: string | null;
   shalomError?: string | null;
   externalTrackingNumber?: string | null;
   syncErrors?: Record<string, string> | null;
@@ -219,6 +220,7 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     evaStatus: order.evaStatus ?? null,
     evaSyncedAt: order.evaSyncedAt ?? null,
     shalomStatus: order.shalomStatus ?? null,
+    shalomStatusAt: order.shalomStatusAt ?? null,
     shalomError: order.shalomError ?? null,
     externalTrackingNumber: order.externalTrackingNumber ?? null,
     syncErrors: order.syncErrors ?? null,
@@ -370,6 +372,11 @@ export function daysSince(dateStr?: string | null): number {
   return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
 }
 
+/** Días en agencia de destino de Shalom; sin fecha de Shalom usa la última actualización (igual que el servidor). */
+export function daysInAgency(sale: Pick<Sale, "shalomStatusAt" | "updatedAt">): number {
+  return daysSince(sale.shalomStatusAt ?? sale.updatedAt);
+}
+
 export function money(n: number): string {
   return `S/ ${n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -419,6 +426,8 @@ export interface PedidosActions {
   onMarkNoAnswer: (saleId: string) => void;
   onBulkMarkNoAnswer: (ids: string[]) => void;
   onDeliveryReschedule: (sale: Sale) => void;
+  /** Pide a Atención al cliente que llame antes de salir a ruta. Sin la acción, el botón no aparece (FEAT-42 T7). */
+  onPedirLlamada?: (sale: Sale) => void;
   onBulkDeliveryReschedule: (ids: string[]) => void;
   onOpenCreateGuide: (selected: Sale[]) => void;
   onOpenAddToGuide: (selected: Sale[]) => void;
@@ -440,6 +449,8 @@ export interface PedidosActions {
     context: { selectedIds: string[]; dayKey?: string },
   ) => void;
   onSyncCourier: () => void;
+  /** Se eligió la agencia de Shalom de un pedido «Por confirmar»: recarga los pedidos. */
+  onAgencySaved?: () => void;
   /** FEAT-24 H2-F: el courier devolvió el pedido (queda por recibir en Inventario › Recepciones). */
   onCourierReturn: (sale: Sale) => void;
   /** Pide al servidor pedidos concretos de Preparados (máx. 100 por llamada): restaurar la selección y acciones por guía. */

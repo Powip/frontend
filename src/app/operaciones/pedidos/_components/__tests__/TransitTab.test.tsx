@@ -10,7 +10,7 @@
  */
 
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // ── Mocks de infraestructura ────────────────────────────────────────────────
@@ -379,6 +379,50 @@ describe("TransitTab — Despachados", () => {
   it("En camino no ofrece los filtros rápidos de tracking", () => {
     renderTab("camino", [makeSale()]);
     expect(screen.queryByRole("button", { name: /agencia por vencer/i })).not.toBeInTheDocument();
+  });
+
+  it("el chip «En agencia» pide `quick=en-agencia` y se apaga al volver a tocarlo (En camino y Despachados)", async () => {
+    const user = userEvent.setup();
+    for (const variant of ["camino", "despachados"] as const) {
+      const first = renderTab(variant, [makeSale()]);
+      await user.click(screen.getByRole("button", { name: /^en agencia$/i }));
+      expect(first.onState).toHaveBeenLastCalledWith({ quick: "en-agencia" });
+      cleanup();
+      const state = { ...emptyTabState(), quick: "en-agencia" as const };
+      const second = renderTab(variant, [makeSale()], { state });
+      expect(screen.getByRole("button", { name: /^en agencia$/i })).toHaveAttribute("aria-pressed", "true");
+      await user.click(screen.getByRole("button", { name: /^en agencia$/i }));
+      expect(second.onState).toHaveBeenLastCalledWith({ quick: undefined });
+      cleanup();
+    }
+  });
+
+  it("con «En agencia» activo muestra «Días en agencia» (de shalomStatusAt), teléfono, saldo y WhatsApp", async () => {
+    const user = userEvent.setup();
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const state = { ...emptyTabState(), quick: "en-agencia" as const };
+    const { actions } = renderTab("despachados", [
+      makeSale({ id: "a1", orderNumber: "ORD-A1", status: "DESPACHADO", shalomStatus: "EN_DESTINO", shalomStatusAt: ago(15), phoneNumber: "987654321", pendingPayment: 80 }),
+      makeSale({ id: "a2", orderNumber: "ORD-A2", status: "DESPACHADO", shalomStatus: "EN_DESTINO", shalomStatusAt: null, updatedAt: ago(3) }),
+    ], { state });
+
+    expect(screen.getByRole("columnheader", { name: "Días en agencia" })).toBeInTheDocument();
+    const first = rowOf("ORD-A1");
+    expect(within(first).getByTestId("agency-days")).toHaveTextContent("15d");
+    expect(within(rowOf("ORD-A2")).getByTestId("agency-days")).toHaveTextContent("3d");
+    expect(within(first).getByText("987654321")).toBeInTheDocument();
+    expect(within(first).getByText(/Saldo/)).toBeInTheDocument();
+    await user.click(within(first).getByTitle("WhatsApp"));
+    expect(actions.onWhatsApp).toHaveBeenCalledWith(expect.objectContaining({ id: "a1" }));
+  });
+
+  it("sin «En agencia» no hay columna «Días en agencia»; vacío con el filtro dice «Sin pedidos en agencia»", () => {
+    renderTab("despachados", [makeSale({ status: "DESPACHADO" })]);
+    expect(screen.queryByRole("columnheader", { name: "Días en agencia" })).not.toBeInTheDocument();
+    cleanup();
+    const state = { ...emptyTabState(), quick: "en-agencia" as const };
+    renderTab("camino", [], { state });
+    expect(screen.getByText("Sin pedidos en agencia")).toBeInTheDocument();
   });
 });
 

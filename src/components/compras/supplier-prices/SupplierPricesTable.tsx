@@ -59,16 +59,16 @@ export default function SupplierPricesTable({ rows, by, linkOrders = false }: Pr
                 )}
               </td>
               <td className="p-2 text-right">
-                <Money value={row.lastUnitCost} decimals={4} />
+                <Money value={row.lastUnitCost} />
               </td>
               <td className="p-2 text-right">
-                <Money value={row.averageUnitCost} decimals={4} />
+                <Money value={row.averageUnitCost} />
               </td>
               <td className="p-2 text-right">
-                <Money value={row.minUnitCost} decimals={4} />
+                <Money value={row.minUnitCost} />
               </td>
               <td className="p-2 text-right">
-                <Money value={row.maxUnitCost} decimals={4} />
+                <Money value={row.maxUnitCost} />
               </td>
               <td className="p-2 text-right tabular-nums">{row.purchases}</td>
               <td className="p-2 text-right tabular-nums">{row.units.toLocaleString("es-PE")}</td>

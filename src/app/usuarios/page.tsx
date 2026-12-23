@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Pagination } from "@/components/ui/pagination";
 import { getUsersByCompany, updateUserStatus } from "@/services/userService";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import AgenteCostoAviso from "@/features/agente/AgenteCostoAviso";
 import RolesPanel from "@/features/users/RolesPanel";
 import { useCompanyRoles } from "@/features/users/useCompanyRoles";
 import UserChangesPanel from "@/features/users/UserChangesPanel";
@@ -309,6 +310,8 @@ export default function UsuariosPage() {
             </div>
           ) : null}
         </div>
+
+        <AgenteCostoAviso className="mb-3 shrink-0" />
 
         <Tabs
           value={tab}

@@ -27,6 +27,8 @@ export interface LiveConfig {
   slug?: string;
   advisorId?: string;
   advisorName?: string;
+  /** Almacén del que salen los pedidos del live; null/ausente = el por defecto de la tienda. */
+  warehouseId?: string | null;
   advisors?: { id: string; name: string; code: string; commission?: boolean }[];
   /** FEAT-33 B5: cómo ve el comprador el catálogo. El logo llega como URL firmada. */
   appearance?: LiveAppearanceConfig;
@@ -62,6 +64,8 @@ export interface LiveProduct {
   maxPerCustomer: number | null;
   remainingLimit?: number | null;
   enabled: boolean;
+  /** Si es un pack: sus componentes. El stock ya es el de los componentes en el almacén del live. */
+  packComponents?: { variantId: string; quantity: number }[];
   /**
    * FEAT-32 M7 — contenido del producto en la vitrina (igual en todas sus variantes). En `/live`, `photos` son
    * las hasta 3 fotos del live; en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
@@ -352,8 +356,28 @@ export interface LiveCheckoutSnapshot extends LiveCheckout {
   manualPayment?: LiveManualPayment | null;
   canReview?: boolean;
 }
+/** Prendas con IMEI/serie del pedido Live: el negocio elige cada unidad al validar el Yape. */
+export interface LiveUnitLine {
+  orderItemId: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  attributes: Record<string, string>;
+  quantity: number;
+  trackingMode: "SERIAL" | "IMEI";
+  unitIds: string[];
+}
+export interface LiveOrderUnits {
+  orderId: string;
+  inventoryId: string;
+  assignmentStatus?: string | null;
+  assignmentError?: string | null;
+  ready: boolean;
+  lines: LiveUnitLine[];
+}
 export interface LiveYapeReview extends LiveCheckoutSnapshot {
   reviewFlags?: string[];
+  units?: LiveOrderUnits | null;
   quote: LiveQuote;
   customer: LiveCustomer;
   createdAt: string;
@@ -500,4 +524,34 @@ export interface LiveSellerPortalSales {
   stats: LiveSellerStats;
   lines: LiveSellerSaleLine[];
   payouts: { amount: number; paidAt: string }[];
+}
+
+/** Almacenes que se pueden elegir para los pedidos del live (GET live/stores/:id/warehouses). */
+export interface LiveWarehouseOption {
+  id: string;
+  name: string;
+  /** Vinculado a la tienda en Inventario. */
+  linked: boolean;
+  isDefault: boolean;
+}
+export interface LiveWarehouses {
+  chosenId: string | null;
+  /** El almacén que usa hoy el live; null si no hay uno utilizable. */
+  effective: { id: string; name: string } | null;
+  source: "CHOSEN" | "DEFAULT" | "OWN" | null;
+  /** Por qué no hay almacén utilizable (si effective es null). */
+  message: string | null;
+  options: LiveWarehouseOption[];
+  inactive: { id: string; name: string; linked: boolean }[];
+}
+
+/** Estado de cada promoción de la empresa frente al live (la decide ms-ventas). */
+export type LivePromoState = "IN_LIVE" | "MISSING_CHANNEL" | "EXPIRED" | "SCHEDULED" | "CAMPAIGN";
+export interface LivePromoOverview {
+  id: string;
+  name: string;
+  type: string;
+  state: LivePromoState;
+  startsAt: string | null;
+  endsAt: string | null;
 }

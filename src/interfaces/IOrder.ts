@@ -156,19 +156,35 @@ export type ShalomStatus =
 /* -----------------------------------------
    Sub-entidades
 ----------------------------------------- */
-export interface OrderDeliverySnapshot {
-  version: 1;
-  type: "HOME" | "AGENCY";
+export interface OrderDeliveryAddress {
   department: string;
   province: string;
   district: string;
   address: string;
-  agency: string | null;
   reference: string | null;
   latitude: number | null;
   longitude: number | null;
   googleMapsUrl: string | null;
   zone: string | null;
+}
+
+/** Entrega propia del pedido: los campos principales son siempre el destino elegido en la venta. */
+export interface OrderDeliverySnapshot extends OrderDeliveryAddress {
+  version: 1;
+  type: "HOME" | "AGENCY";
+  agency: string | null;
+  /** La otra dirección del pedido (opcional). Solo informativa. */
+  alternate?: OrderDeliveryAddress | null;
+  /** El destino elegido es la segunda dirección escrita en la venta. */
+  secondChosen?: boolean;
+}
+
+/** Segundo contacto del pedido. Con `receives`, el envío sale a su nombre. */
+export interface OrderPickupContact {
+  name: string;
+  documentNumber: string | null;
+  phoneNumber: string | null;
+  receives?: boolean;
 }
 
 export type OrderDeliveryPatch = Partial<Omit<OrderDeliverySnapshot, "version" | "type" | "zone">>;
@@ -255,6 +271,19 @@ export interface CcPedidoPrevio {
   orderNumber: string;
   status: "EN_ENVIO" | "DESPACHADO" | "ENTREGADO";
   createdAt: string;
+}
+
+/**
+ * Pedido de Shopify que Flujos Inteligentes confirmó por su lado (FEAT-41). Sale de la tabla de
+ * vínculos de ms-ventas.
+ * - `CONFIRMED`: Powip confirmó la compra solo.
+ * - `REVIEW`: la asesora tiene que revisar y confirmar; `notice` dice por qué («Confirmado por Flujos…»).
+ * - `ALREADY_HANDLED`: el pedido ya estaba gestionado, cancelado o anulado; solo se vinculó.
+ */
+export interface FlujosConfirmation {
+  outcome: "CONFIRMED" | "REVIEW" | "ALREADY_HANDLED";
+  notice: string | null;
+  linkedAt: string;
 }
 
 export interface OrderHeader extends UnitAssignmentState {
@@ -372,6 +401,8 @@ export interface OrderHeader extends UnitAssignmentState {
   // ✅ NUEVOS CAMPOS DE SHALOM
   // ========================================
   shalomStatus?: ShalomStatus | null;
+  /** Cuándo cambió el estado de Shalom (con EN_DESTINO: desde cuándo está en agencia). */
+  shalomStatusAt?: string | null;
   shalomError?: string | null;
   shalomSerie?: string | null;
   shalomOriginAgency?: string | null;
@@ -390,6 +421,7 @@ export interface OrderHeader extends UnitAssignmentState {
   syncErrors?: Record<string, string> | null;
   externalData?: Record<string, unknown> | null;
   deliverySnapshot?: OrderDeliverySnapshot | null;
+  pickupContact?: OrderPickupContact | null;
   created_at: string;
   updated_at: string;
 
@@ -402,6 +434,8 @@ export interface OrderHeader extends UnitAssignmentState {
   ccEtiqueta?: "compra_confirmada_pendiente_despacho" | null;
   /** Solo respuesta de Atención al cliente: el mismo cliente ya tiene un pedido en camino, despachado o entregado. */
   ccPedidoPrevio?: CcPedidoPrevio | null;
+  /** Solo respuesta de Atención al cliente (lista y detalle): vínculo con Flujos; null sin vínculo y en pedidos que no son de Shopify. */
+  flujosConfirmation?: FlujosConfirmation | null;
   ccAgenteId?: string | null;
   ccConfirmadoAt?: string | null;
   ccConfirmadoBy?: string | null;

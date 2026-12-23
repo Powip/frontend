@@ -20,6 +20,8 @@ import type {
   LiveSellersData,
   LiveSession,
   LiveShippingOptions,
+  LiveWarehouses,
+  LivePromoOverview,
 } from "./types";
 
 const BASE = `${GATEWAY.ventas}/live`;
@@ -69,6 +71,14 @@ export async function getLiveCatalog(storeId: string, search = "", signal?: Abor
       serverNow: string;
     }>(`${adminPath(storeId)}/catalog`, { params: { search }, signal })
   ).data;
+}
+/** Promociones de la empresa y si entran o no al live (y por qué). */
+export async function getLivePromos(storeId: string, signal?: AbortSignal) {
+  return (await axiosAuth.get<{ promos: LivePromoOverview[] }>(`${adminPath(storeId)}/promos`, { signal })).data.promos;
+}
+/** Almacenes activos que el admin puede elegir para los pedidos del live, y cuál se usa hoy. */
+export async function getLiveWarehouses(storeId: string, signal?: AbortSignal) {
+  return (await axiosAuth.get<LiveWarehouses>(`${adminPath(storeId)}/warehouses`, { signal })).data;
 }
 /** FEAT-33 A10: la tienda no tiene un único almacén activo; la pantalla ofrece ir a Inventario. */
 export function isLiveWarehouseRequired(error: unknown): boolean {
@@ -585,7 +595,12 @@ export async function reviewLiveYapePayment(
   storeId: string,
   checkoutId: string,
   decision: "approve" | "reject" | "cancel",
-  input: { operationNumber?: string; reason?: string; idempotencyKey: string },
+  input: {
+    operationNumber?: string;
+    reason?: string;
+    idempotencyKey: string;
+    unitSelections?: { orderItemId: string; unitIds: string[] }[];
+  },
 ) {
   return (
     await axiosAuth.post<import("./types").LiveCheckoutSnapshot>(

@@ -74,6 +74,7 @@ export async function listConversations(
   if (params.comments) query.comments = "true";
   if (params.tag?.trim()) query.tag = params.tag.trim();
   if (params.storeId) query.storeId = params.storeId;
+  if (params.queue) query.queue = params.queue;
   if (params.channelAccountId) query.channelAccountId = params.channelAccountId;
   if (params.assignedUserId) query.assignedUserId = params.assignedUserId;
   return (
@@ -136,6 +137,18 @@ export async function getOrderConversation(orderId: string): Promise<Conversatio
   ).data.conversation;
 }
 
+/**
+ * Chat del cliente con ese teléfono (cap. 20.5: «Abrir en Bandeja» desde Conversaciones de
+ * WhatsApp). null = el cliente todavía no tiene chat en Ventas por chat.
+ */
+export async function getChatByPhone(phone: string): Promise<Conversation | null> {
+  return (
+    await axiosAuth.get<{ conversation: Conversation | null }>(`${BASE}/chat-by-phone`, {
+      params: { phone },
+    })
+  ).data.conversation;
+}
+
 /** Todo el historial de un chat, del más antiguo al más nuevo (con tope para chats enormes). */
 export async function listAllMessages(id: string, max = 1000): Promise<MessagePage> {
   const items: Message[] = [];
@@ -160,6 +173,18 @@ export async function sendImageMessage(id: string, file: File, caption?: string)
   form.append("file", file);
   if (caption?.trim()) form.append("caption", caption.trim());
   return (await axiosAuth.post<Message>(`${conv(id)}/messages/image`, form)).data;
+}
+
+/** CRM v16, 18.2: envía la foto (si la tienda lo pide) y el precio de un pack de Core al cliente. */
+export async function sendPackToChat(
+  id: string,
+  packId: string,
+): Promise<{ text: string; photoSent: boolean; messages: Message[] }> {
+  return (
+    await axiosAuth.post<{ text: string; photoSent: boolean; messages: Message[] }>(
+      `${conv(id)}/messages/pack/${encodeURIComponent(packId)}`,
+    )
+  ).data;
 }
 
 /** Nota interna: la ve solo el equipo, no se envía al cliente. Sirve con la ventana cerrada. */
@@ -187,10 +212,13 @@ export async function getInboxFilters(storeId?: string): Promise<InboxFilters> {
   return { numbers: res.data?.numbers ?? [], sellers: res.data?.sellers ?? [] };
 }
 
-export async function getInboxSummary(storeId?: string): Promise<InboxSummary> {
+export async function getInboxSummary(storeId?: string, queue?: string): Promise<InboxSummary> {
   const url = `${BASE}/inbox/summary`;
-  const res = storeId
-    ? await axiosAuth.get<InboxSummary>(url, { params: { storeId } })
+  const params: Record<string, string> = {};
+  if (storeId) params.storeId = storeId;
+  if (queue) params.queue = queue;
+  const res = Object.keys(params).length
+    ? await axiosAuth.get<InboxSummary>(url, { params })
     : await axiosAuth.get<InboxSummary>(url);
   return res.data;
 }
@@ -490,6 +518,13 @@ export const PAU_TIMEOUT_MS = 90_000;
 /** Lectura abierta a cualquier usuario; cambiar es solo de administrador (403). */
 export async function getPauSettings(): Promise<PauSettings> {
   return (await axiosAuth.get<PauSettings>(`${PAU}/settings`)).data;
+}
+
+/** Tiendas (de las enviadas) que venden solo con Pau: modo «Pau vende y cobra» y nadie en Ventas o Rescate. */
+export async function getSoloPauStores(storeIds: string[]): Promise<{ storeIds: string[] }> {
+  if (!storeIds.length) return { storeIds: [] };
+  const { data } = await axiosAuth.get<{ storeIds?: string[] }>(`${PAU}/solo-stores`, { params: { storeIds: storeIds.join(",") } });
+  return { storeIds: Array.isArray(data?.storeIds) ? data.storeIds : [] };
 }
 
 /** 409 `PAU_NO_PROVIDER` si se enciende sin proveedor. */

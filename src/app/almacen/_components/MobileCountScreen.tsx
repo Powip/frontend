@@ -260,6 +260,10 @@ function CountScan({ count, companyId, warehouseName, onBack }: { count: StockCo
       ) : null}
 
       <ScanInput id="almacen-conteo-scan" label="Escanea cada unidad del estante" onCode={scan} />
+      <p className="text-xs text-muted-foreground" data-testid="almacen-count-tracked-note">
+        Los productos con IMEI o serie no entran a este conteo: se revisan por unidad en la computadora (Inventario ›
+        Buscar IMEI/serie).
+      </p>
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/5 p-2 text-sm text-destructive">
           {error}

@@ -183,7 +183,7 @@ const saleCourierCalls = () => http.get.mock.calls.filter(([url]) => String(url)
 async function fillSale(channelValue = "channel-live") {
   const user = userEvent.setup();
   await screen.findByDisplayValue("Almacén compartido A");
-  await user.type(screen.getByPlaceholderText("Número de teléfono"), `${client.phoneNumber}{Enter}`);
+  await user.type(screen.getByLabelText("Número de teléfono, nombre o DNI"), `${client.phoneNumber}{Enter}`);
   await screen.findByText(/cliente encontrado/i);
   await user.click(await screen.findByRole("button", { name: /producto ficticio FIXTURE-1/i }));
   await user.click(screen.getByRole("button", { name: /color: Dorado FIXTURE-1/i }));
@@ -320,7 +320,7 @@ describe("Registrar venta — comportamiento degradado", () => {
     // Shalom sin ficha = recojo en agencia.
     await user.selectOptions(method(), "Shalom");
     expect(screen.getByText("Recojo en agencia")).toBeInTheDocument();
-    expect(screen.getByText("Agencia de Shalom (destino) *")).toBeInTheDocument();
+    expect(screen.getByText("Agencia de Shalom (destino) (opcional)")).toBeInTheDocument();
     // El resto, a domicilio; el id sale de la lista de la empresa.
     await user.selectOptions(method(), "Motorizado");
     expect(screen.getByText("Envío a domicilio")).toBeInTheDocument();

@@ -72,3 +72,43 @@ describe('CcToolbar — buscador', () => {
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 });
+
+describe('CcToolbar — asignación de asesoras', () => {
+  const asesoras = [
+    { id: 'ana', nombre: 'Ana', pendientes: 2 },
+    { id: 'beto', nombre: 'Beto', pendientes: 0 },
+  ];
+
+  it('la asesora con reparto encendido ve el aviso en lugar del filtro de agentes', () => {
+    render(<CcToolbar {...base} selectedCount={0} soloPropios />);
+    expect(screen.getByTestId('cc-solo-propios')).toHaveTextContent('Ves solo los pedidos asignados a ti');
+    expect(screen.queryByRole('option', { name: 'Todos los agentes' })).not.toBeInTheDocument();
+  });
+
+  it('sin rol de gestor no aparece la asignación masiva', () => {
+    render(<CcToolbar {...base} selectedCount={2} />);
+    expect(screen.queryByTestId('cc-asignar-destino')).not.toBeInTheDocument();
+  });
+
+  it('el gestor asigna la selección a una asesora o la devuelve a la bolsa', async () => {
+    const onAsignar = jest.fn();
+    render(<CcToolbar {...base} selectedCount={2} asignacion={{ asesoras, onAsignar }} />);
+    const boton = screen.getByRole('button', { name: 'Asignar (2)' });
+    expect(boton).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Ana (2 por confirmar)' })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId('cc-asignar-destino'), 'beto');
+    await userEvent.click(boton);
+    expect(onAsignar).toHaveBeenLastCalledWith('beto');
+
+    await userEvent.selectOptions(screen.getByTestId('cc-asignar-destino'), 'Sin asesora (bolsa común)');
+    await userEvent.click(screen.getByRole('button', { name: 'Asignar (2)' }));
+    expect(onAsignar).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sin selección no deja asignar', () => {
+    render(<CcToolbar {...base} selectedCount={0} asignacion={{ asesoras, onAsignar: jest.fn() }} />);
+    expect(screen.getByTestId('cc-asignar-destino')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Asignar' })).toBeDisabled();
+  });
+});

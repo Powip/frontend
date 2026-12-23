@@ -1,3 +1,4 @@
+import type { ContextRules } from "./crmContext";
 import type { Conversation } from "@/types/crm";
 
 // --- Equipo ---
@@ -116,7 +117,7 @@ export interface BusinessHours {
   end: string;
 }
 
-export type AssignMode = "manual" | "round_robin";
+export type AssignMode = "manual" | "round_robin" | "least_load";
 
 export interface CrmSettings {
   /** 1-720 */
@@ -137,6 +138,8 @@ export interface CrmSettings {
   followupSendEnd: string;
   /** Las vendedoras ven el teléfono del cliente como «951 *** 245». */
   maskPhone: boolean;
+  /** v16: Bandeja por colas (Ventas, Rescate, Atención, COD). Apagado por defecto. */
+  queuesEnabled?: boolean;
   /** Grabar llamadas de WhatsApp. */
   callRecording?: boolean;
   /** Comentarios públicos: responder en público y seguir por privado. */
@@ -153,9 +156,39 @@ export interface CrmSettings {
   callLiveAi?: boolean;
   /** Si la vendedora no trabaja el día de su seguimiento: esperar o pasar a quien esté conectada. */
   absentTaskMode?: AbsentTaskMode;
+  /** v16: cuándo un chat de Pau pasa a la cola Rescate. */
+  rescueRules?: RescueRules;
+  /** v16: reparto de leads (no responde, en turno, nadie conectado, redistribuir). */
+  assignmentRules?: AssignmentRules;
+  /** v16: la vendedora puede pausar a Pau en el chat del cliente. */
+  sellersCanPausePau?: boolean;
+  /** v16: atención al cliente, Lima o provincia y agencias (contexto del chat). */
+  contextRules?: ContextRules;
 }
 
 export type AbsentTaskMode = "wait" | "reassign";
+
+export interface RescueRules {
+  precio: { on: boolean; min: number };
+  leyo: { on: boolean; min: number };
+  intentos: { on: boolean; n: number };
+  pide: boolean;
+  reclamo: boolean;
+  nosabe: boolean;
+  monto: { on: boolean; v: number };
+  riesgo: boolean;
+}
+
+export interface AssignmentRules {
+  /** Minutos sin responder antes de pasar el chat a otra vendedora (1-120). */
+  firstResponseMin: number;
+  /** Solo entre las que están en turno y conectadas. */
+  onlyOnShift: boolean;
+  /** Si no hay nadie conectado: Pau atiende y asigna luego, o queda sin asignar y avisa. */
+  nobodyOnline: "pau" | "espera";
+  /** Al conectarse más vendedoras, repartir los chats en espera. */
+  redistribute: boolean;
+}
 
 export type CrmSettingsInput = Partial<CrmSettings>;
 

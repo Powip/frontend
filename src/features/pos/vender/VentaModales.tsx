@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Loader2, Mail, MessageCircle, Printer, Save } from "lucide-react";
+import { Ban, Loader2, Mail, MessageCircle, Printer, RefreshCw, Save } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -19,19 +19,25 @@ import { errorTexto, Vacio } from "@/features/equipo/EquipoUi";
 import type { Client } from "@/interfaces/ICliente";
 import { createClient } from "@/services/clients.service";
 import { type PosProductoConfig, type PosVenta, posApi } from "@/services/posService";
-import { Campo, inputCls, PinDialog, POS_KEYS } from "../PosUi";
+import { Campo, inputCls, POS_KEYS } from "../PosUi";
 import { COMPROBANTES, fechaHora, metodoLabel, soles } from "../posCalc";
+import {
+  numeroTicket,
+  puedeReintentar,
+  requiereSunat,
+  SIN_STOCK_SIN_COMPROBANTE,
+} from "../emisionSunat";
 import type { ItemCatalogo } from "./carrito";
 import { nombreItem } from "./carrito";
+import { avisarEmision, useEmisionSunat } from "./useEmisionSunat";
 
-const numeroComprobante = (v: PosVenta) =>
-  `${v.comprobanteSerie}-${String(v.comprobanteNumero).padStart(8, "0")}`;
+const numeroComprobante = (v: PosVenta) => numeroTicket(v).texto;
 
 /** Ticket en texto: sirve para imprimir, WhatsApp y correo. */
 export function textoTicket(v: PosVenta) {
   const l: string[] = [
     v.puntoVentaNombre ?? "Punto de venta",
-    `${COMPROBANTES[v.comprobanteTipo]} ${numeroComprobante(v)}`,
+    `${COMPROBANTES[v.comprobanteTipo]} ${numeroComprobante(v)}${numeroTicket(v).provisional ? " (provisional, pendiente de SUNAT)" : ""}`,
     `Orden: ${v.numero}${v.orderNumber ? ` (${v.orderNumber})` : ""}`,
     `Fecha: ${fechaHora(v.creadaEn)}`,
     `Vendedor: ${v.vendedorNombre}`,
@@ -76,23 +82,37 @@ function imprimir(texto: string) {
   w.print();
 }
 
-export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClose: () => void }) {
+export function TicketDialog({
+  venta: ventaProp,
+  onClose,
+}: {
+  venta: PosVenta | null;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
+  // Venta con el resultado de SUNAT más reciente (el reintento la actualiza sin cerrar el ticket).
+  const [actualizada, setActualizada] = useState<PosVenta | null>(null);
+  const venta = actualizada && actualizada.id === ventaProp?.id ? actualizada : ventaProp;
+  const emitirSunat = useEmisionSunat();
+  const reintentar = useMutation({
+    mutationFn: async () => {
+      const base = venta as PosVenta;
+      return avisarEmision(base, await emitirSunat(base));
+    },
+    onSuccess: setActualizada,
+  });
   const [anulando, setAnulando] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [pedirPin, setPedirPin] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: se reinicia con cada venta
   useEffect(() => {
     setAnulando(false);
     setMotivo("");
   }, [venta?.id]);
   const anular = useMutation({
-    mutationFn: (pin: string) =>
-      posApi.anularVenta(venta?.id as string, { motivo: motivo.trim(), pin }),
+    mutationFn: () => posApi.anularVenta(venta?.id as string, { motivo: motivo.trim() }),
     onSuccess: () => {
       toast.success("Venta anulada.");
       qc.invalidateQueries({ queryKey: ["pos"] });
-      setPedirPin(false);
       onClose();
     },
     onError: (e) => toast.error(errorTexto(e, "No se pudo anular la venta.")),
@@ -104,7 +124,7 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
   const mail = `mailto:${venta.cliente?.email ?? ""}?subject=${encodeURIComponent(`Comprobante ${numeroComprobante(venta)}`)}&body=${encodeURIComponent(texto)}`;
   return (
     <>
-      <Dialog open={!pedirPin} onOpenChange={(v) => !v && onClose()}>
+      <Dialog open onOpenChange={(v) => !v && onClose()}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-montserrat">
@@ -138,6 +158,40 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
               </a>
             </Button>
           </div>
+          {requiereSunat(venta) && !venta.orderId && (
+            <p
+              data-testid="pos-sin-stock-sunat"
+              className="rounded-md border border-yellow-200 bg-yellow-50 p-2 text-xs text-yellow-800 dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-300"
+            >
+              {SIN_STOCK_SIN_COMPROBANTE}
+            </p>
+          )}
+          {puedeReintentar(venta) && (
+            <div
+              data-testid="pos-sunat-pendiente"
+              className="space-y-2 rounded-md border border-yellow-200 bg-yellow-50 p-2 text-xs text-yellow-800 dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-300"
+            >
+              <p>
+                {venta.sunatEstado === "RECHAZADO"
+                  ? "SUNAT rechazó el comprobante."
+                  : "Comprobante pendiente en SUNAT."}{" "}
+                {venta.sunatError}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={reintentar.isPending}
+                onClick={() => reintentar.mutate()}
+              >
+                {reintentar.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}{" "}
+                Reintentar SUNAT
+              </Button>
+            </div>
+          )}
           {venta.estado === "EMITIDA" &&
             (anulando ? (
               <div className="space-y-2 rounded-lg border p-3">
@@ -153,14 +207,14 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
                   variant="destructive"
                   size="sm"
                   disabled={motivo.trim().length < 3 || anular.isPending}
-                  onClick={() => setPedirPin(true)}
+                  onClick={() => anular.mutate()}
                 >
                   {anular.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Ban className="h-4 w-4" />
                   )}{" "}
-                  Anular con PIN de supervisor
+                  Anular venta
                 </Button>
               </div>
             ) : (
@@ -169,7 +223,7 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
                 onClick={() => setAnulando(true)}
                 className="text-left text-xs font-medium text-destructive hover:underline"
               >
-                Anular esta venta (requiere PIN)
+                Anular esta venta
               </button>
             ))}
           <DialogFooter>
@@ -180,12 +234,6 @@ export function TicketDialog({ venta, onClose }: { venta: PosVenta | null; onClo
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <PinDialog
-        open={pedirPin}
-        detalle={`Anular la venta ${venta.numero}.`}
-        onClose={() => setPedirPin(false)}
-        onOk={(pin) => anular.mutate(pin)}
-      />
     </>
   );
 }

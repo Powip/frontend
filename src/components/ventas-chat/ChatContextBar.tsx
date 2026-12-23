@@ -1,0 +1,435 @@
+"use client";
+import { useState } from "react";
+import { AlertCircle, MapPin, Package, Truck } from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { useAgencies, useConversationContext, useSetAgency, useSetZone } from "@/hooks/useCrmContext";
+import { useCrmMe } from "@/hooks/useCrmMe";
+import { useStorePolicy } from "@/hooks/useCrmOrderPanel";
+import type { Conversation } from "@/types/crm";
+import type { AgencyCourier, AgencyOption, ChatZone, ConversationContext, OpenOrder } from "@/types/crmContext";
+import type { StorePolicy } from "@/types/crmOrderPanel";
+
+const PILL = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap";
+const PILL_NEUTRAL = `${PILL} border-border bg-muted/50 text-muted-foreground`;
+const PILL_INFO = `${PILL} border-transparent bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300`;
+const PILL_PURPLE = `${PILL} border-transparent bg-primary/10 text-primary dark:bg-primary/20`;
+const PILL_AMBER = `${PILL} border-transparent bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300`;
+
+const STATUS_LABEL: Record<string, string> = {
+  PREVENTA: "En preventa",
+  PENDIENTE: "Pendiente",
+  PAGADO: "Pagado",
+  PREPARADO: "Preparado",
+  LLAMADO: "Confirmado",
+  ASIGNADO_A_GUIA: "En preparación de envío",
+  EN_ENVIO: "En camino",
+  DESPACHADO: "Despachado",
+};
+
+export const orderStatusLabel = (s: string) => STATUS_LABEL[s] ?? s.toLowerCase();
+
+export const money = (n: number) => `S/ ${(Math.round(n * 100) / 100).toFixed(2)}`;
+
+const COURIER_NAME: Record<AgencyCourier, string> = { shalom: "Shalom", olva: "Olva" };
+
+const firstName = (c: Conversation) => (c.contactName ?? "").trim().split(/\s+/)[0] || "";
+
+/** Mensaje al elegir agencia (mockup v16, ag15ok). Se pone en la caja, no se envía. */
+export function agencyMessage(name: string, agency: string): string {
+  return `Perfecto${name ? ` ${name}` : ""} 🙌 Te lo envío a ${agency}. Para registrar tu pedido me confirmas tu nombre completo y DNI.`;
+}
+
+/** Pastilla de provincia (mockup v16, cap. 11): cómo cobra la tienda, según su política del panel de pedido. */
+export function provinciaPolicyText(p: Pick<StorePolicy, "firstOffer" | "depositEnabled" | "depositAmount">, store: string) {
+  const dep = money(p.depositAmount);
+  const first =
+    p.firstOffer === "dep" && p.depositEnabled
+      ? `adelanto ${dep} primero`
+      : p.firstOffer === "cod"
+        ? "contraentrega primero"
+        : "pago completo primero";
+  const extra = p.firstOffer !== "dep" && p.depositEnabled ? ` · adelanto ${dep} si lo pide` : "";
+  return `Política ${store}: ${first}${extra}`;
+}
+
+function zoneText(z: NonNullable<ConversationContext["zone"]>) {
+  return z.zone === "lima" ? `Lima · ${z.label}` : `Provincia${z.city ? ` · ${z.city}` : ""} · ${z.label}`;
+}
+
+/**
+ * Contexto del cliente en el chat (CRM v16, capítulos 10 a 13): pedido abierto por teléfono,
+ * Lima o provincia con su fuente, producto del anuncio y agencias cerca. Lo que escribe
+ * («Enviar estado», agencia elegida) va a la caja de texto: nunca se envía solo.
+ */
+export default function ChatContextBar({
+  conversation,
+  windowOpen,
+  onFill,
+}: {
+  conversation: Conversation;
+  windowOpen: boolean;
+  onFill: (text: string) => void;
+}) {
+  const q = useConversationContext(conversation.id);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [zoneOpen, setZoneOpen] = useState(false);
+  const [agencyCourier, setAgencyCourier] = useState<AgencyCourier | null>(null);
+  const { stores } = useCrmMe();
+  const storeId = conversation.storeId ?? null;
+  const provincia = q.data?.zone?.zone === "provincia";
+  const policy = useStorePolicy(storeId, provincia && !!storeId).data;
+  const ctx = q.data;
+  if (!ctx) return null;
+  const order = ctx.openOrder;
+  const city = ctx.zone?.zone === "provincia" ? (ctx.zone.city ?? "") : "";
+
+  return (
+    <div data-testid="chat-context-bar" className="border-b">
+      {order && (
+        <div
+          data-testid="open-order-bar"
+          className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-[10px] border border-teal-600/30 bg-teal-50 px-3 py-2 text-[12.8px] text-teal-950 dark:bg-teal-950/30 dark:text-teal-100"
+        >
+          <Package className="h-4 w-4 shrink-0 text-teal-700" aria-hidden />
+          {/* Ancho mínimo: en pantallas angostas los botones bajan de fila y el texto usa todo el ancho. */}
+          <span className="min-w-[13rem] flex-1">
+            <b>Pedido abierto {order.orderNumber}</b> · {orderStatusLabel(order.status)}
+            {order.courier || order.agency ? ` · ${[order.courier, order.agency].filter(Boolean).join(" ")}` : ""} ·{" "}
+            {order.balance > 0 ? (
+              <>
+                <b className="text-red-600">debe {money(order.balance)}</b>
+                {order.hasShippingKey ? " · clave retenida" : ""}
+              </>
+            ) : (
+              <>pagado{order.hasShippingKey ? " · el cliente ve su clave en su link" : ""}</>
+            )}
+            {ctx.openOrders.length > 1 && (
+              <span className="text-xs text-muted-foreground"> · y {ctx.openOrders.length - 1} más</span>
+            )}
+          </span>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => setOrderOpen(true)}>
+            Ver pedido
+          </Button>
+          <Button
+            size="sm"
+            className="h-7"
+            disabled={!windowOpen || !ctx.statusMessage}
+            onClick={() => {
+              if (!ctx.statusMessage) return;
+              onFill(ctx.statusMessage);
+              toast.success("Estado del pedido listo para enviar");
+            }}
+          >
+            Enviar estado
+          </Button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
+        {ctx.zone ? (
+          <button
+            type="button"
+            className={ctx.zone.zone === "lima" ? PILL_NEUTRAL : PILL_INFO}
+            title={`Fuente: ${ctx.zone.label} · cambiar`}
+            onClick={() => setZoneOpen(true)}
+          >
+            <MapPin className="h-3 w-3" aria-hidden />
+            {zoneText(ctx.zone)}
+          </button>
+        ) : (
+          <button type="button" className={PILL_AMBER} onClick={() => setZoneOpen(true)} title="Ponerla a mano">
+            <MapPin className="h-3 w-3" aria-hidden />
+            Zona sin confirmar
+          </button>
+        )}
+        {ctx.zone?.zone === "lima" && <span className={PILL_NEUTRAL}>Lima: contraentrega a domicilio</span>}
+        {provincia && policy && (
+          <span className={cn(PILL_NEUTRAL, "max-w-full whitespace-normal")} data-testid="provincia-policy-pill">
+            {provinciaPolicyText(policy, stores.find((s) => s.id === storeId)?.name ?? "de la tienda")}
+          </span>
+        )}
+        {ctx.adProduct?.name && (
+          <span className={PILL_PURPLE}>
+            Producto del anuncio: {ctx.adProduct.name}
+            {ctx.adProduct.price != null ? ` · ${money(ctx.adProduct.price)}` : ""}
+          </span>
+        )}
+        {ctx.adWithoutProduct && (
+          <span className={PILL_AMBER} title="Asígnale un producto en Publicidad para que Pau lo use">
+            <AlertCircle className="h-3 w-3" aria-hidden />
+            Anuncio sin producto
+          </span>
+        )}
+        {ctx.agencyLabel && <span className={PILL_NEUTRAL}>Agencia: {ctx.agencyLabel}</span>}
+        {ctx.coreUnavailable && (
+          <span className="text-[11px] text-muted-foreground">No se pudo leer los pedidos ahora</span>
+        )}
+      </div>
+
+      {ctx.showAgencies && (
+        <AgenciesBar
+          ctx={ctx}
+          city={city}
+          onPick={(courier) => setAgencyCourier(courier)}
+        />
+      )}
+
+      {order && <OrderDialog open={orderOpen} onClose={() => setOrderOpen(false)} order={order} contact={conversation} />}
+      <ZoneDialog
+        open={zoneOpen}
+        onClose={() => setZoneOpen(false)}
+        conversationId={conversation.id}
+        current={ctx.zone}
+      />
+      {agencyCourier && (
+        <AgencyDialog
+          courier={agencyCourier}
+          city={city}
+          max={ctx.agencies.n}
+          conversation={conversation}
+          onClose={() => setAgencyCourier(null)}
+          onFill={onFill}
+        />
+      )}
+    </div>
+  );
+}
+
+function AgenciesBar({
+  ctx,
+  city,
+  onPick,
+}: {
+  ctx: ConversationContext;
+  city: string;
+  onPick: (c: AgencyCourier) => void;
+}) {
+  const shalom = useAgencies("shalom", city, ctx.agencies.shalom);
+  const olva = useAgencies("olva", city, ctx.agencies.olva);
+  const counts: Array<[AgencyCourier, number | null]> = [];
+  if (ctx.agencies.shalom) counts.push(["shalom", shalom.data ? shalom.data.length : null]);
+  if (ctx.agencies.olva) counts.push(["olva", olva.data ? olva.data.length : null]);
+  const loading = (ctx.agencies.shalom && shalom.isLoading) || (ctx.agencies.olva && olva.isLoading);
+  const none = !loading && (!city || counts.every(([, n]) => !n));
+  return (
+    <div
+      data-testid="agencies-bar"
+      className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-[10px] border border-dashed border-blue-500/45 bg-blue-50 px-3 py-1.5 text-[12.8px] dark:bg-blue-950/30"
+    >
+      <Truck className="h-4 w-4 shrink-0 text-blue-700" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <b>Agencias cerca de {city || "su ciudad"}</b>
+        {ctx.agencyLabel && (
+          <>
+            {" "}
+            · elegida: <b>{ctx.agencyLabel}</b>
+          </>
+        )}
+      </span>
+      {loading ? (
+        <span className="text-xs text-muted-foreground">Buscando agencias…</span>
+      ) : none ? (
+        <span className="text-xs text-muted-foreground">Sin agencias en la API para esta ciudad · pide la dirección</span>
+      ) : (
+        counts
+          .filter(([, n]) => !!n)
+          .map(([courier, n]) => (
+            <Button key={courier} size="sm" variant="outline" className="h-7" onClick={() => onPick(courier)}>
+              {COURIER_NAME[courier]} ({n})
+            </Button>
+          ))
+      )}
+    </div>
+  );
+}
+
+function OrderDialog({
+  open,
+  onClose,
+  order,
+  contact,
+}: {
+  open: boolean;
+  onClose: () => void;
+  order: OpenOrder;
+  contact: Conversation;
+}) {
+  const rows: Array<[string, string]> = [
+    ["Estado", orderStatusLabel(order.status)],
+    ["Courier y agencia", [order.courier, order.agency].filter(Boolean).join(" · ") || "Sin courier aún"],
+    ["Total", money(order.total)],
+    ["Saldo", order.balance > 0 ? money(order.balance) : "Pagado"],
+    [
+      "Clave de recojo",
+      !order.hasShippingKey ? "Aún sin clave" : order.balance > 0 ? "Retenida hasta que pague" : "El cliente la ve en su link",
+    ],
+  ];
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Pedido {order.orderNumber}</DialogTitle>
+          <DialogDescription>{contact.contactName || contact.contactPhone}</DialogDescription>
+        </DialogHeader>
+        <div className="divide-y text-sm">
+          {rows.map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-3 py-2">
+              <span className="text-muted-foreground">{k}</span>
+              <b className="text-right">{v}</b>
+            </div>
+          ))}
+          <div className="flex items-center justify-between gap-3 py-2">
+            <span className="text-muted-foreground">Link del cliente</span>
+            <a href={order.trackingUrl} target="_blank" rel="noreferrer" className="truncate text-primary underline">
+              {order.trackingUrl}
+            </a>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Se encontró por el teléfono del cliente entre los pedidos no entregados de todas tus tiendas.
+        </p>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cerrar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ZoneDialog({
+  open,
+  onClose,
+  conversationId,
+  current,
+}: {
+  open: boolean;
+  onClose: () => void;
+  conversationId: string;
+  current: ConversationContext["zone"];
+}) {
+  const set = useSetZone(conversationId);
+  const [zone, setZone] = useState<ChatZone>(current?.zone ?? "lima");
+  const [city, setCity] = useState(current?.city ?? "");
+  const save = (z: ChatZone | null) =>
+    set.mutate({ zone: z, city: z === "provincia" ? city.trim() || null : null }, { onSuccess: onClose });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Lima o provincia</DialogTitle>
+          <DialogDescription>Lo que pongas aquí manda sobre el anuncio, lo que dijo el cliente y su historial.</DialogDescription>
+        </DialogHeader>
+        <div className="flex gap-2">
+          {(["lima", "provincia"] as const).map((z) => (
+            <Button key={z} variant={zone === z ? "default" : "outline"} size="sm" onClick={() => setZone(z)}>
+              {z === "lima" ? "Lima" : "Provincia"}
+            </Button>
+          ))}
+        </div>
+        {zone === "provincia" && (
+          <Input
+            aria-label="Ciudad"
+            placeholder="Ciudad (p. ej. Arequipa)"
+            value={city}
+            maxLength={80}
+            onChange={(e) => setCity(e.target.value)}
+          />
+        )}
+        <DialogFooter className="gap-2">
+          {current?.source === "manual" ? (
+            <Button variant="ghost" disabled={set.isPending} onClick={() => save(null)}>
+              Volver a automático
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button disabled={set.isPending || (zone === "provincia" && !city.trim())} onClick={() => save(zone)}>
+            Guardar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AgencyDialog({
+  courier,
+  city,
+  max,
+  conversation,
+  onClose,
+  onFill,
+}: {
+  courier: AgencyCourier;
+  city: string;
+  max: number;
+  conversation: Conversation;
+  onClose: () => void;
+  onFill: (t: string) => void;
+}) {
+  const list = useAgencies(courier, city, true);
+  const set = useSetAgency(conversation.id);
+  const pick = (a: AgencyOption) =>
+    set.mutate(
+      { courier, id: a.id, name: a.name, address: a.address || null, city: city || null },
+      {
+        onSuccess: (ctx) => {
+          const label = ctx.agencyLabel ?? `${COURIER_NAME[courier]} ${a.name}`;
+          onFill(agencyMessage(firstName(conversation), label));
+          toast.success(`Agencia ${label} guardada en el chat`);
+          onClose();
+        },
+      },
+    );
+  const items = (list.data ?? []).slice(0, max);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Agencias {COURIER_NAME[courier]} en {city}
+          </DialogTitle>
+          <DialogDescription>Vienen de la API del courier (Configuración › Couriers).</DialogDescription>
+        </DialogHeader>
+        {list.isLoading ? (
+          <p className="text-sm text-muted-foreground">Buscando agencias…</p>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Sin agencias en la API para esta ciudad · pide la dirección.</p>
+        ) : (
+          <div className="max-h-80 divide-y overflow-y-auto">
+            {items.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 py-2">
+                <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <b className="block truncate text-sm">
+                    {COURIER_NAME[courier]} · {a.name}
+                  </b>
+                  {a.address && <span className="block truncate text-xs text-muted-foreground">{a.address}</span>}
+                </div>
+                <Button size="sm" className={cn("h-7")} disabled={set.isPending} onClick={() => pick(a)}>
+                  Elegir
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">Al elegir, la agencia queda en el chat y se agrega al mensaje.</p>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -10,6 +10,18 @@ import {
   formatDay,
   formatSoles,
 } from "@/app/configuracion/integraciones/mercourier/_components/mercourierUi";
+import {
+  agencyChargeMessage,
+  agencyDocumentMessage,
+  defaultPickup,
+  firstShippingDay,
+  isAgencyDistrict,
+  isSunday,
+  pickupProblem,
+  SUNDAY_MESSAGE,
+  shiftLabel,
+  shipmentNotices,
+} from "@/components/dinsides/dinsidesRules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -94,7 +106,12 @@ const SHALOM_CONTENTS = [
   { value: "electro", label: "Electrónicos" },
 ];
 
-function toInput(form: FormState, brand: string | null, orderId?: string): DinsidesShipmentInput {
+function toInput(
+  form: FormState,
+  brand: string | null,
+  orderId?: string,
+  allowDuplicate = false,
+): DinsidesShipmentInput {
   const agency = form.servicio === "agencia";
   const input: DinsidesShipmentInput = {
     nombre: form.nombre.trim(),
@@ -109,6 +126,7 @@ function toInput(form: FormState, brand: string | null, orderId?: string): Dinsi
   };
   if (brand) input.marca = brand;
   if (orderId) input.orderId = orderId;
+  if (allowDuplicate) input.permitirDuplicado = true;
   if (form.documento.trim()) input.documento = form.documento.trim();
   if (form.referenciaExterna.trim()) input.referenciaExterna = form.referenciaExterna.trim();
   if (form.observaciones.trim()) input.observaciones = form.observaciones.trim();
@@ -141,6 +159,22 @@ function toInput(form: FormState, brand: string | null, orderId?: string): Dinsi
   return input;
 }
 
+/** Avisos de Dinsides sobre el envío aceptado (cambió la fecha, flete por confirmar…). */
+function ShipmentNotices({ data }: { data: DinsidesShipmentData }) {
+  const notices = shipmentNotices(data);
+  if (!notices.length) return null;
+  return (
+    <ul
+      className="mt-2 list-disc space-y-1 pl-5 text-xs text-yellow-800 dark:text-yellow-300"
+      data-testid="dins-notices"
+    >
+      {notices.map((notice) => (
+        <li key={notice}>{notice}</li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * Registra un envío en dos pasos: «Revisar envío» lo valida en Dinsides sin crearlo y muestra el precio;
  * «Registrar envío» lo crea. Un doble clic o un reintento no crea dos envíos (misma llave de registro).
@@ -148,8 +182,7 @@ function toInput(form: FormState, brand: string | null, orderId?: string): Dinsi
  */
 export function DinsidesShipmentForm({ account, districts, brand, draft, bare, onCreated }: Props) {
   const brandInfo = account.brands.find((item) => item.alias === brand) ?? account.brands[0];
-  const defaultPickup =
-    brandInfo?.pickupAddresses.find((address) => address.isDefault)?.alias ?? "";
+  const pickups = brandInfo?.pickupAddresses ?? [];
 
   const emptyForm = (): FormState => ({
     nombre: draft?.nombre ?? "",
@@ -170,10 +203,10 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     contenido: draft?.contenido ?? "",
     metodoCobro: draft?.montoCobro ? "efectivo" : "no_cobrar",
     montoCobro: draft?.montoCobro ? String(draft.montoCobro) : "",
-    fechaEnvio: todayLima(),
+    fechaEnvio: firstShippingDay(todayLima()),
     referenciaExterna: draft?.referenciaExterna ?? "",
     observaciones: "",
-    recojoDireccion: defaultPickup,
+    recojoDireccion: defaultPickup(pickups),
     recojoTurno: "",
     departamento: "",
     agenciaDestino: "",
@@ -198,6 +231,8 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
   const [agencies, setAgencies] = useState<DinsidesAgency[] | null>(null);
   const [agenciesError, setAgenciesError] = useState<DinsidesUiError | null>(null);
   const idempotencyKey = useRef<string>(newIdempotencyKey());
+  /** La persona confirmó que no es el envío que Dinsides ve repetido. Se olvida al cambiar un dato. */
+  const allowDuplicate = useRef(false);
 
   const agency = form.servicio === "agencia";
 
@@ -225,6 +260,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     setReview(null);
     setError(null);
     idempotencyKey.current = newIdempotencyKey();
+    allowDuplicate.current = false;
   };
 
   const departments = [
@@ -249,7 +285,16 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
       (form.tipoDocumento !== "dni" || !!form.apellidoMaterno.trim()) &&
       !!form.claveRecojo &&
       !keyProblem);
+  // «Shalom», «Olva» y «Marvisur» como distrito: el paquete va a esa agencia en Lima.
+  const agencyDistrict = !agency && isAgencyDistrict(form.distrito);
+  const agencyCharge = agencyDistrict && form.servicio === "entrega" && charges;
+  const dateProblem = isSunday(form.fechaEnvio) ? SUNDAY_MESSAGE : null;
+  const pickupIssue = pickupProblem(pickups, form.recojoDireccion, form.servicio);
   const complete =
+    !dateProblem &&
+    !pickupIssue &&
+    !agencyCharge &&
+    (!agencyDistrict || !!form.documento.trim()) &&
     !!form.nombre.trim() &&
     !!form.telefono.trim() &&
     !!form.contenido.trim() &&
@@ -258,14 +303,20 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     amountOk &&
     agencyOk;
 
-  const handleReview = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleReview = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!complete || busy) return;
     setBusy("review");
     setError(null);
     setCreated(null);
     try {
-      setReview((await validateDinsidesShipment(toInput(form, brand, draft?.orderId))).shipment);
+      setReview(
+        (
+          await validateDinsidesShipment(
+            toInput(form, brand, draft?.orderId, allowDuplicate.current),
+          )
+        ).shipment,
+      );
     } catch (err) {
       setError(toDinsidesUiError(err, "No se pudo revisar el envío. Vuelve a intentar."));
     } finally {
@@ -279,7 +330,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
     setError(null);
     try {
       const result = await createDinsidesShipment(
-        toInput(form, brand, draft?.orderId),
+        toInput(form, brand, draft?.orderId, allowDuplicate.current),
         idempotencyKey.current,
       );
       setCreated({ shipment: result.shipment, replayed: result.replayed });
@@ -287,8 +338,12 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
       setForm(emptyForm());
       setReview(null);
       idempotencyKey.current = newIdempotencyKey();
+      allowDuplicate.current = false;
     } catch (err) {
-      setError(toDinsidesUiError(err, "No se pudo registrar el envío. Vuelve a intentar."));
+      const failure = toDinsidesUiError(err, "No se pudo registrar el envío. Vuelve a intentar.");
+      setError(failure);
+      // Con «envío igual» hay que revisar otra vez si la persona confirma que son dos.
+      if (failure.code === "ENVIO_DUPLICADO") setReview(null);
     } finally {
       setBusy(null);
     }
@@ -306,6 +361,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
             ? "Este envío ya estaba registrado. Su código es "
             : "Envío registrado. Código "}
           <b>{created.shipment.codigo}</b>.
+          <ShipmentNotices data={created.shipment} />
         </div>
       )}
 
@@ -390,6 +446,24 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                   </option>
                 ))}
               </FieldSelect>
+              {agencyDistrict && (
+                <div className="mt-2">
+                  <Label htmlFor="dins-agency-doc" className="mb-2 block">
+                    Documento (DNI) de quien recibe
+                  </Label>
+                  <Input
+                    id="dins-agency-doc"
+                    value={form.documento}
+                    maxLength={20}
+                    onChange={(e) => set("documento", e.target.value)}
+                  />
+                  <FieldError
+                    messages={
+                      form.documento.trim() ? undefined : [agencyDocumentMessage(form.distrito)]
+                    }
+                  />
+                </div>
+              )}
               {draft?.distrito && !form.distrito && (
                 <FieldError
                   messages={[
@@ -605,6 +679,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
             min={todayLima()}
             onChange={(e) => set("fechaEnvio", e.target.value)}
           />
+          <FieldError messages={dateProblem ? [dateProblem] : undefined} />
         </div>
 
         {!agency && (
@@ -628,6 +703,9 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                     </option>
                   ))}
               </FieldSelect>
+              <FieldError
+                messages={agencyCharge ? [agencyChargeMessage(form.distrito)] : undefined}
+              />
             </div>
             {charges && (
               <div>
@@ -670,6 +748,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                 </option>
               ))}
             </FieldSelect>
+            <FieldError messages={pickupIssue ? [pickupIssue] : undefined} />
           </div>
         )}
         {brandInfo && brandInfo.shifts.length > 0 && (
@@ -722,8 +801,26 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
           <DinsidesFieldErrors error={error} />
           {error?.existingTrackingCode && (
             <p className="text-sm text-gray-600 dark:text-slate-300">
-              Ese pedido ya tiene el envío <b>{error.existingTrackingCode}</b>.
+              {error.code === "ENVIO_DUPLICADO"
+                ? "El otro envío es"
+                : "Ese pedido ya tiene el envío"}{" "}
+              <b>{error.existingTrackingCode}</b>.
             </p>
+          )}
+          {error?.code === "ENVIO_DUPLICADO" && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => {
+                allowDuplicate.current = true;
+                void handleReview();
+              }}
+              data-testid="dins-allow-duplicate"
+            >
+              No es el mismo, revisar y registrar igual
+            </Button>
           )}
 
           {review && (
@@ -740,6 +837,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                   {formatDay(
                     typeof review.fecha_envio === "string" ? review.fecha_envio : form.fechaEnvio,
                   )}
+                  {shiftLabel(review.turno) ? ` ${shiftLabel(review.turno)}` : ""}
                 </dd>
                 <dt className="text-gray-500 dark:text-slate-400">Cobro al entregar</dt>
                 <dd>{charges ? formatSoles(form.montoCobro) : "No se cobra"}</dd>
@@ -748,6 +846,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
                   {formatSoles(price)}
                 </dd>
               </dl>
+              <ShipmentNotices data={review} />
             </div>
           )}
 

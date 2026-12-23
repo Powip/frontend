@@ -6,14 +6,19 @@ import type { OrderHeader } from "@/interfaces/IOrder";
 import axiosAuth from "@/lib/axiosAuth";
 import { canCorrectTrackingRequest, trackingError } from "@/services/inventoryTrackingService";
 import {
+  assignmentLabels,
   getSaleAssignment,
   getSaleOperation,
   hasUnitAssignment,
   type PendingSaleOperation,
   persistSaleOperation,
   retrySaleAssignment,
+  unitAssignmentLabel,
 } from "@/services/saleTrackingService";
 import { UnitAssignmentNotice } from "./SaleUnitSelection";
+
+const AUTO_REFRESH_MS = 3000;
+const AUTO_REFRESH_ATTEMPTS = 10;
 
 export function SaleAssignmentStatus({
   order,
@@ -33,6 +38,33 @@ export function SaleAssignmentStatus({
       alive.current = false;
     };
   }, []);
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  const awaitingConfirmation = unitAssignmentLabel(currentOrder) === assignmentLabels.PENDING;
+  // La reserva se confirma por mensajería en segundos: consulta sola mientras siga pendiente.
+  useEffect(() => {
+    if (!awaitingConfirmation) return;
+    let attempts = 0;
+    let stop = false;
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (attempts > AUTO_REFRESH_ATTEMPTS) {
+        clearInterval(timer);
+        return;
+      }
+      getSaleAssignment<OrderHeader>(order.id)
+        .then((result) => {
+          if (stop || !alive.current) return;
+          setCurrentOrder(result);
+          onRefreshRef.current?.(result);
+        })
+        .catch(() => undefined);
+    }, AUTO_REFRESH_MS);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [awaitingConfirmation, order.id]);
   if (!hasUnitAssignment(currentOrder)) return null;
   const refresh = async (retry: boolean) => {
     if (busy) return;

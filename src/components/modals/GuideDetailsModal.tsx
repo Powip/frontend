@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { OrderDetailButton, OrderDetailModalProvider } from "@/components/orders/OrderDetailModal";
-import type { OrderDeliveryDetails, OrderHeader } from "@/interfaces/IOrder";
+import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrder";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
@@ -51,22 +51,25 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
-import { generateQR, generateBarcode, printGuideOrderLabels, type OrderReceipt } from "@/utils/printOrderLabel";
 import { ZONE_LABELS } from "@/constants/operationsDomain";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { guideOrderBalance } from "@/utils/guideOrderBalance";
+import { asShippingRecipient } from "@/utils/shippingRecipient";
 import { useReceiptPrintScope } from "@/hooks/useReceiptPrintScope";
+import { useHostedLabelPrint } from "@/components/order-labels/useHostedLabelPrint";
+import type { OrderLabelRef } from "@/components/order-labels/types";
+import type { LabelTipo } from "@/lib/order-labels/types";
 import { canSeeDeliveryModule } from "@/config/permissions.config";
 import { DeliveryLinkGuideCard } from "@/components/delivery-links/DeliveryLinkGuideCard";
 import {
-  escapePrintHtml,
-  renderPrintableUnitCodesHtml,
   type PrintableReceiptTracking,
   type PrintableReceiptItem,
 } from "@/utils/receiptUnitCodes";
 import PaymentVerificationModal from "./PaymentVerificationModal";
 import ShalomShippingLabelsModal from "./ShalomShippingLabelsModal";
 import SendToShalomModal from "@/components/shalom/SendToShalomModal";
+import ShalomReRegisterButton, { useShalomReRegisterSnapshots } from "@/components/shalom/ShalomReRegisterButton";
+import { canCheckReRegister } from "@/components/shalom/shalomReRegister";
 import SendToAliclikGuideModal from "@/components/aliclik/SendToAliclikGuideModal";
 import SendToEvaGuideModal from "@/components/eva/SendToEvaGuideModal";
 import SendToOlvaModal from "@/components/olva/send-to-olva/SendToOlvaModal";
@@ -77,6 +80,7 @@ import SendToDinsidesModal from "@/components/dinsides/SendToDinsidesModal";
 import { DinsidesOrderShipmentCell } from "@/components/dinsides/DinsidesOrderShipmentCell";
 import { DinsidesGuideButton } from "@/components/dinsides/DinsidesGuideButton";
 import { DinsidesPullButton } from "@/components/dinsides/DinsidesPullButton";
+import { samePhoneOrderIds } from "@/components/dinsides/dinsidesGuide";
 import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierOrderShipmentCell";
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
@@ -142,6 +146,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
   grandTotal: number;
   salesChannel?: string;
   delivery?: OrderDeliveryDetails;
+  /** Segundo contacto del pedido cuando es quien recibe. */
+  pickupContact?: OrderPickupContact | null;
   /** Entrega programada de la venta («Programar venta para otra fecha»). */
   callbackAt?: string | null;
   customer: {
@@ -299,6 +305,8 @@ export default function GuideDetailsModal({
 
   // Shalom modal
   const [shalomModalOpen, setShalomModalOpen] = useState(false);
+  // El envío abierto con «Volver a registrar» crea una guía nueva aunque el pedido ya tenga una.
+  const [reRegisterShalom, setReRegisterShalom] = useState(false);
   const [shalomLabelsOpen, setShalomLabelsOpen] = useState(false);
   useEffect(() => setShalomLabelsOpen(false), [open, readScope]);
 
@@ -322,9 +330,28 @@ export default function GuideDetailsModal({
   const loaded = open && loadedScope === readScope;
   const guide = loaded ? storedGuide : null;
   const ordersDetails = loaded ? storedOrders : EMPTY_ORDERS;
+  const shalomSnapshots = useShalomReRegisterSnapshots(
+    token,
+    guide
+      ? ordersDetails
+          .filter((order) => canCheckReRegister(guide, order))
+          .map((order) => ({ orderNumber: order.externalTrackingNumber!, orderCode: order.shippingCode! }))
+      : [],
+  );
   const printScope = JSON.stringify([readScope, loadedScope, guide?.id, guide?.orderIds,
     ordersDetails.map((order) => [order.id, order.stockVersion, order.confirmedStockVersion, order.unitAssignmentStatus])]);
   const beginPrint = useReceiptPrintScope(printScope, loaded);
+  // FEAT-40 F5: modal de etiquetas. El alcance rastreado es el de impresión (`beginPrint`) con el que se abrió el Picking de
+  // «Imprimir etiquetas» que sigue abierto: su `isCurrent` vale solo para ese. null con el rótulo (sin `isCurrent`) o sin
+  // modal. `sawLoading`: desde que caducó, ya arrancó una recarga (distingue una recarga que falló de una que todavía no
+  // empezó). P2(c): el modal de etiquetas (Picking o Despacho) no sobrevive a este modal ni a su guía: se cierra al cerrar
+  // este modal y al cambiar de guía, empresa o usuario. No mira el token: renovarlo solo recarga la misma guía.
+  const {
+    labels,
+    open: openLabels,
+    close: closeOpenLabels,
+    tracked: trackedLabels,
+  } = useHostedLabelPrint<{ beginPrint: typeof beginPrint; sawLoading: boolean }>([open, companyId, userId, guideId, orderId]);
 
   // FEAT-26: costo de envío de los pedidos que ya están en EVA — el modal de
   // envío lo suma a los nuevos al actualizar quotedAmount de la guía.
@@ -418,7 +445,7 @@ export default function GuideDetailsModal({
           throw new Error("El comprobante no corresponde al pedido solicitado");
         }
         return {
-          ...response.data,
+          ...asShippingRecipient(response.data),
           id,
           // Public courier reads never become a source of private unit identities.
           items: authenticated ? response.data.items : response.data.items.map(({ unitIds: _ids, units: _units, ...item }) => item),
@@ -724,6 +751,7 @@ export default function GuideDetailsModal({
   };
 
   const handleClose = () => {
+    closeOpenLabels();
     ++readSequence.current;
     setLoadedScope(null);
     setGuide(null);
@@ -1032,299 +1060,81 @@ export default function GuideDetailsModal({
     }
   };
 
-  // «Imprimir etiquetas»: ticket de 100 mm por pedido seleccionado (preparar y
-  // entregar). El comprobante ya está cargado; del pedido se leen courier y tienda.
-  const handlePrintOrderLabels = async () => {
+  // FEAT-40 F5 (P6): el courier de la guía va como pista en cada pedido; el modal la usa solo si el pedido llega sin
+  // courier (p. ej. uno agregado a una guía CREADA).
+  const labelRefOf = (order: OrderDetail): OrderLabelRef => ({
+    id: order.id,
+    orderNumber: order.orderNumber,
+    courierId: guide?.courierId ?? null,
+    courier: guide?.courierName ?? null,
+  });
+
+  // FEAT-40 F5: «Imprimir etiquetas» con el modal de etiquetas. Picking con los pedidos marcados, en el orden de la pantalla.
+  // Sin ganchos: imprimir desde la guía no cambia el estado de ningún pedido. `isCurrent` es el alcance de impresión de
+  // la guía (P2(d)); al cerrarse, la operación se libera. Abre en Picking; al reabrirlo tras una recarga, en la pestaña
+  // en la que estaba el usuario.
+  const openPickingLabels = (selected: OrderDetail[], initialTab: LabelTipo = "picking") => {
+    const operation = beginPrint();
+    openLabels(
+      {
+        orders: selected.map(labelRefOf),
+        initialTab,
+        isCurrent: () => operation.isCurrent?.() ?? false,
+        onClose: () => operation.release(),
+      },
+      { beginPrint, sawLoading: false },
+    );
+  };
+
+  // Una recarga de la misma guía (renovar el token, guardar o registrar algo) deja sin efecto el modal que abrió
+  // «Imprimir etiquetas»: su `isCurrent` es el alcance de impresión (`beginPrint` cambia con cada recarga; auditoría
+  // #53). Cuando la recarga termina, se vuelve a abrir en el mismo lugar, en la pestaña en la que está el usuario
+  // (Picking o Despacho), con un pedido de impresión nuevo armado como lo arma «Imprimir etiquetas» con los mismos
+  // pedidos (la recarga limpia la selección) y sin aviso. Si con lo recargado no se puede (la guía no cargó o un pedido
+  // ya no está en ella), se cierra con el aviso de siempre. El rótulo no lleva `isCurrent` ni ganchos: una recarga no
+  // lo toca. Cerrar este modal o cambiar de guía, empresa o usuario lo cierra antes (efecto P2(c), que corre primero).
+  useEffect(() => {
+    const entry = trackedLabels();
+    const scope = entry?.scope;
+    if (!entry || !scope || scope.beginPrint === beginPrint) return;
+    if (loading) {
+      scope.sawLoading = true;
+      return;
+    }
+    if (!loaded && !scope.sawLoading) return; // la recarga todavía no arrancó
+    scope.sawLoading = false; // esta recarga ya se atendió
+    const tab = labels.currentTab();
+    if (!tab) return;
+    const fresh = entry.request.orders.map((ref) => ordersDetails.find((order) => order.id === ref.id));
+    if (loaded && fresh.every((order): order is OrderDetail => order !== undefined)) {
+      openPickingLabels(fresh, tab);
+      return;
+    }
+    closeOpenLabels();
+    toast.info("La guía se actualizó. Vuelve a abrir la vista previa para imprimir.");
+    // Corre cuando cambia el alcance o la carga; la guía y sus pedidos se leen de este render (el recargado).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beginPrint, loaded, loading]);
+
+  // «Imprimir etiquetas»: abre el modal de etiquetas en Picking con los pedidos seleccionados. El modal carga sus propios
+  // datos (plantillas y pedidos); el courier de la guía va como pista (`labelRefOf`).
+  const handlePrintOrderLabels = () => {
     const selected = ordersDetails.filter((o) => selectedOrderIds.has(o.id));
     if (selected.length === 0) {
       toast.warning("Selecciona al menos un pedido para imprimir");
       return;
     }
-    const operation = beginPrint();
-    try {
-      await printGuideOrderLabels(
-        () => Promise.all(selected.map(async (order) => {
-          const { data } = await axios.get<OrderHeader>(
-            `${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/manual/${order.id}`,
-            { signal: operation.signal, headers: { Authorization: `Bearer ${token}` } },
-          );
-          if (data.id !== order.id) throw new Error("El pedido no corresponde a la etiqueta");
-          return {
-            receipt: order as unknown as OrderReceipt,
-            orderHeader: { ...data, courier: data.courier || guide?.courierName || null },
-          };
-        })),
-        auth?.company,
-        operation,
-      );
-    } catch {
-      if (operation.isCurrent?.()) toast.error("No se pudieron imprimir las etiquetas");
-    } finally {
-      operation.release();
-    }
+    openPickingLabels(selected);
   };
 
-  // Imprimir etiquetas de envío (una ventana, múltiples páginas) — mismo QR
-  // (link público de rastreo) y código de barras Code128 que ya usa la
-  // etiqueta de Ventas/Atención al Cliente, reutilizando esas dos funciones
-  // en vez de reimplementar la generación (ver printOrderLabel.ts).
-  const handlePrintShippingLabels = async () => {
+  // Imprimir etiquetas de envío (rótulo): FEAT-40 F5 abre el modal de etiquetas en Despacho con todos los pedidos de la guía,
+  // sin ventana emergente y sin ganchos (no cambia el estado).
+  const handlePrintShippingLabels = () => {
     if (ordersDetails.length === 0) {
       toast.warning("No hay pedidos para imprimir");
       return;
     }
-
-    const operation = beginPrint();
-    if (!operation.isCurrent?.()) { operation.release(); return; }
-    // Abrir la ventana ANTES de cualquier `await`: la mayoría de navegadores
-    // solo permite `window.open` como respuesta directa y síncrona al click
-    // del usuario — si se abre después de esperar el QR (asíncrono), el
-    // bloqueador de pop-ups lo descarta en silencio y devuelve null. Se
-    // completa el contenido de esta misma ventana ya abierta más abajo.
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) {
-      operation.release();
-      toast.error(
-        "No se pudo abrir la ventana de impresión — revisa el bloqueador de pop-ups del navegador",
-      );
-      return;
-    }
-    const cancel = () => { printWindow.onload = null; printWindow.close(); };
-    operation.signal?.addEventListener("abort", cancel, { once: true });
-    try {
-      printWindow.document.write(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Generando etiquetas…</title></head><body>Generando etiquetas…</body></html>",
-      );
-
-      const company = auth?.company;
-      const companyName = company?.name || "MI EMPRESA";
-      const companyCuit = company?.cuit || "";
-      const companyAddress = company?.billingAddress || "";
-      const companyPhone = company?.phone || "";
-      const companyInitial = companyName.trim().charAt(0).toUpperCase() || "?";
-      const courierName = guide?.courierName || "COURIER";
-
-      // Subtítulo del courier derivado de las zonas reales de la guía
-      // (deliveryZones) — no hay un campo de "tipo de entrega" por pedido, así
-      // que se omite si la guía no tiene zonas cargadas en vez de inventarlo.
-      const zones = guide?.deliveryZones ?? [];
-      const courierSubtitle = zones.includes("PROVINCIAS")
-        ? "Entrega a provincia"
-        : zones.length > 0
-          ? "Entrega en Lima"
-          : "";
-      const zonaLabel =
-        zones.length > 0 ? (ZONE_LABELS[zones[0]] ?? zones[0]) : "-";
-
-      const labelsData = await Promise.all(
-        ordersDetails.map(async (order) => {
-          const trackingUrl = buildTrackingUrl(order.orderNumber);
-          // Fuente en mayor resolución (200px) que el tamaño mostrado en la
-          // etiqueta (~92px): al imprimir, un QR generado más grande y luego
-          // achicado por CSS escanea mejor que uno nativo pequeño. El código
-          // de barras suma zona de silencio (margin) y más alto/ancho — sin
-          // esa zona en blanco alrededor, un lector puede no reconocerlo.
-          const [qrDataUrl, barcodeDataUrl] = await Promise.all([
-            generateQR(trackingUrl, 200),
-            Promise.resolve(
-              generateBarcode(order.orderNumber, {
-                width: 2.4,
-                height: 55,
-                fontSize: 13,
-                margin: 10,
-              }),
-            ),
-          ]);
-          return { order, qrDataUrl, barcodeDataUrl };
-        }),
-      );
-
-      if (!operation.isCurrent?.()) { cancel(); return; }
-
-      // Generar HTML de todas las etiquetas
-      const labelsHtml = labelsData
-        .map(({ order, qrDataUrl, barcodeDataUrl }, index) => {
-          const isLast = index === labelsData.length - 1;
-          const customerAddress = order.delivery?.address ?? (order.shippingOffice
-            ? `${courierName} ${order.shippingOffice}`
-            : order.customer.address || "-");
-          const destination = order.delivery ? {
-            province: order.delivery.province, city: order.delivery.department, district: order.delivery.district,
-          } : order.customer;
-          const itemsCount = order.items?.length ?? 0;
-          const unitDetails = order.items
-            .filter((item) => item.trackingMode === "SERIAL" || item.trackingMode === "IMEI")
-            .map((item) => `<div class="lc-row lc-unit-item"><b>${escapePrintHtml(item.productName)}</b>${renderPrintableUnitCodesHtml(order, item)}</div>`)
-            .join("");
-
-          return `
-            <div class="label-page" style="${isLast ? "" : "page-break-after: always;"}">
-              <div class="label-card">
-                <div class="lc-header">
-                  <div class="lc-brand">
-                    <div class="lc-logo">${
-                      company?.logoUrl
-                        ? `<img src="${escapePrintHtml(company.logoUrl)}" alt="Logo">`
-                        : escapePrintHtml(companyInitial)
-                    }</div>
-                    <div>
-                      <div class="lc-company-name">${escapePrintHtml(companyName)}</div>
-                      <div class="lc-company-meta">${escapePrintHtml([
-                        companyCuit ? `RUC ${companyCuit}` : "",
-                        companyAddress,
-                        companyPhone,
-                      ].filter(Boolean).join(" · "))}</div>
-                    </div>
-                  </div>
-                  <div class="lc-remite">REMITE</div>
-                </div>
-
-                <div class="lc-row lc-two-col">
-                  <div class="lc-col">
-                    <div class="lc-label">Courier</div>
-                    <div class="lc-value">${escapePrintHtml(courierName)}</div>
-                    ${courierSubtitle ? `<div class="lc-sub">${escapePrintHtml(courierSubtitle)}</div>` : ""}
-                  </div>
-                  <div class="lc-col lc-col-border">
-                    <div class="lc-label">Zona</div>
-                    <div class="lc-value">${escapePrintHtml(zonaLabel)}</div>
-                    ${destination.district ? `<div class="lc-sub">${escapePrintHtml(destination.district)}</div>` : ""}
-                  </div>
-                </div>
-
-                <div class="lc-row">
-                  <div class="lc-label">Destinatario</div>
-                  <div class="lc-dest-name">${escapePrintHtml(order.customer.fullName)}</div>
-                  <div class="lc-dest-fields">
-                    <div><span class="lc-label">DNI</span><span class="lc-label" style="margin-left:32px">Teléfono</span></div>
-                    <div class="lc-dest-values"><span>${escapePrintHtml(order.customer.dni || "—")}</span><span>${escapePrintHtml(order.customer.phoneNumber || "—")}</span></div>
-                  </div>
-                  <div class="lc-dest-location">${
-                    escapePrintHtml([destination.province, destination.city, destination.district]
-                      .filter(Boolean)
-                      .join(" · ") || "-")
-                  }</div>
-                  <div class="lc-dest-address">${escapePrintHtml(customerAddress)}</div>
-                  ${order.delivery?.type === "AGENCY" && order.delivery.agency ? `<div class="lc-dest-address">Agencia: ${escapePrintHtml(order.delivery.agency)}</div>` : ""}
-                </div>
-
-                <div class="lc-row lc-order">
-                  ${qrDataUrl ? `<img src="${escapePrintHtml(qrDataUrl)}" alt="QR" class="lc-qr">` : ""}
-                  <div class="lc-order-info">
-                    <div class="lc-label">Pedido</div>
-                    <div class="lc-order-number">${escapePrintHtml(order.orderNumber)}</div>
-                    ${guide?.guideNumber ? `<div class="lc-guide">Guía ${escapePrintHtml(guide.guideNumber)}</div>` : ""}
-                    <div class="lc-items">${itemsCount} ítem${itemsCount === 1 ? "" : "s"}</div>
-                  </div>
-                </div>
-
-                ${unitDetails}
-
-                ${barcodeDataUrl ? `<div class="lc-barcode"><img src="${escapePrintHtml(barcodeDataUrl)}" alt="Código de barras"></div>` : ""}
-
-                <div class="lc-footer">
-                  <span>◆ Generado por POWIP</span>
-                  <span>powip.lat/seguimiento</span>
-                </div>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-
-      const printContent = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Etiquetas de Envío — ${escapePrintHtml(guide?.guideNumber || "")}</title>
-          <style>
-            * { margin: 0; padding: 0; box-sizing: border-box; }
-            body { font-family: Arial, sans-serif; padding: 20px; color: #000; font-weight: 600; }
-            .label-page { display: flex; justify-content: center; margin-bottom: 20px; }
-            .label-card {
-              width: 380px;
-              border: 3px solid #000;
-              border-radius: 22px;
-              padding: 20px;
-              background: #fff;
-            }
-            .lc-row { border-top: 1.5px solid #000; padding-top: 12px; margin-top: 12px; }
-            .lc-header { display: flex; align-items: flex-start; justify-content: space-between; }
-            .lc-brand { display: flex; align-items: center; gap: 12px; }
-            .lc-logo {
-              width: 40px; height: 40px; border: 2px solid #000; border-radius: 10px;
-              display: flex; align-items: center; justify-content: center;
-              font-weight: 800; font-size: 16px; flex-shrink: 0; overflow: hidden;
-            }
-            .lc-logo img { width: 100%; height: 100%; object-fit: contain; }
-            .lc-company-name { font-weight: 800; font-size: 15px; }
-            .lc-company-meta { font-size: 10px; font-weight: 700; color: #222; margin-top: 3px; max-width: 240px; }
-            .lc-remite { font-size: 10px; font-weight: 800; color: #333; letter-spacing: 0.04em; white-space: nowrap; }
-            .lc-two-col { display: flex; }
-            .lc-col { flex: 1; }
-            .lc-col-border { border-left: 1.5px solid #000; padding-left: 16px; margin-left: 16px; }
-            .lc-label { font-size: 10px; font-weight: 800; color: #333; text-transform: uppercase; letter-spacing: 0.04em; }
-            .lc-value { font-size: 19px; font-weight: 800; margin-top: 2px; }
-            .lc-sub { font-size: 11px; font-weight: 700; color: #222; margin-top: 2px; }
-            .lc-dest-name { font-size: 25px; font-weight: 800; margin-top: 4px; }
-            .lc-dest-fields { margin-top: 8px; }
-            .lc-dest-fields > div { display: flex; }
-            .lc-dest-fields > div > span:first-child { flex: 1; }
-            .lc-dest-values { font-size: 15px; font-weight: 800; margin-top: 2px; }
-            .lc-dest-location { font-size: 12px; font-weight: 700; margin-top: 8px; }
-            .lc-dest-address { font-size: 12px; font-weight: 700; margin-top: 2px; }
-            .lc-order { display: flex; align-items: center; gap: 16px; }
-            .lc-qr { width: 92px; height: 92px; flex-shrink: 0; }
-            .lc-order-info { flex: 1; min-width: 0; }
-            .lc-order-number { font-size: 22px; font-weight: 800; letter-spacing: 0.02em; }
-            .lc-guide { font-size: 12px; font-weight: 700; color: #222; margin-top: 2px; }
-            .lc-items { font-size: 12px; font-weight: 800; margin-top: 2px; }
-            .lc-barcode { border-top: 1.5px dashed #000; margin-top: 12px; padding-top: 10px; text-align: center; }
-            .lc-barcode img { max-width: 100%; height: 58px; }
-            .lc-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1.5px solid #000; font-size: 10px; font-weight: 800; color: #222; }
-            @media print {
-              body { padding: 0; }
-              .label-page { margin-bottom: 0; }
-            }
-          </style>
-        </head>
-        <body>
-          ${labelsHtml}
-        </body>
-        </html>
-      `;
-
-      if (!operation.isCurrent?.() || printWindow.closed) { cancel(); return; }
-      await new Promise<void>((resolve, reject) => {
-        const aborted = () => { cancel(); resolve(); };
-        const cleanup = () => operation.signal?.removeEventListener("abort", aborted);
-        operation.signal?.addEventListener("abort", aborted, { once: true });
-        const printWhenLoaded = () => {
-          cleanup();
-          if (!operation.isCurrent?.() || printWindow.closed) { cancel(); resolve(); return; }
-          try {
-            printWindow.focus();
-            printWindow.print();
-            printWindow.close();
-            toast.success(`${ordersDetails.length} etiqueta(s) enviada(s) a imprimir`);
-            resolve();
-          } catch (error) { reject(error); }
-        };
-        try {
-          printWindow.document.open();
-          printWindow.document.write(printContent);
-          printWindow.onload = printWhenLoaded;
-          printWindow.document.close();
-        } catch (error) { cleanup(); reject(error); }
-      });
-    } catch {
-      cancel();
-      if (operation.isCurrent?.()) toast.error("No se pudieron imprimir las etiquetas");
-    } finally {
-      operation.signal?.removeEventListener("abort", cancel);
-      operation.release();
-    }
+    openLabels({ orders: ordersDetails.map(labelRefOf), initialTab: "despacho" });
   };
 
   return (
@@ -1891,6 +1701,24 @@ export default function GuideDetailsModal({
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 )}
+                              {/* Guía de Shalom sin movimiento tras 24 h: crear otra para el mismo pedido */}
+                              {guide && canCheckReRegister(guide, order) && (
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <ShalomReRegisterButton
+                                    key={order.externalTrackingNumber}
+                                    snapshot={shalomSnapshots[order.externalTrackingNumber!]}
+                                    companyId={companyId || ""}
+                                    orderNumber={order.externalTrackingNumber!}
+                                    orderCode={order.shippingCode!}
+                                    orderLabel={order.orderNumber}
+                                    onConfirm={() => {
+                                      setReRegisterShalom(true);
+                                      setSelectedOrderIds(new Set([order.id]));
+                                      setShalomModalOpen(true);
+                                    }}
+                                  />
+                                </div>
+                              )}
                               {order.shalomStatus === "FALLIDO" &&
                                 isShalomCourier(guide?.courierName) && (
                                   <Button
@@ -2463,6 +2291,7 @@ export default function GuideDetailsModal({
                     <DinsidesPullButton
                       guideOrderIds={guide.orderIds}
                       orderIds={(selectedOrderIds.size > 0 ? ordersDetails.filter((o) => selectedOrderIds.has(o.id)) : ordersDetails).map((o) => o.id)}
+                      contextOrderIds={samePhoneOrderIds(ordersDetails, [...selectedOrderIds])}
                       hasSelection={selectedOrderIds.size > 0}
                       onDone={() => {
                         fetchGuide();
@@ -2509,6 +2338,8 @@ export default function GuideDetailsModal({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* FEAT-40 F5: fuera de DialogContent y de la carga o el error de la guía: una recarga no lo desmonta. */}
+      {labels.dialog}
 
       <ShalomShippingLabelsModal
         open={loaded && shalomLabelsOpen && isShalomCourier(guide?.courierName)}
@@ -2541,7 +2372,14 @@ export default function GuideDetailsModal({
         guideId={guideId || guide?.id || ""}
         companyId={companyId || ""}
         guide={guide}
-        onClose={() => setShalomModalOpen(false)}
+        reRegister={reRegisterShalom}
+        onClose={() => {
+          setShalomModalOpen(false);
+          if (reRegisterShalom) {
+            setReRegisterShalom(false);
+            setSelectedOrderIds(new Set());
+          }
+        }}
         orders={
           selectedOrderIds.size > 0
             ? ordersDetails.filter((o) => selectedOrderIds.has(o.id))

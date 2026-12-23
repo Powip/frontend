@@ -82,7 +82,7 @@ function tabProps(sales: ReturnType<typeof sale>[]) {
 
 const TABS: Array<[string, (sales: ReturnType<typeof sale>[]) => React.ReactElement]> = [
   ["Atención", (sales) => <AtencionTab sales={sales} actions={actions} />],
-  ["Preparados", (sales) => <PreparadosTab {...tabProps(sales)} />],
+  ["Preparados", (sales) => <PreparadosTab {...tabProps(sales)} dispatchLabels={{ templates: null }} />],
   ["En camino", (sales) => <TransitTab variant="camino" {...tabProps(sales)} />],
   ["Despachados", (sales) => <TransitTab variant="despachados" {...tabProps(sales)} />],
   ["Entregados", (sales) => <ClosedTab variant="entregados" {...tabProps(sales)} />],

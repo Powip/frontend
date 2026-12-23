@@ -407,7 +407,7 @@ export default function LeadDetailPanel({
                     <div className="space-y-2 rounded-md border border-orange-300 bg-orange-50 p-3 text-sm dark:bg-orange-950/20">
                       <p>
                         Este pedido está incompleto y todavía no se puede preparar. Se corrige en{" "}
-                        <strong>Atención al cliente &gt; Gestión CC &gt; pestaña Correcciones</strong>.
+                        <strong>Atención al cliente &gt; Gestión COD &gt; pestaña Correcciones</strong>.
                       </p>
                       {canReadLegacyOrders ? (
                         <Button asChild size="sm">

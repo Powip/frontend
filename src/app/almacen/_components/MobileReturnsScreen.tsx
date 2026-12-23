@@ -108,6 +108,10 @@ export default function MobileReturnsScreen() {
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-extrabold tracking-tight">Devoluciones por recibir</h1>
+      <p className="text-xs text-muted-foreground" data-testid="almacen-returns-tracked-note">
+        Los equipos con IMEI o serie no se reciben aquí: se registran en la computadora, en Ventas, al anular la venta
+        (ventana «Retorno físico»), donde se elige qué IMEI vuelve.
+      </p>
       {read ? (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {read.fromCache ? (

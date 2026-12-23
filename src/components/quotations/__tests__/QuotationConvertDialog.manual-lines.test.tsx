@@ -4,7 +4,11 @@ import { convertQuotation } from "@/services/quotationService";
 import { toast } from "sonner";
 import type { Quotation, QuotationLine } from "@/types/quotations";
 
-jest.mock("@/services/quotationService", () => ({ convertQuotation: jest.fn() }));
+jest.mock("@/services/quotationService", () => ({
+  convertQuotation: jest.fn(),
+  getQuotationUnitRequirements: jest.fn().mockResolvedValue({ inventoryId: null, lines: [] }),
+}));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: null }) }));
 jest.mock("@/services/leadPaymentsService", () => ({
   getLeadPaymentCapabilities: jest.fn(),
 }));

@@ -6,6 +6,7 @@ import axiosAuth from "@/lib/axiosAuth";
 import { API } from "@/lib/api";
 import SendToShalomModal from "@/components/shalom/SendToShalomModal";
 import type { ShippingGuide } from "@/components/modals/GuideDetailsModal";
+import { asShippingRecipient } from "@/utils/shippingRecipient";
 
 interface Loaded {
   guide: ShippingGuide;
@@ -38,7 +39,7 @@ export function ShalomRetrySend({
         ]);
         if (!active) return;
         if (!guide.data?.id) throw new Error("sin guía");
-        setLoaded({ guide: guide.data, orders: [{ ...receipt.data, id: sale.id }] });
+        setLoaded({ guide: guide.data, orders: [{ ...asShippingRecipient(receipt.data as { customer: object }), id: sale.id }] });
       } catch {
         if (!active) return;
         toast.error(`No se pudo abrir el envío de ${sale.orderNumber}. Revisa que tenga una guía de salida.`);

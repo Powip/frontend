@@ -40,10 +40,11 @@ import type { ProDefaults } from "@/features/shipping/types";
 import { printShippingGuide } from "@/utils/printShippingGuide";
 import { advancesAwaitingApproval } from "@/utils/guideOrderBalance";
 import { usePendingAdvanceGuard } from "@/components/shared/PendingAdvanceDialog";
-import { printOrderLabelsBatch, type OrderReceipt } from "@/utils/printOrderLabel";
+import type { OrderReceipt } from "@/utils/orderReceipt";
 import { saleReceiptUrl, requiresAuthenticatedSaleMutation } from "@/services/saleTrackingService";
 import type { ShippingGuide } from "@/components/modals/GuideDetailsModal";
 import ShalomShippingLabelsModal from "@/components/modals/ShalomShippingLabelsModal";
+import { useOrderLabelPrint } from "@/components/order-labels/useOrderLabelPrint";
 import { buildWhatsAppUrl } from "@/utils/whatsapp/build-whatsapp-url";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import type { ShalomAgencyOption } from "@/services/shalomService";
@@ -133,6 +134,8 @@ interface SendToShalomModalProps {
   /** Guía completa (ya cargada por el padre) para poder imprimir la "Guía de
    * salida" desde el modal de éxito sin tener que volver a pedirla. */
   guide?: ShippingGuide | null;
+  /** «Volver a registrar»: crea una guía nueva aunque el pedido ya tenga una (ya confirmado). */
+  reRegister?: boolean;
 }
 
 const extractRawShalomErrorMessage = (rawError: string): string => {
@@ -236,6 +239,7 @@ export default function SendToShalomModal({
   guideId,
   companyId: providedCompanyId,
   guide,
+  reRegister = false,
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
@@ -338,6 +342,15 @@ export default function SendToShalomModal({
       printAbort.current = null;
     };
   }, [printScopeKey]);
+
+  // FEAT-40 F5: «Imprimir etiquetas de despacho» abre el modal de etiquetas (Despacho, sin ganchos). P2(c): ese
+  // modal no sobrevive a este: se cierra al cerrar este modal, al cambiar de guía y al cambiar la empresa o el usuario.
+  // Una recarga de la guía o de los pedidos, o renovar el token, no está en la clave: Despacho no tiene ganchos que una
+  // recarga deje sin efecto, así que sigue abierto. El efecto cierra al limpiarse (cambia la clave o se desmonta).
+  const labels = useOrderLabelPrint();
+  const closeLabels = labels.close;
+  const labelsHostKey = JSON.stringify([open, companyId, guideId, auth?.company?.id, auth?.user?.id]);
+  useEffect(() => closeLabels, [labelsHostKey, closeLabels]);
 
   const [shipmentsData, setShipmentsData] = useState<Record<string, ShipmentEntry>>({});
 
@@ -750,6 +763,9 @@ export default function SendToShalomModal({
       quotedCurrency: "PEN",
       declaracionJurada: declaracionJurada === DECLARACION_JURADA_NINGUNA ? "" : declaracionJurada,
       ...extra,
+      // Va aquí para que también lo lleve el reintento con DNI: sin esto volvería la guía vieja.
+      // Sin `quotedAmount`: reemplazaría el costo de toda la guía de Powip con el de un solo pedido.
+      ...(reRegister && { reRegisterOrderIds: orderIds, quotedAmount: undefined }),
     });
     return res.data;
   };
@@ -820,8 +836,7 @@ export default function SendToShalomModal({
       // el costo real siempre quede registrado sin depender de ese paso
       // manual. Se usa el valor devuelto (no el estado `totalQuoted`) por
       // si React no re-renderizó todavía dentro de este mismo handler.
-      const quotedTotal =
-        totalQuoted ?? (await handleQuote({ silent: true }));
+      const quotedTotal = reRegister ? null : (totalQuoted ?? (await handleQuote({ silent: true })));
 
       const orderIds: string[] = orders.map((order) => order.id);
       const { summary, data: rawResults, errors: rawErrors, trackingData } = await sendShalomInGroups({
@@ -1332,13 +1347,11 @@ export default function SendToShalomModal({
     window.open(whatsappUrl, "_blank", "noopener,noreferrer");
   };
 
-  // Misma etiqueta pixel-perfect (QR + código de barras reales) que ya usa
-  // el modal de gestión del pedido (CustomerServiceModal → printOrderLabel) —
-  // antes esta pantalla armaba su propio HTML de etiqueta, más simple y sin
-  // los datos reales del pedido (totales, picking, tracking). El endpoint
-  // /receipt no viene precargado acá (solo se tiene `OrderHeader`), así que
-  // se busca por pedido antes de imprimir.
-  const handlePrintLabels = async () => {
+  // FEAT-40 F5: «Imprimir etiquetas de despacho» abre el modal de etiquetas en Despacho con los pedidos que salieron
+  // bien, en el orden de la pantalla. Sin ganchos (imprimir despacho no cambia el estado de ningún pedido) y sin
+  // `isCurrent`: la sesión la cubre el hook del modal. El modal carga los pedidos y las plantillas por su cuenta, así
+  // que acá no se piden recibos.
+  const handlePrintLabels = () => {
     const successfulOrders = getSuccessfulOrders();
 
     if (successfulOrders.length === 0) {
@@ -1346,7 +1359,6 @@ export default function SendToShalomModal({
       return;
     }
 
-    const scope = printScopeKey;
     const token = auth?.accessToken;
     if (!open || openedPrintOwner.current !== printOwnerKey || !companyId || companyId !== auth?.company?.id ||
       !auth?.user?.id || successfulOrders.some((order) =>
@@ -1355,53 +1367,17 @@ export default function SendToShalomModal({
       toast.error("La sesión o empresa cambió. Vuelve a abrir los pedidos para imprimir.");
       return;
     }
-    printAbort.current?.abort();
-    const controller = new AbortController();
-    printAbort.current = controller;
-    const generation = ++printGeneration.current;
-    const isCurrent = () => !controller.signal.aborted &&
-      currentPrintScope.current === scope && printGeneration.current === generation;
-    setPrintingLabels(true);
-
-    try {
-      const receipts = await Promise.all(
-        successfulOrders.map((order) =>
-          axios.get<OrderReceipt>(
-            saleReceiptUrl(API.ventas, order.id, order),
-            {
-              signal: controller.signal,
-              ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
-            },
-          ),
-        ),
-      );
-      if (!isCurrent()) return;
-      if (receipts.some(({ data }, index) => !data ||
-        data.orderId !== successfulOrders[index].id ||
-        (data.companyId !== undefined && data.companyId !== companyId) ||
-        (Number.isSafeInteger(successfulOrders[index].stockVersion) &&
-          Number.isSafeInteger(data.stockVersion) && data.stockVersion! < successfulOrders[index].stockVersion))) {
-        throw new Error("El comprobante no corresponde al pedido solicitado.");
-      }
-      await printOrderLabelsBatch(
-        successfulOrders.map((order, i) => ({
-          receipt: receipts[i].data,
-          orderHeader: order,
-        })),
-        auth?.company,
-        isCurrent,
-        controller.signal,
-      );
-      if (!isCurrent()) return;
-      toast.success(`${successfulOrders.length} etiqueta(s) enviadas a imprimir`);
-    } catch {
-      if (isCurrent()) toast.error("No se pudieron cargar los datos de los pedidos para imprimir");
-    } finally {
-      if (isCurrent()) {
-        setPrintingLabels(false);
-        printAbort.current = null;
-      }
-    }
+    // P6: el courier de la guía va como pista, para un pedido agregado a la guía sin courier propio (si no, saldría
+    // con la plantilla General); uno que ya trae courier se queda con el suyo.
+    labels.open({
+      initialTab: "despacho",
+      orders: successfulOrders.map(({ id, orderNumber }) => ({
+        id,
+        orderNumber,
+        courierId: guide?.courierId ?? null,
+        courier: guide?.courierName ?? null,
+      })),
+    });
   };
 
   return (
@@ -2211,6 +2187,8 @@ export default function SendToShalomModal({
       </DialogContent>
     </Dialog>
     {advanceDialog}
+    {/* FEAT-40 F5: fuera de DialogContent y de las ramas de la pantalla (sin pedidos, éxito, configuración): un cambio de paso no lo desmonta. */}
+    {labels.dialog}
     <ShalomShippingLabelsModal
       open={open && shalomLabelsOpen && companyId === auth?.company?.id && openedPrintOwner.current === printOwnerKey}
       onClose={() => setShalomLabelsOpen(false)}

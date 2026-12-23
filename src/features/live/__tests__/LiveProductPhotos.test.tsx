@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError, AxiosHeaders } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import LiveProductPhotos from "../LiveProductPhotos";
 import {
   addContentPhoto,
@@ -148,5 +149,66 @@ describe("Fotos que se ven en el live (FEAT-32 M7, spec §7.13)", () => {
     );
     await screen.findByRole("button", { name: "Volver a las 3 primeras" });
     expect(chosenUrls()).toEqual(["https://cdn.test/2.jpg"]);
+  });
+});
+
+describe("«＋ Subir nueva» con varias fotos", () => {
+  const file = (name: string, type = "image/jpeg") => new File(["x"], name, { type });
+  const input = () => screen.getByLabelText("Subir nueva foto");
+
+  beforeEach(() => {
+    jest.mocked(uploadImage).mockImplementation(async (f) => `https://cdn.test/${f.name}`);
+    jest.mocked(addContentPhoto).mockImplementation(async (_id, body) => ({ ...photo(20, body.fileName), url: body.url }));
+  });
+
+  it("sube todas, una tras otra, muestra el avance y elige hasta 3", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    jest.mocked(uploadImage).mockImplementation(async (f) => {
+      if (f.name === "b.jpg") await gate;
+      return `https://cdn.test/${f.name}`;
+    });
+    const { last } = renderPhotos({ ...VIEW, media: [photo(0)] }, [photo(0)]);
+    await screen.findByText("Fotos del producto (1)");
+    expect(input()).toHaveAttribute("multiple");
+    await user.upload(input(), [file("a.jpg"), file("b.jpg"), file("c.jpg")]);
+    expect(await screen.findByText("Subiendo 2 de 3")).toBeInTheDocument();
+    expect(input()).toBeDisabled();
+    expect(last().uploading).toBe(true);
+    expect(uploadImage).toHaveBeenCalledTimes(2);
+    release();
+    await screen.findByText("Fotos del producto (4)");
+    await waitFor(() => expect(last().uploading).toBe(false));
+    expect(jest.mocked(addContentPhoto).mock.calls.map((call) => call[1].fileName)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    expect(chosenUrls()).toEqual(["https://cdn.test/0.jpg", "https://cdn.test/a.jpg", "https://cdn.test/b.jpg"]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith("3 fotos guardadas en la galería del producto.");
+  });
+
+  it("con la galería casi llena sube las que caben y dice cuántas quedaron fuera", async () => {
+    const user = userEvent.setup();
+    renderPhotos({ ...VIEW, media: Array.from({ length: 10 }, (_, n) => photo(n)) });
+    await screen.findByText("Fotos del producto (10)");
+    await user.upload(input(), [file("a.jpg"), file("b.jpg"), file("c.jpg"), file("d.jpg"), file("e.jpg")]);
+    await screen.findByText("Fotos del producto (12)");
+    expect(uploadImage).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("La galería admite 12 fotos: 3 quedaron fuera.");
+  });
+
+  it("si una falla, las demás siguen y el mensaje dice cuál", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    jest.mocked(uploadImage).mockImplementation(async (f) => {
+      if (f.name === "b.jpg") throw new Error("sin red");
+      return `https://cdn.test/${f.name}`;
+    });
+    const { last } = renderPhotos();
+    await screen.findByText("Fotos del producto (4)");
+    await user.upload(input(), [file("a.jpg"), file("x.gif", "image/gif"), file("b.jpg"), file("c.jpg")]);
+    await screen.findByText("Fotos del producto (6)");
+    await waitFor(() => expect(last().uploading).toBe(false));
+    expect(screen.getByRole("alert")).toHaveTextContent("«x.gif» no es JPG, PNG ni WebP.");
+    expect(screen.getByRole("alert")).toHaveTextContent("«b.jpg»:");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("quedaron fuera");
   });
 });

@@ -233,7 +233,18 @@ export default function AddProductsModal({
       onProductsAdded?.();
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al agregar productos");
+      // El mensaje del servidor explica por qué no se pudo; el de axios es solo el código HTTP.
+      const failure = err as {
+        isAxiosError?: boolean;
+        message?: string;
+        response?: { data?: { message?: string | string[] } };
+      };
+      const serverMessage = failure.response?.data?.message;
+      toast.error(
+        (Array.isArray(serverMessage) ? serverMessage.join(", ") : serverMessage) ||
+          (!failure.isAxiosError && failure.message) ||
+          "No se pudieron agregar los productos. Vuelve a intentarlo.",
+      );
     } finally {
       setSubmitting(false);
     }

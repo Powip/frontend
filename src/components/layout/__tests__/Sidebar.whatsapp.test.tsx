@@ -1,9 +1,10 @@
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../Sidebar";
 
 let mockEmail = "joel@aranni.com.pe";
+let mockCrmAllowed = false;
 const mockCompanyOwner = "otro-dueno";
 let mockRole = "ADMINISTRADOR";
 let mockApprovalRequired = false;
@@ -21,7 +22,7 @@ jest.mock("@/services/commercialLeadsService", () => ({
 jest.mock("@/services/advertisingV22Service", () => ({
   adsGet: async () => ({ capabilities: { view: false } }),
 }));
-jest.mock("@/services/crmPlanService", () => ({ getCrmAccess: async () => ({ allowed: false }) }));
+jest.mock("@/services/crmPlanService", () => ({ getCrmAccess: async () => ({ allowed: mockCrmAllowed }) }));
 jest.mock("@/components/whatsapp/WhatsAppNotificationsBell", () => ({
   WhatsAppNotificationsBell: () => <div data-testid="wa-bell" />,
 }));
@@ -67,13 +68,18 @@ const whatsappLinks = () =>
     .queryAllByRole("link")
     .filter((link) => link.getAttribute("href")?.startsWith("/configuracion/whatsapp"));
 
-it("Joel ve el enlace de WhatsApp y la campanita", () => {
-  mount("joel@aranni.com.pe");
-  expect(whatsappLinks()).toHaveLength(1);
-  expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
+it("quien entra al CRM ve el enlace de WhatsApp y la campanita, sin importar el correo", async () => {
+  mockCrmAllowed = true;
+  try {
+    mount("demo@tienda.pe");
+    await waitFor(() => expect(whatsappLinks()).toHaveLength(1));
+    expect(screen.getByTestId("wa-bell")).toBeInTheDocument();
+  } finally {
+    mockCrmAllowed = false;
+  }
 });
 
-it.each(["demo@tienda.pe", "cuentaprueba@gmail.com"])("%s (admin sin WhatsApp) no ve enlace, pero sí la campanita", (email) => {
+it.each(["joel@aranni.com.pe", "demo@tienda.pe"])("%s sin CRM no ve enlace, pero sí la campanita", (email) => {
   mount(email);
   expect(screen.getByRole("link", { name: "Usuarios y roles" })).toBeInTheDocument();
   expect(whatsappLinks()).toHaveLength(0);

@@ -35,6 +35,7 @@ import type {
   WhatsAppConversationDetail,
   WhatsAppConversationFilters,
   WhatsAppConversationListPage,
+  WhatsAppConversationSummary,
 } from "@/features/whatsapp/models/conversation.model";
 import type { WhatsAppResourceState as ResourceState } from "@/features/whatsapp/models/resource-state.model";
 import type { WhatsAppTemplate } from "@/features/whatsapp/models/template.model";
@@ -80,6 +81,8 @@ export interface ConversationsViewProps {
   canPersistAutoReply: boolean;
   onSaveAutoReply?: (values: AutoReplyValues) => void;
   onOpenOrder: (orderId: string) => void;
+  /** CRM v16: con Ventas por chat, «Abrir en Bandeja» en las tarjetas de Respondió. */
+  onOpenInInbox?: (conversation: WhatsAppConversationSummary) => void;
   now?: Date;
 }
 
@@ -159,6 +162,7 @@ export function ConversationsView({
   canPersistAutoReply,
   onSaveAutoReply,
   onOpenOrder,
+  onOpenInInbox,
   now,
 }: ConversationsViewProps) {
   const [displayedId, setDisplayedId] = useState<string | null>(selectedConversationId);
@@ -231,6 +235,7 @@ export function ConversationsView({
               board={data}
               now={renderNow}
               onOpen={openConversation}
+              onOpenInInbox={onOpenInInbox}
               onLoadMore={onLoadMoreColumn}
             />
           )}

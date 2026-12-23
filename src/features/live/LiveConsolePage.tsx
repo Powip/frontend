@@ -7,6 +7,7 @@ import LiveAdvisors from "./LiveAdvisors";
 import LiveSellersPanel from "./LiveSellersPanel";
 import { liveLinks } from "./liveLinks";
 import LiveProductsTable from "./LiveProductsTable";
+import LivePromosStatus from "./LivePromosStatus";
 
 import {
   ExternalLink,
@@ -808,6 +809,11 @@ function ScopedLiveConsolePage({
                   </LiveEmpty>
                 )}
               </LivePanel>
+              {canManage && storeId ? (
+                <div className="mt-5">
+                  <LivePromosStatus storeId={storeId} />
+                </div>
+              ) : null}
             </TabsContent>
             <TabsContent value="sellers" className="space-y-5">
               {canManage && storeId ? (

@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CcShalomAgencyPicker } from "@/components/atencion-cliente/cc-v2/CcShalomAgencyPicker";
 import type { Sale } from "./types";
 import {
   deliveryTypeLabel,
@@ -38,6 +39,7 @@ export function GuideEligibilityDialog({
   onClose,
   onContinue,
   onEditDeliveryType,
+  onAgencySaved,
 }: {
   open: boolean;
   sales: Sale[];
@@ -45,6 +47,8 @@ export function GuideEligibilityDialog({
   onClose: () => void;
   onContinue: (eligible: Sale[]) => void;
   onEditDeliveryType: (sale: Sale) => void;
+  /** Se guardó la agencia de Shalom de un pedido «Por confirmar»: la pantalla recarga los pedidos. */
+  onAgencySaved?: () => void;
 }) {
   const { eligible, blocked } = splitGuideEligibility(sales);
   const single = sales.length === 1 ? sales[0] : null;
@@ -142,7 +146,7 @@ export function GuideEligibilityDialog({
           {blocked.map(({ sale, reason }) => (
             <li
               key={sale.id}
-              className="flex items-center justify-between gap-3 rounded-lg border p-2.5 text-sm"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5 text-sm"
             >
               <div>
                 <div className="font-semibold">{sale.orderNumber}</div>
@@ -150,6 +154,20 @@ export function GuideEligibilityDialog({
                   {guideBlockReasonLabel(reason, sale)}
                 </div>
               </div>
+              {reason === "SHALOM_AGENCY_PENDING" && (
+                <div className="w-full basis-full text-xs" data-testid={`shalom-agencia-pendiente-${sale.id}`}>
+                  <p className="mb-1 text-muted-foreground">
+                    Elige la agencia de Shalom donde recogerá el cliente. Sin agencia no se puede generar ni enviar la guía.
+                  </p>
+                  <CcShalomAgencyPicker
+                    orderId={sale.id}
+                    location={{ department: sale.city, province: sale.province, district: sale.district }}
+                    current={sale.deliveryAgency}
+                    editable
+                    onSaved={() => onAgencySaved?.()}
+                  />
+                </div>
+              )}
               {reason === "PICKUP_IN_STORE" && (
                 <Button
                   size="sm"

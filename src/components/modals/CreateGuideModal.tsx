@@ -527,7 +527,7 @@ export default function CreateGuideModal({
                   <tr className="text-left">
                     <th className="px-3 py-2 font-medium">Pedido</th>
                     <th className="px-3 py-2 font-medium">Destino</th>
-                    <th className="px-3 py-2 text-right font-medium">Cobrado al cliente</th>
+                    <th className="px-3 py-2 text-right font-medium">Envío cobrado al cliente</th>
                     <th className="px-3 py-2 font-medium">Costo de envío (logística)</th>
                     <th className="px-3 py-2 text-right font-medium">Margen</th>
                   </tr>

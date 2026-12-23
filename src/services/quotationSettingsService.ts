@@ -12,11 +12,13 @@ export async function saveQuotationSettings(
   storeId: string,
   version: number,
   destinations: QuotationPaymentDestination[],
+  layawayDays?: number,
 ) {
   return (
     await axiosAuth.put<QuotationSettings>(`${base}/${encodeURIComponent(storeId)}`, {
       version,
       destinations,
+      ...(layawayDays === undefined ? {} : { layawayDays }),
     })
   ).data;
 }

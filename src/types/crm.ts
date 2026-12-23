@@ -1,3 +1,5 @@
+import type { ChatQueue, QueueCount, StoreCount } from "./crmQueues";
+
 export type ConversationStatus = "open" | "closed";
 export type MessageDirection = "in" | "out";
 export type MessageStatus =
@@ -61,6 +63,18 @@ export interface Conversation {
   tags: string[];
   /** Tienda del canal por el que entró el chat (null = canal sin tienda). */
   storeId?: string | null;
+  /** Cola de la Bandeja (v16) y «Por qué te llegó». Sin colas activas viene «venta». */
+  queue?: ChatQueue;
+  queueReasonCode?: string | null;
+  queueReasonText?: string | null;
+  queueChangedAt?: string | null;
+  /** v16: regla con la que Pau pasó el chat a Rescate y cuándo. */
+  rescueRule?: string | null;
+  rescuedAt?: string | null;
+  /** v16: quién pausó a Pau en este chat y cuándo (null = no hay pausa explícita). */
+  pauPausedBy?: string | null;
+  pauPausedAt?: string | null;
+  assignedAt?: string | null;
 }
 
 /** Nivel del usuario en el CRM; lo decide el servidor (`GET /crm/me`). */
@@ -134,6 +148,8 @@ export interface ConversationListParams {
   tag?: string;
   /** Sin valor = todas las tiendas. */
   storeId?: string;
+  /** Cola de la Bandeja (solo con colas activas). */
+  queue?: ChatQueue;
   /** Varios números por tienda: un número o una vendedora. */
   channelAccountId?: string;
   assignedUserId?: string;
@@ -157,6 +173,12 @@ export interface InboxSummary {
   /** POWIP Links sin pagar y su monto. */
   pendingLinks?: number;
   pendingLinksAmount?: number;
+  /** Colas por negocio (v16): apagadas = sin botones de cola ni pestañas de tienda. */
+  queuesEnabled?: boolean;
+  /** Colas que este usuario puede ver, con sus chats abiertos (en la tienda elegida). */
+  queues?: QueueCount[];
+  /** Chats abiertos por tienda (en la cola elegida). */
+  stores?: StoreCount[];
   /** Cobrado hoy en pedidos nacidos del chat. */
   collectedToday?: number;
   /** Ventas distintas cobradas hoy por chat. */
@@ -254,6 +276,10 @@ export interface ChatQuoteLineInput {
   isPack?: boolean;
   isGift?: boolean;
   imageUrl?: string;
+  /** Pack de Core (CRM v16, 18.2); `isPack` es el combo de la cotización. */
+  corePack?: boolean;
+  /** Tallas de un pack «a elegir»: una variante por prenda (suma = cantidad del componente). */
+  packChoice?: Array<{ slot: number; variantId: string; quantity?: number }>;
 }
 
 /** Pedido armado en el chat; el servidor del CRM crea la cotización en Core. */
@@ -567,7 +593,24 @@ export type PauCapability =
   | "documents"
   | "catalog"
   | "material"
-  | "discounts";
+  | "discounts"
+  // CRM v16 (17.5): Pau usa lo mismo que el equipo.
+  | "rompeVisto"
+  | "rompeVistoClose"
+  | "rompeVistoMin"
+  | "packsUpsell"
+  | "quickReplies"
+  | "codConfirm";
+
+/** «Si la tienda vende solo con Pau» (17.5). */
+export type SoloPauNotice = "pau_avisa" | "admin";
+export interface SoloPauConfig {
+  rescate: SoloPauNotice;
+  reclamo: SoloPauNotice;
+  /** Recordatorios por WhatsApp a un COD sin caller (1 a 5). */
+  codReminders: number;
+  codNoAnswer: "admin" | "anular";
+}
 export type PauModelTask = "chat" | "audio" | "summary" | "image";
 
 export interface PauConfig {
@@ -591,6 +634,8 @@ export interface PauConfig {
     collectionTo: string;
   };
   capabilities: Record<PauCapability, boolean>;
+  /** Un servidor anterior a 17.5 no lo envía: la pantalla usa los valores por defecto. */
+  soloPau: SoloPauConfig;
   reminders: Array<{ after: string; text: string }>;
   handoff: {
     asksPerson: boolean;

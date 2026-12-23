@@ -85,7 +85,7 @@ export function OlvaResultsPanel({
             ) : (
               <Printer className="mr-2 size-4" />
             )}
-            Imprimir etiquetas
+            Imprimir etiquetas de despacho
           </Button>
           {onPrintGuide ? (
             <Button

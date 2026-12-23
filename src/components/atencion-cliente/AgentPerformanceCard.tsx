@@ -7,7 +7,8 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { AgentePerformanceKpis } from "@/interfaces/IOrder";
-import { toggleAgenteCcStatus, toggleMiCcStatus } from "@/services/agentesService";
+import { setAsesoraActivaCc, toggleAgenteCcStatus, toggleMiCcStatus } from "@/services/agentesService";
+import { apiErrorMessage } from "@/lib/orderStock";
 
 interface Props {
   agente: AgentePerformanceKpis;
@@ -15,6 +16,8 @@ interface Props {
   isSupervisor: boolean;
   accessToken: string;
   storeId: string;
+  /** Administrador de Gestión CC: pausa o activa a otras asesoras y libera sus pedidos. */
+  esGestor?: boolean;
 }
 
 function formatCurrency(value: number): string {
@@ -35,26 +38,40 @@ export function AgentPerformanceCard({
   isSupervisor,
   accessToken,
   storeId,
+  esGestor = false,
 }: Props) {
   const [loading, setLoading] = useState(false);
   const queryClient = useQueryClient();
 
   const isOwnCard = agente.id === currentUserId;
-  const canToggle = isOwnCard || isSupervisor;
+  const canToggle = isOwnCard || isSupervisor || esGestor;
 
   async function handleToggle(checked: boolean) {
     if (!canToggle) return;
     setLoading(true);
     try {
+      let liberados = 0;
       if (isOwnCard) {
         await toggleMiCcStatus(accessToken, { ccActivo: checked });
+      } else if (esGestor) {
+        // ms-ventas pausa, devuelve sus pedidos abiertos a la bolsa y deja de repartirle.
+        ({ liberados } = await setAsesoraActivaCc(agente.id, checked));
       } else {
         await toggleAgenteCcStatus(accessToken, agente.id, { ccActivo: checked });
       }
-      await queryClient.invalidateQueries({ queryKey: ["cc-agentes-kpis"] });
-      toast.success(`Agente ${checked ? "activado" : "desactivado"}`);
-    } catch {
-      toast.error("No se pudo cambiar el estado del agente");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["cc-agentes-kpis"] }),
+        queryClient.invalidateQueries({ queryKey: ["cc-asignacion"] }),
+      ]);
+      toast.success(
+        checked
+          ? "Asesora activada: recibirá pedidos nuevos"
+          : liberados > 0
+            ? `Asesora pausada: ${liberados} pedido(s) volvieron a la bolsa común`
+            : "Asesora pausada: ya no recibirá pedidos nuevos",
+      );
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "No se pudo cambiar el estado del agente"));
     } finally {
       setLoading(false);
     }
