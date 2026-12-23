@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { exportarPlanilla } from "@/services/equipoCompService";
 import type {
   ComisionFila,
   EquipoArea,
@@ -17,6 +18,7 @@ import type {
 } from "@/services/equipoService";
 import { aprobarComisiones, getEquipoResumen } from "@/services/equipoService";
 import { CompLiquidacion } from "./comp/CompLiquidacion";
+import { CompSeguimiento } from "./comp/CompSeguimiento";
 import {
   Avatar,
   Barra,
@@ -47,15 +49,36 @@ import {
   resumenACsv,
 } from "./equipoFormat";
 
-type Tab = "resumen" | "area" | "comisiones";
+type Tab = "resumen" | "area" | "comisiones" | "seguimiento";
 type FiltroArea = "todos" | EquipoArea;
 
 export function CuotasScreen() {
+  return (
+    <EquipoFrame
+      titulo="Cuotas y comisiones"
+      descripcion="Metas del mes, ritmo de cada colaborador y comisiones por aprobar."
+      soloAdmin
+      permiteAprobador
+    >
+      {({ esAdmin }) => <Cuotas esAdmin={esAdmin} />}
+    </EquipoFrame>
+  );
+}
+
+/** El aprobador ve solo Comisiones y Seguimiento del año (el resumen de cuotas es del administrador). */
+function Cuotas({ esAdmin }: { esAdmin: boolean }) {
   const [periodo, setPeriodo] = useState(periodoActual);
-  const [tab, setTab] = useState<Tab>("resumen");
+  const [tabElegida, setTab] = useState<Tab>(esAdmin ? "resumen" : "comisiones");
+  const tab: Tab =
+    !esAdmin && (tabElegida === "resumen" || tabElegida === "area") ? "comisiones" : tabElegida;
   const resumen = useQuery({
     queryKey: EQUIPO_KEYS.resumen(periodo),
     queryFn: () => getEquipoResumen(periodo),
+    enabled: esAdmin,
+  });
+  const planilla = useMutation({
+    mutationFn: () => exportarPlanilla(periodo),
+    onError: (e) => toast.error(errorTexto(e, "No se pudo exportar la planilla.")),
   });
   const nombre = useNombres();
 
@@ -69,30 +92,46 @@ export function CuotasScreen() {
   };
 
   return (
-    <EquipoFrame
-      titulo="Cuotas y comisiones"
-      descripcion="Metas del mes, ritmo de cada colaborador y comisiones por aprobar."
-      soloAdmin
-      acciones={
-        <>
-          <PeriodoSelect value={periodo} onChange={setPeriodo} />
-          <Button variant="outline" size="sm" onClick={exportar} disabled={!resumen.data}>
-            <Download /> Exportar
-          </Button>
-        </>
-      }
-    >
-      <SubTabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: "resumen", label: "Resumen del equipo" },
-          { id: "area", label: "Por área" },
-          { id: "comisiones", label: "Comisiones" },
-        ]}
-      />
-      {resumen.isLoading && tab !== "comisiones" && <Skeleton className="h-64 w-full rounded-xl" />}
-      {resumen.isError && (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SubTabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            ...(esAdmin
+              ? [
+                  { id: "resumen" as const, label: "Resumen del equipo" },
+                  { id: "area" as const, label: "Por área" },
+                ]
+              : []),
+            { id: "comisiones", label: "Comisiones" },
+            { id: "seguimiento", label: "Seguimiento del año" },
+          ]}
+        />
+        {tab !== "seguimiento" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <PeriodoSelect value={periodo} onChange={setPeriodo} />
+            {esAdmin && (tab === "resumen" || tab === "area") && (
+              <Button variant="outline" size="sm" onClick={exportar} disabled={!resumen.data}>
+                <Download /> Exportar resumen
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => planilla.mutate()}
+              disabled={planilla.isPending}
+            >
+              {planilla.isPending ? <Loader2 className="animate-spin" /> : <Download />} Exportar
+              planilla
+            </Button>
+          </div>
+        )}
+      </div>
+      {resumen.isLoading && (tab === "resumen" || tab === "area") && (
+        <Skeleton className="h-64 w-full rounded-xl" />
+      )}
+      {resumen.isError && (tab === "resumen" || tab === "area") && (
         <Vacio texto={errorTexto(resumen.error, "No se pudo cargar el resumen del equipo.")} />
       )}
       {resumen.data && tab === "resumen" && <ResumenTab data={resumen.data} nombre={nombre} />}
@@ -104,7 +143,8 @@ export function CuotasScreen() {
           sinEsquema={resumen.data && <ComisionesTab data={resumen.data} nombre={nombre} />}
         />
       )}
-    </EquipoFrame>
+      {tab === "seguimiento" && <CompSeguimiento />}
+    </>
   );
 }
 

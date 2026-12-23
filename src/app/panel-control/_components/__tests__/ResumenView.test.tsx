@@ -12,6 +12,8 @@ import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel
 import { PanelShell } from "../shell/PanelShell";
 
 const toastInfo = jest.fn();
+// El bloque Equipo pide su propio acceso a ms-ventas; aquí se prueba solo el Resumen.
+jest.mock("@/features/equipo/EquipoResumenCard", () => ({ EquipoResumenCard: () => null }));
 jest.mock("sonner", () => ({
   toast: { info: (...args: unknown[]) => toastInfo(...args), success: jest.fn(), error: jest.fn() },
 }));

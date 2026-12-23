@@ -1738,7 +1738,7 @@ function ConceptosPropios({
       ) : (
         <div className="space-y-2">
           {lista.map((k) => {
-            const v = c.conc[k.id] ?? { on: false, monto: 0 };
+            const v = c.conc[k.id] ?? { on: false, monto: k.monto ?? 0 };
             const set = (p: Partial<typeof v>) =>
               upd((x) => ({ ...x, conc: { ...x.conc, [k.id]: { ...v, ...p } } }));
             return (

@@ -26,6 +26,11 @@ import {
   getHistorialCambios,
   guardarColaborador,
 } from "@/services/equipoService";
+import { CompColaboradores } from "./comp/CompColaboradores";
+import { CompConceptos } from "./comp/CompConceptos";
+import { CompHistorial } from "./comp/CompHistorial";
+import { CompMetas } from "./comp/CompMetas";
+import { CompReglas } from "./comp/CompReglas";
 import {
   Avatar,
   EQUIPO_KEYS,
@@ -38,8 +43,6 @@ import {
   usePersonasEmpresa,
   Vacio,
 } from "./EquipoUi";
-import { CompColaboradores } from "./comp/CompColaboradores";
-import { CompReglas } from "./comp/CompReglas";
 import {
   AREA_LABEL,
   areaDeRol,
@@ -115,32 +118,62 @@ export function inputDe(
   };
 }
 
+type TabConfig = "comisiones" | "metas" | "conceptos" | "reglas" | "config" | "historial";
+const TABS_CONFIG: TabConfig[] = [
+  "comisiones",
+  "metas",
+  "conceptos",
+  "reglas",
+  "config",
+  "historial",
+];
+
 export function ConfiguracionScreen() {
-  const [tab, setTab] = useState<"comisiones" | "reglas" | "config" | "historial">("comisiones");
+  const [tab, setTab] = useState<TabConfig>("comisiones");
   const [periodo, setPeriodo] = useState(periodoActual);
+  // Enlaces directos: /equipo/configuracion?tab=conceptos (p. ej. «Crear uno» desde el editor).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as TabConfig | null;
+    if (t && TABS_CONFIG.includes(t)) setTab(t);
+  }, []);
   return (
     <EquipoFrame
       titulo="Configuración de colaboradores"
-      descripcion="Cuotas, comisiones y funciones de cada persona. Los cambios quedan en el historial."
+      descripcion="Comisiones, metas por mes, conceptos y reglas del equipo. Los cambios quedan en el historial."
       soloAdmin
+      permiteAprobador
       acciones={
         tab === "config" ? <PeriodoSelect value={periodo} onChange={setPeriodo} /> : undefined
       }
     >
-      <SubTabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { id: "comisiones", label: "Comisiones" },
-          { id: "reglas", label: "Reglas generales" },
-          { id: "config", label: "Metas y funciones" },
-          { id: "historial", label: "Historial de cambios" },
-        ]}
-      />
-      {tab === "comisiones" && <CompColaboradores />}
-      {tab === "reglas" && <CompReglas />}
-      {tab === "config" && <Configuracion periodo={periodo} />}
-      {tab === "historial" && <HistorialCambios />}
+      {({ esAdmin }) => {
+        // El aprobador ve todo en solo lectura; «Metas y funciones» (v1) es solo del administrador.
+        const actual = !esAdmin && tab === "config" ? "comisiones" : tab;
+        return (
+          <>
+            <SubTabs
+              value={actual}
+              onChange={setTab}
+              items={[
+                { id: "comisiones", label: "Colaboradores" },
+                { id: "metas", label: "Metas por mes" },
+                { id: "conceptos", label: "Conceptos del negocio" },
+                { id: "reglas", label: "Reglas generales" },
+                ...(esAdmin ? [{ id: "config" as const, label: "Metas y funciones" }] : []),
+                { id: "historial", label: "Historial" },
+              ]}
+            />
+            {actual === "comisiones" && <CompColaboradores soloLectura={!esAdmin} />}
+            {actual === "metas" && <CompMetas />}
+            {actual === "conceptos" && <CompConceptos soloLectura={!esAdmin} />}
+            {actual === "reglas" && <CompReglas soloLectura={!esAdmin} />}
+            {actual === "config" && <Configuracion periodo={periodo} />}
+            {actual === "historial" && (
+              <CompHistorial extra={esAdmin ? <HistorialCambios /> : undefined} />
+            )}
+          </>
+        );
+      }}
     </EquipoFrame>
   );
 }

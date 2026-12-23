@@ -99,7 +99,7 @@ import { WhatsAppNotificationsBell } from "@/components/whatsapp/WhatsAppNotific
 import { useCreditNoteApprovalSettings } from "@/features/sunat/credit-note-request/use-credit-note-requests";
 import { isCompanyAdminRole } from "@/lib/purchaseOrders";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
-import { useEquipoAcceso } from "@/features/equipo/EquipoUi";
+import { useCompRol, useEquipoAcceso } from "@/features/equipo/EquipoUi";
 import { usePosAcceso } from "@/features/pos/PosUi";
 import { AnticiposMetaBadge, useAnticiposAcceso } from "@/features/anticipos/AnticiposUi";
 import PowipLogoMini from "./logo-mini";
@@ -469,6 +469,7 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
           { name: "Campañas", href: "/equipo/campanas", icon: Trophy },
           { name: "Notas al equipo", href: "/equipo/notas", icon: StickyNote },
           { name: "Config. colaboradores", href: "/equipo/configuracion", icon: SlidersHorizontal },
+          { name: "Lo que llega a Administración", href: "/equipo/administracion", icon: Landmark },
           { name: "Mi rendimiento", href: "/equipo/mi-rendimiento", icon: TrendingUp },
         ],
       },
@@ -606,6 +607,9 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);
   const isTeamAdmin = equipoAcceso.data?.esAdmin === true;
+  // Quien aprueba comisiones (lo marca el dueño en Reglas generales) ve Cuotas y Configuración en solo lectura.
+  const compRol = useCompRol(!!equipoAcceso.data && !isTeamAdmin);
+  const isTeamAprobador = isTeamAdmin || compRol.data?.esAprobador === true;
   // Punto de Venta: misma regla, lo decide ms-ventas (GET /pos/acceso).
   const posAcceso = usePosAcceso(!courierOnly);
   // Anticipos: misma regla, lo decide ms-ventas (GET /anticipos/acceso, lista ANTICIPOS_ACCESS_EMAILS).
@@ -654,6 +658,8 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
             if (courierOnly) return !!child.href && hasRouteAccess(child.href, auth?.user, routeExtras);
             // Módulo Repartidor: solo la lista de correos del módulo (Joel) y, en Códigos de entrega, además el dueño.
             // Equipo: las pantallas de administración solo al dueño; «Mi rendimiento» a todo el equipo habilitado.
+            if (child.href === "/equipo/cuotas" || child.href === "/equipo/configuracion")
+              return isTeamAprobador;
             if (child.href?.startsWith("/equipo/") && child.href !== "/equipo/mi-rendimiento")
               return isTeamAdmin;
             if (child.href?.startsWith("/punto-de-venta/"))

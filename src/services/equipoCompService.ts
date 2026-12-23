@@ -48,6 +48,8 @@ export interface Concepto {
   metr: string;
   remun: boolean;
   destino: "comision" | "basico";
+  /** Monto (o %) que se propone al activarlo en un colaborador. */
+  monto?: number;
 }
 
 export interface KpiCfg {
@@ -875,6 +877,8 @@ export async function crearFeedback(body: {
   compromiso?: string;
   vence?: string;
   visible?: boolean;
+  /** Día que representa la semana del feedback (por defecto hoy). */
+  fecha?: string;
 }): Promise<{ id: string }> {
   const { data } = await axiosAuth.post(`${base()}/feedback`, body);
   return data;
