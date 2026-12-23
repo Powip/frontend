@@ -55,7 +55,7 @@ import {
   LiveReservationTimer,
 } from "./LiveShared";
 import { type LiveProductGroup, groupLiveProducts, isActiveReservation } from "./liveGroups";
-// FEAT-32 M7: las hasta 3 fotos del live se eligen de la galería del producto (ms-products).
+// FEAT-32 M7: las fotos del live (hasta 12) se eligen de la galería del producto (ms-products).
 import LiveProductPhotos, { type LivePhotosChange } from "./LiveProductPhotos";
 import { saveLivePhotos, type LivePhotoInput } from "@/services/productContentService";
 import {

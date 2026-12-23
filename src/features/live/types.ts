@@ -68,7 +68,7 @@ export interface LiveProduct {
   packComponents?: { variantId: string; quantity: number }[];
   /**
    * FEAT-32 M7 — contenido del producto en la vitrina (igual en todas sus variantes). En `/live`, `photos` son
-   * las hasta 3 fotos del live; en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
+   * las fotos del live (hasta 12); en `/catalogo`, las del Catálogo web. Ausente si ms-products no respondió.
    */
   content?: LiveProductContent;
 }
