@@ -100,7 +100,7 @@ function GuiasPageInner() {
             <TabsTrigger
               key={t.key}
               value={t.key}
-              className="flex-1 gap-1.5 rounded-lg px-3 py-2.5 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+              className="flex-1 gap-1.5 rounded-lg px-3 py-2.5 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
             >
               {t.icon}
               {t.label}
