@@ -1,5 +1,5 @@
 import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { getPublicLive, reserveLiveProduct } from "../liveService";
+import { getPublicLive, identifyLiveCustomer, reserveLiveProduct } from "../liveService";
 import PublicLivePage from "../PublicLivePage";
 import type { LiveProduct, LivePublicData } from "../types";
 
@@ -10,6 +10,7 @@ jest.mock("../liveService", () => ({
   ...jest.requireActual("../liveService"),
   getPublicLive: jest.fn(),
   reserveLiveProduct: jest.fn(),
+  identifyLiveCustomer: jest.fn(),
   liveVisitorToken: jest.fn(() => "visitor-private"),
 }));
 
@@ -64,9 +65,11 @@ const pick = (size: string) => {
 const addAnother = () => fireEvent.click(card().getByRole("button", { name: /Agregar otra talla/ }));
 const sent = () => (reserveLiveProduct as jest.Mock).mock.calls.map((call) => [call[2].variantId, call[2].quantity]);
 
-async function open(products: LiveProduct[], maxReservedUnits?: number) {
-  (getPublicLive as jest.Mock).mockResolvedValue(base(products, maxReservedUnits));
+async function open(products: LiveProduct[], maxReservedUnits?: number, known = true) {
+  const data = base(products, maxReservedUnits);
+  (getPublicLive as jest.Mock).mockResolvedValue(known ? data : { ...data, customer: undefined });
   render(<PublicLivePage storeId="store" />);
+  if (!known) fireEvent.click(await screen.findByRole("button", { name: /Solo quiero mirar primero/ }));
   await screen.findByRole("article", { name: "Vestido" });
 }
 
@@ -164,5 +167,20 @@ describe("catálogo del live: varias tallas en un solo «Separar»", () => {
     expect(card().queryByRole("list", { name: "Variantes para separar" })).not.toBeInTheDocument();
     expect(card().getByRole("button", { name: "Elige talla" })).toBeDisabled();
     expect(card().getByRole("button", { name: "Rojo" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("si aún no dejó su WhatsApp, pide el número una sola vez y luego separa todas las tallas", async () => {
+    (identifyLiveCustomer as jest.Mock).mockResolvedValue({ customer });
+    await open([dress("S"), dress("M")], undefined, false);
+    pick("S");
+    addAnother();
+    pick("M");
+    fireEvent.click(card().getByRole("button", { name: /Separar 2/ }));
+    expect(reserveLiveProduct).not.toHaveBeenCalled();
+    fireEvent.change(await screen.findByLabelText("WhatsApp"), { target: { value: customer.phone } });
+    fireEvent.change(await screen.findByLabelText("Nombre"), { target: { value: customer.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar a comprar" }));
+    await waitFor(() => expect(reserveLiveProduct).toHaveBeenCalledTimes(2));
+    expect(sent()).toEqual([["dress-S", 1], ["dress-M", 1]]);
   });
 });
