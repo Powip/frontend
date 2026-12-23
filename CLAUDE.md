@@ -110,6 +110,8 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 
 - **Cobro de Dinsides:** la regla vive en `src/components/dinsides/dinsidesCharge.ts` y la usan el registro uno por uno y el masivo: saldo + envío si lo paga el cliente. Quién paga el envío se elige siempre (salvo que la venta ya traiga el envío en su total); «Ya pagado» solo aparece si no hay nada por cobrar; cobrar otro monto exige motivo. La tarifa sale al revisar. ms-integrations lo vuelve a revisar (422 `COBRO_NO_COINCIDE`).
 - **`/ventas` con `totalsHidden`:** ms-ventas no manda montos al rol Ventas; la pantalla oculta las estadísticas y el cambio de estado de varios pedidos. No volver a pintar 0.00 en su lugar.
+- **Peticiones de `/ventas`:** el resumen (tarjetas, pestañas, opciones de filtros) es lo más pesado de `business/list` y depende solo de tiendas y período. `useBusinessSalesPage` lo reutiliza 60 s y pide `includeSummary=false` al cambiar de página, pestaña, filtro o búsqueda; se renueva al cambiar una venta (`useInvalidateBusinessData`), el período, o al volver a entrar.
+- **Varios pedidos a la vez:** un GET o PATCH por pedido va con `mapWithLimit` (`src/lib/mapWithLimit.ts`, de a 4), nunca con `Promise.all` sobre la lista entera. Al guardar, `keepGoing`.
 - **Deploy:** después de ms-ventas y ms-integrations T0 (los campos nuevos los rechaza el servidor viejo).
 
 ## Notas de seguridad
