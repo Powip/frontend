@@ -3,17 +3,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
-import { type CambioEnvio, type CourierCod, type FichaCod, getAgenciasCod, getCouriersCod, guardarEnvioCod } from "@/services/codService";
+import { type AgenciaCod, type CambioEnvio, type CourierCod, type FichaCod, getAgenciasCod, getCouriersCod, guardarEnvioCod } from "@/services/codService";
 import { CodCampo, Seccion } from "./CodCampo";
+import { CodElegir, plano } from "./CodElegir";
+import { ubicacion } from "./CodUbicacion";
 import { fechaLimaISO, valorFechaLima } from "./codFormat";
 
 type Metodo = "agencia" | "domicilio";
 const DIA = 24 * 60 * 60_000;
-/** Shalom solo entrega en agencia; Olva, de las dos formas; los demás, a domicilio. */
+/** Los habituales de cada método, que salen primero: Shalom solo entrega en agencia; Olva, de las dos formas. */
 const sirve = (courier: CourierCod, metodo: Metodo) => (metodo === "agencia" ? courier.tipo !== "otro" : courier.tipo !== "shalom");
 export function courierPorDefecto(couriers: CourierCod[], metodo: Metodo): string | null {
   const orden = metodo === "agencia" ? ["shalom", "olva"] : ["otro", "olva"];
   return orden.flatMap((tipo) => couriers.filter((c) => c.tipo === tipo))[0]?.id ?? null;
+}
+
+/** Primero las de su distrito, después las de su provincia y al final las demás del departamento. */
+export function agenciasCercanas(agencias: AgenciaCod[], lugar: { departamento: string; provincia: string; distrito: string }) {
+  const igual = (a: string, b: string) => !!b && plano(a) === plano(b);
+  const cerca = (a: AgenciaCod) => (igual(a.provincia, lugar.provincia) ? (igual(a.distrito, lugar.distrito) ? 0 : 1) : 2);
+  const grupos = [`En ${lugar.distrito}`, `En la provincia de ${lugar.provincia}`, lugar.provincia ? `En otras provincias de ${lugar.departamento}` : `En ${lugar.departamento}`];
+  return agencias.map((a) => ({ a, n: cerca(a) })).sort((x, y) => x.n - y.n).map(({ a, n }) => ({ valor: a.id, texto: a.nombre, detalle: a.direccion || undefined, grupo: grupos[n] }));
 }
 
 export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, onGuardar }: {
@@ -29,20 +39,26 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
   const courierId = envio.courierId ?? sugerido;
   const courier = couriers.find((c) => c.id === courierId);
   const conSugerido = (cambio: CambioEnvio): CambioEnvio => (sugerido && (cambio.agencia || cambio.agenciaId) ? { courierId: sugerido, ...cambio } : cambio);
-  const conCatalogo = enAgencia && courier?.tipo === "shalom";
-  const lugar = { departamento: cliente.departamento ?? undefined, provincia: cliente.provincia ?? undefined };
+  const conCatalogo = enAgencia && (courier ? courier.tipo === "shalom" : /shalom/i.test(envio.courier ?? ""));
+  const donde = ubicacion(cliente);
+  const lugar = { departamento: donde.departamento, provincia: donde.provincia };
   const agencias = useQuery({
-    queryKey: ["cod-agencias", lugar], queryFn: ({ signal }) => getAgenciasCod(lugar, signal), enabled: editable && conCatalogo && !!lugar.departamento,
+    queryKey: ["cod-agencias", lugar], queryFn: ({ signal }) => getAgenciasCod(lugar, signal), enabled: editable && conCatalogo && !!donde.provincias,
     staleTime: 5 * 60_000, retry: false,
   });
   const cambiar = (cambio: CambioEnvio) => void acciones.accion(() => guardarEnvioCod(ficha.id, cambio), "No se pudo cambiar el envío.");
   const disabled = !editable || acciones.ocupado;
   const nombreCourier = envio.courier ?? courier?.nombre ?? "el courier";
-  const opciones = envio.metodo === "tienda" ? [] : couriers.filter((c) => sirve(c, envio.metodo as Metodo) || c.id === envio.courierId);
+  const metodo = envio.metodo as Metodo;
+  const opciones = [...couriers.filter((c) => sirve(c, metodo)), ...couriers.filter((c) => !sirve(c, metodo))].map((c) => ({
+    valor: c.id, texto: c.nombre, grupo: sirve(c, metodo) ? "Habituales para este envío" : "Otros couriers",
+    detalle: c.tipo === "shalom" && metodo === "domicilio" ? "Solo entrega en agencia: cambia el método" : undefined,
+  }));
+  /** Shalom no va a domicilio: elegirlo pasa el envío a agencia. */
+  const elegirCourier = (nuevo: string) => cambiar({ ...(metodo === "domicilio" && couriers.find((c) => c.id === nuevo)?.tipo === "shalom" ? { metodo: "agencia" as const } : {}), courierId: nuevo });
   const campo = (etiqueta: string, clave: "agencia" | "registro", valor: string | null) => ({
     etiqueta, valor: valor ?? "", disabled: !editable, autoComplete: "off", onBorrador, onGuardar: (texto: string) => onGuardar(etiqueta, conSugerido({ [clave]: texto || null })),
   });
-  const actualFuera = !!envio.agencia && !agencias.data?.some((a) => a.id === envio.agenciaId);
 
   return (
     <Seccion titulo="4 · Envío y courier" lista={lista} grilla ayuda="Deja el envío listo para Operaciones">
@@ -56,29 +72,17 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
         </select>
       </div>
       {envio.metodo === "tienda" ? null : (
-        <div className="f">
-          <label htmlFor={`${id}c`}>Courier</label>
-          <select id={`${id}c`} value={courierId ?? ""} disabled={disabled} className={editable && enAgencia && !courierId ? "err" : undefined}
-            onChange={(e) => cambiar({ courierId: e.target.value || null })}>
-            {courierId ? null : <option value="">{envio.courier ? `${envio.courier} (elige la ficha)` : enAgencia ? "Elegir…" : "Lo elige Operaciones"}</option>}
-            {envio.courierId && !opciones.some((c) => c.id === envio.courierId) ? <option value={envio.courierId}>{envio.courier ?? "Courier actual"}</option> : null}
-            {opciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
-        </div>
+        <CodElegir etiqueta="Courier" opciones={opciones} valor={courierId} texto={courier?.nombre ?? envio.courier ?? ""} disabled={disabled} onElegir={elegirCourier}
+          placeholder={enAgencia ? "Elige o busca…" : "Lo elige Operaciones"}
+          error={!editable || courierId ? null : envio.courier ? "Elige su ficha de la lista" : enAgencia ? "Falta el courier" : null} />
       )}
       {enAgencia && conCatalogo ? (
-        <div className="f">
-          <label htmlFor={`${id}a`}>Agencia de destino</label>
-          <select id={`${id}a`} value={envio.agenciaId ?? (envio.agencia ? "__actual" : "")} disabled={disabled} className={editable && !envio.agencia ? "err" : undefined}
-            onChange={(e) => cambiar(conSugerido({ agenciaId: e.target.value || null }))}>
-            {envio.agencia ? null : <option value="">{agencias.data ? `Elegir (${agencias.data.length} en ${cliente.departamento})…` : "Elegir…"}</option>}
-            {actualFuera ? <option value={envio.agenciaId ?? "__actual"}>{envio.agencia}</option> : null}
-            {agencias.data?.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-          </select>
-          {!cliente.departamento ? <p className="h">Primero completa el departamento.</p>
-            : agencias.isError ? <p className="e">No se pudieron cargar las agencias. <button type="button" className="enlace" onClick={() => void agencias.refetch()}>Reintentar</button></p>
-            : envio.agencia ? null : <p className="h">Primero salen las de su provincia.</p>}
-        </div>
+        <CodElegir etiqueta="Agencia de destino" ancha opciones={agenciasCercanas(agencias.data ?? [], donde)} valor={envio.agenciaId} texto={envio.agencia ?? ""} disabled={disabled}
+          onElegir={(agenciaId) => cambiar(conSugerido({ agenciaId }))} placeholder="Busca por nombre o dirección…"
+          error={!editable || envio.agencia ? null : "Falta la agencia"}
+          vacio={!donde.provincias ? "Primero elige el departamento en «Cliente y entrega»." : agencias.isPending ? "Cargando agencias…" : agencias.isError ? "No se pudieron cargar las agencias."
+            : agencias.data.length ? "Ninguna agencia coincide." : `No hay agencias en ${donde.departamento}.`}
+          ayuda={agencias.isError ? <>No se pudieron cargar las agencias. <button type="button" className="enlace" onClick={() => void agencias.refetch()}>Reintentar</button></> : null} />
       ) : enAgencia ? (
         <CodCampo {...campo("Agencia de destino", "agencia", envio.agencia)} maxLength={150} placeholder="Nombre de la agencia" error={(t) => (t ? null : "Falta la agencia")} />
       ) : (
