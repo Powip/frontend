@@ -63,9 +63,11 @@ import VentasPage from "../page";
 const mockSalesPage = jest.mocked(useBusinessSalesPage);
 
 let kpis: Record<string, unknown>;
+let totalsHidden: boolean | undefined;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  totalsHidden = undefined;
   kpis = {
     pendientes: 3,
     anuladas: 1,
@@ -94,6 +96,7 @@ beforeEach(() => {
       data: [], total: 0, page: 1, totalPages: 1,
       counts: { pendientes: 3, anuladas: 1, todas: 11, pendientesAntiguos: 0 },
       kpis,
+      totalsHidden,
       metadata: { products: [] },
     }), []);
     return { data, isFetching: false, isError: false, isDebouncing: false, refetch: jest.fn() };
@@ -122,6 +125,16 @@ describe("VentasPage — Por cobrar total", () => {
     render(<VentasPage />);
     expect(screen.getByTestId("kpi-por-cobrar-total")).toHaveTextContent("0.00");
     expect(screen.queryByTestId("kpi-por-cobrar-total-count")).not.toBeInTheDocument();
+  });
+
+  it("al rol Ventas no le muestra estadísticas ni montos, pero sí las pestañas", () => {
+    totalsHidden = true;
+    kpis = { ...kpis, amounts: [], pendingTotal: [] };
+    render(<VentasPage />);
+    expect(screen.queryByText("Estadísticas")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("kpi-por-cobrar-total")).not.toBeInTheDocument();
+    expect(screen.queryByText("Adelantado", { selector: "p" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Ventas Pendientes/ })).toHaveTextContent("3");
   });
 
   it("con el servidor viejo (sin pendingTotal) no se rompe", () => {

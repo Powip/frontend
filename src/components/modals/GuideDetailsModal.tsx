@@ -177,6 +177,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** Envío ya sumado en `grandTotal`. */
+    shippingTotal?: number;
   };
 
   // ✅ AGREGAR AMBAS VERSIONES (snake_case Y camelCase)

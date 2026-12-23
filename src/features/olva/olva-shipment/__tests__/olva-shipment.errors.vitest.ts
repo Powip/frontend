@@ -6,10 +6,8 @@ import { getOlvaShipmentErrorMessage } from "../utils/olva-shipment-error.util";
 describe("getOlvaShipmentErrorMessage", () => {
   it.each([
     ["SHIPMENT_ALREADY_EXISTS", "Este pedido ya tiene un envío de Olva activo."],
-    [
-      "SHIPMENT_DESTINATION_UBIGEO_NOT_FOUND",
-      "El ubigeo de destino no existe en Olva. Elige otro distrito e intenta de nuevo.",
-    ],
+    ["SHIPMENT_DESTINATION_UBIGEO_NOT_FOUND", "Olva ya no atiende ese destino. Elige otro."],
+    ["SHIPMENT_DESTINATION_AGENCY_NOT_FOUND", "Olva ya no atiende ese destino. Elige otro."],
     [
       "PAYMENT_PROVIDER_UNAVAILABLE",
       "PagoEfectivo no está disponible en este momento. Intenta de nuevo en unos minutos; si es recojo en agencia, también puedes elegir otra forma de pago.",

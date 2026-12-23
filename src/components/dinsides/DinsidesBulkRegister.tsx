@@ -45,6 +45,21 @@ import {
   runInBatches,
   summarize,
 } from "./dinsidesBulk";
+import {
+  chargeDetail,
+  chargeMismatch,
+  chargeProblem,
+  chargeTotals,
+  collectedAmount,
+  initialCharge,
+  MAX_REASON,
+  NO_RATE_MESSAGE,
+  nothingToCollect,
+  type ShippingPayer,
+  shippingUnknown,
+  withQuotedShipping,
+} from "./dinsidesCharge";
+import { isGenericLima, limaSuggestion } from "./dinsidesGuide";
 import { downloadMergedLabels, type LabelFailure } from "./dinsidesLabels";
 import {
   defaultPickup,
@@ -113,7 +128,17 @@ export default function DinsidesBulkRegister({
     () => account.services.filter((option) => option.value !== "agencia"),
     [account.services],
   );
-  const today = useMemo(() => todayLima(), []);
+  // Con la ventana abierta de un día para otro, «hoy» cambia.
+  const [today, setToday] = useState(todayLima);
+  useEffect(() => {
+    const refresh = () => setToday(todayLima());
+    const timer = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
 
   const [shared, setShared] = useState<BulkShared>(() => ({
     servicio: (services.find((option) => option.value === "entrega")?.value ??
@@ -212,8 +237,7 @@ export default function DinsidesBulkRegister({
         telefono: "900000000",
         distrito: districts.find((item) => item.hasCoverage)?.name ?? "",
         linea: "",
-        metodoCobro: "no_cobrar",
-        montoCobro: "",
+        ...initialCharge(0),
         ventaLinea: "",
         ventaProvincia: "",
         autoAddress: false,
@@ -265,11 +289,25 @@ export default function DinsidesBulkRegister({
     [patchResult],
   );
 
+  // La fecha que se quedó en ayer pasa sola a hoy.
+  const changeSharedRef = useRef(changeShared);
+  changeSharedRef.current = changeShared;
+  useEffect(() => {
+    if (!running && shared.fechaEnvio && shared.fechaEnvio < today)
+      changeSharedRef.current("fechaEnvio", firstShippingDay(today));
+  }, [running, shared.fechaEnvio, today]);
+
+  const pendingPayer = (row: BulkRow) =>
+    !row.pagaEnvio && resultOf(row.orderId)?.state !== "registrado";
+  const setPayerForAll = (payer: ShippingPayer) => {
+    for (const row of rows) if (pendingPayer(row)) editRow(row.orderId, { pagaEnvio: payer });
+  };
+
   const reviewOne = async (row: BulkRow) => {
     setBusy(row.orderId, true);
     try {
       const current = sharedRef.current;
-      const problems = localProblems(row, current, districts, today);
+      const problems = localProblems(row, current, districts, todayLima());
       if (Object.keys(problems).length) {
         patchResult(row.orderId, {
           state: "error",
@@ -289,9 +327,23 @@ export default function DinsidesBulkRegister({
       );
       if (mountedRef.current) setWaitNote(null);
       if ("value" in outcome) {
+        const price = dinsidesPrice(outcome.value.shipment);
+        const quoted = withQuotedShipping(row, price);
+        // La tarifa completa el envío que paga el cliente sin deshacer la revisión.
+        if (quoted !== row && mountedRef.current)
+          setRows((prev) =>
+            prev.map((item) =>
+              item.orderId === row.orderId ? withQuotedShipping(item, price) : item,
+            ),
+          );
+        const problem = shippingUnknown(quoted) ? NO_RATE_MESSAGE : chargeProblem(quoted);
+        if (problem) {
+          patchResult(row.orderId, { state: "error", message: problem, fields: { monto: problem } });
+          return;
+        }
         patchResult(row.orderId, {
           state: "listo",
-          price: dinsidesPrice(outcome.value.shipment),
+          price,
           ...acceptedInfo(outcome.value.shipment),
         });
       } else if (
@@ -458,6 +510,8 @@ export default function DinsidesBulkRegister({
   const readyDates = [
     ...new Set(readyRows.map((row) => effective[row.orderId]?.date ?? shared.fechaEnvio)),
   ].sort();
+  const totals = chargeTotals(readyRows, (row) => effective[row.orderId]?.price ?? null);
+  const noPayerCount = rows.filter(pendingPayer).length;
   const failedRows = rows.filter((row) => effective[row.orderId]?.state === "fallo");
   const noAddressCount = rows.filter(
     (row) => effective[row.orderId]?.state !== "registrado" && addressMissing(row.linea),
@@ -710,6 +764,38 @@ export default function DinsidesBulkRegister({
         </p>
       )}
 
+      {noPayerCount > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-yellow-300 bg-yellow-50 px-3 py-2 text-xs text-yellow-900 dark:border-yellow-700 dark:bg-yellow-500/10 dark:text-yellow-200"
+          data-testid="dins-bulk-payer-missing"
+        >
+          <span>
+            {noPayerCount === 1
+              ? "Falta elegir quién paga el envío en 1 pedido."
+              : `Falta elegir quién paga el envío en ${noPayerCount} pedidos.`}{" "}
+            Poner en {noPayerCount === 1 ? "ese" : "todos esos"}:
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={running}
+            onClick={() => setPayerForAll("comprador")}
+            data-testid="dins-bulk-payer-comprador"
+          >
+            Paga el cliente
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={running}
+            onClick={() => setPayerForAll("tienda")}
+            data-testid="dins-bulk-payer-tienda"
+          >
+            Paga el negocio
+          </Button>
+        </div>
+      )}
+
       {/* Botones y avance */}
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -769,6 +855,42 @@ export default function DinsidesBulkRegister({
             {summary.sinRevisar + summary.conError > 0 &&
               ` Los otros ${summary.sinRevisar + summary.conError} no se registran: corrígelos y vuelve a revisarlos.`}
           </span>
+          <div className="w-full space-y-1 text-xs" data-testid="dins-bulk-confirm-amounts">
+            {totals.collect.length > 0 ? (
+              <>
+                <p>
+                  Dinsides les cobra a <b>{totals.collect.length}</b>{" "}
+                  {totals.collect.length === 1 ? "cliente" : "clientes"}:{" "}
+                  <b>{formatSoles(totals.collectTotal)}</b>
+                </p>
+                <ul className="max-h-32 list-disc overflow-auto pl-5">
+                  {totals.collect.map((row) => (
+                    <li key={row.orderId}>
+                      {row.orderNumber} · {row.nombre.trim()}: <b>{formatSoles(collectedAmount(row))}</b> (
+                      {chargeDetail(row)})
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>Dinsides no le cobra a ningún cliente.</p>
+            )}
+            {totals.shopPays.length > 0 && (
+              <p>
+                Tu negocio paga <b>{totals.shopPays.length}</b>{" "}
+                {totals.shopPays.length === 1 ? "envío" : "envíos"}:{" "}
+                <b>{formatSoles(totals.shopPaysTotal)}</b>
+                {totals.shopPaysUnpriced ? " (falta el precio de alguno)" : ""} ·{" "}
+                {totals.shopPays.map((row) => row.orderNumber).join(", ")}
+              </p>
+            )}
+            {totals.withReason.length > 0 && (
+              <p>
+                Con un cobro distinto al que falta pagar:{" "}
+                {totals.withReason.map((row) => `${row.orderNumber} («${row.motivo.trim()}»)`).join(", ")}
+              </p>
+            )}
+          </div>
           <Button size="sm" onClick={() => registerRows(readyRows)} data-testid="dins-bulk-confirm-yes">
             Sí, registrar {readyRows.length}
           </Button>
@@ -829,7 +951,7 @@ export default function DinsidesBulkRegister({
               </Button>
             )}
             {report.pausado && readyRows.length > 0 && (
-              <Button size="sm" variant="outline" onClick={() => registerRows(readyRows)}>
+              <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
                 Seguir registrando ({readyRows.length})
               </Button>
             )}
@@ -861,7 +983,7 @@ export default function DinsidesBulkRegister({
 
       {/* Tabla */}
       <div className="min-h-[180px] flex-1 overflow-auto rounded-lg border dark:border-slate-700">
-        <table className="w-full min-w-[1140px] table-fixed text-sm" data-testid="dins-bulk-table">
+        <table className="w-full min-w-[1290px] table-fixed text-sm" data-testid="dins-bulk-table">
           <thead className="sticky top-0 z-10 bg-gray-50 text-left text-xs text-gray-500 dark:bg-slate-800 dark:text-slate-400">
             <tr>
               <th className="w-[88px] px-2 py-2 font-medium">Pedido</th>
@@ -869,9 +991,10 @@ export default function DinsidesBulkRegister({
               <th className="w-[112px] px-2 py-2 font-medium">Celular</th>
               <th className="w-[170px] px-2 py-2 font-medium">Distrito</th>
               <th className="w-[240px] px-2 py-2 font-medium">Dirección</th>
+              <th className="w-[150px] px-2 py-2 font-medium">¿Quién paga el envío?</th>
               <th
                 className="w-[210px] px-2 py-2 font-medium"
-                title="Lo que Dinsides le cobra al cliente por el pedido (el saldo pendiente). El costo del envío va aparte."
+                title="Lo que Dinsides le cobra al cliente al entregar: lo que falta pagar del pedido y, si lo paga el cliente, el envío."
               >
                 Cobro contra entrega
               </th>
@@ -895,7 +1018,7 @@ export default function DinsidesBulkRegister({
             ))}
             {visible.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={8} className="px-3 py-8 text-center text-sm text-muted-foreground">
                   No hay pedidos en esta lista.
                 </td>
               </tr>
@@ -936,7 +1059,13 @@ const BulkTableRow = memo(function BulkTableRow({
   const accepted = registered || result?.state === "listo";
   const disabled = registered || locked;
   const charges = row.metodoCobro !== "no_cobrar";
-  const payments = ["no_cobrar", ...paymentMethods.map((p) => p.value).filter((v) => v !== "no_cobrar")];
+  const paid = nothingToCollect(row);
+  // «Ya pagado» solo existe si no hay nada por cobrar; si lo hay, no cobrar pide el motivo.
+  const payments = paid
+    ? ["no_cobrar"]
+    : [...paymentMethods.map((p) => p.value).filter((v) => v !== "no_cobrar"), "no_cobrar"];
+  const needsReason = chargeMismatch(row);
+  const lima = !row.distrito && isGenericLima(row.ventaDistrito) ? limaSuggestion(districts) : "";
 
   const invalid = (field: BulkField) => (fieldError(field) ? "border-red-400 dark:border-red-500" : "");
 
@@ -992,6 +1121,16 @@ const BulkTableRow = memo(function BulkTableRow({
               </option>
             ))}
           </FieldSelect>
+          {lima && !disabled && (
+            <button
+              type="button"
+              className="mt-1 text-left text-[11px] font-semibold text-primary underline-offset-2 hover:underline"
+              onClick={() => onEdit(row.orderId, { distrito: lima })}
+              data-testid={`dins-bulk-lima-${row.orderId}`}
+            >
+              La venta dice «Lima». ¿Es {lima}?
+            </button>
+          )}
           {isAgencyDistrict(row.distrito) && (
             <Input
               aria-label={`Documento del pedido ${row.orderNumber}`}
@@ -1026,23 +1165,47 @@ const BulkTableRow = memo(function BulkTableRow({
           )}
         </td>
         <td className="px-2 py-1">
+          <FieldSelect
+            aria-label={`Quién paga el envío del pedido ${row.orderNumber}`}
+            value={row.pagaEnvio}
+            disabled={disabled}
+            aria-invalid={!!fieldError("paga")}
+            className={cn("h-8 px-2 py-0 text-xs", invalid("paga"))}
+            onChange={(e) => onEdit(row.orderId, { pagaEnvio: e.target.value as ShippingPayer })}
+          >
+            <option value="">Elige</option>
+            <option value="comprador">Cliente</option>
+            <option value="tienda">Negocio</option>
+          </FieldSelect>
+          {row.pagaEnvio === "comprador" && row.envioEnVenta === 0 && (
+            <Input
+              aria-label={`Envío que paga el cliente del pedido ${row.orderNumber}`}
+              type="number"
+              min="0.01"
+              step="0.01"
+              inputMode="decimal"
+              placeholder="Tarifa al revisar"
+              value={row.envio}
+              disabled={disabled}
+              className="mt-1 h-8 px-2 text-xs"
+              onChange={(e) => onEdit(row.orderId, { envio: e.target.value })}
+            />
+          )}
+        </td>
+        <td className="px-2 py-1">
           <div className="flex gap-1">
             <FieldSelect
               aria-label={`Cobro del pedido ${row.orderNumber}`}
               value={row.metodoCobro}
               disabled={disabled}
               className="h-8 w-[104px] shrink-0 px-2 py-0 text-xs"
-              onChange={(e) => {
-                const method = e.target.value as DinsidesPaymentMethod;
-                onEdit(row.orderId, {
-                  metodoCobro: method,
-                  ...(method === "no_cobrar" ? { montoCobro: "" } : {}),
-                });
-              }}
+              onChange={(e) =>
+                onEdit(row.orderId, { metodoCobro: e.target.value as DinsidesPaymentMethod })
+              }
             >
               {payments.map((value) => (
                 <option key={value} value={value}>
-                  {BULK_PAYMENT_LABELS[value] ??
+                  {(paid ? "Ya pagado" : BULK_PAYMENT_LABELS[value]) ??
                     paymentMethods.find((p) => p.value === value)?.label ??
                     value}
                 </option>
@@ -1066,6 +1229,20 @@ const BulkTableRow = memo(function BulkTableRow({
               </div>
             )}
           </div>
+          <p className="mt-0.5 text-[11px] leading-tight text-gray-500 dark:text-slate-400">
+            {chargeDetail(row)}
+          </p>
+          {needsReason && (
+            <Input
+              aria-label={`Motivo del cobro del pedido ${row.orderNumber}`}
+              value={row.motivo}
+              maxLength={MAX_REASON}
+              placeholder="¿Por qué se cobra distinto?"
+              disabled={disabled}
+              className={cn("mt-1 h-8 px-2 text-xs", invalid("monto"))}
+              onChange={(e) => onEdit(row.orderId, { motivo: e.target.value })}
+            />
+          )}
         </td>
         <td className="px-2 py-1.5">
           <div className="flex flex-col items-start gap-1">
@@ -1121,7 +1298,7 @@ const BulkTableRow = memo(function BulkTableRow({
           data-testid={`dins-bulk-error-${row.orderId}`}
         >
           <td />
-          <td colSpan={6} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
+          <td colSpan={7} className="px-2 pb-2 text-xs text-red-700 dark:text-red-300" role="alert">
             {result.common ? "Mira el aviso rojo de arriba: es el mismo dato para todos." : result.message}
             {result.duplicate && (
               <span className="mt-1 block">

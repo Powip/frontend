@@ -607,6 +607,10 @@ function VentasContent() {
   const sales = loadedSalesScope === salesScope ? salesState : NO_SALES;
   const { data: salesPage, isFetching, isDebouncing, isError: salesError, refetch: refetchPage } = useBusinessSalesPage(storeIds, salesQuery);
   const ordersData = salesPage?.data;
+  // El rol Ventas no ve los montos del negocio ni cambia varios pedidos a la vez (lo decide ms-ventas). Se recuerda
+  // mientras carga otra página para que las tarjetas no aparezcan y desaparezcan.
+  const [totalsHidden, setTotalsHidden] = useState(false);
+  if (salesPage && !!salesPage.totalsHidden !== totalsHidden) setTotalsHidden(!!salesPage.totalsHidden);
   const queryReady = !!salesPage && !isFetching && !isDebouncing && !salesError;
   const queryState = { loading: isFetching || isDebouncing, error: salesError, retry: () => { void refetchPage(); }, ready: queryReady };
   // Números de las pestañas: los mismos del período de las tarjetas.
@@ -1188,6 +1192,10 @@ Estado: ${sale.status}
   };
   const handleChangeStatus = (saleId: string, newStatus: OrderStatus, cancellationReason?: CancellationReason) =>
     guardDispatchChange([saleId], newStatus, () => changeStatusNow(saleId, newStatus, cancellationReason));
+  const bulkBlockedReason =
+    totalsHidden && selectedSaleIds.size > 1
+      ? "Solo el administrador puede cambiar el estado de varios pedidos a la vez."
+      : undefined;
   const handleBulkStatusChange = (newStatus: OrderStatus) =>
     guardDispatchChange(Array.from(selectedSaleIds), newStatus, () => bulkStatusChangeNow(newStatus));
 
@@ -2182,6 +2190,7 @@ Estado: ${sale.status}
 
           {/* KPIs */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            {totalsHidden ? <div /> : (
             <div>
               <h2 className="text-sm font-bold text-muted-foreground">
                 Estadísticas
@@ -2190,13 +2199,14 @@ Estado: ${sale.status}
                 Corresponden a los pedidos pendientes por procesar.
               </p>
             </div>
+            )}
             <PeriodSelector
               allowAll
               value={periodSelectorValue}
               onPeriodChange={(from, to) => changePeriod({ fromDate: from, toDate: to })}
             />
           </div>
-          {!ventas.kpis.loading && ventas.kpis.error && (
+          {!totalsHidden && !ventas.kpis.loading && ventas.kpis.error && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               No se pudieron calcular las estadísticas.
               <Button variant="outline" size="sm" onClick={ventas.kpis.retry}>
@@ -2204,6 +2214,7 @@ Estado: ${sale.status}
               </Button>
             </div>
           )}
+          {!totalsHidden && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
             <Card className="transition-all duration-200 hover:shadow-md hover:-translate-y-1 border-muted">
               <CardContent className="p-5">
@@ -2306,6 +2317,7 @@ Estado: ${sale.status}
               </CardContent>
             </Card>
           </div>
+          )}
 
           {/* Tabs para Ventas */}
           <Tabs value={activeTab} className="min-w-0 w-full" onValueChange={setActiveTab}>
@@ -2352,6 +2364,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"
@@ -2466,6 +2479,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"
@@ -2564,6 +2578,7 @@ Estado: ${sale.status}
                       isLoading={isBulkLoading}
                       extraActions={bulkExtraActions}
                       onExtraAction={handleBulkExtraAction}
+                      blockedReason={bulkBlockedReason}
                     />
                     <Button
                       variant="outline"

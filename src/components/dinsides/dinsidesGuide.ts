@@ -50,6 +50,13 @@ export const isGenericLima = (district: string | null | undefined): boolean => {
   return words.length === 1 && words[0] === "lima";
 };
 
+/** Distrito que se ofrece con un clic cuando la venta dice solo «Lima». "" si Dinsides no llega ahí. */
+export const limaSuggestion = (districts: DinsidesDistrict[]): string =>
+  matchDinsidesDistrict(
+    districts.filter((item) => item.hasCoverage),
+    "Cercado de Lima",
+  );
+
 /** Palabras de relleno que los clientes agregan detrás del distrito («Miraflores, Lima, Perú»). */
 const TRAILING_NOISE = new Set(["lima", "peru", "provincia", "distrito"]);
 
@@ -109,10 +116,7 @@ export function dinsidesPhone(phone: string | null | undefined): string {
   return digits.length > 9 && digits.startsWith("51") ? digits.slice(-9) : digits;
 }
 
-/**
- * Datos del envío a partir de la venta. Si a la venta le falta pagar algo, Dinsides lo cobra en efectivo al entregar
- * (la tienda puede cambiarlo); si está pagada, no cobra.
- */
+/** Datos del envío a partir de la venta. Cuánto se cobra se decide con quién paga el envío (`dinsidesCharge`). */
 export function buildDinsidesDraft(
   order: OrderDetail,
   districts: DinsidesDistrict[],
@@ -126,7 +130,9 @@ export function buildDinsidesDraft(
     documento: order.customer?.dni?.trim() ?? "",
     linea: order.customer?.address?.trim() ?? "",
     distrito: matchDinsidesDistrict(districts, order.customer?.district),
-    ...(pending !== null && pending > 0 ? { montoCobro: pending } : {}),
+    saldo: pending,
+    envioEnVenta: Number(order.totals?.shippingTotal ?? 0) || 0,
+    esLima: isGenericLima(order.customer?.district),
   };
 }
 
