@@ -100,7 +100,7 @@ export interface EffectiveContentView {
   shortDescription: string;
   descriptionHtml: string;
   features: string[];
-  /** En POWIP Live, hasta 3: las elegidas o, sin elección, las 3 primeras de la galería. */
+  /** En POWIP Live: las elegidas (hasta 12) o, sin elección, las 3 primeras de la galería. */
   photos: ContentMedia[];
   videos: ContentMedia[];
 }

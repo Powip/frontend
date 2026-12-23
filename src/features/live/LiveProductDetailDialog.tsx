@@ -20,7 +20,7 @@ import type { LiveProduct } from "./types";
 export const groupContent = (variants: LiveProduct[]) => variants.find((item) => item.content)?.content;
 
 /**
- * FEAT-32 M7 — «Ver detalle» de la vitrina (`/live` y `/catalogo`): fotos del canal (hasta 3 en el live),
+ * FEAT-32 M7 — «Ver detalle» de la vitrina (`/live` y `/catalogo`): fotos del canal (hasta 12 en el live),
  * descripción corta, descripción (HTML saneado con la misma lista blanca que la pestaña Contenido) y
  * características. El detalle se pide al abrir (no en el polling) y se guarda 60 s por producto y canal; si
  * ms-products no responde, se ve lo que ya trae la tarjeta. No cambia el flujo de separar ni de comprar.
