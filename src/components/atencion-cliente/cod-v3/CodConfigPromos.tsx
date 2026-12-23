@@ -1,9 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import ProductSearchMatrix from "@/components/registrar-venta/ProductSearchMatrix";
 import type { GuardarCod } from "@/hooks/useCodConfig";
-import { type ContextoCod, crearPromoCod, editarPromoCod, getProductosPromoCod, getPromosCod, type ProductoPromo, quitarPromoCod } from "@/services/codService";
+import type { InventoryItemForSale } from "@/interfaces/IProduct";
+import { type ContextoCod, crearPromoCod, editarPromoCod, getProductosPromoCod, getPromosCod, type ProductoPromo, quitarPromoCod, type VariantePromo } from "@/services/codService";
 import { CampoAjuste, entre, Interruptor, NumeroAjuste } from "./CodAjustes";
 import { soles } from "./codFormat";
 
@@ -46,6 +48,13 @@ export function CodConfigPromos({ contexto, guardar, ocupado }: { contexto: Cont
   );
 }
 
+const paraGrilla = (p: ProductoPromo, v: VariantePromo): InventoryItemForSale => ({
+  inventoryItemId: v.id, variantId: v.id, productId: p.id, productName: p.nombre, sku: v.sku ?? "", price: v.precio, availableStock: v.stock ?? 0, physicalStock: v.stock ?? 0,
+  imageUrl: v.imagen, attributes: v.atributos && Object.keys(v.atributos).length ? v.atributos : { Variante: v.nombre },
+});
+const ninguna = () => 0;
+const sinPacks = () => [];
+
 function NuevaPromo({ contexto, ocupado, onCerrar, onCrear }: {
   contexto: ContextoCod; ocupado: boolean; onCerrar: () => void; onCrear: (promo: Parameters<typeof crearPromoCod>[0]) => void;
 }) {
@@ -53,12 +62,18 @@ function NuevaPromo({ contexto, ocupado, onCerrar, onCrear }: {
   const [texto, setTexto] = useState("");
   const [q, setQ] = useState("");
   const [producto, setProducto] = useState<ProductoPromo | null>(null);
-  const [variantId, setVariante] = useState("");
+  const [variante, setVariante] = useState<VariantePromo | null>(null);
+  const [todas, setTodas] = useState(false);
   const [precio, setPrecio] = useState("");
   const [mensaje, setMensaje] = useState("");
   useEffect(() => { const espera = setTimeout(() => setQ(texto.trim()), 300); return () => clearTimeout(espera); }, [texto]);
   const { data, isError } = useQuery({ queryKey: ["cod-promos-productos", q], queryFn: ({ signal }) => getProductosPromoCod(q, signal), enabled: !producto, staleTime: 60_000, retry: false });
-  const normal = producto ? producto.variantes.find((v) => v.id === variantId)?.precio ?? producto.precio : 0;
+  const grilla = useMemo(() => (data ?? []).flatMap((p) => p.variantes.map((v) => paraGrilla(p, v))), [data]);
+  const elegir = ({ productId, variantId }: InventoryItemForSale) => {
+    const elegido = data?.find((p) => p.id === productId);
+    setProducto(elegido ?? null); setVariante(elegido?.variantes.find((v) => v.id === variantId) ?? null); setTodas(false);
+  };
+  const normal = producto ? (todas ? producto.precio : variante?.precio ?? producto.precio) : 0;
   const mal = precio ? entre(0.01, 99_999, 2)(precio) : null;
   return (
     <section className="sub nueva" aria-label="Nueva promo">
@@ -66,30 +81,32 @@ function NuevaPromo({ contexto, ocupado, onCerrar, onCrear }: {
         <div className="f"><label htmlFor="cod-p-tienda">Tienda de la promo</label>
           <select id="cod-p-tienda" value={tiendaId} onChange={(e) => setTienda(e.target.value)}>{contexto.tiendas.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></div>
         {producto ? (
-          <div className="f span2"><span className="rot">Producto</span><span className="fila"><b>{producto.nombre}</b><span className="mut xs">normal {soles(normal)}</span>
-            <button type="button" className="btn xs" onClick={() => { setProducto(null); setVariante(""); setPrecio(""); }}>Cambiar producto</button></span></div>
+          <div className="f span2"><span className="rot">Producto</span><span className="fila"><b>{producto.nombre}{todas || !variante || producto.variantes.length < 2 ? "" : ` · ${variante.nombre}`}</b><span className="mut xs">normal {soles(normal)}</span>
+            <button type="button" className="btn xs" onClick={() => { setProducto(null); setVariante(null); setPrecio(""); }}>Cambiar producto</button></span></div>
         ) : (
           <div className="f span2"><label htmlFor="cod-p-buscar">Producto</label><input id="cod-p-buscar" type="search" autoComplete="off" placeholder="Nombre o SKU…" value={texto} onChange={(e) => setTexto(e.target.value)} /></div>
         )}
       </div>
       {producto ? (
         <div className="grid3 pie">
-          <div className="f"><label htmlFor="cod-p-variante">Variante</label>
-            <select id="cod-p-variante" value={variantId} onChange={(e) => setVariante(e.target.value)}>
-              <option value="">Cualquiera</option>{producto.variantes.map((v) => <option key={v.id} value={v.id}>{v.nombre}</option>)}
-            </select></div>
+          {producto.variantes.length > 1 ? (
+            <div className="f"><label htmlFor="cod-p-variante">Vale para</label>
+              <select id="cod-p-variante" value={todas ? "todas" : "una"} onChange={(e) => setTodas(e.target.value === "todas")}>
+                <option value="una">Solo {variante?.nombre}</option><option value="todas">Cualquier variante</option>
+              </select></div>
+          ) : null}
           <div className="f"><label htmlFor="cod-p-precio">Precio promo</label><input id="cod-p-precio" inputMode="decimal" value={precio} aria-invalid={!!mal} onChange={(e) => setPrecio(e.target.value)} />{mal ? <p className="e" role="alert">{mal}</p> : null}</div>
           <div className="f"><label htmlFor="cod-p-mensaje">Mensaje para la asesora</label><input id="cod-p-mensaje" maxLength={200} placeholder="Va en el mismo envío" value={mensaje} onChange={(e) => setMensaje(e.target.value)} /></div>
         </div>
       ) : (
-        <ul className="hallados">
-          {isError ? <li className="malo">No se pudo buscar. Intenta de nuevo.</li> : !data ? <li className="mut">Buscando…</li> : data.length ? null : <li className="mut">No hay productos con ese nombre.</li>}
-          {data?.map((p) => <li key={p.id}><button type="button" onClick={() => setProducto(p)}><span className="crece b">{p.nombre}</span><span>{soles(p.precio)}</span></button></li>)}
-        </ul>
+        <div className="resultados">
+          {isError ? <p className="malo">No se pudo buscar. Intenta de nuevo.</p> : !data ? <p className="mut">Buscando…</p> : data.length ? <p className="mut xs">Abre un producto y toca la variante de la promo.</p> : <p className="mut">No hay productos con ese nombre.</p>}
+          {grilla.length ? <ProductSearchMatrix products={grilla} query={q} loading={false} isAdmin={false} onAddVariant={elegir} qtyInCartByVariant={ninguna} modelQtyInCart={ninguna} activePacksForProduct={sinPacks} /> : null}
+        </div>
       )}
       <div className="fila">
         <button type="button" className="btn p" disabled={ocupado || !producto || !tiendaId || !precio || !!mal}
-          onClick={() => { if (producto) onCrear({ tiendaId, productoId: producto.id, ...(variantId ? { variantId } : {}), precio: Number(precio.replace(",", ".")), ...(mensaje.trim() ? { mensaje: mensaje.trim() } : {}) }); }}>Agregar</button>
+          onClick={() => { if (producto) onCrear({ tiendaId, productoId: producto.id, ...(variante && !todas && producto.variantes.length > 1 ? { variantId: variante.id } : {}), precio: Number(precio.replace(",", ".")), ...(mensaje.trim() ? { mensaje: mensaje.trim() } : {}) }); }}>Agregar</button>
         <button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
       </div>
     </section>
