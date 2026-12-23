@@ -3,8 +3,8 @@
 import { useEffect, useId, useState } from "react";
 
 /** Un dato que se guarda solo al salir del campo. Lo que no se pudo guardar se queda escrito, no se pierde. */
-export function CodCampo({ etiqueta, opcional, valor, error, ancho = "", onBorrador, onGuardar, ayuda, opciones, limpiar = (t) => t.trim(), ...input }: {
-  etiqueta: string; opcional?: boolean; valor: string; ancho?: "" | "span2" | "span3"; ayuda?: string; opciones?: string[];
+export function CodCampo({ etiqueta, opcional, valor, error, ancho = "", onBorrador, onGuardar, ayuda, limpiar = (t) => t.trim(), ...input }: {
+  etiqueta: string; opcional?: boolean; valor: string; ancho?: "" | "span2" | "span3"; ayuda?: string;
   error?: (texto: string) => string | null;
   /** Cómo queda lo escrito al guardarlo: un «+51 953 448 082» pegado es un celular válido. */
   limpiar?: (texto: string) => string;
@@ -35,10 +35,8 @@ export function CodCampo({ etiqueta, opcional, valor, error, ancho = "", onBorra
     <div className={`f ${ancho}`}>
       <label htmlFor={id}>{etiqueta}{opcional ? <span aria-hidden="true"> (opcional)</span> : null}</label>
       <input {...input} id={id} className={mal ? "err" : undefined} value={texto} aria-invalid={!!mal} aria-describedby={mal ? `${id}-e` : undefined}
-        list={opciones ? `${id}-l` : undefined}
         onChange={(e) => { setBorrador(e.target.value); onBorrador(etiqueta, limpiar(e.target.value) !== valor); }}
         onBlur={() => void guardar()} />
-      {opciones ? <datalist id={`${id}-l`}>{opciones.map((o) => <option key={o} value={o} />)}</datalist> : null}
       {mal ? <p className="e" id={`${id}-e`}>{mal}</p> : ayuda ? <p className="h">{ayuda}</p> : null}
     </div>
   );

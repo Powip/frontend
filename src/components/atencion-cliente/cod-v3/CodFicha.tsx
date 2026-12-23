@@ -74,6 +74,7 @@ export function CodFicha({ contexto, id, onCerrar, onConfigurarPromos }: { conte
       <Dialogo.Portal>
         <Dialogo.Overlay className="cod-velo" />
         <Dialogo.Content className="cod-v3 drawer" aria-describedby={undefined} onPaste={pegar} onOpenAutoFocus={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => { if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) e.preventDefault(); }}
           onInteractOutside={(e) => { if ((e.target as Element | null)?.closest?.("[data-sonner-toaster]")) e.preventDefault(); }}>
           {ficha ? (
             <>
