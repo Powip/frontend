@@ -9,7 +9,10 @@ export type BaseUnidad = "vendido" | "confirmado" | "entregado" | "lead" | "desp
 export type Unidad = "S/" | "%" | "ped" | "un" | "lead" | "h" | "d" | "x";
 export type Alcance = "propio" | "tienda" | "parcial";
 export type Operador = ">" | ">=" | "<" | "=";
-export type AjusteTipo = "adelanto" | "devolucion" | "premio" | "manual";
+export type AjusteTipo = "adelanto" | "devolucion" | "premio" | "manual" | "descuento";
+export type Contrato = "planilla" | "directo" | "rh" | "tercero";
+export type Moneda = "PEN" | "USD";
+export type Desde = "este" | "siguiente";
 export type EstadoLiquidacion = "estimada" | "por_aprobar" | "observada" | "aprobada" | "pagada";
 
 export interface KpiDef {
@@ -21,6 +24,30 @@ export interface KpiDef {
   vol?: boolean;
   areas: AreaV2[];
   fuente: string;
+  custom?: boolean;
+}
+
+/** KPI propio del negocio (manual o fórmula de métricas de Powip). */
+export interface KpiPropio {
+  key: string;
+  nombre: string;
+  area: AreaV2;
+  u: Unidad;
+  dir: "up" | "down";
+  fuente: "manual" | "formula";
+  num: string;
+  den: string;
+}
+
+/** Concepto de pago propio del negocio. */
+export interface Concepto {
+  id: string;
+  nombre: string;
+  area: AreaV2;
+  tipo: "fijo" | "desc" | "unidad" | "pct";
+  metr: string;
+  remun: boolean;
+  destino: "comision" | "basico";
 }
 
 export interface KpiCfg {
@@ -52,6 +79,10 @@ export interface Zona {
 export interface CompConfig {
   area: AreaV2;
   cargo: string;
+  contrato: Contrato;
+  moneda: Moneda;
+  tiendasTrab: string[];
+  conc: Record<string, { on: boolean; monto: number }>;
   basico: { on: boolean; monto: number };
   comp: { kpi: boolean; unidad: boolean; vol: boolean; pct: boolean };
   calc: "simple" | "ponderado";
@@ -67,6 +98,7 @@ export interface CompConfig {
     minN: number;
     porZona: boolean;
     zonas: Zona[];
+    ex: { rech: number; recojo: number; express: number; pctCod: number };
   };
   vol: { base: BaseUnidad; tramos: Tramo[] };
   pct: { pct: number; scope: Alcance; tiendas: string[] };
@@ -89,6 +121,8 @@ export interface Ajuste {
   tipo?: AjusteTipo;
   por?: string | null;
   en?: string | null;
+  destino?: "comision" | "basico";
+  dias?: number | null;
 }
 
 export interface Reales {
@@ -103,6 +137,12 @@ export interface Reales {
   zonas?: Record<string, number>;
   transito?: number;
   sinLiquidar?: number;
+  devueltos?: number;
+  recojos?: number;
+  express?: number;
+  codCobrado?: number;
+  man?: Record<string, number | null>;
+  manQ?: Record<string, number | null>;
 }
 
 export interface KpiFila {
@@ -117,8 +157,10 @@ export interface Resultado {
   fb: number;
   fm: number;
   basico: number;
-  parts: { kpi: number; unidad: number; vol: number; pct: number };
-  before: { kpi: number; unidad: number; vol: number; pct: number };
+  parts: { kpi: number; unidad: number; vol: number; pct: number; otros?: number };
+  before: { kpi: number; unidad: number; vol: number; pct: number; otros?: number };
+  basExtra?: Array<{ l: string; v: number }>;
+  noRem?: number;
   kpiRows: KpiFila[];
   cumpl: number | null;
   tramo: Tramo | null;
@@ -130,7 +172,7 @@ export interface Resultado {
   vTramo: Tramo | null;
   vNext: Tramo | null;
   pctBase: number;
-  lines: Array<{ p: "kpi" | "unidad" | "vol" | "pct"; l: string; v: number | null }>;
+  lines: Array<{ p: string; l: string; v: number | null }>;
   rulesHit: Array<{ i: number; txt: string; valor: number; lost: number }>;
   ded: number;
   bruto: number;
@@ -138,7 +180,11 @@ export interface Resultado {
   comision: number;
   ajustes: Ajuste[];
   ajTot: number;
+  ajBasico?: number;
+  ajComision?: number;
   total: number;
+  moneda?: Moneda;
+  totalSoles?: number;
 }
 
 export interface ReglasEmpresa {
@@ -160,6 +206,7 @@ export interface ReglasEmpresa {
     conf: "confirmo" | "vendedora";
     upsell: "agrego" | "vendedora";
     reasig: "original" | "final" | "mitad";
+    compartido: "completo" | "mitad";
   };
   devolDesc: boolean;
   devolDias: number;
@@ -174,6 +221,26 @@ export interface ReglasEmpresa {
   liquidado: boolean;
   observaciones: boolean;
   plazoAprob: number;
+  reparto: "ventas" | "pedidos" | "igual";
+  provision: boolean;
+  diaPago: number;
+  regimen: "mype" | "pequena" | "general";
+  essalud: number;
+  cts: number;
+  grati: number;
+  ret4ta: number;
+  ret4taMin: number;
+  tc: number;
+  renovacion: "copiar" | "esperar";
+  planDesde: number;
+  kpisPropios: KpiPropio[];
+  conceptos: Concepto[];
+  aprobadores: string[];
+}
+
+export interface CompRol {
+  esAdmin: boolean;
+  esAprobador: boolean;
 }
 
 export interface CompOpciones {
@@ -188,12 +255,19 @@ export interface CompOpciones {
   tiendas: Array<{ id: string; name: string }>;
   couriers: string[];
   periodoActual: string;
+  diaHoy?: number;
+  rol?: CompRol;
 }
 
 export interface CompColaborador {
   userId: string;
   userName: string;
   config: CompConfig;
+  /** Mes de la versión vigente; null = configuración anterior a las versiones por mes. */
+  desde?: string | null;
+  versiones?: string[];
+  /** El mes pedido ya está aprobado o pagado para esta persona. */
+  congelada?: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -209,13 +283,34 @@ export interface FilaLiquidacion {
   asistenciaConfirmada: boolean;
   ajustes: Ajuste[];
   observacion: string | null;
+  observadaEn?: string | null;
+  respuesta?: string | null;
+  respondidoPor?: string | null;
+  respondidoEn?: string | null;
+  revertido?: { motivo: string; por: string | null; en: string | null } | null;
+  autoAprobada?: boolean;
   aprobadoPor: string | null;
   aprobadoEn: string | null;
+  pagadaEn?: string | null;
   config: CompConfig;
+  configDesde?: string | null;
   real: Reales;
   resultado: Resultado;
   rechazoTotal: number | null;
   sinDato: string[];
+  manual?: { man?: Record<string, number | null>; manQ?: Record<string, number | null> } | null;
+  faltanManuales?: string[];
+  proyeccion?: Proyeccion | null;
+}
+
+export interface Proyeccion {
+  cumpl: number | null;
+  tramo: Tramo | null;
+  next: Tramo | null;
+  faltaPts: number | null;
+  comision: number;
+  total: number;
+  factor: number;
 }
 
 export interface CompAlerta {
@@ -226,6 +321,9 @@ export interface CompAlerta {
 
 export interface LiquidacionMes {
   periodo: string;
+  actual?: string;
+  abierto?: boolean;
+  rol?: CompRol;
   reglas: ReglasEmpresa;
   filas: FilaLiquidacion[];
   totales: {
@@ -235,6 +333,8 @@ export interface LiquidacionMes {
     basicos: number;
     planilla: number;
     aprobadas: number;
+    observadas?: number;
+    proyeccionComisiones?: number | null;
   };
   alertas: CompAlerta[];
 }
@@ -247,12 +347,284 @@ export type MiLiquidacion =
       fila: FilaLiquidacion;
       reglas: ReglasEmpresa;
       puedeObservar: boolean;
+      actual?: string;
+      dia?: number;
+      siguiente?: { periodo: string; publicada: boolean; planDesde: number };
+      metasSiguiente?: Array<{
+        k: string;
+        label: string;
+        meta: number | null;
+        unidad: string;
+        dir: string;
+      }> | null;
+      feedback?: Feedback[];
+    };
+
+export interface Feedback {
+  id: string;
+  userId: string;
+  fecha: string;
+  tipo: "reconocimiento" | "mejora" | "compromiso";
+  texto: string;
+  compromiso: string | null;
+  vence: string | null;
+  cumplido: boolean | null;
+  visible: boolean;
+  autor?: string | null;
+  createdAt: string;
+  semana?: number;
+}
+
+export interface CambioLog {
+  id: string;
+  userId: string | null;
+  userName: string | null;
+  periodo: string | null;
+  tipo: string;
+  campo: string | null;
+  antes: string | null;
+  despues: string | null;
+  motivo: string | null;
+  por: string | null;
+  en: string;
+}
+
+export interface KpiResumen {
+  k: string;
+  label: string;
+  unidad: string;
+  dir: string;
+  meta: number | null;
+  real: number | null;
+  p: number | null;
+}
+
+/** Resumen de un mes de una persona (Seguimiento, Mis meses e Historial por colaborador). */
+export interface ResumenMes {
+  estado: EstadoLiquidacion | "sin_datos";
+  enCurso?: boolean;
+  cumpl?: number | null;
+  comision?: number;
+  basico?: number;
+  total?: number;
+  reglas?: number;
+  proyCumpl?: number | null;
+  proyComision?: number | null;
+  proyTotal?: number | null;
+  componentes?: boolean;
+  kpis?: KpiResumen[];
+}
+
+export interface HistorialColaborador {
+  userId: string;
+  userName: string;
+  anio: number;
+  actual: string;
+  filas: Array<
+    ResumenMes & {
+      periodo: string;
+      version: string | null;
+      cambios: string[];
+      igualA: string | null;
+    }
+  >;
+  siguiente: {
+    periodo: string;
+    plan: string | null;
+    publicadaEn: string | null;
+    renovacion: "copiar" | "esperar";
+    cambios: string[];
+    metas: Array<{ k: string; label: string; meta: number | null }> | null;
+  };
+  cambios: CambioLog[] | null;
+}
+
+export interface MetaKpiFila {
+  k: string;
+  label: string;
+  unidad: string;
+  dir: string;
+  vol: boolean;
+  anterior: { meta: number | null; real: number | null; p: number | null } | null;
+  actual: { meta: number | null; proyeccion: number | null };
+  siguiente: number | null;
+  vsActual: number | null;
+}
+
+export interface MetasMes {
+  periodo: string;
+  actual: string;
+  anterior: string;
+  plan: { status: string; publicadoPor: string | null; publicadoEn: string | null };
+  renovacion: "copiar" | "esperar";
+  planDesde: number;
+  editable: boolean;
+  filas: Array<{
+    userId: string;
+    userName: string;
+    area: AreaV2;
+    cargo: string;
+    kpis: MetaKpiFila[];
+  }>;
+}
+
+export interface SeguimientoFila {
+  userId: string;
+  userName: string;
+  area: AreaV2;
+  cargo: string;
+  contrato: string;
+  moneda: string;
+  componentes: boolean;
+  meses: Array<(ResumenMes & { periodo: string }) | null>;
+  anio: {
+    prom: number | null;
+    bono: number;
+    n: number;
+    mesesCien: number;
+    comisiones: number;
+    basicos: number;
+    total: number;
+  };
+}
+
+export interface Seguimiento {
+  anio: number;
+  actual: string;
+  dia: number;
+  periodos: string[];
+  tarjetas: {
+    costo: number;
+    basicos: number;
+    comisiones: number;
+    mejor: { userName: string; prom: number | null } | null;
+    constante: { userName: string; bono: number; n: number } | null;
+  };
+  filas: SeguimientoFila[];
+  costoPorMes: Array<{ periodo: string; basicos: number; comisiones: number; enCurso: boolean }>;
+  semana: Array<{
+    userId: string;
+    userName: string;
+    semanas: Array<{ semana: number; dia: number; enCurso: boolean; valor: number | null }>;
+    kpi: boolean;
+    ritmo: {
+      label: string;
+      k: string | null;
+      porDia: number;
+      necesita: number | null;
+      proyeccion: number;
+    } | null;
+    estado: "asegurado" | "en_camino" | "en_riesgo" | null;
+  }>;
+  feedback: Feedback[];
+}
+
+export interface AsientoAdmin {
+  userId: string;
+  nombre: string;
+  dest: string;
+  grupo: "fijo" | "var";
+  concepto: string;
+  tienda: string;
+  tiendaNombre: string;
+  monto: number;
+  caja: boolean;
+  estado: string;
+}
+
+export interface CostoEquipo {
+  comisiones: number;
+  fleteEquipo: number;
+  porPedido: number | null;
+  semaforo: "verde" | "ambar" | "rojo" | null;
+}
+
+export interface AdministracionEquipo {
+  periodo: string;
+  actual: string;
+  abierto: boolean;
+  provision: boolean;
+  diaPago: number;
+  nota: string;
+  tiendas: Array<{ id: string; name: string }>;
+  tienda: string | null;
+  asientos: AsientoAdmin[];
+  porCategoria: Array<{ dest: string; grupo: string; delMes: number; periodo: number }>;
+  dias: { transcurridos: number; delMes: number };
+  cuentasPorPagar: Array<{
+    userId: string;
+    nombre: string;
+    contrato: Contrato;
+    contratoLabel: string;
+    moneda: Moneda;
+    total: number;
+    adelantos: number;
+    retencion: number;
+    neto: number;
+    essalud: number;
+    estado: string;
+    pagada: boolean;
+    puedePagar: boolean;
+  }>;
+  essalud: number;
+  retenciones: number;
+  faltantes: Array<{ userId: string; userName: string; monto: number }>;
+  envios: {
+    entregados: number;
+    entregadosEquipo: number;
+    fleteEquipo: number;
+    fleteExterno: number | null;
+  };
+  costoEquipo: CostoEquipo;
+  resumen: Array<{
+    periodo: string;
+    planilla: number;
+    comisiones: number;
+    fleteEquipo: number;
+    estimado: boolean;
+  }>;
+}
+
+export type DashboardEquipo =
+  | { visible: false; periodo: string }
+  | {
+      visible: true;
+      periodo: string;
+      dia: number;
+      rol: CompRol;
+      comisiones: { aHoy: number; proyectado: number; pctVentas: number | null };
+      costoEquipo: CostoEquipo;
+      pendientes: { periodo: string; n: number; plazo: number };
+      enRiesgo: Array<{ userId: string; userName: string; area: AreaV2; proyCumpl: number | null }>;
+      cerca: Array<{
+        userId: string;
+        userName: string;
+        proyCumpl: number | null;
+        faltaPts: number | null;
+        siguiente: Tramo | null;
+      }>;
+      condiciones: Array<{ userId: string; userName: string; texto: string }>;
+      compromisos: Array<{
+        id: string;
+        userId: string;
+        userName: string;
+        compromiso: string | null;
+        vence: string | null;
+        vencido: boolean;
+      }>;
+      top: Array<{ area: AreaV2; userId: string; userName: string; cumpl: number }>;
+      catalogo: Record<string, string>;
     };
 
 const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/equipo/comp`;
 
 export async function getCompOpciones(): Promise<CompOpciones> {
   const { data } = await axiosAuth.get(`${base()}/opciones`);
+  return data;
+}
+
+export async function getCompRol(): Promise<CompRol & { userId: string }> {
+  const { data } = await axiosAuth.get(`${base()}/rol`);
   return data;
 }
 
@@ -266,8 +638,8 @@ export async function guardarCompReglas(reglas: ReglasEmpresa): Promise<ReglasEm
   return data;
 }
 
-export async function getCompColaboradores(): Promise<CompColaborador[]> {
-  const { data } = await axiosAuth.get(`${base()}/colaboradores`);
+export async function getCompColaboradores(periodo?: string): Promise<CompColaborador[]> {
+  const { data } = await axiosAuth.get(`${base()}/colaboradores`, { params: { periodo } });
   return data;
 }
 
@@ -275,12 +647,84 @@ export async function guardarCompColaborador(
   userId: string,
   userName: string,
   config: CompConfig,
-): Promise<{ userId: string; config: CompConfig }> {
+  opciones: { desde?: Desde; motivo?: string } = {},
+): Promise<{
+  userId: string;
+  config: CompConfig;
+  desde: string;
+  cambios?: string[];
+  vueltaABorrador?: boolean;
+}> {
   const { data } = await axiosAuth.put(`${base()}/colaboradores/${encodeURIComponent(userId)}`, {
     userName,
     config,
+    ...opciones,
   });
   return data;
+}
+
+export async function aplicarConfig(body: {
+  origen: string;
+  destinos: string[];
+  conMetas?: boolean;
+  desde?: Desde;
+}): Promise<{
+  desde: string;
+  actualizados: number;
+  hechos: string[];
+  saltados: Array<{ userName: string; motivo: string }>;
+}> {
+  const { data } = await axiosAuth.post(`${base()}/colaboradores/aplicar-config`, body);
+  return data;
+}
+
+export async function getHistorialColaborador(
+  userId?: string,
+  anio?: number,
+): Promise<HistorialColaborador> {
+  const { data } = await axiosAuth.get(`${base()}/colaboradores/historial`, {
+    params: { userId, anio },
+  });
+  return data;
+}
+
+export async function getHistorialComp(filtro: {
+  userId?: string;
+  tipo?: string;
+  periodo?: string;
+}): Promise<CambioLog[]> {
+  const { data } = await axiosAuth.get(`${base()}/historial`, { params: filtro });
+  return data;
+}
+
+export async function getMetas(periodo?: string): Promise<MetasMes> {
+  const { data } = await axiosAuth.get(`${base()}/metas`, { params: { periodo } });
+  return data;
+}
+
+export async function guardarMetas(
+  periodo: string,
+  cambios: Array<{ userId: string; k: string; meta: number | null }>,
+  motivo?: string,
+): Promise<{ actualizados: number; vueltaABorrador: boolean }> {
+  const { data } = await axiosAuth.put(`${base()}/metas/${periodo}`, { cambios, motivo });
+  return data;
+}
+
+export async function accionMetas(
+  periodo: string,
+  accion: "copiar" | "subir_pct" | "proyeccion",
+  opciones: { pct?: number; area?: string } = {},
+): Promise<{ actualizados: number }> {
+  const { data } = await axiosAuth.post(`${base()}/metas/${periodo}/accion`, {
+    accion,
+    ...opciones,
+  });
+  return data;
+}
+
+export async function publicarMetas(periodo: string): Promise<void> {
+  await axiosAuth.post(`${base()}/metas/${periodo}/publicar`);
 }
 
 export async function quitarCompColaborador(userId: string): Promise<void> {
@@ -290,8 +734,13 @@ export async function quitarCompColaborador(userId: string): Promise<void> {
 export async function aplicarCondicionesArea(
   area: AreaV2,
   rules: Regla[],
+  desde?: Desde,
 ): Promise<{ actualizados: number }> {
-  const { data } = await axiosAuth.post(`${base()}/condiciones/aplicar-area`, { area, rules });
+  const { data } = await axiosAuth.post(`${base()}/condiciones/aplicar-area`, {
+    area,
+    rules,
+    desde,
+  });
   return data;
 }
 
@@ -323,7 +772,7 @@ export async function guardarAsistencia(
 export async function agregarAjuste(
   periodo: string,
   userId: string,
-  ajuste: { motivo: string; monto: number; tipo: AjusteTipo },
+  ajuste: { motivo: string; monto: number; tipo: AjusteTipo; destino?: "comision" | "basico" },
 ): Promise<void> {
   await axiosAuth.post(`${fila(periodo, userId)}/ajustes`, ajuste);
 }
@@ -334,18 +783,127 @@ export async function quitarAjuste(periodo: string, userId: string, indice: numb
 
 export async function aprobarLiquidaciones(
   periodo: string,
-  userIds: string[],
+  seleccion: { userIds?: string[]; area?: AreaV2; todas?: boolean },
 ): Promise<{ aprobadas: number }> {
-  const { data } = await axiosAuth.post(`${base()}/liquidaciones/${periodo}/aprobar`, { userIds });
+  const { data } = await axiosAuth.post(`${base()}/liquidaciones/${periodo}/aprobar`, seleccion);
   return data;
 }
 
-export async function cambiarEstadoLiquidacion(
+export async function pagarLiquidacion(periodo: string, userId: string): Promise<void> {
+  await axiosAuth.put(`${fila(periodo, userId)}/estado`, { estado: "pagada" });
+}
+
+export async function revertirLiquidacion(
   periodo: string,
   userId: string,
-  estado: "estimada" | "pagada",
+  motivo: string,
 ): Promise<void> {
-  await axiosAuth.put(`${fila(periodo, userId)}/estado`, { estado });
+  await axiosAuth.post(`${fila(periodo, userId)}/revertir`, { motivo });
+}
+
+export async function responderObservacion(
+  periodo: string,
+  userId: string,
+  texto: string,
+): Promise<void> {
+  await axiosAuth.post(`${fila(periodo, userId)}/responder`, { texto });
+}
+
+export async function guardarManuales(
+  periodo: string,
+  userId: string,
+  valores: { man?: Record<string, number | null>; manQ?: Record<string, number | null> },
+): Promise<void> {
+  await axiosAuth.put(`${fila(periodo, userId)}/manuales`, valores);
+}
+
+export interface ImportacionAsistencia {
+  filas: Array<{ userId: string; nombre: string; asis: Asistencia }>;
+  sinEmparejar: string[];
+  bloqueadas: string[];
+  aplicado: boolean;
+}
+
+export async function importarAsistencia(
+  periodo: string,
+  texto: string,
+  aplicar: boolean,
+): Promise<ImportacionAsistencia> {
+  const { data } = await axiosAuth.post(`${base()}/liquidaciones/${periodo}/asistencia/importar`, {
+    texto,
+    aplicar,
+  });
+  return data;
+}
+
+/** Descarga un CSV de ms-ventas con el nombre que manda el servidor. */
+async function descargarCsv(url: string, params: Record<string, unknown>, porDefecto: string) {
+  const res = await axiosAuth.get(url, { params, responseType: "blob" });
+  const cd = String(res.headers?.["content-disposition"] ?? "");
+  const nombre = /filename="?([^";]+)"?/.exec(cd)?.[1] ?? porDefecto;
+  const href = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(href);
+  return nombre;
+}
+
+export const exportarPlanilla = (periodo: string) =>
+  descargarCsv(`${base()}/liquidaciones/${periodo}/exportar`, {}, `planilla_${periodo}.csv`);
+
+export const exportarSeguimiento = (anio: number, area?: string) =>
+  descargarCsv(`${base()}/seguimiento/exportar`, { anio, area }, `seguimiento_${anio}.csv`);
+
+export async function getSeguimiento(anio?: number, area?: string): Promise<Seguimiento> {
+  const { data } = await axiosAuth.get(`${base()}/seguimiento`, { params: { anio, area } });
+  return data;
+}
+
+export async function getFeedback(userId?: string): Promise<Feedback[]> {
+  const { data } = await axiosAuth.get(`${base()}/feedback`, { params: { userId } });
+  return data;
+}
+
+export async function crearFeedback(body: {
+  userId: string;
+  tipo: Feedback["tipo"];
+  texto: string;
+  compromiso?: string;
+  vence?: string;
+  visible?: boolean;
+}): Promise<{ id: string }> {
+  const { data } = await axiosAuth.post(`${base()}/feedback`, body);
+  return data;
+}
+
+export async function actualizarFeedback(
+  id: string,
+  campos: { cumplido?: boolean; visible?: boolean },
+): Promise<void> {
+  await axiosAuth.patch(`${base()}/feedback/${encodeURIComponent(id)}`, campos);
+}
+
+export async function borrarFeedback(id: string): Promise<void> {
+  await axiosAuth.delete(`${base()}/feedback/${encodeURIComponent(id)}`);
+}
+
+export async function getAdministracionEquipo(
+  periodo?: string,
+  tienda?: string,
+): Promise<AdministracionEquipo> {
+  const { data } = await axiosAuth.get(`${base()}/administracion`, {
+    params: { periodo, tienda: tienda || undefined },
+  });
+  return data;
+}
+
+export async function getDashboardEquipo(): Promise<DashboardEquipo> {
+  const { data } = await axiosAuth.get(`${base()}/dashboard`);
+  return data;
 }
 
 export async function getMiLiquidacion(periodo: string, userId?: string): Promise<MiLiquidacion> {

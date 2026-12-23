@@ -35,6 +35,10 @@ const SUFIJO: Record<Unidad, string> = {
 export const soles = (n: number | null | undefined) =>
   `S/ ${(Number(n) || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Monto en la moneda del colaborador (US$ o S/). */
+export const dinero = (n: number | null | undefined, moneda?: string | null) =>
+  `${moneda === "USD" ? "US$" : "S/"} ${(Number(n) || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 export const solesCorto = (n: number | null | undefined) =>
   `S/ ${(Number(n) || 0).toLocaleString("es-PE", { maximumFractionDigits: 0 })}`;
 
@@ -62,7 +66,31 @@ export const AJUSTE_TIPOS = [
   { id: "premio", label: "Premio" },
   { id: "adelanto", label: "Adelanto (descuenta)" },
   { id: "devolucion", label: "Devolución (descuenta)" },
+  { id: "descuento", label: "Descuento" },
 ] as const;
+
+export const CONTRATOS = [
+  { id: "planilla", label: "En planilla", detalle: "En planilla: genera EsSalud y provisiones." },
+  {
+    id: "directo",
+    label: "Pago directo",
+    detalle:
+      "Pago directo sin planilla: sin EsSalud, provisiones ni retención; se paga el neto completo.",
+  },
+  {
+    id: "rh",
+    label: "Recibo por honorarios",
+    detalle: "Recibo por honorarios: retención de 4ta si supera el mínimo.",
+  },
+  {
+    id: "tercero",
+    label: "Tercero con factura",
+    detalle: "Tercero con factura: sin cargas; courier va a Envíos.",
+  },
+] as const;
+
+/** Prefijo de dinero según la moneda del colaborador. */
+export const simboloMoneda = (m?: string | null) => (m === "USD" ? "US$" : "S/");
 
 export const ESCALA_DEFECTO: Tramo[] = [
   { min: 101, monto: 700 },
@@ -106,6 +134,10 @@ export function configDefecto(op: CompOpciones, area: AreaV2 = "ventas"): CompCo
   return {
     area,
     cargo: "",
+    contrato: "planilla",
+    moneda: "PEN",
+    tiendasTrab: [],
+    conc: {},
     basico: { on: true, monto: 1130 },
     comp: { kpi: false, unidad: false, vol: false, pct: false },
     calc: "simple",
@@ -121,6 +153,7 @@ export function configDefecto(op: CompOpciones, area: AreaV2 = "ventas"): CompCo
       minN: 0,
       porZona: false,
       zonas: [],
+      ex: { rech: 0, recojo: 0, express: 0, pctCod: 0 },
     },
     vol: { base, tramos: [] },
     pct: { pct: 0, scope: "tienda", tiendas: [] },
@@ -311,4 +344,34 @@ export function textoRegla(r: Regla, op: CompOpciones): string {
         ? `descuenta S/ ${r.m}`
         : (op.efectos[r.ef] ?? r.ef);
   return `Si ${(op.condiciones[r.cond] ?? r.cond).toLowerCase()} es ${OPS_LABEL[r.op]} ${val} → ${ef}`;
+}
+
+/** Métricas que puede usar un concepto o KPI propio (mismas claves que ms-ventas). */
+export const METRICAS: Record<string, string> = {
+  pedidos: "Pedidos entregados",
+  ventas: "Facturación (S/)",
+  confirmados: "Ventas confirmadas",
+  leads: "Leads de Shopify",
+  unidades: "Unidades vendidas",
+  inversion: "Inversión publicitaria (S/)",
+  despachados: "Pedidos despachados",
+  ingresados: "Ingresados para despacho",
+  entregas: "Entregas del courier",
+  asignados: "Asignados al courier",
+  recojos: "Recojos / cambios",
+  manual: "Valor que se carga cada mes",
+};
+
+/** Texto corto de cómo paga un concepto propio (como en el mockup v7). */
+export function conceptoTexto(k: { tipo: string; metr: string; remun: boolean }) {
+  const m = (METRICAS[k.metr] ?? k.metr).toLowerCase();
+  const base =
+    k.tipo === "fijo"
+      ? "Monto fijo al mes"
+      : k.tipo === "unidad"
+        ? `S/ por cada ${m}`
+        : k.tipo === "pct"
+          ? `% de ${m}`
+          : "Descuento fijo";
+  return `${base} · ${k.tipo === "fijo" || k.tipo === "desc" ? "fijo" : "variable"}${k.remun ? "" : " · no remunerativo"}`;
 }

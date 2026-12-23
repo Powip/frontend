@@ -12,7 +12,7 @@ import type {
   ReglasEmpresa,
   Tramo,
 } from "@/services/equipoCompService";
-import { soles, valorKpi } from "./compFormat";
+import { dinero, soles, valorKpi } from "./compFormat";
 
 // Piezas comunes de Comisiones v2: secciones numeradas, montos, tramos, alcance por tienda y desglose.
 
@@ -129,12 +129,14 @@ export function Monto({
   step,
   ariaLabel,
   className,
+  prefijo = "S/",
 }: {
   value: number | null | undefined;
   onChange: (n: number) => void;
   step?: number;
   ariaLabel?: string;
   className?: string;
+  prefijo?: string;
 }) {
   return (
     <span
@@ -143,7 +145,7 @@ export function Monto({
         className,
       )}
     >
-      <span className="pl-2 text-xs text-muted-foreground">S/</span>
+      <span className="pl-2 text-xs text-muted-foreground">{prefijo}</span>
       <input
         type="number"
         aria-label={ariaLabel}
@@ -315,6 +317,9 @@ export function Desglose({
   periodoSiguiente?: string;
 }) {
   const { config: c, resultado: r } = fila;
+  const parts = r.parts as Record<string, number | undefined>;
+  const before = r.before as Record<string, number | undefined>;
+  const soles = (n: number | null | undefined) => dinero(n, c.moneda);
   return (
     <div>
       <Linea
@@ -332,8 +337,8 @@ export function Desglose({
         valor={c.basico.on ? soles(r.basico) : "—"}
       />
       {r.lines.map((l, i) => {
-        const v = l.v ?? r.before[l.p];
-        const perdio = l.v === null && r.parts[l.p] < r.before[l.p];
+        const v = l.v ?? before[l.p] ?? 0;
+        const perdio = l.v === null && (parts[l.p] ?? 0) < (before[l.p] ?? 0);
         return (
           <Linea
             // biome-ignore lint/suspicious/noArrayIndexKey: líneas en orden fijo del cálculo
@@ -343,7 +348,7 @@ export function Desglose({
             valor={
               perdio ? (
                 <>
-                  <s className="text-muted-foreground">{soles(v)}</s> {soles(r.parts[l.p])}
+                  <s className="text-muted-foreground">{soles(v)}</s> {soles(parts[l.p])}
                 </>
               ) : (
                 soles(v)
