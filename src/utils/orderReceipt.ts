@@ -61,6 +61,8 @@ export interface OrderReceipt extends PrintableReceiptTracking {
     grandTotal: number;
     totalPaid: number;
     pendingAmount: number;
+    /** FEAT-43 T2: null = sin definir (lo paga el negocio). */
+    fletePaga?: "negocio" | "cliente" | null;
   };
   externalTrackingNumber?: string | null;
   shippingCode?: string | null;

@@ -441,7 +441,7 @@ export function PreparadosTab({
                   )}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} />
+                  <ShippingChargedCell charged={sale.shippingCharged ?? 0} rule={sale.shippingRule} clientePaga={sale.fletePaga === "cliente"} />
                 </TableCell>
                 <TableCell className="text-sm tabular-nums">
                   {money(sale.total)}
@@ -568,11 +568,12 @@ export function PreparadosTab({
 }
 
 /** FEAT-39 T6 (6.9): «Envío cobrado» con la regla; un 0 «por coordinar» se marca en ámbar (el monto falta acordarlo). */
-function ShippingChargedCell({ charged, rule }: { charged: number; rule?: string | null }) {
+function ShippingChargedCell({ charged, rule, clientePaga }: { charged: number; rule?: string | null; clientePaga: boolean }) {
   const pending = charged === 0 && /por coordinar/i.test(rule ?? "");
   return (
     <>
       {money(charged)}
+      {clientePaga && <div className="text-xs text-muted-foreground">Cliente paga al recibir</div>}
       {pending ? (
         <div className="text-xs font-medium text-amber-700 dark:text-amber-300">Por coordinar</div>
       ) : (

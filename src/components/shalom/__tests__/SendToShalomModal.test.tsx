@@ -34,7 +34,7 @@
  */
 
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // ── Mocks de infraestructura ──────────────────────────────────────────────────
@@ -2372,6 +2372,91 @@ describe('SendToShalomModal — FEAT-43 casilla por pedido', () => {
     expect(notice).toHaveTextContent('GE-1: 2 pedidos por registrar.');
     expect(notice).toHaveTextContent('12 ya tienen guía vigente y no aparecen aquí. Otros 2 siguen pendientes en la guía.');
     expect(screen.getAllByRole('button', { name: 'Ya lo registré en Shalom' })).toHaveLength(2);
+  });
+});
+
+describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
+  const ORDER = { ...MOCK_ORDER, totals: { shippingTotal: 0, pendingAmount: 90, grandTotal: 90, fletePaga: 'negocio' } };
+  const pagadorCalls = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('envio-pagador'));
+  const registros = () => mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'));
+  const responder = (pagador: object) =>
+    mockAxiosPost.mockImplementation(async (url) => ({
+      data: String(url).includes('envio-pagador')
+        ? pagador
+        : { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
+    }));
+  const abrir = (order: object = ORDER, extra: object = {}) =>
+    setupValidForm({ orders: [order], conPagador: true, guiasV23: { withGuide: 0, pending: 1 }, ...extra } as never);
+  const enviar = () => screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+  const elegir = (name: string) =>
+    within(screen.getByText('Marcar todos').closest('div')!).getAllByRole('button', { name })[0];
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it('sin la versión 2.3 no aparece', async () => {
+    await renderModal({ orders: [ORDER] } as never);
+    expect(screen.queryByText('Marcar todos')).not.toBeInTheDocument();
+  });
+
+  it('sin cambios registra sin tocar la venta', async () => {
+    responder({ cambiados: [], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()).toHaveLength(0);
+  });
+
+  it('un cambio pide el motivo y se guarda antes de registrar', async () => {
+    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 90 }], omitidos: [] });
+    const { user } = await abrir();
+    await user.click(elegir('Cliente'));
+    expect(enviar()).toBeDisabled();
+    expect(screen.getByText(/Avisa al cliente/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    const [, body] = pagadorCalls()[0];
+    expect(body).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'cliente' }], motivo: 'Lo acordamos', courier: 'Shalom' });
+    expect(body).not.toHaveProperty('guiaNueva');
+    const urls = mockAxiosPost.mock.calls.map(([url]) => String(url));
+    expect(urls.findIndex((u) => u.includes('envio-pagador'))).toBeLessThan(urls.findIndex((u) => u.includes('send-to-shalom')));
+  });
+
+  it('si la venta no se pudo cambiar, no registra en Shalom y dice por qué', async () => {
+    responder({ cambiados: [], omitidos: [{ id: 'order-abc', motivo: 'El pedido está DESPACHADO.' }] });
+    const { user } = await abrir();
+    await user.click(elegir('Cliente'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    await user.click(enviar());
+    expect(await screen.findByText('ORD-001: El pedido está DESPACHADO.')).toBeInTheDocument();
+    expect(registros()).toHaveLength(0);
+  });
+
+  it('con envío ya cobrado hay que elegir qué se hace con ese monto', async () => {
+    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 80 }], omitidos: [] });
+    const { user } = await abrir({ ...ORDER, totals: { ...ORDER.totals, shippingTotal: 10 } });
+    await user.click(elegir('Cliente'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
+    expect(enviar()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Devolver' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Restar del saldo' }));
+    await user.click(enviar());
+    await waitFor(() => expect(registros()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ yaCobrado: 'restar' }] });
+  });
+
+  it('un pedido con la guía vencida se cambia como guía nueva', async () => {
+    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 90 }], omitidos: [] });
+    const { user } = await abrir(ORDER, { guiasV23: { withGuide: 0, pending: 1, vencidos: new Set(['order-abc']) } });
+    await user.click(elegir('Cliente'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    await user.click(enviar());
+    await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ guiaNueva: true });
   });
 });
 

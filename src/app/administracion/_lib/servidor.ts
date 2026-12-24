@@ -53,6 +53,8 @@ export function resultadosVacios(desde: DiaKey, hasta: DiaKey): ResultadosAdmini
 
 export function sumarAgregados(lista: readonly Agregado[]): Agregado {
   const total = agregadoVacio();
+  let operador = 0;
+  const cliente = { monto: 0, pedidos: 0 };
   for (const a of lista) {
     total.pedidos += a.pedidos;
     total.monto += a.monto;
@@ -62,6 +64,9 @@ export function sumarAgregados(lista: readonly Agregado[]): Agregado {
     total.flete.monto += a.flete.monto;
     total.flete.pedidos += a.flete.pedidos;
     total.flete.estimado = (total.flete.estimado ?? 0) + (a.flete.estimado ?? 0);
+    operador += a.flete.operador ?? 0;
+    cliente.monto += a.flete.cliente?.monto ?? 0;
+    cliente.pedidos += a.flete.cliente?.pedidos ?? 0;
     total.sinCosto.pedidos += a.sinCosto.pedidos;
     total.sinCosto.monto += a.sinCosto.monto;
     total.costoDudoso.pedidos += a.costoDudoso.pedidos;
@@ -72,7 +77,13 @@ export function sumarAgregados(lista: readonly Agregado[]): Agregado {
     monto: centavos(total.monto),
     costo: centavos(total.costo),
     comisiones: centavos(total.comisiones),
-    flete: { monto: centavos(total.flete.monto), pedidos: total.flete.pedidos, estimado: centavos(total.flete.estimado ?? 0) },
+    flete: {
+      monto: centavos(total.flete.monto),
+      pedidos: total.flete.pedidos,
+      estimado: centavos(total.flete.estimado ?? 0),
+      ...(operador > 0 ? { operador: centavos(operador) } : {}),
+      ...(cliente.pedidos > 0 ? { cliente: { monto: centavos(cliente.monto), pedidos: cliente.pedidos } } : {}),
+    },
     sinCosto: { pedidos: total.sinCosto.pedidos, monto: centavos(total.sinCosto.monto) },
     costoDudoso: { pedidos: total.costoDudoso.pedidos, monto: centavos(total.costoDudoso.monto) },
   };
@@ -109,6 +120,10 @@ export interface CoberturaFlete {
   cobertura: number | null;
   /** FEAT-39 T4b: parte de `monto` todavía estimada (sin liquidar); 0 si todo es real o el servidor no lo manda. */
   estimado: number;
+  /** FEAT-43 T2: parte de `monto` que es la tarifa del courier que deja en la agencia. */
+  operador?: number;
+  /** FEAT-43 T2: lo que pagó el cliente en la agencia; no entra en `monto`. */
+  cliente?: { monto: number; pedidos: number };
 }
 
 export function coberturaFlete(a: Agregado): CoberturaFlete {
@@ -118,6 +133,8 @@ export function coberturaFlete(a: Agregado): CoberturaFlete {
     entregas: a.pedidos,
     cobertura: a.pedidos > 0 ? a.flete.pedidos / a.pedidos : null,
     estimado: a.flete.estimado ?? 0,
+    ...(a.flete.operador ? { operador: a.flete.operador } : {}),
+    ...(a.flete.cliente?.pedidos ? { cliente: a.flete.cliente } : {}),
   };
 }
 

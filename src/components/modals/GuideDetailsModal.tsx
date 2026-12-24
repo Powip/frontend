@@ -191,6 +191,8 @@ export interface OrderDetail extends PrintableReceiptTracking {
     pendingAmount: number;
     /** Envío ya sumado en `grandTotal`. */
     shippingTotal?: number;
+    /** FEAT-43 T2: null = sin definir (lo paga el negocio). */
+    fletePaga?: "negocio" | "cliente" | null;
   };
 
   // ✅ AGREGAR AMBAS VERSIONES (snake_case Y camelCase)
@@ -1687,6 +1689,9 @@ export default function GuideDetailsModal({
                                   {Number(order.carrierShippingCost).toFixed(2)}
                                 </p>
                               )}
+                              {guiasV23 && order.totals?.fletePaga === "cliente" && (
+                                <p className="text-[10px] text-muted-foreground">lo paga el cliente</p>
+                              )}
                             </div>
                             <div className="flex items-center gap-2">
                               <OrderDetailButton
@@ -2575,6 +2580,7 @@ export default function GuideDetailsModal({
         companyId={companyId || ""}
         guide={guide}
         reRegister={reRegisterShalom}
+        conPagador={guiasV23}
         guiasV23={
           pendingView && !reRegisterShalom
             ? { withGuide: pendingView.departed, pending: pendingView.pending.length, vencidos: shalomVencidos }

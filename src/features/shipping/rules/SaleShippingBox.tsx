@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,10 @@ interface Props {
    */
   onBackToQuote: () => void;
   onRecalculate: () => void;
+  /** FEAT-43 T2: «¿Quién paga el envío?», debajo del título. */
+  pagador?: ReactNode;
+  /** FEAT-43 T2: con «Envío gratis» o «Cliente paga» en agencia no se escribe un monto; muestra este texto. */
+  sinMonto?: string | null;
 }
 
 type View = "edit" | "free" | "loading" | "ok" | "coordinar" | "noEnvio" | "error" | "manual";
@@ -107,7 +111,7 @@ export default function SaleShippingBox(props: Props) {
         Envío cobrado al cliente
       </Label>
       <div className="flex items-center gap-2">
-        {canOpen && (
+        {canOpen && !props.sinMonto && (
           <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} onClick={() => setOpen(true)}>
             Cambiar monto
           </Button>
@@ -129,6 +133,14 @@ export default function SaleShippingBox(props: Props) {
         )}
       </div>
 
+      {props.pagador && <div className="col-span-2 my-1">{props.pagador}</div>}
+
+      {props.sinMonto && view !== "loading" ? (
+        <div className="col-span-2 space-y-1">
+          <p className="text-2xl font-extrabold tracking-tight">{money(moneyPrefix, 0)}</p>
+          <p className="text-xs text-muted-foreground">{props.sinMonto}</p>
+        </div>
+      ) : (
       <div className="col-span-2 space-y-1">
         {view === "loading" && <p className="text-sm text-muted-foreground">Calculando el envío…</p>}
 
@@ -201,6 +213,7 @@ export default function SaleShippingBox(props: Props) {
           </p>
         )}
       </div>
+      )}
     </div>
   );
 }

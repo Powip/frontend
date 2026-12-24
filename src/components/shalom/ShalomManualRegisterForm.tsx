@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { FletePaga } from "@/components/guides-v23/pagador";
 
 export interface ShalomManualRegisterFormProps {
   /** Prefijo para ids y test ids (uno por pedido con error). */
@@ -14,7 +15,13 @@ export interface ShalomManualRegisterFormProps {
   /** Número de guía que el pedido ya tiene escrito; precarga el campo para no teclearlo otra vez. */
   initialGuideNumber?: string | null;
   /** FEAT-43: suma Oficina de destino y Clave, con lo que ya se sabe del pedido. */
-  extended?: { oficina?: string | null; codigo?: string | null };
+  extended?: {
+    oficina?: string | null;
+    codigo?: string | null;
+    /** FEAT-43 T2: quién paga el flete; la elección la guarda quien muestra el formulario. */
+    fletePaga?: FletePaga;
+    onFletePaga?: (paga: FletePaga) => void;
+  };
   /** Abre directo el formulario; con `onCancel` suma «Cancelar». */
   defaultOpen?: boolean;
   onCancel?: () => void;
@@ -142,6 +149,23 @@ export default function ShalomManualRegisterForm({
                 className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"
               />
             </div>
+            {extended.onFletePaga && (
+              <div className="min-w-[10rem] flex-1 space-y-1">
+                <Label htmlFor={`${idPrefix}-payer`} className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">
+                  ¿Quién paga el flete?
+                </Label>
+                <select
+                  id={`${idPrefix}-payer`}
+                  value={extended.fletePaga}
+                  disabled={sending || disabled}
+                  onChange={(e) => extended.onFletePaga?.(e.target.value as FletePaga)}
+                  className="h-8 w-full rounded-md border bg-white px-2 text-sm dark:bg-slate-700 dark:text-slate-100"
+                >
+                  <option value="negocio">Negocio</option>
+                  <option value="cliente">Cliente al recibir</option>
+                </select>
+              </div>
+            )}
           </>
         )}
         <Button type="button" size="sm" disabled={!valid || sending || disabled} onClick={handleSubmit}>

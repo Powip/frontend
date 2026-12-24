@@ -147,6 +147,8 @@ export interface FichaCod extends Omit<LeadCod, "cliente" | "items" | "faltan"> 
   envio: {
     metodo: "agencia" | "domicilio" | "tienda"; courier: string | null; courierId: string | null; agencia: string | null; agenciaId: string | null;
     registro: string | null; fechaEntrega: string | null;
+    /** FEAT-43: quién paga; null = sin definir. `llego` = cómo entró el pedido. */
+    fletePaga?: "negocio" | "cliente" | null; llego?: { paga: "negocio" | "cliente" | null; monto: number };
   };
   productos: ProductoFicha[];
   montos: { original: number; upsell: number; envio: number; total: number };
@@ -160,6 +162,7 @@ export interface FichaCod extends Omit<LeadCod, "cliente" | "items" | "faltan"> 
 export type DatosCliente = Partial<Record<"nombre" | "telefono" | "dni" | "departamento" | "provincia" | "distrito" | "direccion" | "referencia", string>>;
 export interface CambioEnvio {
   metodo?: "agencia" | "domicilio"; courierId?: string | null; agenciaId?: string | null; agencia?: string | null; registro?: string | null; fechaEntrega?: string | null;
+  fletePaga?: "negocio" | "cliente" | null; envioCobrado?: number;
 }
 export interface CourierCod { id: string; nombre: string; tipo: "shalom" | "olva" | "otro" }
 export interface AgenciaCod { id: string; nombre: string; direccion: string; departamento: string; provincia: string; distrito: string }

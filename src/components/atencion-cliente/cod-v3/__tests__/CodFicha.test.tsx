@@ -12,6 +12,8 @@ import { contexto, COU_MO, COU_SH, couriers, ficha, NICOL, promoFicha } from "./
 const CON_LIMITE = expect.objectContaining({ timeout: expect.any(Number) });
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() } }));
+let mockGuiasV23 = false;
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockGuiasV23 }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 
 const get = jest.mocked(axiosAuth.get);
@@ -55,7 +57,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis.crypto, "randomUUID", { configurable: true, value: () => "55555555-5555-4555-8555-555555555555" });
   post.mockImplementation(() => responder(guardada)); patch.mockImplementation(() => responder(guardada)); del.mockImplementation(() => responder(guardada));
 });
-afterEach(() => client.clear());
+afterEach(() => { client.clear(); mockGuiasV23 = false; });
 
 describe("ficha del lead", () => {
   it("muestra el pedido completo y qué falta para confirmar", async () => {
@@ -421,5 +423,35 @@ describe("promo del día", () => {
   it("sin promos lo dice", async () => {
     montar();
     expect(await screen.findByText(/KUNCA no tiene promos activas hoy/)).toBeInTheDocument();
+  });
+});
+
+describe("quién paga el envío (FEAT-43)", () => {
+  const conEnvio = (envio: Partial<FichaCod["envio"]>, monto = 0) => ficha({ envio: { ...ficha().envio, ...envio }, montos: { original: 150, upsell: 39, envio: monto, total: 189 + monto } });
+  it("solo aparece en las empresas con la versión nueva", async () => {
+    montar();
+    expect(await screen.findByLabelText("Método de envío")).toBeInTheDocument();
+    expect(screen.queryByText("¿Quién paga el envío?")).not.toBeInTheDocument();
+  });
+  it("en agencia, «Cliente paga» deja el envío en 0; «Cobrar» espera el monto", async () => {
+    mockGuiasV23 = true;
+    const { user } = montar(conEnvio({ fletePaga: null, llego: { paga: null, monto: 0 } }));
+    await user.click(await screen.findByRole("radio", { name: /Cliente paga al recibir/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "cliente", envioCobrado: 0 }, CON_LIMITE));
+    patch.mockClear();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Cobrar envío/ })).toBeEnabled());
+    await user.click(screen.getByRole("radio", { name: /Cobrar envío/ }));
+    expect(patch).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Envío cobrado (S/)"), "12,5");
+    await user.tab();
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: "negocio", envioCobrado: 12.5 }, CON_LIMITE));
+  });
+  it("si se cambió, pide avisar al cliente y permite volver a como llegó", async () => {
+    mockGuiasV23 = true;
+    const { user } = montar(conEnvio({ fletePaga: "cliente", llego: { paga: null, monto: 10 } }));
+    expect(await screen.findByText("Avisa al cliente.")).toBeInTheDocument();
+    expect(screen.getByText(/Así llegó el pedido: cobrar envío S\/ 10/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Volver a como llegó" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/envio$/), { fletePaga: null, envioCobrado: 10 }, CON_LIMITE));
   });
 });

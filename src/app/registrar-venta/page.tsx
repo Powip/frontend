@@ -123,6 +123,10 @@ import {
   shippingNeedsAmount,
   type ShippingAmountNeed,
 } from "@/features/shipping/rules/saleShipping";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { agenciaDe } from "@/components/guides-v23/PagadorControls";
+import { EnvioOpciones } from "@/components/guides-v23/EnvioOpciones";
+import { errorEnvio, fletePagaDe, modoDeRegla, modoGuardado, type EnvioModo } from "@/components/guides-v23/envioVenta";
 import type { DeliveryMode, ShippingQuoteInput } from "@/features/shipping/types";
 import SaleShippingBox from "@/features/shipping/rules/SaleShippingBox";
 import type { Client, ClientType, DocumentType } from "@/interfaces/ICliente";
@@ -491,6 +495,9 @@ function RegistrarVentaContent() {
   // manual (la regla ya no lo pisa). En una venta guardada no se recalcula solo: «Recalcular».
   const [shippingManual, setShippingManual] = useState(false);
   const [shippingRecalc, setShippingRecalc] = useState(false);
+  // FEAT-43 T2 (§10): quién paga el envío, elegido a mano; null = lo que dice la regla (o lo guardado).
+  const guiasV23 = useGuiasV23();
+  const [envioElegido, setEnvioElegido] = useState<EnvioModo | null>(null);
   // El monto del campo lo puso la regla: si la cotización falla o deja de aplicar, se saca (no se guarda uno viejo).
   const [shippingFromRule, setShippingFromRule] = useState(false);
   const [advancePayment, setAdvancePayment] = useState(0);
@@ -861,6 +868,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay(shippingValue === 0 ? "" : String(shippingValue));
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
 
     // --- Productos ---
@@ -1340,6 +1348,7 @@ function RegistrarVentaContent() {
     setShippingTotalDisplay("");
     setShippingManual(false);
     setShippingRecalc(false);
+    setEnvioElegido(null);
     setShippingFromRule(false);
     setAdvancePayment(0);
     setAdvancePaymentDisplay("");
@@ -1771,6 +1780,7 @@ function RegistrarVentaContent() {
         courier: orderDetails.enviaPor ?? null,
         ...(selectedCourierId ? { courierId: selectedCourierId } : {}),
         ...(shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+        ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
         // Cada pedido que se envía nace con su propia dirección: la confirmada aquí (y la agencia, si la hay).
         ...(shipsOrder
           ? {
@@ -1961,6 +1971,7 @@ function RegistrarVentaContent() {
             ...((orderDetails.enviaPor ?? null) !== (orderData.courier ?? null) ? { courierId: selectedCourierId } : {}),
             // FEAT-39 T3b: solo si se escribió el monto o se recalculó (si no, queda la regla guardada).
             ...((shippingManual || shippingRecalc) && shippingRuleToSave !== undefined ? { shippingRule: shippingRuleToSave } : {}),
+            ...(fletePagaToSave ? { fletePaga: fletePagaToSave } : {}),
             // FEAT-39 T6 (6.2): pasó a «Retira en la tienda»: sin envío y sin regla.
             ...(orderData.deliveryType !== DeliveryType.RETIRO_TIENDA && orderDetails.deliveryType === DeliveryType.RETIRO_TIENDA
               ? { shippingRule: null }
@@ -2418,6 +2429,7 @@ function RegistrarVentaContent() {
       setShippingTotalDisplay("");
       setShippingManual(false);
       setShippingFromRule(false);
+      setEnvioElegido(null);
       return;
     }
     // Edición: al volver de «Retira en la tienda» vuelve el envío guardado (y su regla, que no se manda), salvo que el
@@ -2533,7 +2545,8 @@ function RegistrarVentaContent() {
     quoteEnabled,
     quote: freshQuote,
     quoteError: shippingQuote.error,
-    manualText: shippingManual ? shippingTotalDisplay : null,
+    // FEAT-43 T2: con la opción elegida a mano, el monto lo pide «¿Quién paga el envío?».
+    manualText: envioElegido ? "0" : shippingManual ? shippingTotalDisplay : null,
   });
   // Qué regla calculó lo cobrado: «Monto manual» si lo escribió el vendedor; sin cotización vigente, no se manda.
   const shippingRuleToSave: string | null | undefined = !shipsToCustomer
@@ -2555,11 +2568,56 @@ function RegistrarVentaContent() {
   // (en una venta nueva, nada).
   const backToCalculatedShipping = () => {
     setShippingManual(false);
+    setEnvioElegido(null);
     if (quoteEnabled) return;
     const base = orderId ? Number(orderData?.shippingTotal) || 0 : 0;
     setShippingTotal(base);
     setShippingTotalDisplay(base === 0 ? "" : String(base));
   };
+  // FEAT-43 T2: quién paga = lo elegido a mano; si no, el monto escrito, la regla del canal o lo guardado en la venta.
+  const envioPropio = guiasV23 && shipsToCustomer;
+  const envioEnAgencia = orderDetails.deliveryType === DeliveryType.PUNTO_EXTERNO;
+  const envioGuardado = orderId ? modoGuardado(orderData?.fletePaga, Number(orderData?.shippingTotal) || 0) : null;
+  const envioRegla = quoteEnabled ? modoDeRegla(freshQuote) : envioGuardado;
+  const envioModo: EnvioModo | null =
+    envioElegido ??
+    (shippingManual && shippingTotalDisplay.trim() !== "" && !(envioRegla === "cliente" && !envioEnAgencia)
+      ? shippingTotal > 0 ? "cobrar" : "gratis"
+      : envioRegla);
+  const courierAceptaCliente = courierOptions.find((courier) => courier.name === orderDetails.enviaPor)?.aceptaClientePaga !== false;
+  const envioSinMonto = !envioPropio
+    ? null
+    : envioModo === "gratis"
+      ? "Lo asume el negocio."
+      : envioModo === "cliente" && envioEnAgencia
+        ? `El cliente se lo paga a ${agenciaDe(orderDetails.enviaPor ?? null, envioEnAgencia)} al recoger.`
+        : null;
+  // Una venta guardada antes de esta opción no obliga a definirla para poder editarla.
+  const envioError =
+    envioPropio && !shippingPending && (!orderId || envioElegido || shippingRecalc)
+      ? errorEnvio({ modo: envioModo, monto: shippingTotal, enAgencia: envioEnAgencia, aceptaCliente: courierAceptaCliente, courier: orderDetails.enviaPor ?? null })
+      : null;
+  const fletePagaToSave = envioPropio && envioModo && (!orderId || envioElegido || shippingManual || shippingRecalc) ? fletePagaDe(envioModo) : undefined;
+  const elegirEnvio = (modo: EnvioModo) => {
+    // Volver a lo que dice la regla no es un cambio a mano.
+    if (modo === envioRegla) {
+      if (envioElegido || shippingManual) backToCalculatedShipping();
+      return;
+    }
+    setEnvioElegido(modo);
+    setShippingManual(true);
+    const tarifa = modo === "cliente" && !envioEnAgencia ? (freshQuote?.estimate?.cost ?? 0) : 0;
+    const monto = modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? 0 : shippingTotal > 0 ? shippingTotal : tarifa;
+    setShippingTotal(monto);
+    setShippingTotalDisplay(monto > 0 ? String(monto) : modo === "gratis" || (modo === "cliente" && envioEnAgencia) ? "0" : "");
+  };
+  // Pasó a recoger en agencia con «Cliente paga»: lo cobra el courier, la venta queda en 0 para no cobrarlo dos veces.
+  const envioDebeSerCero = envioSinMonto !== null && shippingTotal > 0 && !shippingPending;
+  useEffect(() => {
+    if (!envioDebeSerCero) return;
+    setShippingTotal(0);
+    setShippingTotalDisplay("0");
+  }, [envioDebeSerCero]);
   const shippingIdleHint = !quotableCurrency
     ? "La regla de envío se aplica a ventas en soles: escribe el monto."
     : !hasQuoteDestination
@@ -2676,6 +2734,7 @@ function RegistrarVentaContent() {
     !packsEngine.pvsOpen &&
     !shippingPending &&
     !shippingNeed &&
+    !envioError &&
     !saleCouriersStale;
 
   const checklist = [
@@ -2706,6 +2765,7 @@ function RegistrarVentaContent() {
     ...(saleCouriersStale ? [{ ok: false, msg: "Cargando los couriers del canal…" }] : []),
     ...(shippingPending ? [{ ok: false, msg: "Calculando el envío…" }] : []),
     ...(shippingNeed ? [{ ok: false, msg: SHIPPING_NEED_MESSAGE[shippingNeed] }] : []),
+    ...(envioError && !shippingNeed ? [{ ok: false, msg: envioError }] : []),
     { ok: hasValidPayments, msg: "Selecciona el método de pago" },
   ];
   const checklistDone = checklist.filter((c) => c.ok).length;
@@ -4342,9 +4402,31 @@ function RegistrarVentaContent() {
                           idleHint={shippingIdleHint}
                           onAmountChange={handleShippingText}
                           onBackToQuote={backToCalculatedShipping}
+                          sinMonto={envioSinMonto}
+                          pagador={
+                            envioPropio ? (
+                              <div className="space-y-2">
+                                <p className="text-sm font-semibold">¿Quién paga el envío?</p>
+                                <EnvioOpciones value={envioModo} disabled={isSubmitting} aceptaCliente={courierAceptaCliente} onChange={elegirEnvio} />
+                                <p className={`text-xs ${envioModo ? "text-muted-foreground" : "text-destructive"}`}>
+                                  {!envioModo
+                                    ? "No hay una regla que lo defina. Elige quién paga el envío."
+                                    : envioElegido && envioRegla
+                                      ? "Elegido a mano. "
+                                      : null}
+                                  {envioElegido && envioRegla && (
+                                    <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={backToCalculatedShipping}>
+                                      {orderId && !shippingRecalc ? "Volver a lo guardado" : "Volver a la regla"}
+                                    </button>
+                                  )}
+                                </p>
+                              </div>
+                            ) : undefined
+                          }
                           onRecalculate={() => {
                             setShippingManual(false);
                             setShippingRecalc(true);
+                            setEnvioElegido(null);
                           }}
                         />
                       </div>
@@ -4467,7 +4549,9 @@ function RegistrarVentaContent() {
                   )}
                   <div className="flex justify-between py-0.5 text-muted-foreground">
                     <span>Envío cobrado al cliente</span>
-                    <span className="text-foreground">{moneyPrefix} {shippingTotal.toFixed(2)}</span>
+                    <span className="text-foreground">
+                      {envioPropio && envioModo === "cliente" && envioEnAgencia ? "Lo paga al recibir" : `${moneyPrefix} ${shippingTotal.toFixed(2)}`}
+                    </span>
                   </div>
                   {montoYaAprobado > 0 && (
                     <div className="flex justify-between py-0.5 text-emerald-600 dark:text-emerald-400">
@@ -4497,6 +4581,13 @@ function RegistrarVentaContent() {
                       {moneyPrefix} {pendingPayment.toFixed(2)}
                     </span>
                   </div>
+                  {envioPropio && envioModo === "cliente" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {envioEnAgencia
+                        ? `El cliente verá: «El envío se lo pagas a ${agenciaDe(orderDetails.enviaPor ?? null, true)} al recoger».`
+                        : `El cliente verá: «El envío, ${moneyPrefix} ${shippingTotal.toFixed(2)}, se lo pagas a quien te entrega».`}
+                    </p>
+                  )}
 
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden mt-3">
                     <div

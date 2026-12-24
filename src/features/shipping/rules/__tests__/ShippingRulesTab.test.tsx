@@ -122,6 +122,38 @@ describe("Envíos por canal (FEAT-39 T3)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("FEAT-43: «Cliente paga al recibir» solo se ofrece con la versión 2.3, se guarda, y un courier que no acepta no se elige", async () => {
+    (listShippingRules as jest.Mock).mockResolvedValue(
+      list({ couriers: [
+        { courierId: "c-moto", name: "Moto Juan", integration: null, deliveryMode: "DOMICILIO", tariffKind: "MANUAL", aceptaClientePaga: false },
+        { courierId: "c-shalom", name: "Shalom", integration: "SHALOM", deliveryMode: "AGENCIA", tariffKind: "API", aceptaClientePaga: true },
+      ] as ShippingRulesList["couriers"] }, null),
+    );
+    (saveShippingRule as jest.Mock).mockResolvedValue(list());
+    const abrir = async () => {
+      const aviso = await screen.findByRole("status", { name: "Canales sin regla" });
+      fireEvent.click(within(aviso).getByRole("button", { name: "Configurar Tienda Centro · Toda la tienda" }));
+      return screen.findByRole("dialog");
+    };
+    const { unmount } = render(<ShippingRulesTab companyId="co-1" />);
+    expect(within(await abrir()).queryByRole("radio", { name: /Cliente paga al recibir/ })).not.toBeInTheDocument();
+    unmount();
+    mockGuiasV23.mockReturnValue(true);
+    try {
+      render(<ShippingRulesTab companyId="co-1" />);
+      const dialog = await abrir();
+      fireEvent.click(within(dialog).getByRole("radio", { name: /Cliente paga al recibir/ }));
+      expect(within(dialog).getByRole("checkbox", { name: /Moto Juan/ })).toBeDisabled();
+      fireEvent.click(within(dialog).getByRole("checkbox", { name: /Shalom/ }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Guardar" }));
+      await waitFor(() =>
+        expect(saveShippingRule).toHaveBeenCalledWith("co-1", "s1", null, expect.objectContaining({ mode: "CUSTOMER", freeFrom: null, courierIds: ["c-shalom"] })),
+      );
+    } finally {
+      mockGuiasV23.mockReturnValue(false);
+    }
+  });
+
   it("un canal sin regla empieza con la de la tienda; agrega excepciones por distritos y por agencia", async () => {
     (listShippingRules as jest.Mock).mockResolvedValue(list());
     (saveShippingRule as jest.Mock).mockResolvedValue(list());
