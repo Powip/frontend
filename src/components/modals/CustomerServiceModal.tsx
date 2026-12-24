@@ -1,4 +1,6 @@
 ﻿"use client";
+import { SolicitudesPedido } from "@/components/guides-v23/SolicitudesPedido";
+import { faltaElegirAgencia, pedidoCerrado, yaSalio } from "@/components/guides-v23/solicitudes";
 import { canCompleteCustomerServicePurchaseData, canManageCustomerServiceOrder, isCcConfirmableCod, isCustomerServicePurchasePending } from "@/utils/customerServiceOrderAccess";
 import { toWhatsAppDigits } from "@/lib/phone";
 import { useCcPurchaseConfirmationAccess } from "@/hooks/useCcPurchaseConfirmationAccess";
@@ -1240,6 +1242,15 @@ export default function CustomerServiceModal({
 
                   <TabsContent value="resumen" className="pt-3 space-y-4">
               {renderGestion?.({ anular: () => void handleChangeStatus("ANULADO") })}
+              {orderHeader?.id === orderId && orderHeader.commercialStage !== "LEAD" && orderHeader.deliveryType !== "RETIRO_TIENDA" && (
+                <SolicitudesPedido
+                  orderId={orderId}
+                  cerrado={pedidoCerrado(orderHeader)}
+                  sale={yaSalio(orderHeader)}
+                  faltaAgencia={faltaElegirAgencia(orderHeader)}
+                  onGuardada={() => { void fetchReceipt(); onOrderUpdated?.(); }}
+                />
+              )}
               {enMesaCod && orderHeader?.id === orderId && orderHeader.storeId ? (
                 <MesaOrderBanner
                   orderId={orderId}

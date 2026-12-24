@@ -6,6 +6,9 @@ import { render, screen, within } from "@testing-library/react";
  * hay algo por validar o saldo.
  */
 
+// FEAT-43: con la versión 2.3 apagada, la pantalla de siempre.
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
+jest.mock("@/hooks/useGuiasT4", () => ({ useSolicitudesAbiertas: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useChatSalesFilter", () => ({
   useChatSalesFilter: () => ({ hasCrm: false, solo: false, checked: false, setChecked: jest.fn(), active: false }),
 }));
@@ -39,6 +42,7 @@ jest.mock("sonner", () => ({
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/ventas",
 }));
 jest.mock("@/services/atencionClienteService", () => ({

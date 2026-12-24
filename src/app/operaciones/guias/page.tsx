@@ -4,7 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { CalendarClock, ClipboardList, Radar, Settings2, PackagePlus, ScanLine } from "lucide-react";
+import { CalendarClock, ClipboardList, MessageSquareWarning, PackageCheck, Radar, Settings2, PackagePlus, ScanLine } from "lucide-react";
 import GuiasKpiRow from "./_components/GuiasKpiRow";
 import PlanificacionTab from "./_components/PlanificacionTab";
 import GuiasActivasTab from "./_components/GuiasActivasTab";
@@ -13,6 +13,10 @@ import CouriersTarifasTab from "./_components/CouriersTarifasTab";
 import NuevaGuiaDialog from "./_components/NuevaGuiaDialog";
 import { GlobalScanner } from "../_shared/GlobalScanner";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
+import { AvisosGuias } from "@/components/guides-v23/AvisosGuias";
+import { PorRecogerTab } from "@/components/guides-v23/PorRecogerTab";
+import { SolicitudesTab } from "@/components/guides-v23/SolicitudesTab";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { ShalomDisconnectedBanner } from "@/components/shalom/ShalomDisconnectedBanner";
 
 /* -----------------------------------------------------------------------
@@ -25,16 +29,18 @@ import { ShalomDisconnectedBanner } from "@/components/shalom/ShalomDisconnected
    de este header (mismo picker, como diálogo en vez de pestaña).
 
    Contrato de query params (useSearchParams):
-   - tab: agenda|activas|rastreo|config
+   - tab: agenda|activas|rastreo|config, y con la versión 2.3 (FEAT-43) por-recoger|solicitudes
    - qf: filtro rápido que manda el Tablero (ej. "sin-tracking" → Rastreo Courier)
 ------------------------------------------------------------------------ */
 
-type GuiasTabKey = "agenda" | "activas" | "rastreo" | "config";
+type GuiasTabKey = "agenda" | "activas" | "rastreo" | "por-recoger" | "solicitudes" | "config";
 
-const TABS: { key: GuiasTabKey; label: string; icon: React.ReactNode }[] = [
+const TABS: { key: GuiasTabKey; label: string; icon: React.ReactNode; v23?: true }[] = [
   { key: "agenda", label: "Planificación", icon: <CalendarClock className="h-4 w-4" /> },
   { key: "activas", label: "Guías Activas", icon: <ClipboardList className="h-4 w-4" /> },
   { key: "rastreo", label: "Rastreo Courier", icon: <Radar className="h-4 w-4" /> },
+  { key: "por-recoger", label: "Por recoger", icon: <PackageCheck className="h-4 w-4" />, v23: true },
+  { key: "solicitudes", label: "Solicitudes", icon: <MessageSquareWarning className="h-4 w-4" />, v23: true },
   { key: "config", label: "Couriers & Tarifas", icon: <Settings2 className="h-4 w-4" /> },
 ];
 
@@ -45,8 +51,10 @@ function GuiasPageInner() {
   const [nuevaGuiaOpen, setNuevaGuiaOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
+  const v23 = useGuiasV23();
+  const tabs = TABS.filter((t) => v23 || !t.v23);
   const tabParam = searchParams.get("tab");
-  const activeTab: GuiasTabKey = TABS.some((t) => t.key === tabParam)
+  const activeTab: GuiasTabKey = tabs.some((t) => t.key === tabParam)
     ? (tabParam as GuiasTabKey)
     : "agenda";
   const qf = searchParams.get("qf") || undefined;
@@ -92,11 +100,12 @@ function GuiasPageInner() {
         </div>
       </div>
 
+      <AvisosGuias />
       <GuiasKpiRow />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-        <TabsList className="h-auto w-full gap-1.5 rounded-xl bg-muted p-1.5">
-          {TABS.map((t) => (
+        <TabsList className="h-auto w-full flex-wrap gap-1.5 rounded-xl bg-muted p-1.5">
+          {tabs.map((t) => (
             <TabsTrigger
               key={t.key}
               value={t.key}
@@ -117,6 +126,16 @@ function GuiasPageInner() {
         <TabsContent value="rastreo" className="mt-4">
           <RastreoCourierTab qf={qf} pedido={pedido} />
         </TabsContent>
+        {v23 && (
+          <>
+            <TabsContent value="por-recoger" className="mt-4">
+              <PorRecogerTab />
+            </TabsContent>
+            <TabsContent value="solicitudes" className="mt-4">
+              <SolicitudesTab />
+            </TabsContent>
+          </>
+        )}
         <TabsContent value="config" className="mt-4">
           <CouriersTarifasTab />
         </TabsContent>

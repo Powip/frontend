@@ -6,6 +6,9 @@ import type { OrderLabelPrintRequest } from "@/components/order-labels/types";
 let mockLabelsDialog: ReactNode = null;
 const mockOpenLabels = jest.fn();
 const mockCloseLabels = jest.fn();
+// FEAT-43: con la versión 2.3 apagada, la pantalla de siempre.
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
+jest.mock("@/hooks/useGuiasT4", () => ({ useSolicitudesAbiertas: () => ({ data: undefined }) }));
 jest.mock("@/components/order-labels/useOrderLabelPrint", () => ({
   useOrderLabelPrint: () => ({ open: mockOpenLabels, close: mockCloseLabels, dialog: mockLabelsDialog }),
 }));
@@ -50,6 +53,7 @@ jest.mock("@/contexts/AuthContext", () => ({
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockRouterPush, replace: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/ventas",
 }));
 

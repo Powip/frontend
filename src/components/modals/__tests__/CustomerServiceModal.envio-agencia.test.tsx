@@ -6,6 +6,8 @@ import { render, screen, within } from '@testing-library/react';
  * «Agencia de recojo» (receipt.delivery.agency) bajo «Tipo». Sin dato muestran «-».
  * Mismos mocks de infraestructura que CustomerServiceModal.maps.test.tsx.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
