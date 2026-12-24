@@ -28,7 +28,7 @@ import { UnitAssignmentNotice } from "@/components/registrar-venta/SaleUnitSelec
 import { CcFlujosAviso } from "@/components/atencion-cliente/cc-v2/CcFlujosAviso";
 import { type SaleUnitLifecycleAction } from "@/services/saleUnitLifecycleService";
 import { assignmentBlockReason, requiresAuthenticatedSaleMutation, saleMutationUrl, saleReceiptUrl } from "@/services/saleTrackingService";
-import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useMemo, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
@@ -68,7 +68,7 @@ import {
 import OrderChatConversation, { useOrderConversation } from "@/components/orders/OrderChatConversation";
 import { WhatsAppIcon } from "@/components/shared/WhatsAppIcon";
 import { ShalomStatusBadge } from "@/components/tracking/ShalomStatusBadge";
-import { SHALOM_STEPS, SHALOM_STEP_ICONS } from "@/components/tracking/useShalomLiveStatus";
+import { SHALOM_STEPS, SHALOM_STEP_ICONS, reachedShalomStep, shalomStepDone, type ShalomStepData } from "@/components/tracking/useShalomLiveStatus";
 import AliclikStatusBadge from "@/components/aliclik/AliclikStatusBadge";
 import EvaStatusBadge from "@/components/eva/EvaStatusBadge";
 import { isShalomCourier, isAliclikCourier, isEvaCourier, isMercourierCourier } from "@/utils/courierNormalizer";
@@ -499,7 +499,7 @@ export default function CustomerServiceModal({
         chargeType: guide.chargeType,
         amountToCollect: guide.amountToCollect,
         scheduledDate: guide.scheduledDate?.toString() || null,
-        deliveryZone: guide.deliveryZone,
+        deliveryZone: guide.deliveryZone ?? (guide.deliveryZones ?? []).join(", "),
         deliveryType: guide.deliveryType,
         deliveryAddress: guide.deliveryAddress,
         notes: guide.notes,
@@ -936,6 +936,17 @@ export default function CustomerServiceModal({
     string,
     unknown
   > | null>(null);
+
+  // Entregado: la cuenta se detiene en la fecha de entrega de Shalom; si no la hay, no se inventan días.
+  const transitDaysLabel = useMemo(() => {
+    if (orderHeader?.status !== "ENTREGADO") return `${shippingGuide?.daysSinceCreated || 0} días`;
+    const delivered = (shalomTrackResult?.statuses as { data?: Record<string, ShalomStepData | null> } | undefined)
+      ?.data?.entregado?.fecha;
+    const end = delivered ? new Date(delivered.replace(" ", "T")).getTime() : NaN;
+    const start = shippingGuide?.created_at ? new Date(shippingGuide.created_at).getTime() : NaN;
+    if (Number.isNaN(end) || Number.isNaN(start)) return "Entregado";
+    return `${Math.max(0, Math.ceil((end - start) / 86_400_000))} días`;
+  }, [orderHeader?.status, shalomTrackResult, shippingGuide?.daysSinceCreated, shippingGuide?.created_at]);
 
   const syncShalomTracking = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -2601,7 +2612,8 @@ export default function CustomerServiceModal({
                                 Pago Pendiente
                               </span>
                             )}
-                          {shippingGuide.daysSinceCreated !== undefined &&
+                          {orderHeader?.status !== "ENTREGADO" &&
+                            shippingGuide.daysSinceCreated !== undefined &&
                             shippingGuide.daysSinceCreated >= 25 && (
                               <span
                                 className={`px-2 py-1 rounded text-xs font-medium ${
@@ -2620,18 +2632,18 @@ export default function CustomerServiceModal({
 
                       {/* Resumen tipo "dl" — calca el layout del mockup de
                           seguimiento (label a la izq., valor en negrita a la
-                          der.). N° de orden usa shalomSerie (equivalente real
-                          a la "N° de orden" de Shalom); Código se bloquea sin
+                          der.). N° de orden es el número de la guía de Shalom, el
+                          mismo del comprobante (la serie va en Estado Shalom); Código se bloquea sin
                           comprobante, Clave se bloquea mientras haya deuda
                           (ver isDebtFree). */}
                       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px] mb-3">
-                        {orderHeader?.shalomSerie && (
+                        {orderHeader?.shalomSerie && orderHeader.externalTrackingNumber && (
                           <>
                             <dt className="text-muted-foreground font-medium">
                               N° de orden
                             </dt>
                             <dd className="text-right font-bold font-mono">
-                              {orderHeader.shalomSerie}
+                              {orderHeader.externalTrackingNumber}
                             </dd>
                           </>
                         )}
@@ -2695,7 +2707,7 @@ export default function CustomerServiceModal({
                         <div>
                           <span className="text-muted-foreground">Zona: </span>
                           <span className="font-medium">
-                            {shippingGuide.deliveryZone}
+                            {shippingGuide.deliveryZone || "-"}
                           </span>
                         </div>
                         <div>
@@ -2723,14 +2735,16 @@ export default function CustomerServiceModal({
                           </span>
                           <span
                             className={`font-medium ${
-                              (shippingGuide.daysSinceCreated || 0) >= 30
+                              orderHeader?.status === "ENTREGADO"
+                                ? ""
+                                : (shippingGuide.daysSinceCreated || 0) >= 30
                                 ? "text-red-600"
                                 : (shippingGuide.daysSinceCreated || 0) >= 25
                                   ? "text-amber-600"
                                   : ""
                             }`}
                           >
-                            {shippingGuide.daysSinceCreated || 0} días
+                            {transitDaysLabel}
                           </span>
                         </div>
                         <div>
@@ -3020,25 +3034,26 @@ export default function CustomerServiceModal({
                               {(() => {
                                 const statusesData = (
                                   shalomTrackResult?.statuses as
-                                    | { data?: Record<string, { fecha?: string }> }
+                                    | { data?: Record<string, ShalomStepData | null> }
                                     | undefined
                                 )?.data;
                                 if (!statusesData) return null;
-                                const reachedIdx = SHALOM_STEPS.reduce(
-                                  (acc, step, idx) =>
-                                    statusesData[step.key]?.fecha ? idx : acc,
-                                  -1,
-                                );
+                                const reachedIdx = reachedShalomStep(statusesData);
                                 if (reachedIdx === -1) return null;
                                 return (
                                   <div className="border rounded-lg p-4">
                                     <div className="text-sm font-bold mb-3">
                                       🕑 Línea de tiempo · estados de Shalom
                                     </div>
+                                    {orderHeader?.status === "ENTREGADO" && SHALOM_STEPS[reachedIdx].key !== "entregado" && (
+                                      <p className="mb-3 text-xs text-muted-foreground">
+                                        {`El pedido está marcado como entregado en Powip. Lo último que informó Shalom es «${SHALOM_STEPS[reachedIdx].label}».`}
+                                      </p>
+                                    )}
                                     <div className="space-y-0">
                                       {SHALOM_STEPS.map((step, idx) => {
                                         const stepData = statusesData[step.key];
-                                        const done = !!stepData?.fecha;
+                                        const done = shalomStepDone(stepData);
                                         const isLast = idx === SHALOM_STEPS.length - 1;
                                         return (
                                           <div
@@ -3273,7 +3288,8 @@ export default function CustomerServiceModal({
                           size="sm"
                           variant="outline"
                           className="text-sm justify-start"
-                          disabled={releasingGuide}
+                          disabled={releasingGuide || orderHeader.status === "ENTREGADO"}
+                          title={orderHeader.status === "ENTREGADO" ? "El pedido ya fue entregado: no se puede liberar de su guía." : undefined}
                           onClick={handleReleaseFromGuide}
                         >
                           <Unlink className="h-4 w-4 mr-1.5" />

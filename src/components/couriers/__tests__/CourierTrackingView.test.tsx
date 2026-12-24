@@ -30,6 +30,9 @@ jest.mock("sonner", () => ({
   toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
 
+let mockV23 = false;
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockV23 }));
+
 jest.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
 jest.mock("@/components/ui/pagination", () => ({ Pagination: () => null }));
@@ -692,5 +695,48 @@ describe("CourierTrackingView — candado de la clave secreta para quien no es e
     await waitFor(() => expect(mockedPost).toHaveBeenCalled());
     expect(screen.queryAllByLabelText("Clave del pedido PED-CLAVE")).toHaveLength(0);
     expect(padlock("PED-CLAVE")).toBeTruthy();
+  });
+});
+
+describe("CourierTrackingView — Shalom (FEAT-43)", () => {
+  const shalom = {
+    ...order("o-sh", "PED-SHALOM", "2026-09-15T12:00:00", "2026-09-26T12:00:00"),
+    courier: "Shalom",
+    shippingOffice: "Shalom",
+    externalTrackingNumber: "96120407",
+    shippingCode: "HC9W",
+    shalomStatus: "PENDIENTE",
+    shalomOriginAgency: "AV VENEZUELA",
+    shalomDestinationAgency: "AV. GRAU",
+    carrierShippingCost: 8,
+  };
+  const manual = { ...shalom, id: "o-man", orderNumber: "PED-MANUAL", externalTrackingNumber: "96110000", shalomOriginAgency: null, carrierShippingCost: 0 };
+
+  beforeEach(() => {
+    mockedGet.mockImplementation((url: string) =>
+      Promise.resolve({ data: url.includes("/order-header/store/") ? [shalom, manual] : [] }),
+    );
+  });
+  afterEach(() => {
+    mockV23 = false;
+  });
+
+  it("la oficina es la agencia de destino, y sin la versión 2.3 el tracking se sigue editando", async () => {
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+    expect(screen.getAllByText("AV. GRAU")).toHaveLength(2);
+    expect(screen.getByDisplayValue("96120407")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Costo de envío del pedido PED-SHALOM" })).toBeInTheDocument();
+  });
+
+  it("con la versión 2.3 la guía de la API y su costo son de solo lectura; la manual se corrige en la fila", async () => {
+    mockV23 = true;
+    render(<CourierTrackingView />);
+    await waitFor(() => expect(renderedOrderNumbers()).toHaveLength(2));
+    expect(screen.queryByDisplayValue("96120407")).not.toBeInTheDocument();
+    expect(screen.getByText("96120407")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Costo de envío del pedido PED-SHALOM" })).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("96110000")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Costo de envío del pedido PED-MANUAL" })).toBeInTheDocument();
   });
 });
