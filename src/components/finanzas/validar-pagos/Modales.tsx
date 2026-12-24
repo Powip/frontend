@@ -43,8 +43,8 @@ export function ModalRechazo({ pago, abierto, ocupado, onCerrar, onConfirmar }: 
   );
 }
 
-export function ModalMonto({ pago, abierto, ocupado, onCerrar, onConfirmar }: {
-  pago: PagoFinanzas | null; abierto: boolean; ocupado: boolean; onCerrar: () => void;
+export function ModalMonto({ pago, abierto, ocupado, guardar = "Guardar monto", onCerrar, onConfirmar }: {
+  pago: Pick<PagoFinanzas, "monto"> | null; guardar?: string; abierto: boolean; ocupado: boolean; onCerrar: () => void;
   onConfirmar: (monto: number, nota: string) => void;
 }) {
   const [monto, setMonto] = useState("");
@@ -69,7 +69,7 @@ export function ModalMonto({ pago, abierto, ocupado, onCerrar, onConfirmar }: {
         </label>
         <DialogFooter>
           <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-          <Button disabled={!valido || ocupado} onClick={() => onConfirmar(n, motivo)} data-testid="confirmar-monto">Guardar monto</Button>
+          <Button disabled={!valido || ocupado} onClick={() => onConfirmar(n, motivo)} data-testid="confirmar-monto">{guardar}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

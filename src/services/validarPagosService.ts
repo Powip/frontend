@@ -76,6 +76,34 @@ export interface PagoFinanzas {
     date: string;
   } | null;
   avisoClave?: boolean;
+  /** El repartidor lo registró al entregar (Yape o Plin directo a la tienda). */
+  delRepartidor?: boolean;
+}
+
+/** Depósito con el que un repartidor rinde el efectivo de su ruta (FEAT-43 T5). */
+export interface Rendicion {
+  id: string;
+  linkId: string;
+  driverName: string;
+  courierName: string;
+  guideNumber: string | null;
+  linkLabel: string;
+  amount: number;
+  expected: number;
+  method: string;
+  proofUrl: string;
+  createdAt: string;
+  orders: { orderNumber: string; amount: number }[];
+}
+
+export interface PorRendir {
+  linkId: string;
+  driverName: string;
+  courierName: string;
+  guideNumber: string | null;
+  linkLabel: string;
+  cash: number;
+  toRender: number;
 }
 
 export interface ResumenPagos {
@@ -144,6 +172,8 @@ export interface FiltrosLista {
   page?: number;
   desde?: string;
   hasta?: string;
+  /** 1: el efectivo de ruta por validar sale como rendición y no pedido por pedido. */
+  rendiciones?: 1;
 }
 
 /** Texto del 409 (PAYMENT_PROOF_DUPLICATE) o del error genérico para mostrar al usuario. */
@@ -164,7 +194,14 @@ export const validarPagosService = {
   yo: async () => (await axiosAuth.get<Yo>(`${BASE}/yo`)).data,
   lista: async (f: FiltrosLista) =>
     (await axiosAuth.get<{ items: PagoFinanzas[]; total: number; page: number; pageSize: number }>(`${BASE}/pagos`, { params: f })).data,
-  resumen: async () => (await axiosAuth.get<ResumenPagos>(`${BASE}/pagos/resumen`)).data,
+  resumen: async (rendiciones?: 1) =>
+    (await axiosAuth.get<ResumenPagos>(`${BASE}/pagos/resumen`, { params: { rendiciones } })).data,
+  rendiciones: async () =>
+    (await axiosAuth.get<{ items: Rendicion[]; porRendir: PorRendir[] }>(`${BASE}/rendiciones`)).data,
+  aprobarRendicion: async (id: string, correccion?: { monto: number; nota: string }) =>
+    (await axiosAuth.post(`${BASE}/rendiciones/${id}/aprobar`, correccion ?? {})).data,
+  rechazarRendicion: async (id: string, motivo: string) =>
+    (await axiosAuth.post(`${BASE}/rendiciones/${id}/rechazar`, { motivo })).data,
   detalle: async (id: string) => (await axiosAuth.get<PagoFinanzas>(`${BASE}/pagos/${id}`)).data,
   aprobar: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/aprobar`)).data,
   rechazar: async (id: string, motivo: MotivoRechazo, nota?: string) =>

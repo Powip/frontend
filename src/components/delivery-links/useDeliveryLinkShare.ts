@@ -48,9 +48,9 @@ export function useDeliveryLinkShare() {
     [resolveUrl],
   );
 
-  const sendWhatsApp = useCallback(
-    async (link: DeliveryLinkSummary) => {
-      // La ventana se abre antes del await para que el navegador no la bloquee.
+  // La ventana se abre antes del await para que el navegador no la bloquee.
+  const openWith = useCallback(
+    async (link: DeliveryLinkSummary, target: (url: string) => string) => {
       const popup = window.open("about:blank", "_blank");
       if (popup) popup.opener = null;
       const url = await resolveUrl(link);
@@ -58,12 +58,17 @@ export function useDeliveryLinkShare() {
         popup?.close();
         return;
       }
-      const target = whatsappUrl(link.driverPhone, deliveryLinkMessage(link, url));
-      if (popup) popup.location.href = target;
-      else window.location.href = target;
+      if (popup) popup.location.href = target(url);
+      else window.location.href = target(url);
     },
     [resolveUrl],
   );
+  const sendWhatsApp = useCallback(
+    (link: DeliveryLinkSummary) =>
+      openWith(link, (url) => whatsappUrl(link.driverPhone, deliveryLinkMessage(link, url))),
+    [openWith],
+  );
+  const open = useCallback((link: DeliveryLinkSummary) => openWith(link, (url) => url), [openWith]);
 
-  return { busyId, copy, sendWhatsApp };
+  return { busyId, copy, sendWhatsApp, open };
 }

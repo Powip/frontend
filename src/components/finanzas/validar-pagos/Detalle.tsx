@@ -63,6 +63,13 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
           <span className="text-[#6B7280]">Subido {haceX(p.minutos)}{p.subidoPor ? ` por ${p.subidoPor}` : ""}</span>
         </div>
 
+        {guiasV23 && p.delRepartidor && (
+          <p className="rounded-lg bg-[#e3f1fd] px-3 py-2 text-xs text-[#1d5d92]" data-testid="pago-repartidor">
+            <b>{p.metodo === "EFECTIVO" ? "Efectivo de la ruta" : "Yape/Plin en la entrega"}.</b>{" "}
+            {pendiente && p.metodo !== "EFECTIVO" && "El repartidor subió esta foto. Al aprobar, el pago queda en el pedido."}
+          </p>
+        )}
+
         {p.repetido && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert" data-testid="banner-repetido">
             <p className="font-semibold">Comprobante repetido</p>

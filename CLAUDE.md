@@ -134,3 +134,4 @@ NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY
 - Datos en `useGuiasT4.ts`: una consulta por dato, sin sondeo; tras una acción se invalidan `[SOLICITUDES_KEY]` y `["courier-liquidations"]`.
 - Reglas sin pantalla en `solicitudes.ts` (`claveValida`, `yaSalio`, `faltaElegirAgencia`). La clave nunca va en mensajes, solicitudes ni avisos.
 - Ventas: `?search=ORD-…` abre «Todas» y busca; con un solo resultado se despliega «Qué responder». La situación filtra en el servidor.
+**Nota (FEAT-43 T5, dinero del repartidor):** Links repartidores y Entregas por validar piden los pedidos de todas las rutas visibles en una sola llamada (`listDeliveryRouteOrders`, hasta 50 links); los montos vienen calculados de ms-ventas, la pantalla no suma. Validar pagos muestra las rendiciones (`Rendiciones.tsx`) solo con `useGuiasV23`; apagado, igual que antes. «Abrir como repartidor» suma una apertura al contador del link.

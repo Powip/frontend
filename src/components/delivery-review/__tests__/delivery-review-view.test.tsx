@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import type { DeliveryReviewListItem } from "@/services/deliveryReviewService";
+import * as links from "@/services/deliveryLinksService";
 import * as service from "@/services/deliveryReviewService";
 import { PhotoFailuresCard } from "../../delivery-links/PhotoFailuresCard";
 import { DeliveryReviewView } from "../DeliveryReviewView";
@@ -11,16 +12,23 @@ jest.mock("sonner", () => ({
 }));
 jest.mock("@/components/orders/OrderDetailModal", () => ({ OrderDetailButton: () => null }));
 jest.mock("../DeliveryReviewDialog", () => ({ DeliveryReviewDialog: () => null }));
+jest.mock("@/services/deliveryLinksService", () => ({
+  ...jest.requireActual("@/services/deliveryLinksService"),
+  listDeliveryRouteOrders: jest.fn(),
+}));
 jest.mock("@/services/deliveryReviewService", () => ({
   ...jest.requireActual("@/services/deliveryReviewService"),
   listDeliveryReviews: jest.fn(),
   approveDeliveryReviews: jest.fn(),
+  authorizeShortCollection: jest.fn(),
   uploadStoreDeliveryPhoto: jest.fn(),
   listPhotoFailures: jest.fn(),
 }));
 
 const list = jest.mocked(service.listDeliveryReviews);
 const approve = jest.mocked(service.approveDeliveryReviews);
+const routeOrders = jest.mocked(links.listDeliveryRouteOrders);
+const authorize = jest.mocked(service.authorizeShortCollection);
 const upload = jest.mocked(service.uploadStoreDeliveryPhoto);
 const failures = jest.mocked(service.listPhotoFailures);
 
@@ -45,6 +53,8 @@ const row = (
   pendingPayments: 0,
   photos: 1,
   photo: { state: "OK", reason: null },
+  toCollect: 50,
+  collected: 50,
   ...overrides,
 });
 
@@ -59,6 +69,7 @@ const show = (ui: React.ReactElement) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  routeOrders.mockResolvedValue({ orders: [], routes: [] });
   let n = 0;
   Object.defineProperty(globalThis.crypto, "randomUUID", {
     configurable: true,
@@ -133,6 +144,87 @@ describe("DeliveryReviewView", () => {
     show(<DeliveryReviewView initialView="codes" codes={<p>códigos aquí</p>} />);
     expect(screen.getByText("códigos aquí")).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe("dinero de la ruta", () => {
+  const route = {
+    linkId: "l-1",
+    active: true,
+    collected: 80,
+    direct: 0,
+    cash: 80,
+    deposited: 50,
+    approved: 0,
+    toRender: 30,
+    shortage: 20,
+    deposits: [{ id: "d-1", amount: 50, status: "PENDING" as const, proofUrl: "https://x/p.jpg" }],
+  };
+
+  it("muestra cobro, depósito, deuda y lo que sigue en ruta", async () => {
+    list.mockResolvedValue({ items: [row("1", { collected: 30 })], pending: 1, routes: [route] });
+    routeOrders.mockResolvedValue({
+      routes: [],
+      orders: ["DELIVERED", "FAILED", "REASSIGNED"].map((status, index) => ({
+        linkId: "l-1",
+        orderId: `r-${index}`,
+        orderNumber: `RUTA-${status}`,
+        status,
+        orderStatus: "EN_ENVIO",
+        reviewStatus: null,
+        clientName: null,
+        district: null,
+        photos: 0,
+        code: "ready" as const,
+        toCollect: 15,
+        collected: 0,
+        shortRequested: false,
+      })),
+    });
+    show(<DeliveryReviewView />);
+    expect(await screen.findByText("RUTA-FAILED")).toBeInTheDocument();
+    expect(screen.queryByText("RUTA-DELIVERED")).toBeNull();
+    expect(screen.queryByText("RUTA-REASSIGNED")).toBeNull();
+    expect(screen.getByText("Te debe el repartidor").querySelector("b")).toHaveTextContent(
+      "S/ 30.00",
+    );
+    expect(screen.getByText("Faltó cobrar al cliente").querySelector("b")).toHaveTextContent(
+      "S/ 20.00",
+    );
+    expect(screen.getByRole("link", { name: "Ver comprobante" })).toHaveAttribute(
+      "href",
+      "https://x/p.jpg",
+    );
+    approve.mockResolvedValue({ approved: ["1"], skipped: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Marcar conforme ORD-1" }));
+    await waitFor(() => expect(approve.mock.calls[0][0]).toEqual(["1"]));
+  });
+
+  it("autorizar un cobro menor pide confirmación y manda el monto que se ve", async () => {
+    list.mockResolvedValue({
+      items: [],
+      pending: 0,
+      shortCollections: [
+        {
+          orderId: "o-1",
+          orderNumber: "ORD-7",
+          clientName: "Lucía",
+          linkId: "l-1",
+          linkLabel: "MOT",
+          driverName: "Ana",
+          courierName: "Moto",
+          toCollect: 50,
+          collected: 38,
+          missing: 12,
+        },
+      ],
+    });
+    authorize.mockResolvedValue(undefined);
+    show(<DeliveryReviewView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Autorizar entrega de ORD-7" }));
+    expect(authorize).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sí, entregar con S/ 12.00 menos" }));
+    await waitFor(() => expect(authorize).toHaveBeenCalledWith("l-1", "o-1", 12));
   });
 });
 
