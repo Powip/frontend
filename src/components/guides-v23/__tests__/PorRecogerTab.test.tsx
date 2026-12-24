@@ -70,3 +70,12 @@ it("sin API: marca la llegada con fecha y no deja cerrar un pedido que debe", as
   await userEvent.click(screen.getByRole("button", { name: "Ya llegó a la agencia" }));
   await waitFor(() => expect(markAgencyPickup).toHaveBeenCalledWith("c1", { orderIds: ["o3"], accion: "llego", fecha: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }));
 });
+
+it("un pedido que figura entregado deja pedir su retorno, no darlo por perdido", async () => {
+  markAgencyPickup.mockResolvedValue({ hechos: 1, omitidos: [] });
+  mostrar([pedido(5, { entregadoAMano: true })]);
+  const fila = (await screen.findByText("ORD-5")).closest("tr")!;
+  expect(within(fila).queryByRole("button", { name: "Dejarlo perder" })).toBeNull();
+  await userEvent.click(within(fila).getByRole("button", { name: "Ya pedí el retorno" }));
+  await waitFor(() => expect(markAgencyPickup).toHaveBeenCalledWith("c1", { orderIds: ["o5"], accion: "retorno" }));
+});
