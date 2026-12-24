@@ -7,7 +7,7 @@ import { useBusinessGuides } from "@/hooks/useBusinessGuides";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Eye, Loader2, RefreshCw, Search, Truck } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Eye, Loader2, RefreshCw, Search, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -40,6 +40,9 @@ import { listCourierCards } from "@/features/shipping/shippingService";
 import type { CourierCard } from "@/features/shipping/types";
 import { listChargeType } from "@/components/liquidaciones-courier/effectiveChargeType";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
+import CambiarEstadoModal from "@/components/operaciones/estado-manual/CambiarEstadoModal";
+import { MAX_PEDIDOS_ESTADO, puedeCambiarEstado } from "@/components/operaciones/estado-manual/estadoManual";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { guideShippingCost, type GuideShippingCost } from "./guideShippingCost";
 import { guideProviderPending } from "./guideProviderPending";
 
@@ -115,6 +118,8 @@ export default function GuiasActivasTab() {
   const [selectedIds, setSelectedIds] = useState(NOTHING_SELECTED);
   const [olvaGuides, setOlvaGuides] = useState<OlvaBulkGuide[] | null>(null);
   const [olvaRegistered, setOlvaRegistered] = useState(false);
+  // FEAT-43 T1d: igual que la de Olva, la ventana vive fuera de la tabla.
+  const [estadoOrderIds, setEstadoOrderIds] = useState<string[] | null>(null);
 
   const closeOlva = () => {
     setOlvaGuides(null);
@@ -130,7 +135,18 @@ export default function GuiasActivasTab() {
         selectedIds={selectedIds}
         onSelectedChange={setSelectedIds}
         onSendToOlva={setOlvaGuides}
+        onChangeStatus={setEstadoOrderIds}
       />
+      {estadoOrderIds && (
+        <CambiarEstadoModal
+          orderIds={estadoOrderIds}
+          onClose={() => setEstadoOrderIds(null)}
+          onChanged={() => {
+            setSelectedIds(NOTHING_SELECTED);
+            void invalidateBusinessData();
+          }}
+        />
+      )}
       <SendGuidesToOlvaModal
         open={olvaGuides !== null}
         guides={olvaGuides ?? NO_GUIDES}
@@ -146,14 +162,18 @@ interface GuiasActivasContentProps {
   selectedIds: ReadonlySet<string>;
   onSelectedChange: (ids: ReadonlySet<string>) => void;
   onSendToOlva: (guides: OlvaBulkGuide[]) => void;
+  onChangeStatus: (orderIds: string[]) => void;
 }
 
-function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: GuiasActivasContentProps) {
+function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva, onChangeStatus }: GuiasActivasContentProps) {
   const { storeIds } = useBusinessScope();
   const storeKey = storeIds.join(",");
   const { can } = useOperationsRole();
   const { auth, hasPermission } = useAuth();
   const canManageGuides = can(OPS_PERMISSIONS.MANAGE_GUIDES);
+  // FEAT-43 T1d: marcar guías para cambiar el estado de todos sus pedidos.
+  const roleCanChange = puedeCambiarEstado(auth?.user?.role);
+  const canChangeStatus = useGuiasV23(roleCanChange) && roleCanChange && canManageGuides;
   // FEAT-39 T6: «Liquidar →» con el mismo acceso que la pantalla de Liquidaciones.
   const canLiquidate = hasPermission("VIEW_FINANCES") || can(OPS_PERMISSIONS.MANAGE_LIQUIDACIONES);
   // FEAT-39 T6 (6.10): fichas de los couriers para la columna «Tipo». Si fallan, el tipo sale sin ficha.
@@ -236,6 +256,11 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
   });
   const olvaOrderCount = toOlvaBulkGuideByOrder(selectedOlvaGuides).size;
   const tooManyOlvaOrders = olvaOrderCount > OLVA_BULK_SHIPMENTS_MAX_SIZE;
+
+  const statusGuides = canChangeStatus ? filtered.filter((guide) => guide.status === "APROBADA") : [];
+  const markedGuides = statusGuides.filter((guide) => selectedIds.has(guide.id));
+  const markedOrderIds = [...new Set(markedGuides.flatMap((guide) => guide.orderIds ?? []))];
+  const showSelection = showOlvaColumn || statusGuides.length > 0;
 
   const clearSelection = useCallback(() => onSelectedChange(NOTHING_SELECTED), [onSelectedChange]);
   const toggleGuide = (id: string, checked: boolean) => {
@@ -346,14 +371,48 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
         )}
       </div>
 
+      {markedGuides.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 p-3 text-sm">
+          <div className="min-w-[220px] flex-1">
+            <p className="font-semibold">
+              {markedGuides.length} {markedGuides.length === 1 ? "guía marcada" : "guías marcadas"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {markedOrderIds.length > MAX_PEDIDOS_ESTADO
+                ? `Puedes cambiar hasta ${MAX_PEDIDOS_ESTADO} pedidos por vez: quita alguna guía.`
+                : "Cambia el estado de todos sus pedidos a la vez."}
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" onClick={clearSelection}>Quitar marcas</Button>
+          <Button
+            size="sm"
+            className="gap-2"
+            disabled={markedOrderIds.length === 0 || markedOrderIds.length > MAX_PEDIDOS_ESTADO}
+            onClick={() => onChangeStatus(markedOrderIds)}
+          >
+            <ArrowLeftRight className="h-4 w-4" /> Cambiar estado
+          </Button>
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-xl border">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50">
               <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                {showOlvaColumn && (
+                {showSelection && (
                   <th className="w-8 py-2 pl-3">
-                    <span className="sr-only">Elegir</span>
+                    {statusGuides.length > 0 ? (
+                      <Checkbox
+                        aria-label={`Marcar las ${statusGuides.length} guías en camino`}
+                        checked={markedGuides.length === statusGuides.length ? true : markedGuides.length > 0 ? "indeterminate" : false}
+                        onCheckedChange={(checked) =>
+                          onSelectedChange(checked === true ? new Set(statusGuides.map((guide) => guide.id)) : NOTHING_SELECTED)
+                        }
+                      />
+                    ) : (
+                      <span className="sr-only">Elegir</span>
+                    )}
                   </th>
                 )}
                 <th className="px-3 py-2">N° Guía</th>
@@ -372,7 +431,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={showOlvaColumn ? 12 : 11} className="py-10 text-center text-muted-foreground">
+                  <td colSpan={showSelection ? 12 : 11} className="py-10 text-center text-muted-foreground">
                     No hay guías para los filtros seleccionados.
                   </td>
                 </tr>
@@ -391,9 +450,9 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva }: Gu
                   const shalomPending = canManageGuides && provider.provider === "SHALOM" ? provider.pending : 0;
                   return (
                     <tr key={g.id} className={`border-t hover:bg-muted/30 ${isStale ? "bg-amber-50/60 dark:bg-amber-500/5" : ""}`}>
-                      {showOlvaColumn && (
+                      {showSelection && (
                         <td className="w-8 py-2 pl-3">
-                          {olvaOrderIds.has(g.id) && (
+                          {(olvaOrderIds.has(g.id) || (canChangeStatus && g.status === "APROBADA")) && (
                             <Checkbox
                               aria-label={`Elegir la guía ${g.guideNumber}`}
                               checked={selectedIds.has(g.id)}

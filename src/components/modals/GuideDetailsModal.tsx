@@ -22,6 +22,7 @@ import type { OrderDeliveryDetails, OrderPickupContact } from "@/interfaces/IOrd
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
+  ArrowLeftRight,
   Package,
   Truck,
   User,
@@ -87,6 +88,9 @@ import { MercourierOrderShipmentCell } from "@/components/mercourier/MercourierO
 import { MercourierGuideButton } from "@/components/mercourier/MercourierGuideButton";
 import { GreBulkIssueButton } from "@/components/gre/GreBulkIssueDialog";
 import { FileSpreadsheet } from "lucide-react";
+import CambiarEstadoModal from "@/components/operaciones/estado-manual/CambiarEstadoModal";
+import NotaMarcado from "@/components/operaciones/estado-manual/NotaMarcado";
+import { puedeCambiarEstado } from "@/components/operaciones/estado-manual/estadoManual";
 import { useAuth } from "@/contexts/AuthContext";
 import { shouldDisplayNote } from "@/lib/logFilters";
 import {
@@ -394,6 +398,9 @@ export default function GuideDetailsModal({
 
   // FEAT-43 T1: aviso de los pedidos que no salieron, registrar o quitar varios, en guías aprobadas de Shalom.
   const guiasV23 = useGuiasV23(open && !isCourierView);
+  // FEAT-43 T1d: «Cambiar estado» de los pedidos marcados.
+  const [estadoOrderIds, setEstadoOrderIds] = useState<string[] | null>(null);
+  const canChangeStatus = puedeCambiarEstado(auth?.user?.role);
   const pendingView = useMemo(
     () =>
       guiasV23 && guide?.status === "APROBADA" && isShalomCourier(guide.courierName)
@@ -1551,6 +1558,17 @@ export default function GuideDetailsModal({
                       <Copy className="h-4 w-4 mr-2" />
                       Copiar
                     </Button>
+                    {guiasV23 && guide?.status === "APROBADA" && (
+                      <Button
+                        size="sm"
+                        disabled={selectedOrderIds.size === 0 || !canChangeStatus}
+                        title={canChangeStatus ? undefined : "Solo el Administrador u Operaciones"}
+                        onClick={() => setEstadoOrderIds(ordersDetails.filter((o) => selectedOrderIds.has(o.id)).map((o) => o.id))}
+                      >
+                        <ArrowLeftRight className="h-4 w-4 mr-2" />
+                        Cambiar estado ({selectedOrderIds.size})
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="divide-y max-h-[300px] overflow-y-auto">
@@ -1595,6 +1613,9 @@ export default function GuideDetailsModal({
                                 {order.customer.fullName} •{" "}
                                 {order.customer.district || "-"}
                               </p>
+                              {guiasV23 && (
+                                <NotaMarcado order={order} orders={ordersDetails} saldo={pending} courier={guide?.courierName} />
+                              )}
                             </div>
                           </div>
                           <div className="flex items-center gap-3">
@@ -2447,6 +2468,19 @@ export default function GuideDetailsModal({
         }}
         canApprove={true}
       />
+
+      {estadoOrderIds && (
+        <CambiarEstadoModal
+          orderIds={estadoOrderIds}
+          onClose={() => setEstadoOrderIds(null)}
+          onChanged={() => {
+            setSelectedOrderIds(new Set());
+            fetchGuide();
+            void invalidateBusinessData();
+            onGuideUpdated?.();
+          }}
+        />
+      )}
 
       {guide && (
         <RemoveFromGuideDialog
