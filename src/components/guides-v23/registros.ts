@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from "react";
+import { API } from "@/lib/api";
+import axiosAuth from "@/lib/axiosAuth";
+import { mapWithLimit } from "@/lib/mapWithLimit";
+import { isProviderSendableOrder } from "@/app/operaciones/guias/_components/guideProviderPending";
+import { canCheckReRegister, decideReRegister, type ShalomTrackSnapshot } from "@/components/shalom/shalomReRegister";
+
+/** FEAT-43 T1c — una guía de Shalom de un pedido (`couriers.registros_courier`). */
+export interface RegistroGuia {
+  id: string;
+  orderId: string;
+  intento: number;
+  origen: "api" | "manual";
+  estado: "en_proceso" | "vigente" | "fallo" | "por_verificar" | "anulado" | "eliminado";
+  numeroGuia: string | null;
+  codigo: string | null;
+  oficina: string | null;
+  costoEnvio: string | null;
+  errorMensaje: string | null;
+  creadoEn: string;
+}
+
+export interface DatosGuiaManual {
+  numero: string;
+  codigo: string;
+  oficina?: string;
+  clave?: string;
+}
+
+interface GuideOrder {
+  id: string;
+  status?: string | null;
+  shalomStatus?: string | null;
+  externalTrackingNumber?: string | null;
+  shippingCode?: string | null;
+}
+
+const ruta = (guideId: string, orderId: string, accion: "manual" | "no-creada") =>
+  `${API.courier}/shipping-guides/${guideId}/registros/${orderId}/${accion}`;
+
+export const guardarGuiaManual = (guideId: string, orderId: string, datos: DatosGuiaManual) =>
+  axiosAuth.post(ruta(guideId, orderId, "manual"), datos);
+export const corregirGuiaManual = (guideId: string, orderId: string, datos: DatosGuiaManual) =>
+  axiosAuth.patch(ruta(guideId, orderId, "manual"), datos);
+export const eliminarGuiaManual = (guideId: string, orderId: string) => axiosAuth.delete(ruta(guideId, orderId, "manual"));
+export const confirmarNoCreada = (guideId: string, orderId: string) => axiosAuth.post(ruta(guideId, orderId, "no-creada"));
+
+/**
+ * Guarda desde la fila de Rastreo la guía escrita a mano. Devuelve `false` si no corresponde al historial y hay que escribir
+ * el pedido directo: el pedido no tiene guía de salida, o su número es de antes de la versión 2.3.
+ */
+export async function guardarGuiaEnFila(orderId: string, datos: DatosGuiaManual | "eliminar" | null, teniaGuia: boolean): Promise<boolean> {
+  if (!datos) return false;
+  const { data: guide } = await axiosAuth.get<{ id?: string } | null>(`${API.courier}/shipping-guides/order/${orderId}`);
+  if (!guide?.id) return false;
+  if (!teniaGuia) {
+    if (datos === "eliminar") return false;
+    await guardarGuiaManual(guide.id, orderId, datos);
+    return true;
+  }
+  const { data } = await axiosAuth.get<{ registros?: RegistroGuia[] }>(`${API.courier}/shipping-guides/${guide.id}/registros`);
+  if (!data?.registros?.some((r) => r.orderId === orderId && r.estado === "vigente")) return false;
+  await (datos === "eliminar" ? eliminarGuiaManual(guide.id, orderId) : corregirGuiaManual(guide.id, orderId, datos));
+  return true;
+}
+
+/**
+ * Historial de los pedidos de una guía, en una sola petición. Se vuelve a pedir cuando se recarga la guía (`guide` es otro
+ * objeto). Si falla queda vacío: la guía se ve igual, sin historial.
+ */
+export function useGuiaRegistros(guide: { id: string } | null): ReadonlyMap<string, RegistroGuia[]> {
+  const [data, setData] = useState<{ guide: object | null; registros: RegistroGuia[] }>({ guide: null, registros: [] });
+  useEffect(() => {
+    if (!guide) return;
+    const abort = new AbortController();
+    axiosAuth
+      .get<{ registros?: RegistroGuia[] }>(`${API.courier}/shipping-guides/${guide.id}/registros`, { signal: abort.signal, timeout: 15_000 })
+      .then((res) => !abort.signal.aborted && setData({ guide, registros: res.data?.registros ?? [] }))
+      .catch(() => !abort.signal.aborted && setData({ guide, registros: [] }));
+    return () => abort.abort();
+  }, [guide]);
+  return useMemo(() => {
+    const porPedido = new Map<string, RegistroGuia[]>();
+    if (data.guide !== guide) return porPedido;
+    for (const registro of data.registros) porPedido.set(registro.orderId, [...(porPedido.get(registro.orderId) ?? []), registro]);
+    return porPedido;
+  }, [data, guide]);
+}
+
+/** El intento que todavía no tiene resultado: mientras exista, el pedido no se registra ni se quita. */
+export const registroAbierto = (registros: readonly RegistroGuia[] | undefined): RegistroGuia | undefined =>
+  registros?.find((r) => r.estado === "en_proceso" || r.estado === "por_verificar");
+
+/** Pasaron 24 horas, Shalom no lo movió y el pedido todavía no salió: hay que registrarlo de nuevo. */
+export function registroVencido(
+  guide: { courierName?: string | null; status?: string | null },
+  order: GuideOrder,
+  snapshot: ShalomTrackSnapshot | null | undefined,
+  now: number,
+): boolean {
+  return canCheckReRegister(guide, order) && isProviderSendableOrder(order) && decideReRegister(snapshot, now).kind === "offer";
+}
+
+/**
+ * Consulta a Shalom las guías vencidas justo antes de registrarlas otra vez: el servidor no lo revisa. Devuelve las que se
+ * pueden registrar; las demás ya ingresaron o no se pudieron confirmar.
+ */
+export async function vencidosConfirmados<T extends GuideOrder>(companyId: string, orders: readonly T[]) {
+  const estados = await mapWithLimit([...orders], 3, async (order) => {
+    try {
+      const { data } = await axiosAuth.post<ShalomTrackSnapshot>(`${API.integrations}/shalom/track`, {
+        companyId,
+        orderNumber: order.externalTrackingNumber,
+        orderCode: order.shippingCode,
+        refresh: true,
+      });
+      return decideReRegister(data, Date.now(), { requireFresh: true }).kind;
+    } catch {
+      return "unknown" as const;
+    }
+  });
+  return {
+    registrables: orders.filter((_, i) => estados[i] === "offer"),
+    ingresados: orders.filter((_, i) => estados[i] === "moved"),
+    sinConfirmar: orders.filter((_, i) => estados[i] !== "offer" && estados[i] !== "moved"),
+  };
+}
+
+const GRIS = "border-[#c7ccd4] bg-[#f3f5f7] text-[#3f4654] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300";
+const ROJO = "border-[#f3b4b4] bg-[#fdecec] text-[#b91c1c] dark:border-red-800 dark:bg-red-950/40 dark:text-red-300";
+const NARANJA = "border-[#f1bf8e] bg-[#fff0e0] text-[#9a3f05] dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300";
+const VERDE = "border-[#a9dcbd] bg-[#eaf7ef] text-[#17663a] dark:border-green-800 dark:bg-green-950/40 dark:text-green-300";
+const AZUL = "border-[#b7cff5] bg-[#eff5ff] text-[#1f4fc7] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300";
+
+/** Estado de la guía de Shalom del pedido, con los textos y colores de la versión 2.3. */
+export function estadoGuiaShalom(
+  order: GuideOrder,
+  abierto: RegistroGuia | undefined,
+  vencido: boolean,
+): { texto: string; clase: string } {
+  if (abierto) return abierto.estado === "en_proceso" ? { texto: "Registrando", clase: AZUL } : { texto: "Por verificar", clase: NARANJA };
+  if (vencido) return { texto: "Registro vencido", clase: NARANJA };
+  const estado = order.shalomStatus;
+  if (estado === "FALLIDO") return { texto: "Falló registro", clase: ROJO };
+  if (!estado) return order.externalTrackingNumber ? { texto: "REGISTRADO", clase: VERDE } : { texto: "Sin enviar", clase: GRIS };
+  if (estado === "PENDIENTE" || estado === "EXITOSO") return { texto: "REGISTRADO", clase: VERDE };
+  if (estado === "ENTREGADO") return { texto: "ENTREGADO", clase: VERDE };
+  if (estado === "DEVUELTO") return { texto: "Devuelto", clase: GRIS };
+  return { texto: estado, clase: AZUL };
+}
+
+export const ESTADO_REGISTRO: Record<RegistroGuia["estado"], { texto: string; clase: string }> = {
+  en_proceso: { texto: "Registrando", clase: AZUL },
+  por_verificar: { texto: "Por verificar", clase: NARANJA },
+  vigente: { texto: "Vigente", clase: VERDE },
+  fallo: { texto: "Falló registro", clase: ROJO },
+  anulado: { texto: "Anulada", clase: GRIS },
+  eliminado: { texto: "Eliminada", clase: GRIS },
+};

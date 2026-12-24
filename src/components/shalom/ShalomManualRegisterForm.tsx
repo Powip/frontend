@@ -13,8 +13,14 @@ export interface ShalomManualRegisterFormProps {
   disabled?: boolean;
   /** Número de guía que el pedido ya tiene escrito; precarga el campo para no teclearlo otra vez. */
   initialGuideNumber?: string | null;
+  /** FEAT-43: suma Oficina de destino y Clave, con lo que ya se sabe del pedido. */
+  extended?: { oficina?: string | null; codigo?: string | null };
+  /** Abre directo el formulario; con `onCancel` suma «Cancelar». */
+  defaultOpen?: boolean;
+  onCancel?: () => void;
+  openLabel?: string;
   /** Guarda la guía que el usuario creó a mano en Shalom Pro. No llama a Shalom. */
-  onSubmit: (guideNumber: string, trackingCode: string) => Promise<void>;
+  onSubmit: (guideNumber: string, trackingCode: string, extra?: { oficina?: string; clave?: string }) => Promise<void>;
 }
 
 /** Igual que ms-integrations: número de guía de 8 o más dígitos y código de 4 caracteres. */
@@ -25,19 +31,32 @@ export const isValidManualTrackingCode = (value: string): boolean => value.trim(
  * «Ya lo registré en Shalom»: aparece debajo de un pedido que falló. Pide el número de guía y el
  * código de seguimiento que el usuario sacó a mano en Shalom Pro, y guarda la guía en Powip.
  */
-export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGuideNumber, onSubmit }: ShalomManualRegisterFormProps) {
-  const [open, setOpen] = useState(false);
+export default function ShalomManualRegisterForm({
+  idPrefix,
+  disabled,
+  initialGuideNumber,
+  extended,
+  defaultOpen = false,
+  onCancel,
+  openLabel = "Ya lo registré en Shalom",
+  onSubmit,
+}: ShalomManualRegisterFormProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [oficina, setOficina] = useState(extended?.oficina ?? "");
+  const [clave, setClave] = useState("");
   const prefill = initialGuideNumber && isValidManualGuideNumber(initialGuideNumber) ? initialGuideNumber.trim() : "";
   const [guideNumber, setGuideNumber] = useState(prefill);
-  const [trackingCode, setTrackingCode] = useState("");
+  const [trackingCode, setTrackingCode] = useState(extended?.codigo ?? "");
   const [sending, setSending] = useState(false);
-  const valid = isValidManualGuideNumber(guideNumber) && isValidManualTrackingCode(trackingCode);
+  const valid = isValidManualGuideNumber(guideNumber) && isValidManualTrackingCode(trackingCode) &&
+    (!extended || (oficina.trim() !== "" && (clave === "" || clave.length === 4)));
 
   const handleSubmit = async () => {
     if (!valid) return;
     setSending(true);
     try {
-      await onSubmit(guideNumber.trim(), trackingCode.trim());
+      if (extended) await onSubmit(guideNumber.trim(), trackingCode.trim(), { oficina: oficina.trim(), ...(clave && { clave }) });
+      else await onSubmit(guideNumber.trim(), trackingCode.trim());
     } finally {
       setSending(false);
     }
@@ -47,7 +66,7 @@ export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGu
     return (
       <div className="mt-2" data-testid={`${idPrefix}-manual-open`}>
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
-          Ya lo registré en Shalom
+          {openLabel}
         </Button>
       </div>
     );
@@ -94,10 +113,46 @@ export default function ShalomManualRegisterForm({ idPrefix, disabled, initialGu
             className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"
           />
         </div>
+        {extended && (
+          <>
+            <div className="min-w-[11rem] flex-1 space-y-1">
+              <Label htmlFor={`${idPrefix}-office`} className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">
+                Oficina de destino
+              </Label>
+              <Input
+                id={`${idPrefix}-office`}
+                maxLength={200}
+                value={oficina}
+                onChange={(e) => setOficina(e.target.value)}
+                className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"
+              />
+            </div>
+            <div className="w-28 space-y-1">
+              <Label htmlFor={`${idPrefix}-key`} className="text-[10px] font-bold uppercase text-slate-400 dark:text-slate-500">
+                Clave (opcional)
+              </Label>
+              <Input
+                id={`${idPrefix}-key`}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                placeholder="4 dígitos"
+                value={clave}
+                onChange={(e) => setClave(e.target.value.replace(/\D/g, ""))}
+                className="h-8 bg-white text-sm dark:bg-slate-700 dark:text-slate-100"
+              />
+            </div>
+          </>
+        )}
         <Button type="button" size="sm" disabled={!valid || sending || disabled} onClick={handleSubmit}>
           {sending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
           Guardar guía
         </Button>
+        {onCancel && (
+          <Button type="button" size="sm" variant="ghost" disabled={sending} onClick={onCancel}>
+            Cancelar
+          </Button>
+        )}
       </div>
     </div>
   );
