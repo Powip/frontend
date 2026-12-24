@@ -42,7 +42,7 @@ export function lineasVendidas(pedidos: PedidoParaReporte[]): LineaVendida[] {
         sku: String(item.sku ?? ""),
         unidades,
         monto: Number(item.subtotal ?? 0) || 0,
-        ...parseProducto(nombre, item.attributes),
+        ...parseProducto(nombre, item.attributes, item.sku),
       });
     }
   }

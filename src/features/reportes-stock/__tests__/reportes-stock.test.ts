@@ -221,7 +221,9 @@ describe("Excel de stock", () => {
     expect(hoja.getCell("I8").value).toMatchObject({ result: 129.9 });
     expect(hoja.getCell("B3").dataValidation).toBeTruthy();
     // protegida: no se ordena ni se pisan fórmulas; solo B3:G3 se escribe
-    expect((hoja as unknown as { sheetProtection?: object }).sheetProtection).toMatchObject({ sheet: true });
+    expect((hoja as unknown as { sheetProtection?: object }).sheetProtection).toMatchObject({
+      sheet: true,
+    });
     expect(hoja.autoFilter).toBeFalsy();
     expect(hoja.getCell("G3").protection).toMatchObject({ locked: false });
     expect(hoja.getCell("B8").protection?.locked).not.toBe(false);
@@ -254,5 +256,135 @@ describe("Excel de stock", () => {
     expect(
       construirLibroVentas(ExcelJS, lineasVendidas(pedidos)).worksheets.map((h) => h.name),
     ).toEqual(["Modelos", "Largo de pierna", "Colores por modelo", "Detalle"]);
+  });
+});
+
+describe("nombres reales de Verach (Shopify) y aprobados", () => {
+  const parte = (n: string, a?: Record<string, unknown>, sku?: string) => {
+    const p = parseProducto(n, a, sku);
+    return [p.raiz, p.modelo, p.largo, p.color, p.talla];
+  };
+  const attrs = { Color: "Celeste oscuro", Talla: "40", Tiro: "Regular" };
+
+  it("nombre de Shopify del inventario: corte y modelo al derecho, sin guion", () => {
+    expect(parte("Lucía – Flare Jeans", attrs)).toEqual([
+      "FLARE",
+      "LUCIA",
+      "",
+      "CELESTE OSCURO",
+      "40",
+    ]);
+    expect(parte("Talys – Flare Jeans", attrs)[0]).toBe("FLARE");
+    expect(parte("Kelsie – Jeans Recto", attrs).slice(0, 2)).toEqual(["RECTO", "KELSIE"]);
+    expect(parte("Melsie – Skinny Jeans", attrs).slice(0, 2)).toEqual(["SKINNY", "MELSIE"]);
+    expect(parte("Ale – Wide Leg / Palazzo Jeans", attrs).slice(0, 2)).toEqual(["WIDE LEG", "ALE"]);
+    expect(parte("Emma – Wide Leg Jeans", attrs).slice(0, 2)).toEqual(["WIDE LEG", "EMMA"]);
+  });
+  it("nombres aprobados por la clienta dan lo mismo", () => {
+    expect(parte("FLARE LUCIA LP-A", attrs)).toEqual([
+      "FLARE",
+      "LUCIA",
+      "A",
+      "CELESTE OSCURO",
+      "40",
+    ]);
+    expect(parte("FLARE TALYS LP-B").slice(0, 3)).toEqual(["FLARE", "TALYS", "B"]);
+    expect(parte("RECTO KELSIE LP-A").slice(0, 3)).toEqual(["RECTO", "KELSIE", "A"]);
+    expect(parte("SKINNY MELSIE LP-B").slice(0, 3)).toEqual(["SKINNY", "MELSIE", "B"]);
+    expect(parte("WIDE LEG ALE LP-B").slice(0, 3)).toEqual(["WIDE LEG", "ALE", "B"]);
+    expect(parte("WIDE LEG EMA LP-A").slice(0, 3)).toEqual(["WIDE LEG", "EMA", "A"]);
+    expect(parte("FLARE LUCIA (A) AZUL 34")).toEqual(["FLARE", "LUCIA", "A", "AZUL", "34"]);
+  });
+  it("EMMA y EMA siguen siendo modelos distintos", () => {
+    expect(parte("Emma – Wide Leg Jeans")[1]).not.toBe(parte("WIDE LEG EMA LP-A")[1]);
+  });
+  it("modelo Shopify y aprobado suman en el mismo modelo", () => {
+    const a = parseProducto("Lucía – Flare Jeans", attrs);
+    const b = parseProducto("FLARE LUCIA LP-A", attrs);
+    expect(a.modeloCompleto).toBe(b.modeloCompleto);
+  });
+  it("conserva la Ñ", () => {
+    expect(parseProducto("Ñusta – Flare Jeans").modelo).toBe("ÑUSTA");
+    expect(parseProducto("FLARE PEÑA LP-A").modelo).toBe("PEÑA");
+  });
+  it("opcion1/opcion2 solo en nombres de Shopify con guion", () => {
+    const opc = { opcion1: "Celeste oscuro", opcion2: "40", opcion3: "Regular" };
+    expect(parte("Lucía – Flare Jeans", opc)).toEqual([
+      "FLARE",
+      "LUCIA",
+      "",
+      "CELESTE OSCURO",
+      "40",
+    ]);
+    expect(parte("Polo Aura", opc)[3]).toBe("");
+  });
+  it("nombre de venta con la variante pegada y el tiro afuera", () => {
+    expect(
+      parte("Lucía – Flare Jeans - Celeste focalizado / 34 / Regular", undefined, "FL/B/CF34"),
+    ).toEqual(["FLARE", "LUCIA", "B", "CELESTE FOCALIZADO", "34"]);
+    expect(parte("Ale – Wide Leg / Palazzo Jeans - Moka vintage / 34", undefined, "S/SKU")).toEqual(
+      ["WIDE LEG", "ALE", "", "MOKA VINTAGE", "34"],
+    );
+    expect(
+      parte("Kelsie – Jeans Recto - Azulino focalizado / 34 / Regular", undefined, "RK/B/AZF34"),
+    ).toEqual(["RECTO", "KELSIE", "B", "AZULINO FOCALIZADO", "34"]);
+    expect(
+      parte("Kelsie – Jeans Recto - Negro / 34 / Regular", undefined, "VJ-KEL-NEGRO-34-R"),
+    ).toEqual(["RECTO", "KELSIE", "", "NEGRO", "34"]);
+  });
+  it("con atributos, los atributos mandan sobre la variante pegada", () => {
+    expect(
+      parte(
+        "Lucía – Flare Jeans - Celeste / 34 / Regular",
+        { Color: "Azul", Talla: "36" },
+        "FL/A/A36",
+      ),
+    ).toEqual(["FLARE", "LUCIA", "A", "AZUL", "36"]);
+  });
+  it("guion sin corte conocido no se da vuelta ni deja el guion suelto", () => {
+    const p = parseProducto("Mia – Camisa Lino", { Color: "Rojo", Talla: "M" });
+    expect(p.raiz).toBe("MIA");
+    expect(p.modelo).toBe("CAMISA LINO");
+  });
+  it("abreviatura del corte: WIDE LEG → WL como en el Excel de las vendedoras", () => {
+    expect(["FLARE", "RECTO", "SKINNY", "WIDE LEG"].map(abreviarCorte)).toEqual([
+      "FL",
+      "RE",
+      "SK",
+      "WL",
+    ]);
+  });
+  it("ventas: lo viejo (Shopify) y lo nuevo (aprobado) suman en un solo modelo", () => {
+    const lineas = lineasVendidas([
+      {
+        status: "CONFIRMADO",
+        items: [
+          {
+            sku: "FL/B/CF34",
+            productName: "Lucía – Flare Jeans - Celeste / 34 / Regular",
+            quantity: 2,
+            subtotal: 200,
+          },
+          { sku: "X", productName: "FLARE LUCIA LP-B CELESTE 36", quantity: 1, subtotal: 100 },
+        ],
+      },
+    ]);
+    expect(rankingModelos(lineas)).toEqual([
+      expect.objectContaining({ clave: "FLARE LUCIA", unidades: 3 }),
+    ]);
+    expect(rankingLargos(lineas)).toEqual([
+      expect.objectContaining({ clave: "LP-B", unidades: 3 }),
+    ]);
+  });
+  it("Excel de ventas sin montos no trae la columna Monto", () => {
+    const lineas = lineasVendidas(pedidos);
+    const libro = construirLibroVentas(ExcelJS, lineas, false);
+    for (const hoja of libro.worksheets) {
+      const encabezados = (hoja.getRow(1).values as unknown[]).filter(Boolean);
+      expect(encabezados).not.toContain("Monto");
+    }
+    expect(
+      construirLibroVentas(ExcelJS, lineas).getWorksheet("Modelos")?.getRow(1).values,
+    ).toContain("Monto");
   });
 });

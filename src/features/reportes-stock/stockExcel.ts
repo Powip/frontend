@@ -18,9 +18,14 @@ export interface FilaStock {
   precio: number;
 }
 
-/** Abreviatura de la raíz: se queda igual si ya es corta (FL, RE) y si no, las dos primeras letras. */
+/**
+ * Abreviatura del corte como en el Excel de las vendedoras: FLARE → FL, RECTO → RE, SKINNY → SK,
+ * WIDE LEG → WL (dos palabras: sus iniciales). Si ya es corta (hasta 3 letras) se queda igual.
+ */
 export function abreviarCorte(raiz: string): string {
   const limpia = raiz.trim().toLocaleUpperCase("es");
+  const palabras = limpia.split(/\s+/).filter(Boolean);
+  if (palabras.length > 1) return palabras.map((p) => p[0]).join("");
   return limpia.length <= 3 ? limpia : limpia.slice(0, 2);
 }
 
@@ -29,7 +34,7 @@ export function filasStock(variantes: StockVariantRow[]): FilaStock[] {
   return variantes
     .map((variante) => {
       const item = variante.first;
-      const partes = parseProducto(item.productName, item.attributes);
+      const partes = parseProducto(item.productName, item.attributes, item.companySku || item.sku);
       return {
         codigo: item.companySku || item.sku || "",
         corte: abreviarCorte(partes.raiz),

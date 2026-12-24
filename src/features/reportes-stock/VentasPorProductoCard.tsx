@@ -34,10 +34,12 @@ function TablaRanking({
   filas,
   etiqueta,
   moneda,
+  conMontos,
 }: {
   filas: FilaRanking[];
   etiqueta: string;
   moneda: string;
+  conMontos: boolean;
 }) {
   if (filas.length === 0)
     return (
@@ -50,7 +52,7 @@ function TablaRanking({
           <th className={th}>#</th>
           <th className={th}>{etiqueta}</th>
           <th className={`${th} text-right`}>Unidades</th>
-          <th className={`${th} text-right`}>Monto</th>
+          {conMontos && <th className={`${th} text-right`}>Monto</th>}
           <th className={`${th} text-right`}>% unidades</th>
         </tr>
       </thead>
@@ -60,13 +62,15 @@ function TablaRanking({
             <td className={td}>{i + 1}</td>
             <td className={`${td} font-medium`}>{fila.clave}</td>
             <td className={`${td} text-right`}>{fila.unidades}</td>
-            <td className={`${td} text-right`}>
-              {moneda}{" "}
-              {fila.monto.toLocaleString("es-PE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </td>
+            {conMontos && (
+              <td className={`${td} text-right`}>
+                {moneda}{" "}
+                {fila.monto.toLocaleString("es-PE", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </td>
+            )}
             <td className={`${td} text-right`}>{fila.porcentaje.toFixed(1)}%</td>
           </tr>
         ))}
@@ -79,9 +83,12 @@ function TablaRanking({
 export function VentasPorProductoCard({
   orders,
   moneda,
+  conMontos = true,
 }: {
   orders: PedidoParaReporte[];
   moneda: string;
+  /** Falso para quien no debe ver montos: se ocultan en pantalla y en el Excel. */
+  conMontos?: boolean;
 }) {
   const [vista, setVista] = useState<Vista>("modelos");
   const [modelo, setModelo] = useState("");
@@ -101,7 +108,7 @@ export function VentasPorProductoCard({
     }
     setDescargando(true);
     try {
-      descargarXlsx(await libroVentasBuffer(lineas), "Ventas_por_modelo.xlsx");
+      descargarXlsx(await libroVentasBuffer(lineas, conMontos), "Ventas_por_modelo.xlsx");
       toast.success("Excel de ventas por modelo descargado");
     } catch (error) {
       console.error("Error al exportar ventas por modelo:", error);
@@ -148,9 +155,16 @@ export function VentasPorProductoCard({
         ))}
       </div>
 
-      {vista === "modelos" && <TablaRanking filas={modelos} etiqueta="Modelo" moneda={moneda} />}
+      {vista === "modelos" && (
+        <TablaRanking filas={modelos} etiqueta="Modelo" moneda={moneda} conMontos={conMontos} />
+      )}
       {vista === "largos" && (
-        <TablaRanking filas={rankingLargos(lineas)} etiqueta="Largo de pierna" moneda={moneda} />
+        <TablaRanking
+          filas={rankingLargos(lineas)}
+          etiqueta="Largo de pierna"
+          moneda={moneda}
+          conMontos={conMontos}
+        />
       )}
       {vista === "colores" && (
         <>
@@ -173,6 +187,7 @@ export function VentasPorProductoCard({
             filas={rankingColoresDeModelo(lineas, modeloElegido)}
             etiqueta="Color"
             moneda={moneda}
+            conMontos={conMontos}
           />
         </>
       )}
@@ -213,7 +228,7 @@ export function VentasPorProductoCard({
                       </th>
                     ))}
                     <th className={`${th} text-right`}>Unidades</th>
-                    <th className={`${th} text-right`}>Monto</th>
+                    {conMontos && <th className={`${th} text-right`}>Monto</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -228,13 +243,15 @@ export function VentasPorProductoCard({
                       <td className={td}>{f.color}</td>
                       <td className={td}>{f.talla}</td>
                       <td className={`${td} text-right`}>{f.unidades}</td>
-                      <td className={`${td} text-right`}>
-                        {moneda}{" "}
-                        {f.monto.toLocaleString("es-PE", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </td>
+                      {conMontos && (
+                        <td className={`${td} text-right`}>
+                          {moneda}{" "}
+                          {f.monto.toLocaleString("es-PE", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

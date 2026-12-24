@@ -36,4 +36,11 @@ describe("VentasPorProductoCard", () => {
     render(<VentasPorProductoCard orders={[]} moneda="S/" />);
     expect(screen.getByText("Sin datos para el periodo")).toBeTruthy();
   });
+  it("sin permiso de montos no muestra ni una columna de dinero", () => {
+    render(<VentasPorProductoCard orders={orders} moneda="S/" conMontos={false} />);
+    expect(screen.queryByText("Monto")).toBeNull();
+    expect(screen.queryByText(/S\/\s/)).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Detalle filtrable" }));
+    expect(screen.queryByText("Monto")).toBeNull();
+  });
 });

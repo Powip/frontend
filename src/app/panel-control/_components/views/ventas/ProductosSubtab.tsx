@@ -8,6 +8,7 @@ import type {
   CuponFila,
   ProductoFila,
 } from "@/features/panel-control/productos/models/productos.model";
+import { VentasPorModeloPanel } from "@/features/reportes-stock/VentasPorModeloPanel";
 import { grupos } from "@/features/panel-control/resumen/resumen-grupos";
 import { usePanelContract } from "@/features/panel-control/shared/hooks/use-panel-contract";
 import { usePanel } from "@/features/panel-control/shared/state/panel-context";
@@ -391,6 +392,14 @@ export function ProductosSubtab() {
           </div>
         )}
       </ContractBlock>
+      {view.access === "permitido" && (
+        <VentasPorModeloPanel
+          desde={view.query.desde}
+          hasta={view.query.hasta}
+          tiendaId={view.query.tienda}
+          conMontos={view.capabilities.has("ver_costos")}
+        />
+      )}
       <ContractBlock
         state={state}
         titulo="Cupones"
