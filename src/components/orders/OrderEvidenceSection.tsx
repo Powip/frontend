@@ -10,12 +10,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 export interface OrderEvidence {
   id: string;
   orderId: string;
-  type: "PREPARATION" | "DISPATCH";
+  /** DELIVERY*: fotos del repartidor. PAYMENT: comprobante de Yape/Plin que subió al cobrar. */
+  type: "PREPARATION" | "DISPATCH" | "DELIVERY" | "DELIVERY_FAILED" | "PAYMENT";
+  /** Entrega: revisión de la tienda. Comprobante: Finanzas. Null o ausente: no se valida. */
+  status?: "PENDING" | "APPROVED" | "REJECTED" | null;
   url: string;
   originalName: string;
   mimeType: string;
   sizeBytes: number;
-  uploadedBy: string;
+  uploadedBy: string | null;
   uploadedByEmail: string;
   createdAt: string;
 }
@@ -23,6 +26,68 @@ export interface OrderEvidence {
 const MAX_FILES = 10;
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+const GROUPS: { key: string; title: string; types: OrderEvidence["type"][] }[] = [
+  { key: "despacho", title: "Fotos del despacho", types: ["PREPARATION", "DISPATCH"] },
+  { key: "entrega", title: "Fotos de la entrega", types: ["DELIVERY"] },
+  { key: "intento", title: "No se pudo entregar", types: ["DELIVERY_FAILED"] },
+  { key: "pago", title: "Comprobantes de pago", types: ["PAYMENT"] },
+];
+
+const STATUS = {
+  PENDING: {
+    delivery: "Por validar",
+    payment: "Por validar en Finanzas",
+    className: "bg-amber-100 text-amber-800",
+  },
+  APPROVED: {
+    delivery: "Validada",
+    payment: "Validado por Finanzas",
+    className: "bg-green-100 text-green-800",
+  },
+  REJECTED: {
+    delivery: "No conforme",
+    payment: "Rechazado por Finanzas",
+    className: "bg-red-100 text-red-700",
+  },
+} as const;
+
+/** Un comprobante no tiene nombre de archivo propio: se muestra el medio de pago. */
+const evidenceName = (item: OrderEvidence) =>
+  item.type === "PAYMENT" ? `Pago ${item.originalName.toLowerCase()}` : item.originalName;
+
+function EvidenceCard({ item, onOpen }: { item: OrderEvidence; onOpen: () => void }) {
+  const status = item.status ? STATUS[item.status] : null;
+  const name = evidenceName(item);
+  return (
+    <button
+      type="button"
+      className="overflow-hidden rounded-md border bg-muted text-left transition hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+      onClick={onOpen}
+      aria-label={`Ver evidencia ${name}`}
+    >
+      {/* URL firmada y host configurable: <img> evita acoplarla a la
+          lista estática de dominios de next/image. */}
+      {/* biome-ignore lint/performance/noImgElement: la URL firmada usa un host configurable */}
+      <img
+        src={item.url}
+        alt={`Evidencia de despacho: ${name}`}
+        className="aspect-square w-full object-cover"
+      />
+      <span className="block truncate px-2 pt-2 text-xs font-medium">{name}</span>
+      <span className="block px-2 pb-2 text-[10px] text-muted-foreground">
+        {new Date(item.createdAt).toLocaleString("es-PE")}
+      </span>
+      {status && (
+        <span
+          className={`mx-2 mb-2 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.className}`}
+        >
+          {item.type === "PAYMENT" ? status.payment : status.delivery}
+        </span>
+      )}
+    </button>
+  );
+}
 
 interface Props {
   orderId: string;
@@ -79,6 +144,16 @@ export function OrderEvidenceSection({ orderId, canUpload = false, accessToken }
     };
   }, [fetchEvidence]);
 
+  // Los comprobantes son pagos: no cuentan en el tope de fotos del pedido.
+  const storedCount = evidence.filter((item) => item.type !== "PAYMENT").length;
+  const found = GROUPS.map((group) => ({
+    ...group,
+    items: evidence.filter((item) => group.types.includes(item.type)),
+  })).filter((group) => group.items.length > 0);
+  // Con solo fotos del despacho se ve como siempre, sin subtítulo.
+  const groups =
+    found.length === 1 && found[0].key === "despacho" ? [{ ...found[0], title: "" }] : found;
+
   const handleFiles = async (selected: FileList | null) => {
     const files = Array.from(selected ?? []);
     if (inputRef.current) inputRef.current.value = "";
@@ -89,7 +164,7 @@ export function OrderEvidenceSection({ orderId, canUpload = false, accessToken }
       return;
     }
 
-    if (evidence.length + files.length > MAX_FILES) {
+    if (storedCount + files.length > MAX_FILES) {
       toast.error(`El pedido admite como máximo ${MAX_FILES} evidencias`);
       return;
     }
@@ -178,7 +253,7 @@ export function OrderEvidenceSection({ orderId, canUpload = false, accessToken }
               type="button"
               size="sm"
               onClick={() => inputRef.current?.click()}
-              disabled={!accessToken || uploading || evidence.length >= MAX_FILES}
+              disabled={!accessToken || uploading || storedCount >= MAX_FILES}
             >
               {uploading ? (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
@@ -192,30 +267,18 @@ export function OrderEvidenceSection({ orderId, canUpload = false, accessToken }
       </div>
 
       {!loading && evidence.length > 0 && (
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          {evidence.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className="overflow-hidden rounded-md border bg-muted text-left transition hover:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
-              onClick={() => setPreview(item)}
-              aria-label={`Ver evidencia ${item.originalName}`}
-            >
-              {/* URL firmada y host configurable: <img> evita acoplarla a la
-                  lista estática de dominios de next/image. */}
-              {/* biome-ignore lint/performance/noImgElement: la URL firmada usa un host configurable */}
-              <img
-                src={item.url}
-                alt={`Evidencia de despacho: ${item.originalName}`}
-                className="aspect-square w-full object-cover"
-              />
-              <span className="block truncate px-2 pt-2 text-xs font-medium">
-                {item.originalName}
-              </span>
-              <span className="block px-2 pb-2 text-[10px] text-muted-foreground">
-                {new Date(item.createdAt).toLocaleString("es-PE")}
-              </span>
-            </button>
+        <div className="mt-2 space-y-3">
+          {groups.map((group) => (
+            <div key={group.key}>
+              {group.title && (
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{group.title}</p>
+              )}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                {group.items.map((item) => (
+                  <EvidenceCard key={item.id} item={item} onOpen={() => setPreview(item)} />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       )}
@@ -230,7 +293,7 @@ export function OrderEvidenceSection({ orderId, canUpload = false, accessToken }
               {/* biome-ignore lint/performance/noImgElement: la URL firmada usa un host configurable */}
               <img
                 src={preview.url}
-                alt={`Evidencia de despacho: ${preview.originalName}`}
+                alt={`Evidencia de despacho: ${evidenceName(preview)}`}
                 className="max-h-[70vh] w-full rounded-md object-contain"
               />
               <p className="text-xs text-muted-foreground">

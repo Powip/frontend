@@ -72,10 +72,42 @@ describe("OrderEvidenceSection", () => {
 
     render(<OrderEvidenceSection orderId="order-1" accessToken="token" canUpload />);
 
-    expect(await screen.findByRole("button", { name: "Ver evidencia paquete.png" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Ver evidencia paquete.png" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ver evidencia caja.png" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tomar o subir fotos/ })).toBeInTheDocument();
     expect(screen.queryByText("Sin fotografías")).not.toBeInTheDocument();
+  });
+
+  it("separa entrega y comprobantes con su estado; un comprobante no ocupa cupo", async () => {
+    const photo = (id: string, extra: Partial<OrderEvidence>) => ({
+      ...evidence,
+      id,
+      originalName: `${id}.jpg`,
+      ...extra,
+    });
+    mockedAxios.get.mockResolvedValue(
+      response([
+        ...Array.from({ length: 8 }, (_, i) => photo(`caja-${i}`, {})),
+        photo("puerta", { type: "DELIVERY", status: "PENDING", uploadedBy: null }),
+        photo("p-1", {
+          type: "PAYMENT",
+          status: "APPROVED",
+          originalName: "YAPE",
+          uploadedBy: null,
+        }),
+      ]),
+    );
+
+    render(<OrderEvidenceSection orderId="order-1" accessToken="token" canUpload />);
+
+    expect(await screen.findByText("Fotos de la entrega")).toBeInTheDocument();
+    expect(screen.getByText("Por validar")).toBeInTheDocument();
+    expect(screen.getByText("Comprobantes de pago")).toBeInTheDocument();
+    expect(screen.getByText("Validado por Finanzas")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver evidencia Pago yape" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Tomar o subir fotos/ })).toBeEnabled();
   });
 
   it("muestra la galería y permite visualizar una foto sin salir del detalle", async () => {
