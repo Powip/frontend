@@ -2,17 +2,17 @@ import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
 
 // Entrega validada (7-dic): «¿La entrega está conforme?». Lo que registra el repartidor queda «Entregado, por validar»
-// hasta que la tienda lo aprueba o lo rechaza con un motivo. API de ms-ventas: /delivery-links/settings, /reviews y
+// hasta que la tienda lo aprueba o lo rechaza con un motivo. API de ms-ventas: /delivery-links/reviews y
 // /deposits. El servidor decide qué cuentas pueden usarlas.
 
 export type DeliveryReviewMode = "DIRECT" | "DOUBLE_CHECK";
 export type DeliveryReviewStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type CashDepositStatus = "PENDING" | "APPROVED" | "REJECTED";
 
-export interface DeliverySettings {
-  reviewMode: DeliveryReviewMode;
-  updatedAt: string | null;
-  updatedByEmail: string | null;
+/** La foto sube aparte de la entrega (FEAT-43): puede seguir en el celular del repartidor o no existir. */
+export interface DeliveryPhotoStatus {
+  state: "OK" | "PENDING" | "NONE";
+  reason: string | null;
 }
 
 export interface DeliveryReviewListItem {
@@ -32,6 +32,7 @@ export interface DeliveryReviewListItem {
   clientConfirmedAt: string | null;
   pendingPayments: number;
   photos: number;
+  photo?: DeliveryPhotoStatus;
 }
 
 export interface CashDeposit {
@@ -110,6 +111,7 @@ export interface DeliveryReviewDetail {
   } | null;
   clientConfirmation: { via: "KEY" | "PHONE"; createdAt: string } | null;
   photos: Array<{ type: string; createdAt: string; fromThisLink: boolean; url: string | null }>;
+  photo?: DeliveryPhotoStatus;
   payments: Array<{
     id: string;
     amount: number;
@@ -136,16 +138,6 @@ export interface DeliveryReviewDetail {
 
 const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-links`;
 
-export async function getDeliverySettings() {
-  const { data } = await axiosAuth.get<DeliverySettings>(`${base()}/settings`);
-  return data;
-}
-
-export async function updateDeliverySettings(reviewMode: DeliveryReviewMode) {
-  const { data } = await axiosAuth.put<DeliverySettings>(`${base()}/settings`, { reviewMode });
-  return data;
-}
-
 export async function listDeliveryReviews(scope: "pending" | "all" = "pending") {
   const { data } = await axiosAuth.get<{ items: DeliveryReviewListItem[]; pending: number }>(
     `${base()}/reviews`,
@@ -169,6 +161,53 @@ export async function approveDeliveryReview(orderId: string) {
   return data;
 }
 
+export interface ApproveReviewsResult {
+  approved: string[];
+  skipped: Array<{ orderId: string; reason: string }>;
+}
+
+/** Aprueba hasta 50 entregas a la vez. Solo pasan las que tienen foto; el resto vuelve con su motivo. */
+export async function approveDeliveryReviews(orderIds: string[]) {
+  const { data } = await axiosAuth.post<ApproveReviewsResult>(`${base()}/reviews/approve`, {
+    orderIds,
+  });
+  return data;
+}
+
+/** La tienda sube la foto de entrega que el repartidor le mandó por WhatsApp. */
+export async function uploadStoreDeliveryPhoto(
+  linkId: string,
+  orderId: string,
+  file: File,
+  key: string,
+) {
+  const form = new FormData();
+  form.append("photo", file);
+  await axiosAuth.post(`${base()}/${linkId}/orders/${orderId}/photo`, form, {
+    headers: { "Content-Type": "multipart/form-data", "Idempotency-Key": key },
+  });
+}
+
+export interface PhotoFailure {
+  id: string;
+  orderId: string | null;
+  orderNumber: string | null;
+  linkId: string;
+  linkLabel: string;
+  driverName: string;
+  kind: string;
+  device: string;
+  reason: string;
+  now: "SUBIO" | "PEDIR" | "PENDIENTE";
+  createdAt: string;
+}
+
+/** «Fotos que fallaron al subir» en los últimos 7 días. */
+export async function listPhotoFailures() {
+  const { data } = await axiosAuth.get<PhotoFailure[]>(`${base()}/photo-failures`);
+  return data;
+}
+
 export async function rejectDeliveryReview(orderId: string, reason: string) {
   const { data } = await axiosAuth.post<DeliveryReviewDetail>(
     `${base()}/reviews/${orderId}/reject`,
@@ -186,11 +225,6 @@ export async function rejectCashDeposit(depositId: string, reason: string) {
   const { data } = await axiosAuth.post(`${base()}/deposits/${depositId}/reject`, { reason });
   return data;
 }
-
-export const DELIVERY_REVIEW_MODE_LABEL: Record<DeliveryReviewMode, string> = {
-  DOUBLE_CHECK: "La tienda revisa cada entrega",
-  DIRECT: "Entregado directo",
-};
 
 export const DELIVERY_REVIEW_STATUS: Record<
   DeliveryReviewStatus,
@@ -230,6 +264,9 @@ export const DELIVERY_EVENT_LABEL: Record<string, string> = {
   REGENERATE_CODE: "La tienda cambió el código",
   CUSTOMER_LINK: "Se envió el link al cliente",
   FAILED: "Marcó no entregado",
+  PHOTO_LATE: "Subió la foto que faltaba",
+  PHOTO_STORE: "La tienda subió la foto",
+  PHOTO_FAILED: "Una foto falló al subir",
   CASH: "Registró efectivo",
   VOUCHER: "Subió el voucher del cliente",
   DEPOSIT: "Subió el comprobante del depósito",

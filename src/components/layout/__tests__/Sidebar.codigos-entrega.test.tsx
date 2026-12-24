@@ -1,7 +1,4 @@
-/**
- * Módulo Repartidor (item 140), parte 3 · «Códigos de entrega» solo lo ve el dueño del negocio (company.userId).
- * Un administrador que no es el dueño no lo ve; el servidor también lo rechaza.
- */
+/** FEAT-43 T5: «Códigos de entrega» salió del menú; es una pestaña de «Entregas por validar». */
 import type { ComponentProps } from "react";
 import { render } from "@testing-library/react";
 import { Sidebar } from "../Sidebar";
@@ -11,7 +8,7 @@ jest.mock("@tanstack/react-query", () => ({
 }));
 
 const OWNER = "sidebar-owner-user";
-let mockUser = {
+const mockUser = {
   id: OWNER,
   email: "joel@aranni.com.pe",
   name: "Fixture",
@@ -49,21 +46,9 @@ describe("Sidebar · Códigos de entrega", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
   });
 
-  it("el dueño lo ve", () => {
-    mockUser = { ...mockUser, id: OWNER };
-    const { container } = render(<Sidebar />);
-    expect(container.querySelector(LINK)).not.toBeNull();
-  });
-
-  it("el dueño con otro correo no lo ve (módulo solo para joel@aranni.com.pe)", () => {
-    mockUser = { ...mockUser, id: OWNER, email: "dueno@negocio.invalid" };
+  it("ya no está en el menú; «Entregas por validar» sí", () => {
     const { container } = render(<Sidebar />);
     expect(container.querySelector(LINK)).toBeNull();
-  });
-
-  it("un administrador que no es el dueño no lo ve", () => {
-    mockUser = { ...mockUser, id: "otro-admin", email: "joel@aranni.com.pe" };
-    const { container } = render(<Sidebar />);
-    expect(container.querySelector(LINK)).toBeNull();
+    expect(container.querySelector('a[href="/operaciones/entregas-por-validar"]')).not.toBeNull();
   });
 });

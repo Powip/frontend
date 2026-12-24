@@ -16,6 +16,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { AnularLinkDialog } from "./AnularLinkDialog";
 import { DeliveryLinkClosingDialog } from "./DeliveryLinkClosingDialog";
 import { DeliveryLinkOrdersDialog } from "./DeliveryLinkOrdersDialog";
+import { PhotoFailuresCard } from "./PhotoFailuresCard";
 import { NuevoLinkDialog, type DeliveryLinkGuideOption, type DeliveryLinkOrderOption } from "./NuevoLinkDialog";
 import { useDeliveryLinkShare } from "./useDeliveryLinkShare";
 
@@ -195,6 +196,8 @@ export function DeliveryLinksView({ companyId, guides, ordersByGuide }: Delivery
           </table>
         )}
       </div>
+
+      <PhotoFailuresCard companyId={companyId} />
 
       <NuevoLinkDialog
         open={creating}
