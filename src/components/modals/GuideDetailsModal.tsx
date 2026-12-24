@@ -107,6 +107,8 @@ import { shalomPendingOrders, shalomRegistrableOrders } from "@/app/operaciones/
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { pendingFirst, pendingOrdersState } from "@/components/guides-v23/pendingOrders";
 import { PendingOrdersNotice } from "@/components/guides-v23/PendingOrdersNotice";
+import { GuiaRegistros, RegistroPorVerificar } from "@/components/guides-v23/GuiaRegistros";
+import { estadoGuiaShalom, registroAbierto, registroVencido, useGuiaRegistros, vencidosConfirmados } from "@/components/guides-v23/registros";
 import { RemoveFromGuideDialog } from "@/components/guides-v23/RemoveFromGuideDialog";
 
 export interface ShippingGuide {
@@ -401,12 +403,33 @@ export default function GuideDetailsModal({
   // FEAT-43 T1d: «Cambiar estado» de los pedidos marcados.
   const [estadoOrderIds, setEstadoOrderIds] = useState<string[] | null>(null);
   const canChangeStatus = puedeCambiarEstado(auth?.user?.role);
+  // FEAT-43 T1c: historial de guías de Shalom, registros sin resultado y vencidos.
+  const shalomV23 = guiasV23 && isShalomCourier(guide?.courierName);
+  const registros = useGuiaRegistros(shalomV23 ? guide : null);
+  const abiertos = useMemo(
+    () => new Set([...registros].filter(([, filas]) => registroAbierto(filas)).map(([id]) => id)),
+    [registros],
+  );
+  const vencidos = useMemo(
+    () =>
+      new Set(
+        shalomV23 && guide
+          ? ordersDetails
+              .filter((o) => !abiertos.has(o.id) && registroVencido(guide, o, shalomSnapshots[o.externalTrackingNumber ?? ""], Date.now()))
+              .map((o) => o.id)
+          : [],
+      ),
+    [shalomV23, guide, ordersDetails, abiertos, shalomSnapshots],
+  );
+  // Los confirmados al abrir Shalom Pro: una recarga de la guía en medio del envío no los cambia.
+  const [shalomVencidos, setShalomVencidos] = useState<Set<string>>(new Set());
+  const [checkingVencidos, setCheckingVencidos] = useState(false);
   const pendingView = useMemo(
     () =>
       guiasV23 && guide?.status === "APROBADA" && isShalomCourier(guide.courierName)
-        ? pendingOrdersState(ordersDetails, selectedOrderIds)
+        ? pendingOrdersState(ordersDetails, selectedOrderIds, { vencidos, abiertos })
         : null,
-    [guiasV23, guide, ordersDetails, selectedOrderIds],
+    [guiasV23, guide, ordersDetails, selectedOrderIds, vencidos, abiertos],
   );
   const pendingIds = useMemo(() => new Set(pendingView?.pending.map((o) => o.id)), [pendingView]);
   const listedOrders = useMemo(
@@ -518,6 +541,33 @@ export default function GuideDetailsModal({
       operation.release();
     }
   }, [guideId, orderId, defaultCourier, companyId, userId, token, authenticated, readScope, beginRead]);
+
+  const refreshAfterGuideChange = () => {
+    void fetchGuide();
+    void invalidateBusinessData();
+    onGuideUpdated?.();
+  };
+
+  // Los vencidos se consultan a Shalom justo antes: si el paquete ya ingresó, no se crea otra guía.
+  const openPendingInShalom = async (targets: OrderDetail[]) => {
+    const expired = targets.filter((o) => vencidos.has(o.id));
+    let excluded = new Set<string>();
+    if (expired.length > 0) {
+      if (checkingVencidos) return;
+      setCheckingVencidos(true);
+      const { ingresados, sinConfirmar } = await vencidosConfirmados(companyId || "", expired);
+      setCheckingVencidos(false);
+      excluded = new Set([...ingresados, ...sinConfirmar].map((o) => o.id));
+      const names = (orders: OrderDetail[]) => orders.map((o) => o.orderNumber).join(", ");
+      if (ingresados.length > 0) toast.info(`Ya ingresó a Shalom y no se registra otra vez: ${names(ingresados)}.`);
+      if (sinConfirmar.length > 0) toast.warning(`No pudimos confirmar el estado en Shalom: ${names(sinConfirmar)}. Inténtalo en unos minutos.`);
+    }
+    const ids = targets.filter((o) => !excluded.has(o.id)).map((o) => o.id);
+    if (ids.length === 0) return;
+    setShalomTargets(new Set(ids));
+    setShalomVencidos(new Set(ids.filter((id) => vencidos.has(id))));
+    setShalomModalOpen(true);
+  };
 
   useEffect(() => {
     if (open && (orderId || guideId)) {
@@ -1392,10 +1442,8 @@ export default function GuideDetailsModal({
                   pending={pendingView.pending.length}
                   marked={pendingView.marked.length}
                   departed={pendingView.departed}
-                  onRegister={() => {
-                    setShalomTargets(new Set(pendingView.toRegister.map((o) => o.id)));
-                    setShalomModalOpen(true);
-                  }}
+                  checking={checkingVencidos}
+                  onRegister={() => void openPendingInShalom(pendingView.toRegister)}
                   onRemove={() => setRemoving(pendingView.marked)}
                   onToggleAll={(checked) =>
                     setSelectedOrderIds((prev) => {
@@ -1673,6 +1721,11 @@ export default function GuideDetailsModal({
                               {/* Estado Shalom - Badge mejorado */}
                               <div className="flex items-center gap-2">
                                 {(() => {
+                                  if (shalomV23) {
+                                    const estado = estadoGuiaShalom(order, registroAbierto(registros.get(order.id)), vencidos.has(order.id));
+                                    return <Badge variant="outline" className={`text-xs ${estado.clase}`}>{estado.texto}</Badge>;
+                                  }
+
                                   // 1. No enviado
                                   if (
                                     !order.externalTrackingNumber &&
@@ -1781,8 +1834,8 @@ export default function GuideDetailsModal({
                               {/* Botón Eliminar Pedido */}
                               {guide?.status !== "ENTREGADA" &&
                                 guide?.status !== "CANCELADA" &&
-                                !order.externalTrackingNumber &&
-                                !order.shippingCode && (
+                                !abiertos.has(order.id) &&
+                                (pendingIds.has(order.id) || (!order.externalTrackingNumber && !order.shippingCode)) && (
                                   <Button
                                     size="icon"
                                     variant="outline"
@@ -1798,7 +1851,7 @@ export default function GuideDetailsModal({
                                   </Button>
                                 )}
                               {/* Guía de Shalom sin movimiento tras 24 h: crear otra para el mismo pedido */}
-                              {guide && canCheckReRegister(guide, order) && (
+                              {guide && !abiertos.has(order.id) && canCheckReRegister(guide, order) && (
                                 <div onClick={(e) => e.stopPropagation()}>
                                   <ShalomReRegisterButton
                                     key={order.externalTrackingNumber}
@@ -1815,7 +1868,7 @@ export default function GuideDetailsModal({
                                   />
                                 </div>
                               )}
-                              {order.shalomStatus === "FALLIDO" &&
+                              {order.shalomStatus === "FALLIDO" && !abiertos.has(order.id) &&
                                 isShalomCourier(guide?.courierName) && (
                                   <Button
                                     size="icon"
@@ -1839,6 +1892,16 @@ export default function GuideDetailsModal({
                           <p className="px-3 pb-2 pl-14 text-[13px] text-red-700 dark:text-red-400">
                             Shalom rechazó el registro: {order.shalomError?.trim() || "revisa la agencia de destino."}
                           </p>
+                        )}
+
+                        {shalomV23 && order.externalTrackingNumber && !abiertos.has(order.id) && (
+                          <p className="px-3 pb-2 pl-14 text-[13px] text-muted-foreground">
+                            Guía Shalom {order.externalTrackingNumber}
+                            {vencidos.has(order.id) && ". Pasaron 24 horas y Shalom eliminó este registro. Regístralo de nuevo."}
+                          </p>
+                        )}
+                        {shalomV23 && guide && registroAbierto(registros.get(order.id))?.estado === "por_verificar" && (
+                          <RegistroPorVerificar guideId={guide.id} order={order} onChanged={refreshAfterGuideChange} />
                         )}
 
                         {/* Items del pedido (expandible) */}
@@ -1888,6 +1951,15 @@ export default function GuideDetailsModal({
                                 url={order.customer.googleMapsUrl}
                               />
                             </div>
+
+                            {shalomV23 && guide && (
+                              <GuiaRegistros
+                                guideId={guide.id}
+                                order={order}
+                                registros={registros.get(order.id) ?? []}
+                                onChanged={refreshAfterGuideChange}
+                              />
+                            )}
 
                             {/* Tracking del pedido */}
                             <div className="pt-2 border-t mt-2">
@@ -2505,12 +2577,13 @@ export default function GuideDetailsModal({
         reRegister={reRegisterShalom}
         guiasV23={
           pendingView && !reRegisterShalom
-            ? { withGuide: pendingView.departed, pending: pendingView.pending.length }
+            ? { withGuide: pendingView.departed, pending: pendingView.pending.length, vencidos: shalomVencidos }
             : null
         }
         onClose={() => {
           setShalomModalOpen(false);
           setShalomTargets(null);
+          setShalomVencidos(new Set());
           if (reRegisterShalom) {
             setReRegisterShalom(false);
             setSelectedOrderIds(new Set());

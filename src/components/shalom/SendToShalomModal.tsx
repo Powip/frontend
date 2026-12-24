@@ -57,6 +57,7 @@ import {
 } from "@/components/shalom/useShalomAgencySearch";
 import ShalomDniRetryForm from "@/components/shalom/ShalomDniRetryForm";
 import { ShalomGuideNotice } from "@/components/guides-v23/ShalomGuideNotice";
+import { guardarGuiaManual } from "@/components/guides-v23/registros";
 import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
 import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
@@ -140,9 +141,10 @@ interface SendToShalomModalProps {
   reRegister?: boolean;
   /**
    * FEAT-43: la empresa ve la versión 2.3 (casilla por pedido y «Ya lo registré» en todos). Cuántos pedidos de la guía ya
-   * tienen guía de Shalom y cuántos faltan registrar, para el aviso de arriba. Sin esto, la pantalla de siempre.
+   * tienen guía de Shalom y cuántos faltan registrar, para el aviso de arriba. `vencidos`: ya se confirmó que su guía no
+   * ingresó, así que se registran con una nueva. Sin esto, la pantalla de siempre.
    */
-  guiasV23?: { withGuide: number; pending: number } | null;
+  guiasV23?: { withGuide: number; pending: number; vencidos?: ReadonlySet<string> } | null;
 }
 
 const extractRawShalomErrorMessage = (rawError: string): string => {
@@ -211,6 +213,9 @@ export const generateMissingSecurityCodes = (count: number, taken: string[]): st
   }
   return codes;
 };
+
+/** Datos que suma el registro a mano en la versión 2.3. */
+type ManualExtra = { oficina?: string; clave?: string };
 
 /** Agencia Shalom que el pedido ya trae guardada desde Registrar venta («Shalom — <nombre>»). */
 interface SavedAgency {
@@ -768,6 +773,7 @@ export default function SendToShalomModal({
       };
     });
 
+    const nuevas = reRegister ? orderIds : orderIds.filter((id) => guiasV23?.vencidos?.has(id));
     const res = await axiosAuth.post(`${API.courier}/shipping-guides/${guideId}/send-to-shalom`, {
       companyId: auth?.company?.id,
       id: guideId,
@@ -782,7 +788,7 @@ export default function SendToShalomModal({
       ...extra,
       // Va aquí para que también lo lleve el reintento con DNI: sin esto volvería la guía vieja.
       // Sin `quotedAmount`: reemplazaría el costo de toda la guía de Powip con el de un solo pedido.
-      ...(reRegister && { reRegisterOrderIds: orderIds, quotedAmount: undefined }),
+      ...(nuevas.length > 0 && { reRegisterOrderIds: nuevas, quotedAmount: undefined }),
     });
     return res.data;
   };
@@ -1014,17 +1020,23 @@ export default function SendToShalomModal({
     }
   };
 
+  // Con la versión 2.3 pasa por ms-courier: suma oficina y clave, deja historial y reemplaza una guía vencida.
+  const saveManualGuide = (orderId: string, guideNumber: string, trackingCode: string, extra?: ManualExtra) =>
+    guiasV23 && guideId
+      ? guardarGuiaManual(guideId, orderId, { numero: guideNumber, codigo: trackingCode, ...extra })
+      : axiosAuth.post(`${API.integrations}/shalom/manual-register`, { orderId, orderNumber: guideNumber, orderCode: trackingCode });
+  const manualExtended = (orderId: string) => {
+    const order = orders.find((o) => o.id === orderId) ?? allOrders.find((o) => o.id === orderId);
+    return guiasV23 ? { oficina: savedAgencyOfOrder(order)?.name ?? order?.shippingOffice } : undefined;
+  };
+
   // «Ya lo registré en Shalom»: guarda la guía que el usuario creó a mano en Shalom Pro.
   // No llama a Shalom. El pedido pasa de error a registrado en este resumen.
-  const handleManualRegister = async (orderId: string, guideNumber: string, trackingCode: string) => {
+  const handleManualRegister = async (orderId: string, guideNumber: string, trackingCode: string, extra?: ManualExtra) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order) return;
     try {
-      await axiosAuth.post(`${API.integrations}/shalom/manual-register`, {
-        orderId,
-        orderNumber: guideNumber,
-        orderCode: trackingCode,
-      });
+      await saveManualGuide(orderId, guideNumber, trackingCode, extra);
       setRegisteredShipments((prev) => [
         ...prev.filter((r) => r.orderId !== orderId),
         { orderId, success: true, guideNumber, orderNumber: order.orderNumber },
@@ -1124,13 +1136,9 @@ export default function SendToShalomModal({
   };
 
   // «Ya lo registré en Shalom» antes de enviar, para un pedido que ya había fallado.
-  const handleManualBeforeSend = async (order: { id: string; orderNumber: string }, guideNumber: string, trackingCode: string) => {
+  const handleManualBeforeSend = async (order: { id: string; orderNumber: string }, guideNumber: string, trackingCode: string, extra?: ManualExtra) => {
     try {
-      await axiosAuth.post(`${API.integrations}/shalom/manual-register`, {
-        orderId: order.id,
-        orderNumber: guideNumber,
-        orderCode: trackingCode,
-      });
+      await saveManualGuide(order.id, guideNumber, trackingCode, extra);
       toast.success(`Pedido ${order.orderNumber} marcado como registrado en Shalom.`);
       refreshOnClose.current = true;
       if (listedOrders.length === 1) {
@@ -1178,7 +1186,8 @@ export default function SendToShalomModal({
               <ShalomManualRegisterForm
                 idPrefix={`shalom-${e.orderId}`}
                 disabled={sending}
-                onSubmit={(guide, code) => handleManualRegister(e.orderId as string, guide, code)}
+                extended={manualExtended(e.orderId)}
+                onSubmit={(guide, code, extra) => handleManualRegister(e.orderId as string, guide, code, extra)}
               />
             )}
           </div>
@@ -1822,9 +1831,10 @@ export default function SendToShalomModal({
                                   {guiasV23 && order.shalomStatus !== "FALLIDO" && (
                                     <ShalomManualRegisterForm
                                       idPrefix={`shalom-pre-${order.id}`}
-                                      initialGuideNumber={order.externalTrackingNumber || order.external_tracking_number}
+                                      initialGuideNumber={guiasV23.vencidos?.has(order.id) ? null : order.externalTrackingNumber || order.external_tracking_number}
                                       disabled={sending}
-                                      onSubmit={(guideNumber, code) => handleManualBeforeSend(order, guideNumber, code)}
+                                      extended={manualExtended(order.id)}
+                                      onSubmit={(guideNumber, code, extra) => handleManualBeforeSend(order, guideNumber, code, extra)}
                                     />
                                   )}
                                   {order.shalomStatus === "FALLIDO" && (
@@ -1835,7 +1845,8 @@ export default function SendToShalomModal({
                                         idPrefix={`shalom-pre-${order.id}`}
                           initialGuideNumber={order.externalTrackingNumber || order.external_tracking_number}
                                         disabled={sending}
-                                        onSubmit={(guideNumber, code) => handleManualBeforeSend(order, guideNumber, code)}
+                                        extended={manualExtended(order.id)}
+                                      onSubmit={(guideNumber, code, extra) => handleManualBeforeSend(order, guideNumber, code, extra)}
                                       />
                                     </div>
                                   )}

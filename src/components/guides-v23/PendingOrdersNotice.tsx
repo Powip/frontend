@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, Truck } from "lucide-react";
+import { Loader2, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface PendingOrdersNoticeProps {
@@ -9,13 +9,15 @@ interface PendingOrdersNoticeProps {
   marked: number;
   /** Pedidos de la guía que ya salieron. */
   departed: number;
+  /** Se está consultando a Shalom por los vencidos. */
+  checking?: boolean;
   onRegister: () => void;
   onRemove: () => void;
   onToggleAll: (checked: boolean) => void;
 }
 
 /** Aviso sobre la lista de pedidos: cuántos no salieron en Shalom, registrarlos o quitarlos de la guía. */
-export function PendingOrdersNotice({ pending, marked, departed, onRegister, onRemove, onToggleAll }: PendingOrdersNoticeProps) {
+export function PendingOrdersNotice({ pending, marked, departed, checking = false, onRegister, onRemove, onToggleAll }: PendingOrdersNoticeProps) {
   if (pending === 0) return null;
   const one = pending === 1;
   const title =
@@ -36,8 +38,8 @@ export function PendingOrdersNotice({ pending, marked, departed, onRegister, onR
           : "Se registran solo estos. Los demás conservan su guía y no se envían otra vez."}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={onRegister} className="bg-orange-500 text-white hover:bg-orange-600">
-          <Truck className="mr-2 h-4 w-4" />
+        <Button type="button" onClick={onRegister} disabled={checking} className="bg-orange-500 text-white hover:bg-orange-600">
+          {checking ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Truck className="mr-2 h-4 w-4" />}
           Registrar en Shalom ({marked || pending})
         </Button>
         <Button type="button" variant="outline" onClick={onRemove} disabled={marked === 0} className="border-primary text-primary">
