@@ -21,6 +21,17 @@ describe("cuánto cobra Dinsides", () => {
     expect(initialCharge(0).metodoCobro).toBe("efectivo");
   });
 
+  it("FEAT-43: trae quién paga de la venta y se puede cambiar", () => {
+    expect(initialCharge(80, 0, "cliente").pagaEnvio).toBe("comprador");
+    const negocio = initialCharge(80, 0, "negocio");
+    expect(negocio.pagaEnvio).toBe("tienda");
+    expect(chargeProblem(negocio)).toBeNull();
+    expect(editCharge(negocio, { pagaEnvio: "comprador" }).pagaEnvio).toBe("comprador");
+    expect(chargeProblem(initialCharge(80, 0, null))).toBe(PAYER_MESSAGE);
+    // Lo ya sumado en el total se cobra con el saldo, aunque la tarifa la pague el negocio.
+    expect(chargeInput(withQuotedShipping(initialCharge(90, 10, "negocio"), 12)).montoCobro).toBe(90);
+  });
+
   it("sin saldo y paga el negocio: ya pagado", () => {
     const charge = pay(0, "tienda");
     expect(nothingToCollect(charge)).toBe(true);

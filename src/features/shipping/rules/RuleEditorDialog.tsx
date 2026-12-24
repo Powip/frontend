@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShalomAgencyField } from "@/components/shalom/ShalomAgencyField";
 import DistrictPickerDialog from "../DistrictPickerDialog";
@@ -76,6 +77,8 @@ export default function RuleEditorDialog({
       .filter((c) => c.rule && !(c.storeId === card.storeId && c.channelId === card.channelId))
       .map((c) => ({ value: `${c.storeId}|${c.channelId ?? ""}`, label: `${store.storeName} · ${c.label}`, rule: c.rule! })),
   );
+  const guiasV23 = useGuiasV23();
+  const modeOptions = MODE_OPTIONS.filter((o) => o.value !== "CUSTOMER" || guiasV23 || draft.mode === "CUSTOMER");
   const mode = MODE_OPTIONS.find((o) => o.value === draft.mode)!;
   const courierName = (id: string) => data.couriers.find((c) => c.courierId === id)?.name ?? "Courier";
   const shalom = data.couriers.filter((c) => c.integration === "SHALOM");
@@ -126,7 +129,7 @@ export default function RuleEditorDialog({
 
               <Section title="Cómo cobras el envío">
                 <div role="radiogroup" aria-label="Cómo cobras el envío" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {MODE_OPTIONS.map((option) => (
+                  {modeOptions.map((option) => (
                     <label
                       key={option.value || "none"}
                       className={`cursor-pointer rounded-md border p-2 text-sm ${draft.mode === option.value ? "border-primary bg-primary/5" : ""}`}
@@ -256,12 +259,14 @@ export default function RuleEditorDialog({
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                     {data.couriers.map((c) => {
-                      const chip = TARIFF_CHIP[c.tariffKind];
+                      const rejects = draft.mode === "CUSTOMER" && c.aceptaClientePaga === false;
+                      const chip = rejects ? { ...TARIFF_CHIP.SIN_TARIFA, text: "No acepta" } : TARIFF_CHIP[c.tariffKind];
                       return (
                         <label key={c.courierId} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
                           <input
                             type="checkbox"
                             checked={draft.courierIds.includes(c.courierId)}
+                            disabled={rejects && !draft.courierIds.includes(c.courierId)}
                             onChange={(e) =>
                               set({
                                 courierIds: e.target.checked

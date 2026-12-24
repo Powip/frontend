@@ -3,7 +3,7 @@
 import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 
 import { Fragment, useState, useMemo, useEffect, useRef } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,6 +34,16 @@ import { estimateGuide } from "@/features/shipping/shippingService";
 import { CHARGE_TYPE_INFO } from "@/components/liquidaciones-courier/liquidationFormat";
 import { chargeTypeFromProfile, effectiveChargeType } from "@/components/liquidaciones-courier/effectiveChargeType";
 import { isShalomCourier } from "@/utils/courierNormalizer";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import {
+  calcularPagador,
+  guardarPagador,
+  pagadorPayload,
+  type FletePaga,
+  type PagadorEdicion,
+  type PagadorGuardado,
+} from "@/components/guides-v23/pagador";
+import { agenciaDe, AvisoGuia, EnvioCobrado, PagadorBar, PagadorSelector, Segmento, ventaLabel } from "@/components/guides-v23/PagadorControls";
 import {
   costInputValue,
   costSourceText,
@@ -127,6 +138,13 @@ const CHARGE_TYPE_OPTIONS = [
  */
 const PRELOAD_WAIT_MS = 8000;
 
+/** FEAT-43 T2 (§10.2): cuándo paga el negocio los fletes que asume, según la ficha del courier. */
+const PAGO_FLETE_LABEL = {
+  dejar: "al dejar el paquete",
+  saldo: "cuando el cliente paga su saldo",
+  descuenta: "el cliente lo paga y lo descuenta",
+} as const;
+
 // Determinar tipo de despacho según zona
 const getDeliveryType = (zone: string): "MOTO" | "COURIER" => {
   if (zone === "ZONAS_ALEDANAS" || zone === "PROVINCIAS") {
@@ -147,6 +165,23 @@ export default function CreateGuideModal({
   onRemoveOrder,
 }: CreateGuideModalProps) {
   const invalidateBusinessData = useInvalidateBusinessData();
+  const queryClient = useQueryClient();
+  // FEAT-43 T2 (§5.8): quién paga el flete y cuánto se le cobra al cliente.
+  const v23 = useGuiasV23(open);
+  const [ediciones, setEdiciones] = useState<Record<string, PagadorEdicion>>({});
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
+  const [motivo, setMotivo] = useState("");
+  /** Lo que ya guardó ms-ventas en esta apertura (por si la guía después no se pudo crear). */
+  const [guardados, setGuardados] = useState<Record<string, PagadorGuardado>>({});
+  const [errorPagador, setErrorPagador] = useState<string[]>([]);
+  const [guardandoPagador, setGuardandoPagador] = useState(false);
+  const limpiarPagador = () => {
+    setEdiciones({});
+    setMarcados(new Set());
+    setMotivo("");
+    setGuardados({});
+    setErrorPagador([]);
+  };
   const { auth, hasPermission } = useAuth();
   const stores = auth?.company?.stores;
   // FEAT-24 H12-D3: cambiar el almacén del pedido desde la guía (permiso de Operaciones, antes del despacho).
@@ -215,7 +250,6 @@ export default function CreateGuideModal({
   const tripMissing = Boolean(selectedCoverage?.needsTripAmount) && tripParsed === null;
   const tripInvalid = tripMode && tripParsed === "invalid";
   const invalidCosts = invalidCostOrderIds(carrierCosts, orderIds);
-  const totals = guideCostTotals(carrierCosts, selectedEstimate, orderIds, saleOrders);
   const fichaChargeType = selectedCoverage?.defaultChargeType ?? null;
   // FEAT-39 T5 R9 — tipo con el que se va a liquidar la guía (misma tabla de casos que ms-courier).
   const guideCourierName =
@@ -229,6 +263,57 @@ export default function CreateGuideModal({
   const liquidationType = effectiveChargeType(chargeType, fichaChargeType, guideCourierName);
   const liquidationFromProfile = chargeTypeFromProfile(chargeType, fichaChargeType);
   const costBlocked = tripMissing || tripInvalid || invalidCosts.length > 0;
+
+  // FEAT-43 T2: con el interruptor apagado `pagos` queda vacío y todo se calcula como siempre.
+  const pagos = new Map(
+    (v23 ? selectedOrders : []).map((order) => {
+      const sale = saleOrderById.get(order.id);
+      const guardado = guardados[order.id];
+      return [
+        order.id,
+        calcularPagador(
+          {
+            id: order.id,
+            fletePaga: guardado?.fletePaga ?? sale?.fletePaga ?? null,
+            envioCents: guardado ? Math.round(guardado.envioCobrado * 100) : (sale?.chargedCents ?? 0),
+            saldoCents: Math.round((guardado?.saldo ?? order.pendingPayment) * 100),
+            enAgencia: courierUsesAgency || Boolean(sale?.agencyId) || sale?.deliveryType === "PUNTO_EXTERNO",
+            tarifaCents: effectiveCostCents(carrierCosts, estimateByOrder.get(order.id), order.id),
+          },
+          ediciones[order.id],
+        ),
+      ] as const;
+    }),
+  );
+  const totals = guideCostTotals(carrierCosts, selectedEstimate, orderIds, saleOrders, pagos);
+  const numeros = (ids: string[]) => selectedOrders.filter((o) => ids.includes(o.id)).map((o) => o.orderNumber).join(", ");
+  const filasPago = [...pagos];
+  const conCambio = filasPago.filter(([, fila]) => fila.cambia).map(([id]) => id);
+  const pagaCliente = filasPago.some(([, fila]) => fila.paga === "cliente");
+  const noAcepta = pagaCliente && selectedCoverage?.aceptaClientePaga === false;
+  const avisarFlete = filasPago.filter(([id, fila]) => fila.cambiaPagador && fila.pagaEnAgencia && !fila.yaCobrado && !guardados[id]).length;
+  const cambiaSaldo = selectedOrders.flatMap((order) => {
+    const fila = pagos.get(order.id);
+    const antes = Math.round(order.pendingPayment * 100);
+    return fila && (fila.saldoCents !== antes || fila.porDevolverCents > 0) ? [{ order, fila, antes }] : [];
+  });
+  // Sin los datos de la venta no se sabe quién paga ni cuánto se cobró: no se deja cambiar nada.
+  const ventaSinDatos = v23 && !saleOrders;
+  const pagadorBloqueado =
+    v23 &&
+    (filasPago.some(([, fila]) => fila.error !== null || (fila.yaCobrado && !fila.yaCobrado.elegido)) ||
+      noAcepta ||
+      (conCambio.length > 0 && (!motivo.trim() || ventaSinDatos)));
+  const editarPago = (id: string, cambio: PagadorEdicion) => {
+    setErrorPagador([]);
+    setEdiciones((prev) => ({ ...prev, [id]: { ...prev[id], ...cambio } }));
+  };
+  const aplicarPagador = (paga: FletePaga) => {
+    const ids = marcados.size > 0 ? orderIds.filter((id) => marcados.has(id)) : orderIds;
+    setErrorPagador([]);
+    setEdiciones((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, { paga }])) }));
+    setMarcados(new Set());
+  };
 
   // Fecha de hoy formateada
   const todayFormatted = new Date().toLocaleDateString("es-PE", {
@@ -265,6 +350,7 @@ export default function CreateGuideModal({
       setCarrierCosts({});
       setTripText("");
       setOperatorId("");
+      limpiarPagador();
       return;
     }
     const timer = setTimeout(() => setEstimateWaitOver(true), PRELOAD_WAIT_MS);
@@ -317,14 +403,14 @@ export default function CreateGuideModal({
   const localMixed = useMemo(() => ordersSaleCourier(selectedOrders).kind === "mixed", [selectedOrders]);
   const mixedSaleCouriers = freshEstimate?.saleCouriersMixed ?? localMixed;
 
-  const totalAmount = useMemo(() => {
-    return selectedOrders.reduce((acc, o) => acc + o.pendingPayment, 0);
-  }, [selectedOrders]);
+  const totalAmount = v23
+    ? filasPago.reduce((acc, [, fila]) => acc + fila.saldoCents, 0) / 100
+    : selectedOrders.reduce((acc, o) => acc + o.pendingPayment, 0);
   // FEAT-39 T6 (6.8): lo que cobra el courier al cliente; 0 si la guía no es contra entrega.
   const codCents = chargeType === "CONTRA_ENTREGA" ? Math.round(totalAmount * 100) : 0;
 
   const handleSubmit = async () => {
-    if (isLoading || origin.error || !origin.storeId || couriersLoading || !hasSelectedCourier || costBlocked) return;
+    if (isLoading || origin.error || !origin.storeId || couriersLoading || !hasSelectedCourier || costBlocked || pagadorBloqueado || guardandoPagador) return;
     let courierId: string | undefined = undefined;
     let courierName: string | undefined = undefined;
 
@@ -337,6 +423,29 @@ export default function CreateGuideModal({
       if (selected) {
         courierId = selected.id;
         courierName = selected.name;
+      }
+    }
+
+    // Primero lo que cambia en la venta: si un pedido no se pudo cambiar, la guía no se genera con datos viejos.
+    if (conCambio.length > 0) {
+      setGuardandoPagador(true);
+      setErrorPagador([]);
+      try {
+        const { cambiados, omitidos } = await guardarPagador(pagadorPayload(pagos), { motivo: motivo.trim(), courier: courierName });
+        setGuardados((prev) => ({ ...prev, ...Object.fromEntries(cambiados.map((c) => [c.id, c])) }));
+        setEdiciones((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !cambiados.some((c) => c.id === id))));
+        void queryClient.invalidateQueries({ queryKey: ["guide-estimate"] });
+        if (omitidos.length > 0) {
+          setErrorPagador(omitidos.map((o) => `${numeros([o.id])}: ${o.motivo}`));
+          void invalidateBusinessData();
+          return;
+        }
+      } catch (error) {
+        const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+        setErrorPagador([[message].flat().filter(Boolean).join(". ") || "No se pudo guardar quién paga el flete. Intenta otra vez."]);
+        return;
+      } finally {
+        setGuardandoPagador(false);
       }
     }
 
@@ -372,6 +481,7 @@ export default function CreateGuideModal({
     setCarrierCosts({});
     setTripText("");
     setOperatorId("");
+    limpiarPagador();
     onClose();
   };
 
@@ -385,7 +495,7 @@ export default function CreateGuideModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className={`${v23 ? "sm:max-w-5xl" : "max-w-4xl"} max-h-[92vh] overflow-y-auto`}>
         {origin.error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">{origin.error}</p>}
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -521,22 +631,47 @@ export default function CreateGuideModal({
             <h4 className="border-b bg-muted/30 px-3 py-2 text-sm font-medium">
               Pedidos a incluir ({selectedOrders.length})
             </h4>
+            {v23 && (
+              <PagadorBar
+                total={selectedOrders.length}
+                marcados={marcados.size}
+                disabled={isLoading || guardandoPagador || ventaSinDatos}
+                onAplicar={aplicarPagador}
+              />
+            )}
             <div className="max-h-[45vh] overflow-auto">
               <table aria-label="Pedidos de la guía" className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-muted/60 text-xs text-muted-foreground">
                   <tr className="text-left">
+                    {v23 && (
+                      <th className="w-8 py-2 pl-3">
+                        <Checkbox
+                          aria-label="Marcar todos los pedidos"
+                          checked={marcados.size === 0 ? false : marcados.size === selectedOrders.length ? true : "indeterminate"}
+                          onCheckedChange={(on) => setMarcados(on === true ? new Set(orderIds) : new Set())}
+                        />
+                      </th>
+                    )}
                     <th className="px-3 py-2 font-medium">Pedido</th>
                     <th className="px-3 py-2 font-medium">Destino</th>
                     <th className="px-3 py-2 text-right font-medium">Envío cobrado al cliente</th>
                     <th className="px-3 py-2 font-medium">Costo de envío (logística)</th>
-                    <th className="px-3 py-2 text-right font-medium">Margen</th>
+                    {v23 ? (
+                      <th className="px-3 py-2 font-medium">¿Quién paga el flete?</th>
+                    ) : (
+                      <th className="px-3 py-2 text-right font-medium">Margen</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {selectedOrders.map((order) => {
                     const row = estimateByOrder.get(order.id);
                     const sale = saleOrderById.get(order.id);
-                    const charged = row?.chargedCents ?? sale?.chargedCents ?? null;
+                    const pago = pagos.get(order.id);
+                    const charged = pago ? (sale ? pago.envioCents : null) : (row?.chargedCents ?? sale?.chargedCents ?? null);
+                    const saldoCents = pago?.saldoCents ?? Math.round(order.pendingPayment * 100);
+                    const saldoAntes = Math.round(order.pendingPayment * 100);
+                    const tarifaDeApi = v23 && row?.status === "OK" && row.source === "API" && !(order.id in carrierCosts);
                     const cost = effectiveCostCents(carrierCosts, row, order.id);
                     const margin = charged !== null && cost !== null ? charged - cost - (row?.operatorCents ?? 0) : null;
                     const destination = guideDestination(sale, order.district, courierUsesAgency);
@@ -557,7 +692,23 @@ export default function CreateGuideModal({
                     ].filter((text): text is string => Boolean(text));
                     return (
                       <Fragment key={order.id}>
-                        <tr className="border-t align-top">
+                        <tr className={`border-t align-top ${marcados.has(order.id) ? "bg-primary/5" : ""}`}>
+                          {v23 && (
+                            <td className="py-2.5 pl-3">
+                              <Checkbox
+                                aria-label={`Marcar ${order.orderNumber}`}
+                                checked={marcados.has(order.id)}
+                                onCheckedChange={(on) =>
+                                  setMarcados((prev) => {
+                                    const next = new Set(prev);
+                                    if (on === true) next.add(order.id);
+                                    else next.delete(order.id);
+                                    return next;
+                                  })
+                                }
+                              />
+                            </td>
+                          )}
                           <td className="px-3 py-2">
                             <div>
                               <span className="font-medium">{order.orderNumber}</span>
@@ -566,10 +717,14 @@ export default function CreateGuideModal({
                             <div className="text-xs text-muted-foreground">
                               {order.district}
                               {" · "}
-                              {order.pendingPayment > 0 ? (
-                                <span className="font-medium text-red-600">Cobrar {soles(Math.round(order.pendingPayment * 100))}</span>
+                              {saldoCents > 0 ? (
+                                <span className="font-medium text-red-600">Cobrar {soles(saldoCents)}</span>
                               ) : (
                                 <span className="text-green-700 dark:text-green-400">Pagado</span>
+                              )}
+                              {saldoCents !== saldoAntes && ` antes ${soles(saldoAntes)}`}
+                              {pago && pago.porDevolverCents > 0 && (
+                                <span className="block text-amber-700 dark:text-amber-300">Por devolver al cliente {soles(pago.porDevolverCents)}</span>
                               )}
                             </div>
                             {canSwitchWarehouse && order.status ? (
@@ -611,9 +766,27 @@ export default function CreateGuideModal({
                               <span className="text-muted-foreground">{destination.label}</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{charged === null ? "—" : soles(charged)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {!pago || charged === null ? (
+                              charged === null ? "—" : soles(charged)
+                            ) : pago.pagaEnAgencia ? (
+                              <>
+                                {soles(charged)}
+                                <span className="block text-xs text-muted-foreground">El cliente se lo paga a {agenciaDe(guideCourierName, courierUsesAgency)}</span>
+                              </>
+                            ) : (
+                              <EnvioCobrado
+                                orderNumber={order.orderNumber}
+                                fila={pago}
+                                tarifaCents={cost}
+                                disabled={isLoading || guardandoPagador || order.externalSource === "POWIP_LIVE"}
+                                onChange={(envio) => editarPago(order.id, { envio })}
+                              />
+                            )}
+                          </td>
                           <td className="px-3 py-2">
-                            <Input
+                            {tarifaDeApi && <span className="block text-base font-semibold tabular-nums">{soles(row.cents ?? 0)}</span>}
+                            {!tarifaDeApi && <Input
                               id={`guide-cost-${order.id}`}
                               aria-label={`Costo de envío (logística) de ${order.orderNumber}`}
                               inputMode="decimal"
@@ -627,7 +800,7 @@ export default function CreateGuideModal({
                                   [order.id]: e.target.value,
                                 }))
                               }
-                            />
+                            />}
                             <span className="mt-0.5 block max-w-[14rem] text-[10px] leading-tight text-muted-foreground">
                               {invalidCosts.includes(order.id) ? (
                                 <span className="text-destructive">Monto no válido</span>
@@ -637,13 +810,53 @@ export default function CreateGuideModal({
                               {row?.operatorCents ? ` · operador ${soles(row.operatorCents)}` : ""}
                             </span>
                           </td>
+                          {pago ? (
+                            <td className="px-3 py-2">
+                              <PagadorSelector
+                                orderNumber={order.orderNumber}
+                                value={pago.paga}
+                                disabled={isLoading || guardandoPagador || ventaSinDatos}
+                                onChange={(paga) => editarPago(order.id, { paga, envio: undefined, yaCobrado: undefined })}
+                              />
+                              <span className={`mt-1 block text-xs ${pago.cambia ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
+                                {pago.cambiaPagador ? "Cambiado. " : ""}
+                                {ventaLabel(sale)}
+                              </span>
+                              {pago.yaCobrado && (
+                                <div className="mt-1.5 text-xs">
+                                  <p className="mb-1">Ya se le cobraron {soles(pago.yaCobrado.cents)}. ¿Qué hacemos?</p>
+                                  <Segmento
+                                    label={`Envío ya cobrado de ${order.orderNumber}`}
+                                    value={pago.yaCobrado.elegido ? pago.yaCobrado.corresponde : null}
+                                    disabled={isLoading || guardandoPagador}
+                                    options={[
+                                      {
+                                        value: "restar" as const,
+                                        label: "Restar del saldo",
+                                        disabled: pago.yaCobrado.corresponde !== "restar",
+                                        title: pago.yaCobrado.corresponde !== "restar" ? "El saldo no alcanza para restarlo" : undefined,
+                                      },
+                                      {
+                                        value: "devolver" as const,
+                                        label: "Devolver",
+                                        disabled: pago.yaCobrado.corresponde !== "devolver",
+                                        title: pago.yaCobrado.corresponde !== "devolver" ? "El cliente todavía debe ese monto" : undefined,
+                                      },
+                                    ]}
+                                    onChange={(yaCobrado) => editarPago(order.id, { yaCobrado })}
+                                  />
+                                </div>
+                              )}
+                            </td>
+                          ) : (
                           <td className={`px-3 py-2 text-right tabular-nums ${margin !== null && margin < 0 ? "text-red-600" : ""}`}>
                             {margin === null ? "—" : soles(margin)}
                           </td>
+                          )}
                         </tr>
                         {warnings.length > 0 && (
                           <tr>
-                            <td colSpan={5} className="px-3 pb-2">
+                            <td colSpan={v23 ? 6 : 5} className="px-3 pb-2">
                               <div className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                                 <span>
@@ -708,6 +921,32 @@ export default function CreateGuideModal({
             </p>
           )}
 
+          {v23 && hasSelectedCourier && (
+            <AvisoGuia>
+              <p className="font-semibold">Costo de envío estimado: solo lo que paga el negocio.</p>
+              <p>
+                {totals.clienteCents > 0
+                  ? `Los clientes pagan ${soles(totals.clienteCents)} a ${agenciaDe(guideCourierName, courierUsesAgency)} al recibir. No es costo tuyo ni se suma a la cobranza.`
+                  : filasPago.some(([, fila]) => fila.pagaEnAgencia)
+                    ? "El flete que paga el cliente en la agencia no es costo tuyo ni se suma a la cobranza."
+                    : "El negocio asume el flete de todos los pedidos."}
+              </p>
+              {avisarFlete > 0 && (
+                <p>
+                  <b>Avisa al cliente:</b>{" "}
+                  {avisarFlete === 1
+                    ? "1 pedido se vendió con envío gratis y ahora pagará el flete al recoger."
+                    : `${avisarFlete} pedidos se vendieron con envío gratis y ahora pagarán el flete al recoger.`}
+                </p>
+              )}
+              {courierUsesAgency && (
+                <p>
+                  Los que asume el negocio se pagan así: <b>{PAGO_FLETE_LABEL[selectedCoverage?.pagoFlete ?? "dejar"]}</b>.
+                </p>
+              )}
+            </AvisoGuia>
+          )}
+
           {/* Notas */}
           <div className="space-y-2">
             <Label htmlFor="notes">Notas adicionales</Label>
@@ -720,6 +959,48 @@ export default function CreateGuideModal({
             />
           </div>
           <p className="text-xs capitalize text-muted-foreground">Fecha de creación: {todayFormatted}</p>
+          {cambiaSaldo.length > 0 && (
+            <AvisoGuia>
+              <p className="font-semibold">Avisa al cliente: cambia lo que va a pagar.</p>
+              <ul>
+                {cambiaSaldo.map(({ order, fila, antes }) => (
+                  <li key={order.id}>
+                    {order.orderNumber}: de {soles(antes)} a {soles(fila.saldoCents)}
+                    {fila.porDevolverCents > 0 ? `, y se le devuelven ${soles(fila.porDevolverCents)}` : ""}.
+                  </li>
+                ))}
+              </ul>
+            </AvisoGuia>
+          )}
+          {conCambio.length > 0 && (
+            <div className="space-y-1">
+              <Label htmlFor="guide-motivo-envio">Motivo del cambio en el envío ({conCambio.length}) *</Label>
+              <Input
+                id="guide-motivo-envio"
+                maxLength={255}
+                value={motivo}
+                aria-invalid={!motivo.trim()}
+                disabled={isLoading || guardandoPagador}
+                onChange={(e) => setMotivo(e.target.value)}
+              />
+            </div>
+          )}
+          {noAcepta && (
+            <AvisoGuia>
+              <b>{guideCourierName} no acepta que el cliente pague el envío.</b> Cámbialo en su ficha o elige Negocio.
+            </AvisoGuia>
+          )}
+          {ventaSinDatos && estimateQuery.isError && (
+            <AvisoGuia>No se pudo leer quién paga el envío en la venta. La guía se puede generar igual, sin cambiarlo.</AvisoGuia>
+          )}
+          {errorPagador.length > 0 && (
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+              <p className="font-semibold">La guía no se generó.</p>
+              {errorPagador.map((text) => (
+                <p key={text}>{text}</p>
+              ))}
+            </div>
+          )}
         </div>
 
         <DialogFooter>
@@ -729,11 +1010,12 @@ export default function CreateGuideModal({
           <Button
             onClick={handleSubmit}
             disabled={
-              isLoading || couriersLoading || !!origin.error || selectedOrders.length === 0 || !hasSelectedCourier || costBlocked
+              isLoading || couriersLoading || !!origin.error || selectedOrders.length === 0 || !hasSelectedCourier || costBlocked ||
+              pagadorBloqueado || guardandoPagador
             }
             className="bg-teal-600 hover:bg-teal-700"
           >
-            {isLoading ? (
+            {isLoading || guardandoPagador ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 Generando...

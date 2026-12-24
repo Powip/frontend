@@ -60,6 +60,14 @@ export interface ProDefaults {
   declaracionTipo?: ShalomDeclaracionTipo;
   /** FEAT-39 T6 (C3): sede de origen de Olva por defecto (id de `useOlvaHeadquarters`). */
   originHeadquarterId?: string;
+  /** FEAT-43 T2: si el negocio asume el flete, cuándo lo paga. Sin elegir = al dejar el paquete. */
+  pagoFlete?: "dejar" | "saldo" | "descuenta";
+  /** FEAT-43 T2: sin dato = sí. */
+  aceptaClientePaga?: boolean;
+  /** FEAT-43 T2: sin dato = no. */
+  dejaEnShalom?: boolean;
+  /** FEAT-43 T2: días sin recoger de cada aviso (6, de menor a mayor). */
+  diasNoRecogido?: number[];
 }
 
 /**
@@ -209,6 +217,9 @@ export interface GuideCourierCoverage {
   /** Pedidos que atiende de `total`. */
   served: number;
   total: number;
+  /** FEAT-43 T2: de la ficha del courier; sin dato, acepta. */
+  aceptaClientePaga?: boolean;
+  pagoFlete?: "dejar" | "saldo" | "descuenta";
 }
 
 export interface GuideOrderEstimate {
@@ -265,6 +276,8 @@ export interface GuideSaleOrder {
   /** Lo cobrado al cliente por el envío (`shippingTotal`), en céntimos. */
   chargedCents: number;
   shippingRule: string | null;
+  /** FEAT-43 T2: quién paga el flete según la venta; null = sin definir (el negocio). */
+  fletePaga?: "negocio" | "cliente" | null;
 }
 
 export interface EstimateQuery {
@@ -301,7 +314,7 @@ export interface ShippingZoneInput {
 
 // ── FEAT-39 T3 — reglas de envío por tienda y canal (lo que cobras al cliente). Montos en SOLES (ida y vuelta). ──
 
-export type ChargeMode = "FREE" | "FIXED" | "LIMA_PROV" | "ZONES" | "COURIER" | "COURIER_PLUS" | "MARKETPLACE";
+export type ChargeMode = "FREE" | "FIXED" | "LIMA_PROV" | "ZONES" | "COURIER" | "COURIER_PLUS" | "MARKETPLACE" | "CUSTOMER";
 export type MarketplaceMode = "DROP_OFF" | "PICKUP";
 export type ExceptionKind = "DISTRICTS" | "AGENCY";
 export type ExceptionAction = "CHARGE" | "NO_SHIPPING";
@@ -360,6 +373,8 @@ export interface SaleCourier {
   deliveryMode: DeliveryMode;
   deliveryModeFrom: DeliveryModeFrom;
   tariffKind: RuleTariffKind;
+  /** FEAT-43 T2: false = no se puede elegir «Cliente paga al recibir». Un servidor anterior no lo manda (= sí). */
+  aceptaClientePaga?: boolean;
 }
 
 /** FEAT-39 T6 (C1): `GET /shipping-rules/company/:companyId/sale-couriers?storeId=&channelId=`. */
@@ -374,7 +389,7 @@ export interface SaleCouriersResponse {
 export interface ShippingRulesList {
   stores: { storeId: string; storeName: string; cards: RuleCard[] }[];
   withoutRule: { storeId: string; storeName: string; channelId: string | null; label: string }[];
-  couriers: { courierId: string; name: string; integration: Integration | null; deliveryMode: DeliveryMode | null; tariffKind: RuleTariffKind }[];
+  couriers: { courierId: string; name: string; integration: Integration | null; deliveryMode: DeliveryMode | null; tariffKind: RuleTariffKind; aceptaClientePaga?: boolean }[];
   zones: { zoneId: string; name: string }[];
   capabilities: { canManage: boolean; canSeeCosts: boolean };
 }
@@ -411,6 +426,8 @@ export interface ShippingQuote {
   /** Lo que se le cobra al cliente (null = por coordinar). */
   charged: number | null;
   rule: { kind: string; label: string; scope: "DRAFT" | "CHANNEL" | "STORE" | null };
+  /** FEAT-43 T2: quién le paga el envío al courier (null = sin definir). */
+  payer?: "negocio" | "cliente" | null;
   region: Region;
   zoneId: string | null;
   couriers: {

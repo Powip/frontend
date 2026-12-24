@@ -63,6 +63,8 @@ export interface Sale extends UnitAssignmentState, Omit<SalesPhysicalOrderProjec
   deliveryAgency?: string | null;
   /** FEAT-39 T6 (6.9): envío cobrado al cliente (`shippingTotal`, en soles). */
   shippingCharged?: number;
+  /** FEAT-43 T2: quién paga el envío (`null` = sin definir, lo paga el negocio). */
+  fletePaga?: "negocio" | "cliente" | null;
   /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
   shippingRule?: string | null;
   /** FEAT-39 T6 (6.9): zona calculada (Lima Metropolitana / Callao / Provincia) con el destino de la entrega. */
@@ -172,6 +174,7 @@ export function mapOrderToSale(order: OrderHeader): Sale {
     courierId: order.courierId ?? null,
     deliveryAgency: order.deliverySnapshot?.agency?.trim() || order.shalomDestinationAgency?.trim() || null,
     shippingCharged: Number.isFinite(Number(order.shippingTotal)) ? Number(order.shippingTotal || 0) : 0,
+    fletePaga: order.fletePaga ?? null,
     shippingRule: order.shippingRule ?? null,
     // Como ms-courier: el departamento y la provincia de la entrega del pedido y, si vienen vacíos, los del cliente.
     deliveryZone: saleZoneLabel(

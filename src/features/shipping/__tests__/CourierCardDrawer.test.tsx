@@ -4,6 +4,8 @@ import { createTariffVersion, getCourierCard, listDestinations, listShippingZone
 import { dayLabel, limaToday } from "../couriers/format";
 import { card, tariff } from "./courierFixtures";
 
+const mockGuiasV23 = jest.fn(() => false);
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockGuiasV23() }));
 jest.mock("../shippingService", () => ({
   ...jest.requireActual("../shippingService"),
   getCourierCard: jest.fn(),
@@ -186,6 +188,29 @@ describe("Ficha del courier", () => {
       await waitFor(() => expect(saveCourierProfile).toHaveBeenCalled());
       await goTo("Tarifa que te cobra");
       expect(screen.getByLabelText("Monto (S/)")).toHaveValue("9");
+    });
+
+    it("FEAT-43: cuándo paga el negocio y si acepta que pague el cliente, solo con la versión 2.3", async () => {
+      (getCourierCard as jest.Mock).mockResolvedValue(card({ profile: { ...card().profile, integration: "SHALOM" } }));
+      (saveCourierProfile as jest.Mock).mockResolvedValue(card({ profile: { ...card().profile, integration: "SHALOM" } }));
+      const { unmount } = open("liquida");
+      await screen.findByRole("button", { name: "Guardar" });
+      expect(screen.queryByText("Si el negocio asume el envío, ¿cuándo lo paga?")).not.toBeInTheDocument();
+      unmount();
+      mockGuiasV23.mockReturnValue(true);
+      try {
+        open("liquida");
+        expect(await screen.findByText("Si el negocio asume el envío, ¿cuándo lo paga?")).toBeInTheDocument();
+        const acepta = screen.getByRole("checkbox", { name: /cliente/i });
+        expect(acepta).toBeChecked();
+        fireEvent.click(acepta);
+        fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+        await waitFor(() =>
+          expect(saveCourierProfile).toHaveBeenCalledWith("co-1", "c1", expect.objectContaining({ proDefaults: expect.objectContaining({ aceptaClientePaga: false }) })),
+        );
+      } finally {
+        mockGuiasV23.mockReturnValue(false);
+      }
     });
 
     it("«Cobra solo la diferencia» se ve y se guarda en Cómo liquida", async () => {

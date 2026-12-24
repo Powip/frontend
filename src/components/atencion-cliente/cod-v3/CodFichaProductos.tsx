@@ -26,7 +26,7 @@ export function CodFichaProductos({ ficha, editable, lista, acciones, onConfigur
       <div className="totales">
         <div className="tot mut"><span>Pedido original</span><span>{soles(montos.original)}</span></div>
         {montos.upsell > 0 ? <div className="tot morado"><span>Upsell</span><span>+ {soles(montos.upsell)}</span></div> : null}
-        <div className="tot mut"><span>Envío</span><span>{montos.envio > 0 ? soles(montos.envio) : "Gratis"}</span></div>
+        <div className="tot mut"><span>Envío</span><span>{ficha.envio.fletePaga === "cliente" ? `Lo paga al recibir${montos.envio > 0 ? ` · ${soles(montos.envio)}` : ""}` : montos.envio > 0 ? soles(montos.envio) : "Gratis"}</span></div>
         <div className="tot big"><span>Total</span><span>{soles(montos.total)}</span></div>
       </div>
     </Seccion>

@@ -132,7 +132,7 @@ export function buildBulkRows(orders: OrderDetail[], districts: DinsidesDistrict
       documento: draft.documento ?? "",
       distrito,
       linea: auto ? autoAddressLine(ventaLinea, distrito, ventaProvincia) : ventaLinea,
-      ...initialCharge(draft.saldo ?? null, draft.envioEnVenta),
+      ...initialCharge(draft.saldo ?? null, draft.envioEnVenta, draft.fletePaga),
       ventaLinea,
       ventaProvincia,
       autoAddress: auto,

@@ -4,8 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { AccionesFicha } from "@/hooks/useFichaCod";
 import { type AgenciaCod, type CambioEnvio, type CourierCod, type FichaCod, getAgenciasCod, getCouriersCod, guardarEnvioCod } from "@/services/codService";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { CodCampo, Seccion } from "./CodCampo";
 import { CodElegir, plano } from "./CodElegir";
+import { CodFichaPagador } from "./CodFichaPagador";
 import { ubicacion } from "./CodUbicacion";
 import { fechaLimaISO, valorFechaLima } from "./codFormat";
 
@@ -31,6 +33,7 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
   onBorrador: (etiqueta: string, pendiente: boolean) => void; onGuardar: (etiqueta: string, envio: CambioEnvio) => Promise<void>;
 }) {
   const id = useId();
+  const guiasV23 = useGuiasV23(editable);
   const { envio, cliente } = ficha;
   const { data: couriers = [] } = useQuery({ queryKey: ["cod-couriers"], queryFn: ({ signal }) => getCouriersCod(signal), enabled: editable, staleTime: 5 * 60_000, retry: false });
   const enAgencia = envio.metodo === "agencia";
@@ -94,6 +97,9 @@ export function CodFichaEnvio({ ficha, editable, lista, acciones, onBorrador, on
             onChange={(e) => { const fecha = e.target.value; if (!fecha || e.target.validity.valid) cambiar({ fechaEntrega: fecha ? fechaLimaISO(`${fecha}T12:00`) : null }); }} />
         </div>
       )}
+      {guiasV23 && envio.metodo !== "tienda" ? (
+        <CodFichaPagador ficha={ficha} disabled={disabled} onBorrador={onBorrador} onCambiar={cambiar} onGuardar={onGuardar} />
+      ) : null}
       {enAgencia ? (
         <CodCampo {...campo(`Registro en ${nombreCourier}`, "registro", envio.registro)} opcional={!ficha.checklist.faltan.some((f) => f.etiqueta.startsWith("Registro"))} ancho="span3" maxLength={60} placeholder="Pega el N° de orden"
           ayuda={`Si ya lo registraste en la web de ${nombreCourier}, pega el número. Si no, Operaciones lo registra con estos datos.`} />

@@ -132,6 +132,7 @@ export function buildDinsidesDraft(
     distrito: matchDinsidesDistrict(districts, order.customer?.district),
     saldo: pending,
     envioEnVenta: Number(order.totals?.shippingTotal ?? 0) || 0,
+    fletePaga: order.totals?.fletePaga ?? null,
     esLima: isGenericLima(order.customer?.district),
   };
 }

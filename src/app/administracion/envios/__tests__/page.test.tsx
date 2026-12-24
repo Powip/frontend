@@ -158,4 +158,15 @@ describe("Administración › Envíos (FEAT-39 T4d)", () => {
     renderPage();
     expect(await screen.findByRole("button", { name: /reintentar/i })).toBeInTheDocument();
   });
+
+  it("FEAT-43: el envío que paga el cliente en agencia va en su tarjeta y con su columna", async () => {
+    mockEnvios.mockResolvedValue({ ...ENVIOS, resumen: { ...ENVIOS.resumen, clienteEnAgencia: { monto: -4, pedidos: 2, fleteCliente: 12 } } });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <EnviosPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Cliente paga en agencia")).toBeInTheDocument();
+    expect(await screen.findByRole("columnheader", { name: /Pagó el cliente/ })).toBeInTheDocument();
+  });
 });

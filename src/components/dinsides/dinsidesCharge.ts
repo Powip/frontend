@@ -36,8 +36,8 @@ const amountOf = (value: string): number => {
 };
 const soles = (value: number) => `S/ ${value.toFixed(2)}`;
 
-/** Cobro de una venta recién abierta: nunca «Ya pagado» y sin suponer quién paga el envío. */
-export function initialCharge(saldo: number | null, envioEnVenta = 0): DinsidesCharge {
+/** Cobro de una venta recién abierta: nunca «Ya pagado» y quién paga el envío solo si la venta lo dice. */
+export function initialCharge(saldo: number | null, envioEnVenta = 0, fletePaga?: "negocio" | "cliente" | null): DinsidesCharge {
   const charge: DinsidesCharge = {
     saldo,
     envioEnVenta: envioEnVenta > 0 ? round(envioEnVenta) : 0,
@@ -48,7 +48,9 @@ export function initialCharge(saldo: number | null, envioEnVenta = 0): DinsidesC
     motivo: "",
   };
   // El envío ya está en el total de la venta: el cliente lo paga ahí.
-  return charge.envioEnVenta > 0 ? editCharge(charge, { pagaEnvio: "comprador" }) : charge;
+  if (charge.envioEnVenta > 0) return editCharge(charge, { pagaEnvio: "comprador" });
+  // FEAT-43 T2: lo que ya se definió en la venta; se puede cambiar acá.
+  return fletePaga ? editCharge(charge, { pagaEnvio: fletePaga === "cliente" ? "comprador" : "tienda" }) : charge;
 }
 
 const shippingToCollect = (charge: DinsidesCharge): number =>

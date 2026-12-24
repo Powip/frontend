@@ -333,6 +333,8 @@ export interface OrderHeader extends UnitAssignmentState {
   paymentCondition?: "COD" | "PREPAID" | null;
   /** FEAT-39 T3b: la regla de envío que calculó lo cobrado (o «Monto manual»). */
   shippingRule?: string | null;
+  /** FEAT-43 T2: quién paga el flete; null = sin definir (el negocio). */
+  fletePaga?: "negocio" | "cliente" | null;
   guideNumber?: string | null;
   subtotal: string;
   taxTotal: string;

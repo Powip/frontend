@@ -58,6 +58,8 @@ import {
 import ShalomDniRetryForm from "@/components/shalom/ShalomDniRetryForm";
 import { ShalomGuideNotice } from "@/components/guides-v23/ShalomGuideNotice";
 import { guardarGuiaManual } from "@/components/guides-v23/registros";
+import { usePagadorShalom } from "@/components/guides-v23/usePagadorShalom";
+import type { FletePaga } from "@/components/guides-v23/pagador";
 import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
 import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
@@ -145,6 +147,8 @@ interface SendToShalomModalProps {
    * ingresó, así que se registran con una nueva. Sin esto, la pantalla de siempre.
    */
   guiasV23?: { withGuide: number; pending: number; vencidos?: ReadonlySet<string> } | null;
+  /** FEAT-43 T2: última revisión de quién paga el flete (también en «Volver a registrar»). */
+  conPagador?: boolean;
 }
 
 const extractRawShalomErrorMessage = (rawError: string): string => {
@@ -253,6 +257,7 @@ export default function SendToShalomModal({
   guide,
   reRegister = false,
   guiasV23,
+  conPagador = false,
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
@@ -272,6 +277,13 @@ export default function SendToShalomModal({
   useEffect(() => {
     if (open) setUncheckedIds(new Set());
   }, [open]);
+  const pagador = usePagadorShalom({
+    activo: conPagador,
+    open,
+    orders: listedOrders,
+    guiaNueva: (id) => reRegister || (guiasV23?.vencidos?.has(id) ?? false),
+  });
+  const pagadorBloqueado = conPagador && pagador.bloqueado(orders.map((order) => order.id));
   const [originAgencies, setOriginAgencies] = useState<Agency[]>([]);
   const [originSearch, setOriginSearch] = useState<string>("");
   const [originAgency, setOriginAgency] = useState<string>("");
@@ -851,6 +863,9 @@ export default function SendToShalomModal({
     try {
       setSending(true);
       setStopping(false);
+      // Primero lo que cambia en la venta: si algo no se pudo cambiar, no se registra nada en Shalom.
+      if (conPagador && !(await pagador.guardar(orders.map((order) => order.id)))) return;
+      if (modalSignal?.aborted) return;
 
       // "Cotizar Envío" es un botón separado y opcional — si el usuario
       // fue directo a "Confirmar y enviar" sin cotizar, `totalQuoted` queda
@@ -1021,13 +1036,23 @@ export default function SendToShalomModal({
   };
 
   // Con la versión 2.3 pasa por ms-courier: suma oficina y clave, deja historial y reemplaza una guía vencida.
-  const saveManualGuide = (orderId: string, guideNumber: string, trackingCode: string, extra?: ManualExtra) =>
-    guiasV23 && guideId
+  const saveManualGuide = async (orderId: string, guideNumber: string, trackingCode: string, extra?: ManualExtra) => {
+    // Con la guía ya guardada no se puede cambiar quién paga: va antes.
+    if (conPagador && !(await pagador.guardar([orderId], "Registrado a mano en Shalom")))
+      throw { response: { data: { message: "No se guardó la guía: revisa «¿Quién paga el flete?»." } } };
+    return guiasV23 && guideId
       ? guardarGuiaManual(guideId, orderId, { numero: guideNumber, codigo: trackingCode, ...extra })
       : axiosAuth.post(`${API.integrations}/shalom/manual-register`, { orderId, orderNumber: guideNumber, orderCode: trackingCode });
+  };
   const manualExtended = (orderId: string) => {
     const order = orders.find((o) => o.id === orderId) ?? allOrders.find((o) => o.id === orderId);
-    return guiasV23 ? { oficina: savedAgencyOfOrder(order)?.name ?? order?.shippingOffice } : undefined;
+    const paga = pagador.filas.get(orderId)?.paga;
+    return guiasV23
+      ? {
+          oficina: savedAgencyOfOrder(order)?.name ?? order?.shippingOffice,
+          ...(paga && { fletePaga: paga, onFletePaga: (value: FletePaga) => pagador.elegir(orderId, value) }),
+        }
+      : undefined;
   };
 
   // «Ya lo registré en Shalom»: guarda la guía que el usuario creó a mano en Shalom Pro.
@@ -1771,6 +1796,7 @@ export default function SendToShalomModal({
                         </div>
                       </div>
                     </div>
+                    {pagador.panel(new Set(orders.map((order) => order.id)), sending)}
                   </div>
 
                   <div className="space-y-4">
@@ -2238,7 +2264,7 @@ export default function SendToShalomModal({
                       </Button>
                       <Button
                         onClick={handleSendClick}
-                        disabled={!allDestinationsSet || sending || quoting}
+                        disabled={!allDestinationsSet || sending || quoting || pagadorBloqueado}
                         className="h-12 bg-blue-500 hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 text-white font-bold"
                       >
                         {sending ? (
@@ -2253,6 +2279,11 @@ export default function SendToShalomModal({
                         )}
                       </Button>
                     </div>
+                    {allDestinationsSet && pagadorBloqueado && (
+                      <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                        Completa «¿Quién paga el flete?» para continuar.
+                      </p>
+                    )}
                     {guiasV23 && !allDestinationsSet && (
                       <p className="text-center text-xs text-slate-500 dark:text-slate-400">
                         {orders.length === 0

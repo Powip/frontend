@@ -75,6 +75,8 @@ export interface DinsidesDraft {
   saldo?: number | null;
   /** Envío que la venta ya tiene sumado en su total. */
   envioEnVenta?: number;
+  /** FEAT-43 T2: quién paga el envío según la venta (`null` = sin definir). */
+  fletePaga?: "negocio" | "cliente" | null;
   /** La venta dice solo «Lima», que no es un distrito. */
   esLima?: boolean;
   contenido?: string;
@@ -228,7 +230,7 @@ export function DinsidesShipmentForm({ account, districts, brand, draft, bare, o
       : "",
     linea: draft?.linea ?? "",
     contenido: draft?.contenido ?? "",
-    ...initialCharge(draft?.saldo ?? null, draft?.envioEnVenta),
+    ...initialCharge(draft?.saldo ?? null, draft?.envioEnVenta, draft?.fletePaga),
     cobroElegido: false,
     fechaEnvio: firstShippingDay(todayLima()),
     referenciaExterna: draft?.referenciaExterna ?? "",
