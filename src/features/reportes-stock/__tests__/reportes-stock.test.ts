@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import type { StockVariantRow } from "@/components/inventory/stockView";
 import { compareTalla, parseProducto } from "../parseProducto";
-import { construirLibroStock, filasStock } from "../stockExcel";
+import { abreviarCorte, construirLibroStock, filasStock } from "../stockExcel";
 import { construirLibroVentas } from "../ventasExcel";
 import {
   detalleVentas,
@@ -185,30 +185,43 @@ describe("Excel de stock", () => {
       precio: 129.9,
     });
     expect(filas.map((f) => f.talla)).toEqual(["26", "28", "26"]);
+    expect(filas[0].corte).toBe("FL");
   });
-  it("el libro trae filtros, encabezado fijo y matriz de tallas", async () => {
+  it("el libro tiene el formato del Excel de las vendedoras y matriz de tallas", async () => {
     const buffer = await construirLibroStock(ExcelJS, filas).xlsx.writeBuffer();
     const leido = new ExcelJS.Workbook();
     await leido.xlsx.load(buffer as ArrayBuffer);
     const hoja = leido.getWorksheet("Stock");
     if (!hoja) throw new Error("falta hoja Stock");
-    expect(hoja.getRow(1).values).toEqual([
+    expect(hoja.getRow(2).values).toEqual([
       undefined,
-      "Código",
-      "Raíz",
-      "Modelo",
-      "Largo",
-      "Color",
-      "Talla",
-      "Stock disponible",
-      "Físico",
-      "Reservado",
-      "Precio",
-      "Nombre completo",
+      undefined,
+      "CORTE",
+      "MODELO",
+      "TIPO",
+      "COLOR",
+      "TALLA",
+      "STOCK",
     ]);
-    expect(hoja.autoFilter).toBeTruthy();
-    expect(hoja.views[0]).toMatchObject({ state: "frozen", ySplit: 1 });
-    expect(hoja.rowCount).toBe(4);
+    expect(hoja.getRow(7).values).toEqual([
+      undefined,
+      undefined,
+      "CORTE",
+      "MODELO",
+      "TIPO",
+      "COLOR",
+      "TALLA",
+      "STOCK",
+      "CÓDIGO",
+      "PRECIO",
+    ]);
+    expect(hoja.views[0]).toMatchObject({ state: "frozen", ySplit: 7 });
+    expect(hoja.getCell("B8").value).toMatchObject({ result: "FL" });
+    expect(hoja.getCell("H8").value).toMatchObject({ result: "FLU-A-AZ-26" });
+    expect(hoja.getCell("I8").value).toMatchObject({ result: 129.9 });
+    expect(hoja.getCell("B3").dataValidation).toBeTruthy();
+    // sin macros: el libro se arma como .xlsx y la búsqueda son fórmulas
+    expect(leido.getWorksheet("Datos")?.state).toBe("hidden");
     const matriz = leido.getWorksheet("Tallas por modelo");
     if (!matriz) throw new Error("falta hoja matriz");
     expect(matriz.getRow(1).values).toEqual([
@@ -223,6 +236,14 @@ describe("Excel de stock", () => {
     ]);
     expect(matriz.getRow(2).getCell(5).value).toBe(7);
     expect(matriz.getRow(2).getCell(6).value).toBe(0);
+  });
+  it("abreviatura de la raíz", () => {
+    expect([
+      abreviarCorte("FLARE"),
+      abreviarCorte("RE"),
+      abreviarCorte("MOM"),
+      abreviarCorte(""),
+    ]).toEqual(["FL", "RE", "MOM", ""]);
   });
   it("el libro de ventas trae cuatro hojas", () => {
     expect(
