@@ -111,6 +111,8 @@ import {
 import { STATUS_LABEL as EVA_STATUS_LABEL } from "@/components/eva/EvaStatusBadge";
 import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { guardarGuiaEnFila } from "@/components/guides-v23/registros";
+import { isValidManualGuideNumber, isValidManualTrackingCode } from "@/components/shalom/ShalomManualRegisterForm";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 
 function money(n: number): string {
@@ -237,8 +239,11 @@ function TrackingInputCells({
   onSaved,
   onPaymentUpdated,
   guiasV23 = false,
+  children,
 }: {
   order: OrderHeader;
+  /** Botones de la columna Acciones; al editar una guía a mano se suman Guardar y Deshacer. */
+  children: React.ReactNode;
   /** FEAT-43: los datos de una guía registrada por la API de Shalom son de solo lectura. */
   guiasV23?: boolean;
   onSaved: (orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => void;
@@ -247,17 +252,24 @@ function TrackingInputCells({
   const { auth } = useAuth();
   const shalomOffice = shalomDestinationOffice(order);
   const readOnly = guiasV23 && isShalomApiGuide(order);
+  // FEAT-43: una guía de Shalom escrita a mano no se guarda sola: queda en el historial de guías del pedido.
+  const manual = guiasV23 && isShalomCourier(order.courier) && !readOnly;
   const keyLocked = isShippingKeyLocked(order);
   // Solo el dueño del negocio ve la clave sin aviso; el resto la abre con candado.
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const keyPadlocked =
     !keyLocked && !isCompanyOwnerAuth(auth) && revealedKey === null && (!!order.hasShippingKey || !!order.shippingKey);
-  const original = trackingValuesOf(order, keyLocked || keyPadlocked, revealedKey);
+  const valuesOf = () => {
+    const base = trackingValuesOf(order, keyLocked || keyPadlocked, revealedKey);
+    if (!manual) return base;
+    return { ...base, shippingOffice: shalomOffice ?? (isShalomCourier(base.shippingOffice) ? "" : base.shippingOffice) };
+  };
+  const original = valuesOf();
   const [values, setValues] = useState<Record<TrackingFieldKey, string>>(original);
   const [saving, setSaving] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
   useEffect(() => {
-    setValues(trackingValuesOf(order, keyLocked || keyPadlocked, revealedKey));
+    setValues(valuesOf());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     order.id,
@@ -265,6 +277,8 @@ function TrackingInputCells({
     order.shippingCode,
     order.shippingOffice,
     order.shippingKey,
+    shalomOffice,
+    manual,
     keyLocked,
     keyPadlocked,
     revealedKey,
@@ -295,6 +309,63 @@ function TrackingInputCells({
     } catch (error) {
       const conflict = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
       toast.error(conflict?.status === 409 && conflict.data?.message ? conflict.data.message : "No se pudo guardar el tracking");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const changed = (key: TrackingFieldKey) => values[key].trim() !== original[key];
+  const dirty = manual && TRACKING_FIELDS.some(({ key }) => changed(key));
+  const hadGuide = !!original.externalTrackingNumber;
+  const removing = hadGuide && !values.externalTrackingNumber.trim() && !values.shippingCode.trim();
+  const guideChanged =
+    changed("externalTrackingNumber") || changed("shippingCode") || (hadGuide && changed("shippingOffice"));
+  const problem = !dirty
+    ? null
+    : guideChanged && !removing && !isValidManualGuideNumber(values.externalTrackingNumber)
+      ? "Escribe el número de tracking: solo números, mínimo 8."
+      : guideChanged && !removing && !isValidManualTrackingCode(values.shippingCode)
+        ? "Escribe el código de Shalom: 4 letras o números."
+        : changed("shippingKey") && values.shippingKey.trim() !== "" && !/^\d{4}$/.test(values.shippingKey.trim())
+          ? "La clave tiene que tener 4 números."
+          : null;
+
+  const handleManualSave = async () => {
+    if (!dirty || problem || saving) return;
+    setSaving(true);
+    try {
+      const guardado = await guardarGuiaEnFila(
+        order.id,
+        guideChanged
+          ? removing
+            ? "eliminar"
+            : {
+                numero: values.externalTrackingNumber.trim(),
+                codigo: values.shippingCode.trim().toUpperCase(),
+                ...(values.shippingOffice.trim() && { oficina: values.shippingOffice.trim() }),
+                ...(changed("shippingKey") && values.shippingKey.trim() && { clave: values.shippingKey.trim() }),
+              }
+          : null,
+        hadGuide,
+      );
+      const payload: Partial<Record<TrackingFieldKey, string | null>> = {};
+      TRACKING_FIELDS.forEach(({ key }) => {
+        if (changed(key)) payload[key] = values[key].trim() || null;
+      });
+      if (payload.shippingCode) payload.shippingCode = payload.shippingCode.toUpperCase();
+      // Sin historial (guía de antes de la versión 2.3, o pedido sin guía de salida) o solo clave u oficina: directo al pedido.
+      if (!guardado) {
+        await axios.patch(`${process.env.NEXT_PUBLIC_API_VENTAS}/order-header/${order.id}`, {
+          ...payload,
+          ...("externalTrackingNumber" in payload ? { expectedExternalTrackingNumber: original.externalTrackingNumber || null } : {}),
+          ...("shippingCode" in payload ? { expectedShippingCode: original.shippingCode || null } : {}),
+        });
+      }
+      toast.success(removing ? "Número eliminado. El pedido quedó como Sin enviar" : "Guía guardada");
+      onSaved(order.id, payload);
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
+      toast.error(typeof message === "string" ? message : "No se pudo guardar la guía");
     } finally {
       setSaving(false);
     }
@@ -342,7 +413,7 @@ function TrackingInputCells({
           );
         }
         // Shalom: `shippingOffice` guarda «Shalom»; la oficina del pedido es la agencia de destino.
-        if (key === "shippingOffice" && shalomOffice) {
+        if (key === "shippingOffice" && shalomOffice && !manual) {
           return (
             <TableCell key={key} className="px-2 py-2">
               <span className="block w-28 truncate text-[11px]" title={shalomOffice}>{shalomOffice}</span>
@@ -370,11 +441,11 @@ function TrackingInputCells({
             <div className="flex items-center gap-1">
               <Input
                 type="text"
-                aria-label={isKeyCol ? `Clave del pedido ${order.orderNumber}` : undefined}
+                aria-label={isKeyCol ? `Clave del pedido ${order.orderNumber}` : manual ? `${TRACKING_FIELDS[i].label} del pedido ${order.orderNumber}` : undefined}
                 placeholder={placeholder}
                 value={values[key]}
                 onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
-                onBlur={handleAutoSave}
+                onBlur={manual ? undefined : handleAutoSave}
                 className="h-7 w-24 text-[11px]"
               />
               {i === TRACKING_FIELDS.length - 1 && saving && (
@@ -384,6 +455,28 @@ function TrackingInputCells({
           </TableCell>
         );
       })}
+      <TableCell className={`${STICKY_RIGHT_BODY} w-28 min-w-28 px-4 py-3 text-right`}>
+        <div className="flex items-center justify-end gap-1">{children}</div>
+        {dirty && (
+          <div className="mt-1 flex flex-col items-stretch gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={removing ? "destructive" : "default"}
+              className="h-7 px-2 text-[11px]"
+              disabled={saving || !!problem}
+              title={problem ?? undefined}
+              onClick={() => void handleManualSave()}
+            >
+              {removing ? "Eliminar guía" : "Guardar"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" disabled={saving} onClick={() => setValues(original)}>
+              Deshacer
+            </Button>
+            {problem && <span className="whitespace-normal text-left text-[10px] leading-tight text-muted-foreground">{problem}</span>}
+          </div>
+        )}
+      </TableCell>
     </>
   );
 }
@@ -1297,30 +1390,27 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                                 })()}
                               </TableCell>
                               <ShippingCostCell order={order} onSaved={applyShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} />
-                              <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={applyTrackingPatch} onPaymentUpdated={fetchOrders} />
-                              <TableCell className={`${STICKY_RIGHT_BODY} w-28 min-w-28 px-4 py-3 text-right`}>
-                                <div className="flex items-center justify-end gap-1">
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-7 w-7 p-0"
-                                    title="Ver comprobante del courier"
-                                    aria-label={`Ver comprobante del courier del pedido ${order.orderNumber}`}
-                                    disabled={
-                                      !isShalomCourier(order.courier) ||
-                                      !order.externalTrackingNumber ||
-                                      !order.shippingCode
-                                    }
-                                    onClick={() => setDocOrder(order)}
-                                  >
-                                    <FileText className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <OrderDetailButton
-                                    orderId={order.id}
-                                    ariaLabel={`Ver seguimiento del pedido ${order.orderNumber}`}
-                                  />
-                                </div>
-                              </TableCell>
+                              <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={applyTrackingPatch} onPaymentUpdated={fetchOrders}>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 w-7 p-0"
+                                  title="Ver comprobante del courier"
+                                  aria-label={`Ver comprobante del courier del pedido ${order.orderNumber}`}
+                                  disabled={
+                                    !isShalomCourier(order.courier) ||
+                                    !order.externalTrackingNumber ||
+                                    !order.shippingCode
+                                  }
+                                  onClick={() => setDocOrder(order)}
+                                >
+                                  <FileText className="h-3.5 w-3.5" />
+                                </Button>
+                                <OrderDetailButton
+                                  orderId={order.id}
+                                  ariaLabel={`Ver seguimiento del pedido ${order.orderNumber}`}
+                                />
+                              </TrackingInputCells>
                             </TableRow>
                           );
                         })
@@ -1801,30 +1891,27 @@ function CourierOrdersTab({
                         {money(getPendingPayment(order))}
                       </TableCell>
                       <ShippingCostCell order={order} onSaved={onShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} />
-                      <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={onTrackingSaved} onPaymentUpdated={onRefresh} />
-                      <TableCell className={`${STICKY_RIGHT_BODY} w-28 min-w-28 px-4 py-3 text-right`}>
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0"
-                            title="Ver comprobante del courier"
-                            aria-label={`Ver comprobante del courier del pedido ${order.orderNumber}`}
-                            disabled={
-                              !isShalomCourier(order.courier) ||
-                              !order.externalTrackingNumber ||
-                              !order.shippingCode
-                            }
-                            onClick={() => onViewDoc(order)}
-                          >
-                            <FileText className="h-3.5 w-3.5" />
-                          </Button>
-                          <OrderDetailButton
-                            orderId={order.id}
-                            ariaLabel={`Ver seguimiento del pedido ${order.orderNumber}`}
-                          />
-                        </div>
-                      </TableCell>
+                      <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={onTrackingSaved} onPaymentUpdated={onRefresh}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0"
+                          title="Ver comprobante del courier"
+                          aria-label={`Ver comprobante del courier del pedido ${order.orderNumber}`}
+                          disabled={
+                            !isShalomCourier(order.courier) ||
+                            !order.externalTrackingNumber ||
+                            !order.shippingCode
+                          }
+                          onClick={() => onViewDoc(order)}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                        </Button>
+                        <OrderDetailButton
+                          orderId={order.id}
+                          ariaLabel={`Ver seguimiento del pedido ${order.orderNumber}`}
+                        />
+                      </TrackingInputCells>
                     </TableRow>
                   );
                 })

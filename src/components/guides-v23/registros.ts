@@ -46,6 +46,25 @@ export const eliminarGuiaManual = (guideId: string, orderId: string) => axiosAut
 export const confirmarNoCreada = (guideId: string, orderId: string) => axiosAuth.post(ruta(guideId, orderId, "no-creada"));
 
 /**
+ * Guarda desde la fila de Rastreo la guía escrita a mano. Devuelve `false` si no corresponde al historial y hay que escribir
+ * el pedido directo: el pedido no tiene guía de salida, o su número es de antes de la versión 2.3.
+ */
+export async function guardarGuiaEnFila(orderId: string, datos: DatosGuiaManual | "eliminar" | null, teniaGuia: boolean): Promise<boolean> {
+  if (!datos) return false;
+  const { data: guide } = await axiosAuth.get<{ id?: string } | null>(`${API.courier}/shipping-guides/order/${orderId}`);
+  if (!guide?.id) return false;
+  if (!teniaGuia) {
+    if (datos === "eliminar") return false;
+    await guardarGuiaManual(guide.id, orderId, datos);
+    return true;
+  }
+  const { data } = await axiosAuth.get<{ registros?: RegistroGuia[] }>(`${API.courier}/shipping-guides/${guide.id}/registros`);
+  if (!data?.registros?.some((r) => r.orderId === orderId && r.estado === "vigente")) return false;
+  await (datos === "eliminar" ? eliminarGuiaManual(guide.id, orderId) : corregirGuiaManual(guide.id, orderId, datos));
+  return true;
+}
+
+/**
  * Historial de los pedidos de una guía, en una sola petición. Se vuelve a pedir cuando se recarga la guía (`guide` es otro
  * objeto). Si falla queda vacío: la guía se ve igual, sin historial.
  */
