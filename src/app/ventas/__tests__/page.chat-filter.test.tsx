@@ -5,6 +5,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
  * Ventas — casilla «Solo ventas por chat» (mockup 152): filtra las pestañas en el Core, solo cuentas con CRM.
  */
 
+// FEAT-43: con la versión 2.3 apagada, la pantalla de siempre.
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
+jest.mock("@/hooks/useGuiasT4", () => ({ useSolicitudesAbiertas: () => ({ data: undefined }) }));
 jest.mock("@/hooks/useCrmPlan", () => ({
   useCrmAccess: () => ({ data: { allowed: mockCrm.allowed } }),
   useCrmPlan: () => ({ data: { accountType: mockCrm.accountType } }),
@@ -25,6 +28,7 @@ jest.mock("sonner", () => ({
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: jest.fn() }));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/ventas",
 }));
 jest.mock("@/services/atencionClienteService", () => ({

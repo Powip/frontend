@@ -124,7 +124,7 @@ export interface ReadyFreights {
   monto: number;
   orderIds: string[];
 }
-export type PickupKeyState = "no_aplica" | "falta_registrar" | "falta_validar" | "debe_saldo" | "falta_flete" | "enviada" | "lista";
+export type PickupKeyState = "no_aplica" | "falta_registrar" | "falta_validar" | "debe_saldo" | "falta_flete" | "enviada" | "lista" | "destino_en_cambio" | "clave_en_cambio";
 /** FEAT-43 T3 — clave de recojo y flete de un pedido (ms-courier lo calcula; la pantalla solo lo muestra). */
 export interface OrderPickupView {
   /** `label` dice qué falta; `enviar` = se puede enviar o reenviar. */
@@ -596,6 +596,53 @@ export async function logWhatsapp(
 /** FEAT-43 T3 — pedidos de Shalom abiertos con el estado de su clave de recojo (404 sin la versión 2.3). */
 export async function getPickupKeys(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<{ listas: number; orders: PickupKeyOrder[] }>(`${base(companyId)}/pickup-keys`, { signal })).data;
+}
+/** FEAT-43 T4 — un paquete que espera en agencia, vuelve a la tienda o (sin API) falta marcar como llegado. Soles. */
+export interface AgencyPickupOrder {
+  guideId: string;
+  guideNumber: string;
+  courierId: string | null;
+  courierName: string;
+  orderId: string;
+  orderNumber: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  district: string | null;
+  agencyName: string | null;
+  etapa: "por_llegar" | "agencia" | "retorno";
+  /** El courier informa por API cuándo llegó y si se entregó. */
+  conApi: boolean;
+  /** Alguien lo marcó entregado a mano, pero el courier dice que sigue en agencia. */
+  entregadoAMano: boolean;
+  dias: number | null;
+  limite: number;
+  aviso: "recien_llego" | "recordatorio" | "llama_asesora" | "pide_retorno" | "alerta_diaria" | "paso_limite" | null;
+  /** WhatsApp que toca enviar ahora (primero o segundo). */
+  recordatorio: 1 | 2 | null;
+  diasRetorno: number | null;
+  retornoDemorado: boolean;
+  clave: { estado: PickupKeyState; label: string } | null;
+  solicitud: "destino" | "clave" | null;
+  debe: number;
+  costoProducto: number | null;
+  costoRecuperar: number | null;
+  incluyeIda: boolean;
+  convieneDejarlo: boolean;
+}
+export interface AgencyPickupResponse {
+  today: string;
+  resumen: { pasaronLimite: number; pidenRetorno: number; retornosDemorados: number; couriers: string[] };
+  /** Días de cada courier: 1.er WhatsApp, 2.º, asesora, pide retorno, aviso diario y límite. */
+  couriers: Array<{ courierId: string; name: string; dias: number[] }>;
+  pedidos: AgencyPickupOrder[];
+}
+export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "perdido";
+/** FEAT-43 T4 — «Por recoger» (404 sin la versión 2.3). */
+export async function getAgencyPickup(companyId: string, signal?: AbortSignal) {
+  return (await axiosAuth.get<AgencyPickupResponse>(`${base(companyId)}/agency/pickup`, { signal })).data;
+}
+export async function markAgencyPickup(companyId: string, body: { orderIds: string[]; accion: AgencyPickupAction; fecha?: string }) {
+  return (await axiosAuth.post<{ hechos: number; omitidos: Array<{ orderId: string; motivo: string }> }>(`${base(companyId)}/agency/pickup`, body)).data;
 }
 /** FEAT-43 T3 — «Ya pagué»: el negocio pagó estos fletes en Shalom Pro. */
 export async function markFreightPaid(companyId: string, orderIds: string[]) {

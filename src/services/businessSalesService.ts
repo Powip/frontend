@@ -4,6 +4,8 @@ import type { SalesFilters } from "@/components/ventas/SalesTableFilters";
 
 export type BusinessSalesTab = "pendientes" | "anuladas" | "todas";
 
+export type SituacionVenta = "s" | "c" | "a" | "r" | "e" | "x";
+
 export interface BusinessSalesQuery extends Partial<SalesFilters> {
   tab: BusinessSalesTab;
   page: number;
@@ -16,6 +18,8 @@ export interface BusinessSalesQuery extends Partial<SalesFilters> {
   /** «Solo ventas por chat»: solo pedidos marcados con una conversación. */
   crmOnly?: "yes";
   checkStock?: boolean;
+  /** FEAT-43: por salir, en camino, en agencia, en reparto, entregados o con problema. */
+  situacion?: SituacionVenta;
   sort?: "created_desc" | "updated_asc";
 }
 

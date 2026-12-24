@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { PAGINAS_FUERA_DE_MENU, SECCIONES_ADMIN } from "@/app/administracion/_components/secciones";
 import Link from "next/link";
 import { useState, useEffect, useMemo } from "react";
@@ -600,8 +601,10 @@ export function Sidebar({ className, mobileHidden = false }: SidebarProps) {
   // Notas de crédito con aprobación de la dueña: quien no es admin también recibe en la campanita
   // si su solicitud se aprobó o se rechazó (el backend solo le entrega los avisos con su usuario).
   const creditNoteApproval = useCreditNoteApprovalSettings(!isCompanyAdmin && !courierOnly);
+  // FEAT-43: quien pide un cambio de un pedido recibe en la campanita la respuesta del administrador.
+  const guiasV23 = useGuiasV23(!isCompanyAdmin && !courierOnly);
   const showWhatsAppBell =
-    isCompanyAdmin || (!courierOnly && creditNoteApproval.data?.approvalRequired === true);
+    isCompanyAdmin || (!courierOnly && (creditNoteApproval.data?.approvalRequired === true || guiasV23));
 
   // Equipo: lo decide ms-ventas (GET /equipo/acceso). Si la llamada falla o responde que no, el grupo queda oculto.
   const equipoAcceso = useEquipoAcceso(!courierOnly);

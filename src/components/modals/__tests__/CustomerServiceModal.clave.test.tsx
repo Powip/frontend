@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { render, screen, waitFor } from '@testing-library/react';
 
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);

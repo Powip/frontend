@@ -115,6 +115,7 @@ import { StickyColumnsFrame } from "@/components/ui/sticky-columns";
 import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
 import { guardarGuiaEnFila } from "@/components/guides-v23/registros";
 import { isValidManualGuideNumber, isValidManualTrackingCode } from "@/components/shalom/ShalomManualRegisterForm";
+import { claveValida } from "@/components/guides-v23/solicitudes";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 
 function money(n: number): string {
@@ -328,8 +329,8 @@ function TrackingInputCells({
       ? "Escribe el número de tracking: solo números, mínimo 8."
       : guideChanged && !removing && !isValidManualTrackingCode(values.shippingCode)
         ? "Escribe el código de Shalom: 4 letras o números."
-        : changed("shippingKey") && values.shippingKey.trim() !== "" && !/^\d{4}$/.test(values.shippingKey.trim())
-          ? "La clave tiene que tener 4 números."
+        : changed("shippingKey") && values.shippingKey.trim() !== "" && !claveValida(values.shippingKey.trim())
+          ? "La clave tiene 4 números distintos y sin secuencias."
           : null;
 
   const handleManualSave = async () => {

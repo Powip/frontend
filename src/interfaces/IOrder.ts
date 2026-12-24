@@ -423,6 +423,8 @@ export interface OrderHeader extends UnitAssignmentState {
   syncErrors?: Record<string, string> | null;
   externalData?: Record<string, unknown> | null;
   deliverySnapshot?: OrderDeliverySnapshot | null;
+  /** Agencia de Shalom elegida del catálogo; null = no se eligió. */
+  shalomAgencyId?: string | null;
   pickupContact?: OrderPickupContact | null;
   created_at: string;
   updated_at: string;

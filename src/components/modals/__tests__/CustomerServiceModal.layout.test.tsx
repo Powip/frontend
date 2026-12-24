@@ -7,6 +7,8 @@ import userEvent from '@testing-library/user-event';
  * la columna izquierda de la fila Gestión / Historial (arriba de la gestión).
  * Mismos mocks que CustomerServiceModal.maps.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);

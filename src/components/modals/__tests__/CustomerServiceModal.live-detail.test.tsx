@@ -6,6 +6,8 @@ import { render, screen, within } from '@testing-library/react';
  * sumar a mano; el origen y los canales legibles; y un historial que dice quién hizo cada cosa.
  * Mismos mocks de infraestructura que CustomerServiceModal.envio-agencia.test.tsx.
  */
+// FEAT-43: tiene sus propias pruebas en guides-v23.
+jest.mock("@/components/guides-v23/SolicitudesPedido", () => ({ SolicitudesPedido: () => null }));
 jest.mock('axios', () => {
   const isAxiosError = (e: unknown) =>
     Boolean(e && (e as { isAxiosError?: boolean }).isAxiosError);
