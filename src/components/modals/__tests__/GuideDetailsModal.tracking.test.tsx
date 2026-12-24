@@ -13,6 +13,7 @@ jest.mock("@/lib/axiosAuth", () => ({
 jest.mock("sonner", () => ({
   toast: { error: jest.fn(), warning: jest.fn(), success: jest.fn() },
 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => false }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({
   useInvalidateBusinessData: () => jest.fn(),
 }));
