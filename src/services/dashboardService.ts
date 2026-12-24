@@ -13,6 +13,8 @@ interface DashboardOrdersOptions {
 interface DashboardOrderListOptions extends DashboardOrdersOptions {
   includeCommercialLeads?: boolean;
   currency?: string;
+  /** Sin `logs` ni `externalData`: casi la mitad del peso. */
+  liviano?: boolean;
 }
 
 function ordersParams(fromDate: string | undefined, toDate: string | undefined, options: DashboardOrdersOptions) {
@@ -36,7 +38,7 @@ export async function getDashboardOrders<T extends { id: string } = OrderRespons
       axiosAuth.get<T[]>(
         `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/order-header/store/${storeId}`,
         {
-          params: ordersParams(fromDate, toDate, options),
+          params: { ...ordersParams(fromDate, toDate, options), ...(options.liviano ? { liviano: true } : {}) },
           headers: { Authorization: `Bearer ${accessToken}` },
           ...(options.signal ? { signal: options.signal } : {}),
         },

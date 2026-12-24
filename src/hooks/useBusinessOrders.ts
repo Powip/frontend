@@ -24,10 +24,12 @@ export function useBusinessOrders(fromDate?: string, toDate?: string, options?: 
   const includeCcLeads = options?.includeCcLeads ?? false;
   const includeCommercialLeads = options?.includeCommercialLeads ?? false;
   const statuses = options?.statuses;
+  // Solo Atención al Cliente (que pide los leads) lee los datos crudos del canal; ninguna lista lee el historial.
+  const liviano = !includeCcLeads && !includeCommercialLeads;
   const query = useQuery({
     queryKey: ["business-orders", auth?.company?.id, auth?.user?.id, storeIds, fromDate, toDate, includeCcLeads, includeCommercialLeads, statuses],
     enabled,
-    queryFn: ({ signal }) => getDashboardOrders<OrderHeader>(storeIds, fromDate, toDate, auth!.accessToken, { signal, includeCcLeads, includeCommercialLeads, statuses }),
+    queryFn: ({ signal }) => getDashboardOrders<OrderHeader>(storeIds, fromDate, toDate, auth!.accessToken, { signal, includeCcLeads, includeCommercialLeads, statuses, ...(liviano ? { liviano } : {}) }),
     retry: false,
     staleTime: 60_000,
   });

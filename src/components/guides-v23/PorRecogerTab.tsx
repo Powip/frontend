@@ -285,9 +285,11 @@ export function PorRecogerTab() {
                           <Button size="sm" variant="outline" disabled={guardando} onClick={() => void guardar([o.orderId], "retorno")}>
                             {paso ? "Sigue ahí, pedí el retorno" : "Ya pedí el retorno"}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setConfirmar({ accion: "perdido", pedido: o })}>
-                            {paso ? "Ya no está, a Merma" : "Dejarlo perder"}
-                          </Button>
+                          {!o.entregadoAMano && (
+                            <Button size="sm" variant="ghost" disabled={guardando} onClick={() => setConfirmar({ accion: "perdido", pedido: o })}>
+                              {paso ? "Ya no está, a Merma" : "Dejarlo perder"}
+                            </Button>
+                          )}
                           {!o.conApi && (
                             <Button size="sm" variant="ghost" disabled={guardando || o.debe > 0} title={o.debe > 0 ? "Todavía debe su saldo" : undefined} onClick={() => void guardar([o.orderId], "recogido")}>
                               Ya lo recogió
@@ -360,7 +362,7 @@ export function PorRecogerTab() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmar?.accion === "recibido"
-                ? "El pedido se cierra como devuelto y sus productos quedan por recibir en Inventario › Recepciones."
+                ? `${confirmar.pedido.entregadoAMano ? "Hoy figura como entregado. " : ""}El pedido se cierra como devuelto y sus productos quedan por recibir en Inventario › Recepciones.`
                 : "El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer."}
             </AlertDialogDescription>
           </AlertDialogHeader>
