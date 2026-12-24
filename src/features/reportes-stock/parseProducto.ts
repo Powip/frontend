@@ -96,7 +96,7 @@ function variante(attributes: Record<string, unknown> | null | undefined): {
   return { color: "", talla: "" };
 }
 
-/** Atributos opcion1/opcion2 de Shopify (solo con nombre «Modelo – Corte Jeans»): color y talla. */
+/** Atributos opcion1/opcion2 de Shopify (con nombre «Modelo – Corte Jeans» o con LP-x): color y talla. */
 function opciones(attributes: Record<string, unknown> | null | undefined): {
   color: string;
   talla: string;
@@ -149,6 +149,17 @@ function deShopify(nombre: string): DeShopify | null {
   return { raiz: sinTildes(corte), modelo: sinTildes(modelo), color, talla };
 }
 
+/** «Celeste focalizado / 34 / Regular» → color y talla; lo que sobra después de la talla (el tiro) no cuenta. */
+function colorYTalla(texto: string): { color: string; talla: string } {
+  const partes = texto
+    .split(/\s*[/·|]\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p && !isDefaultTitle(p));
+  if (partes.length > 1 && TALLA_RE.test(partes[1])) return { color: partes[0], talla: partes[1] };
+  if (partes.length === 1 && TALLA_RE.test(partes[0])) return { color: "", talla: partes[0] };
+  return { color: partes.join(" "), talla: "" };
+}
+
 function raizYModelo(before: string[]): { raiz: string; modelo: string } {
   const dobles = `${before[0] ?? ""} ${before[1] ?? ""}`;
   if (before.length >= 2 && CORTES_DOBLES.includes(dobles))
@@ -185,11 +196,20 @@ export function parseProducto(
   let largo = "";
   let before = tokens;
   let after: string[] = [];
+  let varianteNombre: { color: string; talla: string } | null = null;
   if (largoIndex >= 0) {
     const m = LARGO_RE.exec(tokens[largoIndex]);
     largo = m?.[1] ?? m?.[2] ?? "";
     before = tokens.slice(0, largoIndex);
     after = tokens.slice(largoIndex + 1);
+    // Venta de Shopify con el nombre aprobado: «FLARE LUCIA LP-A - Celeste focalizado / 34 / Regular».
+    const crudos = nombre.split(" ").filter(Boolean);
+    const crudoIndex = crudos.findIndex((token) => LARGO_RE.test(token));
+    if (GUION_TOKEN_RE.test(crudos[crudoIndex + 1] ?? "")) {
+      const v = colorYTalla(crudos.slice(crudoIndex + 2).join(" "));
+      varianteNombre = v;
+      after = [];
+    }
   }
 
   let tallaName = "";
@@ -213,8 +233,20 @@ export function parseProducto(
   }
 
   const deVariante = variante(attributes);
-  const color = attr(attributes, COLOR_KEYS) || deVariante.color || after.join(" ");
-  const talla = attr(attributes, TALLA_KEYS) || deVariante.talla || tallaName;
+  // opcion1/opcion2 (Shopify) solo con LP-x en el nombre: otras empresas podrían usarlas distinto.
+  const deOpcion = largoIndex >= 0 ? opciones(attributes) : { color: "", talla: "" };
+  const color =
+    attr(attributes, COLOR_KEYS) ||
+    deVariante.color ||
+    deOpcion.color ||
+    varianteNombre?.color ||
+    after.join(" ");
+  const talla =
+    attr(attributes, TALLA_KEYS) ||
+    deVariante.talla ||
+    deOpcion.talla ||
+    varianteNombre?.talla ||
+    tallaName;
   const partes = raizYModelo(before);
   const raiz = sinTildes(partes.raiz);
   const modelo = sinTildes(partes.modelo);

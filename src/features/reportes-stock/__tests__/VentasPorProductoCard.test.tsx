@@ -43,4 +43,45 @@ describe("VentasPorProductoCard", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Detalle filtrable" }));
     expect(screen.queryByText("Monto")).toBeNull();
   });
+  it("largo de pierna avisa lo que no tiene largo y explica cómo contarlo", () => {
+    const mixto = [
+      {
+        status: "CONFIRMADO",
+        items: [
+          { productName: "FLARE LUCIA LP-B AZUL 26", quantity: 4, subtotal: 400 },
+          { productName: "Camiseta Básica Blanca", quantity: 17, subtotal: 170 },
+        ],
+      },
+    ];
+    render(<VentasPorProductoCard orders={mixto} moneda="S/" />);
+    fireEvent.click(screen.getByRole("tab", { name: "Largo de pierna" }));
+    const filas = within(screen.getByTestId("tabla-ranking")).getAllByRole("row");
+    expect(within(filas[1]).getByText("LP-B")).toBeTruthy();
+    expect(within(filas[1]).getByText("19.0%")).toBeTruthy();
+    expect(within(filas[2]).getByText("Sin largo en el nombre")).toBeTruthy();
+    expect(within(filas[2]).getByText("81.0%")).toBeTruthy();
+    expect(screen.getByTestId("ayuda-sin-largo").textContent).toBe(
+      "Para que cuente aquí, el nombre del producto debe llevar el largo, por ejemplo: FLARE LUCIA LP-A.",
+    );
+  });
+  it("largo de pierna sin ningún largo: mensaje vacío de siempre, sin ayuda", () => {
+    render(
+      <VentasPorProductoCard
+        orders={[
+          {
+            status: "CONFIRMADO",
+            items: [{ productName: "Camiseta Básica", quantity: 2, subtotal: 20 }],
+          },
+        ]}
+        moneda="S/"
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Largo de pierna" }));
+    expect(screen.getByText("Sin datos para el periodo")).toBeTruthy();
+    expect(screen.queryByTestId("ayuda-sin-largo")).toBeNull();
+  });
+  it("muestra el aviso bajo el título", () => {
+    render(<VentasPorProductoCard orders={orders} moneda="S/" aviso="Aviso de prueba" />);
+    expect(screen.getByTestId("aviso-filtros").textContent).toBe("Aviso de prueba");
+  });
 });

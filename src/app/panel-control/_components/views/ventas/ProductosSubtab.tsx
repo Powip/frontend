@@ -398,6 +398,9 @@ export function ProductosSubtab() {
           hasta={view.query.hasta}
           tiendaId={view.query.tienda}
           conMontos={view.capabilities.has("ver_costos")}
+          filtrosNoAplicados={(["canal", "entrada", "cobro", "zona", "asesor"] as const).filter(
+            (f) => Boolean(view.query[f]),
+          )}
         />
       )}
       <ContractBlock

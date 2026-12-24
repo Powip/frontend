@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { descargarXlsx } from "./descargar";
 import { libroVentasBuffer } from "./ventasExcel";
 import {
+  AYUDA_SIN_LARGO,
   detalleVentas,
   type FilaRanking,
   type FiltrosDetalle,
@@ -58,9 +59,12 @@ function TablaRanking({
       </thead>
       <tbody>
         {filas.map((fila, i) => (
-          <tr key={fila.clave} className="border-b border-border/50">
-            <td className={td}>{i + 1}</td>
-            <td className={`${td} font-medium`}>{fila.clave}</td>
+          <tr
+            key={fila.clave}
+            className={`border-b border-border/50 ${fila.sinDato ? "text-muted-foreground" : ""}`}
+          >
+            <td className={td}>{fila.sinDato ? "" : i + 1}</td>
+            <td className={`${td} ${fila.sinDato ? "italic" : "font-medium"}`}>{fila.clave}</td>
             <td className={`${td} text-right`}>{fila.unidades}</td>
             {conMontos && (
               <td className={`${td} text-right`}>
@@ -84,11 +88,14 @@ export function VentasPorProductoCard({
   orders,
   moneda,
   conMontos = true,
+  aviso,
 }: {
   orders: PedidoParaReporte[];
   moneda: string;
   /** Falso para quien no debe ver montos: se ocultan en pantalla y en el Excel. */
   conMontos?: boolean;
+  /** Texto corto bajo el título (ej. filtros del panel que este cuadro no aplica). */
+  aviso?: string;
 }) {
   const [vista, setVista] = useState<Vista>("modelos");
   const [modelo, setModelo] = useState("");
@@ -97,6 +104,7 @@ export function VentasPorProductoCard({
 
   const lineas = useMemo(() => lineasVendidas(orders), [orders]);
   const modelos = useMemo(() => rankingModelos(lineas), [lineas]);
+  const largos = useMemo(() => rankingLargos(lineas), [lineas]);
   const modeloElegido =
     modelo && modelos.some((m) => m.clave === modelo) ? modelo : (modelos[0]?.clave ?? "");
   const detalle = useMemo(() => detalleVentas(lineas, filtros), [lineas, filtros]);
@@ -132,9 +140,16 @@ export function VentasPorProductoCard({
       data-testid="ventas-por-producto"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-muted-foreground">
-          Ventas por modelo, largo y color
-        </h3>
+        <div>
+          <h3 className="text-sm font-semibold text-muted-foreground">
+            Ventas por modelo, largo y color
+          </h3>
+          {aviso && (
+            <p className="mt-1 text-xs text-muted-foreground" data-testid="aviso-filtros">
+              {aviso}
+            </p>
+          )}
+        </div>
         <Button variant="outline" size="sm" onClick={descargar} disabled={descargando}>
           <Download className="mr-2 h-4 w-4" />
           {descargando ? "Exportando..." : "Descargar Excel"}
@@ -159,12 +174,19 @@ export function VentasPorProductoCard({
         <TablaRanking filas={modelos} etiqueta="Modelo" moneda={moneda} conMontos={conMontos} />
       )}
       {vista === "largos" && (
-        <TablaRanking
-          filas={rankingLargos(lineas)}
-          etiqueta="Largo de pierna"
-          moneda={moneda}
-          conMontos={conMontos}
-        />
+        <>
+          <TablaRanking
+            filas={largos}
+            etiqueta="Largo de pierna"
+            moneda={moneda}
+            conMontos={conMontos}
+          />
+          {largos.some((f) => f.sinDato) && (
+            <p className="mt-3 text-xs text-muted-foreground" data-testid="ayuda-sin-largo">
+              {AYUDA_SIN_LARGO}
+            </p>
+          )}
+        </>
       )}
       {vista === "colores" && (
         <>

@@ -24,8 +24,10 @@ export interface FilaRanking {
   clave: string;
   unidades: number;
   monto: number;
-  /** Porcentaje de las unidades del total del reporte (0–100). */
+  /** Porcentaje de las unidades contadas en este ranking (0–100). En «Largo de pierna» el total incluye la fila «sin largo». */
   porcentaje: number;
+  /** Fila de lo que no trae el dato (ej. «Sin largo en el nombre»): va siempre al final. */
+  sinDato?: boolean;
 }
 
 /** Líneas vendidas ya separadas en columnas. No cuenta pedidos anulados ni regalos. */
@@ -50,39 +52,65 @@ export function lineasVendidas(pedidos: PedidoParaReporte[]): LineaVendida[] {
 }
 
 const redondear = (n: number) => Math.round(n * 100) / 100;
+const redondear1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Suma por una clave y ordena de más a menos vendido (desempata por monto y nombre). Las líneas sin clave se omiten. */
 export function ranking(
   lineas: LineaVendida[],
   clave: (linea: LineaVendida) => string,
+  /** Si se da, las líneas sin clave se suman en una última fila con este texto y cuentan en el total del %. */
+  etiquetaSinDato?: string,
 ): FilaRanking[] {
   const acumulado = new Map<string, { unidades: number; monto: number }>();
+  const sin = { unidades: 0, monto: 0 };
   let total = 0;
   for (const linea of lineas) {
     const key = clave(linea);
-    if (!key) continue;
+    if (!key) {
+      if (etiquetaSinDato) {
+        sin.unidades += linea.unidades;
+        sin.monto += linea.monto;
+        total += linea.unidades;
+      }
+      continue;
+    }
     const fila = acumulado.get(key) ?? { unidades: 0, monto: 0 };
     fila.unidades += linea.unidades;
     fila.monto += linea.monto;
     acumulado.set(key, fila);
     total += linea.unidades;
   }
-  return [...acumulado.entries()]
+  const filas: FilaRanking[] = [...acumulado.entries()]
     .map(([key, fila]) => ({
       clave: key,
       unidades: fila.unidades,
       monto: redondear(fila.monto),
-      porcentaje: total > 0 ? redondear((fila.unidades / total) * 100) : 0,
+      porcentaje: total > 0 ? redondear1((fila.unidades / total) * 100) : 0,
     }))
     .sort(
       (a, b) =>
         b.unidades - a.unidades || b.monto - a.monto || a.clave.localeCompare(b.clave, "es"),
     );
+  // Sin ninguna línea con dato no hay ranking: queda el mensaje de «sin datos».
+  if (etiquetaSinDato && sin.unidades > 0 && filas.length > 0) {
+    filas.push({
+      clave: etiquetaSinDato,
+      unidades: sin.unidades,
+      monto: redondear(sin.monto),
+      porcentaje: total > 0 ? redondear1((sin.unidades / total) * 100) : 0,
+      sinDato: true,
+    });
+  }
+  return filas;
 }
+
+export const ETIQUETA_SIN_LARGO = "Sin largo en el nombre";
+export const AYUDA_SIN_LARGO =
+  "Para que cuente aquí, el nombre del producto debe llevar el largo, por ejemplo: FLARE LUCIA LP-A.";
 
 export const rankingModelos = (lineas: LineaVendida[]) => ranking(lineas, (l) => l.modeloCompleto);
 export const rankingLargos = (lineas: LineaVendida[]) =>
-  ranking(lineas, (l) => (l.largo ? `LP-${l.largo}` : ""));
+  ranking(lineas, (l) => (l.largo ? `LP-${l.largo}` : ""), ETIQUETA_SIN_LARGO);
 
 /** Ventas por color de un modelo (para decidir qué reponer). */
 export const rankingColoresDeModelo = (lineas: LineaVendida[], modeloCompleto: string) =>

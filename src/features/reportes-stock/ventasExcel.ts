@@ -36,7 +36,10 @@ export function construirLibroVentas(
       { header: "% de unidades", key: "porcentaje", width: 14, style: { numFmt: "0.0" } },
     ]);
     encabezado(hoja.getRow(1));
-    for (const fila of filas) hoja.addRow(fila);
+    for (const fila of filas) {
+      const nueva = hoja.addRow(fila);
+      if (fila.sinDato) nueva.font = { italic: true, color: { argb: "FF6B7280" } };
+    }
     hoja.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: conMontos ? 4 : 3 } };
   };
   ranking("Modelos", "Modelo", rankingModelos(lineas));

@@ -376,6 +376,44 @@ describe("nombres reales de Verach (Shopify) y aprobados", () => {
       expect.objectContaining({ clave: "LP-B", unidades: 3 }),
     ]);
   });
+  it("largo de pierna: fila «Sin largo en el nombre» al final y % sobre todas las unidades", () => {
+    const ped = [
+      {
+        status: "CONFIRMADO",
+        items: [
+          { productName: "FLARE LUCIA LP-B AZUL 26", quantity: 4, subtotal: 400 },
+          {
+            productName: "Ale – Wide Leg / Palazzo Jeans - Moka vintage / 34",
+            sku: "S/SKU",
+            quantity: 17,
+            subtotal: 1700,
+          },
+        ],
+      },
+    ];
+    const filas = rankingLargos(lineasVendidas(ped));
+    expect(filas.map((f) => [f.clave, f.unidades, f.porcentaje])).toEqual([
+      ["LP-B", 4, 19],
+      ["Sin largo en el nombre", 17, 81],
+    ]);
+    expect(filas[1].sinDato).toBe(true);
+    // aunque tenga más unidades va última; el monto se suma
+    expect(filas[1].monto).toBe(1700);
+    // Excel: misma fila en la hoja «Largo de pierna»
+    const libro = construirLibroVentas(ExcelJS, lineasVendidas(ped), true);
+    const hoja = libro.getWorksheet("Largo de pierna");
+    expect(hoja?.getRow(3).getCell(1).value).toBe("Sin largo en el nombre");
+    expect(hoja?.getRow(3).getCell(2).value).toBe(17);
+  });
+  it("largo de pierna: si ninguna línea tiene largo no hay filas (queda el mensaje vacío)", () => {
+    const ped = [
+      {
+        status: "CONFIRMADO",
+        items: [{ productName: "Camiseta Básica", quantity: 3, subtotal: 30 }],
+      },
+    ];
+    expect(rankingLargos(lineasVendidas(ped))).toEqual([]);
+  });
   it("Excel de ventas sin montos no trae la columna Monto", () => {
     const lineas = lineasVendidas(pedidos);
     const libro = construirLibroVentas(ExcelJS, lineas, false);
@@ -386,5 +424,102 @@ describe("nombres reales de Verach (Shopify) y aprobados", () => {
     expect(
       construirLibroVentas(ExcelJS, lineas).getWorksheet("Modelos")?.getRow(1).values,
     ).toContain("Monto");
+  });
+});
+
+describe("nombres aprobados en Shopify: color y talla (12 nombres)", () => {
+  const MODELOS: Array<[string, string, string]> = [
+    ["FLARE LUCIA", "FLARE", "LUCIA"],
+    ["FLARE TALYS", "FLARE", "TALYS"],
+    ["RECTO KELSIE", "RECTO", "KELSIE"],
+    ["SKINNY MELSIE", "SKINNY", "MELSIE"],
+    ["WIDE LEG ALE", "WIDE LEG", "ALE"],
+    ["WIDE LEG EMA", "WIDE LEG", "EMA"],
+  ];
+  const CASOS = MODELOS.flatMap(([base, raiz, modelo]) =>
+    (["A", "B"] as const).map((lp) => ({ nombre: `${base} LP-${lp}`, raiz, modelo, lp })),
+  );
+  const salida: string[] = [];
+  const dato = (n: string, a?: Record<string, unknown>) => {
+    const p = parseProducto(n, a);
+    return [p.raiz, p.modelo, p.largo, p.color, p.talla];
+  };
+
+  it.each(CASOS)("venta $nombre: « - Color / talla / Regular» y sin tiro", (c) => {
+    const esperado = [c.raiz, c.modelo, c.lp, "CELESTE FOCALIZADO", "34"];
+    expect(dato(`${c.nombre} - Celeste focalizado / 34 / Regular`)).toEqual(esperado);
+    expect(dato(`${c.nombre} - Celeste focalizado / 34`)).toEqual(esperado);
+    salida.push(
+      `venta   ${c.nombre} - Celeste focalizado / 34 / Regular => ${esperado.join(" | ")}`,
+    );
+  });
+
+  it.each(CASOS)("inventario $nombre: atributos Color/Talla/Tiro y opcion1/2/3", (c) => {
+    const esperado = [c.raiz, c.modelo, c.lp, "CELESTE FOCALIZADO", "34"];
+    expect(dato(c.nombre, { Color: "Celeste focalizado", Talla: "34", Tiro: "Regular" })).toEqual(
+      esperado,
+    );
+    expect(
+      dato(c.nombre, { opcion1: "Celeste focalizado", opcion2: "34", opcion3: "Regular" }),
+    ).toEqual(esperado);
+    salida.push(`inventario ${c.nombre} {opcion1/2/3} => ${esperado.join(" | ")}`);
+  });
+
+  it("casos del reporte de la coordinadora", () => {
+    expect(dato("FLARE LUCIA LP-A - Celeste focalizado / 34 / Regular").slice(3)).toEqual([
+      "CELESTE FOCALIZADO",
+      "34",
+    ]);
+    expect(dato("WIDE LEG EMA LP-B - Azul / 38 / Regular").slice(3)).toEqual(["AZUL", "38"]);
+    expect(dato("WIDE LEG ALE LP-A - Verde olivo vintage / 34").slice(3)).toEqual([
+      "VERDE OLIVO VINTAGE",
+      "34",
+    ]);
+    expect(
+      dato("RECTO KELSIE LP-A", { opcion1: "Celeste oscuro", opcion2: "40", opcion3: "Regular" }),
+    ).toEqual(["RECTO", "KELSIE", "A", "CELESTE OSCURO", "40"]);
+  });
+
+  it("no cambia lo que ya funcionaba", () => {
+    expect(dato("FLARE LUCIA LP-A AZUL 26")).toEqual(["FLARE", "LUCIA", "A", "AZUL", "26"]);
+    expect(dato("FLARE LUCIA (A) AZUL 34")).toEqual(["FLARE", "LUCIA", "A", "AZUL", "34"]);
+    expect(dato("Polo Aura · Blanco · M").slice(3)).toEqual(["BLANCO", "M"]);
+    expect(dato("FLARE LUCIA LP-A", { Color: "Negro", Talla: "28" }).slice(3)).toEqual([
+      "NEGRO",
+      "28",
+    ]);
+  });
+
+  it("ventas de punta a punta: nombre viejo y nuevo suman en un modelo y en un color", () => {
+    const lineas = lineasVendidas([
+      {
+        status: "CONFIRMADO",
+        items: [
+          {
+            sku: "V1",
+            productName: "Lucía – Flare Jeans - Celeste focalizado / 34 / Regular",
+            quantity: 2,
+            subtotal: 200,
+          },
+          {
+            sku: "V2",
+            productName: "FLARE LUCIA LP-B - Celeste focalizado / 36 / Regular",
+            quantity: 3,
+            subtotal: 300,
+          },
+        ],
+      },
+    ]);
+    const modelos = rankingModelos(lineas);
+    expect(modelos).toHaveLength(1);
+    expect(modelos[0]).toMatchObject({ clave: "FLARE LUCIA", unidades: 5, monto: 500 });
+    const colores = rankingColoresDeModelo(lineas, "FLARE LUCIA");
+    expect(colores).toHaveLength(1);
+    expect(colores[0]).toMatchObject({ clave: "CELESTE FOCALIZADO", unidades: 5 });
+    salida.push(`modelos: ${JSON.stringify(modelos)}`, `colores: ${JSON.stringify(colores)}`);
+  });
+
+  afterAll(() => {
+    process.stdout.write(`\n${salida.join("\n")}\n`);
   });
 });
