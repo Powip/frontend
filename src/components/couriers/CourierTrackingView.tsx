@@ -67,6 +67,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useAuth } from "@/contexts/AuthContext";
+import { PickupKeysBar } from "@/components/guides-v23/PickupKeysBar";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import {
@@ -508,6 +510,7 @@ interface TrackingGuide {
 export default function CourierTrackingView({ initialSearch }: { initialSearch?: string } = {}) {
   const { auth } = useAuth();
   const guiasV23 = useGuiasV23();
+  const canExport = useCanExportGuides();
   const guideQuery = useBusinessGuides<TrackingGuide>();
   const orderQuery = useBusinessOrders();
   const { guides } = guideQuery;
@@ -974,6 +977,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
       initialTab="seguimiento"
     >
       <div className="space-y-6">
+        {guiasV23 && <PickupKeysBar />}
         <Tabs value={activeCarrierTab} onValueChange={setActiveCarrierTab} className="w-full">
           <TabsList className="flex h-auto w-full flex-wrap gap-1.5 rounded-xl bg-muted p-1.5 mb-6">
             {hasShalom && (
@@ -1244,15 +1248,17 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                     <RefreshCw className={ordersLoading || loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
                     Actualizar
                   </Button>
-                  <Button
-                    onClick={handleExportExcel}
-                    variant="outline"
-                    size="sm"
-                    className="gap-2 shrink-0"
-                  >
-                    <FileSpreadsheet className="h-4 w-4" />
-                    Exportar Excel
-                  </Button>
+                  {canExport && (
+                    <Button
+                      onClick={handleExportExcel}
+                      variant="outline"
+                      size="sm"
+                      className="gap-2 shrink-0"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" />
+                      Exportar Excel
+                    </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -1624,6 +1630,7 @@ function CourierOrdersTab({
   guiasV23: boolean;
   onViewDoc: (order: OrderHeader) => void;
 }) {
+  const canExport = useCanExportGuides();
   const [search, setSearch] = useState("");
   const [saldoFilter, setSaldoFilter] = useState<"ALL" | "PENDING" | "PAID">("ALL");
   const [fechaRange, setFechaRange] = useState<DateRange | undefined>(undefined);
@@ -1802,10 +1809,12 @@ function CourierOrdersTab({
             <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
             Actualizar
           </Button>
-          <Button onClick={handleExportExcel} variant="outline" size="sm" className="gap-2 shrink-0">
-            <FileSpreadsheet className="h-4 w-4" />
-            Exportar Excel
-          </Button>
+          {canExport && (
+            <Button onClick={handleExportExcel} variant="outline" size="sm" className="gap-2 shrink-0">
+              <FileSpreadsheet className="h-4 w-4" />
+              Exportar Excel
+            </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="p-0">

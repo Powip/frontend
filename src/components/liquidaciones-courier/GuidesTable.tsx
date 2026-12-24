@@ -62,6 +62,7 @@ export function GuidesTable({
   onOpen,
   onCharge,
   onWhatsApp,
+  dropsAtShalom,
 }: {
   guides: GuideLiquidation[];
   selected: Set<string>;
@@ -72,8 +73,13 @@ export function GuidesTable({
   onCharge: (guide: GuideLiquidation) => void;
   /** Botón WA: recordatorio a los clientes si hay pedidos en agencia; si no, mensaje al courier. */
   onWhatsApp: (guide: GuideLiquidation) => void;
+  /** FEAT-43 T3: couriers (courierKey) que dejan los paquetes en Shalom. */
+  dropsAtShalom?: Set<string>;
 }) {
   const selectable = guides.filter((g) => g.chargeType !== "C" && !CLOSED.has(g.status));
+  // FEAT-43 T3: «Te deben tus clientes» solo con la versión 2.3.
+  const v23 = guides.some((g) => g.clientesDeben !== undefined);
+  const columns = v23 ? COLUMNS.flatMap((h) => (h === "Neto" ? [h, "Te deben tus clientes"] : [h])) : COLUMNS;
   const allSelected = selectable.length > 0 && selectable.every((g) => selected.has(g.guideId));
   return (
     <div className="overflow-x-auto">
@@ -88,7 +94,7 @@ export function GuidesTable({
                 onCheckedChange={(value) => onToggleAll(value === true)}
               />
             </th>
-            {COLUMNS.map((h) => (
+            {columns.map((h) => (
               <th
                 key={h}
                 className={`whitespace-nowrap border-b bg-muted/40 px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[.04em] text-muted-foreground/70 ${
@@ -136,6 +142,7 @@ export function GuidesTable({
                   <span className="line-clamp-2 min-w-[90px] max-w-[130px]" title={g.courierName}>
                     {g.courierName}
                   </span>
+                  {dropsAtShalom?.has(g.courierKey) && <span className="text-[10px] font-normal text-muted-foreground">deja en Shalom</span>}
                 </td>
                 <td className="px-2 py-[9px]">
                   {g.score ? (
@@ -169,6 +176,11 @@ export function GuidesTable({
                 <td className="whitespace-nowrap px-2 py-[9px] tabular-nums">
                   <NetoCell g={g} />
                 </td>
+                {v23 && (
+                  <td className="whitespace-nowrap px-2 py-[9px] font-semibold tabular-nums text-[#a8480c] dark:text-amber-400">
+                    {g.clientesDeben ? soles(g.clientesDeben) : <span className="font-normal text-muted-foreground">—</span>}
+                  </td>
+                )}
                 <td className="px-2 py-[9px]">
                   <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.pill}`}>
                     {status.label}
@@ -232,7 +244,7 @@ export function GuidesTable({
           })}
           {!guides.length && (
             <tr>
-              <td colSpan={COLUMNS.length + 1} className="py-12 text-center text-sm text-muted-foreground">
+              <td colSpan={columns.length + 1} className="py-12 text-center text-sm text-muted-foreground">
                 No hay guías con esos filtros.
               </td>
             </tr>

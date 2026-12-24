@@ -169,8 +169,8 @@ export const validarPagosService = {
   aprobar: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/aprobar`)).data,
   rechazar: async (id: string, motivo: MotivoRechazo, nota?: string) =>
     (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/rechazar`, { motivo, nota })).data,
-  corregirMonto: async (id: string, monto: number, nota?: string) =>
-    (await axiosAuth.patch<PagoFinanzas>(`${BASE}/pagos/${id}/monto`, { monto, nota })).data,
+  corregirMonto: async (id: string, monto: number, motivo: string) =>
+    (await axiosAuth.patch<PagoFinanzas>(`${BASE}/pagos/${id}/monto`, { monto, nota: motivo })).data,
   revertir: async (id: string) => (await axiosAuth.post<PagoFinanzas>(`${BASE}/pagos/${id}/revertir`)).data,
   aprobarLote: async (ids: string[]) =>
     (await axiosAuth.post<{ aprobados: { id: string; monto: number }[]; fallidos: { id: string; motivo: string }[] }>(`${BASE}/pagos/aprobar-lote`, { ids })).data,

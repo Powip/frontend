@@ -2,6 +2,7 @@
 
 import { Check, Download, Maximize2, Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import type { Chequeo, PagoFinanzas } from "@/services/validarPagosService";
 import { SIN_IA, buscaEn, cuentaLabel, fechaLima, haceX, motivoLabel, ORIGEN_LABEL, soles } from "@/lib/validarPagos";
 
@@ -45,6 +46,7 @@ export interface DetalleProps {
 export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, onRechazar, onCorregir, onAmpliar, onRevertir }: DetalleProps) {
   const esPdf = !!p.comprobanteUrl && /\.pdf(\?|$)/i.test(p.comprobanteUrl);
   const pendiente = p.estado === "POR_VALIDAR";
+  const guiasV23 = useGuiasV23();
   const busca = buscaEn(p);
   const distinto = Math.abs(p.monto - p.montoComprobante) > 0.009;
   const op = p.chequeos.nroOperacion;
@@ -172,7 +174,9 @@ export function Detalle({ pago: p, isAdmin, puedeValidar, ocupado, onAprobar, on
             <div><p className="text-xs text-[#6B7280]">Saldo si apruebas</p><p className="font-semibold">{soles(p.pedido.saldoSiApruebas)}</p></div>
           </div>
           {pendiente && p.pedido.saldoSiApruebas <= 0 && (
-            <p className="mt-2 text-xs text-[#156588]">🔑 Al aprobar se libera la clave de recojo y el pedido queda pagado completo.</p>
+            <p className="mt-2 text-xs text-[#156588]">{guiasV23
+              ? "🔑 Al aprobar, el saldo queda en cero y se habilita la clave de recojo. Si falta pagar el flete, primero se paga en Liquidaciones."
+              : "🔑 Al aprobar se libera la clave de recojo y el pedido queda pagado completo."}</p>
           )}
         </div>
         )}

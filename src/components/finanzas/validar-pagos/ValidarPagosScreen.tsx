@@ -183,11 +183,11 @@ export function ValidarPagosScreen() {
     } finally { setOcupado(false); }
   };
 
-  const corregir = async (monto: number, nota: string) => {
+  const corregir = async (monto: number, motivo: string) => {
     if (!corrigiendo) return;
     setOcupado(true);
     try {
-      await validarPagosService.corregirMonto(corrigiendo.id, monto, nota || undefined);
+      await validarPagosService.corregirMonto(corrigiendo.id, monto, motivo);
       toast.success(`Monto corregido a ${soles(monto)}.`);
       setCorrigiendo(null); refrescar();
     } catch (e) {
@@ -265,7 +265,10 @@ export function ValidarPagosScreen() {
   return (
     <div className="flex h-[calc(100vh-64px)] min-h-0 flex-col gap-3 p-4" data-testid="validar-pagos">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
+        <div>
+          <h1 className="font-[Montserrat] text-xl font-semibold text-[#1F2937]">Validar pagos</h1>
+          <p className="text-xs text-muted-foreground">Comprobantes de todos los canales: ventas, POWIP Live, POWIP Link, CRM · Pau y anticipos de leads.</p>
+        </div>
         <nav className="ml-4 flex gap-1 rounded-xl bg-[#C0DDDE]/40 p-1" role="tablist">
           {tabs.map((t) => (
             <button

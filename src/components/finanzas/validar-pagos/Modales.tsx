@@ -53,7 +53,8 @@ export function ModalMonto({ pago, abierto, ocupado, onCerrar, onConfirmar }: {
     if (abierto && pago) { setMonto(String(pago.monto)); setNota(""); }
   }, [abierto, pago]);
   const n = Number(monto);
-  const valido = Number.isFinite(n) && n > 0;
+  const motivo = nota.trim();
+  const valido = Number.isFinite(n) && n > 0 && motivo !== "";
   return (
     <Dialog open={abierto} onOpenChange={(o) => !o && onCerrar()}>
       <DialogContent className="sm:max-w-sm" data-testid="modal-monto">
@@ -62,10 +63,13 @@ export function ModalMonto({ pago, abierto, ocupado, onCerrar, onConfirmar }: {
           <DialogDescription>Declarado {pago ? soles(pago.monto) : ""}. Queda en el historial quién lo cambió.</DialogDescription>
         </DialogHeader>
         <Input type="number" min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} data-testid="input-monto" />
-        <Textarea placeholder="Nota (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} rows={2} />
+        <label className="space-y-1 text-xs text-[#6B7280]">
+          <span>Motivo <span className="text-red-600">*</span></span>
+          <Textarea placeholder="Por qué cambia el monto" value={nota} maxLength={400} onChange={(e) => setNota(e.target.value)} rows={2} data-testid="motivo-monto" />
+        </label>
         <DialogFooter>
           <Button variant="outline" onClick={onCerrar}>Cancelar</Button>
-          <Button disabled={!valido || ocupado} onClick={() => onConfirmar(n, nota)} data-testid="confirmar-monto">Guardar monto</Button>
+          <Button disabled={!valido || ocupado} onClick={() => onConfirmar(n, motivo)} data-testid="confirmar-monto">Guardar monto</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

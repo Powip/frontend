@@ -92,6 +92,7 @@ import CambiarEstadoModal from "@/components/operaciones/estado-manual/CambiarEs
 import NotaMarcado from "@/components/operaciones/estado-manual/NotaMarcado";
 import { puedeCambiarEstado } from "@/components/operaciones/estado-manual/estadoManual";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import { shouldDisplayNote } from "@/lib/logFilters";
 import {
   normalizeCourier,
@@ -310,6 +311,7 @@ export default function GuideDetailsModal({
 }: GuideDetailsModalProps) {
   const invalidateBusinessData = useInvalidateBusinessData();
   const { auth } = useAuth();
+  const canExport = useCanExportGuides();
   const companyId = auth?.company?.id;
   const userId = auth?.user?.id;
   const token = auth?.accessToken;
@@ -2489,10 +2491,12 @@ export default function GuideDetailsModal({
                       Imprimir etiquetas
                     </Button>
                   )}
-                  <Button variant="outline" onClick={handleExportExcel}>
-                    <FileSpreadsheet className="h-4 w-4 mr-2" />
-                    Exportar Excel
-                  </Button>
+                  {canExport && (
+                    <Button variant="outline" onClick={handleExportExcel}>
+                      <FileSpreadsheet className="h-4 w-4 mr-2" />
+                      Exportar Excel
+                    </Button>
+                  )}
                   <Button variant="outline" onClick={handlePrintGuide}>
                     <Printer className="h-4 w-4 mr-2" />
                     Imprimir Guía

@@ -111,6 +111,50 @@ export interface GuideLiquidation {
   chargeTypeFromProfile?: boolean;
   /** «Cómo cobra su tarifa» sale de la ficha (la guía no tiene uno propio). */
   costCollectionFromProfile?: boolean;
+  // FEAT-43 T3: solo viajan con la versión 2.3 de Guías.
+  /** Lo que los clientes le deben al negocio; null si cobra el courier (tipo A). */
+  clientesDeben?: number | null;
+  fletesListos?: ReadyFreights;
+  fletesCubiertos?: number;
+}
+
+/** FEAT-43 T3 — fletes de Shalom con el saldo ya validado, que el negocio puede pagar. */
+export interface ReadyFreights {
+  cantidad: number;
+  monto: number;
+  orderIds: string[];
+}
+export type PickupKeyState = "no_aplica" | "falta_registrar" | "falta_validar" | "debe_saldo" | "falta_flete" | "enviada" | "lista";
+/** FEAT-43 T3 — clave de recojo y flete de un pedido (ms-courier lo calcula; la pantalla solo lo muestra). */
+export interface OrderPickupView {
+  /** `label` dice qué falta; `enviar` = se puede enviar o reenviar. */
+  clave?: { estado: PickupKeyState; label: string; enviar: boolean };
+  debeCliente?: number | null;
+  pagoPorValidar?: boolean;
+  /** API o COURIER: lo informa el courier. MANUAL: lo escribió alguien. */
+  costoOrigen?: string | null;
+  flete?: {
+    paga: "negocio" | "cliente";
+    momento: "dejar" | "saldo" | "descuenta" | null;
+    costo: number | null;
+    listo: boolean;
+    pagado: boolean;
+    texto: string;
+    detalle: string | null;
+  };
+}
+export interface PickupKeyOrder extends OrderPickupView {
+  guideId: string;
+  guideNumber: string;
+  courierName: string;
+  orderId: string;
+  orderNumber: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  agencyName: string | null;
+  hasShippingKey: boolean;
+  shippingKey: string | null;
+  pickupKeySentAt: string | null;
 }
 
 export interface WeekPoint {
@@ -147,6 +191,8 @@ export interface CourierSummary {
   historialSemanal: WeekPoint[];
   /** Guías detrás de cada monto de la tarjeta. Ausente si responde un ms-courier anterior. */
   detalle?: { codPendiente: CardAmount[]; fletePorPagar: CardAmount[]; enAgencia: CardAmount[] };
+  /** FEAT-43 T3: su ficha dice que deja los paquetes en Shalom. */
+  dejaEnShalom?: boolean;
 }
 export interface LiquidationKpis {
   codPendiente: { amount: number; guides: number; couriers: number; detalle?: CardAmount[] };
@@ -164,6 +210,8 @@ export interface LiquidationKpis {
 export interface LiquidationOverview {
   capabilities: LiquidationCapabilities;
   period: { from: string; to: string; today: string };
+  /** FEAT-43 T3: solo con la versión 2.3. */
+  clavesYFletes?: { clientesDeben: number; fletesListos: ReadyFreights };
   kpis: LiquidationKpis;
   couriers: CourierSummary[];
   guides: GuideLiquidation[];
@@ -178,7 +226,7 @@ export interface AgencyInfo {
   deadline: string | null;
   expired: boolean;
 }
-export interface LiquidationOrder {
+export interface LiquidationOrder extends OrderPickupView {
   orderId: string;
   orderNumber: string;
   status: string;
@@ -544,6 +592,14 @@ export async function logWhatsapp(
   body: { kind: "cobro_courier" | "recordatorio_agencia" | "clave_recojo"; guideId?: string; courierKey?: string; orderIds?: string[] },
 ) {
   return (await axiosAuth.post<{ ok: true }>(`${base(companyId)}/whatsapp-log`, body)).data;
+}
+/** FEAT-43 T3 — pedidos de Shalom abiertos con el estado de su clave de recojo (404 sin la versión 2.3). */
+export async function getPickupKeys(companyId: string, signal?: AbortSignal) {
+  return (await axiosAuth.get<{ listas: number; orders: PickupKeyOrder[] }>(`${base(companyId)}/pickup-keys`, { signal })).data;
+}
+/** FEAT-43 T3 — «Ya pagué»: el negocio pagó estos fletes en Shalom Pro. */
+export async function markFreightPaid(companyId: string, orderIds: string[]) {
+  return (await axiosAuth.post<{ marcados: number; omitidos: Array<{ orderId: string; motivo: string }> }>(`${base(companyId)}/freight-paid`, { orderIds })).data;
 }
 export async function getCourierRates(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<RatesResponse>(`${base(companyId)}/rates`, { signal })).data;
