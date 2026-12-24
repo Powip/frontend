@@ -23,6 +23,8 @@ import { BatchPaymentDialog } from "./BatchPaymentDialog";
 import { cardSelection, cardTotal, KPI_CARDS, sameCard, type CardKey, type KpiKey } from "./cardFilter";
 import { CourierProCard } from "./CourierProCard";
 import { GuidesTable } from "./GuidesTable";
+import { PickupNotice, payFreights, plural } from "@/components/guides-v23/pickupKeys";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import { LiquidationModal, type LiquidationFocus } from "./LiquidationModal";
 import { guidesSummaryPdfSpec, guidesWorkbookSpec } from "./liquidationExports";
 import {
@@ -123,7 +125,6 @@ function Kpi({ label, value, sub, formula, accent, tone, active, onClick, extra 
   );
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** Alertas internas de la spec (§3 y §5.1): rechazados para reasignar y pedidos por vencer en agencia, con acceso a su guía. */
 function Alerts({ guides, onOpen }: { guides: GuideLiquidation[]; onOpen: (g: GuideLiquidation, focus: "agency" | "rejected") => void }) {
   const open = guides.filter((g) => !CLOSED_STATUSES.includes(g.status));
@@ -335,6 +336,23 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
     ["Búsqueda", search.trim() || "—"],
     ...(picked ? [["Tarjeta", picked.label] as [string, string]] : []),
   ];
+  const canExport = useCanExportGuides();
+  const readyFreights = data?.clavesYFletes?.fletesListos.orderIds ?? [];
+  const [payingFreights, setPayingFreights] = useState(false);
+  const payReady = async () => {
+    setPayingFreights(true);
+    if (await payFreights(companyId, readyFreights)) {
+      refresh();
+      queryClient.invalidateQueries({ queryKey: ["courier-liquidations", companyId, "detail"] });
+    }
+    setPayingFreights(false);
+  };
+  // FEAT-43 T3: couriers que dejan en Shalom y los que no cobran nada al cliente (ninguna guía tipo A).
+  const dropsAtShalom = new Set((data?.couriers ?? []).filter((c) => c.dejaEnShalom).map((c) => c.courierKey));
+  const businessCollects = (key: string) => {
+    const own = data?.clavesYFletes ? data.guides.filter((g) => g.courierKey === key) : [];
+    return own.length > 0 && own.every((g) => g.chargeType !== "A");
+  };
   const exportExcel = async () => {
     try {
       const { buildReportWorkbook, downloadWorkbook } = await import("@/lib/reports/excel");
@@ -452,6 +470,25 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
         />
       </div>
 
+      {data?.clavesYFletes && (
+        <div className="mb-[11px]">
+          <PickupNotice
+            testId="fletes-listos"
+            title={`Tus clientes te deben ${soles(data.clavesYFletes.clientesDeben)} y tienes ${plural(readyFreights.length, "flete listo", "fletes listos")} para pagar${readyFreights.length ? `: ${soles(data.clavesYFletes.fletesListos.monto)}` : "."}`}
+            action={
+              <Button size="sm" disabled={!readyFreights.length || payingFreights} onClick={payReady}>
+                Ya pagué ({readyFreights.length})
+              </Button>
+            }
+          >
+            El saldo que cobra el negocio (Tipo B) ya no se cuenta como deuda del courier.{" "}
+            {readyFreights.length
+              ? "Paga esos fletes en Shalom Pro antes de dar la clave; si no, Shalom se los cobra al cliente."
+              : "Los fletes aparecen aquí cuando Finanzas valida el saldo."}
+          </PickupNotice>
+        </div>
+      )}
+
       <Alerts guides={inPeriod} onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })} />
 
       {/* Tipo */}
@@ -515,9 +552,11 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
             Elige las dos fechas, con «Desde» igual o anterior a «Hasta». Los montos siguen siendo del rango anterior.
           </p>
         )}
-        <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!validCustom || !tabGuides.length}>
-          <Download className="h-3 w-3" /> Exportar Excel
-        </button>
+        {canExport && (
+          <button type="button" className={BTN_EXPORT} onClick={exportExcel} disabled={!validCustom || !tabGuides.length}>
+            <Download className="h-3 w-3" /> Exportar Excel
+          </button>
+        )}
         <button type="button" className={BTN_EXPORT} onClick={() => router.push("/operaciones/guias?tab=config")}>
           <Settings2 className="h-3 w-3" /> Tarifas
         </button>
@@ -546,6 +585,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
                 activeMetric={card?.kind === "courier" && card.courierKey === c.courierKey ? card.metric : null}
                 onMetric={c.detalle ? (metric) => toggleCard({ kind: "courier", courierKey: c.courierKey, metric }) : undefined}
                 onCharge={() => chargeCourier(c)}
+                businessCollects={businessCollects(c.courierKey)}
                 onRegister={overdueOf(c.courierKey).length ? () => registerCourier(c.courierKey) : undefined}
               />
             ))}
@@ -616,6 +656,7 @@ export function LiquidacionesCourierView({ companyId, canSeeShippingCosts = fals
           onOpen={(g, focus) => setOpen({ guideId: g.guideId, focus })}
           onCharge={chargeGuide}
           onWhatsApp={whatsappGuide}
+          dropsAtShalom={dropsAtShalom}
         />
         <div className="flex flex-wrap justify-between gap-2 border-t border-border/60 px-3.5 py-[9px] text-[11px] text-muted-foreground">
           <span>

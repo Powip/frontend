@@ -25,7 +25,13 @@ export function effectiveChargeType(
   guideChargeType: string | null | undefined,
   profileDefault: ChargeType | null | undefined,
   courierName: string | null | undefined,
+  /** FEAT-43 T3 — versión 2.3: Shalom es Tipo B salvo que su ficha diga otra cosa. */
+  v23 = false,
 ): ChargeType {
+  if (v23 && normalize(courierName).includes("shalom")) {
+    if (profileDefault === "A" && !isPrepaid(guideChargeType)) return "A";
+    return profileDefault === "C" ? "C" : "B";
+  }
   if (!guideChargeType || guideChargeType === "CONTRA_ENTREGA") return "A";
   if (chargeTypeFromProfile(guideChargeType, profileDefault)) return profileDefault as ChargeType;
   const name = normalize(courierName);
@@ -37,6 +43,9 @@ export function effectiveChargeType(
  * desde acá se liquidan con el tipo por defecto de la ficha; las anteriores, como antes de T5. Tiene que ser el mismo.
  */
 export const T5_RULES_FROM_ISO = "2026-12-04T19:30:00.000Z";
+
+/** FEAT-43 T3 — desde acá Shalom es Tipo B con la versión 2.3 (`V23_RULES_FROM_ISO` de ms-courier; tiene que ser el mismo). */
+export const V23_RULES_FROM_ISO = "2026-12-24T19:00:00.000Z";
 
 /** FEAT-39 T5 — ¿la guía se calcula con las reglas de T5? Sin fecha legible: como antes (misma función que ms-courier). */
 export function isT5Guide(createdAt: string | Date | null | undefined, rulesFrom: string = T5_RULES_FROM_ISO): boolean {
@@ -56,6 +65,7 @@ export function listChargeType(
   createdAt: string | Date | null | undefined,
   profileDefault: ChargeType | null | undefined,
   courierName: string | null | undefined,
+  v23 = false,
 ): ChargeType {
-  return effectiveChargeType(guideChargeType, isT5Guide(createdAt) ? profileDefault : null, courierName);
+  return effectiveChargeType(guideChargeType, isT5Guide(createdAt) ? profileDefault : null, courierName, v23 && isT5Guide(createdAt, V23_RULES_FROM_ISO));
 }

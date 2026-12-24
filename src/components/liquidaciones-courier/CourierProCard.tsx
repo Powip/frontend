@@ -97,6 +97,7 @@ export function CourierProCard({
   onRegister,
   activeMetric = null,
   onMetric,
+  businessCollects = false,
 }: {
   courier: CourierSummary;
   active: boolean;
@@ -106,6 +107,8 @@ export function CourierProCard({
   onRegister?: () => void;
   activeMetric?: CourierMetric | null;
   onMetric?: (metric: CourierMetric) => void;
+  /** FEAT-43 T3: ninguna de sus guías es tipo A. */
+  businessCollects?: boolean;
 }) {
   const score = SCORE_INFO[courier.score];
   const status = GENERAL_STATUS[courier.estadoGeneral];
@@ -173,6 +176,7 @@ export function CourierProCard({
       <p className="border-t border-border/40 px-3.5 py-1.5 text-center text-[10px] leading-snug text-muted-foreground">
         COD pend. = cobrado al cliente − costos (si los descuenta) − pagos
       </p>
+      {businessCollects && <p className="border-t border-border/40 px-3.5 py-1.5 text-center text-[11px] text-muted-foreground">El saldo lo cobra el negocio</p>}
       {courier.fletePorPagar > 0 && (
         <button
           type="button"

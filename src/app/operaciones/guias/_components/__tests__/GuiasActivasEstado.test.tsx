@@ -11,7 +11,7 @@ const guide = (n: number, over: Record<string, unknown> = {}) => ({
 });
 const guides = [guide(1, { orderIds: ["o1", "o2"] }), guide(2, { orderIds: ["o2", "o3"] }), guide(3, { status: "CREADA" })];
 
-jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: (active: boolean) => active && state.v23 }));
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: (active = true) => active && state.v23 }));
 jest.mock("@/hooks/useBusinessGuides", () => ({ useBusinessGuides: () => ({ guides, loading: false, error: false, refetch: jest.fn() }) }));
 jest.mock("@/hooks/useBusinessOrders", () => ({ useBusinessOrders: () => ({ orders: [], loading: false, error: false, refetch: jest.fn() }) }));
 jest.mock("@/hooks/useInvalidateBusinessData", () => ({ useInvalidateBusinessData: () => jest.fn() }));

@@ -77,6 +77,7 @@ import { guideStatementPdfSpec } from "./liquidationExports";
 import { NotePrompt, type NotePromptConfig } from "./NotePrompt";
 import { OrderSummary } from "./OrderSummary";
 import { ReassignModal } from "./ReassignModal";
+import { payFreights } from "@/components/guides-v23/pickupKeys";
 import { hasShippingColumns, ShippingCostsTable } from "./ShippingCostsTable";
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "./WhatsAppMessageModal";
 
@@ -111,7 +112,12 @@ const EVENT_LABEL: Record<string, string> = {
   WHATSAPP_COBRO_COURIER: "WhatsApp de cobro al courier",
   WHATSAPP_RECORDATORIO_AGENCIA: "WhatsApp de recordatorio de agencia",
   WHATSAPP_CLAVE_RECOJO: "Clave de recojo enviada",
+  SHALOM_FREIGHT_PAID: "Flete de Shalom pagado",
+  SHALOM_FREIGHT_UNPAID: "Flete de Shalom marcado como no pagado",
 };
+/** FEAT-43 T3 — el estado de la clave de Shalom lo decide ms-courier; Olva y las respuestas sin `clave` siguen con la regla de siempre. */
+const hasKeyState = (o: LiquidationOrder) => !!o.clave && o.clave.estado !== "no_aplica";
+const FREIGHT_BUCKETS: ReadonlySet<OrderBucket> = new Set(["pendiente", "en_envio", "en_agencia", "entregado"]);
 export type LiquidationFocus = "agency" | "rejected" | "payment";
 /** Opción «Según la ficha» de «Cómo cobra su tarifa»: manda `costCollection: null`. */
 const FROM_PROFILE = "FICHA";
@@ -269,9 +275,19 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     return buckets ? orders.filter((o) => buckets.includes(o.bucket)) : orders;
   }, [orders, tab]);
   const agencyOrders = orders.filter((o) => o.bucket === "en_agencia");
-  const withKey = orders.filter((o) => o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio"));
-  const keyOrders = g ? withKey.filter((o) => pickupKeyReady(o, g)) : [];
-  const keyUnpaid = withKey.length - keyOrders.length;
+  const v23 = g?.fletesListos !== undefined;
+  const stateKeys = orders.filter((o) => hasKeyState(o) && o.clave!.estado !== "falta_registrar");
+  const legacyKeys = orders.filter((o) => !hasKeyState(o) && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio"));
+  const withKey = [...stateKeys, ...legacyKeys];
+  const readyKeys = stateKeys.filter((o) => o.clave!.estado === "lista");
+  // La clave solo viaja al dueño de la cuenta: sin ella no hay mensaje que enviar.
+  const keyOrders = [...readyKeys.filter((o) => o.shippingKey), ...(g ? legacyKeys.filter((o) => pickupKeyReady(o, g)) : [])];
+  const readyCount = Math.max(keyOrders.length, readyKeys.length + keyOrders.length - readyKeys.filter((o) => o.shippingKey).length);
+  const keyBlocked = stateKeys.filter((o) => !o.clave!.enviar);
+  const keyUnpaid = legacyKeys.filter((o) => g && !pickupKeyReady(o, g)).length;
+  // Fletes de Shalom que se pagan al validar el saldo y siguen sin pagar.
+  const pendingFreights = orders.filter((o) => o.flete?.momento === "saldo" && !o.flete.pagado && FREIGHT_BUCKETS.has(o.bucket));
+  const readyFreights = g?.fletesListos?.orderIds ?? [];
 
   if (!guideId) return null;
   const close = () => {
@@ -328,6 +344,16 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
       () => changeFailedAttempts(companyId, guideId, o.orderId, delta),
       delta === 1 ? `${o.orderNumber}: intento fallido sumado` : `${o.orderNumber}: intento fallido quitado`,
     );
+
+  // FEAT-43 T3: «Ya pagué» de los fletes de Shalom con el saldo validado.
+  const payFreight = async (orderIds: string[]) => {
+    setBusy("freight");
+    if (await payFreights(companyId, orderIds)) {
+      await queryClient.invalidateQueries({ queryKey: key });
+      onChanged();
+    }
+    setBusy(null);
+  };
 
   const submitPayment = async () => {
     if (!g || !method) return;
@@ -410,7 +436,10 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
     const orderIds = wa.kind === "cobro_courier" ? [] : keys;
     logWhatsapp(companyId, { kind: wa.kind, guideId, orderIds, courierKey: g?.courierKey })
       .then(() => queryClient.invalidateQueries({ queryKey: key }))
-      .catch(() => undefined);
+      .catch((error) => {
+        // Con la versión 2.3 ms-courier rechaza una clave que dejó de estar lista: hay que decirlo.
+        if (v23) toast.error(liquidationErrorMessage(error, "No se pudo registrar el envío."));
+      });
   };
   const reminderRecipients = (list: LiquidationOrder[]): WhatsAppRecipient[] =>
     list.map((o) => ({ key: o.orderId, label: `${o.orderNumber} · ${o.customerName ?? "Cliente"}`, phone: o.customerPhone, message: agencyReminderMessage(o, business) }));
@@ -531,20 +560,40 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       Actualiza el estado desde <strong>Operaciones → Pedidos</strong> antes de liquidar. Puedes registrar un pago parcial por los ya entregados.
                     </AlertStrip>
                   )}
-                  {owesFreight && (
+                  {(owesFreight || readyFreights.length > 0) && (
                     <AlertStrip
                       tone="teal"
                       icon="💸"
                       title="El negocio le debe pagar el flete al courier"
                       actions={
-                        <button type="button" className={`${STRIP_BTN} bg-[#0f766e]`} onClick={toForm}>
-                          Registrar pago de flete
-                        </button>
+                        pendingFreights.length > 0 ? (
+                          <button
+                            type="button"
+                            className={`${STRIP_BTN} bg-[#0f766e] disabled:opacity-50`}
+                            disabled={!readyFreights.length || busy === "freight"}
+                            onClick={() => void payFreight(readyFreights)}
+                          >
+                            Ya pagué ({readyFreights.length})
+                          </button>
+                        ) : (
+                          <button type="button" className={`${STRIP_BTN} bg-[#0f766e]`} onClick={toForm}>
+                            Registrar pago de flete
+                          </button>
+                        )
                       }
                     >
-                      <p className="my-[3px] text-base font-extrabold text-[#0369a1] dark:text-sky-300">{soles(Math.abs(g.saldo))}</p>
-                      {delivered} entrega{delivered === 1 ? "" : "s"} exitosa{delivered === 1 ? "" : "s"} · {g.courierName}
-                      {zones ? ` · ${zones}` : ""}
+                      <p className="my-[3px] text-base font-extrabold text-[#0369a1] dark:text-sky-300">{soles(owesFreight ? Math.abs(g.saldo) : (g.fletesListos?.monto ?? 0))}</p>
+                      {pendingFreights.length > 0 ? (
+                        <>
+                          {pendingFreights.length} envío{pendingFreights.length === 1 ? "" : "s"} · {g.courierName} · {readyFreights.length} con saldo validado, listo
+                          {readyFreights.length === 1 ? "" : "s"} para pagar
+                        </>
+                      ) : (
+                        <>
+                          {delivered} entrega{delivered === 1 ? "" : "s"} exitosa{delivered === 1 ? "" : "s"} · {g.courierName}
+                          {zones ? ` · ${zones}` : ""}
+                        </>
+                      )}
                     </AlertStrip>
                   )}
                   {overpaid && (
@@ -597,10 +646,14 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         )
                       }
                     >
-                      {keyOrders.length > 0 &&
-                        `${keyOrders.length === 1 ? "El cliente pagó al negocio. Envíale" : `${keyOrders.length} clientes pagaron al negocio. Envíales`} la clave de recojo. Sin esta clave, ${keyWho} no entrega el paquete. `}
+                      {readyCount > 0 &&
+                        `${readyCount === 1 ? "El cliente pagó al negocio. Envíale" : `${readyCount} clientes pagaron al negocio. Envíales`} la clave de recojo. Sin esta clave, ${keyWho} no entrega el paquete. `}
                       {keyUnpaid > 0 &&
                         `${keyUnpaid === 1 ? "1 pedido con clave todavía tiene" : `${keyUnpaid} pedidos con clave todavía tienen`} saldo por pagar: su clave se envía cuando el cliente pague.`}
+                      {keyBlocked.length > 0 &&
+                        `${keyBlocked.length} todavía no: ${[...new Set(keyBlocked.map((o) => o.clave!.label.toLowerCase()))].join(", ")}. `}
+                      {readyKeys.some((o) => !o.shippingKey) && "Solo el dueño de la cuenta ve la clave y puede enviarla. "}
+                      {!readyCount && !keyBlocked.length && !keyUnpaid && "Las claves de esta guía ya se enviaron."}
                     </AlertStrip>
                   )}
                 </div>
@@ -708,11 +761,17 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                       tone={net === "negocio" && g.status !== "liquidado" ? "text-[#0369a1] dark:text-sky-300" : "text-[#15803d] dark:text-emerald-400"}
                     />
                   </div>
-                  {(g.envioCobradoClientes !== undefined || (canSeeCosts && g.margenEnvio !== undefined)) && (
+                  {g.chargeType === "B" && v23 && (
+                    <p className="mt-1.5 rounded-[7px] border border-[#bbf7d0] bg-[#f0fdf4] px-2.5 py-1.5 text-[11px] text-[#15803d] dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+                      El cliente paga al negocio. Al courier solo se le paga el flete: <strong>{soles(Math.max(0, -g.saldo))}</strong>
+                    </p>
+                  )}
+                  {(g.envioCobradoClientes !== undefined || g.clientesDeben != null || (canSeeCosts && g.margenEnvio !== undefined)) && (
                     <div className="mt-[7px] flex flex-wrap gap-[7px]">
                       {g.envioCobradoClientes !== undefined && (
                         <MiniKpi label="Envío cobrado a clientes" value={soles(g.envioCobradoClientes)} tone="text-[#0369a1] dark:text-sky-300" />
                       )}
+                      {g.clientesDeben != null && <MiniKpi label="Clientes te deben" value={soles(g.clientesDeben)} tone="text-[#a8480c] dark:text-amber-400" />}
                       {canSeeCosts && g.margenEnvio !== undefined && (
                         <MiniKpi
                           label="Margen envío"
@@ -843,12 +902,13 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                     zeroCostAllowed={g.newRejectionRules === true}
                     busy={busy}
                     onSaveCost={saveCourierCost}
+                    onPayFreight={(o) => void payFreight([o.orderId])}
                     onAttempt={changeAttempts}
                   />
                 )}
 
                 {/* Flete a pagar (tipo B) */}
-                {g.chargeType === "B" && owesFreight && (
+                {g.chargeType === "B" && owesFreight && !pendingFreights.length && (
                   <div className="mx-5 mt-2.5 overflow-hidden rounded-[9px] border border-[#bae6fd] bg-[#f0f9ff] dark:border-sky-500/30 dark:bg-sky-500/10">
                     <div className="flex items-center gap-1.5 border-b border-[#bae6fd] bg-[#e0f2fe] px-[13px] py-2 text-[11px] font-semibold text-[#0369a1] dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300">
                       💸 Flete a pagar por el negocio al courier
@@ -1099,6 +1159,24 @@ export function LiquidationModal({ companyId, guideId, focus, onClose, onChanged
                         )}
                         {!canApprove && " Tu pago queda por aprobar por Finanzas."}
                       </div>
+                      {pendingFreights.length > 0 && direction === "negocio" && (
+                        <div className="mb-[9px] flex flex-wrap items-center justify-between gap-2 rounded-[7px] border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 text-[11px] text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                          <span className="flex-[1_1_240px]">
+                            {readyFreights.length > 0
+                              ? `Paga en Shalom Pro solo los ${readyFreights.length} con saldo validado: ${soles(g.fletesListos?.monto ?? 0)}.`
+                              : "Los fletes de Shalom se pagan cuando Finanzas valida el saldo del cliente."}{" "}
+                            Márcalos con «Ya pagué»: no los registres también aquí abajo.
+                          </span>
+                          <button
+                            type="button"
+                            className={`${STRIP_BTN} bg-[#0f766e] disabled:opacity-50`}
+                            disabled={!readyFreights.length || busy === "freight"}
+                            onClick={() => void payFreight(readyFreights)}
+                          >
+                            Ya pagué ({readyFreights.length})
+                          </button>
+                        </div>
+                      )}
                       {g.status === "incobrable" ? (
                         <p className="text-[11px] text-muted-foreground">Reabre la guía para registrar pagos.</p>
                       ) : payable <= 0 ? (
@@ -1458,7 +1536,11 @@ function OrderRowView({
         {o.reassignedFrom && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 desde {o.reassignedFrom.orderNumber}</p>}
         {o.otherGuide && <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">↪ Se liquida en la guía {o.otherGuide}</p>}
         {o.reassignedTo && <p className="mt-0.5 text-[10px] font-medium text-[#7c3aed]">🔄 reasignado a {o.reassignedTo.orderNumber}</p>}
-        {(o.bucket === "en_envio" || o.bucket === "pendiente") && <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ Actualizar estado desde Operaciones</p>}
+        {hasKeyState(o) && o.clave!.estado !== "enviada" ? (
+          <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ {o.clave!.label}</p>
+        ) : (
+          (o.bucket === "en_envio" || o.bucket === "pendiente") && <p className="mt-0.5 text-[10px] font-medium text-[#c2410c]">⚡ Actualizar estado desde Operaciones</p>
+        )}
         {o.deliveryCostSource === "sin_tarifa" && <p className="mt-0.5 text-[10px] text-[#d97706]">Sin tarifa para esta entrega</p>}
       </div>
       {o.paidToBusiness > 0 && <span className="w-[72px] shrink-0 text-right text-[10px] font-semibold text-[#15803d] dark:text-emerald-400">Adel: {soles(o.paidToBusiness)}</span>}
@@ -1472,6 +1554,10 @@ function OrderRowView({
           </>
         ) : chargeType === "A" ? (
           <span className="text-[11px] text-muted-foreground">—</span>
+        ) : o.debeCliente ? (
+          <span className="text-[11px] font-bold tabular-nums text-[#dc2626] dark:text-red-400">Debe {soles(o.debeCliente)}</span>
+        ) : o.debeCliente === 0 && (o.bucket === "entregado" || onTheWay) ? (
+          <span className="text-[10px] font-bold text-[#15803d] dark:text-emerald-400">Pagado ✓</span>
         ) : (
           <span className="text-[11px] tabular-nums text-muted-foreground">{soles(o.total)}</span>
         )}
@@ -1516,7 +1602,18 @@ function OrderRowView({
             Llegó al almacén
           </button>
         )}
-        {keyReady && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
+        {hasKeyState(o) && (
+          <button
+            type="button"
+            className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`}
+            disabled={!o.clave!.enviar || !o.shippingKey}
+            title={!o.clave!.enviar ? o.clave!.label : !o.shippingKey ? "Solo el dueño de la cuenta ve la clave" : undefined}
+            onClick={onKey}
+          >
+            🔑 Clave
+          </button>
+        )}
+        {!hasKeyState(o) && keyReady && o.shippingKey && (o.bucket === "en_agencia" || o.bucket === "en_envio") && (
           <button type="button" className={`${MINI_BTN} border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]`} onClick={onKey}>
             🔑 Clave
           </button>

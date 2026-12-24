@@ -260,7 +260,7 @@ export default function CreateGuideModal({
         : (couriers.find((c) => c.id === selectedCourierId)?.name ?? null);
   // FEAT-39 T6 (6.8): Shalom entrega en agencia; un pedido sin agencia la elige en Shalom Pro.
   const courierUsesAgency = selectedCoverage?.integration === "SHALOM" || isShalomCourier(guideCourierName);
-  const liquidationType = effectiveChargeType(chargeType, fichaChargeType, guideCourierName);
+  const liquidationType = effectiveChargeType(chargeType, fichaChargeType, guideCourierName, v23);
   const liquidationFromProfile = chargeTypeFromProfile(chargeType, fichaChargeType);
   const costBlocked = tripMissing || tripInvalid || invalidCosts.length > 0;
 

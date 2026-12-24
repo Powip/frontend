@@ -93,3 +93,18 @@ describe("isT5Guide / listChargeType: antes del corte de T5 la ficha no se usa",
     expect(listChargeType("PREPAGADO", "2026-12-05T10:00:00Z", undefined, "Indriver 1")).toBe("B");
   });
 });
+
+describe("FEAT-43 T3: con la versión 2.3 Shalom es Tipo B", () => {
+  it("salvo que su ficha diga otra cosa", () => {
+    expect(effectiveChargeType("CONTRA_ENTREGA", null, "Shalom", true)).toBe("B");
+    expect(effectiveChargeType("PREPAGADO", "C", "SHALOM", true)).toBe("C");
+    expect(effectiveChargeType("CONTRA_ENTREGA", "A", "Shalom", true)).toBe("A");
+    expect(effectiveChargeType("PREPAGADO", "A", "Shalom", true)).toBe("B");
+    expect(effectiveChargeType("CONTRA_ENTREGA", null, "Olva", true)).toBe("A");
+  });
+  it("en el listado, solo las guías creadas desde el corte", () => {
+    expect(listChargeType("CONTRA_ENTREGA", "2026-12-24T18:59:59Z", null, "Shalom", true)).toBe("A");
+    expect(listChargeType("CONTRA_ENTREGA", "2026-12-24T19:00:00Z", null, "Shalom", true)).toBe("B");
+    expect(listChargeType("CONTRA_ENTREGA", "2026-12-24T19:00:00Z", null, "Shalom")).toBe("A");
+  });
+});

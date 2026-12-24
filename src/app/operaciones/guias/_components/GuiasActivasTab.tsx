@@ -173,7 +173,8 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva, onCh
   const canManageGuides = can(OPS_PERMISSIONS.MANAGE_GUIDES);
   // FEAT-43 T1d: marcar guías para cambiar el estado de todos sus pedidos.
   const roleCanChange = puedeCambiarEstado(auth?.user?.role);
-  const canChangeStatus = useGuiasV23(roleCanChange) && roleCanChange && canManageGuides;
+  const v23 = useGuiasV23();
+  const canChangeStatus = v23 && roleCanChange && canManageGuides;
   // FEAT-39 T6: «Liquidar →» con el mismo acceso que la pantalla de Liquidaciones.
   const canLiquidate = hasPermission("VIEW_FINANCES") || can(OPS_PERMISSIONS.MANAGE_LIQUIDACIONES);
   // FEAT-39 T6 (6.10): fichas de los couriers para la columna «Tipo». Si fallan, el tipo sale sin ficha.
@@ -445,6 +446,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva, onCh
                     g.created_at,
                     card?.profile.defaultChargeType ?? null,
                     card?.name ?? g.courierName,
+                    v23,
                   );
                   const provider = guideProviderPending(g, ordersById);
                   const shalomPending = canManageGuides && provider.provider === "SHALOM" ? provider.pending : 0;
