@@ -2469,6 +2469,11 @@ export default function GuideDetailsModal({
         companyId={companyId || ""}
         guide={guide}
         reRegister={reRegisterShalom}
+        guiasV23={
+          pendingView && !reRegisterShalom
+            ? { withGuide: pendingView.departed, pending: pendingView.pending.length }
+            : null
+        }
         onClose={() => {
           setShalomModalOpen(false);
           setShalomTargets(null);

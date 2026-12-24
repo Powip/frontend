@@ -79,6 +79,7 @@ import {
   OrderDetailButton,
   OrderDetailModalProvider,
 } from "@/components/orders/OrderDetailModal";
+import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { ShippingCostCell } from "@/components/couriers/ShippingCostCell";
 import ShalomDocumentModal from "@/components/modals/ShalomDocumentModal";
 import ShalomOrderTrackingView from "@/components/tracking/ShalomOrderTrackingView";
@@ -197,6 +198,16 @@ const STICKY_FIRST_BODY = "sticky z-10 bg-background";
 const STICKY_RIGHT_HEAD = "sm:sticky z-20 bg-muted";
 const STICKY_RIGHT_BODY = "sm:sticky z-10 bg-background";
 
+/** Agencia de destino de un pedido de Shalom cuya oficina guardada es solo el nombre del courier. */
+export function shalomDestinationOffice(order: OrderHeader): string | null {
+  return isShalomCourier(order.shippingOffice) && order.shalomDestinationAgency ? order.shalomDestinationAgency : null;
+}
+
+/** Guía creada por la API (guarda la agencia de origen); una escrita a mano no la tiene. */
+function isShalomApiGuide(order: OrderHeader): boolean {
+  return isShalomCourier(order.courier) && !!order.externalTrackingNumber && !!order.shalomOriginAgency && order.shalomStatus !== "FALLIDO";
+}
+
 type TrackingFieldKey = (typeof TRACKING_FIELDS)[number]["key"];
 
 function trackingValuesOf(order: OrderHeader, keyHidden: boolean, revealedKey: string | null = null): Record<TrackingFieldKey, string> {
@@ -225,12 +236,17 @@ function TrackingInputCells({
   order,
   onSaved,
   onPaymentUpdated,
+  guiasV23 = false,
 }: {
   order: OrderHeader;
+  /** FEAT-43: los datos de una guía registrada por la API de Shalom son de solo lectura. */
+  guiasV23?: boolean;
   onSaved: (orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => void;
   onPaymentUpdated?: () => void;
 }) {
   const { auth } = useAuth();
+  const shalomOffice = shalomDestinationOffice(order);
+  const readOnly = guiasV23 && isShalomApiGuide(order);
   const keyLocked = isShippingKeyLocked(order);
   // Solo el dueño del negocio ve la clave sin aviso; el resto la abre con candado.
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -325,6 +341,23 @@ function TrackingInputCells({
             </TableCell>
           );
         }
+        // Shalom: `shippingOffice` guarda «Shalom»; la oficina del pedido es la agencia de destino.
+        if (key === "shippingOffice" && shalomOffice) {
+          return (
+            <TableCell key={key} className="px-2 py-2">
+              <span className="block w-28 truncate text-[11px]" title={shalomOffice}>{shalomOffice}</span>
+            </TableCell>
+          );
+        }
+        if (readOnly && !isKeyCol) {
+          return (
+            <TableCell key={key} className="px-2 py-2">
+              <span className="font-mono text-[11px]" title="Lo registró Shalom: para cambiarlo, vuelve a registrar el pedido.">
+                {values[key] || "-"}
+              </span>
+            </TableCell>
+          );
+        }
         return (
           <TableCell
             key={key}
@@ -381,6 +414,7 @@ interface TrackingGuide {
 
 export default function CourierTrackingView({ initialSearch }: { initialSearch?: string } = {}) {
   const { auth } = useAuth();
+  const guiasV23 = useGuiasV23();
   const guideQuery = useBusinessGuides<TrackingGuide>();
   const orderQuery = useBusinessOrders();
   const { guides } = guideQuery;
@@ -818,7 +852,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
         "Costo de envío": o.carrierShippingCost ? Number(o.carrierShippingCost) : 0,
         "Número de tracking": o.externalTrackingNumber || "-",
         "Código de envío": o.shippingCode || "-",
-        Oficina: o.shippingOffice || "-",
+        Oficina: shalomDestinationOffice(o) ?? (o.shippingOffice || "-"),
         "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || (o.hasShippingKey ? "Oculta" : "-"),
         "Link de rastreo": trackingUrlFor(o),
       };
@@ -949,6 +983,7 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                 onRefresh={fetchOrders}
                 onTrackingSaved={applyTrackingPatch}
                 onShippingCostSaved={applyShippingCostSaved}
+                guiasV23={guiasV23}
                 onViewDoc={setDocOrder}
               />
             </TabsContent>
@@ -1261,8 +1296,8 @@ export default function CourierTrackingView({ initialSearch }: { initialSearch?:
                                   return <CourierStatusBadge order={order} live={live} />;
                                 })()}
                               </TableCell>
-                              <ShippingCostCell order={order} onSaved={applyShippingCostSaved} />
-                              <TrackingInputCells order={order} onSaved={applyTrackingPatch} onPaymentUpdated={fetchOrders} />
+                              <ShippingCostCell order={order} onSaved={applyShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} />
+                              <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={applyTrackingPatch} onPaymentUpdated={fetchOrders} />
                               <TableCell className={`${STICKY_RIGHT_BODY} w-28 min-w-28 px-4 py-3 text-right`}>
                                 <div className="flex items-center justify-end gap-1">
                                   <Button
@@ -1486,6 +1521,7 @@ function CourierOrdersTab({
   onRefresh,
   onTrackingSaved,
   onShippingCostSaved,
+  guiasV23,
   onViewDoc,
 }: {
   courierName: string;
@@ -1495,6 +1531,7 @@ function CourierOrdersTab({
   onRefresh: () => void;
   onTrackingSaved: (orderId: string, patch: Partial<Record<TrackingFieldKey, string | null>>) => void;
   onShippingCostSaved: (orderId: string, patch: { carrierShippingCost: number }) => void;
+  guiasV23: boolean;
   onViewDoc: (order: OrderHeader) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -1581,7 +1618,7 @@ function CourierOrdersTab({
         "Costo de envío": o.carrierShippingCost ? Number(o.carrierShippingCost) : 0,
         "Número de tracking": o.externalTrackingNumber || "-",
         "Código de envío": o.shippingCode || "-",
-        Oficina: o.shippingOffice || "-",
+        Oficina: shalomDestinationOffice(o) ?? (o.shippingOffice || "-"),
         "Clave de envío": isShippingKeyLocked(o) ? "Bloqueada" : o.shippingKey || (o.hasShippingKey ? "Oculta" : "-"),
         "Link de rastreo": trackingUrlFor(o),
       };
@@ -1763,8 +1800,8 @@ function CourierOrdersTab({
                       <TableCell className="px-4 py-3 text-xs text-right tabular-nums whitespace-nowrap">
                         {money(getPendingPayment(order))}
                       </TableCell>
-                      <ShippingCostCell order={order} onSaved={onShippingCostSaved} />
-                      <TrackingInputCells order={order} onSaved={onTrackingSaved} onPaymentUpdated={onRefresh} />
+                      <ShippingCostCell order={order} onSaved={onShippingCostSaved} readOnly={guiasV23 && isShalomCourier(order.courier)} />
+                      <TrackingInputCells order={order} guiasV23={guiasV23} onSaved={onTrackingSaved} onPaymentUpdated={onRefresh} />
                       <TableCell className={`${STICKY_RIGHT_BODY} w-28 min-w-28 px-4 py-3 text-right`}>
                         <div className="flex items-center justify-end gap-1">
                           <Button

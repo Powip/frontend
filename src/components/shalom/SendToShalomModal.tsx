@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -55,6 +56,7 @@ import {
   AGENCY_SEARCH_MIN_CHARS,
 } from "@/components/shalom/useShalomAgencySearch";
 import ShalomDniRetryForm from "@/components/shalom/ShalomDniRetryForm";
+import { ShalomGuideNotice } from "@/components/guides-v23/ShalomGuideNotice";
 import ShalomManualRegisterForm from "@/components/shalom/ShalomManualRegisterForm";
 import { plainShalomErrorMessage } from "@/components/shalom/shalomProviderOutage";
 import { needsDniForDeclaracion } from "@/components/shalom/shalomPersonaNaturalFix";
@@ -136,6 +138,11 @@ interface SendToShalomModalProps {
   guide?: ShippingGuide | null;
   /** «Volver a registrar»: crea una guía nueva aunque el pedido ya tenga una (ya confirmado). */
   reRegister?: boolean;
+  /**
+   * FEAT-43: la empresa ve la versión 2.3 (casilla por pedido y «Ya lo registré» en todos). Cuántos pedidos de la guía ya
+   * tienen guía de Shalom y cuántos faltan registrar, para el aviso de arriba. Sin esto, la pantalla de siempre.
+   */
+  guiasV23?: { withGuide: number; pending: number } | null;
 }
 
 const extractRawShalomErrorMessage = (rawError: string): string => {
@@ -240,16 +247,26 @@ export default function SendToShalomModal({
   companyId: providedCompanyId,
   guide,
   reRegister = false,
+  guiasV23,
 }: SendToShalomModalProps) {
   const { auth } = useAuth();
   const companyId = providedCompanyId || auth?.company?.id;
   // Pedidos guardados con «Ya lo registré en Shalom» antes de enviar: salen del formulario y no se mandan.
   const [savedManually, setSavedManually] = useState<ReadonlySet<string>>(new Set());
   const refreshOnClose = useRef(false);
-  const orders = useMemo(
+  // FEAT-43: casilla por pedido. Sin marcar no se valida, no se cotiza y no se envía: sigue pendiente en la guía.
+  const [uncheckedIds, setUncheckedIds] = useState<ReadonlySet<string>>(new Set());
+  const listedOrders = useMemo(
     () => allOrders.filter((order) => !savedManually.has(order.id)),
     [allOrders, savedManually],
   );
+  const orders = useMemo(
+    () => (guiasV23 ? listedOrders.filter((order) => !uncheckedIds.has(order.id)) : listedOrders),
+    [guiasV23, listedOrders, uncheckedIds],
+  );
+  useEffect(() => {
+    if (open) setUncheckedIds(new Set());
+  }, [open]);
   const [originAgencies, setOriginAgencies] = useState<Agency[]>([]);
   const [originSearch, setOriginSearch] = useState<string>("");
   const [originAgency, setOriginAgency] = useState<string>("");
@@ -1116,7 +1133,7 @@ export default function SendToShalomModal({
       });
       toast.success(`Pedido ${order.orderNumber} marcado como registrado en Shalom.`);
       refreshOnClose.current = true;
-      if (orders.length === 1) {
+      if (listedOrders.length === 1) {
         handleClose();
         return;
       }
@@ -1170,7 +1187,7 @@ export default function SendToShalomModal({
     });
 
   const allDestinationsSet = useMemo(() => {
-    if (!originAgency) return false;
+    if (!originAgency || orders.length === 0) return false;
     return orders.every((order) => {
       const data = shipmentsData[order.id];
       return (
@@ -1400,7 +1417,7 @@ export default function SendToShalomModal({
           {/* Contenido scrolleable */}
           <div className="flex-1 overflow-y-auto min-h-0">
             <div className="p-6 space-y-6">
-              {orders.length === 0 ? (
+              {listedOrders.length === 0 ? (
                 <div className="py-20 text-center text-slate-400 dark:text-slate-500">
                   No hay pedidos seleccionados
                 </div>
@@ -1589,6 +1606,14 @@ export default function SendToShalomModal({
                       </div>
                     </div>
                   )}
+                  {guiasV23 && (
+                    <ShalomGuideNotice
+                      guideNumber={guide?.guideNumber}
+                      toRegister={listedOrders.length}
+                      withGuide={guiasV23.withGuide}
+                      stillPending={Math.max(0, guiasV23.pending - allOrders.length)}
+                    />
+                  )}
                   {/* Configuración Global */}
                   <div className="bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-xl p-6 mb-8 space-y-6">
                     <div className="relative">
@@ -1744,9 +1769,41 @@ export default function SendToShalomModal({
                       Destino y Detalles por Orden
                     </h3>
 
-                    {orders.map((order) => {
+                    {listedOrders.map((order) => {
                       const data = shipmentsData[order.id] || {};
                       const details = data.packageDetails || {};
+                      const checked = !guiasV23 || !uncheckedIds.has(order.id);
+                      const checkbox = guiasV23 && (
+                        <Checkbox
+                          checked={checked}
+                          disabled={sending}
+                          aria-label={`Registrar ahora el pedido ${order.orderNumber}`}
+                          onCheckedChange={(value) =>
+                            setUncheckedIds((prev) => {
+                              const next = new Set(prev);
+                              if (value) next.delete(order.id);
+                              else next.add(order.id);
+                              return next;
+                            })
+                          }
+                        />
+                      );
+                      if (!checked)
+                        return (
+                          <Card
+                            key={order.id}
+                            className="border-slate-200 dark:border-slate-700 dark:bg-slate-800"
+                          >
+                            <CardContent className="px-6 py-4">
+                              <h4 className="flex items-center gap-2 text-lg font-bold text-slate-800 dark:text-slate-100">
+                                {checkbox}#{order.orderNumber}
+                              </h4>
+                              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                No se registra ahora. Sigue pendiente en la guía.
+                              </p>
+                            </CardContent>
+                          </Card>
+                        );
 
                       return (
                         <Card
@@ -1758,9 +1815,18 @@ export default function SendToShalomModal({
                               {/* Info Cliente */}
                               <div className="lg:col-span-4 space-y-6 border-r dark:border-slate-700 pr-8">
                                 <div>
-                                  <h4 className="font-bold text-lg text-slate-800 dark:text-slate-100">
-                                    #{order.orderNumber}
+                                  <h4 className="flex items-center gap-2 font-bold text-lg text-slate-800 dark:text-slate-100">
+                                    {checkbox}
+                                    <span>#{order.orderNumber}</span>
                                   </h4>
+                                  {guiasV23 && order.shalomStatus !== "FALLIDO" && (
+                                    <ShalomManualRegisterForm
+                                      idPrefix={`shalom-pre-${order.id}`}
+                                      initialGuideNumber={order.externalTrackingNumber || order.external_tracking_number}
+                                      disabled={sending}
+                                      onSubmit={(guideNumber, code) => handleManualBeforeSend(order, guideNumber, code)}
+                                    />
+                                  )}
                                   {order.shalomStatus === "FALLIDO" && (
                                     <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                                       Este pedido ya falló antes. Si lo registraste a mano en Shalom Pro, guarda
@@ -2176,6 +2242,13 @@ export default function SendToShalomModal({
                         )}
                       </Button>
                     </div>
+                    {guiasV23 && !allDestinationsSet && (
+                      <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                        {orders.length === 0
+                          ? "Marca al menos un pedido para continuar."
+                          : "Completa los campos marcados FALTANTE para continuar."}
+                      </p>
+                    )}
                   </div>
                 </>
               )}

@@ -255,6 +255,27 @@ describe('CustomerServiceModal: tracked status transitions', () => {
 
 });
 
+describe('FEAT-43 · correcciones de Seguimiento con Shalom', () => {
+  it('muestra el número de la guía (no la serie), «En destino» sin fecha, detiene los días y bloquea Liberar en un entregado', async () => {
+    jest.mocked(useAuth).mockReturnValue({ auth: { accessToken: 'token', company: { id: 'company-a', stores: [] }, user: { id: 'user-a' } }, hasPermission: () => false } as any);
+    const trackShalomGuide = require('@/services/shalomService').trackShalomGuide;
+    trackShalomGuide.mockReset().mockResolvedValue({ statuses: { data: {
+      registrado: { fecha: '2026-12-18 19:46:17' }, origen: { fecha: '2026-12-18 19:46:17' },
+      transito: { fecha: '2026-12-19 19:46:17', completo: true }, destino: { fecha: null, completo: true }, reparto: null, entregado: null } } });
+    const view = setup({ ...base, status: 'ENTREGADO', guideNumber: 'GE-1', courier: 'Shalom', shalomSerie: 'V303', externalTrackingNumber: '108885262', shalomStatus: 'EN_DESTINO' }, {});
+    const impl = axios.get.getMockImplementation();
+    axios.get.mockImplementation((url: string) => url.includes('/shipping-guides/order/') ? Promise.resolve({ data: { id: 'guide-1' } }) : impl(url));
+    const guide = { id: 'guide-1', guideNumber: 'GE-1', courierName: 'Shalom', status: 'APROBADA', deliveryZone: 'LIMA', created_at: '2026-12-18T15:00:00.000Z', daysSinceCreated: 40 } as any;
+    view.rerender(<CustomerServiceModal open orderId="order-1" onClose={jest.fn()} hideCallManagement shippingGuide={guide} initialTab="seguimiento" />);
+
+    expect(await screen.findByText(/Lo último que informó Shalom es/)).toHaveTextContent('«En destino»');
+    expect(screen.getByText('N° de orden').nextElementSibling).toHaveTextContent('108885262');
+    expect(screen.getByText(/Días en tránsito/).nextElementSibling).toHaveTextContent('Entregado');
+    expect(screen.queryByText('VENCIDO')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Liberar de guía actual/ })).toBeDisabled();
+  });
+});
+
 describe('FEAT-40 F5 · modal de etiquetas', () => {
   const QUESTION = '¿Se imprimió correctamente el recibo?';
   const pending = { ...base, status: 'PENDIENTE' };

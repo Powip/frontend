@@ -209,6 +209,7 @@ jest.mock('@/components/ui/dialog', () => {
 
 // Mock mínimo de lucide-react para no compilar SVGs en tests
 jest.mock('lucide-react', () => ({
+  CheckIcon: () => null,
   Loader2: () => null,
   Truck: () => null,
   AlertCircle: () => null,
@@ -2312,6 +2313,65 @@ describe('SendToShalomModal — solo parte de la guía y «Ya lo registré» ant
     expect(sendPayloads()).toHaveLength(0);
     // El padre se recarga al cerrar, no mientras el formulario sigue abierto.
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('SendToShalomModal — FEAT-43 casilla por pedido', () => {
+  const OTHER = { ...MOCK_ORDER, id: 'order-otro', orderNumber: 'ORD-002' };
+  const props = { orders: [MOCK_ORDER, OTHER], guide: { id: 'guide-1', guideNumber: 'GE-1', orderIds: ['order-abc', 'order-otro'] } } as never;
+
+  beforeEach(() => {
+    mockAxiosPost.mockReset();
+    mockAuthGet.mockImplementation(delegateAuthGet);
+    mockAuthPost.mockImplementation(delegateAuthPost);
+  });
+
+  it('sin la versión 2.3 no hay casillas ni aviso, y «Ya lo registré» solo sale en los fallidos', async () => {
+    await renderModal(props);
+    expect(screen.queryByRole('checkbox', { name: /Registrar ahora/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('shalom-guide-notice')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ya lo registré en Shalom' })).not.toBeInTheDocument();
+  });
+
+  it('un pedido desmarcado queda pendiente y no se manda', async () => {
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    const { user } = await setupValidForm({ ...(props as object), orders: [MOCK_ORDER], guiasV23: { withGuide: 12, pending: 4 } } as never);
+    const box = screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-001' });
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(screen.getByText('No se registra ahora. Sigue pendiente en la guía.')).toBeInTheDocument();
+    expect(screen.getByText('Marca al menos un pedido para continuar.')).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
+    expect(send).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-001' }));
+    expect(send).toBeEnabled();
+    await user.click(send);
+    await waitFor(() =>
+      expect(mockAxiosPost.mock.calls.filter(([url]) => String(url).includes('send-to-shalom'))).toHaveLength(1),
+    );
+  });
+
+  it('solo valida y envía los marcados', async () => {
+    mockAxiosPost.mockResolvedValue({ data: { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] } });
+    // El segundo pedido no tiene agencia elegida: marcado frenaría el envío; desmarcado, no.
+    (axios.get as jest.Mock).mockResolvedValue({ data: { success: true, data: [MOCK_AGENCY] } });
+    const user = userEvent.setup();
+    await renderModal({ ...(props as object), guiasV23: { withGuide: 0, pending: 2 } } as never);
+    await user.click(screen.getByRole('checkbox', { name: 'Registrar ahora el pedido ORD-002' }));
+    await fillValidForm(user);
+    await user.click(screen.getByRole('button', { name: /confirmar y enviar a shalom/i }));
+    await waitFor(() => {
+      const call = mockAxiosPost.mock.calls.find(([url]) => String(url).includes('send-to-shalom'));
+      expect((call?.[1] as { onlyOrderIds?: string[] }).onlyOrderIds).toEqual(['order-abc']);
+    });
+  });
+
+  it('el aviso dice la guía, cuántos se registran y cuántos no aparecen; «Ya lo registré» sale en todos', async () => {
+    await renderModal({ ...(props as object), guiasV23: { withGuide: 12, pending: 4 } } as never);
+    const notice = screen.getByTestId('shalom-guide-notice');
+    expect(notice).toHaveTextContent('GE-1: 2 pedidos por registrar.');
+    expect(notice).toHaveTextContent('12 ya tienen guía vigente y no aparecen aquí. Otros 2 siguen pendientes en la guía.');
+    expect(screen.getAllByRole('button', { name: 'Ya lo registré en Shalom' })).toHaveLength(2);
   });
 });
 
