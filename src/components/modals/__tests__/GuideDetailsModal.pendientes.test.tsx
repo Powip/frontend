@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import axios from "@/lib/axiosAuth";
@@ -51,6 +52,8 @@ const orderStatuses: Record<string, string> = { "order-4": "ENTREGADO" };
 const auth = (accessToken: string) =>
   ({ auth: { accessToken, company: { id: "company-1", name: "Empresa", stores: [] }, user: { id: "user-1" } } }) as unknown as ReturnType<typeof useAuth>;
 
+const Providers = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
+
 function setup(props: { initialAction?: "shalom"; guide?: Partial<ShippingGuide> } = {}) {
   const guide = { ...baseGuide, ...props.guide };
   jest.mocked(axios.get).mockImplementation(async (url) => {
@@ -60,7 +63,7 @@ function setup(props: { initialAction?: "shalom"; guide?: Partial<ShippingGuide>
     return { data: receipt(id, statuses[id], orderStatuses[id]) };
   });
   const onClose = jest.fn();
-  const view = render(<GuideDetailsModal open guideId="guide-1" onClose={onClose} initialAction={props.initialAction} />);
+  const view = render(<GuideDetailsModal open guideId="guide-1" onClose={onClose} initialAction={props.initialAction} />, { wrapper: Providers });
   return { ...view, onClose, guide };
 }
 
