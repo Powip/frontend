@@ -44,6 +44,7 @@ import CambiarEstadoModal from "@/components/operaciones/estado-manual/CambiarEs
 import { MAX_PEDIDOS_ESTADO, puedeCambiarEstado } from "@/components/operaciones/estado-manual/estadoManual";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { guideShippingCost, type GuideShippingCost } from "./guideShippingCost";
+import { guideAmountToCollect } from "@/utils/guideOrderBalance";
 import { guideProviderPending } from "./guideProviderPending";
 
 /** FEAT-39 T2/T6 — de dónde sale el costo de envío de la guía (columna «Costo envío», etiquetas del mockup). */
@@ -93,7 +94,7 @@ const ALL_STATUSES = Object.keys(GUIDE_STATUS_LABEL) as GuideStatus[];
 const STALE_CREADA_HOURS = 24;
 const ITEMS_PER_PAGE = 15;
 
-function money(n?: number | null): string {
+function money(n?: number | string | null): string {
   if (n === undefined || n === null) return "-";
   return `S/ ${Number(n).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -511,7 +512,7 @@ function GuiasActivasContent({ selectedIds, onSelectedChange, onSendToOlva, onCh
                         })()}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-red-600">
-                        {money(g.amountToCollect)}
+                        {money(guideAmountToCollect(g, ordersById))}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {(() => {

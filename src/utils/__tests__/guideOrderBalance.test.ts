@@ -1,4 +1,4 @@
-import { advanceRowsFromSales, advancesAwaitingApproval, guideOrderBalance } from "../guideOrderBalance";
+import { advanceRowsFromSales, advancesAwaitingApproval, guideAmountToCollect, guideOrderBalance } from "../guideOrderBalance";
 
 describe("guideOrderBalance", () => {
   it("resta del total solo los adelantos aprobados (PAID)", () => {
@@ -142,5 +142,24 @@ describe("advanceRowsFromSales", () => {
     const [row] = advanceRowsFromSales([{ id: "1", orderNumber: "ORD-1", awaitingApprovalAmount: 20 }]);
 
     expect(row.pending).toBe(0);
+  });
+});
+
+describe("guideAmountToCollect", () => {
+  const orders = new Map([
+    ["a", { grandTotal: "115.00", payments: [{ amount: 30, status: "PAID" }, { amount: 85, status: "PAID" }] }],
+    ["b", { grandTotal: 179, payments: [{ amount: "40.10", status: "PAID" }, { amount: 50, status: "PENDING" }] }],
+    ["sinPagos", { grandTotal: 20 }],
+  ]);
+
+  it("suma el saldo de hoy: un pago aprobado después de crear la guía ya resta", () => {
+    expect(guideAmountToCollect({ amountToCollect: 224, orderIds: ["a", "b"] }, orders)).toBe(138.9);
+    expect(guideAmountToCollect({ amountToCollect: 85, orderIds: ["a"] }, orders)).toBe(0);
+  });
+
+  it("usa el monto guardado si falta cargar un pedido o sus pagos", () => {
+    expect(guideAmountToCollect({ amountToCollect: 224, orderIds: ["a", "x"] }, orders)).toBe(224);
+    expect(guideAmountToCollect({ amountToCollect: 20, orderIds: ["sinPagos"] }, orders)).toBe(20);
+    expect(guideAmountToCollect({ amountToCollect: null, orderIds: [] }, orders)).toBeNull();
   });
 });

@@ -265,7 +265,7 @@ export function PorRecogerTab() {
                     {porQueSigueAhi(o)}
                     {o.entregadoAMano && (
                       <p className="mt-1 text-xs text-[#8a3f05] dark:text-amber-300">
-                        Marcado entregado a mano. {o.courierName} dice que sigue en agencia.
+                        Figura como entregado, pero {o.courierName} dice que sigue en agencia.
                       </p>
                     )}
                   </TableCell>

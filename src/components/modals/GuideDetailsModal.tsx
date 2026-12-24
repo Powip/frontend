@@ -1245,7 +1245,7 @@ export default function GuideDetailsModal({
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
           ) : guide ? (
-            <div className="space-y-4 py-4">
+            <div className="min-w-0 space-y-4 py-4">
               {/* Header con número y estado */}
               <div className="flex items-center justify-between">
                 <div>
@@ -1464,8 +1464,8 @@ export default function GuideDetailsModal({
 
               {/* Lista de pedidos con detalles */}
               <div className="border rounded-lg overflow-hidden">
-                <div className="bg-muted/50 px-3 py-2 border-b flex items-center justify-between">
-                  <h4 className="font-medium flex items-center gap-2">
+                <div className="bg-muted/50 px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-medium flex items-center gap-2 whitespace-nowrap">
                     <Package className="h-4 w-4" />
                     Pedidos ({ordersDetails.length})
                     {/* ✅ AGREGAR CONTADOR DE ESTADOS */}
@@ -1562,7 +1562,7 @@ export default function GuideDetailsModal({
                       </div>
                     )}
                   </h4>
-                  <div className="flex items-center gap-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       className="h-4 w-4 rounded border-gray-300 mr-2"
@@ -1580,7 +1580,7 @@ export default function GuideDetailsModal({
                         }
                       }}
                     />
-                    <span className="text-muted-foreground mr-2">
+                    <span className="text-muted-foreground mr-2 whitespace-nowrap">
                       Seleccionar todos
                     </span>
                     <Button

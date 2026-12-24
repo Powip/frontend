@@ -93,3 +93,16 @@ export function advanceRowsFromSales(
       : [],
   );
 }
+
+/**
+ * Por cobrar de una guía con los pagos de hoy, igual que su detalle. `amountToCollect` queda fijo al crear la guía:
+ * solo se usa si falta cargar algún pedido o sus pagos.
+ */
+export function guideAmountToCollect(
+  guide: { amountToCollect?: number | string | null; orderIds?: string[] },
+  ordersById: ReadonlyMap<string, GuideBalanceOrder>,
+): number | string | null | undefined {
+  const orders = (guide.orderIds ?? []).map((id) => ordersById.get(id));
+  if (!orders.length || orders.some((order) => !Array.isArray(order?.payments))) return guide.amountToCollect;
+  return orders.reduce((sum, order) => sum + Math.round(guideOrderBalance(order!).pending * 100), 0) / 100;
+}
