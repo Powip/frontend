@@ -74,6 +74,17 @@ describe("parseProducto", () => {
     const p = parseProducto("POLO BASICO");
     expect([p.raiz, p.modelo, p.largo, p.color, p.talla]).toEqual(["POLO", "BASICO", "", "", ""]);
   });
+  it("nombres de Shopify con separadores y atributo «Variante»", () => {
+    const a = parseProducto("Polo Aura · Blanco · M");
+    expect([a.modeloCompleto, a.color, a.talla]).toEqual(["POLO AURA", "BLANCO", "M"]);
+    const b = parseProducto("Jean Slim Hombre Azul / 30");
+    expect([b.modeloCompleto, b.talla]).toEqual(["JEAN SLIM HOMBRE AZUL", "30"]);
+    const c = parseProducto("Casaca Rompevientos", { Variante: "Negro / L" });
+    expect([c.modeloCompleto, c.color, c.talla]).toEqual(["CASACA ROMPEVIENTOS", "NEGRO", "L"]);
+    const d = parseProducto("Jean Slim Hombre", { Variante: "Azul · 32" });
+    expect([d.color, d.talla]).toEqual(["AZUL", "32"]);
+  });
+
   it("ordena tallas en su orden natural", () => {
     expect(["M", "30", "26", "S", "XL", "28"].sort(compareTalla)).toEqual([
       "26",

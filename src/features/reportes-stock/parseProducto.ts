@@ -34,11 +34,33 @@ function attr(attributes: Record<string, unknown> | null | undefined, keys: stri
   return "";
 }
 
+const SEPARADOR_RE = /\s[·/|]\s/;
+const SEPARADOR_TOKEN_RE = /^[·/|]$/;
+
+/** Shopify a veces manda un solo atributo «Variante: Negro / L» o «Azul · 32»: color y talla juntos. */
+function variante(attributes: Record<string, unknown> | null | undefined): {
+  color: string;
+  talla: string;
+} {
+  for (const [key, value] of Object.entries(attributes ?? {})) {
+    if (key.trim().toLocaleLowerCase("es") !== "variante") continue;
+    const partes = clean(value)
+      .split(/\s*[·/|]\s*/)
+      .filter((parte) => parte && !isDefaultTitle(parte));
+    const ultima = partes[partes.length - 1] ?? "";
+    if (partes.length > 1 && TALLA_RE.test(ultima))
+      return { color: partes.slice(0, -1).join(" "), talla: ultima };
+    return { color: partes.join(" "), talla: "" };
+  }
+  return { color: "", talla: "" };
+}
+
 export function parseProducto(
   name: string | null | undefined,
   attributes?: Record<string, unknown> | null,
 ): ProductoPartes {
-  const tokens = clean(name).split(" ").filter(Boolean);
+  const nombre = clean(name);
+  const tokens = nombre.split(" ").filter((token) => token && !SEPARADOR_TOKEN_RE.test(token));
   const largoIndex = tokens.findIndex((token) => LARGO_RE.test(token));
 
   let largo = "";
@@ -55,13 +77,24 @@ export function parseProducto(
   if (last && TALLA_RE.test(last)) {
     tallaName = last;
     after = after.slice(0, -1);
+  } else if (largoIndex < 0 && SEPARADOR_RE.test(nombre)) {
+    // «Polo Aura · Blanco · M» / «Jean Slim Hombre Azul / 30»: lo que va antes del primer separador es el modelo.
+    const segmentos = nombre.split(SEPARADOR_RE).map((parte) => parte.trim());
+    const ultimo = segmentos[segmentos.length - 1];
+    if (segmentos.length > 1 && TALLA_RE.test(ultimo)) {
+      tallaName = ultimo;
+      segmentos.pop();
+    }
+    before = (segmentos[0] ?? "").split(" ").filter(Boolean);
+    after = segmentos.slice(1).join(" ").split(" ").filter(Boolean);
   } else if (largoIndex < 0 && tokens.length > 2 && TALLA_RE.test(tokens[tokens.length - 1])) {
     tallaName = tokens[tokens.length - 1];
     before = tokens.slice(0, -1);
   }
 
-  const color = attr(attributes, COLOR_KEYS) || after.join(" ");
-  const talla = attr(attributes, TALLA_KEYS) || tallaName;
+  const deVariante = variante(attributes);
+  const color = attr(attributes, COLOR_KEYS) || deVariante.color || after.join(" ");
+  const talla = attr(attributes, TALLA_KEYS) || deVariante.talla || tallaName;
   const raiz = before[0] ?? "";
   const modelo = before.slice(1).join(" ");
   return {
