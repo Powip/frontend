@@ -235,6 +235,29 @@ function construirHojaBusqueda(libro: ExcelJSType.Workbook, filas: FilaStock[]):
         },
       ],
     });
+  // Protección: solo se pueden escribir las celdas amarillas (B3:G3).
+  // Sin contraseña (se quita desde Revisar > Desproteger hoja), pero no se puede
+  // ordenar, filtrar, borrar filas ni pisar las fórmulas por accidente.
+  for (let c = 2; c <= 7; c++) hoja.getCell(3, c).protection = { locked: false };
+  // En ExcelJS true = permitido, false = prohibido.
+  const proteccion = {
+    objects: true,
+    scenarios: true,
+    sort: false,
+    autoFilter: false,
+    insertRows: false,
+    insertColumns: false,
+    deleteRows: false,
+    deleteColumns: false,
+    formatCells: false,
+    selectLockedCells: true,
+    selectUnlockedCells: true,
+    formatColumns: true,
+    formatRows: true,
+  };
+  // protect() arma el modelo al instante (la promesa solo se resuelve); no hace falta esperar.
+  void hoja.protect("", proteccion);
+  void datos.protect("", proteccion);
   libro.calcProperties = { fullCalcOnLoad: true };
 }
 

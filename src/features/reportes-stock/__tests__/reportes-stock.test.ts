@@ -220,6 +220,11 @@ describe("Excel de stock", () => {
     expect(hoja.getCell("H8").value).toMatchObject({ result: "FLU-A-AZ-26" });
     expect(hoja.getCell("I8").value).toMatchObject({ result: 129.9 });
     expect(hoja.getCell("B3").dataValidation).toBeTruthy();
+    // protegida: no se ordena ni se pisan fórmulas; solo B3:G3 se escribe
+    expect((hoja as unknown as { sheetProtection?: object }).sheetProtection).toMatchObject({ sheet: true });
+    expect(hoja.autoFilter).toBeFalsy();
+    expect(hoja.getCell("G3").protection).toMatchObject({ locked: false });
+    expect(hoja.getCell("B8").protection?.locked).not.toBe(false);
     // sin macros: el libro se arma como .xlsx y la búsqueda son fórmulas
     expect(leido.getWorksheet("Datos")?.state).toBe("hidden");
     const matriz = leido.getWorksheet("Tallas por modelo");
