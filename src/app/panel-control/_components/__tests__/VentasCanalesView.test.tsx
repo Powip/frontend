@@ -23,6 +23,10 @@ import { DEFAULT_PANEL_STATE } from "@/features/panel-control/shared/state/panel
 import { PanelShell } from "../shell/PanelShell";
 
 const toastInfo = jest.fn();
+// El bloque «Ventas por modelo» pide pedidos con la sesión: se prueba aparte (VentasPorModeloPanel.test).
+jest.mock("@/features/reportes-stock/VentasPorModeloPanel", () => ({
+  VentasPorModeloPanel: () => null,
+}));
 jest.mock("sonner", () => ({
   toast: { info: (...args: unknown[]) => toastInfo(...args), success: jest.fn(), error: jest.fn() },
 }));
