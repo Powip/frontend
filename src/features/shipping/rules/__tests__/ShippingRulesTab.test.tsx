@@ -3,6 +3,8 @@ import ShippingRulesTab from "../ShippingRulesTab";
 import { deleteShippingRule, listShippingRules, quoteShipping, saveShippingRule } from "../../shippingService";
 import type { ShippingRule, ShippingRulesList } from "../../types";
 
+const mockGuiasV23 = jest.fn(() => false);
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockGuiasV23() }));
 jest.mock("../../shippingService", () => ({
   ...jest.requireActual("../../shippingService"),
   listShippingRules: jest.fn(),

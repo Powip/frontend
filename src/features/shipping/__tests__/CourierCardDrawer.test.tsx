@@ -4,6 +4,8 @@ import { createTariffVersion, getCourierCard, listDestinations, listShippingZone
 import { dayLabel, limaToday } from "../couriers/format";
 import { card, tariff } from "./courierFixtures";
 
+const mockGuiasV23 = jest.fn(() => false);
+jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => mockGuiasV23() }));
 jest.mock("../shippingService", () => ({
   ...jest.requireActual("../shippingService"),
   getCourierCard: jest.fn(),

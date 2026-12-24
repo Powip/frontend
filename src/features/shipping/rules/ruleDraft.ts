@@ -55,6 +55,7 @@ export const MODE_OPTIONS: { value: ChargeMode | ""; label: string; hint: string
   { value: "COURIER", label: "Igual al courier", hint: "Cobras lo que te cobra el courier elegido, según su ficha." },
   { value: "COURIER_PLUS", label: "Courier + monto", hint: "Lo que te cobra el courier más un monto fijo." },
   { value: "MARKETPLACE", label: "Lo cobra el marketplace", hint: "El marketplace le cobra el envío al cliente; tú no cobras." },
+  { value: "CUSTOMER", label: "Cliente paga al recibir", hint: "En agencia, el cliente le paga el envío al courier. A domicilio, el courier se lo cobra con el saldo." },
   { value: "", label: "Por coordinar", hint: "Cada venta pide el monto: no hay un cobro automático." },
 ];
 
@@ -68,8 +69,8 @@ export function emptyException(kind: ExceptionKind): ExceptionDraft {
   return { uid: newUid(), kind, courierId: "", districtKeys: [], agencyKey: "", agencyName: "", action: "CHARGE", amount: "" };
 }
 
-/** «Gratis desde» no aplica a «Envío gratis» ni a «Lo cobra el marketplace» (el campo no se muestra). */
-export const usesFreeFrom = (mode: RuleDraft["mode"]) => mode !== "FREE" && mode !== "MARKETPLACE";
+/** «Gratis desde» no aplica a «Envío gratis», «Lo cobra el marketplace» ni «Cliente paga al recibir» (el campo no se muestra). */
+export const usesFreeFrom = (mode: RuleDraft["mode"]) => mode !== "FREE" && mode !== "MARKETPLACE" && mode !== "CUSTOMER";
 
 /** `offered`: ids de los couriers que se pueden ofrecer; los habilitados que ya no están (inactivos) se sueltan. */
 export function draftFromRule(rule: ShippingRule | null, offered?: string[]): RuleDraft {
@@ -208,8 +209,11 @@ export function ruleSummary(rule: ShippingRule | null): string {
     case "MARKETPLACE":
       parts.push("Lo cobra el marketplace");
       break;
+    case "CUSTOMER":
+      parts.push("Cliente paga al recibir");
+      break;
   }
-  if (rule.freeFrom != null && rule.mode !== "FREE" && rule.mode !== "MARKETPLACE") parts.push(`gratis desde ${soles(rule.freeFrom)}`);
+  if (rule.freeFrom != null && usesFreeFrom(rule.mode ?? "")) parts.push(`gratis desde ${soles(rule.freeFrom)}`);
   if (rule.exceptions.length) parts.push(rule.exceptions.length === 1 ? "1 excepción" : `${rule.exceptions.length} excepciones`);
   return parts.join(" · ");
 }
