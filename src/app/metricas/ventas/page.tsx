@@ -17,6 +17,7 @@ import {
   Tooltip,
   Legend,
 } from "recharts";
+import { VentasPorProductoCard } from "@/features/reportes-stock/VentasPorProductoCard";
 import { PeriodSelector } from "@/components/dashboard/PeriodSelector";
 import { parseISO, subDays, differenceInDays } from "date-fns";
 
@@ -87,7 +88,7 @@ export default function MetricasVentasPage() {
   };
 
   // Keep all scoped orders available for the previous-period comparison.
-  const { kpi, weeklyData, topProducts } = useMemo(() => {
+  const { kpi, weeklyData, topProducts, periodOrders } = useMemo(() => {
     if (!fromDate || !toDate) {
       return {
         kpi: {
@@ -101,6 +102,7 @@ export default function MetricasVentasPage() {
         } satisfies KpiData,
         weeklyData: [] as WeeklyChannelData[],
         topProducts: [] as TopProduct[],
+        periodOrders: [] as any[],
       };
     }
     const start = parseISO(fromDate);
@@ -207,7 +209,7 @@ export default function MetricasVentasPage() {
         revenue: stats.revenue,
         color: TOP_PRODUCT_COLORS[idx % TOP_PRODUCT_COLORS.length],
       }));
-    return { kpi, weeklyData: weeks, topProducts: sorted };
+    return { kpi, weeklyData: weeks, topProducts: sorted, periodOrders };
   }, [orders, fromDate, toDate]);
 
   // Percentage change helper
@@ -536,6 +538,10 @@ export default function MetricasVentasPage() {
               )}
             </div>
           </div>
+
+          {!loading && (
+            <VentasPorProductoCard orders={periodOrders} moneda={currencyPrefix} />
+          )}
         </>
       )}
     </div>
