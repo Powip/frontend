@@ -1,5 +1,6 @@
 import axiosAuth from "@/lib/axiosAuth";
 import { GATEWAY } from "@/lib/gateway";
+import type { DeliveryRouteMoney } from "./deliveryLinksService";
 
 // Entrega validada (7-dic): «¿La entrega está conforme?». Lo que registra el repartidor queda «Entregado, por validar»
 // hasta que la tienda lo aprueba o lo rechaza con un motivo. API de ms-ventas: /delivery-links/reviews y
@@ -33,6 +34,30 @@ export interface DeliveryReviewListItem {
   pendingPayments: number;
   photos: number;
   photo?: DeliveryPhotoStatus;
+  /** Lo que debía cobrar el repartidor y lo que cobró. */
+  toCollect: number;
+  collected: number;
+}
+
+/** El cliente pagó menos que el saldo y el repartidor pide permiso para entregar. */
+export interface ShortCollection {
+  orderId: string;
+  orderNumber: string;
+  clientName: string | null;
+  linkId: string;
+  linkLabel: string;
+  driverName: string;
+  courierName: string;
+  toCollect: number;
+  collected: number;
+  missing: number;
+}
+
+export interface DeliveryReviewList {
+  items: DeliveryReviewListItem[];
+  pending: number;
+  routes?: DeliveryRouteMoney[];
+  shortCollections?: ShortCollection[];
 }
 
 export interface CashDeposit {
@@ -139,13 +164,15 @@ export interface DeliveryReviewDetail {
 const base = () => `${process.env.NEXT_PUBLIC_API_VENTAS || GATEWAY.ventas}/delivery-links`;
 
 export async function listDeliveryReviews(scope: "pending" | "all" = "pending") {
-  const { data } = await axiosAuth.get<{ items: DeliveryReviewListItem[]; pending: number }>(
-    `${base()}/reviews`,
-    {
-      params: { scope },
-    },
-  );
+  const { data } = await axiosAuth.get<DeliveryReviewList>(`${base()}/reviews`, {
+    params: { scope },
+  });
   return data;
+}
+
+/** Autoriza entregar cobrando menos. `missing` es el monto que se ve en pantalla: si cambió, responde 409. */
+export async function authorizeShortCollection(linkId: string, orderId: string, missing: number) {
+  await axiosAuth.post(`${base()}/${linkId}/orders/${orderId}/authorize-short`, { missing });
 }
 
 export async function getDeliveryReview(orderId: string) {

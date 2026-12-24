@@ -169,6 +169,51 @@ export async function createDeliveryLink(input: CreateDeliveryLinkInput) {
   return data;
 }
 
+/** Dinero de una ruta (FEAT-43 T5): solo el efectivo se rinde; Yape y Plin van directo a la tienda. */
+export interface DeliveryRouteMoney {
+  linkId: string;
+  active: boolean;
+  collected: number;
+  direct: number;
+  cash: number;
+  deposited: number;
+  approved: number;
+  toRender: number;
+  /** Lo que no pagaron los clientes de los pedidos entregados. */
+  shortage: number;
+  deposits: Array<{
+    id: string;
+    amount: number;
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    proofUrl: string;
+  }>;
+}
+
+export interface DeliveryRouteOrder {
+  linkId: string;
+  orderId: string;
+  orderNumber: string;
+  status: string;
+  orderStatus: string;
+  reviewStatus: "PENDING" | "APPROVED" | "REJECTED" | null;
+  clientName: string | null;
+  district: string | null;
+  photos: number;
+  code: "ready" | "locked" | "missing" | "void" | "used";
+  toCollect: number;
+  collected: number;
+  shortRequested: boolean;
+}
+
+/** Pedidos y dinero de varios links (hasta 50) en una sola llamada. No trae la URL del link. */
+export async function listDeliveryRouteOrders(linkIds: string[]) {
+  const { data } = await axiosAuth.get<{
+    orders: DeliveryRouteOrder[];
+    routes: DeliveryRouteMoney[];
+  }>(`${base()}/orders`, { params: { linkIds: linkIds.join(",") } });
+  return data;
+}
+
 /** Detalle con la URL del link (solo si sigue activo). Cada consulta queda auditada en ms-ventas. */
 export async function getDeliveryLink(id: string) {
   const { data } = await axiosAuth.get<{
