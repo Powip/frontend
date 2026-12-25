@@ -18,7 +18,8 @@ import ConversationPills from "./ConversationPills";
 import { INDICATOR_PARAMS, type InboxIndicator } from "./InboxIndicators";
 import { contactLabel, relativeTime } from "./format";
 import { StoreBadge } from "./ChatHeader";
-import { formatWait, initials, waitMinutes, waitTone } from "./conversationWait";
+import { formatWait, waitMinutes, waitTone } from "./conversationWait";
+import { ContactAvatar } from "./ContactAvatar";
 import { PresenceFlag, usePresenceViewers } from "./Presence";
 import QueueBar, { StoreDot } from "./QueueBar";
 import type { ChatQueue } from "@/types/crmQueues";
@@ -393,12 +394,11 @@ export default function ConversationList({
                   tone === "warn" && c.id !== selectedId && "border-l-amber-400",
                 )}
               >
-                <span
-                  aria-hidden
-                  className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-teal-100 text-[11px] font-semibold text-teal-800 dark:bg-teal-900 dark:text-teal-100"
-                >
-                  {initials(contactLabel(c, phoneMasked))}
-                </span>
+                <ContactAvatar
+                  photoUrl={c.contactPhotoUrl}
+                  label={contactLabel(c, phoneMasked)}
+                  className="mt-0.5 h-8 w-8 text-[11px]"
+                />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={cn("truncate text-sm", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>

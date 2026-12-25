@@ -631,6 +631,12 @@ export function crmError(err: unknown): CrmError {
   };
 }
 
+/** Baja la foto de un contacto de Messenger/Instagram con el token del usuario. */
+export async function getContactPhoto(photoUrl: string): Promise<Blob> {
+  const url = photoUrl.startsWith("/crm/") ? `${API.crm}${photoUrl}` : photoUrl;
+  return (await axiosAuth.get<Blob>(url, { responseType: "blob" })).data;
+}
+
 /** Baja el adjunto de un mensaje con el token del usuario (un <img src> no puede enviarlo). */
 export async function getMessageMedia(mediaUrl: string): Promise<Blob> {
   const url = mediaUrl.startsWith("/crm/") ? `${API.crm}${mediaUrl}` : mediaUrl;
