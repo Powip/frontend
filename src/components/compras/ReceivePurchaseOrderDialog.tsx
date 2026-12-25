@@ -73,7 +73,7 @@ const SUPPLIER_GUIDE_MAX = 50;
 // vibra. Cada apertura tiene su `operationId`: reintentar no duplica.
 //
 // FEAT-24 H5-L: si el producto maneja lotes, cada línea pide lote y
-// vencimiento (obligatorios) y se puede partir en varios lotes. Qué productos
+// vencimiento (juntos; vacíos = entra «sin lote», 21-12) y se puede partir en varios lotes. Qué productos
 // manejan lotes lo dice el catálogo (`product.tracksLots`); el celular lo pasa
 // con lo descargado (`lotTracking`) para recibir sin señal.
 //
@@ -584,7 +584,7 @@ function ReceiveLots({
   const total = lots.reduce((sum, lot) => sum + (/^\d+$/.test(lot.quantity.trim()) ? Number(lot.quantity.trim()) : 0), 0);
   return (
     <div className="space-y-2" role="group" aria-label={`Lotes: ${line.label}`}>
-      <p className="text-xs font-medium text-muted-foreground">Maneja lotes: lote y vencimiento obligatorios.</p>
+      <p className="text-xs font-medium text-muted-foreground">Maneja lotes: si llega sin lote, deja el lote y la fecha vacíos; lo registras después en la ficha del producto.</p>
       {lots.map((lot, index) => {
         const name = lots.length > 1 ? `${line.label} (lote ${index + 1})` : line.label;
         return (
