@@ -21,6 +21,7 @@ import { useConversationOrders } from "@/hooks/useCrmChat";
 import {
   useCodMutations,
   useCodOrder,
+  useCodOrders,
   useDiscountMutations,
   useFinanceQueue,
   usePendingDiscounts,
@@ -38,6 +39,7 @@ import {
   RECEIPT_METHOD_LABELS,
   type CancelReason,
   type CodAsk,
+  type CodOrder,
   type FirstOffer,
   type PaymentReceipt,
   type QuantityPromo,
@@ -761,10 +763,26 @@ function CodCard({ conversationId, link }: { conversationId: string; link: Conve
   );
 }
 
+/**
+ * Un pedido prepagado (Yape, transferencia, retiro en tienda) que no está en el
+ * flujo de Gestión CC no es contra entrega: no se muestra con sus acciones.
+ * Los pedidos COD, los que tienen sub-estado de Gestión CC y los antiguos sin
+ * condición de cobro se muestran como siempre.
+ */
+function isCodPanelOrder(o: CodOrder): boolean {
+  if (o.subEstadoCc) return true;
+  return o.paymentCondition !== "PREPAID";
+}
+
 /** Pedidos contra entrega del chat con las acciones de Gestión CC. */
 export function CodSection({ conversation }: { conversation: Conversation }) {
   const orders = useConversationOrders(conversation.id);
-  const list = orders.data ?? [];
+  const all = orders.data ?? [];
+  const cod = useCodOrders(conversation.id, all.map((o) => o.orderId));
+  const list = all.filter((_, i) => {
+    const o = cod[i]?.data;
+    return !!o && isCodPanelOrder(o);
+  });
   if (list.length === 0) return null;
   return (
     <section className="space-y-2" aria-label="Contra entrega">

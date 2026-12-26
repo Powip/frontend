@@ -484,6 +484,38 @@ describe("Contra entrega con Gestión CC (fila 27)", () => {
     await waitFor(() => expect(p.rescheduleCod).toHaveBeenCalledWith("c1", "o1", undefined));
   });
 
+  it("un pedido prepagado (Yape, retiro en tienda) no sale como contra entrega", async () => {
+    p.getCodOrder.mockResolvedValue(codOrder({ subEstadoCc: null, paymentMethod: "YAPE", paymentCondition: "PREPAID" }));
+    wrap(<CodSection conversation={conv} />);
+    await waitFor(() => expect(p.getCodOrder).toHaveBeenCalledWith("c1", "o1"));
+    await act(async () => {});
+    expect(screen.queryByText(/Contra entrega/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cod-card")).not.toBeInTheDocument();
+  });
+
+  it("con un pedido COD y uno prepagado muestra solo el COD", async () => {
+    c.listConversationOrders.mockResolvedValue([
+      { id: "l1", orderId: "o1", orderNumber: "PED-0001", createdAt: "2026-11-23T10:00:00.000Z" },
+      { id: "l2", orderId: "o2", orderNumber: "PED-0002", createdAt: "2026-11-23T11:00:00.000Z" },
+    ] as never);
+    p.getCodOrder.mockImplementation(async (_c: string, orderId: string) =>
+      orderId === "o1"
+        ? codOrder({ subEstadoCc: null, paymentCondition: "COD" })
+        : codOrder({ id: "o2", orderNumber: "PED-0002", subEstadoCc: null, paymentMethod: "YAPE", paymentCondition: "PREPAID" }),
+    );
+    wrap(<CodSection conversation={conv} />);
+    const cards = await screen.findAllByTestId("cod-card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent("PED-0001");
+    expect(screen.queryByText("PED-0002")).not.toBeInTheDocument();
+  });
+
+  it("un prepagado que sigue en Gestión CC (sub-estado) se muestra como siempre", async () => {
+    p.getCodOrder.mockResolvedValue(codOrder({ paymentMethod: "YAPE", paymentCondition: "PREPAID" }));
+    wrap(<CodSection conversation={conv} />);
+    expect(await screen.findByTestId("cod-card")).toBeInTheDocument();
+  });
+
   it("sin pedidos en el chat no muestra la sección", async () => {
     c.listConversationOrders.mockResolvedValue([]);
     wrap(<CodSection conversation={conv} />);

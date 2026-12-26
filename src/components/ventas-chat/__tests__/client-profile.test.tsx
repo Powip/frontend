@@ -115,6 +115,17 @@ describe("Pestaña Cliente", () => {
     expect(box.getByText("S/ 250.00")).toBeInTheDocument();
     expect(box.getByText("Última compra hace 3 días.")).toBeInTheDocument();
     expect(box.getByText("Alto")).toBeInTheDocument();
+    expect(box.getByText("Compras")).toBeInTheDocument();
+    expect(box.getByText("Rechazo")).toBeInTheDocument();
+  });
+
+  it("una sola compra dice «Compra» en singular", async () => {
+    history({ purchases: 1, rejections: 0, spent: 0, lastPurchaseAt: daysAgo(0) });
+    panel("Cliente", {}, ANA);
+    const box = within(await screen.findByRole("region", { name: "Historial con la marca" }));
+    expect(box.getByText("Compra")).toBeInTheDocument();
+    expect(box.queryByText("Compras")).not.toBeInTheDocument();
+    expect(box.getByText("Rechazos")).toBeInTheDocument();
   });
 
   it("Score COD: rechazo = alto, 2+ compras sin rechazo = bajo, resto = medio (mockup 152)", () => {

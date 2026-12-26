@@ -75,8 +75,8 @@ export function ClientHistorySection({ clientId }: { clientId: string }) {
     <section className="space-y-2" aria-label="Historial con la marca">
       <SectionTitle>Historial con la marca</SectionTitle>
       <div className="grid grid-cols-3 gap-2">
-        <Stat label="Compras" value={data.purchases} />
-        <Stat label="Rechazos" value={data.rejections} alert={data.rejections > 0} />
+        <Stat label={data.purchases === 1 ? "Compra" : "Compras"} value={data.purchases} />
+        <Stat label={data.rejections === 1 ? "Rechazo" : "Rechazos"} value={data.rejections} alert={data.rejections > 0} />
         <Stat label="Gastado" value={formatMoney(data.spent)} />
       </div>
       <p className="text-xs text-muted-foreground">{lastPurchaseText(data.lastPurchaseAt)}</p>
