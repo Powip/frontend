@@ -1,5 +1,5 @@
 "use client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { crmKeys } from "@/lib/crmSse";
 import { crmError } from "@/services/crmService";
@@ -179,6 +179,17 @@ export function useCodOrder(conversationId: string, orderId: string, enabled = t
     queryFn: () => getCodOrder(conversationId, orderId),
     enabled,
     retry: false,
+  });
+}
+
+/** Los pedidos del chat leídos para la sección contra entrega (misma caché que useCodOrder). */
+export function useCodOrders(conversationId: string, orderIds: string[]) {
+  return useQueries({
+    queries: orderIds.map((orderId) => ({
+      queryKey: orderPanelKeys.cod(conversationId, orderId),
+      queryFn: () => getCodOrder(conversationId, orderId),
+      retry: false,
+    })),
   });
 }
 
