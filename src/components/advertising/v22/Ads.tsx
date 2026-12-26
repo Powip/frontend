@@ -126,6 +126,7 @@ export function AdvertisingAds() {
   const to = toDate < today ? toDate : today;
   const [level, setLevel] = useState<AdsLevel>("ad");
   const recentlyIncreased = (row: AdsRow) => {
+    if (isMetaPaused(row)) return false;
     const date = row.budget?.increasedAt?.slice(0, 10);
     const elapsed = date ? (Date.parse(today) - Date.parse(date)) / 86_400_000 : null;
     return elapsed !== null && elapsed >= 0 && elapsed <= 7;
@@ -552,17 +553,21 @@ export function AdvertisingAds() {
   );
   const scale = allItems.filter((item) => item.scalable);
   const stateCount = (item: string): number | "—" => {
-    if (!fullAds.data || fullAds.isError) return "—";
-    if (item === "Todos") return allItems.length;
-    if (!allItems.length) return 0;
-    if (item === "Pausado") return allItems.filter(({ row }) => isMetaPaused(row)).length;
-    if (item === "Escalando") return allItems.filter(({ row }) => !!row.budget?.increasedAt).length;
+    // At campaign and ad-set level the chips count the rows on screen; elsewhere they count ads.
+    const own = level === "campaign" || level === "adset";
+    const counted = own ? baseItems : allItems;
+    const source = own ? catalog : fullAds;
+    if (!source.data || source.isError) return "—";
+    if (item === "Todos") return counted.length;
+    if (!counted.length) return 0;
+    if (item === "Pausado") return counted.filter(({ row }) => isMetaPaused(row)).length;
+    if (item === "Escalando") return counted.filter(({ row }) => recentlyIncreased(row)).length;
     if (!data.data || data.isError) return "—";
     if (item === "Para escalar")
       return !scaleData.data || scaleData.isError || !productData.data || productData.isError
         ? "—"
-        : scale.length;
-    return allItems.filter((row) => row.state === item).length;
+        : counted.filter((row) => row.scalable).length;
+    return counted.filter((row) => row.state === item).length;
   };
   const metrics = allItems
     .map((item) => item.value)
