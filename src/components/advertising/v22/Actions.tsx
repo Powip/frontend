@@ -100,15 +100,17 @@ export function AdvertisingActionDialog({
         });
         applied++;
       }
-      toast.success(
-        selection.action === "budget" || selection.action === "scale"
-          ? "Meta confirmó el cambio de presupuesto."
-          : selection.action === "duplicate"
-            ? "Meta confirmó la copia del conjunto."
-            : selection.action === "pause"
-              ? "Meta confirmó la pausa."
-              : "Meta confirmó la activación.",
-      );
+      // A pause handled by onPaused already shows its own confirmation with an undo button.
+      if (selection.action !== "pause" || !onPaused)
+        toast.success(
+          selection.action === "budget" || selection.action === "scale"
+            ? "Meta confirmó el cambio de presupuesto."
+            : selection.action === "duplicate"
+              ? "Meta confirmó la copia del conjunto."
+              : selection.action === "pause"
+                ? "Meta confirmó la pausa."
+                : "Meta confirmó la activación.",
+        );
       if (selection.action === "pause") onPaused?.(selection.rows);
       await refresh();
       setAmount("");
