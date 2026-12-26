@@ -516,6 +516,58 @@ describe("Contra entrega con Gestión CC (fila 27)", () => {
     expect(await screen.findByTestId("cod-card")).toBeInTheDocument();
   });
 
+  it("un prepagado ya confirmado por Gestión CC (sin sub-estado) sigue como «Confirmada»", async () => {
+    p.getCodOrder.mockResolvedValue(
+      codOrder({ subEstadoCc: null, paymentMethod: "YAPE", paymentCondition: "PREPAID", confirmed: true, canConfirm: false, ccConfirmed: true }),
+    );
+    wrap(<CodSection conversation={conv} />);
+    expect(await screen.findByTestId("cod-confirmed")).toHaveTextContent("Confirmada");
+  });
+
+  it("un prepagado con revisión forzada no desaparece al pulsar «Confirmar»", async () => {
+    p.getCodOrder.mockResolvedValue(
+      codOrder({ paymentMethod: "YAPE", paymentCondition: "PREPAID", dniCliente: "12345678", dniValid: true }),
+    );
+    p.confirmCod.mockResolvedValue(
+      codOrder({
+        subEstadoCc: null,
+        paymentMethod: "YAPE",
+        paymentCondition: "PREPAID",
+        dniCliente: "12345678",
+        dniValid: true,
+        confirmed: true,
+        canConfirm: false,
+        ccConfirmed: true,
+      }),
+    );
+    wrap(<CodSection conversation={conv} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar/ }));
+    expect(await screen.findByTestId("cod-confirmed")).toHaveTextContent("Confirmada");
+    expect(screen.getByTestId("cod-card")).toHaveTextContent("PED-0001");
+  });
+
+  it("una venta confirmada solo por su lead (prepagada, sin Gestión CC) no sale", async () => {
+    p.getCodOrder.mockResolvedValue(
+      codOrder({ subEstadoCc: null, paymentMethod: "YAPE", paymentCondition: "PREPAID", confirmed: true, canConfirm: false, ccConfirmed: false }),
+    );
+    wrap(<CodSection conversation={conv} />);
+    await waitFor(() => expect(p.getCodOrder).toHaveBeenCalledWith("c1", "o1"));
+    await act(async () => {});
+    expect(screen.queryByTestId("cod-card")).not.toBeInTheDocument();
+  });
+
+  it("un pedido COD reprogramado o anulado sigue en el bloque", async () => {
+    p.getCodOrder.mockResolvedValue(codOrder({ subEstadoCc: "reprogramado", paymentCondition: "COD" }));
+    wrap(<CodSection conversation={conv} />);
+    expect(await screen.findByTestId("cod-card")).toHaveTextContent("reprogramado");
+  });
+
+  it("un pedido antiguo sin condición de cobro ni sub-estado sigue en el bloque", async () => {
+    p.getCodOrder.mockResolvedValue(codOrder({ subEstadoCc: null, paymentCondition: undefined }));
+    wrap(<CodSection conversation={conv} />);
+    expect(await screen.findByTestId("cod-card")).toBeInTheDocument();
+  });
+
   it("sin pedidos en el chat no muestra la sección", async () => {
     c.listConversationOrders.mockResolvedValue([]);
     wrap(<CodSection conversation={conv} />);

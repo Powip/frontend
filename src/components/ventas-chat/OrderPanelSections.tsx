@@ -764,13 +764,15 @@ function CodCard({ conversationId, link }: { conversationId: string; link: Conve
 }
 
 /**
- * Un pedido prepagado (Yape, transferencia, retiro en tienda) que no está en el
- * flujo de Gestión CC no es contra entrega: no se muestra con sus acciones.
- * Los pedidos COD, los que tienen sub-estado de Gestión CC y los antiguos sin
- * condición de cobro se muestran como siempre.
+ * Un pedido prepagado (Yape, transferencia, retiro en tienda) que nunca pasó por
+ * Gestión CC no es contra entrega: no se muestra con sus acciones.
+ * Se muestran como siempre los pedidos COD, los antiguos sin condición de cobro,
+ * los que tienen sub-estado de Gestión CC y los ya confirmados por Gestión CC
+ * (al confirmar, el Core borra el sub-estado; sin esto la tarjeta desaparecería
+ * justo después de pulsar «Confirmar» en un prepagado con revisión forzada).
  */
 function isCodPanelOrder(o: CodOrder): boolean {
-  if (o.subEstadoCc) return true;
+  if (o.subEstadoCc || o.ccConfirmed) return true;
   return o.paymentCondition !== "PREPAID";
 }
 
