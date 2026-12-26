@@ -42,6 +42,7 @@ let mockRowChanges: Partial<AdsRow> = {};
 let mockStoreId = "all";
 let mockCatalogPending = false;
 let mockAdCatalogError = false;
+let mockOnlyAdsets = false;
 let mockNumbersPending = false;
 let mockNumbersError = false;
 let mockScalePending = false;
@@ -239,6 +240,7 @@ beforeEach(() => {
   mockStoreId = "all";
   mockCatalogPending = false;
   mockAdCatalogError = false;
+  mockOnlyAdsets = false;
   mockNumbersPending = false;
   mockNumbersError = false;
   mockScalePending = false;
@@ -259,9 +261,11 @@ beforeEach(() => {
         if (mockAdCatalogError && options.params?.level === "ad")
           throw new Error("No se pudo leer el catálogo completo");
         const page = options.params?.page ?? 1;
+        const rows =
+          mockOnlyAdsets && options.params?.level === "ad" ? [] : mockRows();
         return {
           data: {
-            rows: mockRows().slice((page - 1) * 100, page * 100),
+            rows: rows.slice((page - 1) * 100, page * 100),
             accounts: [
               {
                 id: "account",
@@ -773,6 +777,34 @@ it("loads hourly comparison only after opening it, without delaying the catalog"
   fireEvent(disclosure, new Event("toggle"));
   await waitFor(() => expect(mockNumberRequests.some((request) => request.key === "today")).toBe(true));
   expect(screen.getByText("Anuncio 001")).toBeInTheDocument();
+  view.unmount();
+  view.client.clear();
+});
+
+it("counts the ad sets on screen and drops «Escalando» from a paused ad set", async () => {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(new Date());
+  mockCount = 1;
+  mockOnlyAdsets = true;
+  mockRowChanges = {
+    level: "adset",
+    name: "Conjunto 001",
+    status: "PAUSED",
+    effectiveStatus: "PAUSED",
+    pausedInPeriod: true,
+    budget: { increasedAt: today } as AdsRow["budget"],
+  };
+  const view = mount();
+  await screen.findByRole("button", { name: "Todos 0" });
+  fireEvent.change(screen.getByRole("combobox", { name: "Ver por" }), {
+    target: { value: "adset" },
+  });
+  await screen.findByRole("button", { name: "Todos 1" });
+  expect(screen.getByRole("button", { name: "Pausado 1" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Escalando 0" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Pausado 1" }));
+  await screen.findByText("Mostrando 1–1 de 1");
+  expect(within(visibleRows()[0]).getByText("Pausado")).toBeInTheDocument();
+  expect(within(visibleRows()[0]).queryByText(/Escalando/)).not.toBeInTheDocument();
   view.unmount();
   view.client.clear();
 });
