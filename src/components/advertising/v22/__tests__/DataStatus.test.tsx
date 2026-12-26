@@ -152,3 +152,9 @@ it("renders no empty or falsely reassuring status when there are no warnings", (
   const { container } = render(<AdvertisingDataStatus warnings={[]} spendAvailable />);
   expect(container).toBeEmptyDOMElement();
 });
+
+it("does not ask to connect accounts when the account is already connected", () => {
+  const { dataWarning } = require("../shared");
+  expect(dataWarning("META_DATA_NOT_SYNCED")).not.toMatch(/Conecta tus cuentas/);
+  expect(dataWarning("META_DATA_NOT_SYNCED")).toMatch(/importar/);
+});

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AdvertisingActionDialog } from "../Actions";
 import type { AdsRow } from "@/services/advertisingV22Service";
+import { toast } from "sonner";
 import { adsWrite } from "@/services/advertisingV22Service";
 
 const refresh = jest.fn().mockResolvedValue(undefined);
@@ -14,6 +15,7 @@ jest.mock("../context", () => ({
   useRefreshAds: () => refresh,
 }));
 jest.mock("@/services/advertisingV22Service", () => ({ adsWrite: jest.fn() }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 const row = {
   id: "ad",
   name: "Video real",
@@ -159,5 +161,20 @@ describe("Meta actions require an explicit real mutation", () => {
     expect(screen.getByRole("button", { name: "Confirmar en Meta" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Confirmar en Meta" }));
     expect(adsWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe("success feedback after a Meta change", () => {
+  it("tells the user Meta confirmed the budget change", async () => {
+    (adsWrite as jest.Mock).mockResolvedValue({ status: "succeeded" });
+    render(
+      <AdvertisingActionDialog
+        selection={{ rows: [row], action: "budget", canManageAds: true }}
+        onClose={jest.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Nuevo presupuesto diario"), { target: { value: "55" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar en Meta" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Meta confirmó")));
   });
 });

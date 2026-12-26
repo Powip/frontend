@@ -233,7 +233,7 @@ export function dataWarning(code: string) {
     (
       {
         META_DATA_NOT_SYNCED:
-          "Conecta tus cuentas o sincroniza Meta para consultar el gasto. Los datos aún no importados se muestran con —.",
+          "Falta importar datos de Meta de parte del período. Revisa las cuentas en Configuración o actualiza Meta; lo no importado se muestra con —.",
         META_DATA_PARTIAL:
           "Faltan datos del período o quedan diferencias entre los importes de Meta. Revisa su estado en Configuración.",
         META_SPEND_MISMATCH:

@@ -9,6 +9,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import { adsWrite, type AdsRow } from "@/services/advertisingV22Service";
 import { useAdsV22, useRefreshAds } from "./context";
 import { money, numeric, pct } from "./model";
@@ -99,6 +100,15 @@ export function AdvertisingActionDialog({
         });
         applied++;
       }
+      toast.success(
+        selection.action === "budget" || selection.action === "scale"
+          ? "Meta confirmó el cambio de presupuesto."
+          : selection.action === "duplicate"
+            ? "Meta confirmó la copia del conjunto."
+            : selection.action === "pause"
+              ? "Meta confirmó la pausa."
+              : "Meta confirmó la activación.",
+      );
       if (selection.action === "pause") onPaused?.(selection.rows);
       await refresh();
       setAmount("");
