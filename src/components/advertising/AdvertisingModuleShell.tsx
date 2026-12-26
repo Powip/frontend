@@ -38,6 +38,14 @@ function AdvertisingShell({ children }: { children: ReactNode }) {
   const { accountId, setAccountId, accounts } = useAdvertisingAccountFilter();
   const initialized = useRef(false);
   const [ready, setReady] = useState(false);
+  // Once the view opened, a background re-check of the token must not unmount it (it would reset filters and dialogs).
+  const [opened, setOpened] = useState(false);
+  const checking = loading || !ready;
+  const canView = !error && settings?.capabilities.view === true;
+  useEffect(() => {
+    if (!checking && canView) setOpened(true);
+  }, [checking, canView]);
+  const showChildren = (opened && checking) || (!checking && canView);
   useEffect(() => {
     const read = () => {
       const params = new URLSearchParams(window.location.search);
@@ -140,19 +148,20 @@ function AdvertisingShell({ children }: { children: ReactNode }) {
         )}
       </div>
       <div className="min-w-0 flex-1 overflow-auto">
-        {loading || !ready ? (
-          <Skeleton className="m-6 h-64" aria-label="Cargando acceso a publicidad" />
-        ) : error ? (
+        {checking && <Skeleton className="m-6 h-64" aria-label="Cargando acceso a publicidad" />}
+        {showChildren ? (
+          <div hidden={checking}>
+            <Fragment key={pathname.startsWith("/publicidad/anuncios") ? "ads" : storeId}>{children}</Fragment>
+          </div>
+        ) : !checking && error ? (
           <div className="p-6">
             <Failure error={error} retry={reload} />
           </div>
-        ) : settings?.capabilities.view ? (
-          <Fragment key={pathname.startsWith("/publicidad/anuncios") ? "ads" : storeId}>{children}</Fragment>
-        ) : (
+        ) : !checking ? (
           <p role="alert" className="p-6 text-sm">
             Tu rol no tiene acceso a Publicidad.
           </p>
-        )}
+        ) : null}
       </div>
     </div>
   );

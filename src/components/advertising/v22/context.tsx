@@ -103,6 +103,11 @@ export function AdvertisingV22Provider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [actorId, identity?.companyId, identity?.token, tokenMatches, refetch, purgeData, client]);
+  // A rotated token for the same actor and company keeps the settings already verified, so the open page is not torn down while the new token is re-checked.
+  const sameVerifiedScope =
+    verifiedIdentity.current.actorId !== null &&
+    verifiedIdentity.current.actorId === actorId &&
+    verifiedIdentity.current.companyId === identity?.companyId;
   const permissions = permissionScope(query.data);
   useEffect(() => {
     if (query.isError || query.data?.capabilities.view === false) {
@@ -137,7 +142,7 @@ export function AdvertisingV22Provider({ children }: { children: ReactNode }) {
       value={{
         identity,
         actorId,
-        settings: query.isError || !tokenMatches || denied ? undefined : query.data,
+        settings: query.isError || denied || !(tokenMatches || sameVerifiedScope) ? undefined : query.data,
         loading: query.isPending || !tokenMatches,
         error: denied ?? query.error,
         reload,
@@ -159,7 +164,7 @@ export function useAdsQuery<T>(
   request: (identity: AdsIdentity, signal: AbortSignal) => Promise<T>,
   enabled = true,
 ): UseQueryResult<T> {
-  const { identity, actorId, settings, dataScope, accessDenied } = useAdsV22();
+  const { identity, actorId, settings, loading, dataScope, accessDenied } = useAdsV22();
   const query = useQuery({
     queryKey: ["ads-v22", actorId, identity?.companyId, "data", dataScope, ...key],
     queryFn: async ({ signal }) => {
@@ -170,7 +175,7 @@ export function useAdsQuery<T>(
         throw error;
       }
     },
-    enabled: !!identity && settings?.capabilities.view === true && enabled,
+    enabled: !!identity && !loading && settings?.capabilities.view === true && enabled,
     retry: false,
     staleTime: ADS_DATA_STALE_TIME,
     gcTime: ADS_DATA_GC_TIME,
@@ -178,7 +183,7 @@ export function useAdsQuery<T>(
   const forbidden = [401, 403].includes(advertisingErrorStatus(query.error) ?? 0);
   return {
     ...query,
-    data: forbidden || !identity || !settings?.capabilities.view ? undefined : query.data,
+    data: forbidden || loading || !identity || !settings?.capabilities.view ? undefined : query.data,
   } as UseQueryResult<T>;
 }
 export function useRefreshAds() {

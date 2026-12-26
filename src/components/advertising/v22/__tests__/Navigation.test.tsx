@@ -5,6 +5,7 @@ import { useAdvertisingStoreFilter } from "../../AdvertisingStoreFilterContext";
 
 let mockPath = "/publicidad";
 let mockCanView = true;
+let mockLoading = false;
 const mockReplace = jest.fn();
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -48,7 +49,7 @@ jest.mock("../context", () => ({
   AdvertisingV22Provider: ({ children }: { children: React.ReactNode }) => children,
   useAdsV22: () => ({
     settings: { capabilities: { view: mockCanView } },
-    loading: false,
+    loading: mockLoading,
     error: null,
     reload: jest.fn(),
   }),
@@ -56,6 +57,7 @@ jest.mock("../context", () => ({
 describe("Publicidad navigation and access", () => {
   beforeEach(() => {
     mockCanView = true;
+    mockLoading = false;
     mockPath = "/publicidad";
     window.history.replaceState({}, "", "/publicidad?from=2026-10-01&to=2026-10-31");
   });
@@ -79,6 +81,31 @@ describe("Publicidad navigation and access", () => {
       "/publicidad/anuncios?from=2026-10-01&to=2026-10-31&storeId=all",
     );
     expect(new URLSearchParams(window.location.search).get("storeId")).toBe("all");
+  });
+  it("keeps the open view when access is re-verified in the background", () => {
+    mockPath = "/publicidad/anuncios";
+    function Filters() {
+      const [level, setLevel] = useState("ad");
+      return (
+        <select aria-label="Ver por" value={level} onChange={(event) => setLevel(event.target.value)}>
+          <option value="ad">Anuncio</option>
+          <option value="adset">Conjunto</option>
+        </select>
+      );
+    }
+    const tree = () => (
+      <AdvertisingModuleShell>
+        <Filters />
+      </AdvertisingModuleShell>
+    );
+    const ui = render(tree());
+    fireEvent.change(screen.getByRole("combobox", { name: "Ver por" }), { target: { value: "adset" } });
+    mockLoading = true;
+    ui.rerender(tree());
+    expect(screen.getByLabelText("Cargando acceso a publicidad")).toBeInTheDocument();
+    mockLoading = false;
+    ui.rerender(tree());
+    expect(screen.getByRole("combobox", { name: "Ver por" })).toHaveValue("adset");
   });
   it("hides the period on tests and never renders protected children without view permission", async () => {
     mockPath = "/publicidad/pruebas";
