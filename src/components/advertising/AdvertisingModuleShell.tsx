@@ -96,7 +96,9 @@ function AdvertisingShell({ children }: { children: ReactNode }) {
                 {
                   value: "all",
                   label: accounts.length
-                    ? `${accounts.length} cuentas publicitarias conectadas`
+                    ? accounts.length === 1
+                      ? "1 cuenta publicitaria conectada"
+                      : `${accounts.length} cuentas publicitarias conectadas`
                     : "Todas las cuentas",
                 },
                 ...accounts.map((account) => ({ value: account.id, label: account.name })),

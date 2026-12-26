@@ -80,7 +80,7 @@ describe("Meta status helpers", () => {
       "Motivo desconocido (código 99)",
     );
     expect(accountCampaignsLabel({ known: false })).toBe(
-      "Campañas activas: sin importar, no sabemos",
+      "Campañas: aún sin importar",
     );
     expect(
       accountCampaignsLabel({ known: true, active: 0, total: 2, updatedAt: "2026-11-25T15:00:00Z" }),

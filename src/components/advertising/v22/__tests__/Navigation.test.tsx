@@ -280,3 +280,11 @@ function SavedViewFilters() {
   const { setStoreId } = useAdvertisingStoreFilter();
   return <><button onClick={() => { setFilter("Vista por campañas"); setStoreId("other"); }}>Aplicar vista de otra tienda</button><p>{filter}</p></>;
 }
+
+describe("account selector wording", () => {
+  it("uses the singular for one connected account", () => {
+    mockPath = "/publicidad";
+    render(<AdvertisingModuleShell><div /></AdvertisingModuleShell>);
+    expect(screen.getByRole("option", { name: "1 cuenta publicitaria conectada" })).toBeInTheDocument();
+  });
+});

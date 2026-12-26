@@ -805,7 +805,7 @@ export function AdvertisingAds() {
           </Button>
         </div>
       )}
-      {permissions.edit && catalog.data && !canManageAds && (
+      {permissions.edit && catalog.data && !canManageAds && catalogAccountIds.size > 0 && (
         <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">
           {catalogAccountIds.size > 1
             ? "Esta vista incluye varias cuentas. Abre el detalle de un anuncio o filtra una cuenta para confirmar sus permisos de gestión."

@@ -808,3 +808,14 @@ it("counts the ad sets on screen and drops «Escalando» from a paused ad set", 
   view.unmount();
   view.client.clear();
 });
+
+it("does not blame Meta access when the catalog simply has no rows yet", async () => {
+  mockCount = 0;
+  mockSettings.capabilities.edit = true;
+  mockCanManage = false;
+  const view = mount();
+  await screen.findByRole("button", { name: "Todos 0" });
+  expect(screen.queryByText(/No hay acceso confirmado/)).not.toBeInTheDocument();
+  view.unmount();
+  view.client.clear();
+});
