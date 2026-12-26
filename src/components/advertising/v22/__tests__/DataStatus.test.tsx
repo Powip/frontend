@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { AdvertisingDataStatus } from "../DataStatus";
+import { dataWarning } from "../shared";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -154,7 +155,6 @@ it("renders no empty or falsely reassuring status when there are no warnings", (
 });
 
 it("does not ask to connect accounts when the account is already connected", () => {
-  const { dataWarning } = require("../shared");
   expect(dataWarning("META_DATA_NOT_SYNCED")).not.toMatch(/Conecta tus cuentas/);
   expect(dataWarning("META_DATA_NOT_SYNCED")).toMatch(/importar/);
 });
