@@ -5,6 +5,20 @@ import { useAdvertisingStoreFilter } from "../../AdvertisingStoreFilterContext";
 
 let mockPath = "/publicidad";
 let mockCanView = true;
+let mockLoading = false;
+let mockError: unknown = null;
+const mockCompany = {
+  id: "company",
+  stores: [
+    { id: "store", name: "Tienda" },
+    { id: "other", name: "Otra tienda" },
+  ],
+};
+let mockAuth: { user: { id: string }; accessToken: string; company: typeof mockCompany } | null = {
+  user: { id: "actor" },
+  accessToken: "token",
+  company: mockCompany,
+};
 const mockReplace = jest.fn();
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -28,17 +42,7 @@ jest.mock("@/components/dashboard/PeriodSelector", () => ({
 }));
 jest.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    auth: {
-      user: { id: "actor" },
-      accessToken: "token",
-      company: {
-        id: "company",
-        stores: [
-          { id: "store", name: "Tienda" },
-          { id: "other", name: "Otra tienda" },
-        ],
-      },
-    },
+    auth: mockAuth,
     selectedStoreId: "store",
     loading: false,
   }),
@@ -48,14 +52,17 @@ jest.mock("../context", () => ({
   AdvertisingV22Provider: ({ children }: { children: React.ReactNode }) => children,
   useAdsV22: () => ({
     settings: { capabilities: { view: mockCanView } },
-    loading: false,
-    error: null,
+    loading: mockLoading,
+    error: mockError,
     reload: jest.fn(),
   }),
 }));
 describe("Publicidad navigation and access", () => {
   beforeEach(() => {
     mockCanView = true;
+    mockLoading = false;
+    mockError = null;
+    mockAuth = { user: { id: "actor" }, accessToken: "token", company: mockCompany };
     mockPath = "/publicidad";
     window.history.replaceState({}, "", "/publicidad?from=2026-10-01&to=2026-10-31");
   });
@@ -79,6 +86,92 @@ describe("Publicidad navigation and access", () => {
       "/publicidad/anuncios?from=2026-10-01&to=2026-10-31&storeId=all",
     );
     expect(new URLSearchParams(window.location.search).get("storeId")).toBe("all");
+  });
+  it("keeps the open view when access is re-verified in the background", () => {
+    mockPath = "/publicidad/anuncios";
+    function Filters() {
+      const [level, setLevel] = useState("ad");
+      return (
+        <select aria-label="Ver por" value={level} onChange={(event) => setLevel(event.target.value)}>
+          <option value="ad">Anuncio</option>
+          <option value="adset">Conjunto</option>
+        </select>
+      );
+    }
+    const tree = () => (
+      <AdvertisingModuleShell>
+        <Filters />
+      </AdvertisingModuleShell>
+    );
+    const ui = render(tree());
+    fireEvent.change(screen.getByRole("combobox", { name: "Ver por" }), { target: { value: "adset" } });
+    mockLoading = true;
+    ui.rerender(tree());
+    expect(screen.getByLabelText("Cargando acceso a publicidad")).toBeInTheDocument();
+    mockLoading = false;
+    ui.rerender(tree());
+    expect(screen.getByRole("combobox", { name: "Ver por" })).toHaveValue("adset");
+  });
+  describe("background re-verification never shows more than the verified access", () => {
+    function Filters() {
+      const [level, setLevel] = useState("ad");
+      return (
+        <select aria-label="Ver por" value={level} onChange={(event) => setLevel(event.target.value)}>
+          <option value="ad">Anuncio</option>
+          <option value="adset">Conjunto</option>
+        </select>
+      );
+    }
+    const tree = () => (
+      <AdvertisingModuleShell>
+        <Filters />
+        <p>Ganancia confidencial</p>
+      </AdvertisingModuleShell>
+    );
+    function openThenRecheck() {
+      mockPath = "/publicidad/anuncios";
+      const ui = render(tree());
+      fireEvent.change(screen.getByRole("combobox", { name: "Ver por" }), { target: { value: "adset" } });
+      mockLoading = true;
+      ui.rerender(tree());
+      expect(screen.getByText("Ganancia confidencial")).not.toBeVisible();
+      return ui;
+    }
+    it("removes the protected content when the re-check withdraws the permission", () => {
+      const ui = openThenRecheck();
+      mockLoading = false;
+      mockCanView = false;
+      ui.rerender(tree());
+      expect(screen.queryByText("Ganancia confidencial")).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent("Tu rol no tiene acceso a Publicidad");
+    });
+    it("removes the protected content when the re-check fails", () => {
+      const ui = openThenRecheck();
+      mockLoading = false;
+      mockError = new Error("La sesión ya no es válida");
+      ui.rerender(tree());
+      expect(screen.queryByText("Ganancia confidencial")).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Ver por" })).not.toBeInTheDocument();
+    });
+    it.each([
+      ["another user", () => ({ ...mockAuth!, user: { id: "other-actor" }, accessToken: "token-2" })],
+      ["another company", () => ({ ...mockAuth!, company: { ...mockCompany, id: "company-2" }, accessToken: "token-2" })],
+    ])("does not carry the open view over to %s", (_label, next) => {
+      const ui = openThenRecheck();
+      mockAuth = next();
+      ui.rerender(tree());
+      expect(screen.queryByText("Ganancia confidencial")).not.toBeInTheDocument();
+      mockLoading = false;
+      ui.rerender(tree());
+      expect(screen.getByRole("combobox", { name: "Ver por" })).toHaveValue("ad");
+    });
+    it("unmounts everything and goes to login when the session ends during the re-check", () => {
+      const ui = openThenRecheck();
+      mockAuth = null;
+      ui.rerender(tree());
+      expect(screen.queryByText("Ganancia confidencial")).not.toBeInTheDocument();
+      expect(mockReplace).toHaveBeenCalledWith("/login");
+    });
   });
   it("hides the period on tests and never renders protected children without view permission", async () => {
     mockPath = "/publicidad/pruebas";

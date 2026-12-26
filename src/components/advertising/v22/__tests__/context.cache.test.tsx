@@ -128,6 +128,17 @@ it("purges the old token's cached data before authorizing and reading again", as
   await screen.findByText("company:all:profit");
 });
 
+it("keeps the verified settings while the same provider re-checks a rotated token", async () => {
+  const ui = render(<App />);
+  await screen.findByText("company:all:profit");
+  holdSettings = true;
+  mockAuth = { ...mockAuth, accessToken: "new-token" };
+  ui.rerender(<App />);
+  await waitFor(() => expect(resolveSettings).toBeDefined());
+  expect(exposures[exposures.length - 1].profit).toBe(true);
+  await act(async () => { resolveSettings!(settings); });
+});
+
 it("gates a remounted provider with a new token until fresh settings confirm its reduced permissions", async () => {
   const ui = render(<App />);
   await screen.findByText("company:all:profit");

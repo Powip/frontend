@@ -4,10 +4,12 @@ import type { AdsRow } from "@/services/advertisingV22Service";
 import { adsWrite } from "@/services/advertisingV22Service";
 
 const refresh = jest.fn().mockResolvedValue(undefined);
+let mockRechecking = false;
 jest.mock("../context", () => ({
   useAdsV22: () => ({
     identity: { token: "token", companyId: "company" },
     settings: { capabilities: { edit: true } },
+    loading: mockRechecking,
   }),
   useRefreshAds: () => refresh,
 }));
@@ -23,6 +25,7 @@ const row = {
 describe("Meta actions require an explicit real mutation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRechecking = false;
     Object.defineProperty(global.crypto, "randomUUID", {
       configurable: true,
       value: () => "7d7b6cb1-15cc-44ce-88f3-487066fd5a70",
@@ -84,6 +87,36 @@ describe("Meta actions require an explicit real mutation", () => {
     expect(screen.getByRole("button", { name: "Confirmar en Meta" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Confirmar en Meta" }));
     expect(adsWrite).not.toHaveBeenCalled();
+  });
+  it("does not write to Meta while access is being re-verified", async () => {
+    (adsWrite as jest.Mock).mockResolvedValue({ status: "succeeded" });
+    const close = jest.fn();
+    const dialog = () => (
+      <AdvertisingActionDialog
+        selection={{ rows: [row], action: "budget", canManageAds: true }}
+        onClose={close}
+      />
+    );
+    mockRechecking = true;
+    const ui = render(dialog());
+    fireEvent.change(screen.getByLabelText("Nuevo presupuesto diario"), {
+      target: { value: "30" },
+    });
+    expect(screen.getByRole("button", { name: "Confirmar en Meta" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar en Meta" }));
+    expect(adsWrite).not.toHaveBeenCalled();
+    mockRechecking = false;
+    ui.rerender(dialog());
+    expect(screen.getByLabelText("Nuevo presupuesto diario")).toHaveValue(30);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar en Meta" }));
+    await waitFor(() =>
+      expect(adsWrite).toHaveBeenCalledWith(
+        expect.anything(),
+        "post",
+        "/meta/v22/actions",
+        expect.objectContaining({ budget: "30.00" }),
+      ),
+    );
   });
   it("identifies USD budgets without labelling their input as soles", async () => {
     (adsWrite as jest.Mock).mockResolvedValue({ status: "succeeded" });

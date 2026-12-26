@@ -31,7 +31,7 @@ export function AdvertisingActionDialog({
   onClose: () => void;
   onPaused?: (rows: AdsRow[]) => void;
 }) {
-  const { identity, settings } = useAdsV22();
+  const { identity, settings, loading: rechecking } = useAdsV22();
   const refresh = useRefreshAds();
   const requestIds = useRef(new Map<string, string>());
   const [amount, setAmount] = useState("");
@@ -58,6 +58,7 @@ export function AdvertisingActionDialog({
       !identity ||
       !selection ||
       pending ||
+      rechecking ||
       !settings?.capabilities.edit ||
       mixedCurrencies ||
       selection.canManageAds !== true
@@ -240,6 +241,7 @@ export function AdvertisingActionDialog({
           <Button
             disabled={
               pending ||
+              rechecking ||
               !settings?.capabilities.edit ||
               selection?.canManageAds !== true ||
               mixedCurrencies ||
