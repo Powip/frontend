@@ -3,19 +3,21 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgencyPickupOrder } from "@/services/courierLiquidationsService";
 import { rememberTrackingToken } from "@/lib/trackingToken";
-import { mensajeRecordatorio, PorRecogerTab, porQueSigueAhi, queToca } from "../PorRecogerTab";
+import { avisoEntregado, mensajeRecordatorio, PorRecogerTab, porQueSigueAhi, queToca } from "../PorRecogerTab";
 
 const getAgencyPickup = jest.fn();
 const markAgencyPickup = jest.fn();
 const logWhatsapp = jest.fn();
+const trackShalomMassive = jest.fn();
 let duenoId = "otro";
+jest.mock("@/services/shalomService", () => ({ trackShalomMassive: (...a: unknown[]) => trackShalomMassive(...a) }));
 jest.mock("@/services/courierLiquidationsService", () => ({
   getAgencyPickup: (...a: unknown[]) => getAgencyPickup(...a),
   markAgencyPickup: (...a: unknown[]) => markAgencyPickup(...a),
   logWhatsapp: (...a: unknown[]) => logWhatsapp(...a),
   liquidationErrorMessage: (_e: unknown, fallback: string) => fallback,
 }));
-jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda", userId: duenoId, stores: [{ id: "s1" }] }, user: { id: "u1" } } }) }));
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { accessToken: "t", company: { id: "c1", name: "Mi Tienda", userId: duenoId, stores: [{ id: "s1" }] }, user: { id: "u1" } } }) }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() } }));
@@ -42,6 +44,24 @@ it("dice qué toca y por qué sigue ahí", () => {
   expect(queToca(pedido(1, { etapa: "retorno", diasRetorno: 12, retornoDemorado: true })).texto).toBe("Retorno demorado: 12 días, reclama");
   expect(porQueSigueAhi(pedido(1, { debe: 25 }))).toContain("Debe su saldo");
   expect(porQueSigueAhi(pedido(1))).toBe("Pagado, no lo recoge");
+});
+
+it("un pedido que figura entregado dice de cuándo es el dato de Shalom", () => {
+  const ahora = Date.parse("2026-12-28T15:00:00Z");
+  const o = (confirmadoEl: string | null) => pedido(1, { entregadoAMano: true, confirmadoEl });
+  expect(avisoEntregado(o("2026-12-28T12:00:00Z"), ahora)).toBe("Figura como entregado, pero Shalom dice que sigue en agencia.");
+  expect(avisoEntregado(o("2026-12-24T15:40:00Z"), ahora)).toContain("(dato del 24/12)");
+  expect(avisoEntregado(o(null), ahora)).toContain("Confírmalo con Shalom");
+});
+
+it("al abrir pregunta una sola vez a Shalom por los que figuran entregados y recarga", async () => {
+  trackShalomMassive.mockResolvedValue([]);
+  const porConfirmar = [{ orderNumber: "12345678", orderCode: "ABCD" }];
+  getAgencyPickup.mockResolvedValue({ today: "2026-12-24", resumen: { pasaronLimite: 0, pidenRetorno: 0, retornosDemorados: 0, couriers: [] }, couriers: [], pedidos: [pedido(1)], porConfirmar });
+  render(<QueryClientProvider client={new QueryClient()}><PorRecogerTab /></QueryClientProvider>);
+  await waitFor(() => expect(getAgencyPickup).toHaveBeenCalledTimes(2), { timeout: 4000 });
+  expect(trackShalomMassive).toHaveBeenCalledTimes(1);
+  expect(trackShalomMassive).toHaveBeenCalledWith("t", porConfirmar);
 });
 
 it("el recordatorio dice dónde recoger y el saldo", () => {

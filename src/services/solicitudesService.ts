@@ -15,6 +15,12 @@ export interface DestinoSolicitud {
   address?: string | null;
   agency?: string | null;
   agencyId?: string | null;
+  /** De qué courier es la agencia elegida. */
+  courier?: "shalom" | "olva";
+  reference?: string | null;
+  googleMapsUrl?: string | null;
+  latitude?: number;
+  longitude?: number;
 }
 export interface ContactoSolicitud {
   nombre: string;
