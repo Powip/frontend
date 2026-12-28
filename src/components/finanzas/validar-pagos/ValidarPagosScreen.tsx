@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Info, Landmark, Lock, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGuiasV23 } from "@/hooks/useGuiasV23";
+import { LIVE_PAYMENTS_HREF } from "@/features/live/liveService";
 import {
   mensajeError,
   validarPagosService,
@@ -25,6 +27,7 @@ import {
   cuentaLabel,
   csvDownload,
   haceX,
+  pideUnidadesLive,
   ORIGEN_LABEL,
   REVISION_LABEL,
   soles,
@@ -67,6 +70,7 @@ function Kpi({ t, v, sub, alerta }: { t: string; v: string; sub?: string; alerta
 
 export function ValidarPagosScreen() {
   const qc = useQueryClient();
+  const router = useRouter();
   const [pestana, setPestana] = useState<Pestana>("POR_VALIDAR");
   const [cuenta, setCuenta] = useState<string>("");
   const [chip, setChip] = useState("all");
@@ -199,11 +203,18 @@ export function ValidarPagosScreen() {
           : undefined,
       });
     } catch (e) {
-      toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      if (pideUnidadesLive(e)) {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR), {
+          duration: 10000,
+          action: { label: "Ir a POWIP Live", onClick: () => router.push(LIVE_PAYMENTS_HREF) },
+        });
+      } else {
+        toast.error(mensajeError(e, MENSAJE_ERROR_APROBAR));
+      }
     } finally {
       setOcupado(false);
     }
-  }, [ocupado, isAdmin, refrescar, items]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ocupado, isAdmin, refrescar, items, router]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rechazar = async (motivo: MotivoRechazo, nota: string) => {
     if (!rechazando) return;
