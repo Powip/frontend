@@ -9,10 +9,13 @@ import {
   adminListConnections,
   adminRevokeKey,
   adminSetConnectionState,
+  adminSetReadScope,
+  consentVersionFor,
   disconnectMyConnection,
   listMyConnections,
   mensajeErrorPartner,
-  PARTNER_CONSENT_VERSION,
+  PARTNER_CONSENT_VERSIONS,
+  PARTNER_READ_SCOPE_LABEL,
 } from "../partnerConnectionsService";
 
 jest.mock("@/lib/axiosAuth", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -54,9 +57,21 @@ it("lista las conexiones de una empresa con companyId", async () => {
   expect(get).toHaveBeenCalledWith(`${BASE}/partner-admin/connections`, { params: { companyId: "co1" } });
 });
 
-it("crea una conexión con empresa, partner y tienda", async () => {
-  expect(await adminCreateConnection({ companyId: "co1", partner: "wizybot", storeId: "s1" })).toEqual(vista);
-  expect(post).toHaveBeenCalledWith(`${BASE}/partner-admin/connections`, { companyId: "co1", partner: "wizybot", storeId: "s1" });
+it("crea una conexión con empresa, partner, tienda y alcance", async () => {
+  expect(await adminCreateConnection({ companyId: "co1", partner: "wizybot", storeId: "s1", readScope: "all_store_orders" })).toEqual(vista);
+  expect(post).toHaveBeenCalledWith(`${BASE}/partner-admin/connections`, {
+    companyId: "co1",
+    partner: "wizybot",
+    storeId: "s1",
+    readScope: "all_store_orders",
+  });
+});
+
+it("cambia el alcance por su ruta exacta", async () => {
+  expect(await adminSetReadScope("c1", "partner_orders")).toEqual(vista);
+  expect(post).toHaveBeenLastCalledWith(`${BASE}/partner-admin/connections/c1/read-scope`, { readScope: "partner_orders" });
+  await adminSetReadScope("c/1", "all_store_orders");
+  expect(post).toHaveBeenLastCalledWith(`${BASE}/partner-admin/connections/c%2F1/read-scope`, { readScope: "all_store_orders" });
 });
 
 it("revoca una clave y cambia el estado de una conexión por su ruta", async () => {
@@ -71,14 +86,26 @@ it("revoca una clave y cambia el estado de una conexión por su ruta", async () 
 it("las rutas del comerciante: listar, aceptar el texto y desconectar", async () => {
   expect(await listMyConnections()).toEqual([vista]);
   expect(get).toHaveBeenCalledWith(`${BASE}/partner-connections`);
-  await acceptConsent("c1", PARTNER_CONSENT_VERSION);
-  expect(post).toHaveBeenLastCalledWith(`${BASE}/partner-connections/c1/consent`, { version: "2026-12-v1" });
+  await acceptConsent("c1", consentVersionFor("partner_orders"));
+  expect(post).toHaveBeenLastCalledWith(`${BASE}/partner-connections/c1/consent`, { version: "2026-12-v2-partner_orders" });
   await disconnectMyConnection("c1");
   expect(post).toHaveBeenLastCalledWith(`${BASE}/partner-connections/c1/disconnect`);
 });
 
-it("la versión del texto de consentimiento es la del backend", () => {
-  expect(PARTNER_CONSENT_VERSION).toBe("2026-12-v1");
+it("las versiones del texto son '2026-12-v2-partner_orders' y '2026-12-v2-all_store_orders' (las del backend)", () => {
+  expect(PARTNER_CONSENT_VERSIONS).toEqual({
+    partner_orders: "2026-12-v2-partner_orders",
+    all_store_orders: "2026-12-v2-all_store_orders",
+  });
+  expect(consentVersionFor("partner_orders")).toBe("2026-12-v2-partner_orders");
+  expect(consentVersionFor("all_store_orders")).toBe("2026-12-v2-all_store_orders");
+});
+
+it("cada alcance tiene su etiqueta en español", () => {
+  expect(PARTNER_READ_SCOPE_LABEL).toEqual({
+    partner_orders: "Solo los pedidos que cierre Wizybot",
+    all_store_orders: "Todos los pedidos de la tienda",
+  });
 });
 
 it("el mensaje de error es el del backend; si es una lista, se une; si no hay, uno genérico", () => {

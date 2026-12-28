@@ -3,27 +3,34 @@
  *
  * Comportamiento verificado:
  * 1. Sin conexión → "Sin conexión" y el texto para pedir que se habilite.
- * 2. `pending_consent` + admin → texto de autorización con la tienda, checkbox y "Autorizar y conectar" desactivado
- *    hasta marcarlo; al confirmar manda `acceptConsent(id, '2026-12-v1')`, avisa y vuelve a pedir la lista.
+ * 2. `pending_consent` + admin → texto de autorización con la tienda y de qué pedidos se comparten todos los datos (según
+ *    el alcance de lectura: «estos datos de todos los pedidos de la tienda» o «estos datos de los pedidos que cierre
+ *    Wizybot en la tienda», antes de «nombre y teléfono»), checkbox y "Autorizar y conectar"
+ *    desactivado hasta marcarlo; al confirmar manda `acceptConsent(id, '2026-12-v2-<alcance>')`, avisa y vuelve a pedir
+ *    la lista.
+ * 2b. Un 409 al autorizar (el texto cambió con la página abierta): aviso con el mensaje del backend, la casilla vuelve a
+ *    quedar desmarcada (no se acepta el texto nuevo con un clic sin leerlo) y se vuelve a pedir la lista. Si la lista
+ *    recargada trae otro alcance, la casilla también arranca desmarcada.
  * 3. `pending_consent` + no admin → solo el aviso; sin checkbox ni botón.
  * 4. `active` → "Conectado ●", tienda, "Autorizada el …" (y "por ti" solo si autorizó quien tiene la sesión; nunca el
- *    uuid) y claves.
+ *    uuid), qué pedidos puede ver Wizybot y claves.
  * 4b. "Desconectar Wizybot" (solo admin) con confirmación antes de llamar a `disconnectMyConnection`, en cualquier
  *    estado que no sea desconectada: pendiente, activa y suspendida (el texto de consentimiento promete que se puede
  *    desconectar cuando se quiera). Quien no es admin no lo ve en ningún estado.
  * 5. Claves: solo las activas y solo `prefix…last4` con su último uso; nada más de la clave (nombre, id, scopes).
  * 6. `suspended` → "Suspendida por Powip"; sin autorizar ni claves, pero el admin puede desconectar.
  * 7. Un bloque por conexión (una por tienda).
- * 8. Un error del backend se muestra como toast con su mensaje en español y no recarga la lista.
+ * 8. Un error del backend que no es 409 se muestra como toast con su mensaje en español y no recarga la lista.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { toast } from "sonner";
 import WizybotPage from "@/app/configuracion/integraciones/wizybot/page";
 import { useAuth } from "@/contexts/AuthContext";
+import { MY_PARTNER_CONNECTIONS_KEY } from "@/hooks/usePartnerConnections";
 import {
   acceptConsent,
   disconnectMyConnection,
@@ -79,6 +86,7 @@ function conexion(parcial: Partial<PartnerConnection> = {}): PartnerConnection {
     storeId: "store-1",
     storeName: "Tienda Lima",
     status: "pending_consent",
+    readScope: "partner_orders",
     consent: null,
     createdAt: "2026-12-01T10:00:00.000Z",
     keys: [],
@@ -89,7 +97,7 @@ function conexion(parcial: Partial<PartnerConnection> = {}): PartnerConnection {
 function activa(parcial: Partial<PartnerConnection> = {}): PartnerConnection {
   return conexion({
     status: "active",
-    consent: { version: "2026-12-v1", acceptedBy: USER_ID, acceptedAt: "2026-12-03T15:21:00.000Z" },
+    consent: { version: "2026-12-v2-partner_orders", acceptedBy: USER_ID, acceptedAt: "2026-12-03T15:21:00.000Z" },
     keys: [clave()],
     ...parcial,
   });
@@ -98,15 +106,24 @@ function activa(parcial: Partial<PartnerConnection> = {}): PartnerConnection {
 function renderPage() {
   // El hook reintenta una vez por su cuenta (`retrySuperadmin`): sin espera entre intentos, el error sale enseguida.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <WizybotPage />
-    </QueryClientProvider>,
-  );
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <WizybotPage />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
-const TEXTO_CONSENTIMIENTO =
-  "Autorizo a Powip a compartir con Wizybot, para la tienda Tienda Lima, el nombre y teléfono del cliente, la dirección de entrega, los productos y montos, y el estado y seguimiento de los pedidos, para que Wizybot pueda informar a mis clientes. Puedo desconectar Wizybot cuando quiera.";
+/** El texto que lee el comerciante: igual para los dos alcances salvo de qué pedidos se comparten todos los datos. */
+const textoConsentimiento = (pedidos: string) =>
+  `Autorizo a Powip a compartir con Wizybot estos datos ${pedidos}: nombre y teléfono del cliente, dirección de entrega, productos y montos, y estado y seguimiento. Wizybot los usa para informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
+
+const TEXTO_CONSENTIMIENTO = {
+  partner_orders: textoConsentimiento("de los pedidos que cierre Wizybot en la tienda Tienda Lima"),
+  all_store_orders: textoConsentimiento("de todos los pedidos de la tienda Tienda Lima"),
+} as const;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -138,7 +155,7 @@ describe("Wizybot: pendiente de autorización", () => {
     listMock.mockResolvedValue([conexion()]);
     renderPage();
 
-    expect(await screen.findByText(TEXTO_CONSENTIMIENTO)).toBeInTheDocument();
+    expect(await screen.findByText(TEXTO_CONSENTIMIENTO.partner_orders)).toBeInTheDocument();
     const boton = screen.getByRole("button", { name: "Autorizar y conectar" });
     expect(boton).toBeDisabled();
 
@@ -159,25 +176,125 @@ describe("Wizybot: pendiente de autorización", () => {
     await user.click(await screen.findByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
 
-    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v1"));
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-partner_orders"));
     expect(acceptMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Wizybot conectado"));
     expect(await screen.findByText("Conectado ●")).toBeInTheDocument();
     expect(listMock).toHaveBeenCalledTimes(2);
   });
 
-  it("un error del backend sale como aviso con su mensaje y no recarga la lista", async () => {
+  it("con all_store_orders el texto dice «estos datos de todos los pedidos de la tienda» y al autorizar manda '2026-12-v2-all_store_orders'", async () => {
     const user = userEvent.setup();
-    listMock.mockResolvedValue([conexion()]);
-    acceptMock.mockRejectedValue({ response: { data: { message: "Solo un administrador puede autorizar." } } });
+    listMock.mockResolvedValueOnce([conexion({ readScope: "all_store_orders" })]).mockResolvedValue([activa({ readScope: "all_store_orders" })]);
+    acceptMock.mockResolvedValue(activa({ readScope: "all_store_orders" }));
+    renderPage();
+
+    expect(await screen.findByText(TEXTO_CONSENTIMIENTO.all_store_orders)).toBeInTheDocument();
+    // Los datos cuelgan del alcance: «estos datos de todos los pedidos de la tienda» va antes de «nombre y teléfono».
+    expect(screen.getByText(/estos datos de todos los pedidos de la tienda Tienda Lima: nombre y teléfono/)).toBeInTheDocument();
+    expect(screen.queryByText(/los pedidos que cierre Wizybot/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
+
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-all_store_orders"));
+    expect(acceptMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("con partner_orders el texto dice «estos datos de los pedidos que cierre Wizybot en la tienda» y manda '2026-12-v2-partner_orders'", async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce([conexion({ readScope: "partner_orders" })]).mockResolvedValue([activa()]);
+    acceptMock.mockResolvedValue(activa());
+    renderPage();
+
+    expect(await screen.findByText(TEXTO_CONSENTIMIENTO.partner_orders)).toBeInTheDocument();
+    // Los datos cuelgan del alcance: «estos datos de los pedidos que cierre Wizybot en la tienda» va antes de «nombre y teléfono».
+    expect(
+      screen.getByText(/estos datos de los pedidos que cierre Wizybot en la tienda Tienda Lima: nombre y teléfono/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/todos los pedidos de la tienda/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
+
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-partner_orders"));
+    expect(acceptMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 409 al autorizar muestra el mensaje del backend y vuelve a pedir la lista, con el texto nuevo", async () => {
+    const user = userEvent.setup();
+    // Con la página abierta, Powip amplió el alcance: el backend ya no acepta la versión vieja.
+    listMock.mockResolvedValueOnce([conexion()]).mockResolvedValue([conexion({ readScope: "all_store_orders" })]);
+    acceptMock.mockRejectedValue({
+      response: { status: 409, data: { message: "El texto de autorización cambió: vuelve a leerlo." } },
+    });
     renderPage();
 
     await user.click(await screen.findByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Solo un administrador puede autorizar."));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("El texto de autorización cambió: vuelve a leerlo."),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(acceptMock).toHaveBeenCalledWith("c1", "2026-12-v2-partner_orders");
+    expect(await screen.findByText(TEXTO_CONSENTIMIENTO.all_store_orders)).toBeInTheDocument();
+    expect(listMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("tras un 409 la casilla queda desmarcada y «Autorizar y conectar» desactivado hasta volver a marcarla", async () => {
+    const user = userEvent.setup();
+    // La lista que vuelve trae el MISMO alcance (la tarjeta no se reinicia sola): la casilla se desmarca por el 409.
+    listMock.mockResolvedValue([conexion()]);
+    acceptMock.mockRejectedValue({ response: { status: 409, data: { message: "El texto de autorización cambió: vuelve a leerlo." } } });
+    renderPage();
+
+    await user.click(await screen.findByRole("checkbox"));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
+
+    await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
+    expect(screen.getByRole("button", { name: "Autorizar y conectar" })).toBeDisabled();
+    expect(acceptMock).toHaveBeenCalledTimes(1);
+
+    // Para autorizar de nuevo hay que volver a marcarla.
+    await user.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: "Autorizar y conectar" })).toBeEnabled();
+  });
+
+  it("si la lista recargada trae otro alcance, la casilla arranca desmarcada", async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValueOnce([conexion()]).mockResolvedValue([conexion({ readScope: "all_store_orders" })]);
+    const { client } = renderPage();
+
+    await user.click(await screen.findByRole("checkbox"));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+
+    // La lista se recarga sola (foco, otra pestaña) y trae el alcance ampliado.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: MY_PARTNER_CONNECTIONS_KEY });
+    });
+
+    expect(await screen.findByText(TEXTO_CONSENTIMIENTO.all_store_orders)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Autorizar y conectar" })).toBeDisabled();
+    expect(acceptMock).not.toHaveBeenCalled();
+  });
+
+  it("otro error al autorizar (un 500) sale como aviso con su mensaje y no recarga la lista", async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue([conexion()]);
+    acceptMock.mockRejectedValue({ response: { status: 500, data: { message: "No se pudo guardar la autorización." } } });
+    renderPage();
+
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo guardar la autorización."));
     expect(toast.success).not.toHaveBeenCalled();
     expect(listMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("checkbox")).toBeChecked();
     expect(screen.getByRole("button", { name: "Autorizar y conectar" })).toBeEnabled();
   });
 
@@ -189,7 +306,7 @@ describe("Wizybot: pendiente de autorización", () => {
     expect(await screen.findByText("Un administrador de tu empresa tiene que autorizar la conexión")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Autorizar/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(TEXTO_CONSENTIMIENTO)).not.toBeInTheDocument();
+    expect(screen.queryByText(TEXTO_CONSENTIMIENTO.partner_orders)).not.toBeInTheDocument();
   });
 });
 
@@ -204,9 +321,22 @@ describe("Wizybot: conectado", () => {
     expect(screen.getByText("pwp_live_AbCd…wXyZ")).toBeInTheDocument();
   });
 
+  it.each([
+    ["all_store_orders", "Pedidos que Wizybot puede ver: todos los pedidos de la tienda"],
+    ["partner_orders", "Pedidos que Wizybot puede ver: los pedidos que cierre Wizybot"],
+  ] as const)("conectada con %s: muestra qué pedidos ve Wizybot", async (readScope, linea) => {
+    listMock.mockResolvedValue([activa({ readScope })]);
+    renderPage();
+
+    expect(await screen.findByText("Conectado ●")).toBeInTheDocument();
+    expect(screen.getByText(linea)).toBeInTheDocument();
+  });
+
   it("no pone 'por ti' si autorizó otro usuario y nunca muestra su uuid", async () => {
     listMock.mockResolvedValue([
-      activa({ consent: { version: "2026-12-v1", acceptedBy: OTRO_USUARIO_ID, acceptedAt: "2026-12-03T15:21:00.000Z" } }),
+      activa({
+        consent: { version: "2026-12-v2-partner_orders", acceptedBy: OTRO_USUARIO_ID, acceptedAt: "2026-12-03T15:21:00.000Z" },
+      }),
     ]);
     const { container } = renderPage();
 
@@ -371,7 +501,7 @@ describe("Wizybot: suspendida y varias tiendas", () => {
 
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Autorizar y conectar" }));
-    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c2", "2026-12-v1"));
+    await waitFor(() => expect(acceptMock).toHaveBeenCalledWith("c2", "2026-12-v2-partner_orders"));
   });
 
   it("ignora las conexiones desconectadas que lleguen en la lista", async () => {

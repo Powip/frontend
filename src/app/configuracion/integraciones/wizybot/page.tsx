@@ -19,11 +19,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { MY_PARTNER_CONNECTIONS_KEY, useMyPartnerConnections } from "@/hooks/usePartnerConnections";
 import {
   acceptConsent,
+  consentVersionFor,
   disconnectMyConnection,
   mensajeErrorPartner,
-  PARTNER_CONSENT_VERSION,
   type PartnerApiKey,
   type PartnerConnection,
+  type PartnerReadScope,
 } from "@/services/partnerConnectionsService";
 
 // FEAT-38 T1 — Wizybot en Configuración → Integraciones. Powip habilita la conexión de una tienda (superadmin); acá un
@@ -49,12 +50,29 @@ function formatear(formato: Intl.DateTimeFormat, iso: string): string {
 
 const nombreTienda = (c: PartnerConnection) => c.storeName ?? c.storeId;
 
+/** Qué pedidos de la tienda ve Wizybot, según el alcance: la línea de la conexión activa. */
+const PEDIDOS_QUE_VE: Record<PartnerReadScope, string> = {
+  partner_orders: "los pedidos que cierre Wizybot",
+  all_store_orders: "todos los pedidos de la tienda",
+};
+
+/** Qué pedidos se nombran en el texto que se acepta: el alcance abre la frase y toda la lista de datos cuelga de ella. */
+const PEDIDOS_DEL_CONSENTIMIENTO: Record<PartnerReadScope, (tienda: string) => string> = {
+  partner_orders: (tienda) => `de los pedidos que cierre Wizybot en la tienda ${tienda}`,
+  all_store_orders: (tienda) => `de todos los pedidos de la tienda ${tienda}`,
+};
+
 /**
- * El texto que el comerciante acepta. Tiene que decir lo mismo que la versión `PARTNER_CONSENT_VERSION` que se manda
- * al aceptar: si cambia una palabra, cambia la versión (en el servicio y en el backend).
+ * El texto que el comerciante acepta. Va junto con la versión `consentVersionFor(readScope)` que se manda al aceptar: el
+ * único tramo que cambia entre alcances es de qué pedidos se comparten todos los datos (`PEDIDOS_DEL_CONSENTIMIENTO`). Si
+ * cambia una palabra, cambia la versión (en el servicio y en el backend), salvo la v2: nunca se desplegó, así que este
+ * texto es el de su primer despliegue.
  */
-const textoConsentimiento = (tienda: string) =>
-  `Autorizo a Powip a compartir con Wizybot, para la tienda ${tienda}, el nombre y teléfono del cliente, la dirección de entrega, los productos y montos, y el estado y seguimiento de los pedidos, para que Wizybot pueda informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
+const textoConsentimiento = (tienda: string, readScope: PartnerReadScope) =>
+  `Autorizo a Powip a compartir con Wizybot estos datos ${PEDIDOS_DEL_CONSENTIMIENTO[readScope](tienda)}: nombre y teléfono del cliente, dirección de entrega, productos y montos, y estado y seguimiento. Wizybot los usa para informar a mis clientes. Puedo desconectar Wizybot cuando quiera.`;
+
+/** 409 del backend al autorizar: el texto que el comerciante leyó ya no es el vigente (Powip amplió el alcance). */
+const esConflicto = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status === 409;
 
 const TARJETA = "bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-xl p-5 space-y-4";
 const INSIGNIA = "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold";
@@ -110,11 +128,17 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
     if (!aceptado || guardando) return;
     setGuardando(true);
     try {
-      await acceptConsent(conexion.id, PARTNER_CONSENT_VERSION);
+      await acceptConsent(conexion.id, consentVersionFor(conexion.readScope));
       toast.success("Wizybot conectado");
       await recargar();
     } catch (error) {
       toast.error(mensajeErrorPartner(error));
+      if (esConflicto(error)) {
+        // El texto cambió: primero se desmarca la casilla (si no, con un clic se aceptaría el texto más amplio sin
+        // leerlo, aunque la tarjeta no se reinicie) y después se pide la lista para mostrar el texto nuevo.
+        setAceptado(false);
+        await recargar();
+      }
     } finally {
       setGuardando(false);
     }
@@ -161,7 +185,7 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
         (esAdmin ? (
           <div className="space-y-4">
             <blockquote className="rounded-lg border-l-4 border-primary bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:bg-slate-900/40 dark:text-slate-200">
-              <p>{textoConsentimiento(nombreTienda(conexion))}</p>
+              <p>{textoConsentimiento(nombreTienda(conexion), conexion.readScope)}</p>
             </blockquote>
             <div className="flex items-start gap-2.5">
               <Checkbox
@@ -190,6 +214,7 @@ function ConexionWizybot({ conexion, esAdmin, userId }: { conexion: PartnerConne
               {`Autorizada el ${fechaAutorizacion}${userId && consentimiento.acceptedBy === userId ? " por ti" : ""}`}
             </p>
           )}
+          <p className="text-sm text-gray-600 dark:text-slate-300">{`Pedidos que Wizybot puede ver: ${PEDIDOS_QUE_VE[conexion.readScope]}`}</p>
           <Claves claves={conexion.keys} />
         </div>
       )}
@@ -273,8 +298,10 @@ export default function WizybotPage() {
         </div>
       )}
 
+      {/* La clave incluye el alcance: si cambia (también con una recarga sola de la lista), la tarjeta se reinicia y la
+          casilla de «autorizo» vuelve a quedar desmarcada. */}
       {conexiones.map((c) => (
-        <ConexionWizybot key={c.id} conexion={c} esAdmin={esAdmin} userId={auth?.user?.id} />
+        <ConexionWizybot key={`${c.id}:${c.readScope}`} conexion={c} esAdmin={esAdmin} userId={auth?.user?.id} />
       ))}
     </div>
   );

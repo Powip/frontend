@@ -1,5 +1,6 @@
 /**
- * Tests: sección «Integraciones con partners» de la ficha del superadmin (FEAT-38 T1). Datos inventados.
+ * Tests: sección «Integraciones con partners» de la ficha del superadmin (FEAT-38 T1 y, con el alcance de lectura, T2).
+ * Datos inventados.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -11,6 +12,7 @@ import {
   adminListConnections,
   adminRevokeKey,
   adminSetConnectionState,
+  adminSetReadScope,
   type PartnerApiKey,
   type PartnerConnection,
 } from "@/services/partnerConnectionsService";
@@ -23,6 +25,7 @@ jest.mock("@/services/partnerConnectionsService", () => ({
   adminGenerateKey: jest.fn(),
   adminRevokeKey: jest.fn(),
   adminSetConnectionState: jest.fn(),
+  adminSetReadScope: jest.fn(),
 }));
 jest.mock("@/hooks/useSuperadminData", () => ({ useHabilitado: () => ({ auth: null, habilitado: true }), retrySuperadmin: () => false }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: null }) }));
@@ -33,6 +36,15 @@ const NOW = new Date("2026-12-10T15:00:00Z");
 const CLAVE_COMPLETA = `pwp_live_AbCd${"1234567890".repeat(3)}12345WxYz`;
 const LARGO_PREFIJO = 13;
 const AVISO = "Esta clave se muestra una sola vez. Envíasela a Wizybot por un enlace de un solo uso, nunca por correo ni WhatsApp.";
+const SOLO_WIZYBOT = "Solo los pedidos que cierre Wizybot";
+const TODOS = "Todos los pedidos de la tienda";
+const NOTA_TODOS =
+  "Wizybot tiene que mandar el teléfono del cliente para leer un pedido, y recibe por webhook los cambios de todos los pedidos de la tienda.";
+const NOTA_SOLO_WIZYBOT = "Hoy no ve ningún pedido: falta la atribución (T4).";
+const AVISO_AMPLIAR =
+  "El cliente tiene que volver a autorizar la conexión con el texto nuevo. Hasta que lo haga, las claves responden 403 y Wizybot no puede leer nada.";
+const AVISO_ACHICAR =
+  "Wizybot deja de ver los pedidos que no cerró desde la próxima llamada, y deja de recibir sus webhooks. No hace falta una nueva autorización.";
 const TIENDAS = [
   { id: "s1", name: "Tienda Norte" },
   { id: "s2", name: "Tienda Sur" },
@@ -59,7 +71,8 @@ const conexion = (over: Partial<PartnerConnection> = {}): PartnerConnection => (
   storeId: "s1",
   storeName: "Tienda Norte",
   status: "active",
-  consent: { version: "2026-12-v1", acceptedBy: "u1", acceptedAt: "2026-12-02T15:00:00Z" },
+  readScope: "partner_orders",
+  consent: { version: "2026-12-v2-partner_orders", acceptedBy: "u1", acceptedAt: "2026-12-02T15:00:00Z" },
   createdAt: "2026-12-01T15:00:00Z",
   keys: [clave()],
   ...over,
@@ -96,7 +109,7 @@ const clavesEnLaCache = () => cadenasDeLaCache().filter((c) => c.startsWith("pwp
 
 const writeText = jest.fn();
 beforeEach(() => {
-  for (const fn of [adminListConnections, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState]) {
+  for (const fn of [adminListConnections, adminCreateConnection, adminGenerateKey, adminRevokeKey, adminSetConnectionState, adminSetReadScope]) {
     (fn as jest.Mock).mockReset();
   }
   (toast.error as jest.Mock).mockReset();
@@ -116,35 +129,82 @@ describe("sin conexiones", () => {
     expect(adminListConnections).toHaveBeenCalledWith("co1");
   });
 
-  it("al elegir una tienda y confirmar crea la conexión de esa tienda", async () => {
+  it("conectar pide tienda y alcance: sin alcance «Confirmar» está desactivado; crea con el alcance elegido", async () => {
     (adminCreateConnection as jest.Mock).mockResolvedValue(conexion({ status: "pending_consent", keys: [] }));
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
     const dialogo = within(await screen.findByRole("dialog"));
-    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    const confirmar = dialogo.getByRole("button", { name: "Confirmar" });
+    expect(confirmar).toBeDisabled();
     fireEvent.change(dialogo.getByLabelText("Tienda"), { target: { value: "s2" } });
-    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => expect(adminCreateConnection).toHaveBeenCalledWith({ companyId: "co1", partner: "wizybot", storeId: "s2" }));
+    // Con la tienda sola no alcanza: el alcance se elige a conciencia.
+    expect(confirmar).toBeDisabled();
+    const alcance = dialogo.getByLabelText("Pedidos que Wizybot puede ver");
+    expect(alcance).toHaveValue("");
+    expect(within(alcance).getByRole("option", { name: "Elige qué pedidos" })).toBeInTheDocument();
+    expect(within(alcance).getAllByRole("option").map((o) => o.textContent)).toEqual(["Elige qué pedidos", SOLO_WIZYBOT, TODOS]);
+    fireEvent.change(alcance, { target: { value: "all_store_orders" } });
+    expect(confirmar).toBeEnabled();
+    fireEvent.click(confirmar);
+    await waitFor(() =>
+      expect(adminCreateConnection).toHaveBeenCalledWith({ companyId: "co1", partner: "wizybot", storeId: "s2", readScope: "all_store_orders" }),
+    );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(toast.success).toHaveBeenCalled();
     await waitFor(() => expect(adminListConnections).toHaveBeenCalledTimes(2));
   });
 
-  it("con una sola tienda ya viene elegida", async () => {
+  it("sin tienda «Confirmar» sigue desactivado aunque ya haya alcance", async () => {
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "partner_orders" } });
+    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+  });
+
+  it("con una sola tienda ya viene elegida, pero el alcance no", async () => {
     (adminCreateConnection as jest.Mock).mockResolvedValue(conexion());
     montar(<PartnersFicha companyId="co1" stores={[TIENDAS[0]]} now={NOW} />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
     const dialogo = within(await screen.findByRole("dialog"));
     expect(dialogo.getByLabelText("Tienda")).toHaveValue("s1");
+    expect(dialogo.getByLabelText("Pedidos que Wizybot puede ver")).toHaveValue("");
+    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "partner_orders" } });
     fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
-    await waitFor(() => expect(adminCreateConnection).toHaveBeenCalledWith({ companyId: "co1", partner: "wizybot", storeId: "s1" }));
+    await waitFor(() =>
+      expect(adminCreateConnection).toHaveBeenCalledWith({ companyId: "co1", partner: "wizybot", storeId: "s1", readScope: "partner_orders" }),
+    );
+  });
+
+  it("elegir «Todos los pedidos de la tienda» muestra el aviso del teléfono y de los webhooks de todos los pedidos", async () => {
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    // Antes de elegir no hay ningún aviso de alcance.
+    expect(dialogo.queryByText(NOTA_TODOS)).not.toBeInTheDocument();
+    expect(dialogo.queryByText(NOTA_SOLO_WIZYBOT)).not.toBeInTheDocument();
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "all_store_orders" } });
+    expect(dialogo.getByText(NOTA_TODOS)).toBeInTheDocument();
+    expect(dialogo.queryByText(NOTA_SOLO_WIZYBOT)).not.toBeInTheDocument();
+  });
+
+  it("elegir «Solo los pedidos que cierre Wizybot» avisa que hoy no ve ningún pedido", async () => {
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "partner_orders" } });
+    expect(dialogo.getByText(NOTA_SOLO_WIZYBOT)).toBeInTheDocument();
+    expect(dialogo.queryByText(NOTA_TODOS)).not.toBeInTheDocument();
   });
 
   it("si el backend rechaza (la tienda ya tiene conexión) muestra su mensaje y deja el diálogo abierto", async () => {
     (adminCreateConnection as jest.Mock).mockRejectedValue(errorHttp(409, "Esa tienda ya tiene una conexión con Wizybot."));
     montar(<PartnersFicha companyId="co1" stores={[TIENDAS[0]]} now={NOW} />);
     fireEvent.click(await screen.findByRole("button", { name: "Conectar Wizybot" }));
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "partner_orders" } });
+    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Esa tienda ya tiene una conexión con Wizybot."));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
@@ -185,6 +245,21 @@ describe("con conexiones", () => {
     (adminListConnections as jest.Mock).mockResolvedValue([conexion({ status, keys: [] })]);
     montar();
     expect((await seccion()).getByText(texto)).toBeInTheDocument();
+  });
+
+  it("muestra qué pedidos ve cada conexión", async () => {
+    (adminListConnections as jest.Mock).mockResolvedValue([
+      conexion(),
+      conexion({ id: "c2", storeId: "s2", storeName: "Tienda Sur", readScope: "all_store_orders", keys: [] }),
+    ]);
+    montar();
+    const norte = await seccion(/Wizybot · Tienda Norte/);
+    expect(norte.getByText("Pedidos que ve")).toBeInTheDocument();
+    expect(norte.getByText(SOLO_WIZYBOT)).toBeInTheDocument();
+    expect(norte.queryByText(TODOS)).not.toBeInTheDocument();
+    const sur = await seccion(/Wizybot · Tienda Sur/);
+    expect(sur.getByText(TODOS)).toBeInTheDocument();
+    expect(sur.queryByText(SOLO_WIZYBOT)).not.toBeInTheDocument();
   });
 
   it("una clave nunca usada dice «nunca»", async () => {
@@ -356,7 +431,7 @@ describe("revocar y cambiar el estado", () => {
     (adminListConnections as jest.Mock).mockResolvedValue([conexion({ status: "disconnected" })]);
     montar();
     const s = await seccion();
-    for (const nombre of [/Suspender/, /Reactivar/, /Desconectar/, /Revocar/]) {
+    for (const nombre of [/Suspender/, /Reactivar/, /Desconectar/, /Revocar/, /Cambiar alcance/]) {
       expect(s.queryByRole("button", { name: nombre })).not.toBeInTheDocument();
     }
   });
@@ -367,5 +442,98 @@ describe("revocar y cambiar el estado", () => {
     fireEvent.click((await seccion()).getByRole("button", { name: "Desconectar" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desconectar" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("La conexión ya fue desconectada."));
+  });
+});
+
+describe("cambiar alcance", () => {
+  beforeEach(() => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion()]);
+    (adminSetReadScope as jest.Mock).mockResolvedValue(conexion({ readScope: "all_store_orders" }));
+  });
+
+  const abrir = async () => {
+    montar();
+    fireEvent.click((await seccion()).getByRole("button", { name: "Cambiar alcance" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    expect(dialogo.getByText("Pedidos que ve Wizybot")).toBeInTheDocument();
+    return dialogo;
+  };
+
+  it("viene con el alcance actual elegido y «Confirmar» desactivado: con el mismo alcance no hay nada que cambiar", async () => {
+    const dialogo = await abrir();
+    expect(dialogo.getByLabelText("Pedidos que Wizybot puede ver")).toHaveValue("partner_orders");
+    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    // Con el actual elegido no hay aviso de ampliar ni de achicar, solo el texto chico de ese alcance.
+    expect(dialogo.queryByText(AVISO_AMPLIAR)).not.toBeInTheDocument();
+    expect(dialogo.queryByText(AVISO_ACHICAR)).not.toBeInTheDocument();
+    expect(dialogo.getByText(NOTA_SOLO_WIZYBOT)).toBeInTheDocument();
+    expect(adminSetReadScope).not.toHaveBeenCalled();
+  });
+
+  it("«Cambiar alcance» a todos los pedidos avisa que el cliente tiene que volver a autorizar y llama a adminSetReadScope('c1', 'all_store_orders')", async () => {
+    const dialogo = await abrir();
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "all_store_orders" } });
+    expect(dialogo.getByText(AVISO_AMPLIAR)).toBeInTheDocument();
+    expect(dialogo.queryByText(AVISO_ACHICAR)).not.toBeInTheDocument();
+    // El mismo texto chico que al conectar.
+    expect(dialogo.getByText(NOTA_TODOS)).toBeInTheDocument();
+    expect(adminSetReadScope).not.toHaveBeenCalled();
+    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(adminSetReadScope).toHaveBeenCalledWith("c1", "all_store_orders"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toast.success).toHaveBeenCalledWith("Alcance actualizado");
+    await waitFor(() => expect(adminListConnections).toHaveBeenCalledTimes(2));
+  });
+
+  it("«Cambiar alcance» a solo los de Wizybot no muestra ese aviso: achicar no pide nueva autorización", async () => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion({ readScope: "all_store_orders" })]);
+    const dialogo = await abrir();
+    expect(dialogo.getByLabelText("Pedidos que Wizybot puede ver")).toHaveValue("all_store_orders");
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "partner_orders" } });
+    expect(dialogo.queryByText(AVISO_AMPLIAR)).not.toBeInTheDocument();
+    expect(dialogo.getByText(AVISO_ACHICAR)).toBeInTheDocument();
+    expect(dialogo.getByText(NOTA_SOLO_WIZYBOT)).toBeInTheDocument();
+    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(adminSetReadScope).toHaveBeenCalledWith("c1", "partner_orders"));
+  });
+
+  it("con el mismo alcance «Confirmar» está desactivado, también si se elige otro y se vuelve al actual", async () => {
+    const dialogo = await abrir();
+    const select = dialogo.getByLabelText("Pedidos que Wizybot puede ver");
+    fireEvent.change(select, { target: { value: "all_store_orders" } });
+    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeEnabled();
+    fireEvent.change(select, { target: { value: "partner_orders" } });
+    expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
+    expect(adminSetReadScope).not.toHaveBeenCalled();
+  });
+
+  it("si el backend rechaza el cambio, muestra su mensaje y deja el diálogo abierto", async () => {
+    (adminSetReadScope as jest.Mock).mockRejectedValue(errorHttp(409, "La conexión ya fue desconectada."));
+    const dialogo = await abrir();
+    fireEvent.change(dialogo.getByLabelText("Pedidos que Wizybot puede ver"), { target: { value: "all_store_orders" } });
+    fireEvent.click(dialogo.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("La conexión ya fue desconectada."));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("«Cancelar» cierra el diálogo sin cambiar nada", async () => {
+    const dialogo = await abrir();
+    fireEvent.click(dialogo.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(adminSetReadScope).not.toHaveBeenCalled();
+  });
+
+  it.each(["pending_consent", "suspended"] as const)("una conexión %s también ofrece «Cambiar alcance»", async (status) => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion({ status })]);
+    montar();
+    expect((await seccion()).getByRole("button", { name: "Cambiar alcance" })).toBeEnabled();
+  });
+
+  it("una conexión desconectada no ofrece «Cambiar alcance»", async () => {
+    (adminListConnections as jest.Mock).mockResolvedValue([conexion({ status: "disconnected", keys: [] })]);
+    montar();
+    expect((await seccion()).queryByRole("button", { name: "Cambiar alcance" })).not.toBeInTheDocument();
   });
 });

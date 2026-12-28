@@ -2,16 +2,33 @@ import axiosAuth from "@/lib/axiosAuth";
 
 // FEAT-38 T1 — conexiones con partners (Wizybot) en ms-integrations. Las rutas `/partner-admin/*` son del superadmin
 // (conectar una tienda, emitir y revocar claves, suspender); las de `/partner-connections/*`, del comerciante
-// (aceptar el texto y desconectar). Los tipos son los del backend, en camelCase.
+// (aceptar el texto y desconectar). Los tipos son los del backend, en camelCase. Cada conexión tiene un alcance de
+// lectura (`readScope`): qué pedidos de la tienda puede ver el partner (T2).
 
 /** Se lee al llamar (no al importar), como los demás servicios de integraciones. */
 const base = () => (process.env.NEXT_PUBLIC_API_INTEGRATIONS || "http://localhost:3004").replace(/\/$/, "");
 
-/** Versión del texto de consentimiento que el comerciante acepta. Tiene que ser la misma que acepta el backend. */
-export const PARTNER_CONSENT_VERSION = "2026-12-v1";
-
 export type PartnerSlug = "wizybot";
+/** Qué pedidos de la tienda puede ver el partner: solo los que él cierra, o todos (y entonces manda el teléfono del cliente). */
+export type PartnerReadScope = "partner_orders" | "all_store_orders";
 export type PartnerConnectionStatus = "pending_consent" | "active" | "suspended" | "disconnected";
+
+export const PARTNER_READ_SCOPE_LABEL: Record<PartnerReadScope, string> = {
+  partner_orders: "Solo los pedidos que cierre Wizybot",
+  all_store_orders: "Todos los pedidos de la tienda",
+};
+
+/**
+ * Versión del texto de consentimiento que el comerciante acepta, una por alcance (el texto dice qué pedidos se comparten).
+ * Tienen que ser las mismas que acepta el backend (`CONSENT_VERSIONS` de ms-integrations): si cambia una palabra del
+ * texto, cambia la versión en los dos lados.
+ */
+export const PARTNER_CONSENT_VERSIONS: Record<PartnerReadScope, string> = {
+  partner_orders: "2026-12-v2-partner_orders",
+  all_store_orders: "2026-12-v2-all_store_orders",
+};
+
+export const consentVersionFor = (scope: PartnerReadScope): string => PARTNER_CONSENT_VERSIONS[scope];
 
 export interface PartnerApiKey {
   id: string;
@@ -34,6 +51,7 @@ export interface PartnerConnection {
   storeId: string;
   storeName: string | null;
   status: PartnerConnectionStatus;
+  readScope: PartnerReadScope;
   consent: { version: string; acceptedBy: string; acceptedAt: string } | null;
   createdAt: string;
   /** Incluye las revocadas. */
@@ -57,8 +75,18 @@ export async function adminCreateConnection(input: {
   companyId: string;
   partner: PartnerSlug;
   storeId: string;
+  readScope: PartnerReadScope;
 }): Promise<PartnerConnection> {
   const { data } = await axiosAuth.post(`${base()}/partner-admin/connections`, input);
+  return data;
+}
+
+/**
+ * Cambia qué pedidos ve el partner. Ampliar deja la conexión esperando que el cliente autorice el texto nuevo (las claves
+ * responden 403 hasta entonces); achicar no pide nada.
+ */
+export async function adminSetReadScope(connectionId: string, readScope: PartnerReadScope): Promise<PartnerConnection> {
+  const { data } = await axiosAuth.post(`${base()}/partner-admin/connections/${segmento(connectionId)}/read-scope`, { readScope });
   return data;
 }
 
