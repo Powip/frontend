@@ -325,7 +325,7 @@ const MOCK_AGENCY = {
  * NOTA: solo soporta un único pedido con destino (un solo <select> de
  * destino) — suficiente para el único MOCK_ORDER que usa este archivo.
  */
-async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
+async function fillValidForm(user: ReturnType<typeof userEvent.setup>, puedeEnviar = true) {
   // Esperar a que las opciones 'LIMA' aparezcan en al menos un <select> (origen)
   await waitFor(() => {
     const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
@@ -374,7 +374,7 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   // Esperar a que el botón se habilite (allDestinationsSet = true)
   const sendBtn = screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
   await waitFor(() => {
-    expect(sendBtn).not.toBeDisabled();
+    if (puedeEnviar) expect(sendBtn).not.toBeDisabled();
   });
 
   return { originSelect, destSelect };
@@ -385,7 +385,7 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
  * archivo) y completa el formulario con `fillValidForm`. Ver ese helper para
  * el detalle del flujo.
  */
-async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
+async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}, puedeEnviar = true) {
   (axios.get as jest.Mock).mockResolvedValue({
     data: { success: true, data: [MOCK_AGENCY] },
   });
@@ -393,7 +393,7 @@ async function setupValidForm(propOverrides: Partial<typeof BASE_PROPS> = {}) {
   const user = userEvent.setup();
   await renderModal(propOverrides);
 
-  const { originSelect, destSelect } = await fillValidForm(user);
+  const { originSelect, destSelect } = await fillValidForm(user, puedeEnviar);
 
   return { user, originSelect, destSelect };
 }
@@ -2386,7 +2386,8 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
         : { success: true, summary: { total: 1, successful: 1, failed: 0 }, data: [], errors: [] },
     }));
   const abrir = (order: object = ORDER, extra: object = {}) =>
-    setupValidForm({ orders: [order], conPagador: true, guiasV23: { withGuide: 0, pending: 1 }, ...extra } as never);
+    // Con «Cliente» el botón de enviar queda bloqueado aunque el formulario esté completo.
+    setupValidForm({ orders: [order], conPagador: true, guiasV23: { withGuide: 0, pending: 1 }, ...extra } as never, order !== CON_CLIENTE);
   const enviar = () => screen.getByRole('button', { name: /confirmar y enviar a shalom/i });
   const elegir = (name: string) =>
     within(screen.getByText('Marcar todos').closest('div')!).getAllByRole('button', { name })[0];
@@ -2410,17 +2411,19 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
     expect(pagadorCalls()).toHaveLength(0);
   });
 
+  const CON_CLIENTE = { ...ORDER, totals: { ...ORDER.totals, fletePaga: 'cliente' } };
+  const NEGOCIO = { id: 'order-abc', fletePaga: 'negocio', envioCobrado: 0, saldo: 90 };
+
   it('un cambio pide el motivo y se guarda antes de registrar', async () => {
-    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 90 }], omitidos: [] });
-    const { user } = await abrir();
-    await user.click(elegir('Cliente'));
+    responder({ cambiados: [NEGOCIO], omitidos: [] });
+    const { user } = await abrir(CON_CLIENTE);
+    await user.click(elegir('Negocio'));
     expect(enviar()).toBeDisabled();
-    expect(screen.getByText(/Avisa al cliente/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
     await user.click(enviar());
     await waitFor(() => expect(registros()).toHaveLength(1));
     const [, body] = pagadorCalls()[0];
-    expect(body).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'cliente' }], motivo: 'Lo acordamos', courier: 'Shalom' });
+    expect(body).toMatchObject({ orders: [{ id: 'order-abc', fletePaga: 'negocio' }], motivo: 'Lo acordamos', courier: 'Shalom' });
     expect(body).not.toHaveProperty('guiaNueva');
     const urls = mockAxiosPost.mock.calls.map(([url]) => String(url));
     expect(urls.findIndex((u) => u.includes('envio-pagador'))).toBeLessThan(urls.findIndex((u) => u.includes('send-to-shalom')));
@@ -2428,31 +2431,54 @@ describe('SendToShalomModal — FEAT-43 ¿Quién paga el flete?', () => {
 
   it('si la venta no se pudo cambiar, no registra en Shalom y dice por qué', async () => {
     responder({ cambiados: [], omitidos: [{ id: 'order-abc', motivo: 'El pedido está DESPACHADO.' }] });
-    const { user } = await abrir();
-    await user.click(elegir('Cliente'));
+    const { user } = await abrir(CON_CLIENTE);
+    await user.click(elegir('Negocio'));
     await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
     await user.click(enviar());
     expect(await screen.findByText('ORD-001: El pedido está DESPACHADO.')).toBeInTheDocument();
     expect(registros()).toHaveLength(0);
   });
 
-  it('con envío ya cobrado hay que elegir qué se hace con ese monto', async () => {
+  // FEAT-43 C1: Shalom no recibe por la API que el flete lo paga el cliente.
+  it('por la API no se puede elegir «Cliente» y dice por qué', async () => {
+    await abrir();
+    expect(elegir('Cliente')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cliente (1)' })).toBeDisabled();
+    expect(screen.getByText(/Shalom no recibe por aquí que el flete lo paga el cliente/)).toBeInTheDocument();
+    expect(enviar()).toBeEnabled();
+  });
+
+  it('un pedido que llega con «Cliente» no se registra hasta cambiarlo a Negocio', async () => {
+    const { user } = await abrir(CON_CLIENTE);
+    expect(enviar()).toBeDisabled();
+    expect(screen.getByText(/ORD-001 llega con el flete a cargo del cliente/)).toBeInTheDocument();
+    await user.click(elegir('Negocio'));
+    await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
+    expect(enviar()).toBeEnabled();
+  });
+
+  it('en «Ya lo registré en Shalom» sí se puede elegir «Cliente», con lo que ya se cobró', async () => {
     responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 80 }], omitidos: [] });
     const { user } = await abrir({ ...ORDER, totals: { ...ORDER.totals, shippingTotal: 10 } });
-    await user.click(elegir('Cliente'));
-    await user.type(screen.getByLabelText('Motivo del cambio'), 'Lo acordamos');
-    expect(enviar()).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Ya lo registré en Shalom' }));
+    await user.selectOptions(screen.getByLabelText('¿Quién paga el flete?'), 'cliente');
     expect(screen.getByRole('button', { name: 'Devolver' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Restar del saldo' }));
-    await user.click(enviar());
-    await waitFor(() => expect(registros()).toHaveLength(1));
-    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ yaCobrado: 'restar' }] });
+    await user.type(screen.getByLabelText('Número de guía'), '12345678');
+    await user.type(screen.getByLabelText('Código'), 'AB12');
+    const oficina = screen.getByLabelText('Oficina de destino');
+    await user.clear(oficina);
+    await user.type(oficina, 'Trujillo');
+    await user.click(screen.getByRole('button', { name: 'Guardar guía' }));
+    await waitFor(() => expect(pagadorCalls()).toHaveLength(1));
+    expect(pagadorCalls()[0][1]).toMatchObject({ orders: [{ fletePaga: 'cliente', yaCobrado: 'restar' }], motivo: 'Registrado a mano en Shalom' });
+    expect(registros()).toHaveLength(0);
   });
 
   it('un pedido con la guía vencida se cambia como guía nueva', async () => {
-    responder({ cambiados: [{ id: 'order-abc', fletePaga: 'cliente', envioCobrado: 0, saldo: 90 }], omitidos: [] });
-    const { user } = await abrir(ORDER, { guiasV23: { withGuide: 0, pending: 1, vencidos: new Set(['order-abc']) } });
-    await user.click(elegir('Cliente'));
+    responder({ cambiados: [NEGOCIO], omitidos: [] });
+    const { user } = await abrir(CON_CLIENTE, { guiasV23: { withGuide: 0, pending: 1, vencidos: new Set(['order-abc']) } });
+    await user.click(elegir('Negocio'));
     await user.type(screen.getByLabelText('Motivo del cambio'), 'x');
     await user.click(enviar());
     await waitFor(() => expect(pagadorCalls()).toHaveLength(1));

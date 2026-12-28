@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DeliveryLinkSummary, DeliveryRouteMoney } from "@/services/deliveryLinksService";
+import type { DeliveryLinkSummary, DeliveryRouteMoney, DeliveryRouteOrder } from "@/services/deliveryLinksService";
 import * as service from "@/services/deliveryLinksService";
 import { DeliveryLinksView } from "../DeliveryLinksView";
-import { RouteRenditionLine } from "../routeMoney";
+import { RouteCodePill, RouteRenditionLine } from "../routeMoney";
 
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ hasPermission: () => true }) }));
+jest.mock("@/components/modals/CustomerServiceModal", () => ({
+  __esModule: true,
+  default: ({ open, orderId }: { open: boolean; orderId: string }) =>
+    open ? <div role="dialog">Resumen de {orderId}</div> : null,
+}));
 jest.mock("../PhotoFailuresCard", () => ({ PhotoFailuresCard: () => null }));
 jest.mock("@/services/deliveryLinksService", () => ({
   ...jest.requireActual("@/services/deliveryLinksService"),
@@ -96,6 +101,10 @@ describe("DeliveryLinksView", () => {
     expect(first.getByText("Bloqueado")).toBeInTheDocument();
     expect(first.getByText("Por rendir: S/ 80.00")).toBeInTheDocument();
     expect(within(cards[1]).getByText("Este link no tiene pedidos.")).toBeInTheDocument();
+    // «Ver» abre el resumen del pedido, no la lista de pedidos del link.
+    fireEvent.click(first.getByRole("button", { name: "Ver ORD-1" }));
+    expect(await screen.findByText("Resumen de o")).toBeInTheDocument();
+    expect(detail).not.toHaveBeenCalled();
     fireEvent.click(first.getByRole("button", { name: /Abrir como repartidor/ }));
     await waitFor(() => expect(popup.location.href).toBe("https://portal/rep/x"));
     fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
@@ -125,5 +134,25 @@ describe("RouteRenditionLine", () => {
     ).toBe(
       "Por rendir: S/ 30.00. No se borra aunque el link venza. Rindió S/ 50.00, validado por Finanzas.",
     );
+  });
+});
+
+describe("RouteCodePill", () => {
+  const text = (over: Partial<DeliveryRouteOrder>) => {
+    const view = render(<RouteCodePill order={{ status: "ASSIGNED", code: "ready", ...over } as DeliveryRouteOrder} />);
+    const content = view.container.textContent;
+    view.unmount();
+    return content;
+  };
+  it("dice si la entrega sin código está liberada o pedida", () => {
+    expect(text({ releaseStatus: "APPROVED" })).toBe("Liberado");
+    expect(text({ code: "locked", releaseStatus: "REQUESTED" })).toBe("Pide liberar");
+    expect(text({ code: "used", releaseStatus: "APPROVED" })).toBe("Validado");
+    expect(text({ status: "DELIVERED", releaseStatus: "APPROVED" })).toBe("—");
+  });
+  it("sin el dato (servidor anterior), rechazada o sin pedir: como siempre", () => {
+    expect(text({})).toBe("Activo");
+    expect(text({ code: "locked", releaseStatus: "REJECTED" })).toBe("Bloqueado");
+    expect(text({ releaseStatus: "NONE" })).toBe("Activo");
   });
 });

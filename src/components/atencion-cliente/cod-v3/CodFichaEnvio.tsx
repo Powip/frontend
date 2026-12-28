@@ -8,6 +8,7 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { CodCampo, Seccion } from "./CodCampo";
 import { CodElegir, plano } from "./CodElegir";
 import { CodFichaPagador } from "./CodFichaPagador";
+import { isChosicaName } from "@/features/shipping/district-names";
 import { ubicacion } from "./CodUbicacion";
 import { fechaLimaISO, valorFechaLima } from "./codFormat";
 
@@ -23,7 +24,8 @@ export function courierPorDefecto(couriers: CourierCod[], metodo: Metodo): strin
 /** Primero las de su distrito, después las de su provincia y al final las demás del departamento. */
 export function agenciasCercanas(agencias: AgenciaCod[], lugar: { departamento: string; provincia: string; distrito: string }) {
   const igual = (a: string, b: string) => !!b && plano(a) === plano(b);
-  const cerca = (a: AgenciaCod) => (igual(a.provincia, lugar.provincia) ? (igual(a.distrito, lugar.distrito) ? 0 : 1) : 2);
+  const mismoDistrito = (a: string, b: string) => igual(a, b) || (isChosicaName(a) && isChosicaName(b));
+  const cerca = (a: AgenciaCod) => (igual(a.provincia, lugar.provincia) ? (mismoDistrito(a.distrito, lugar.distrito) ? 0 : 1) : 2);
   const grupos = [`En ${lugar.distrito}`, `En la provincia de ${lugar.provincia}`, lugar.provincia ? `En otras provincias de ${lugar.departamento}` : `En ${lugar.departamento}`];
   return agencias.map((a) => ({ a, n: cerca(a) })).sort((x, y) => x.n - y.n).map(({ a, n }) => ({ valor: a.id, texto: a.nombre, detalle: a.direccion || undefined, grupo: grupos[n] }));
 }

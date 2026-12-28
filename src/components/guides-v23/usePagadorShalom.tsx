@@ -15,6 +15,10 @@ export interface PedidoPagador {
   totals?: { shippingTotal?: number; pendingAmount?: number; fletePaga?: FletePaga | null } | null;
 }
 
+/** FEAT-43 C1: la API de Shalom no recibe quién paga; el mismo texto lo devuelve ms-courier al registrar. */
+export const CLIENTE_SOLO_MANUAL =
+  "Shalom no recibe por aquí que el flete lo paga el cliente. Regístralo en Shalom Pro y usa «Ya lo registré en Shalom», o elige Negocio.";
+
 const cents = (value: unknown) => Math.round((Number(value) || 0) * 100);
 const listoPara = (fila: PagadorFila | undefined) => !fila || (!fila.error && (!fila.yaCobrado || fila.yaCobrado.elegido));
 
@@ -58,7 +62,10 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
     setEdiciones((prev) => ({ ...prev, [id]: { ...prev[id], ...cambio } }));
   };
   const elegir = (id: string, paga: FletePaga) => editar(id, { paga, envio: undefined, yaCobrado: undefined });
+  const conCliente = (ids: string[]) => ids.filter((id) => filas.get(id)?.paga === "cliente");
+  /** Para registrar por la API; el registro a mano sí acepta «Cliente». */
   const bloqueado = (ids: string[]) =>
+    conCliente(ids).length > 0 ||
     ids.some((id) => !listoPara(filas.get(id))) || (ids.some((id) => filas.get(id)?.cambia) && !motivo.trim());
 
   /** Guarda solo lo que cambió. false = algo no se pudo cambiar y no hay que registrar en Shalom. */
@@ -100,6 +107,7 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
         for (const id of ids) if (on) next.add(id); else next.delete(id);
         return next;
       });
+    const aCargoDelCliente = editables.filter((o) => filas.get(o.id)?.paga === "cliente");
     const cambian = editables.filter((o) => filas.get(o.id)?.cambia);
     const avisar = editables.filter((o) => { const f = filas.get(o.id); return f?.cambiaPagador && f.pagaEnAgencia; }).length;
     return (
@@ -108,6 +116,7 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
           total={editables.length}
           marcados={elegidos.length}
           disabled={disabled}
+          sinCliente={CLIENTE_SOLO_MANUAL}
           onAplicar={(paga) => {
             for (const order of elegidos.length ? elegidos : editables) elegir(order.id, paga);
             setMarcados(new Set());
@@ -151,7 +160,7 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
                     {registrar.has(order.id) ? "Sin datos de la venta" : `No se registra ahora${fila ? ` · Paga: ${PAGADOR_LABEL[fila.paga]}` : ""}`}
                   </span>
                 ) : (
-                  <PagadorSelector orderNumber={order.orderNumber} value={fila.paga} disabled={disabled} onChange={(paga) => elegir(order.id, paga)} />
+                  <PagadorSelector orderNumber={order.orderNumber} value={fila.paga} disabled={disabled} sinCliente={CLIENTE_SOLO_MANUAL} onChange={(paga) => elegir(order.id, paga)} />
                 )}
                 {editable && fila.yaCobrado && (
                   <div className="basis-full text-xs">
@@ -172,6 +181,17 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
             );
           })}
         </div>
+        {aCargoDelCliente.length > 0 && (
+          <div className="mt-3">
+            <AvisoGuia>
+              <p>
+                {aCargoDelCliente.map((o) => o.orderNumber).join(", ")}{" "}
+                {aCargoDelCliente.length === 1 ? "llega" : "llegan"} con el flete a cargo del cliente. Cámbialo a Negocio o
+                regístralo en Shalom Pro y guárdalo con «Ya lo registré en Shalom».
+              </p>
+            </AvisoGuia>
+          </div>
+        )}
         {cambian.length > 0 && (
           <div className="mt-3 space-y-2">
             {avisar > 0 && (
@@ -205,5 +225,5 @@ export function usePagadorShalom({ activo, open, orders, guiaNueva }: {
     );
   };
 
-  return { filas, elegir, bloqueado, guardar, panel };
+  return { filas, elegir, conCliente, bloqueado, guardar, panel };
 }

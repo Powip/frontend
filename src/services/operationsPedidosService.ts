@@ -68,7 +68,8 @@ export interface OperationsPedidosPage {
   metadata?: { couriers: string[]; channels: string[]; products: { value: string; label: string }[] };
 }
 
-export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar" | "en-agencia";
+/** `retornos-shalom`: pedidos de Shalom en tránsito con retorno iniciado o devueltos, hasta que llegan al almacén. */
+export type OperationsQuickFilter = "agencia-por-vencer" | "por-confirmar" | "en-agencia" | "retornos-shalom";
 
 export interface OperationsPedidosQuery {
   tab: OperationsServerTab;

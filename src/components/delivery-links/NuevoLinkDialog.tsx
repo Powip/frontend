@@ -18,6 +18,7 @@ import {
   type DeliveryLinkSummary,
   type DeliveryLinkValidity,
 } from "@/services/deliveryLinksService";
+import { admiteLinkRepartidor } from "@/utils/courierNormalizer";
 
 export interface DeliveryLinkGuideOption {
   id: string;
@@ -52,6 +53,8 @@ interface NuevoLinkDialogProps {
   guides?: DeliveryLinkGuideOption[];
   /** Pedidos por guía. Si una guía no los trae, el link lleva todos sus pedidos listos. */
   ordersByGuide?: Record<string, DeliveryLinkOrderOption[]>;
+  /** FEAT-43 C1 (v2.3): solo guías y couriers de motorizado propio o courier manual. */
+  soloManual?: boolean;
   onCreated: (link: DeliveryLinkSummary, url: string) => void;
 }
 
@@ -61,7 +64,7 @@ function initialCourier(name?: string | null) {
   return match ?? name.trim();
 }
 
-export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES, ordersByGuide = NO_ORDERS_BY_GUIDE, onCreated }: NuevoLinkDialogProps) {
+export function NuevoLinkDialog({ open, onOpenChange, guide, guides: allGuides = NO_GUIDES, ordersByGuide = NO_ORDERS_BY_GUIDE, soloManual = false, onCreated }: NuevoLinkDialogProps) {
   const [guideId, setGuideId] = useState("");
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
@@ -71,6 +74,11 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
 
+  const guides = useMemo(
+    () => (soloManual ? allGuides.filter((option) => admiteLinkRepartidor(option.courierName)) : allGuides),
+    [allGuides, soloManual],
+  );
+  const couriers = soloManual ? DELIVERY_LINK_COURIERS.filter(admiteLinkRepartidor) : DELIVERY_LINK_COURIERS;
   const currentGuide = guide ?? guides.find((option) => option.id === guideId) ?? null;
   const orders = useMemo(() => (currentGuide ? ordersByGuide[currentGuide.id] ?? NO_ORDERS : NO_ORDERS), [currentGuide, ordersByGuide]);
   const readyOrders = useMemo(() => orders.filter((order) => DELIVERY_LINK_READY_ORDER_STATUSES.includes(order.status)), [orders]);
@@ -177,7 +185,11 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
                 ))}
               </select>
               {guides.length === 0 && (
-                <p className="text-xs text-muted-foreground">No hay guías aprobadas, asignadas ni en ruta.</p>
+                <p className="text-xs text-muted-foreground">
+                  {soloManual
+                    ? "No hay guías de motorizado o courier manual aprobadas, asignadas ni en ruta."
+                    : "No hay guías aprobadas, asignadas ni en ruta."}
+                </p>
               )}
             </div>
           )}
@@ -216,7 +228,7 @@ export function NuevoLinkDialog({ open, onOpenChange, guide, guides = NO_GUIDES,
                 onChange={(event) => setCourierName(event.target.value)}
               >
                 <option value="">Seleccionar courier…</option>
-                {[...new Set([...DELIVERY_LINK_COURIERS, ...(courierName ? [courierName] : [])])].map((courier) => (
+                {[...new Set([...couriers, ...(courierName ? [courierName] : [])])].map((courier) => (
                   <option key={courier} value={courier}>
                     {courier}
                   </option>

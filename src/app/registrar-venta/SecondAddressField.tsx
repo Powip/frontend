@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { districtLabel } from "@/features/shipping/district-names";
+import { districtLocalities } from "@/features/shipping/ubigeo";
 import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
 import ubigeos from "@/utils/json/ubigeos.json";
 
@@ -13,7 +13,14 @@ import { type AddressForm, emptyAddressForm } from "./secondAddress";
 
 type Department = { name: string; provinces: { name: string; districts: string[] }[] };
 const departments = (ubigeos as unknown as { departments: Department[] }[])[0].departments;
-const toOptions = (names: string[]) => names.map((name) => ({ value: name, label: districtLabel(name) }));
+const toOptions = (names: string[]) => names.map((name) => ({ value: name, label: name }));
+/** Los distritos de la provincia y, en Lima, «Chosica» aparte: igual que en la primera dirección. */
+const districtOptions = (department: string, province: string, districts: string[]) => {
+  const localities = districtLocalities(department, province);
+  return [...districts, ...localities]
+    .sort((a, b) => a.localeCompare(b, "es"))
+    .map((name) => ({ value: name, label: localities.includes(name) ? `${name} (Lurigancho)` : name }));
+};
 
 interface Props {
   value: AddressForm | null;
@@ -74,7 +81,7 @@ export function SecondAddressField({
               disabled={disabled || !value.province}
               value={value.district}
               onValueChange={(next) => set({ district: next })}
-              options={toOptions(province?.districts ?? [])}
+              options={districtOptions(value.department, value.province, province?.districts ?? [])}
               placeholder="Distrito (2.ª)"
               searchPlaceholder="Buscar distrito..."
             />

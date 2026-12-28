@@ -381,6 +381,22 @@ describe("TransitTab — Despachados", () => {
     expect(screen.queryByRole("button", { name: /agencia por vencer/i })).not.toBeInTheDocument();
   });
 
+  it("el chip «Retornos Shalom» pide `quick=retornos-shalom` en En camino y Despachados y explica que no anula", async () => {
+    const user = userEvent.setup();
+    for (const variant of ["camino", "despachados"] as const) {
+      const { onState } = renderTab(variant, [makeSale()]);
+      await user.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+      expect(onState).toHaveBeenLastCalledWith({ quick: "retornos-shalom" });
+      cleanup();
+    }
+    const state = { ...emptyTabState(), quick: "retornos-shalom" as const };
+    const { onState } = renderTab("despachados", [], { state });
+    expect(screen.getByTestId("shalom-returns-help")).toHaveTextContent(/no se anula/i);
+    expect(screen.getByText("Sin retornos de Shalom en curso")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(onState).toHaveBeenLastCalledWith({ quick: undefined });
+  });
+
   it("el chip «En agencia» pide `quick=en-agencia` y se apaga al volver a tocarlo (En camino y Despachados)", async () => {
     const user = userEvent.setup();
     for (const variant of ["camino", "despachados"] as const) {

@@ -35,6 +35,7 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   surco: ["santiago surco"],
   smp: ["san martin porres"],
   sjl: ["san juan lurigancho"],
+  chosica: ["lurigancho chosica", "lurigancho"],
   sjm: ["san juan miraflores"],
   ves: ["villa salvador"],
   vmt: ["villa maria triunfo"],
@@ -44,7 +45,6 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   "callao cercado": ["callao"],
   lurigancho: ["lurigancho chosica", "chosica"],
   "lurigancho chosica": ["lurigancho", "chosica"],
-  chosica: ["lurigancho chosica", "lurigancho"],
 };
 
 /** «Lima» sola es la ciudad, no un distrito: no se adivina cuál es. */

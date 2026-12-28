@@ -114,7 +114,7 @@ import { hasPaymentProof, trackingUrlFor } from "@/app/centro-envios/components/
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { useShippingKeyGate } from "@/hooks/useShippingKeyGate";
-import { ShippingKeyPadlock } from "@/components/couriers/ShippingKeyPadlock";
+import { ClaveOculta, ClaveOEnviar, EnviarClaveButton } from "@/components/guides-v23/EnviarClave";
 import ScheduledDeliverySection from "./ScheduledDeliverySection";
 import { trackShalomGuide } from "@/services/shalomService";
 import { DatosIncompletosBlock } from "@/components/atencion-cliente/cc-v2/DatosIncompletosBlock";
@@ -678,6 +678,17 @@ export default function CustomerServiceModal({
       shippingKey: receipt?.shippingKey || shippingGuide?.shippingKey,
       hasShippingKey: receiptHasKey,
     });
+  // FEAT-43 C1: con el pedido en camino, Ventas no ve la clave; la envía.
+  const keyOrder = {
+    id: keyOrderId,
+    orderNumber: receipt?.orderNumber ?? "",
+    status: orderHeader?.status ?? receipt?.status ?? "",
+    guideNumber: orderHeader?.guideNumber ?? shippingGuide?.guideNumber,
+    externalTrackingNumber: receipt?.externalTrackingNumber,
+    shalomStatus: orderHeader?.shalomStatus,
+    customerName: receipt?.customer.fullName ?? null,
+    phone: receipt?.customer.phoneNumber ?? null,
+  };
   const shownShippingKey = keyRevealed ?? receipt?.shippingKey ?? shippingGuide?.shippingKey ?? "";
   // Si la clave llegó oculta (candado sin abrir) no se manda en el PATCH: guardaría vacío y borraría la clave.
   const keyMasked = !keyGate.isOwner && keyRevealed === undefined && !receipt?.shippingKey && receiptHasKey;
@@ -1858,9 +1869,9 @@ export default function CustomerServiceModal({
                             </>
                           ) : keyPadlocked ? (
                             <div className="mt-3">
-                              <ShippingKeyPadlock
-                                orderId={keyOrderId}
-                                orderNumber={receipt.orderNumber ?? ""}
+                              <ClaveOEnviar
+                                order={keyOrder}
+                                listo={isDebtFree}
                                 onRevealed={(key) => {
                                   keyGate.markRevealed(keyOrderId, key);
                                   updateTrackingField("shippingKey", key);
@@ -1950,9 +1961,9 @@ export default function CustomerServiceModal({
                                     Clave
                                   </span>
                                   {keyPadlocked ? (
-                                    <ShippingKeyPadlock
-                                      orderId={keyOrderId}
-                                      orderNumber={receipt.orderNumber ?? ""}
+                                    <ClaveOEnviar
+                                      order={keyOrder}
+                                      listo={isDebtFree}
                                       onRevealed={(key) => {
                                         keyGate.markRevealed(keyOrderId, key);
                                         updateTrackingField("shippingKey", key);
@@ -2691,7 +2702,7 @@ export default function CustomerServiceModal({
                             </dt>
                             <dd className="text-right font-bold font-mono tracking-widest">
                               {isDebtFree
-                                ? shippingGuide.shippingKey
+                                ? <ClaveOculta order={keyOrder} oculto="••••">{shippingGuide.shippingKey}</ClaveOculta>
                                 : "••••"}
                             </dd>
                           </>
@@ -2858,7 +2869,7 @@ export default function CustomerServiceModal({
                           }`}
                         >
                           {isDebtFree
-                            ? shippingGuide.shippingKey
+                            ? <ClaveOculta order={keyOrder} oculto={<EnviarClaveButton order={keyOrder} listo />}>{shippingGuide.shippingKey}</ClaveOculta>
                             : "••••"}
                         </div>
                       </div>
@@ -3243,6 +3254,7 @@ export default function CustomerServiceModal({
                             : ""}
                         </button>
                         {shippingGuide.shippingKey && (
+                          <ClaveOculta order={keyOrder}>
                           <button
                             type="button"
                             disabled={!isDebtFree}
@@ -3261,6 +3273,7 @@ export default function CustomerServiceModal({
                             <Pencil className="h-4 w-4" />
                             Copiar código de recojo
                           </button>
+                          </ClaveOculta>
                         )}
                         {receipt && (
                           <button

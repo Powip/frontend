@@ -12,6 +12,10 @@ import type { SunatProfile } from "@/features/sunat/sunat-profile/models/sunat-p
 
 jest.mock("@/features/sunat/sunat-document-sequence/hooks/use-sunat-document-sequences");
 jest.mock("@/features/sunat/sunat-document/hooks/use-create-sunat-documents");
+const mockInitializeMutate = jest.fn();
+jest.mock("@/features/sunat/sunat-document-sequence/hooks/use-initialize-sunat-document-sequence", () => ({
+  useInitializeSunatDocumentSequence: () => ({ mutate: mockInitializeMutate, isPending: false }),
+}));
 jest.mock("@/features/sunat/credit-note-request/use-credit-note-requests", () => ({
   useCreateCreditNoteRequest: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
@@ -254,6 +258,33 @@ describe("NotaCreditoModal emite al backend", () => {
 
     expect(screen.getByText(/falta una serie FC01/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /emitir nota de crédito/i }));
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("boleta sin serie BC: ofrece crear BC01 en el RUC de la boleta", async () => {
+    jest.mocked(useSunatDocumentSequences).mockReturnValue({
+      data: [{ taxDocumentType: "07", series: "FC01", isDefault: true }],
+      isLoading: false,
+    } as never);
+    const boleta = { ...factura, id: "bol-1", taxDocumentType: "03", series: "B002" } as SunatDocument;
+    render(
+      <NotaCreditoModal
+        isOpen
+        onClose={jest.fn()}
+        aceptados={[{ sale, taxDocument: boleta }]}
+        documents={[boleta]}
+        profiles={[profile]}
+      />,
+    );
+
+    expect(screen.getByText(/falta una serie BC01/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /crear serie BC01/i }));
+    expect(mockInitializeMutate).toHaveBeenCalledWith({
+      taxDocumentType: "07",
+      series: "BC01",
+      lastCorrelative: 0,
+      sunatProfileId: "p1",
+    });
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 

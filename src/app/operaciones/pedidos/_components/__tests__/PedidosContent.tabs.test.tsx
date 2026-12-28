@@ -139,6 +139,16 @@ describe("PedidosContent — pestañas y compatibilidad de URLs", () => {
     expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "por-confirmar" });
   });
 
+  it("el chip «Retornos Shalom» manda quick=retornos-shalom al servidor en En camino y en Despachados", () => {
+    render(<PedidosContent />);
+    fireEvent.click(screen.getByTestId("tab-card-camino"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "en-camino", quick: "retornos-shalom" });
+    fireEvent.click(screen.getByTestId("tab-card-despachados"));
+    fireEvent.click(screen.getByRole("button", { name: /^retornos shalom$/i }));
+    expect(lastQuery()).toMatchObject({ tab: "despachados", quick: "retornos-shalom" });
+  });
+
   it("?tab=camino&qf=listos-escanear abre En camino filtrando EN_ENVIO con guía", () => {
     mockSearch = "tab=camino&qf=listos-escanear";
     render(<PedidosContent />);

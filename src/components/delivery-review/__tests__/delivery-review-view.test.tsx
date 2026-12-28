@@ -100,6 +100,8 @@ describe("DeliveryReviewView", () => {
     expect(first.getByText("Cerrar ruta · Ana Torres · Moto propia")).toBeInTheDocument();
     expect(first.getByText("Sin foto: Se dañó la cámara")).toBeInTheDocument();
     expect(first.getByText(/1 sin foto: revísalas una por una/)).toBeInTheDocument();
+    expect(first.queryByText(/lo valida Finanzas aparte/)).not.toBeInTheDocument();
+    expect(first.getByText(/Los pagos que registró el repartidor se validan antes de aprobar/)).toBeInTheDocument();
     const button = first.getByRole("button", { name: "Aprobar 2 entregas con foto" });
     fireEvent.click(button);
     fireEvent.click(button);

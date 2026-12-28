@@ -26,12 +26,33 @@ export function normalizePlace(value: string | null | undefined): string {
     .trim();
 }
 
+/**
+ * Destinos que la gente y los couriers nombran aparte pero que en el catálogo oficial son otro distrito. Chosica es la
+ * capital de Lurigancho: se puede elegir «Chosica» (el courier lo recibe así) y las zonas y tarifas usan Lurigancho.
+ * Igual en ms-courier (`src/shipping/ubigeo.ts`).
+ */
+const DISTRICT_LOCALITIES: Record<string, { name: string; district: string }[]> = {
+  "LIMA|LIMA": [{ name: "Chosica", district: "LURIGANCHO" }],
+};
+const LOCALITY_ALIASES: Record<string, string> = {
+  "LIMA|LIMA|CHOSICA": "LURIGANCHO",
+  "LIMA|LIMA|LURIGANCHO-CHOSICA": "LURIGANCHO",
+  "LIMA|LIMA|LURIGANCHO CHOSICA": "LURIGANCHO",
+};
+
+/** Destinos extra que se ofrecen al elegir el distrito de esa provincia (p. ej. «Chosica» en Lima). */
+export function districtLocalities(department: string | null | undefined, province: string | null | undefined): string[] {
+  return (DISTRICT_LOCALITIES[`${normalizePlace(department)}|${normalizePlace(province)}`] ?? []).map((item) => item.name);
+}
+
 export function districtKey(
   department: string | null | undefined,
   province: string | null | undefined,
   district: string | null | undefined,
 ): string {
-  return [department, province, district].map(normalizePlace).join("|");
+  const key = [department, province, district].map(normalizePlace).join("|");
+  const official = LOCALITY_ALIASES[key];
+  return official ? `${key.slice(0, key.lastIndexOf("|"))}|${official}` : key;
 }
 
 const CATALOG = new Map<string, DistrictRef>();
