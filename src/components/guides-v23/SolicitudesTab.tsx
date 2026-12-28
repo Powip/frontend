@@ -17,6 +17,7 @@ import { getSolicitudCaptura, resolverSolicitud, type Solicitud, type TipoSolici
 import { NuevaSolicitudDialog } from "./NuevaSolicitudDialog";
 import { Chip, Indicadores, Pildora } from "./piezas";
 import { DestinoVista } from "./DestinoVista";
+import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
 import { abierta, claveValida, ESTADOS, lugar, puede, resumenSolicitud, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
@@ -190,6 +191,7 @@ function Tarjeta({ s, administra, ocupada, resolver, onVer, onRechazar }: {
 function Acciones({ s, ocupada, resolver, onRechazar }: { s: Solicitud; ocupada: boolean; resolver: Resolver; onRechazar: () => void }) {
   const [clave, setClave] = useState("");
   const [costo, setCosto] = useState("");
+  const [llegoRetorno, setLlegoRetorno] = useState(false);
   const courier = s.courier ?? "el courier";
   const no = puede(s, "no_procede") && <Button size="sm" variant="ghost" disabled={ocupada} onClick={onRechazar}>No procede</Button>;
   const boton = (accion: Solicitud["acciones"][number], texto: string, principal = true) =>
@@ -245,6 +247,19 @@ function Acciones({ s, ocupada, resolver, onRechazar }: { s: Solicitud; ocupada:
   if (puede(s, "llego"))
     return con(`Reenvío pedido. Cuando llegue a ${lugar(s.datos.destino)}, márcalo aquí.`, boton("llego", "Llegó a la agencia correcta"));
   if (puede(s, "recibido"))
-    return con("Cuando recibas el paquete, el pedido queda con el destino correcto.", boton("recibido", "Ya lo recibí"));
+    return (
+      <>
+        {con(
+          "Cuando recibas el paquete, elige si vuelve a salir con el destino correcto o si se anula.",
+          <Button size="sm" disabled={ocupada} onClick={() => setLlegoRetorno(true)}>Ya lo recibí</Button>,
+        )}
+        <RetornoRecibidoDialog
+          orderNumber={llegoRetorno ? s.orderNumber : null}
+          onClose={() => setLlegoRetorno(false)}
+          onAnular={() => void resolver(s, { accion: "recibido", reenviar: false })}
+          onReenviar={() => void resolver(s, { accion: "recibido", reenviar: true })}
+        />
+      </>
+    );
   return con("El pedido ya está cerrado.", null);
 }

@@ -23,6 +23,7 @@ import {
 import { useMensajesClave } from "./EnviarClave";
 import { Aviso, Chip, Indicadores, Pildora, type Tono } from "./piezas";
 import { plural } from "./pickupKeys";
+import { RetornoRecibidoDialog } from "./RetornoRecibidoDialog";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
 
@@ -85,7 +86,8 @@ const HECHO: Record<AgencyPickupAction, [string, string]> = {
   llego: ["pedido marcado en agencia", "pedidos marcados en agencia"],
   recogido: ["pedido entregado", "pedidos entregados"],
   retorno: ["retorno anotado", "retornos anotados"],
-  recibido: ["pedido recibido, vuelve al stock", "pedidos recibidos, vuelven al stock"],
+  recibido: ["pedido anulado; recíbelo en Recepciones", "pedidos anulados; recíbelos en Recepciones"],
+  reenviar: ["pedido listo para volver a enviar", "pedidos listos para volver a enviar"],
   perdido: ["pedido va a Merma", "pedidos van a Merma"],
 };
 
@@ -101,6 +103,7 @@ export function PorRecogerTab() {
   const [visibles, setVisibles] = useState(POR_PAGINA);
   const [guardando, setGuardando] = useState(false);
   const [confirmar, setConfirmar] = useState<{ accion: "perdido" | "recibido"; pedido: AgencyPickupOrder } | null>(null);
+  const recibido = confirmar?.accion === "recibido" ? confirmar.pedido : null;
   const [ver, setVer] = useState<string | null>(null);
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
   const [destinatariosClave, setDestinatariosClave] = useState<WhatsAppRecipient[] | null>(null);
@@ -387,26 +390,29 @@ export function PorRecogerTab() {
         </div>
       )}
 
-      <AlertDialog open={!!confirmar} onOpenChange={(abierto) => !abierto && setConfirmar(null)}>
+      <AlertDialog open={confirmar?.accion === "perdido"} onOpenChange={(abierto) => !abierto && setConfirmar(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmar?.accion === "recibido" ? `¿Ya recibiste ${confirmar.pedido.orderNumber}?` : `¿Dar por perdido ${confirmar?.pedido.orderNumber ?? ""}?`}
-            </AlertDialogTitle>
+            <AlertDialogTitle>¿Dar por perdido {confirmar?.pedido.orderNumber}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmar?.accion === "recibido"
-                ? `${confirmar.pedido.entregadoAMano ? "Hoy figura como entregado. " : ""}El pedido se cierra como devuelto y sus productos quedan por recibir en Inventario › Recepciones.`
-                : "El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer."}
+              El pedido se cierra como devuelto. La merma se confirma en Inventario › Recepciones. No se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => { if (confirmar) void guardar([confirmar.pedido.orderId], confirmar.accion); }}>
-              {confirmar?.accion === "recibido" ? "Ya lo recibí" : "Sí, a Merma"}
+              Sí, a Merma
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <RetornoRecibidoDialog
+        orderNumber={recibido?.orderNumber ?? null}
+        nota={recibido?.entregadoAMano ? "Hoy figura como entregado." : undefined}
+        onClose={() => setConfirmar(null)}
+        onAnular={() => { if (recibido) void guardar([recibido.orderId], "recibido"); }}
+        onReenviar={() => { if (recibido) void guardar([recibido.orderId], "reenviar"); }}
+      />
       <WhatsAppMessageModal open={!!destinatarios} title="Recordatorio de recojo" recipients={destinatarios ?? []} onClose={() => setDestinatarios(null)} onSent={recordado} />
       <WhatsAppMessageModal open={!!destinatariosClave} title="Clave de recojo" recipients={destinatariosClave ?? []} onClose={() => setDestinatariosClave(null)} onSent={claveEnviada} />
       {ver && (

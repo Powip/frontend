@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { NuevaSolicitudDialog } from "../NuevaSolicitudDialog";
 import { QueResponderPanel } from "../QueResponderPanel";
-import { claveValida, faltaElegirAgencia, yaSalio } from "../solicitudes";
+import { claveValida, faltaElegirAgencia, pedidoCerrado, yaSalio } from "../solicitudes";
 import { SolicitudesTab } from "../SolicitudesTab";
 
 const api = {
@@ -159,4 +159,35 @@ it("Qué responder muestra el mensaje y los días en agencia", async () => {
   expect(await screen.findByText("Hola Ana")).toBeInTheDocument();
   expect(screen.getByText("1 día de 30")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Enviar por WhatsApp/ })).toBeEnabled();
+});
+
+it("un Entregado que el courier todavía tiene admite cambios; el recogido y el anulado, no", () => {
+  expect(pedidoCerrado({ status: "ENTREGADO", shalomStatus: "EN_DESTINO" })).toBe(false);
+  expect(pedidoCerrado({ status: "ENTREGADO", olvaStatus: "IN_TRANSIT" })).toBe(false);
+  expect(pedidoCerrado({ status: "ENTREGADO", shalomStatus: "ENTREGADO" })).toBe(true);
+  expect(pedidoCerrado({ status: "ENTREGADO" })).toBe(true);
+  expect(pedidoCerrado({ status: "ANULADO", shalomStatus: "EN_DESTINO" })).toBe(true);
+  expect(pedidoCerrado({ status: "DESPACHADO" })).toBe(false);
+});
+
+it("sin clave vigente no ofrece «Clave de Shalom errada»", async () => {
+  const ctx = { orderId: "o1", orderNumber: "ORD-1", cliente: "Ana", courier: "Shalom", cerrado: false, alInstante: false, claveVigente: false, destino: null };
+  api.getSolicitudContexto.mockResolvedValue(ctx);
+  const { unmount } = mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByText(/Segundo contacto/)).toBeInTheDocument();
+  expect(screen.queryByText(/Clave de Shalom errada/)).not.toBeInTheDocument();
+  unmount();
+  api.getSolicitudContexto.mockResolvedValue({ ...ctx, claveVigente: true });
+  mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  expect(await screen.findByText(/Clave de Shalom errada/)).toBeInTheDocument();
+});
+
+it("al recibir el retorno se elige volver a enviar o anular", async () => {
+  api.getSolicitudes.mockResolvedValue({ puedeResolver: true, segundoContacto: null, items: [solicitud({ tipo: "destino", estado: "retorno", acciones: ["recibido", "no_procede"] })] });
+  api.resolverSolicitud.mockResolvedValue({});
+  mostrar(<SolicitudesTab />);
+  await userEvent.click(await screen.findByRole("button", { name: "Ya lo recibí" }));
+  expect(api.resolverSolicitud).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole("button", { name: "Volver a enviar" }));
+  await waitFor(() => expect(api.resolverSolicitud).toHaveBeenCalledWith("x1", { accion: "recibido", reenviar: true }));
 });

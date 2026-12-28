@@ -11,7 +11,6 @@ import { useGuiasV23 } from "@/hooks/useGuiasV23";
 import { ensureTrackingTokens } from "@/lib/ensureTrackingTokens";
 import { isSalesOnlyAuth, salioParaClave } from "@/lib/salesOnly";
 import { buildTrackingUrl } from "@/lib/trackingToken";
-import { pedidoCerrado } from "./solicitudes";
 
 // FEAT-43 C1 — enviar la clave de recojo sin verla: el cliente la abre desde su link de rastreo.
 
@@ -57,7 +56,7 @@ export interface PedidoClave {
 export function EnviarClaveButton({ order, listo }: { order: PedidoClave; listo: boolean }) {
   const { preparar, preparando } = useMensajesClave();
   const [destinatarios, setDestinatarios] = useState<WhatsAppRecipient[] | null>(null);
-  if (pedidoCerrado(order)) return <span className="text-xs text-muted-foreground">Pedido cerrado</span>;
+  if (order.status === "ENTREGADO" || order.status === "ANULADO") return <span className="text-xs text-muted-foreground">Pedido cerrado</span>;
   const abrir = async () => {
     const lista = await preparar([{
       orderId: order.id, orderNumber: order.orderNumber, customerName: order.customerName, customerPhone: order.phone,

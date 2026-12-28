@@ -50,7 +50,14 @@ type PedidoSalida = {
   deliverySnapshot?: { type?: string | null; agency?: string | null; address?: string | null } | null;
 };
 const YA_SALIO = new Set(["ASIGNADO_A_GUIA", "EN_ENVIO", "DESPACHADO", "ENTREGADO", "ANULADO"]);
-export const pedidoCerrado = (o: { status: string }) => o.status === "ENTREGADO" || o.status === "ANULADO";
+const LO_TIENE_SHALOM = new Set(["EN_ORIGEN", "EN_TRANSITO", "EN_DESTINO", "EN_REPARTO"]);
+const LO_TIENE_OLVA = new Set(["IN_TRANSIT", "OUT_FOR_DELIVERY", "READY_FOR_PICKUP", "INCIDENT"]);
+/**
+ * Ya no admite cambios (la misma regla de ms-ventas): anulado, o entregado de verdad. Un «Entregado» que el courier
+ * todavía tiene en camino o en la agencia sigue abierto hasta que lo recojan.
+ */
+export const pedidoCerrado = (o: { status: string; shalomStatus?: string | null; olvaStatus?: string | null }) =>
+  o.status === "ANULADO" || (o.status === "ENTREGADO" && !LO_TIENE_SHALOM.has(o.shalomStatus ?? "") && !LO_TIENE_OLVA.has(o.olvaStatus ?? ""));
 /** Con guía o registro en un courier: sus datos ya no se corrigen sin el administrador. */
 export const yaSalio = (o: PedidoSalida) => YA_SALIO.has(o.status) || !!o.guideNumber?.trim() || !!o.externalTrackingNumber?.trim();
 

@@ -640,7 +640,7 @@ export interface AgencyPickupResponse {
   /** Guías de Shalom que figuran entregadas y Shalom todavía no cierra: se consultan al abrir la pestaña. */
   porConfirmar?: Array<{ orderNumber: string; orderCode: string }>;
 }
-export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "perdido";
+export type AgencyPickupAction = "llego" | "recogido" | "retorno" | "recibido" | "reenviar" | "perdido";
 /** FEAT-43 T4 — «Por recoger» (404 sin la versión 2.3). */
 export async function getAgencyPickup(companyId: string, signal?: AbortSignal) {
   return (await axiosAuth.get<AgencyPickupResponse>(`${base(companyId)}/agency/pickup`, { signal })).data;
