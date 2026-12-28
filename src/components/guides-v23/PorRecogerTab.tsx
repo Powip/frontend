@@ -15,7 +15,7 @@ import { limaToday, soles } from "@/components/liquidaciones-courier/liquidation
 import { WhatsAppMessageModal, type WhatsAppRecipient } from "@/components/liquidaciones-courier/WhatsAppMessageModal";
 import { PowipPulseLoader } from "@/components/shared/PowipPulseLoader";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePorRecoger } from "@/hooks/useGuiasT4";
+import { useConfirmarEnShalom, usePorRecoger } from "@/hooks/useGuiasT4";
 import { isCompanyOwnerAuth } from "@/lib/shippingKeyAccess";
 import {
   type AgencyPickupAction, type AgencyPickupOrder, liquidationErrorMessage, logWhatsapp, markAgencyPickup,
@@ -55,6 +55,17 @@ export function porQueSigueAhi(o: AgencyPickupOrder): string {
   return o.debe > 0 && o.clave.estado === "debe_saldo" ? `${o.clave.label} ${soles(o.debe)}` : o.clave.label;
 }
 
+const UN_DIA = 86_400_000;
+/** Figura entregado en POWIP, pero el courier no lo entregó: qué dice y de cuándo es el dato. */
+export function avisoEntregado(o: AgencyPickupOrder, ahora = Date.now()): string {
+  if (o.etapa !== "agencia") return "Figura como entregado.";
+  if (!/shalom/i.test(o.courierName)) return `Figura como entregado, pero ${o.courierName} dice que sigue en agencia.`;
+  if (!o.confirmadoEl) return "Figura como entregado, pero su último dato de Shalom es en agencia. Confírmalo con Shalom.";
+  const viejo = ahora - Date.parse(o.confirmadoEl) > UN_DIA;
+  const dia = new Date(o.confirmadoEl).toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit", timeZone: "America/Lima" });
+  return `Figura como entregado, pero Shalom dice que sigue en agencia${viejo ? ` (dato del ${dia})` : ""}.`;
+}
+
 /** Recordatorio para el cliente. Nunca lleva la clave de recojo. */
 export function mensajeRecordatorio(o: AgencyPickupOrder, negocio: string): string {
   const nombre = o.customerName?.trim().split(/\s+/)[0];
@@ -84,6 +95,7 @@ export function PorRecogerTab() {
   const negocio = auth?.company?.name ?? "Tu negocio";
   const queryClient = useQueryClient();
   const { data, isError, isFetching, refetch } = usePorRecoger();
+  useConfirmarEnShalom(data?.porConfirmar);
   const [courier, setCourier] = useState("");
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set());
   const [visibles, setVisibles] = useState(POR_PAGINA);
@@ -286,7 +298,7 @@ export function PorRecogerTab() {
                     )}
                     {o.entregadoAMano && (
                       <p className="mt-1 text-xs text-[#8a3f05] dark:text-amber-300">
-                        Figura como entregado, pero {o.courierName} dice que sigue en agencia.
+                        {avisoEntregado(o)}
                       </p>
                     )}
                   </TableCell>

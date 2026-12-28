@@ -18,11 +18,15 @@ import { useInvalidateBusinessData } from "@/hooks/useInvalidateBusinessData";
 import { apiErrorMessage } from "@/lib/orderStock";
 import { getBusinessSalesPage } from "@/services/businessSalesService";
 import {
-  type CausaSolicitud, crearSolicitud, getSolicitudContexto, type SolicitudContexto, subirSolicitudCaptura, type TipoSolicitud,
+  type CausaSolicitud, crearSolicitud, type DestinoSolicitud, getSolicitudContexto, type SolicitudContexto, subirSolicitudCaptura, type TipoSolicitud,
 } from "@/services/solicitudesService";
 import { getStatusLabel } from "@/utils/domain/orders-status-flow";
+import { getGoogleMapsUrl } from "@/components/shared/MapsLink";
+import { extractLatLngFromGoogleMapsUrl } from "@/lib/googleMapsCoords";
+import { AgenciaOlvaField } from "./AgenciaOlvaField";
+import { DestinoVista } from "./DestinoVista";
 import { Opcion } from "./piezas";
-import { abierta, lugar, TIPOS, TIPOS_ORDEN } from "./solicitudes";
+import { abierta, type AgenciaDe, courierDeAgencias, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CAPTURA_MAX = 5 * 1024 * 1024;
 
@@ -115,26 +119,49 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
   const [enAgencia, setEnAgencia] = useState(ctx.destino ? ctx.destino.type === "AGENCY" : false);
   const [agencia, setAgencia] = useState({ nombre: "", id: "", api: "" });
   const [catalogoCaido, setCatalogoCaido] = useState(false);
-  const [direccion, setDireccion] = useState("");
+  const [olvaCaido, setOlvaCaido] = useState(false);
+  const delPedido = courierDeAgencias(ctx.courier);
+  // Sin un courier con lista, un pedido que ya recoge en agencia sigue con su agencia escrita (Marvisur, Flores...).
+  const [agenciaDe, setAgenciaDe] = useState<AgenciaDe>(delPedido ?? (ctx.destino?.type === "AGENCY" ? "otra" : "shalom"));
+  const aDomicilio = ctx.destino?.type === "HOME" ? ctx.destino : null;
+  const [direccion, setDireccion] = useState(aDomicilio?.address ?? "");
+  const [referencia, setReferencia] = useState(aDomicilio?.reference ?? "");
+  const [mapa, setMapa] = useState(aDomicilio?.googleMapsUrl ?? "");
   const [causa, setCausa] = useState<CausaSolicitud | null>(null);
   const [motivo, setMotivo] = useState("");
   const [contacto, setContacto] = useState({ nombre: "", dni: "", telefono: "" });
   const [captura, setCaptura] = useState<File | null>(null);
   const [guardando, setGuardando] = useState(false);
 
-  const shalom = /shalom/i.test(ctx.courier ?? "");
-  const conCatalogo = shalom && enAgencia && !catalogoCaido;
   const alInstante = ctx.alInstante && tipo !== "clave";
   const repetida = previas?.items?.some((s) => s.tipo === tipo && abierta(s)) ?? false;
   const sinClave = tipo === "clave" && !ctx.claveVigente;
   const texto = (enAgencia ? agencia.nombre : direccion).trim();
   const antes = quotationLocation(ctx.destino);
-  const mismo = texto !== "" && zona.department === antes.department && zona.province === antes.province && zona.district === antes.district &&
-    texto.toLowerCase() === ((enAgencia ? ctx.destino?.agency : ctx.destino?.address) ?? "").trim().toLowerCase();
+  const igual = (a: string, b?: string | null) => a.trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+  const mapaOk = mapa.trim() === "" || getGoogleMapsUrl(mapa) !== null;
+  /** La agencia es de otro courier y el pedido todavía no sale: también cambia su courier. */
+  const cambiaCourier = enAgencia && agenciaDe !== "otra" && ctx.alInstante && agenciaDe !== delPedido;
+  const mismo = texto !== "" && !cambiaCourier && enAgencia === (ctx.destino?.type === "AGENCY") && zona.department === antes.department && zona.province === antes.province && zona.district === antes.district &&
+    (enAgencia
+      ? igual(texto, ctx.destino?.agency)
+      : igual(texto, ctx.destino?.address) && igual(referencia, ctx.destino?.reference) && igual(mapa, ctx.destino?.googleMapsUrl));
+  const punto = !enAgencia && mapa.trim() ? extractLatLngFromGoogleMapsUrl(mapa) : null;
+  const destinoNuevo: DestinoSolicitud = {
+    ...zona,
+    ...(enAgencia
+      ? { agency: texto, ...(agenciaDe !== "otra" ? { courier: agenciaDe } : {}), ...(agenciaDe === "shalom" && agencia.id ? { agencyId: agencia.id } : {}) }
+      : {
+          address: texto,
+          ...(referencia.trim() ? { reference: referencia.trim() } : {}),
+          ...(mapa.trim() ? { googleMapsUrl: mapa.trim() } : {}),
+          ...(punto ? { latitude: punto.lat, longitude: punto.lng } : {}),
+        }),
+  };
   const dniOk = /^\d{8}$/.test(contacto.dni);
   const telOk = contacto.telefono === "" || /^9\d{8}$/.test(contacto.telefono);
   const completo =
-    tipo === "destino" ? isCompleteQuotationLocation(zona) && texto !== "" && !mismo && (alInstante || causa !== null)
+    tipo === "destino" ? isCompleteQuotationLocation(zona) && texto !== "" && !mismo && (enAgencia || mapaOk) && (alInstante || causa !== null)
     : tipo === "contacto" ? contacto.nombre.trim() !== "" && dniOk && telOk
     : true;
   const listo = !ctx.cerrado && !repetida && !sinClave && completo && (alInstante || motivo.trim() !== "");
@@ -151,9 +178,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
       const r = await crearSolicitud({
         orderId,
         tipo,
-        ...(tipo === "destino"
-          ? { destino: { ...zona, ...(enAgencia ? { agency: texto, ...(agencia.id ? { agencyId: agencia.id } : {}) } : { address: texto }) } }
-          : {}),
+        ...(tipo === "destino" ? { destino: destinoNuevo } : {}),
         ...(tipo === "contacto"
           ? { contacto: { nombre: contacto.nombre.trim(), dni: contacto.dni, ...(contacto.telefono ? { telefono: contacto.telefono } : {}) } }
           : {}),
@@ -204,7 +229,7 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
         <>
           {tipo === "destino" && (
             <div className="space-y-3">
-              <div className={info}>Hoy va a: <b>{lugar(ctx.destino)}</b></div>
+              <DestinoVista titulo="Hoy va a" courier={ctx.courier} destino={ctx.destino} />
               <div className="grid gap-3 sm:grid-cols-3">
                 {zonaSelect("sol-dep", "Departamento", zona.department, quotationDepartments.map((d) => d.name), (v) => cambiarZona({ department: v, province: "", district: "" }))}
                 {zonaSelect("sol-prov", "Provincia", zona.province, departamento?.provinces.map((p) => p.name) ?? [], (v) => cambiarZona({ ...zona, province: v, district: "" }))}
@@ -214,7 +239,25 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
                 <Button type="button" size="sm" variant={enAgencia ? "default" : "outline"} aria-pressed={enAgencia} onClick={() => setEnAgencia(true)}>Recoge en agencia</Button>
                 <Button type="button" size="sm" variant={enAgencia ? "outline" : "default"} aria-pressed={!enAgencia} onClick={() => setEnAgencia(false)}>A domicilio</Button>
               </div>
-              {conCatalogo ? (
+              {enAgencia && (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="De qué courier es la agencia">
+                  {([["shalom", "Shalom"], ["olva", "Olva"], ["otra", "Otra agencia"]] as const).map(([id, nombre]) => (
+                    <Button key={id} type="button" size="sm" variant={agenciaDe === id ? "default" : "outline"} aria-pressed={agenciaDe === id}
+                      onClick={() => { if (agenciaDe !== id) { setAgenciaDe(id); setAgencia({ nombre: "", id: "", api: "" }); } }}>
+                      {nombre}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {enAgencia && agenciaDe === "olva" && !olvaCaido ? (
+                <AgenciaOlvaField
+                  key={`${zona.department}|${zona.province}|${zona.district}`}
+                  zona={zona}
+                  elegida={agencia.id}
+                  onElegir={(a) => setAgencia({ nombre: a.nombre, id: a.codigo, api: "" })}
+                  onSinCatalogo={() => setOlvaCaido(true)}
+                />
+              ) : enAgencia && agenciaDe === "shalom" && !catalogoCaido ? (
                 <ShalomAgencyField
                   label="Agencia correcta"
                   selectedAgency={agencia.api}
@@ -230,6 +273,30 @@ function Campos({ orderId, tipoInicial, ctx, onClose, onGuardada }: {
                   <Input id="sol-lugar" maxLength={150} value={enAgencia ? agencia.nombre : direccion}
                     onChange={(e) => (enAgencia ? setAgencia({ nombre: e.target.value, id: "", api: "" }) : setDireccion(e.target.value))} />
                 </div>
+              )}
+              {!enAgencia && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="sol-ref">Referencia (opcional)</Label>
+                    <Input id="sol-ref" maxLength={150} value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Ej.: puerta azul, frente al parque" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="sol-mapa">Enlace de Google Maps (opcional)</Label>
+                    <Input id="sol-mapa" type="url" maxLength={500} value={mapa} onChange={(e) => setMapa(e.target.value)} placeholder="https://maps.app.goo.gl/..." />
+                    {!mapaOk && <p className="text-sm text-destructive">Pega el enlace completo, con https://</p>}
+                  </div>
+                </div>
+              )}
+              {texto !== "" && !mismo && (
+                <DestinoVista
+                  nuevo
+                  titulo={alInstante ? "Va a quedar" : "Debe ir a"}
+                  courier={cambiaCourier ? (agenciaDe === "olva" ? "Olva" : "Shalom") : ctx.courier}
+                  destino={destinoNuevo}
+                />
+              )}
+              {cambiaCourier && ctx.courier && (
+                <div className={nota}>El courier del pedido pasa de <b>{ctx.courier}</b> a <b>{agenciaDe === "olva" ? "Olva" : "Shalom"}</b>.</div>
               )}
               {mismo && <p className="text-sm text-amber-700 dark:text-amber-300">Es el mismo destino que ya tiene.</p>}
               {!alInstante && (

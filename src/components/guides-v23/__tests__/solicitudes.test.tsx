@@ -17,7 +17,12 @@ jest.mock("@/services/solicitudesService", () => new Proxy({ __esModule: true },
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ auth: { company: { id: "c1", name: "Mi Tienda" }, user: { id: "u1" } } }) }));
 jest.mock("@/contexts/BusinessScopeContext", () => ({ useBusinessScope: () => ({ storeIds: ["s1"], scopeKey: "k" }) }));
 jest.mock("@/hooks/useGuiasV23", () => ({ useGuiasV23: () => true }));
-jest.mock("@/components/shalom/ShalomAgencyField", () => ({ ShalomAgencyField: () => null }));
+jest.mock("@/components/shalom/ShalomAgencyField", () => ({ ShalomAgencyField: () => <p>Lista de Shalom</p> }));
+jest.mock("../AgenciaOlvaField", () => ({
+  AgenciaOlvaField: ({ onElegir }: { onElegir: (a: { codigo: string; nombre: string }) => void }) => (
+    <button type="button" onClick={() => onElegir({ codigo: "7", nombre: "Olva — ATE" })}>Agencia Olva Ate</button>
+  ),
+}));
 jest.mock("@/components/modals/CustomerServiceModal", () => ({ __esModule: true, default: () => null }));
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
@@ -96,12 +101,52 @@ it("corrige al instante el destino de un pedido que todavía no sale, sin causa 
   api.crearSolicitud.mockResolvedValue({ id: "x", estado: "resuelta" });
   mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
   const campo = await screen.findByLabelText("Dirección correcta");
-  await userEvent.type(campo, "Calle 1");
+  expect(campo).toHaveValue("Calle 1");
   expect(screen.getByRole("button", { name: "Guardar cambio" })).toBeDisabled();
   await userEvent.type(campo, "0");
   await userEvent.click(screen.getByRole("button", { name: "Guardar cambio" }));
   await waitFor(() => expect(api.crearSolicitud).toHaveBeenCalledWith({
     orderId: "o1", tipo: "destino", destino: { department: "Lima", province: "Lima", district: "Ate", address: "Calle 10" },
+  }));
+});
+
+const conIndriver = {
+  orderId: "o1", orderNumber: "ORD-1", cliente: "Ana", courier: "Indriver 1", cerrado: false, alInstante: true, claveVigente: false,
+  destino: { type: "HOME", department: "Lima", province: "Lima", district: "Ate", address: "Calle 1", agency: null, reference: null, googleMapsUrl: null },
+};
+
+it("a agencia: elige Shalom u Olva, muestra cómo queda y avisa que cambia el courier", async () => {
+  api.getSolicitudContexto.mockResolvedValue(conIndriver);
+  api.crearSolicitud.mockResolvedValue({ id: "x", estado: "resuelta" });
+  mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Recoge en agencia" }));
+  expect(screen.getByText("Lista de Shalom")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Hoy va a" })).toHaveTextContent("Calle 1");
+  await userEvent.click(screen.getByRole("button", { name: "Olva" }));
+  await userEvent.click(screen.getByRole("button", { name: "Agencia Olva Ate" }));
+  expect(screen.getByRole("group", { name: "Va a quedar" })).toHaveTextContent("Olva — ATE");
+  expect(screen.getByText(/El courier del pedido pasa de/)).toHaveTextContent("Indriver 1 a Olva");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar cambio" }));
+  await waitFor(() => expect(api.crearSolicitud).toHaveBeenCalledWith({
+    orderId: "o1", tipo: "destino", destino: { department: "Lima", province: "Lima", district: "Ate", agency: "Olva — ATE", courier: "olva" },
+  }));
+});
+
+it("a domicilio: guarda referencia y enlace de Google Maps con su punto, y rechaza un enlace incompleto", async () => {
+  api.getSolicitudContexto.mockResolvedValue(conIndriver);
+  api.crearSolicitud.mockResolvedValue({ id: "x", estado: "resuelta" });
+  mostrar(<NuevaSolicitudDialog orderId="o1" onClose={jest.fn()} />);
+  await userEvent.type(await screen.findByLabelText("Referencia (opcional)"), "Puerta azul");
+  const mapa = screen.getByLabelText("Enlace de Google Maps (opcional)");
+  await userEvent.type(mapa, "maps.app/x");
+  expect(screen.getByRole("button", { name: "Guardar cambio" })).toBeDisabled();
+  await userEvent.clear(mapa);
+  await userEvent.type(mapa, "https://www.google.com/maps/@-12.05,-76.9,17z");
+  await userEvent.click(screen.getByRole("button", { name: "Guardar cambio" }));
+  await waitFor(() => expect(api.crearSolicitud).toHaveBeenCalledWith({
+    orderId: "o1", tipo: "destino",
+    destino: { department: "Lima", province: "Lima", district: "Ate", address: "Calle 1", reference: "Puerta azul",
+      googleMapsUrl: "https://www.google.com/maps/@-12.05,-76.9,17z", latitude: -12.05, longitude: -76.9 },
   }));
 });
 

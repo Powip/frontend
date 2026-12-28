@@ -16,6 +16,7 @@ import { apiErrorMessage } from "@/lib/orderStock";
 import { getSolicitudCaptura, resolverSolicitud, type Solicitud, type TipoSolicitud } from "@/services/solicitudesService";
 import { NuevaSolicitudDialog } from "./NuevaSolicitudDialog";
 import { Chip, Indicadores, Pildora } from "./piezas";
+import { DestinoVista } from "./DestinoVista";
 import { abierta, claveValida, ESTADOS, lugar, puede, resumenSolicitud, TIPOS, TIPOS_ORDEN } from "./solicitudes";
 
 const CustomerServiceModal = lazy(() => import("@/components/modals/CustomerServiceModal"));
@@ -153,13 +154,9 @@ function Tarjeta({ s, administra, ocupada, resolver, onVer, onRechazar }: {
         <Button size="sm" variant="outline" onClick={onVer} aria-label={`Ver ${s.orderNumber}`}>Ver</Button>
       </div>
       {s.tipo === "destino" ? (
-        <div className="my-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-muted/50 px-4 py-3 text-sm">
-          <div><span className="block text-xs text-muted-foreground">Va a</span><b>{lugar(s.datos.antes)}</b></div>
-          <span aria-hidden="true">→</span>
-          <div>
-            <span className="block text-xs text-muted-foreground">Debe ir a</span>
-            <b className="text-[#237a36] dark:text-emerald-300">{lugar(s.datos.destino)}</b>
-          </div>
+        <div className="my-3 grid gap-2 sm:grid-cols-2">
+          <DestinoVista titulo="Va a" destino={s.datos.antes} />
+          <DestinoVista nuevo titulo="Debe ir a" destino={s.datos.destino} />
         </div>
       ) : (
         <p className="my-3 text-sm">{resumenSolicitud(s)}</p>

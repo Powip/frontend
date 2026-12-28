@@ -22,6 +22,11 @@ export const abierta = (s: Pick<Solicitud, "estado">) => s.estado === "revision"
 export const claveValida = (clave: string) =>
   /^\d{4}$/.test(clave) && new Set(clave).size === 4 && !"0123456789".includes(clave) && !"9876543210".includes(clave);
 
+/** De quién es la agencia elegida; «otra» se escribe a mano. */
+export type AgenciaDe = "shalom" | "olva" | "otra";
+export const courierDeAgencias = (courier?: string | null): "shalom" | "olva" | null =>
+  /^\s*shalom\b/i.test(courier ?? "") ? "shalom" : /^\s*olva\b/i.test(courier ?? "") ? "olva" : null;
+
 export const lugar = (d?: DestinoSolicitud | null) =>
   d ? [d.agency || d.address, d.district, d.province !== d.district ? d.province : null].filter(Boolean).join(", ") || "Sin destino" : "Sin destino";
 
