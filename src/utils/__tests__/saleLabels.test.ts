@@ -1,4 +1,4 @@
-import { channelLabel, deliveryLabel, orderOriginLabel, saleOriginLabel, saleSourceKey } from "../saleLabels";
+import { channelChipLabel, channelLabel, deliveryLabel, orderOriginLabel, saleOriginLabel, saleSourceKey } from "../saleLabels";
 
 // FEAT-33 A6/A7: cómo se lee una venta en Ventas, Finanzas, Atención y el detalle.
 describe("deliveryLabel", () => {
@@ -54,5 +54,20 @@ describe("channelLabel", () => {
     ["", "—"],
   ])("%p → %s", (value, label) => {
     expect(channelLabel(value)).toBe(label);
+  });
+});
+
+describe("channelChipLabel (chip de la lista de Ventas)", () => {
+  test.each([
+    ["TIKTOK_LIVE", "TikTok Live"],
+    ["LIVE TIKTOK", "TikTok Live"],
+    ["WHATSAPP", "WhatsApp"],
+    ["tienda_fisica", "Tienda física"],
+    ["POWIP_LINK", "Powip Link"],
+    ["MERCADO_PAGO", "Mercado Pago"],
+    [null, "—"],
+    ["", "—"],
+  ])("%p → %s", (value, label) => {
+    expect(channelChipLabel(value)).toBe(label);
   });
 });

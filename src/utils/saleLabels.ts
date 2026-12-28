@@ -44,6 +44,31 @@ export function channelLabel(value?: string | null): string {
   return text ? text.replace(/_/g, " ").toUpperCase() : "—";
 }
 
+const CHIP_LABELS: Record<string, string> = {
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook",
+  TIENDA_FISICA: "Tienda física",
+  MARKETPLACE: "Marketplace",
+  MERCADOLIBRE: "Mercado Libre",
+  WEB: "Web",
+  OTRO: "Otro",
+  TIKTOK_LIVE: "TikTok Live",
+  LIVE_TIKTOK: "TikTok Live",
+};
+
+/** Canal legible para el chip de la lista de Ventas: «TIKTOK_LIVE» → «TikTok Live», nunca el texto crudo. */
+export function channelChipLabel(value?: string | null): string {
+  const text = (value ?? "").trim();
+  if (!text) return "—";
+  const key = text.toUpperCase().replace(/\s+/g, "_");
+  if (CHIP_LABELS[key]) return CHIP_LABELS[key];
+  return key
+    .split("_")
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
 /** «AGENCIA SHALOM», «AGENCIA OLVA COURIER», «DOMICILIO»… */
 export function deliveryLabel(order: {
   deliveryType?: string | null;
