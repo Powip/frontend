@@ -1,6 +1,7 @@
 import {
   bagBadge,
   bagDeadline,
+  bagDepositLine,
   bagIsActive,
   bagPayNow,
   bagPurchaseBadge,
@@ -27,6 +28,13 @@ describe("bolsa (punto 18): cuentas", () => {
   test("hoy se paga lo de la bolsa, no el total de la compra", () => {
     expect(bagPayNow({ total: 100, bag: { payNow: 30 } as never })).toBe(30);
     expect(bagPayNow({ total: 100 })).toBe(100);
+  });
+  test("el pie dice el adelanto y lo que falta antes del envío, solo si hay adelanto", () => {
+    const money = (n: number) => `S/ ${n}`;
+    const bag = { payMode: "DEPOSIT", depositPct: 30, balance: 70 } as never;
+    expect(bagDepositLine({ total: 100, bag }, money)).toBe("Adelanto 30% de S/ 100 · falta S/ 70 antes del envío");
+    expect(bagDepositLine({ total: 100, bag: { payMode: "FULL" } as never }, money)).toBeNull();
+    expect(bagDepositLine({ total: 100 }, money)).toBeNull();
   });
   test("cada compra dice si fue adelanto o pago total", () => {
     expect(bagPurchaseBadge({ payMode: "DEPOSIT", payNow: 30 })).toBe("Adelanto");

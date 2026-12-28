@@ -32,6 +32,13 @@ export function bagPayNow(quote: Pick<LiveQuote, "total" | "bag">): number {
   return quote.bag ? quote.bag.payNow : quote.total;
 }
 
+/** «Adelanto 30% de S/ 100 · falta S/ 70 antes del envío»; null si hoy se paga todo. */
+export function bagDepositLine(quote: Pick<LiveQuote, "total" | "bag">, money: (n: number) => string): string | null {
+  const bag = quote.bag;
+  if (!bag || bag.payMode !== "DEPOSIT") return null;
+  return `Adelanto ${bag.depositPct}% de ${money(quote.total)} · falta ${money(bag.balance)} antes del envío`;
+}
+
 /** El cliente aún puede sumar compras o pedir el envío. */
 export const bagIsOpen = (bag?: Pick<LiveBagView, "status"> | null) => bag?.status === "OPEN";
 export const bagIsActive = (bag?: Pick<LiveBagView, "status"> | null) =>

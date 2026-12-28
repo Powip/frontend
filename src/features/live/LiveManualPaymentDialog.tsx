@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import { createLivePolling, type LivePollingController } from "./livePolling";
+import { bagDepositLine, bagPayNow } from "./liveBag";
 import { isLiveReadDenied } from "./liveService";
 import LivePayFrame, {
   COURIER_NAMES,
@@ -112,7 +113,7 @@ export default function LiveManualPaymentDialog({
     "REFUND_PENDING",
   ].includes(status || "");
   const qr = safeLiveUrl(manual?.qrUrl),
-    total = snapshot?.quote?.total;
+    total = snapshot?.quote ? bagPayNow(snapshot.quote) : undefined;
   const hasAmount = typeof total === "number" && Number.isFinite(total) && total > 0;
   async function copy(value: string) {
     try {
@@ -158,15 +159,23 @@ export default function LiveManualPaymentDialog({
   const promo = livePromoSummary(snapshot?.quote?.items);
   const units = promo.units || null;
   const combined = !!snapshot?.quote?.combinedOrderNumber;
-  const shippingText = combined
-    ? "Envío ya pagado hoy"
-    : `Envío ${liveMoney(snapshot?.quote?.shipping || 0)}${
-        snapshot?.delivery?.type === "HOME"
-          ? " · domicilio"
-          : snapshot?.delivery?.courier
-            ? ` · ${COURIER_NAMES[snapshot.delivery.courier] || snapshot.delivery.courier}`
-            : ""
-      }`;
+  const bagShipping = (snapshot?.quote?.bag?.pendingShipping || 0) > 0;
+  // Punto 18: el cobro del saldo de la bolsa no lleva productos ni envío; es lo que falta antes del envío.
+  const balanceOnly = !!snapshot?.quote && !snapshot.quote.bag && snapshot.quote.items?.length === 0;
+  const carrier =
+    snapshot?.delivery?.type === "HOME"
+      ? " · domicilio"
+      : snapshot?.delivery?.courier
+        ? ` · ${COURIER_NAMES[snapshot.delivery.courier] || snapshot.delivery.courier}`
+        : "";
+  const shippingText = balanceOnly
+    ? "Lo que falta de tu bolsa"
+    : bagShipping
+      ? "Envío: lo pagas al cerrar tu bolsa"
+      : combined
+        ? "Envío ya pagado hoy"
+        : `Envío ${liveMoney(snapshot?.quote?.shipping || 0)}${carrier}`;
+  const depositLine = snapshot?.quote ? bagDepositLine(snapshot.quote, liveMoney) : null;
   const firstName = snapshot?.customer?.name?.trim().split(/\s+/)[0] || "";
   const trackingUrl =
     showTrackingLink && snapshot?.trackingUrl?.startsWith("/p/") ? snapshot.trackingUrl : null;
@@ -278,6 +287,11 @@ export default function LiveManualPaymentDialog({
           shipping={shippingText}
           total={liveMoney(total!)}
         />
+        {depositLine ? (
+          <p data-testid="bag-deposit-line" className={payTiny}>
+            {depositLine}
+          </p>
+        ) : null}
         {confirming ? (
           <button
             type="submit"

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import LivePayFrame, { COURIER_NAMES, LivePayTotal, payCta, payGhost, payTiny } from "./LivePayFrame";
 import LiveDeliveryForm, { deliveryError } from "./LiveDeliveryForm";
 import { livePromoSummary } from "./LivePromos";
+import { bagDate, bagDepositLine, bagPayNow } from "./liveBag";
 import {
   checkoutLivePurchase,
   liveError,
@@ -14,6 +15,7 @@ import {
 import type {
   LiveCheckoutSnapshot,
   LiveCustomer,
+  LiveBagPayMode,
   LiveDelivery,
   LivePaymentMethod,
   LivePurchaseInput,
@@ -22,6 +24,30 @@ import type {
   LiveRuleShippingOptions,
   StoreDeliveryOption,
 } from "./types";
+/** Punto 18: lo que el cliente debe saber de su bolsa (nueva o abierta) antes de pagar. */
+function LiveBagNotice({ bag }: { bag: NonNullable<LiveQuote["bag"]> }) {
+  const date = bagDate(bag.expiresAt);
+  const closing = bag.pendingShipping > 0;
+  return (
+    <p
+      data-testid="bag-notice"
+      className="rounded-xl bg-[var(--b-pur-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-pur)]"
+    >
+      {bag.orderNumber ? (
+        <>
+          🛍 Se suma a tu bolsa <b>{bag.orderNumber}</b> ({bag.units} {bag.units === 1 ? "prenda" : "prendas"}) · se
+          envía el {date} o cuando tú pidas.{" "}
+          <b>{closing ? "El envío se paga al cerrar tu bolsa." : "No pagas envío otra vez."}</b>
+        </>
+      ) : (
+        <>
+          🛍 <b>¿Vas a seguir comprando?</b> Todo lo que compres hasta el {date} va en un solo envío.
+          {closing ? " El envío lo pagas al final." : ""}
+        </>
+      )}
+    </p>
+  );
+}
 /** FEAT-39 T3c: cuando el destino ya no tiene envío (regla nueva o agencia vieja), se vuelve al formulario. */
 const RESET_DELIVERY = new Set(["SHIPPING_NOT_CONFIGURED", "SHIPPING_NOT_AVAILABLE"]);
 export default function LiveCheckoutDelivery({
@@ -67,6 +93,10 @@ export default function LiveCheckoutDelivery({
   const [ruleOptions, setRuleOptions] = useState<LiveRuleShippingOptions | null>(null),
     [ruleLoading, setRuleLoading] = useState(false);
   const [saved, setSaved] = useState(!!customer.savedDelivery);
+  // Punto 18: con bolsa, el cliente elige si paga todo hoy o solo el adelanto (el servidor manda si puede).
+  const [payMode, setPayMode] = useState<LiveBagPayMode>("FULL");
+  // La última cotización buena: mientras se recalcula, el aviso y las opciones de pago no desaparecen.
+  const [lastQuote, setLastQuote] = useState<LiveQuote | null>(null);
   const lock = useRef(false),
     alive = useRef(true),
     attempt = useRef<{ body: string; key: string } | null>(null);
@@ -77,6 +107,7 @@ export default function LiveCheckoutDelivery({
     reservationIds: reservations.map((r) => r.id),
     delivery,
     receipt,
+    ...(payMode === "DEPOSIT" ? { payMode } : {}),
   });
   useEffect(() => {
     onDraft?.({ delivery, receipt });
@@ -137,6 +168,7 @@ export default function LiveCheckoutDelivery({
         .then((q) => {
           if (!canceled) {
             setQuote(q);
+            setLastQuote(q);
             setReceiptTotal(q.total);
           }
         })
@@ -210,11 +242,19 @@ export default function LiveCheckoutDelivery({
   const units = summary?.units || reservations.reduce((n, r) => n + r.quantity, 0);
   const home = delivery.type === "HOME";
   const courierName = COURIER_NAMES[delivery.courier || ""] || delivery.courier || "";
+  const bag = quote?.bag || null;
+  const shownBag = quote ? bag : lastQuote?.bag || null;
+  const payNow = quote ? bagPayNow(quote) : 0;
+  // «Todo» es el total de la compra; con adelanto elegido, la cotización ya trae solo el adelanto en payNow.
+  const shownTotal = (quote || lastQuote)?.total ?? 0;
+  const depositLine = quote ? bagDepositLine(quote, liveMoney) : null;
   const shippingText = !quote
     ? "Envío según entrega"
     : quote.combinedOrderNumber
       ? "Envío ya pagado hoy"
-      : `${quote.shippingLabel || `Envío ${liveMoney(quote.shipping)}`} · ${home ? "domicilio" : courierName}`;
+      : bag && bag.pendingShipping > 0
+        ? "Envío: lo pagas al cerrar tu bolsa"
+        : `${quote.shippingLabel || `Envío ${liveMoney(quote.shipping)}`} · ${home ? "domicilio" : courierName}`;
   return (
     <LivePayFrame
       title="¿Dónde te lo enviamos?"
@@ -231,8 +271,18 @@ export default function LiveCheckoutDelivery({
             discount={summary ? summary.discount : promoDiscount}
             gift={summary?.gift}
             shipping={shippingText}
-            total={quote ? liveMoney(quote.total) : `${liveMoney(subtotal)} + envío`}
+            total={quote ? liveMoney(payNow) : `${liveMoney(subtotal)} + envío`}
           />
+          {bag && bag.surcharge > 0 ? (
+            <p data-testid="bag-surcharge" className={payTiny}>
+              {`Incluye ${liveMoney(bag.surcharge)} de recargo por bolsa grande`}
+            </p>
+          ) : null}
+          {depositLine ? (
+            <p data-testid="bag-deposit-line" className={payTiny}>
+              {depositLine}
+            </p>
+          ) : null}
           {quoting ? (
             <p role="status" className={payTiny}>
               Actualizando total…
@@ -249,7 +299,7 @@ export default function LiveCheckoutDelivery({
                 ? "Guardando…"
                 : m === "yape"
                   ? quote
-                    ? `Continuar · ${liveMoney(quote.total)}`
+                    ? `Continuar · ${liveMoney(payNow)}`
                     : "Continuar"
                   : "Pagar con Mercado Pago"}
             </button>
@@ -267,6 +317,48 @@ export default function LiveCheckoutDelivery({
           <p className="rounded-xl bg-[var(--b-pur-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-pur)]">
             🚚 <b>Envío por coordinar.</b> No lo pagas ahora: la tienda te escribe para coordinar el envío.
           </p>
+        ) : null}
+        {shownBag ? <LiveBagNotice bag={shownBag} /> : null}
+        {quote?.bagNotice === "DIFFERENT_DELIVERY" ? (
+          <p
+            data-testid="bag-different-delivery"
+            className="rounded-xl bg-[var(--b-warn-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-warn)]"
+          >
+            🛍 Tienes una bolsa abierta, pero esta compra va a otra dirección o con otro comprobante: se arma como{" "}
+            <b>un pedido aparte</b> y paga su propio envío.
+          </p>
+        ) : null}
+        {shownBag && shownBag.canDeposit ? (
+          <fieldset data-testid="bag-pay-mode" className="space-y-2">
+            <legend className="mb-1 text-sm font-semibold">¿Cuánto pagas ahora?</legend>
+            {(["FULL", "DEPOSIT"] as const).map((mode) => (
+              <label
+                key={mode}
+                className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border-[1.5px] p-3 text-sm ${
+                  payMode === mode ? "border-[var(--acc)] bg-[var(--b-card)]" : "border-[var(--b-line)]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="bag-pay-mode"
+                  className="mt-1"
+                  checked={payMode === mode}
+                  disabled={busy}
+                  onChange={() => setPayMode(mode)}
+                />
+                <span>
+                  <b className="block">
+                    {mode === "FULL"
+                      ? `Todo ${liveMoney(shownTotal)}`
+                      : `Adelanto ${shownBag.depositPct}% ${liveMoney(shownBag.deposit)}`}
+                  </b>
+                  <span className="text-[var(--b-mut)]">
+                    {mode === "FULL" ? "Dejas tu bolsa pagada." : "El resto antes del envío."}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
         ) : null}
         {quote?.combinedOrderNumber ? (
           <p className="rounded-xl bg-[var(--b-ok-bg)] p-3 text-[13px] leading-relaxed text-[var(--b-ok)]">
