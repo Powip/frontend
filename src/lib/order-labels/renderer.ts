@@ -23,6 +23,7 @@
 import { labelInitials, orderLabelStatus } from "@/utils/orderLabelFormat";
 import { escapePrintHtml } from "@/utils/receiptUnitCodes";
 import { customFieldsHtml } from "./custom";
+import { LABEL_CSS } from "./document";
 import type { LabelRenderOrder } from "./enrich";
 import {
   addressText, hasText, isSafeImageUrl, isStorePickup, labelLocation, labelZona, modalidadText, money, negativeMoney, paymentMethodName,
@@ -141,6 +142,19 @@ function block(id: string, cls: string, inner: string, style = ""): string {
  * de adentro: tracking, guía, ítems…) y marca `data-sz`. Sin `size` devuelve el HTML tal cual (idéntico al de siempre).
  * QR, código de barras, logo y casilla van en mm y no cambian.
  */
+/**
+ * `font-size` (em) que el bloque ya trae por sus clases (`.t2` .82em en la nota, `.ft` .74em en el pie) y no en línea.
+ * Si el `style` del bloque lo reemplazara sin contar esto, el texto crecería ×1.69 en vez de ×1.25. Se lee de LABEL_CSS
+ * (regla `.lbl .clase{…font-size:Nem…}`, la última gana) para que no se desfase del estilo real. Sin regla: 1.
+ */
+function classFontEm(classes: string): number {
+  const set = new Set(classes.split(/\s+/).filter(Boolean));
+  let em = 1;
+  for (const [, cls, size] of LABEL_CSS.matchAll(/\.lbl \.([\w-]+)\{[^}]*?font-size:([\d.]+)em/g)) {
+    if (set.has(cls)) em = Number(size);
+  }
+  return em;
+}
 const BLOCK_OPEN = /^<div class="([^"]*)" data-blk="([^"]+)"(?: style="([^"]*)")?>/;
 function sized(c: Ctx, id: string, html: string): string {
   if (!html) return html;
@@ -151,7 +165,8 @@ function sized(c: Ctx, id: string, html: string): string {
   const m = BLOCK_OPEN.exec(html);
   if (!m) return html;
   const base = /font-size:([\d.]+)em/.exec(m[3] ?? "");
-  const em = num((base ? Number(base[1]) : 1) * BLOCK_TEXT_SCALE[size]);
+  // 3 decimales: con 2, .74em × 1.25 daba .93em (×1.257) en vez de .925em.
+  const em = Math.round((base ? Number(base[1]) : classFontEm(m[1])) * BLOCK_TEXT_SCALE[size] * 1000) / 1000;
   const rest = (m[3] ?? "").replace(/font-size:[\d.]+em;?/, "");
   const style = `${rest}${rest && !rest.endsWith(";") ? ";" : ""}font-size:${em}em`;
   return `<div class="${m[1]}" data-blk="${m[2]}" data-sz="${size}" style="${style}">${html.slice(m[0].length)}`;

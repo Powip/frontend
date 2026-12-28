@@ -1,4 +1,5 @@
 import { fullPart, renderLabel } from "@/lib/order-labels/renderer";
+import { LABEL_CSS } from "@/lib/order-labels/document";
 import { labelSize } from "@/lib/order-labels/sizes";
 import type { LabelTemplate, LabelTipo } from "@/lib/order-labels/types";
 import { ORD_158663, ORD_155373, defaultTemplate, parse, renderOrder } from "./fixtures";
@@ -31,7 +32,7 @@ it("despacho: Grande y Muy grande multiplican el tamaño del bloque (tracking y 
 it("picking: bloques con font-size propio lo multiplican en vez de pisarlo", () => {
   const t = withSize(withSize(defaultTemplate("picking"), "cliente", "l"), "envio", "xl");
   const h = html("picking", t, ORD_155373);
-  expect(blockEl(h, "cliente")?.getAttribute("style")).toBe("font-size:1.13em");
+  expect(blockEl(h, "cliente")?.getAttribute("style")).toBe("font-size:1.125em");
   expect(blockEl(h, "envio")?.getAttribute("style")).toBe("font-size:1.29em");
   expect(blockEl(h, "prod")?.getAttribute("data-sz")).toBeNull();
 });
@@ -41,4 +42,45 @@ it("un size inválido o desconocido se ignora; un bloque apagado no sale", () =>
   expect(html("despacho", bad)).toBe(html("despacho", t));
   const off = { ...withSize(t, "cobro", "xl") };
   expect(html("despacho", off)).not.toContain("data-sz");
+});
+
+/** em efectivo de la raíz del bloque: el `style` en línea o, si no, el de sus clases en LABEL_CSS (la última regla gana). */
+const effectiveEm = (el: HTMLElement): number => {
+  const inline = /font-size:([\d.]+)em/.exec(el.getAttribute("style") ?? "");
+  if (inline) return Number(inline[1]);
+  let em = 1;
+  for (const [, cls, v] of LABEL_CSS.matchAll(/\.lbl \.([\w-]+)\{[^}]*?font-size:([\d.]+)em/g)) if (el.classList.contains(cls)) em = Number(v);
+  return em;
+};
+describe("todo bloque crece exactamente ×1.25 y ×1.5 (también Pie y Nota, que traen el tamaño por clase)", () => {
+  const seen = new Set<string>();
+  const orders = [ORD_158663, ORD_155373];
+  for (const tipo of ["picking", "despacho"] as const) {
+    it(tipo, () => {
+      const t0 = defaultTemplate(tipo);
+      // un campo propio de texto y uno de dato: así el bloque «custom» también se renderiza
+      t0.config.custom = [
+        { type: "text", text: "Frágil: no apilar", style: "box", align: "center", cond: "all" },
+        { type: "data", field: "tracking", style: "", align: "left", cond: "all" },
+      ];
+      for (const o of orders) {
+        const base = html(tipo, t0, o);
+        for (const b of t0.config.blocks) {
+          const el0 = blockEl(base, b.id);
+          if (!el0) continue;
+          seen.add(`${tipo}:${b.id}`);
+          for (const [s, k] of [["l", 1.25], ["xl", 1.5]] as const) {
+            const el = blockEl(html(tipo, withSize(t0, b.id, s), o), b.id);
+            expect(el?.getAttribute("data-sz")).toBe(s);
+            expect(effectiveEm(el as HTMLElement) / effectiveEm(el0)).toBeCloseTo(k, 2);
+          }
+        }
+      }
+    });
+  }
+  it("los bloques con font-size por clase (nota y pie) están entre los probados", () => {
+    expect([...seen].some((x) => x.endsWith(":pie"))).toBe(true);
+    expect([...seen].some((x) => x.endsWith(":nota"))).toBe(true);
+    expect(seen.has("picking:custom") && seen.has("despacho:custom")).toBe(true);
+  });
 });
