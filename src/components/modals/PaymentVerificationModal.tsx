@@ -1208,6 +1208,7 @@ export default function PaymentVerificationModal({
                     <Label>{comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}</Label>
                     <ProofDropzone
                       variant="full"
+                      testId="pago-zona-comprobante"
                       inputLabel={comprobanteObligatorio ? "Comprobante *" : "Comprobante (opcional)"}
                       inputId="proof"
                       file={file}

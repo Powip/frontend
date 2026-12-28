@@ -128,8 +128,8 @@ export default function ProofDropzone({
 
   const handlePasteEvent = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    e.stopPropagation(); // el contenedor (p. ej. la ficha COD) no lo procesa por segunda vez
-    if (globalPaste) return; // ya lo maneja el listener global
+    // Detiene la propagación: ni el contenedor (p. ej. la ficha COD) ni el listener global lo procesan por segunda vez.
+    e.stopPropagation();
     const { file: pasted, count } = pickFile(e.clipboardData);
     if (pasted) accepted(pasted, count);
     else toast.error("No hay una imagen en el portapapeles.");

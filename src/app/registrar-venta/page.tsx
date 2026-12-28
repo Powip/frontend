@@ -3991,6 +3991,7 @@ function RegistrarVentaContent() {
                     )}
                     <ProofDropzone
                       variant="full"
+                      testId="sale-proof-zone"
                       inputId="sale-payment-proof"
                       inputLabel="Comprobante de pago"
                       file={paymentProofFile}
