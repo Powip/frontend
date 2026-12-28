@@ -486,8 +486,16 @@ export interface LiveSellersData {
   suggestedAgreement: LiveAgreement;
   /** Punto 14: quién asume el descuento en las ventas de creadoras. Sin valor = SELLER (como siempre). */
   discountBearer?: LiveDiscountBearer;
+  /** Punto 17: quién arma los packs de las creadoras. Sin valor = solo el negocio (como siempre). */
+  creatorPacks?: LiveCreatorPacksConfig;
 }
 export type LiveDiscountBearer = "SELLER" | "BUSINESS";
+/** Punto 17: negocio = solo el negocio arma; aprobacion = la creadora arma y el negocio aprueba; limites = se publica sola si no baja del descuento máximo. */
+export type LiveCreatorPackMode = "negocio" | "aprobacion" | "limites";
+export interface LiveCreatorPacksConfig {
+  mode: LiveCreatorPackMode;
+  maxDiscountPct: number;
+}
 export interface LiveSellerSaleLine {
   id: string;
   orderId: string;
@@ -544,6 +552,61 @@ export interface LiveSellerPortalProduct {
   regularPrice: number;
   livePrice: number;
   available: number;
+}
+/** Punto 17: «Mis packs» de la creadora. */
+export type LiveCreatorPackState = "PUBLISHED" | "PAUSED" | "PENDING" | "REJECTED";
+export interface LiveCreatorPackComponent {
+  variantId: string;
+  productId: string;
+  name: string;
+  variantLabel: string;
+  quantity: number;
+  imageUrl: string | null;
+  livePrice: number;
+}
+export interface LiveCreatorPack {
+  id: string;
+  variantId: string;
+  name: string;
+  price: number;
+  state: LiveCreatorPackState;
+  components: LiveCreatorPackComponent[];
+  /** Lo que sumarían sus productos a precio live. */
+  liveTotal: number;
+  /** Solo en «con límites»: el precio más bajo que el negocio permite. */
+  minPrice: number | null;
+}
+export interface LiveCreatorPackCatalogItem {
+  variantId: string;
+  productId: string;
+  name: string;
+  variantLabel: string;
+  imageUrl: string | null;
+  livePrice: number;
+  available: number;
+}
+export interface LiveCreatorPacksOverview {
+  mode: LiveCreatorPackMode;
+  maxDiscountPct: number;
+  canCreate: boolean;
+  maxPacks: number;
+  packs: LiveCreatorPack[];
+  /** Sus productos habilitados, para armar el bundle. */
+  catalog: LiveCreatorPackCatalogItem[];
+  /** Packs que armó el negocio y que ella también puede vender. */
+  businessPacks: {
+    productId: string;
+    variantId: string;
+    name: string;
+    imageUrl: string | null;
+    livePrice: number;
+    available: number;
+  }[];
+}
+export interface LiveCreatorPackInput {
+  name: string;
+  price: number;
+  components: { variantId: string; quantity: number }[];
 }
 export interface LiveSellerPortalSales {
   stats: LiveSellerStats;
