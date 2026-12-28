@@ -232,7 +232,7 @@ describe('admiteLinkRepartidor (FEAT-43 C1)', () => {
   it.each(['Motorizado Propio', 'InDriver', 'Juan Pérez', 'Mercurio Express', 'Flores Juan', '', null, undefined])('sí: %p', (input) => {
     expect(admiteLinkRepartidor(input)).toBe(true);
   });
-  it.each(['Shalom', 'SHALOM ', 'Shalom Courier', 'OLVA CURRIER', 'Aliclick', 'EVA Courier', 'MER Courier', 'Dinsides', 'Marvisur', 'flores courier', 'Transportes Flores'])(
+  it.each(['Shalom', 'SHALOM ', 'Shalom Courier', 'OLVA CURRIER', 'Aliclick', 'EVA Courier', 'MER Courier', 'Dinsides', 'Marvisur', 'flores courier', 'Transportes Flores', 'Agencia Shalom', 'Marvisur Cargo'])(
     'no: %p',
     (input) => {
       expect(admiteLinkRepartidor(input)).toBe(false);
