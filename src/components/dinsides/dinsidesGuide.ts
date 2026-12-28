@@ -35,6 +35,7 @@ const DISTRICT_ALIASES: Record<string, string[]> = {
   surco: ["santiago surco"],
   smp: ["san martin porres"],
   sjl: ["san juan lurigancho"],
+  chosica: ["lurigancho chosica", "lurigancho"],
   sjm: ["san juan miraflores"],
   ves: ["villa salvador"],
   vmt: ["villa maria triunfo"],
