@@ -3,6 +3,7 @@
 import { Ban, Copy, Eye, Flag, List, MessageCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useOrderDetailModal } from "@/components/orders/OrderDetailModal";
 import {
   DELIVERY_LINK_STATUS_BADGE,
   DELIVERY_LINK_STATUS_LABEL,
@@ -27,6 +28,7 @@ interface DeliveryLinkCardProps {
   ordersFailed: boolean;
   route?: DeliveryRouteMoney;
   busy: boolean;
+  /** Pedidos del link; el «Ver» de cada fila abre el resumen de ese pedido. */
   onView: () => void;
   onClosing: () => void;
   onCopy: () => void;
@@ -49,6 +51,7 @@ export function DeliveryLinkCard({
   onCancel,
   onOpen,
 }: DeliveryLinkCardProps) {
+  const { openOrderDetail } = useOrderDetailModal();
   const { counts } = link;
   const active = link.status === "ACTIVE";
   return (
@@ -116,7 +119,7 @@ export function DeliveryLinkCard({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={onView}
+                    onClick={() => openOrderDetail(order.orderId)}
                     aria-label={`Ver ${order.orderNumber}`}
                   >
                     <Eye /> Ver

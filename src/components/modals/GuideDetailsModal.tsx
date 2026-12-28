@@ -1437,7 +1437,7 @@ export default function GuideDetailsModal({
                   </div>
                 )}
                 {!isCourierView && deliveryLinkGuide && canSeeDeliveryModule(auth?.user?.email) && (
-                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} />
+                  <DeliveryLinkGuideCard guide={deliveryLinkGuide} orders={deliveryLinkOrders} guiasV23={guiasV23} />
                 )}
               </div>
 

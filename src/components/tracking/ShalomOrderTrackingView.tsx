@@ -45,6 +45,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanExportGuides } from "@/components/guides-v23/useCanExportGuides";
 import axios from "@/lib/axiosAuth";
 import { toast } from "sonner";
 import { OrderHeader } from "@/interfaces/IOrder";
@@ -115,6 +116,7 @@ const SHALOM_STATUS_FILTER_OPTIONS: {
 
 export default function ShalomOrderTrackingView() {
   const { auth } = useAuth();
+  const canExport = useCanExportGuides();
   const orderQuery = useBusinessOrders();
   const guideQuery = useBusinessGuides<ShippingGuide>();
   const loading = orderQuery.loading || guideQuery.loading;
@@ -591,16 +593,18 @@ export default function ShalomOrderTrackingView() {
               <RefreshCw className={`h-4 w-4 ${loadingLiveStatuses ? "animate-spin" : ""}`} />
               Actualizar estados
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleExportExcel}
-              disabled={filteredOrders.length === 0}
-              className="gap-2 text-green-700 border-green-200 hover:bg-green-50"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Exportar Excel
-            </Button>
+            {canExport && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleExportExcel}
+                disabled={filteredOrders.length === 0}
+                className="gap-2 text-green-700 border-green-200 hover:bg-green-50"
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Exportar Excel
+              </Button>
+            )}
           </div>
         </div>
 
