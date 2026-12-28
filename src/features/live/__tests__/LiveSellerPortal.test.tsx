@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import QRCode from "qrcode";
 import LiveSellerPortal from "../LiveSellerPortal";
 import {
   gainPerUnit,
@@ -29,6 +30,8 @@ jest.mock("../liveSellerPortalService", () => ({
   portalSales: jest.fn(),
   portalSetOnAir: jest.fn(),
 }));
+
+jest.mock("qrcode", () => ({ __esModule: true, default: { toDataURL: jest.fn() } }));
 
 const TOKEN = "A".repeat(43);
 const stats = { sales: 356, units: 2, orders: 2, earned: 17.8, pendingConfirmation: 17.8, paid: 0, toPay: 17.8 };
@@ -200,4 +203,23 @@ test("«Estoy en vivo» puts her link on live prices and «Terminar live» ends 
     "href",
     expect.stringContaining("?a=rei-1a2b"),
   );
+});
+
+test("«Descargar QR» baja un PNG con el link de la creadora, no con otro", async () => {
+  (portalLogin as jest.Mock).mockResolvedValue(session);
+  (QRCode.toDataURL as jest.Mock).mockResolvedValue("data:image/png;base64,QQ==");
+  const clicked: { href: string; download: string }[] = [];
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push({ href: this.href, download: this.download });
+  });
+  render(<LiveSellerPortal slug="kunca" />);
+  fireEvent.change(await screen.findByLabelText("Correo"), { target: { value: "rei@example.invalid" } });
+  fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secreta123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Descargar QR" }));
+  await screen.findByRole("button", { name: "Descargar QR" });
+  await act(async () => {});
+  expect((QRCode.toDataURL as jest.Mock).mock.calls[0][0]).toBe("http://localhost/live/kunca?a=rei-1a2b");
+  expect(clicked).toEqual([{ href: "data:image/png;base64,QQ==", download: "qr-rei-1a2b.png" }]);
+  click.mockRestore();
 });
